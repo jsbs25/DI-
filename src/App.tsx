@@ -3,7 +3,6 @@ import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, Creator
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 import { CommandPalette } from './components/layout/CommandPalette.tsx';
-import { AppDock } from './components/layout/AppDock.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { GlobalMessenger, type MessengerQuickAction } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
@@ -831,15 +830,6 @@ export default function App() {
         onOpenMessages={(cid) => handleOpenConversationFromHome(cid || 'conv_global')}
         onOpenCalls={handleOpenCallCenterFromHome}
         onQuickCall={handleQuickCall}
-      />
-
-      <AppDock
-        currentTab={currentTab}
-        onSelectTab={navigateToTab}
-        lang={lang}
-        hidden={false}
-        hideMobileDock={isNarrowViewport && currentTab === 'chat' && mobileChatOpen}
-        hideDesktopDock={false}
       />
 
       {!isSpaceExperience && (

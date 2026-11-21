@@ -1315,7 +1315,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
       {/* Top-Center Clock, Location & Live Weather Pill — crisp, aligned, no-backdrop-blur */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-[max(0.65rem,env(safe-area-inset-top))] sm:top-[max(0.85rem,env(safe-area-inset-top))] z-[56] flex justify-center px-[4.75rem] sm:px-[7.5rem] lg:px-[13rem]"
+        className="pointer-events-none fixed inset-x-0 top-[max(0.35rem,env(safe-area-inset-top))] sm:top-[max(0.65rem,env(safe-area-inset-top))] z-[56] flex justify-center px-[4.75rem] sm:px-[7.5rem] lg:px-[13rem]"
       >
         <div className="flex w-full max-w-[22rem] sm:max-w-[28rem] lg:max-w-[36rem] flex-col items-center gap-2 [transform:translateZ(0)]">
         <div className={`pointer-events-auto inline-flex h-9 sm:h-10 max-w-full items-center rounded-full border divide-x overflow-hidden transition-colors ${dockShellCls} ${dockDividerCls}`}>
