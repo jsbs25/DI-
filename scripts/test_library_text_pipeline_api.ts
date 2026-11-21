@@ -142,6 +142,7 @@ async function main() {
       check(saved.status === 200 && saved.body.success, 'OCR page saved');
       const layer = await get(`/api/library/books/${pdfBook.id}/ocr-layer`);
       check(layer.body.pages?.['1']?.text === ocrText && layer.body.pages['1'].engine, 'OCR text stored verbatim with provenance');
+      check(!('savedBy' in layer.body.pages['1']), 'OCR layer GET does not expose reader identity');
     }
     check(fs.readFileSync(storedPdf).equals(fixture), 'OCR layer does not touch the original PDF');
 

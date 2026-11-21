@@ -1428,7 +1428,11 @@ export function registerNoorIslamicLibraryRoutes(
     const book = store.books.find((b: Book) => b.id === req.params.id);
     if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
     const layer = readOcrLayer(book.id);
-    return res.json({ success: true, pages: layer.pages });
+    // savedBy is kept on disk for audit only; never expose reader identities publicly.
+    const pages = Object.fromEntries(
+      Object.entries(layer.pages).map(([page, { savedBy: _savedBy, ...entry }]) => [page, entry])
+    );
+    return res.json({ success: true, pages });
   });
 
   app.post('/api/library/books/:id/ocr-layer', (req: Request, res: Response) => {
