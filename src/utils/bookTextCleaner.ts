@@ -1,134 +1,101 @@
 /**
  * Shared text cleaner for all imported books (PDF, TXT, Markdown, Wikisource, Gutenberg, Archive).
- * Strips formatting tokens, stray OCR symbols, box/dingbat glyphs, TOC dot leaders,
- * footnote citation brackets/superscripts, and standalone/marginal page numbers
- * while keeping real multilingual prose intact.
+ *
+ * Fidelity rule: the cleaner only removes extraction/markup artifacts that are never part of
+ * the author's text (NUL/control bytes, PDF `(cid:N)` glyph ids, Markdown/wiki markup, a
+ * leading BOM, redundant whitespace). Digits, superscripts, citation markers, symbols,
+ * emoji, punctuation runs, bidi marks and U+FFFD are preserved; problems are reported by
+ * `assessBookTextQuality` instead of being silently deleted. Every applied operation is
+ * counted so changes stay traceable.
  */
 
-export function sanitizeImportedBookText(
-  raw: string,
-  options?: { preserveBlankLines?: boolean }
-): string {
-  if (!raw) return '';
+export const BOOK_TEXT_CLEANER_VERSION = 2;
+
+export type BookTextCleanOperation =
+  | 'normalize_newlines'
+  | 'strip_bom'
+  | 'strip_control_chars'
+  | 'strip_cid_tokens'
+  | 'strip_markdown_markup'
+  | 'strip_wiki_markers'
+  | 'collapse_whitespace'
+  | 'collapse_blank_lines';
+
+export interface BookTextCleanResult {
+  text: string;
+  operations: { op: BookTextCleanOperation; count: number }[];
+}
+
+export interface BookTextCleanOptions {
+  preserveBlankLines?: boolean;
+  /** Strip Markdown/wiki markup (default true; disable for raw PDF text). */
+  stripMarkup?: boolean;
+}
+
+export function cleanBookTextWithReport(raw: string, options?: BookTextCleanOptions): BookTextCleanResult {
+  const counts = new Map<BookTextCleanOperation, number>();
+  if (!raw) return { text: '', operations: [] };
   const preserveBlankLines = options?.preserveBlankLines !== false;
+  const stripMarkup = options?.stripMarkup !== false;
 
-  let text = String(raw)
-    .replace(/\r\n/g, '\n')
-    .replace(/\u0000/g, '')
-    .replace(/\(cid:\d+\)/gi, ' ')
-    .replace(/\bcid:\d+\b/gi, ' ')
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFD\uFFFC\u20DD-\u20E0]/g, '')
-    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
-    .replace(/[\uE000-\uF8FF]/g, '');
+  const apply = (input: string, op: BookTextCleanOperation, re: RegExp, replacement: string | ((...args: any[]) => string)) => {
+    let n = 0;
+    const out = input.replace(re, (...args: any[]) => {
+      n += 1;
+      return typeof replacement === 'function' ? replacement(...args) : replacement.replace(/\$(\d)/g, (_m, d) => args[Number(d)] ?? '');
+    });
+    if (n) counts.set(op, (counts.get(op) || 0) + n);
+    return out;
+  };
 
-  // Strip PDF wingdings / dingbats / box-drawing / geometric ornaments & pictographs
-  text = text
-    .replace(/[\u2500-\u25FF\u2600-\u27BF\u2B00-\u2BFF]/g, ' ')
-    .replace(/[•‣◦⁃∙⋅※†‡§¶◊■□◆◇▪▫●○★☆❖❥❦❧→←↑↓↔]/g, ' ');
-  try {
-    text = text.replace(/\p{Extended_Pictographic}/gu, ' ');
-  } catch {
-    // Ignore on older runtimes
+  let text = String(raw);
+  text = apply(text, 'normalize_newlines', /\r\n?/g, '\n');
+  text = apply(text, 'strip_bom', /^\uFEFF/, '');
+  text = apply(text, 'strip_control_chars', /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+  // Unmapped PDF glyph ids: keep the word boundary (counted in operations for traceability).
+  text = apply(text, 'strip_cid_tokens', /\(cid:\d+\)/gi, ' ');
+
+  if (stripMarkup) {
+    text = apply(text, 'strip_markdown_markup', /\{\{[^}\n]*\}\}/g, '');
+    text = apply(text, 'strip_markdown_markup', /!\[([^\]\n]*)\]\([^)\s]+\)/g, '$1');
+    text = apply(text, 'strip_markdown_markup', /\[([^\]\n]+)\]\((?:https?:\/\/|\/|#|\.\/)[^)\s]*\)/g, '$1');
+    text = apply(text, 'strip_markdown_markup', /\*\*\*([^*\n]+)\*\*\*/g, '$1');
+    text = apply(text, 'strip_markdown_markup', /\*\*([^*\n]+)\*\*/g, '$1');
+    text = apply(text, 'strip_markdown_markup', /__([^_\n]+)__/g, '$1');
+    text = apply(text, 'strip_markdown_markup', /^[ \t]{0,3}#{1,6}[ \t]+/gm, '');
+    text = apply(text, 'strip_markdown_markup', /^[ \t]{0,3}>[ \t]?/gm, '');
+    text = apply(text, 'strip_wiki_markers', /\[(?:edit|编辑|تعديل|citation needed)\]/gi, '');
   }
 
-  // Strip Markdown & wiki markup tokens
-  text = text
-    .replace(/\{\{[^}]*\}\}/g, ' ')
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\*\*\*([^*\n]+)\*\*\*/g, '$1')
-    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-    .replace(/__([^_\n]+)__/g, '$1')
-    .replace(/`([^`\n]+)`/g, '$1')
-    .replace(/(^|[^\w*])\*([^*\n]+)\*(?=[^\w*]|$)/g, '$1$2')
-    .replace(/\*{2,}/g, ' ')
-    .replace(/`+/g, '');
-
-  // Unwrap synthetic bracketed headings and strip citation / edit markers
-  text = text
-    .replace(/【([^】\n]+)】/g, '$1')
-    .replace(/\[(edit|编辑|تعديل|citation needed|note\s*\d*|ref\s*\d*|注\s*\d*|p\.?\s*\d+)\]/gi, ' ')
-    .replace(/\[[\d٠-٩]{1,4}\]/g, '')
-    .replace(/\{[\d٠-٩]{1,4}\}/g, '')
-    .replace(/[¹²³⁴⁵⁶⁷⁸⁹⁰₀₁₂₃₄₅₆₇₈₉⁽⁾]+/g, '')
-    // Inline footnote markers directly hugging words/punctuation: word(12) or 。(٣)
-    // Preserve spaced 4-digit years like "(1998)" or "(2024)"
-    .replace(/([\p{L}.,;:!?。，、；：！？،؛؟])\(\s*[\d٠-٩]{1,3}\s*\)/gu, '$1');
-
-  const cleanedLines: string[] = [];
-  for (const rawLine of text.split('\n')) {
-    let line = rawLine.trim();
-    if (!line) {
-      if (preserveBlankLines) cleanedLines.push('');
-      continue;
-    }
-
-    // Strip markdown heading / blockquote / bullet prefixes
-    line = line
-      .replace(/^\s{0,3}#{1,6}\s+/, '')
-      .replace(/^\s{0,3}>\s?/, '')
-      .replace(/^\s*[-*+]\s+(?=\S)/, '');
-
-    // Drop pure separator/ornament lines (---, ===, ***, ___, ~~~, .....)
-    if (/^[-=*_~·•.\s\\/|+]{3,}$/.test(line)) {
-      continue;
-    }
-
-    // Drop standalone page number / folio lines anywhere in imported documents
-    if (
-      /^[-–—()[\]\s]*(?:第\s*[\d一二三四五六七八九十百千万]+\s*页|page\s*[\d]+|p\.?\s*\d+|صفحة\s*[\d٠-٩]+|ص\s*[:.]?\s*[\d٠-٩]+|[\d٠-٩]{1,4}|[ivxlcdm]{2,6})[-–—()[\]\s]*$/i.test(
-        line
-      )
-    ) {
-      continue;
-    }
-
-    // Drop lines composed solely of digits, separators, and stray symbols (zero linguistic letters)
-    if (/^[\d٠-٩\s.,;:/\-+*=()[\]{}<>~|!?]{4,}$/.test(line) && !/[A-Za-z\u0621-\u064A\u4E00-\u9FFF]/.test(line)) {
-      continue;
-    }
-
-    // Strip TOC dot/dash leaders and trailing page numbers ("Chapter 1 ...... 14" -> "Chapter 1")
-    line = line.replace(
-      /\s*(?:\.{3,}|·{3,}|…{2,}|-{4,}|_{3,})\s*[\d٠-٩ivxlcdmIVXLCDM]{1,5}\s*$/,
-      ''
-    );
-
-    // Strip leading or trailing page-margin numbers separated by tabs / wide whitespace
-    if (/[A-Za-z\u0621-\u064A\u4E00-\u9FFF]/.test(line)) {
-      line = line
-        .replace(/(?:\t|\s{3,})[\d٠-٩]{1,4}\s*$/, '')
-        .replace(/^[\d٠-٩]{1,4}(?:\t|\s{3,})/, '');
-    }
-
-    // Collapse repeated non-ellipsis symbol bursts (e.g., "!!!", "???", "---") cleanly
-    line = line
-      .replace(/!{2,}/g, '!')
-      .replace(/\?{2,}/g, '?')
-      .replace(/\.{4,}/g, '...')
-      .replace(/-{3,}/g, '—')
-      .replace(/_{2,}/g, ' ')
-      .replace(/[ \t]{2,}/g, ' ')
-      .trim();
-
-    if (line) {
-      cleanedLines.push(line);
-    }
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let whitespaceChanges = 0;
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/[ \t]+$/g, '').replace(/^[ \t]+/g, '').replace(/[ \t]{2,}/g, ' ');
+    if (line !== rawLine) whitespaceChanges += 1;
+    if (!line && !preserveBlankLines) continue;
+    out.push(line);
   }
+  if (whitespaceChanges) counts.set('collapse_whitespace', whitespaceChanges);
 
-  return cleanedLines
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  let joined = out.join('\n');
+  joined = apply(joined, 'collapse_blank_lines', /\n{3,}/g, '\n\n');
+
+  return {
+    text: joined.trim(),
+    operations: Array.from(counts.entries()).map(([op, count]) => ({ op, count })),
+  };
+}
+
+export function sanitizeImportedBookText(raw: string, options?: BookTextCleanOptions): string {
+  return cleanBookTextWithReport(raw, options).text;
 }
 
 export function sanitizeImportedChapterTitle(rawTitle: string, fallback: string): string {
   let cleaned = sanitizeImportedBookText(rawTitle || '', { preserveBlankLines: false })
     .replace(/\s+/g, ' ')
     .trim();
-  // Strip trailing TOC/header page number suffixes like " — 12", " · 12", " | 12"
-  if (/[A-Za-z\u0621-\u064A\u4E00-\u9FFF]/.test(cleaned)) {
-    cleaned = cleaned.replace(/\s*(?:[—–\-|·…]|\.{2,})\s*[\d٠-٩]{1,4}\s*$/, '').trim();
-  }
+  // Table-of-contents entries often carry dot leaders and the target page number.
+  cleaned = cleaned.replace(/\s*(?:\.{3,}|·{3,}|…{2,}|_{3,})\s*[\d٠-٩ivxlcdmIVXLCDM]{1,5}\s*$/, '').trim();
   return cleaned || fallback;
 }

@@ -4,6 +4,7 @@ import {
   detectArabicVisualReversal,
   detectBrokenArabicEncoding,
   detectGarbledOrNumericPdfText,
+  fixInvertedRtlBrackets,
   isArabicChar,
   isArabicCombiningMark,
   isArabicHeavyText,
@@ -12,6 +13,7 @@ import {
   sanitizePdfExtractedText,
 } from './arabicTextNormalize.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from './bookTextCleaner.ts';
+import { foldKangxiRadicals } from './bookText/cjk.ts';
 
 export type EbookBlockKind = 'h1' | 'h2' | 'paragraph' | 'footnote' | 'table';
 
@@ -263,13 +265,14 @@ export async function extractStructuredPdfPage(
   const pageIsVisuallyReversed = isRtl && detectArabicVisualReversal(pageRawLinesSample);
 
   const normalizeTextForPage = (raw: string): string => {
-    const cleaned = sanitizePdfExtractedText(raw);
+    const cleaned = foldKangxiRadicals(sanitizePdfExtractedText(raw));
     if (!cleaned) return '';
     if (!containsArabic(cleaned)) return cleaned.replace(/\s+/g, ' ').trim();
-    return normalizeArabicProse(cleaned, {
+    const normalized = normalizeArabicProse(cleaned, {
       forceReverse: pageIsVisuallyReversed,
       skipReverseCheck: pageIsVisuallyReversed,
     });
+    return pageIsVisuallyReversed ? normalized : fixInvertedRtlBrackets(normalized);
   };
 
   // Second pass: normalize each line & detect tabular columns
@@ -296,14 +299,19 @@ export async function extractStructuredPdfPage(
     line.columnSegments = cols;
   }
 
-  // Filter out standalone page numbers, folios, and pure symbol/separator noise anywhere on the page
-  const filteredLines = lines.filter((line) => {
-    const trimmed = sanitizeImportedBookText(line.text, { preserveBlankLines: false });
-    if (!trimmed) return false;
-    line.text = trimmed;
-    const isStandaloneNum = /^[-–—()[\]\s]*(?:第\s*[\d一二三四五六七八九十百千万]+\s*页|page\s*\d+|p\.?\s*\d+|صفحة\s*[\d٠-٩]+|ص\s*[:.]?\s*[\d٠-٩]+|[\d٠-٩]{1,4}|[ivxlcdm]{2,5})[-–—()[\]\s]*$/i.test(trimmed);
-    if (isStandaloneNum) return false;
-    return true;
+  // Drop running page numbers / folios only where they live: the header or footer band of the page.
+  // Numeric lines inside the body (table cells, years, verse or section numbers) are kept.
+  const nonEmptyLines = lines.filter((line) => sanitizeImportedBookText(line.text, { preserveBlankLines: false, stripMarkup: false }));
+  const filteredLines = nonEmptyLines.filter((line, idx) => {
+    line.text = sanitizeImportedBookText(line.text, { preserveBlankLines: false, stripMarkup: false });
+    const inMarginBand =
+      idx === 0 ||
+      idx === nonEmptyLines.length - 1 ||
+      line.y < viewport.height * 0.1 ||
+      line.y > viewport.height * 0.9;
+    if (!inMarginBand) return true;
+    const isFolio = /^[-–—()[\]\s]*(?:第\s*[\d一二三四五六七八九十百千万]+\s*页|page\s*\d+|p\.?\s*\d+|صفحة\s*[\d٠-٩]+|ص\s*[:.]?\s*[\d٠-٩]+|[\d٠-٩]{1,4}|[ivxlcdm]{1,6})[-–—()[\]\s]*$/i.test(line.text);
+    return !isFolio;
   });
 
   // Reconstruct structured blocks (headings, paragraphs, tables, footnotes)
@@ -624,11 +632,8 @@ export async function convertPdfDocumentToEbook(
     for (const { p, ep } of results) {
       if (ep && !ep.isLikelyScanned && ep.plainText.trim().length >= 24) {
         const formatted = sanitizeImportedBookText(
-          ep.blocks
-            .map((b) => sanitizeImportedBookText(b.text, { preserveBlankLines: true }))
-            .filter(Boolean)
-            .join('\n\n'),
-          { preserveBlankLines: true }
+          ep.blocks.map((b) => b.text).filter((t) => t && t.trim()).join('\n\n'),
+          { preserveBlankLines: true, stripMarkup: false }
         );
         if (formatted) {
           pageTexts.set(p, formatted);

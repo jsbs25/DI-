@@ -8,6 +8,7 @@
  * gracefully so the UI never crashes on a dead link.
  */
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
+import { decodeBookTextBytes } from '../src/utils/bookText/encoding.ts';
 
 export interface SearchResult {
   title: string;
@@ -79,6 +80,24 @@ async function fetchText(url: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): P
       throw new Error(`HTTP ${res.status} ${res.statusText}`);
     }
     return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Fetch a plain-text book and decode it with charset detection instead of assuming UTF-8. */
+export async function fetchBookTextDecoded(url: string, timeoutMs: number = DEFAULT_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain,*/*;q=0.8' },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return decodeBookTextBytes(bytes, { declaredCharset: res.headers.get('content-type') });
   } finally {
     clearTimeout(timer);
   }
@@ -1360,8 +1379,15 @@ export async function fetchInternetArchiveFullText(
  * Tolerates Gutenberg footnote artifacts like "Chapter I.]" or missing
  * trailing periods ("CHAPTER XIII").
  */
-export async function fetchBookFullText(textUrl: string): Promise<{ title: string; author: string; chapters: { title: string; content: string }[] }> {
-  const raw = await fetchText(textUrl, 15000);
+export async function fetchBookFullText(textUrl: string): Promise<{
+  title: string;
+  author: string;
+  chapters: { title: string; content: string }[];
+  decoding?: { encoding: string; confidence: number; method: string; replacementCount: number };
+}> {
+  const decoded = await fetchBookTextDecoded(textUrl, 15000);
+  const raw = decoded.text;
+  const decoding = { encoding: decoded.encoding, confidence: decoded.confidence, method: decoded.method, replacementCount: decoded.replacementCount };
 
   // Strip Gutenberg header (up to the first "*** START" marker) and footer
   let body = raw;
@@ -1433,8 +1459,8 @@ export async function fetchBookFullText(textUrl: string): Promise<{ title: strin
       const chunk = paragraphs.slice(i, i + chunkSize);
       fallback.push({ title: `Chapter ${fallback.length + 1}`, content: chunk.join('\n\n') });
     }
-    return { title: sanitizeImportedChapterTitle(title, 'Untitled Book'), author, chapters: fallback.slice(0, 60) };
+    return { title: sanitizeImportedChapterTitle(title, 'Untitled Book'), author, chapters: fallback.slice(0, 60), decoding };
   }
 
-  return { title: sanitizeImportedChapterTitle(title, 'Untitled Book'), author, chapters: chapters.slice(0, 80) };
+  return { title: sanitizeImportedChapterTitle(title, 'Untitled Book'), author, chapters: chapters.slice(0, 80), decoding };
 }

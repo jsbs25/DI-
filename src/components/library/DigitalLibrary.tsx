@@ -45,6 +45,7 @@ import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
 import { listRecentReadingHistory, type BookProgressRecord } from '../../utils/readerPreferences.ts';
 import { convertPdfDocumentToEbook, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
+import { decodeBookTextBytes } from '../../utils/bookText/encoding.ts';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -107,6 +108,11 @@ function safeHttpsUrl(raw?: string): string | undefined {
 
 function libraryAuthHeaders(): Record<string, string> {
   return {};
+}
+
+/** Original PDF kept for a book (also after whole-book conversion to reflowable text). */
+function resolveOriginalPdfUrl(book: Book): string | null {
+  return getBookPdfUrl(book as any);
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +201,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     sourceUrl?: string;
     bookId?: string;
     initialPage?: number;
+    initialViewMode?: 'reflow' | 'original';
+    /** Opened from the ebook reader for comparison: do not overwrite the ebook reading position. */
+    comparisonOnly?: boolean;
   } | null>(null);
   const [webReader, setWebReader] = useState<{ url: string; title: string; sourceUrl?: string; label: string } | null>(null);
   const [readerNotice, setReaderNotice] = useState<string | null>(null);
@@ -1438,7 +1447,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
           void loadingTask.destroy().catch(() => {});
         }
       } else {
-        const rawDecoded = new TextDecoder('utf-8').decode(arrayBuffer).trim();
+        const rawDecoded = decodeBookTextBytes(arrayBuffer).text.trim();
         const text = sanitizeImportedBookText(rawDecoded, { preserveBlankLines: true });
         const arCount = (text.match(/[\u0600-\u06FF]/g) || []).length;
         const zhCount = (text.match(/[\u4E00-\u9FFF]/g) || []).length;
@@ -2567,6 +2576,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
             void saveProgress(progress, chapterId, detail);
           }}
           onAnnotationsChange={setAnnotations}
+          inactive={!!pdfReader}
+          onOpenOriginal={
+            resolveOriginalPdfUrl(readingBook)
+              ? () =>
+                  setPdfReader({
+                    url: resolveOriginalPdfUrl(readingBook)!,
+                    title: readingBook.title,
+                    sourceUrl: readingBook.sourceUrl || readingBook.externalReadUrl,
+                    bookId: readingBook.id,
+                    initialViewMode: 'original',
+                    comparisonOnly: true,
+                  })
+              : undefined
+          }
         />
       )}
 
@@ -2644,16 +2667,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         </div>
       )}
       {pdfReader && (
-        <div role="dialog" aria-modal="true" aria-label={pdfReader.title} className="fixed inset-0 z-[70] flex flex-col">
+        <div role="dialog" aria-modal="true" aria-label={pdfReader.title} className="fixed inset-0 z-[80] flex flex-col">
           <PdfDocumentViewer
             sourceUrl={pdfReader.url}
             title={pdfReader.title}
             lang={lang}
             bookId={pdfReader.bookId}
             initialPage={pdfReader.initialPage}
+            initialViewMode={pdfReader.initialViewMode}
             originPageUrl={pdfReader.sourceUrl}
             onServerSaveProgress={
-              pdfReader.bookId
+              pdfReader.bookId && !pdfReader.comparisonOnly
                 ? (payload) => {
                     void saveReadingProgressToServer(pdfReader.bookId!, {
                       progress: payload.progress,

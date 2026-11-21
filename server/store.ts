@@ -2345,6 +2345,7 @@ class DataStore {
       existing.chapters = book.chapters;
       existing.description = book.description;
       existing.coverImage = book.coverImage || existing.coverImage;
+      if (book.textProcessing) existing.textProcessing = book.textProcessing;
       this.writeBookContent(existing);
       this.saveToDisk();
       return existing;

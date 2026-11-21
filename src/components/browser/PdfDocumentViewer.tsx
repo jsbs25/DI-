@@ -120,6 +120,19 @@ export interface PdfDocumentViewerProps {
   onConvertedToEbook?: (book: Book) => void;
   /** Callback to return to Bookshelf / Library. */
   onClose?: () => void;
+  /** Start in reflow (ebook) or original-page mode. */
+  initialViewMode?: 'reflow' | 'original';
+}
+
+function buildStoredOcrPage(pageNumber: number, text: string): ExtractedEbookPage {
+  return {
+    pageNumber,
+    dir: /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr',
+    blocks: parseOcrMarkdownToBlocks(text, pageNumber),
+    plainText: text,
+    isLikelyScanned: false,
+    ocrApplied: true,
+  };
 }
 
 function resolveProxyPdfUrl(rawUrl: string, title: string, download = false): string {
@@ -310,6 +323,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   onServerSaveProgress,
   onConvertedToEbook,
   onClose,
+  initialViewMode,
 }) => {
   const isZh = lang === 'zh';
   const streamUrl = resolveProxyPdfUrl(sourceUrl, title, false);
@@ -325,7 +339,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const [error, setError] = useState('');
 
   // Reflowable Ebook vs Original Page View
-  const [viewMode, setViewMode] = useState<'reflow' | 'original'>('reflow');
+  const [viewMode, setViewMode] = useState<'reflow' | 'original'>(initialViewMode || 'reflow');
   const [extractedPages, setExtractedPages] = useState<Record<number, ExtractedEbookPage>>({});
   const [scrollWindowEnd, setScrollWindowEnd] = useState(3);
   const [ocrLoadingPage, setOcrLoadingPage] = useState<number | null>(null);
@@ -551,6 +565,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     };
   }, [streamUrl, isZh]);
 
+  const storedOcrRef = useRef<Record<number, string>>({});
+
   // Extract structured reflowable content for active page(s)
   const ensurePageExtracted = useCallback(
     async (targetPage: number, autoOcr = false): Promise<ExtractedEbookPage | null> => {
@@ -561,6 +577,11 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       }
 
       const extracted = existing || (await extractStructuredPdfPage(pdfProxy, targetPage));
+      if (extracted.isLikelyScanned && !extracted.ocrApplied && storedOcrRef.current[targetPage]) {
+        const restoredPage = buildStoredOcrPage(targetPage, storedOcrRef.current[targetPage]);
+        setExtractedPages((prev) => ({ ...prev, [targetPage]: restoredPage }));
+        return restoredPage;
+      }
       setExtractedPages((prev) => ({ ...prev, [targetPage]: extracted }));
 
       // Automatically adjust font choice if page is Arabic and user hasn't picked an Arabic font
@@ -596,6 +617,13 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               ocrApplied: true,
             };
             setExtractedPages((prev) => ({ ...prev, [targetPage]: ocrPage }));
+            if (bookId) {
+              void fetch(`/api/library/books/${encodeURIComponent(bookId)}/ocr-layer`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pageNumber: targetPage, text: data.text }),
+              }).catch(() => {});
+            }
             return ocrPage;
           }
         } catch {
@@ -607,8 +635,46 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
       return extracted;
     },
-    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang]
+    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang, bookId]
   );
+
+  // Restore the persisted OCR text layer. It is only ever used for pages whose own text layer is
+  // unusable (scanned/garbled); pages with readable PDF text always show their own text.
+  useEffect(() => {
+    if (!pdfProxy || !bookId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/library/books/${encodeURIComponent(bookId)}/ocr-layer`);
+        const data = await res.json();
+        if (cancelled || !res.ok || !data?.success || !data.pages) return;
+        const stored: Record<number, string> = {};
+        for (const [key, entry] of Object.entries(data.pages as Record<string, { text?: string }>)) {
+          const pageNum = Number(key);
+          const text = typeof entry?.text === 'string' ? entry.text.trim() : '';
+          if (text && Number.isInteger(pageNum) && pageNum >= 1 && pageNum <= pdfProxy.numPages) stored[pageNum] = text;
+        }
+        storedOcrRef.current = stored;
+        setExtractedPages((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [key, page] of Object.entries(prev)) {
+            const pageNum = Number(key);
+            if (page.isLikelyScanned && !page.ocrApplied && stored[pageNum]) {
+              next[pageNum] = buildStoredOcrPage(pageNum, stored[pageNum]);
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      } catch {
+        // Layer is optional
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfProxy, bookId]);
 
   // Extract active window of pages whenever pdfProxy / pageNumber / layout changes
   // Extract structured pages strictly for the active virtual window (segmented on-demand loading)
@@ -631,8 +697,10 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         if (cancelled) break;
         const already = extractedPages[p];
         if (!already) {
-          const res = await extractStructuredPdfPage(pdfProxy, p);
+          const extracted = await extractStructuredPdfPage(pdfProxy, p);
           if (cancelled) break;
+          const storedOcr = extracted.isLikelyScanned ? storedOcrRef.current[p] : undefined;
+          const res = storedOcr ? buildStoredOcrPage(p, storedOcr) : extracted;
           setExtractedPages((prev) => (prev[p] ? prev : { ...prev, [p]: res }));
         }
       }

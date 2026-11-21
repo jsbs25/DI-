@@ -122,6 +122,7 @@ import path from 'node:path';
 import { buildBilibiliEmbedUrl, searchBilibiliVideos } from './server/bilibiliCrawler.ts';
 import { sanitizeAiPlainReply } from './src/utils/aiPlainText.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from './src/utils/bookTextCleaner.ts';
+import { buildTextProcessingRecord } from './src/utils/bookText/index.ts';
 import { getRegisteredProviders } from './server/media/providers.ts';
 import { probeDirectMediaUrl, probeEmbedUrl } from './server/media/probe.ts';
 import { CURATED_GLOBAL_CN_MUSIC, enrichMusicTrack, enrichVideoItem, getCombinedEnrichedVideos } from './server/media/catalog.ts';
@@ -5332,6 +5333,13 @@ app.post('/api/library/ingest', async (req, res) => {
       formatType: record.epubUrl && fullText.chapters.length === 0 ? 'epub' : 'text',
       copyrightStatus: record.rights === RightsCategory.PUBLIC_DOMAIN ? 'public_domain' : record.rights === RightsCategory.OPEN_LICENSE ? 'licensed' : 'copyrighted'
     };
+    if (book.chapters.length > 0) {
+      book.textProcessing = buildTextProcessingRecord({
+        sourceFormat: 'plain_text',
+        text: book.chapters.map((ch) => ch.content).join('\n\n'),
+        decoded: (fullText as { decoding?: Parameters<typeof buildTextProcessingRecord>[0]['decoded'] }).decoding || null,
+      });
+    }
     const saved = store.addBook(book);
     res.json({ success: true, book: saved });
   } catch (err: any) {
