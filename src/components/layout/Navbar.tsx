@@ -190,13 +190,16 @@ export const Navbar: React.FC<NavbarProps> = ({
     <>
       {/* Minimal Top Floating Corners: Brand Home Return (Left) + Theme/Lang/Profile (Right) */}
       <header
-        className={`fixed inset-x-0 top-0 z-[55] px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 sm:pt-[max(0.65rem,env(safe-area-inset-top))] ${
+        className={`fixed inset-x-0 top-0 z-[55] px-2.5 pt-[max(0.35rem,env(safe-area-inset-top))] sm:px-5 sm:pt-[max(0.65rem,env(safe-area-inset-top))] ${
           isGardenHome
             ? 'pointer-events-none'
-            : 'pointer-events-auto border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0]/92 dark:bg-[#0d141e]/92 backdrop-blur-md pb-2 sm:pb-2.5'
+            : 'pointer-events-auto border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0]/94 dark:bg-[#0d141e]/94 backdrop-blur-md pb-2 sm:pb-2.5'
         }`}
       >
-        <div className="mx-auto grid h-8 sm:h-9 w-full max-w-[1380px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2.5">
+        {isGardenHome && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[calc(4rem+env(safe-area-inset-top))] bg-gradient-to-b from-[#05070b]/55 via-[#05070b]/18 to-transparent dark:from-[#05070b]/72 dark:via-[#05070b]/28" />
+        )}
+        <div className="relative mx-auto grid h-9 sm:h-10 w-full max-w-[1380px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2.5">
           {/* Column 1 (Left): Brand Medallion on Garden Home; Single Return-Home Control inside Sub-Modules */}
           <div className="pointer-events-auto flex min-w-0 items-center justify-self-start">
             {isGardenHome ? (
