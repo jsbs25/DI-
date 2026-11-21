@@ -1412,7 +1412,7 @@ export function registerNoorIslamicLibraryRoutes(
   type OcrLayer = {
     version: 1;
     bookId: string;
-    pages: Record<string, { text: string; engine: string; createdAt: string; chars: number; quality: string }>;
+    pages: Record<string, { text: string; engine: string; createdAt: string; chars: number; quality: string; savedBy?: string }>;
   };
   const readOcrLayer = (bookId: string): OcrLayer => {
     try {
@@ -1432,6 +1432,8 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   app.post('/api/library/books/:id/ocr-layer', (req: Request, res: Response) => {
+    const sessionUser = getSessionUser?.(req);
+    if (!sessionUser) return res.status(401).json({ success: false, error: '请先登录后再保存 OCR 文字层。' });
     const book = store.books.find((b: Book) => b.id === req.params.id);
     if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
     const pageNumber = Number(req.body?.pageNumber);
@@ -1453,6 +1455,7 @@ export function registerNoorIslamicLibraryRoutes(
         createdAt: new Date().toISOString(),
         chars: cleaned.length,
         quality: quality?.grade || 'unknown',
+        savedBy: sessionUser.id,
       };
       const target = ocrLayerFile(book.id);
       fs.writeFileSync(`${target}.tmp`, JSON.stringify(layer));

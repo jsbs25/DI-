@@ -73,8 +73,10 @@ async function main() {
 
   let passed = 0;
   const check = (cond: unknown, name: string) => { assert.ok(cond, name); passed += 1; };
-  const post = async (p: string, body: unknown) => {
-    const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  const post = async (p: string, body: unknown, token?: string) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const r = await fetch(base + p, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
     return { status: r.status, body: await r.json().catch(() => ({})) as any };
   };
   const get = async (p: string) => {
@@ -122,13 +124,25 @@ async function main() {
     check(/\/api\/library\/local-pdfs\/.+\.pdf$/.test(pdfBook.externalReadUrl), 'original PDF URL kept on the book');
 
     // 3. OCR text layer persistence.
-    check((await post(`/api/library/books/${pdfBook.id}/ocr-layer`, { pageNumber: 0, text: 'x' })).status === 400, 'invalid OCR page rejected');
-    check((await post('/api/library/books/does-not-exist/ocr-layer', { pageNumber: 1, text: 'x' })).status === 404, 'unknown book rejected');
-    const ocrText = '## باب العلم\n\nقال رسول الله ﷺ: طلب العلم فريضة (١).';
-    const saved = await post(`/api/library/books/${pdfBook.id}/ocr-layer`, { pageNumber: 1, text: ocrText });
-    check(saved.status === 200 && saved.body.success, 'OCR page saved');
-    const layer = await get(`/api/library/books/${pdfBook.id}/ocr-layer`);
-    check(layer.body.pages?.['1']?.text === ocrText && layer.body.pages['1'].engine, 'OCR text stored verbatim with provenance');
+    check((await post(`/api/library/books/${pdfBook.id}/ocr-layer`, { pageNumber: 1, text: 'x' })).status === 401, 'anonymous OCR write rejected');
+    // Registration verifies the e-mail domain's MX record (DNS only); the account lives in the temp store.
+    const account = await post('/api/auth/register', {
+      email: `earthone.ocr.layer.test.${Date.now()}@gmail.com`,
+      password: 'ocr-layer-test-password',
+      displayName: 'Synthetic OCR Reader',
+    });
+    const token = account.body.token as string | undefined;
+    if (!token) {
+      console.log(`OCR layer authenticated checks SKIPPED (registration unavailable: ${account.status} ${account.body.error || ''})`);
+    } else {
+      check((await post(`/api/library/books/${pdfBook.id}/ocr-layer`, { pageNumber: 0, text: 'x' }, token)).status === 400, 'invalid OCR page rejected');
+      check((await post('/api/library/books/does-not-exist/ocr-layer', { pageNumber: 1, text: 'x' }, token)).status === 404, 'unknown book rejected');
+      const ocrText = '## باب العلم\n\nقال رسول الله ﷺ: طلب العلم فريضة (١).';
+      const saved = await post(`/api/library/books/${pdfBook.id}/ocr-layer`, { pageNumber: 1, text: ocrText }, token);
+      check(saved.status === 200 && saved.body.success, 'OCR page saved');
+      const layer = await get(`/api/library/books/${pdfBook.id}/ocr-layer`);
+      check(layer.body.pages?.['1']?.text === ocrText && layer.body.pages['1'].engine, 'OCR text stored verbatim with provenance');
+    }
     check(fs.readFileSync(storedPdf).equals(fixture), 'OCR layer does not touch the original PDF');
 
     // 4. Whole-book conversion keeps the original PDF reachable.
@@ -137,6 +151,7 @@ async function main() {
     const after = await get(`/api/library/books/${pdfBook.id}`);
     const afterBook = after.body.book || after.body;
     check(afterBook.externalReadUrl === pdfBook.externalReadUrl && afterBook.textProcessing?.sourceFormat === 'pdf', 'original PDF URL and record survive conversion');
+    check(afterBook.textProcessing?.originalFile?.sha1 === pdfBook.textProcessing.originalFile.sha1, 'original-file provenance survives conversion');
     check(fs.readFileSync(storedPdf).equals(fixture), 'original PDF still intact after conversion');
 
     console.log(`test_library_text_pipeline_api: ${passed} passed, 0 failed (isolated temp data + vault)`);
