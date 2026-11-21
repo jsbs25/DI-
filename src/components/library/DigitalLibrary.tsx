@@ -110,6 +110,11 @@ function libraryAuthHeaders(): Record<string, string> {
   return {};
 }
 
+/** Original PDF kept for a book (also after whole-book conversion to reflowable text). */
+function resolveOriginalPdfUrl(book: Book): string | null {
+  return getBookPdfUrl(book as any);
+}
+
 // ---------------------------------------------------------------------------
 // Real category taxonomy (only real books are shown — no fabricated entries)
 // ---------------------------------------------------------------------------
@@ -196,6 +201,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     sourceUrl?: string;
     bookId?: string;
     initialPage?: number;
+    initialViewMode?: 'reflow' | 'original';
+    /** Opened from the ebook reader for comparison: do not overwrite the ebook reading position. */
+    comparisonOnly?: boolean;
   } | null>(null);
   const [webReader, setWebReader] = useState<{ url: string; title: string; sourceUrl?: string; label: string } | null>(null);
   const [readerNotice, setReaderNotice] = useState<string | null>(null);
@@ -2568,6 +2576,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
             void saveProgress(progress, chapterId, detail);
           }}
           onAnnotationsChange={setAnnotations}
+          onOpenOriginal={
+            resolveOriginalPdfUrl(readingBook)
+              ? () =>
+                  setPdfReader({
+                    url: resolveOriginalPdfUrl(readingBook)!,
+                    title: readingBook.title,
+                    sourceUrl: readingBook.sourceUrl || readingBook.externalReadUrl,
+                    bookId: readingBook.id,
+                    initialViewMode: 'original',
+                    comparisonOnly: true,
+                  })
+              : undefined
+          }
         />
       )}
 
@@ -2645,16 +2666,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         </div>
       )}
       {pdfReader && (
-        <div role="dialog" aria-modal="true" aria-label={pdfReader.title} className="fixed inset-0 z-[70] flex flex-col">
+        <div role="dialog" aria-modal="true" aria-label={pdfReader.title} className="fixed inset-0 z-[80] flex flex-col">
           <PdfDocumentViewer
             sourceUrl={pdfReader.url}
             title={pdfReader.title}
             lang={lang}
             bookId={pdfReader.bookId}
             initialPage={pdfReader.initialPage}
+            initialViewMode={pdfReader.initialViewMode}
             originPageUrl={pdfReader.sourceUrl}
             onServerSaveProgress={
-              pdfReader.bookId
+              pdfReader.bookId && !pdfReader.comparisonOnly
                 ? (payload) => {
                     void saveReadingProgressToServer(pdfReader.bookId!, {
                       progress: payload.progress,

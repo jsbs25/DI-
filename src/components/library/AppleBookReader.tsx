@@ -20,6 +20,7 @@ import {
   Loader2,
   Send,
   CheckCircle2,
+  FileText,
 } from 'lucide-react';
 import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, Language } from '../../types/index.ts';
 import { isRtlLanguage } from './bookEmbedUrl.ts';
@@ -418,6 +419,8 @@ export interface AppleBookReaderProps {
     detail?: ReadingProgressDetail
   ) => void;
   onAnnotationsChange?: (annotations: BookAnnotation[]) => void;
+  /** Opens the preserved original PDF (mode B) for books converted from a PDF. */
+  onOpenOriginal?: () => void;
 }
 
 export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
@@ -435,6 +438,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   onClose,
   onSaveProgress,
   onAnnotationsChange,
+  onOpenOriginal,
 }) => {
   const isZh = lang === 'zh';
   const [prefs, setPrefs] = useState<AppleReaderPrefs>(loadPrefs);
@@ -1913,6 +1917,22 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           >
             <List className="h-4 w-4" />
           </button>
+
+          {onOpenOriginal && (
+            <button
+              type="button"
+              onClick={() => {
+                stopSpiritSpeech();
+                onOpenOriginal();
+              }}
+              className="inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition-opacity hover:opacity-75 cursor-pointer"
+              style={{ color: theme.ink }}
+              title={isZh ? '查看原始 PDF 页面（可缩放、跳页、下载）' : 'View original PDF pages (zoom, jump, download)'}
+            >
+              <FileText className="h-4 w-4" />
+              <span className="hidden sm:inline">{isZh ? '原版' : 'Original'}</span>
+            </button>
+          )}
         </div>
 
         {/* Center: Clean Book Title */}

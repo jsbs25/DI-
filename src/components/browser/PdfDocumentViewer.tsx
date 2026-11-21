@@ -120,6 +120,8 @@ export interface PdfDocumentViewerProps {
   onConvertedToEbook?: (book: Book) => void;
   /** Callback to return to Bookshelf / Library. */
   onClose?: () => void;
+  /** Start in reflow (ebook) or original-page mode. */
+  initialViewMode?: 'reflow' | 'original';
 }
 
 function resolveProxyPdfUrl(rawUrl: string, title: string, download = false): string {
@@ -310,6 +312,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   onServerSaveProgress,
   onConvertedToEbook,
   onClose,
+  initialViewMode,
 }) => {
   const isZh = lang === 'zh';
   const streamUrl = resolveProxyPdfUrl(sourceUrl, title, false);
@@ -325,7 +328,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const [error, setError] = useState('');
 
   // Reflowable Ebook vs Original Page View
-  const [viewMode, setViewMode] = useState<'reflow' | 'original'>('reflow');
+  const [viewMode, setViewMode] = useState<'reflow' | 'original'>(initialViewMode || 'reflow');
   const [extractedPages, setExtractedPages] = useState<Record<number, ExtractedEbookPage>>({});
   const [scrollWindowEnd, setScrollWindowEnd] = useState(3);
   const [ocrLoadingPage, setOcrLoadingPage] = useState<number | null>(null);
@@ -596,6 +599,13 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               ocrApplied: true,
             };
             setExtractedPages((prev) => ({ ...prev, [targetPage]: ocrPage }));
+            if (bookId) {
+              void fetch(`/api/library/books/${encodeURIComponent(bookId)}/ocr-layer`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pageNumber: targetPage, text: data.text }),
+              }).catch(() => {});
+            }
             return ocrPage;
           }
         } catch {
@@ -607,8 +617,41 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
       return extracted;
     },
-    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang]
+    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang, bookId]
   );
+
+  // Restore the persisted OCR text layer so scanned pages already recognised open as text.
+  useEffect(() => {
+    if (!pdfProxy || !bookId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/library/books/${encodeURIComponent(bookId)}/ocr-layer`);
+        const data = await res.json();
+        if (cancelled || !res.ok || !data?.success || !data.pages) return;
+        const restored: Record<number, ExtractedEbookPage> = {};
+        for (const [key, entry] of Object.entries(data.pages as Record<string, { text?: string }>)) {
+          const pageNum = Number(key);
+          const text = typeof entry?.text === 'string' ? entry.text.trim() : '';
+          if (!text || !Number.isInteger(pageNum) || pageNum < 1 || pageNum > pdfProxy.numPages) continue;
+          restored[pageNum] = {
+            pageNumber: pageNum,
+            dir: /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr',
+            blocks: parseOcrMarkdownToBlocks(text, pageNum),
+            plainText: text,
+            isLikelyScanned: false,
+            ocrApplied: true,
+          };
+        }
+        if (Object.keys(restored).length) setExtractedPages((prev) => ({ ...prev, ...restored }));
+      } catch {
+        // Layer is optional
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfProxy, bookId]);
 
   // Extract active window of pages whenever pdfProxy / pageNumber / layout changes
   // Extract structured pages strictly for the active virtual window (segmented on-demand loading)

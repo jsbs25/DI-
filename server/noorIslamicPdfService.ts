@@ -15,7 +15,9 @@ import { buildTextProcessingRecord, decodeBookTextBytes } from '../src/utils/boo
 type DataStore = typeof appStore;
 
 const ISLAMHOUSE_API_BASE = 'https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main';
-const PDF_VAULT_DIR = path.resolve(process.cwd(), 'data', 'pdfs');
+const PDF_VAULT_DIR = process.env.EARTH_ONE_PDF_VAULT_DIR
+  ? path.resolve(process.env.EARTH_ONE_PDF_VAULT_DIR)
+  : path.resolve(process.cwd(), 'data', 'pdfs');
 const VOCAB_STORE_PATH = path.resolve(process.cwd(), 'data', 'vocabulary_bank.json');
 
 export interface SavedVocabItem {
@@ -1402,6 +1404,64 @@ export function registerNoorIslamicLibraryRoutes(
 
   app.post('/api/library/islamic/upload-pdf', handleLocalBookUpload);
   app.post('/api/library/upload-pdf', handleLocalBookUpload);
+
+  // 4a. Durable OCR text layer for scanned PDF pages. Stored beside the original PDF in the vault
+  // (never inside the PDF and never replacing book chapters) so original pages stay comparable.
+  const ocrLayerFile = (bookId: string) =>
+    path.join(PDF_VAULT_DIR, `ocr_${crypto.createHash('sha1').update(bookId).digest('hex').slice(0, 16)}.json`);
+  type OcrLayer = {
+    version: 1;
+    bookId: string;
+    pages: Record<string, { text: string; engine: string; createdAt: string; chars: number; quality: string }>;
+  };
+  const readOcrLayer = (bookId: string): OcrLayer => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(ocrLayerFile(bookId), 'utf8'));
+      if (parsed && parsed.bookId === bookId && parsed.pages && typeof parsed.pages === 'object') return parsed;
+    } catch {
+      // No layer yet
+    }
+    return { version: 1, bookId, pages: {} };
+  };
+
+  app.get('/api/library/books/:id/ocr-layer', (req: Request, res: Response) => {
+    const book = store.books.find((b: Book) => b.id === req.params.id);
+    if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+    const layer = readOcrLayer(book.id);
+    return res.json({ success: true, pages: layer.pages });
+  });
+
+  app.post('/api/library/books/:id/ocr-layer', (req: Request, res: Response) => {
+    const book = store.books.find((b: Book) => b.id === req.params.id);
+    if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+    const pageNumber = Number(req.body?.pageNumber);
+    const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 20000) {
+      return res.status(400).json({ success: false, error: 'Invalid page number' });
+    }
+    if (!rawText.trim() || rawText.length > 40000) {
+      return res.status(400).json({ success: false, error: 'OCR text is empty or too long' });
+    }
+    const cleaned = cleanBookTextWithReport(rawText, { preserveBlankLines: true, stripMarkup: false }).text;
+    const quality = buildTextProcessingRecord({ sourceFormat: 'pdf', text: cleaned }).quality;
+    try {
+      fs.mkdirSync(PDF_VAULT_DIR, { recursive: true });
+      const layer = readOcrLayer(book.id);
+      layer.pages[String(pageNumber)] = {
+        text: cleaned,
+        engine: typeof req.body?.engine === 'string' ? req.body.engine.slice(0, 60) : 'one-ai-vision-ocr',
+        createdAt: new Date().toISOString(),
+        chars: cleaned.length,
+        quality: quality?.grade || 'unknown',
+      };
+      const target = ocrLayerFile(book.id);
+      fs.writeFileSync(`${target}.tmp`, JSON.stringify(layer));
+      fs.renameSync(`${target}.tmp`, target);
+      return res.json({ success: true, pageNumber, pages: Object.keys(layer.pages).length });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save OCR layer' });
+    }
+  });
 
   // 4b. Persist whole-book converted electronic chapters back onto an existing PDF book
   app.post('/api/library/books/:id/ebook-chapters', (req: Request, res: Response) => {
