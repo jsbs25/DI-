@@ -23,60 +23,10 @@ export const AppDock: React.FC<Props> = ({ currentTab, onSelectTab, lang, hidden
 
   return (
     <div className={hidden ? 'hidden' : 'block'}>
-      {/* Desktop Left Paradise Spatial Dock */}
+      {/* Bottom Spatial Dock */}
       <nav
-        aria-label={lang === 'zh' ? '主空间导航' : 'Primary spatial dock'}
-        className={`pointer-events-auto fixed left-3 top-1/2 z-50 hidden max-h-[calc(100dvh-6rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-2xl border border-[#244e41]/14 dark:border-[#d6b77f]/16 bg-[#faf7f0]/88 dark:bg-[#111b26]/86 p-1.5 backdrop-blur-2xl saturate-150 shadow-[0_14px_38px_rgba(24,42,33,0.14)] dark:shadow-[0_20px_50px_rgba(4,9,16,0.58)] [scrollbar-width:none] ${hideDesktopDock ? 'hidden' : 'md:flex'}`}
-      >
-        {items.map((it) => {
-          const Icon = it.icon as any;
-          const active = currentTab === it.tab;
-          return (
-            <button
-              key={it.tab}
-              type="button"
-              onClick={() => onSelectTab(it.tab)}
-              title={label(it)}
-              aria-current={active ? 'page' : undefined}
-              className={`group relative flex h-11 w-11 items-center justify-center rounded-xl border transition-all duration-200 cursor-pointer ${
-                active
-                  ? 'border-[#247864]/35 dark:border-[#d6b77f]/45 bg-[#247864]/12 dark:bg-[#d6b77f]/14 text-[#1d3b31] dark:text-[#f5f1e8] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
-                  : 'border-transparent bg-transparent text-[#55665e] dark:text-[#96a4ae] hover:-translate-y-0.5 hover:border-[#244e41]/14 dark:hover:border-[#d6b77f]/22 hover:bg-[#244e41]/[0.05] dark:hover:bg-white/[0.06] hover:text-[#1f2e27] dark:hover:text-[#f5f1e8]'
-              }`}
-            >
-              {active && (
-                <span
-                  className="absolute left-0.5 top-2.5 bottom-2.5 w-[2px] rounded-full bg-[#247864] dark:bg-[#d6b77f]"
-                  aria-hidden="true"
-                />
-              )}
-              <Icon className="h-[19px] w-[19px] transition-transform duration-200 group-hover:scale-105" />
-              <span className="pointer-events-none absolute left-[calc(100%+12px)] whitespace-nowrap rounded-lg border border-[#244e41]/14 dark:border-[#d6b77f]/18 bg-[#faf7f0]/96 dark:bg-[#111b26]/96 px-2.5 py-1 text-[11px] font-medium tracking-wide text-[#1f2e27] dark:text-[#f5f1e8] opacity-0 -translate-x-1 shadow-lg transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0">
-                {label(it)}
-              </span>
-            </button>
-          );
-        })}
-
-        <div className="mx-2 my-0.5 h-px bg-[#244e41]/12 dark:bg-white/10" />
-
-        <button
-          type="button"
-          onClick={() => setMoreOpen(true)}
-          title={lang === 'zh' ? '更多模块' : 'More Spaces'}
-          className="group relative flex h-11 w-11 items-center justify-center rounded-xl border border-transparent text-[#55665e] dark:text-[#96a4ae] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#244e41]/14 dark:hover:border-[#d6b77f]/22 hover:bg-[#244e41]/[0.05] dark:hover:bg-white/[0.06] hover:text-[#1f2e27] dark:hover:text-[#f5f1e8] cursor-pointer"
-        >
-          <MoreHorizontal className="h-[19px] w-[19px] transition-transform duration-200 group-hover:scale-105" />
-          <span className="pointer-events-none absolute left-[calc(100%+12px)] whitespace-nowrap rounded-lg border border-[#244e41]/14 dark:border-[#d6b77f]/18 bg-[#faf7f0]/96 dark:bg-[#111b26]/96 px-2.5 py-1 text-[11px] font-medium tracking-wide text-[#1f2e27] dark:text-[#f5f1e8] opacity-0 -translate-x-1 shadow-lg transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0">
-            {lang === 'zh' ? '更多' : 'More'}
-          </span>
-        </button>
-      </nav>
-
-      {/* Mobile Bottom Spatial Dock */}
-      <nav
-        aria-label={lang === 'zh' ? '移动端主导航' : 'Mobile spatial dock'}
-        className={`pointer-events-auto fixed inset-x-0 bottom-0 z-50 ${hideMobileDock ? 'hidden' : 'md:hidden'}`}
+        aria-label={lang === 'zh' ? '主导航' : 'Primary navigation'}
+        className={`pointer-events-auto fixed inset-x-0 bottom-0 z-50 ${hideMobileDock ? 'hidden' : ''}`}
       >
         <div className="mx-auto flex max-w-xl items-center justify-around border-t border-[#244e41]/12 dark:border-[#d6b77f]/15 bg-[#faf7f0]/90 dark:bg-[#111b26]/88 px-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-2xl saturate-150 shadow-sm">
           {items.slice(0, 5).map((it) => {

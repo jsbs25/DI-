@@ -839,7 +839,6 @@ export default function App() {
         lang={lang}
         hidden={false}
         hideMobileDock={isNarrowViewport && currentTab === 'chat' && mobileChatOpen}
-        hideDesktopDock={false}
       />
 
       {!isSpaceExperience && (
