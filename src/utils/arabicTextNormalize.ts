@@ -241,7 +241,8 @@ export function reverseArabicLine(line: string): string {
   return reversedTokens.join('');
 }
 
-const BRACKET_PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}', '«': '»', '﴾': '﴿' };
+// Ornate Quranic brackets ﴿ ﴾ are not bidi-mirrored, so PDFs never invert them; leave them out.
+const BRACKET_PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}', '«': '»' };
 const CLOSING_BRACKETS: Record<string, string> = Object.fromEntries(Object.entries(BRACKET_PAIRS).map(([o, c]) => [c, o]));
 
 function bracketsBalanced(line: string): boolean | null {
@@ -267,7 +268,7 @@ function bracketsBalanced(line: string): boolean | null {
 export function fixInvertedRtlBrackets(line: string): string {
   if (!line || !containsArabic(line) || bracketsBalanced(line) !== false) return line;
   const mirrored = Array.from(line)
-    .map((ch) => (MIRROR_BRACKET_MAP[ch] && ch !== '<' && ch !== '>' ? MIRROR_BRACKET_MAP[ch] : ch))
+    .map((ch) => (BRACKET_PAIRS[ch] || CLOSING_BRACKETS[ch] ? MIRROR_BRACKET_MAP[ch] : ch))
     .join('');
   return bracketsBalanced(mirrored) === true ? mirrored : line;
 }
