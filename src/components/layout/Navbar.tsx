@@ -193,7 +193,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         className={`fixed inset-x-0 top-0 z-[55] px-2.5 pt-[max(0.35rem,env(safe-area-inset-top))] sm:px-5 sm:pt-[max(0.65rem,env(safe-area-inset-top))] ${
           isGardenHome
             ? 'pointer-events-none'
-            : 'pointer-events-auto border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0]/94 dark:bg-[#0d141e]/94 backdrop-blur-md pb-2 sm:pb-2.5'
+            : 'pointer-events-auto border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0] dark:bg-[#0d141e] pb-2 sm:pb-2.5'
         }`}
       >
         {isGardenHome && (

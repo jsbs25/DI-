@@ -650,7 +650,7 @@ export default function App() {
         {currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
-            className="fixed inset-0 z-[77] bg-slate-950/28 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
             aria-hidden="true"
           />

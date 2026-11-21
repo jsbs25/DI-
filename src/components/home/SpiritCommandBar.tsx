@@ -107,14 +107,14 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
     return null;
   }
 
-  // Unified surface styles — Apple VisionOS / macOS frosted glass calibrated to Day vs Night sanctuary
+  // Unified surface styles — crisp solid surfaces (no backdrop-filter over WebGL on iOS)
   const glassBarCls = isDay
-    ? 'border-white/75 bg-[#faf7f1]/84 text-[#18261f] shadow-[0_12px_34px_rgba(18,30,24,0.16)] backdrop-blur-2xl ring-1 ring-inset ring-white/55'
-    : 'border-white/16 bg-[#0f1722]/78 text-[#f4f0e8] shadow-[0_16px_42px_rgba(2,6,12,0.48)] backdrop-blur-2xl ring-1 ring-inset ring-white/[0.06]';
+    ? 'border-white/75 bg-[#faf7f1]/96 text-[#18261f] shadow-[0_12px_34px_rgba(18,30,24,0.16)] ring-1 ring-inset ring-white/55'
+    : 'border-white/16 bg-[#0f1722]/95 text-[#f4f0e8] shadow-[0_16px_42px_rgba(2,6,12,0.48)] ring-1 ring-inset ring-white/[0.06]';
 
   const glassSheetCls = isDay
-    ? 'border-white/75 bg-[#fbf8f2]/90 text-[#192620] shadow-[0_18px_46px_rgba(18,30,24,0.18)] backdrop-blur-2xl ring-1 ring-inset ring-white/60'
-    : 'border-white/16 bg-[#101824]/86 text-[#f4f0e8] shadow-[0_20px_50px_rgba(2,6,12,0.54)] backdrop-blur-2xl ring-1 ring-inset ring-white/[0.06]';
+    ? 'border-white/75 bg-[#fbf8f2]/98 text-[#192620] shadow-[0_18px_46px_rgba(18,30,24,0.18)] ring-1 ring-inset ring-white/60'
+    : 'border-white/16 bg-[#101824]/96 text-[#f4f0e8] shadow-[0_20px_50px_rgba(2,6,12,0.54)] ring-1 ring-inset ring-white/[0.06]';
 
   const iconBtnCls = isDay
     ? 'text-[#31443b]/85 hover:bg-black/[0.07] hover:text-[#14201a]'

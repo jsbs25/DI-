@@ -169,16 +169,12 @@ html.dark {
 
 @layer components {
   .eo-glass {
-    background: var(--color-hud-surface);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+    background: var(--color-hud-surface-strong);
     border: 1px solid var(--color-one-border);
     box-shadow: var(--shadow-one-sm);
   }
   .eo-glass-strong {
     background: var(--color-hud-surface-strong);
-    backdrop-filter: blur(22px);
-    -webkit-backdrop-filter: blur(22px);
     border: 1px solid var(--color-one-border-strong);
     box-shadow: var(--shadow-one-md);
   }
