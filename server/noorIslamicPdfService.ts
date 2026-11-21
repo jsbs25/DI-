@@ -1492,6 +1492,7 @@ export function registerNoorIslamicLibraryRoutes(
     book.textProcessing = buildTextProcessingRecord({
       sourceFormat: 'pdf',
       text: sanitizedChapters.map((c) => c.content).join('\n\n'),
+      originalFile: book.textProcessing?.originalFile,
     });
     if (language === 'ar' || language === 'zh' || language === 'en') {
       book.language = language;
