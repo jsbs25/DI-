@@ -111,7 +111,7 @@ function joinVisualLineItems(items: TextSpanItem[], isRtl: boolean, avgFontSize:
     prevItem = item;
   }
 
-  return out.replace(/[ \t]{2,}/g, ' ').trim();
+  return sanitizeImportedBookText(out, { preserveBlankLines: false });
 }
 
 function joinWrappedLines(lines: string[], isRtl: boolean): string {
@@ -297,12 +297,27 @@ export async function extractStructuredPdfPage(
   }
 
   // Filter out standalone page numbers, folios, and pure symbol/separator noise anywhere on the page
+  // Remove repeated running headers/footers that appear as short lines at page edges.
+  const edgeCounts = new Map<string, number>();
+  for (const line of lines) {
+    const t = sanitizeImportedBookText(line.text, { preserveBlankLines: false }).toLowerCase();
+    if (!t || t.length > 90) continue;
+    const nearEdge = line.y < viewport.height * 0.1 || line.y > viewport.height * 0.9;
+    if (nearEdge) edgeCounts.set(t, (edgeCounts.get(t) || 0) + 1);
+  }
+
   const filteredLines = lines.filter((line) => {
     const trimmed = sanitizeImportedBookText(line.text, { preserveBlankLines: false });
     if (!trimmed) return false;
     line.text = trimmed;
-    const isStandaloneNum = /^[-–—()[\]\s]*(?:第\s*[\d一二三四五六七八九十百千万]+\s*页|page\s*\d+|p\.?\s*\d+|صفحة\s*[\d٠-٩]+|ص\s*[:.]?\s*[\d٠-٩]+|[\d٠-٩]{1,4}|[ivxlcdm]{2,5})[-–—()[\]\s]*$/i.test(trimmed);
+    const isStandaloneNum =
+      /^[-–—()[\]\s]*(?:第\s*[\d一二三四五六七八九十百千万]+\s*[页頁]|page\s*\d+|p\.?\s*\d+|صفحة\s*[\d٠-٩]+|ص\s*[:.]?\s*[\d٠-٩]+|[\d٠-٩]{1,4}|[ivxlcdm]{1,6})[-–—()[\]\s]*$/i.test(
+        trimmed
+      );
     if (isStandaloneNum) return false;
+    const nearEdge = line.y < viewport.height * 0.1 || line.y > viewport.height * 0.9;
+    const edgeKey = trimmed.toLowerCase();
+    if (nearEdge && (edgeCounts.get(edgeKey) || 0) >= 2 && trimmed.length <= 70) return false;
     return true;
   });
 
@@ -739,10 +754,10 @@ export async function convertPdfDocumentToEbook(
     message: '正在整理电子书目录并保存到书架…',
   });
 
-  const extractedTotal = cleanPages + ocrPages;
-  const coverageRatio = totalPages > 0 ? extractedTotal / totalPages : 0;
+  const coverageRatio = totalPages > 0 ? cleanPages / totalPages : 0;
+  // Strict quality gate for external/Arabic PDFs: only convert when text extraction is highly reliable.
   const isFullElectronicCoverage =
-    totalPages > 0 && (totalPages <= 3 ? extractedTotal >= 1 : coverageRatio >= 0.72);
+    totalPages > 0 && (totalPages <= 2 ? cleanPages >= 1 : coverageRatio >= 0.9 && scannedOrGarbledPages.length <= Math.ceil(totalPages * 0.1));
 
   const chapters = isFullElectronicCoverage
     ? assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle)

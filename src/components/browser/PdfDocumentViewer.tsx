@@ -396,6 +396,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
+  const activeExtractedPage = extractedPages[pageNumber];
+
   const updatePrefs = useCallback((patch: Partial<ReaderPreferences>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -561,7 +563,14 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       }
 
       const extracted = existing || (await extractStructuredPdfPage(pdfProxy, targetPage));
+      const hasUsableText = extracted.plainText.trim().length >= 24 && !extracted.isLikelyScanned;
+      const shouldUseOriginal = extracted.isLikelyScanned || extracted.extractionIssue === 'garbled_arabic' || extracted.extractionIssue === 'garbled_numeric';
       setExtractedPages((prev) => ({ ...prev, [targetPage]: extracted }));
+
+      // For Arabic/garbled external PDFs, default to authentic original page rendering.
+      if (shouldUseOriginal && viewMode === 'reflow') {
+        setViewMode('original');
+      }
 
       // Automatically adjust font choice if page is Arabic and user hasn't picked an Arabic font
       if (extracted.dir === 'rtl' && targetPage === pageNumber && !prefs.fontFamily.endsWith('_ar')) {
@@ -607,7 +616,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
       return extracted;
     },
-    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang]
+    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang, viewMode]
   );
 
   // Extract active window of pages whenever pdfProxy / pageNumber / layout changes
@@ -2017,6 +2026,26 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           {/* REFLOWABLE EBOOK MODE — Classical Open-Book Paper Sheet Layout */}
           {!error && pdfProxy && viewMode === 'reflow' && (
             <div className="mx-auto w-full px-3 sm:px-6 py-5 sm:py-8 pb-28">
+              {activeExtractedPage && (activeExtractedPage.isLikelyScanned || activeExtractedPage.extractionIssue) && (
+                <div className="mx-auto mb-4 max-w-[920px] rounded-xl border px-4 py-3 text-xs leading-relaxed" style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}>
+                  <div className="font-medium" style={{ color: palette.ink }}>
+                    {isZh ? '已优先保护原版排版' : 'Original layout protected'}
+                  </div>
+                  <div className="mt-1">
+                    {isZh
+                      ? '检测到该 PDF 文本层可能乱码、散字或为扫描版。为避免阿拉伯文字显示错误，已建议使用“原版页”阅读；可继续尝试 AI 识字/OCR 转电子版。'
+                      : 'This PDF text layer appears scanned/garbled. Original page rendering is recommended to preserve Arabic glyphs; you can still try AI OCR conversion.'}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setViewMode('original')} className="rounded-lg border px-3 py-1.5 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
+                      {isZh ? '切换原版页' : 'Original Page'}
+                    </button>
+                    <button type="button" onClick={() => void ensurePageExtracted(pageNumber, true)} className="rounded-lg border px-3 py-1.5 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
+                      {isZh ? 'AI 识字本页' : 'AI OCR Page'}
+                    </button>
+                  </div>
+                </div>
+              )}
               <article
                 className="mx-auto w-full rounded-[14px] py-8 sm:py-11 transition-all"
                 style={{
