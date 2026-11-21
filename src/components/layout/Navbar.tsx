@@ -182,9 +182,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const surfaceChip = isGardenHome
     ? isGardenDay
-      ? 'border-[#1d2d25]/14 bg-[#f3eee4]/92 text-[#1b2b23] hover:bg-[#f8f4ec] shadow-[0_6px_18px_rgba(16,28,22,0.14)]'
-      : 'border-white/12 bg-[#0f1722]/88 text-[#f5f1e8] hover:bg-[#162231]/94 shadow-[0_8px_22px_rgba(2,6,12,0.38)]'
-    : 'border-[#23362c]/12 dark:border-white/[0.14] bg-[#fcfaf5]/95 dark:bg-[#101924]/94 text-[#1b2b23] dark:text-[#f5f1e8] hover:bg-white dark:hover:bg-[#182534] shadow-[0_6px_18px_rgba(20,34,27,0.08)] dark:shadow-[0_10px_24px_rgba(0,0,0,0.36)]';
+      ? 'border-[#1d2d25]/14 bg-[#f3eee4] text-[#1b2b23] hover:bg-[#f8f4ec] shadow-[0_6px_18px_rgba(16,28,22,0.14)]'
+      : 'border-white/12 bg-[#0f1722]/96 text-[#f5f1e8] hover:bg-[#162231] shadow-[0_8px_22px_rgba(2,6,12,0.38)]'
+    : 'border-[#23362c]/12 dark:border-white/[0.14] bg-[#fcfaf5] dark:bg-[#101924]/97 text-[#1b2b23] dark:text-[#f5f1e8] hover:bg-white dark:hover:bg-[#182534] shadow-[0_6px_18px_rgba(20,34,27,0.08)] dark:shadow-[0_10px_24px_rgba(0,0,0,0.36)]';
 
   return (
     <>

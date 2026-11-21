@@ -1231,10 +1231,10 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const currentClockLabel = formatClockTime(timeOfDay);
   const activeWeatherMeta = WEATHER_OPTIONS.find((w) => w.id === activeWeather) || WEATHER_OPTIONS[0];
   const isDayUi = agentSnap.gardenDaylight > 0.44;
-  // Glare-free natural stone/obsidian surfaces (no backdrop-blur or bright white rings over WebGL)
+  // Glare-free solid surfaces for crisp text on iPad/iPhone (avoid backdrop-filter over WebGL)
   const dockShellCls = isDayUi
-    ? 'border-[#1d2d25]/14 bg-[#f3eee4]/92 text-[#1d2b24] shadow-[0_6px_18px_rgba(16,28,22,0.14)]'
-    : 'border-white/12 bg-[#0f1722]/88 text-[#f2eee6] shadow-[0_8px_22px_rgba(4,8,14,0.34)]';
+    ? 'border-[#1d2d25]/14 bg-[#f3eee4] text-[#1d2b24] shadow-[0_6px_18px_rgba(16,28,22,0.14)]'
+    : 'border-white/12 bg-[#0f1722]/96 text-[#f2eee6] shadow-[0_8px_22px_rgba(4,8,14,0.34)]';
   const dockBorderCls = isDayUi ? 'border-black/10' : 'border-white/10';
   const dockDividerCls = isDayUi ? 'divide-black/10' : 'divide-white/12';
   const dockPillCls = isDayUi
@@ -1313,10 +1313,11 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         </div>
       )}
 
-      {/* Top-Center Clock, Location & Live Weather Pill — compact, aligned, glare-free */}
+      {/* Top-Center Clock, Location & Live Weather Pill — crisp, aligned, no-backdrop-blur */}
       <div
-        className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(0.35rem,env(safe-area-inset-top))] sm:top-[max(0.65rem,env(safe-area-inset-top))] z-[56] flex flex-col items-center gap-2 max-w-[calc(100vw-7.5rem)] sm:max-w-[calc(100vw-13rem)] lg:max-w-[calc(100vw-24rem)]"
+        className="pointer-events-none fixed inset-x-0 top-[max(0.35rem,env(safe-area-inset-top))] sm:top-[max(0.65rem,env(safe-area-inset-top))] z-[56] flex justify-center px-[4.75rem] sm:px-[7.5rem] lg:px-[13rem]"
       >
+        <div className="flex w-full max-w-[22rem] sm:max-w-[28rem] lg:max-w-[36rem] flex-col items-center gap-2 [transform:translateZ(0)]">
         <div className={`pointer-events-auto inline-flex h-9 sm:h-10 max-w-full items-center rounded-full border divide-x overflow-hidden transition-colors ${dockShellCls} ${dockDividerCls}`}>
           <button
             type="button"
@@ -1608,6 +1609,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
