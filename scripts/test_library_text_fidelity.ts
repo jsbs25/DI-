@@ -110,6 +110,9 @@ function legacyEncoder(encoding: 'gb18030' | 'windows-1256') {
   }
   check('UTF-16LE BOM', decodeBookTextBytes(u16).text === mixed);
 
+  const rareZh = '亍丌兀丐廿卅丕亘丞鬲孬噩丨禺丿匕乇夭爻卮氐囟胤馗毓睾鼗丶亟鼐乜乩亓芈孛啬嘏仄厍厝厣厥厮靥赝匚叵匦匮匾赜卦卣';
+  const rare = decodeBookTextBytes(legacyEncoder('gb18030')(rareZh));
+  check('GB2312 text with rare hanzi detected as gb18030', rare.encoding === 'gb18030' && rare.text === rareZh, rare);
   const big5Text = '第一回 宴桃園豪傑三結義，斬黃巾英雄首立功。話說天下大勢，分久必合，合久必分。';
   const big5 = decodeBookTextBytes(pairEncoder('big5')(big5Text));
   check('Big5 Traditional Chinese detected', big5.encoding === 'big5' && big5.text === big5Text, big5);

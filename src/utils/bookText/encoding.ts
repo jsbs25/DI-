@@ -103,21 +103,21 @@ function cp1256ArabicRatio(bytes: Uint8Array): number {
   return nonAscii ? arabic / nonAscii : 0;
 }
 
-/** Share of GBK double-byte pairs that fall in the GB2312 level-1 (frequent hanzi) block. */
-function gbFrequentPairRatio(bytes: Uint8Array): number {
+/** Share of double-byte pairs lying entirely in the GB2312 block (lead A1–F7, trail A1–FE). */
+function gb2312PairRatio(bytes: Uint8Array): number {
   let pairs = 0;
-  let frequent = 0;
+  let inBlock = 0;
   for (let i = 0; i < bytes.length - 1; i += 1) {
     const b = bytes[i];
     if (b < 0x81) continue;
     const t = bytes[i + 1];
     if (t >= 0x40 && t <= 0xfe) {
       pairs += 1;
-      if (b >= 0xb0 && b <= 0xd7 && t >= 0xa1) frequent += 1;
+      if (b >= 0xa1 && b <= 0xf7 && t >= 0xa1) inBlock += 1;
       i += 1;
     }
   }
-  return pairs ? frequent / pairs : 0;
+  return pairs ? inBlock / pairs : 0;
 }
 
 // Very frequent hanzi (simplified + traditional forms) and kana, used to judge which legacy CJK
@@ -187,11 +187,15 @@ export function decodeBookTextBytes(
 
   // GB18030 accepts almost any byte sequence, so compare candidates by how much real prose
   // (frequent hanzi / kana) each decoding yields instead of taking the first that decodes.
+  const gbRatio = gb2312PairRatio(bytes);
   let best: { encoding: 'gb18030' | 'big5' | 'shift_jis'; score: number } | null = null;
   for (const candidate of ['gb18030', 'big5', 'shift_jis'] as const) {
     const decoded = tryDecode(bytes, candidate, true);
     if (decoded === null) continue;
-    const score = frequentCharRatio(decoded, candidate) + (candidate === 'gb18030' ? gbFrequentPairRatio(bytes) * 0.05 : 0);
+    // Real GB2312 prose keeps every pair inside the GB2312 block even when its characters are rare;
+    // Big5 (trail bytes 40–7E) and Shift_JIS (leads 81–9F) almost never do.
+    const gbBonus = candidate === 'gb18030' ? (gbRatio >= 0.98 ? 0.3 : gbRatio * 0.05) : 0;
+    const score = frequentCharRatio(decoded, candidate) + gbBonus;
     if (!best || score > best.score) best = { encoding: candidate, score };
   }
   if (best && best.score >= 0.15) return build(bytes, best.encoding, Math.min(0.9, 0.5 + best.score), 'heuristic');
