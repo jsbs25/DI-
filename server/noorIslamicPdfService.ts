@@ -468,44 +468,65 @@ async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<Is
   }
 }
 
-/** Shamela (المكتبة الشاملة) — public search API */
+/** Shamela (المكتبة الشاملة) — HTML search fallback (public API endpoint varies) */
 async function searchShamelaBooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
   const q = query.trim();
   if (!q) return [];
-  try {
-    const res = await fetch(`https://shamela.ws/api/search?q=${encodeURIComponent(q)}&page=1&limit=${Math.min(10, limit)}`, {
-      headers: { 'User-Agent': 'EarthOne-Library/1.0 (+https://earthone.world)', Accept: 'application/json' },
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!res.ok) return [];
-    const data: any = await res.json().catch(() => null);
-    const rows: any[] = Array.isArray(data?.data) ? data.data : Array.isArray(data?.books) ? data.books : Array.isArray(data) ? data : [];
-    const out: IslamicPdfBookItem[] = [];
-    for (const row of rows.slice(0, limit)) {
-      const title = String(row?.name || row?.title || row?.book_name || '').trim();
-      if (!title) continue;
-      const author = String(row?.author?.name || row?.author_name || row?.author || 'مؤلف').trim();
-      const bookId = String(row?.id || row?.book_id || '').trim();
-      const sourcePageUrl = bookId ? `https://shamela.ws/book/${bookId}` : `https://shamela.ws/search?q=${encodeURIComponent(q)}`;
-      const desc = String(row?.description || row?.betaka || 'كتاب من المكتبة الشاملة، متاح للقراءة على المصدر.').slice(0, 240);
-      out.push({
-        id: `shamela_${bookId || crypto.createHash('md5').update(title + author).digest('hex').slice(0, 10)}`,
-        title,
-        author,
-        description: desc,
-        language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en',
-        contentType: 'books',
-        source: 'shamela' as any,
-        sourceName: 'المكتبة الشاملة · Shamela',
-        attachments: [],
-        sourcePageUrl,
-        coverImage: '/assets/library/cover-arabian-nights.jpg',
+  const endpoints = [
+    `https://shamela.ws/api/search?q=${encodeURIComponent(q)}&page=1&limit=${Math.min(10, limit)}`,
+    `https://shamela.ws/search?search=${encodeURIComponent(q)}`,
+  ];
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        headers: { 'User-Agent': 'Mozilla/5.0 EarthOne-Library/1.0 (+https://earthone.world)', Accept: 'text/html,application/json' },
+        signal: AbortSignal.timeout(9000),
       });
-    }
-    return out;
-  } catch {
-    return [];
+      if (!res.ok) continue;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const data: any = await res.json().catch(() => null);
+        const rows: any[] = Array.isArray(data?.data) ? data.data : Array.isArray(data?.books) ? data.books : Array.isArray(data) ? data : [];
+        const out: IslamicPdfBookItem[] = [];
+        for (const row of rows.slice(0, limit)) {
+          const title = String(row?.name || row?.title || row?.book_name || '').trim();
+          if (!title) continue;
+          const author = String(row?.author?.name || row?.author_name || row?.author || 'مؤلف').trim();
+          const bookId = String(row?.id || row?.book_id || '').trim();
+          const sourcePageUrl = bookId ? `https://shamela.ws/book/${bookId}` : `https://shamela.ws/search?q=${encodeURIComponent(q)}`;
+          const desc = String(row?.description || row?.betaka || 'كتاب من المكتبة الشاملة.').slice(0, 240);
+          out.push({
+            id: `shamela_${bookId || crypto.createHash('md5').update(title + author).digest('hex').slice(0, 10)}`,
+            title, author, description: desc, language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books',
+            source: 'shamela' as any, sourceName: 'المكتبة الشاملة · Shamela', attachments: [], sourcePageUrl,
+            coverImage: '/assets/library/cover-arabian-nights.jpg',
+          });
+        }
+        if (out.length) return out;
+      } else {
+        const html = await res.text();
+        const out: IslamicPdfBookItem[] = [];
+        const linkRe = /href="\/book\/(\d+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        const seen = new Set<string>();
+        let m: RegExpExecArray | null;
+        while ((m = linkRe.exec(html)) && out.length < limit) {
+          const bid = m[1];
+          if (seen.has(bid)) continue;
+          seen.add(bid);
+          const title = m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+          if (!title || title.length < 2) continue;
+          out.push({
+            id: `shamela_${bid}`, title, author: 'المكتبة الشاملة', description: 'كتاب من المكتبة الشاملة.', 
+            language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books',
+            source: 'shamela' as any, sourceName: 'المكتبة الشاملة · Shamela', attachments: [],
+            sourcePageUrl: `https://shamela.ws/book/${bid}`, coverImage: '/assets/library/cover-arabian-nights.jpg',
+          });
+        }
+        if (out.length) return out;
+      }
+    } catch {}
   }
+  return [];
 }
 
 /** Waqfeya (المكتبة الوقفية) — HTML search fallback */
