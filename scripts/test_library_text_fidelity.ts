@@ -110,6 +110,7 @@ function legacyEncoder(encoding: 'gb18030' | 'windows-1256') {
   }
   const multi = sanitizeImportedBookText('Table\n1998\n٣\n第12页\nIV', { preserveBlankLines: true });
   check('standalone numeric lines kept', multi === 'Table\n1998\n٣\n第12页\nIV', multi);
+  check('cid placeholder keeps word boundary', sanitizeImportedBookText('first(cid:42)second') === 'first second');
   check('U+FFFD kept for quality reporting', sanitizeImportedBookText('ab\uFFFDcd').includes('\uFFFD'));
 
   const r = cleanBookTextWithReport('a\u0000b (cid:12)c\r\n\r\n\r\n\r\n**bold** [link](https://x.y)', {});

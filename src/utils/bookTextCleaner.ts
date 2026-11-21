@@ -52,7 +52,8 @@ export function cleanBookTextWithReport(raw: string, options?: BookTextCleanOpti
   text = apply(text, 'normalize_newlines', /\r\n?/g, '\n');
   text = apply(text, 'strip_bom', /^\uFEFF/, '');
   text = apply(text, 'strip_control_chars', /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
-  text = apply(text, 'strip_cid_tokens', /\(cid:\d+\)/gi, '');
+  // Unmapped PDF glyph ids: keep the word boundary (counted in operations for traceability).
+  text = apply(text, 'strip_cid_tokens', /\(cid:\d+\)/gi, ' ');
 
   if (stripMarkup) {
     text = apply(text, 'strip_markdown_markup', /\{\{[^}\n]*\}\}/g, '');
