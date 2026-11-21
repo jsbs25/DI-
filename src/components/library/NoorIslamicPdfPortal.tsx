@@ -217,12 +217,14 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
     const lower = file.name.toLowerCase();
     const isSupported =
       lower.endsWith('.pdf') ||
+      lower.endsWith('.epub') ||
       lower.endsWith('.md') ||
       lower.endsWith('.markdown') ||
       lower.endsWith('.txt') ||
-      file.type === 'application/pdf';
+      file.type === 'application/pdf' ||
+      file.type === 'application/epub+zip';
     if (!isSupported) {
-      setStatusNotice({ text: '支持导入 .pdf、.md 或 .txt 原版书籍到书架。' });
+      setStatusNotice({ text: '支持导入 .epub、.pdf、.md 或 .txt 原版书籍到书架。' });
       return;
     }
     if (file.size > 44 * 1024 * 1024) {
@@ -270,7 +272,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
           title: data.book.title,
           sourceUrl: 'https://www.noor-book.com/',
         });
-      } else if (data.isTextBook && onOpenBook) {
+      } else if ((data.isTextBook || data.isEpubBook) && onOpenBook) {
         onOpenBook(data.book);
       }
     } catch (err: any) {
@@ -392,7 +394,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
               })}
             </div>
             <div className="flex items-center gap-2">
-              <input ref={fileInputRef} type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain" onChange={handleLocalFileUpload} className="hidden" />
+              <input ref={fileInputRef} type="file" accept=".epub,.pdf,.md,.markdown,.txt,application/epub+zip,application/pdf,text/markdown,text/plain" onChange={handleLocalFileUpload} className="hidden" />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -400,7 +402,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                 className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#2d4a3d]/15 bg-white/60 px-3.5 text-xs font-medium text-[#2d4a3d] transition hover:bg-white disabled:opacity-50 dark:border-white/15 dark:bg-white/5 dark:text-[#f3efe6]"
               >
                 {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                <span>{uploading ? '导入中…' : '导入PDF'}</span>
+                <span>{uploading ? '导入中…' : '导入书籍'}</span>
               </button>
               <button
                 type="button"
