@@ -120,6 +120,28 @@ function gbFrequentPairRatio(bytes: Uint8Array): number {
   return pairs ? frequent / pairs : 0;
 }
 
+// Very frequent hanzi (simplified + traditional forms) and kana, used to judge which legacy CJK
+// decoding produced real prose rather than random rare characters.
+const FREQUENT_CJK = new Set(
+  Array.from(
+    '的一是不了在人有我他这這个個们們中来來上大为為和国國地到以说說时時要就出会會可也你对對生能而子那得于於着著下自之年过過发發后後作里裡用道行所然家种種事成方多经經么麼去法学學如都同现現当當没沒动動面起看定天分还還进進好小部其些主样樣理心她本前开開但因只从從想实實日月水山书書长長问問间間见見两兩三十二四五文无無与與民王已者' +
+      '、。，「」『』（）：；！？・ー々'
+  )
+);
+
+function frequentCharRatio(text: string, encoding: 'gb18030' | 'big5' | 'shift_jis'): number {
+  let nonAscii = 0;
+  let frequent = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (cp < 0x80) continue;
+    nonAscii += 1;
+    const isKana = cp >= 0x3040 && cp <= 0x30ff;
+    if (FREQUENT_CJK.has(ch) || (encoding === 'shift_jis' && isKana)) frequent += 1;
+  }
+  return nonAscii ? frequent / nonAscii : 0;
+}
+
 function looksUtf16(bytes: Uint8Array): 'utf-16le' | 'utf-16be' | null {
   const n = Math.min(bytes.length, 4096) & ~1;
   if (n < 8) return null;
@@ -161,18 +183,31 @@ export function decodeBookTextBytes(
   }
 
   const arabicRatio = cp1256ArabicRatio(bytes);
-  const gbRatio = gbFrequentPairRatio(bytes);
   if (arabicRatio >= 0.85) return build(bytes, 'windows-1256', Math.min(0.9, arabicRatio), 'heuristic');
-  if (gbRatio >= 0.6 && tryDecode(bytes, 'gb18030', true) !== null) {
-    return build(bytes, 'gb18030', Math.min(0.9, gbRatio), 'heuristic');
-  }
-  for (const candidate of ['gb18030', 'big5', 'shift_jis'] as const) {
-    if (tryDecode(bytes, candidate, true) !== null) return build(bytes, candidate, 0.5, 'heuristic');
-  }
-  if (arabicRatio >= 0.6) return build(bytes, 'windows-1256', 0.45, 'heuristic');
 
-  // Mostly-UTF-8 with a few corrupt bytes beats a Latin-1 guess when the replacement rate is tiny.
+  // GB18030 accepts almost any byte sequence, so compare candidates by how much real prose
+  // (frequent hanzi / kana) each decoding yields instead of taking the first that decodes.
+  let best: { encoding: 'gb18030' | 'big5' | 'shift_jis'; score: number } | null = null;
+  for (const candidate of ['gb18030', 'big5', 'shift_jis'] as const) {
+    const decoded = tryDecode(bytes, candidate, true);
+    if (decoded === null) continue;
+    const score = frequentCharRatio(decoded, candidate) + (candidate === 'gb18030' ? gbFrequentPairRatio(bytes) * 0.05 : 0);
+    if (!best || score > best.score) best = { encoding: candidate, score };
+  }
+  if (best && best.score >= 0.15) return build(bytes, best.encoding, Math.min(0.9, 0.5 + best.score), 'heuristic');
+  if (arabicRatio >= 0.6) return build(bytes, 'windows-1256', 0.45, 'heuristic');
+  if (best) return build(bytes, best.encoding, 0.35, 'heuristic');
+
+  // UTF-8 with a few corrupt bytes beats a Latin-1 guess only when the file clearly contains
+  // valid multi-byte UTF-8 sequences; otherwise sparse accents (café) are Windows-1252.
   const lenientUtf8 = build(bytes, 'utf-8', 0.4, 'fallback');
-  if (lenientUtf8.replacementCount <= Math.max(2, lenientUtf8.text.length * 0.001)) return lenientUtf8;
+  let validMultibyte = 0;
+  for (const ch of lenientUtf8.text) if (ch.codePointAt(0)! >= 0x80 && ch !== '\uFFFD') validMultibyte += 1;
+  if (
+    lenientUtf8.replacementCount <= Math.max(2, lenientUtf8.text.length * 0.001) &&
+    validMultibyte >= Math.max(1, lenientUtf8.replacementCount * 4)
+  ) {
+    return lenientUtf8;
+  }
   return build(bytes, 'windows-1252', 0.3, 'fallback');
 }

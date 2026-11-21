@@ -26,6 +26,30 @@ function check(name: string, cond: boolean, detail?: unknown) {
   }
 }
 
+function pairEncoder(encoding: 'big5' | 'shift_jis') {
+  const dec = new TextDecoder(encoding);
+  const map = new Map<string, number[]>();
+  for (let hi = 0x81; hi <= 0xfe; hi += 1)
+    for (let lo = 0x40; lo <= 0xfe; lo += 1) {
+      if (lo === 0x7f) continue;
+      const ch = dec.decode(new Uint8Array([hi, lo]));
+      if (ch.length === 1 && ch !== '\uFFFD' && !map.has(ch)) map.set(ch, [hi, lo]);
+    }
+  return (text: string) => {
+    const out: number[] = [];
+    for (const ch of text) {
+      const cp = ch.codePointAt(0)!;
+      if (cp < 0x80) out.push(cp);
+      else {
+        const bytes = map.get(ch);
+        if (!bytes) throw new Error(`cannot encode ${ch} in ${encoding}`);
+        out.push(...bytes);
+      }
+    }
+    return new Uint8Array(out);
+  };
+}
+
 function legacyEncoder(encoding: 'gb18030' | 'windows-1256') {
   const map = new Map<string, number[]>();
   if (encoding === 'windows-1256') {
@@ -85,6 +109,15 @@ function legacyEncoder(encoding: 'gb18030' | 'windows-1256') {
     u16[3 + i * 2] = c >> 8;
   }
   check('UTF-16LE BOM', decodeBookTextBytes(u16).text === mixed);
+
+  const big5Text = '第一回 宴桃園豪傑三結義，斬黃巾英雄首立功。話說天下大勢，分久必合，合久必分。';
+  const big5 = decodeBookTextBytes(pairEncoder('big5')(big5Text));
+  check('Big5 Traditional Chinese detected', big5.encoding === 'big5' && big5.text === big5Text, big5);
+  const sjisText = '吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。';
+  const sjis = decodeBookTextBytes(pairEncoder('shift_jis')(sjisText));
+  check('Shift_JIS Japanese detected', sjis.encoding === 'shift_jis' && sjis.text === sjisText, sjis);
+  const cafe = decodeBookTextBytes(new Uint8Array([...new TextEncoder().encode('The caf'), 0xe9, ...new TextEncoder().encode(' was open all night long and served cr'), 0xe8, ...new TextEncoder().encode('me br'), 0xfb, ...new TextEncoder().encode('l'), 0xe9, 0x2e]));
+  check('sparse Windows-1252 accents not turned into U+FFFD', cafe.encoding === 'windows-1252' && cafe.text.includes('café') && cafe.text.includes('crème brûlé'), cafe);
 
   const declared = decodeBookTextBytes(gbBytes, { declaredCharset: 'text/plain; charset=GBK' });
   check('declared charset honoured', declared.encoding === 'gb18030' && declared.method === 'declared', declared);
