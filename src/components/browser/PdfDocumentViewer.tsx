@@ -1395,9 +1395,9 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     >
       {/* Minimal Apple Books-Grade Top Navigation Bar */}
       <header
-        className="shrink-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b backdrop-blur-xl transition-colors"
+        className="shrink-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b transition-colors"
         style={{
-          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.9)' : 'rgba(255,255,255,0.88)',
+          backgroundColor: palette.isDark ? '#12151b' : '#ffffff',
           borderColor: palette.border,
           paddingTop: 'max(0.4rem, env(safe-area-inset-top))',
           paddingBottom: '0.4rem',
@@ -2548,7 +2548,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               {/* Page-by-page navigation (book-style, ideal for tablet/pen reading) */}
               {prefs.layoutMode === 'paged' && pageCount > 1 && (
                 <nav
-                  className="sticky bottom-0 mt-8 -mx-1 flex items-center justify-between gap-3 border-t px-1 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md"
+                  className="sticky bottom-0 mt-8 -mx-1 flex items-center justify-between gap-3 border-t px-1 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
                   style={{ borderColor: palette.border, backgroundColor: palette.paper }}
                   aria-label={isZh ? '翻页导航' : 'Page navigation'}
                 >
@@ -2646,9 +2646,9 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Floating Selection Action Bar (Translate / Deep Explain / Summarize / Lookup) */}
         {selectionAction && (
           <div
-            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border px-2 py-1.5 shadow-xl backdrop-blur-xl"
+            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border px-2 py-1.5 shadow-xl"
             style={{
-              backgroundColor: palette.isDark ? 'rgba(24,30,39,0.96)' : 'rgba(255,255,255,0.96)',
+              backgroundColor: palette.isDark ? '#181e27' : '#ffffff',
               borderColor: palette.border,
             }}
           >

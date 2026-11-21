@@ -113,6 +113,17 @@ html.dark {
     html, body {
       background-color: #05070b;
     }
+    /* iPad/iPhone Add-to-Home-Screen: avoid blur haze over WebGL under status bar */
+    .backdrop-blur,
+    .backdrop-blur-sm,
+    .backdrop-blur-md,
+    .backdrop-blur-lg,
+    .backdrop-blur-xl,
+    .backdrop-blur-2xl,
+    .backdrop-blur-3xl {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
   }
   @media (max-width: 768px) {
     input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
