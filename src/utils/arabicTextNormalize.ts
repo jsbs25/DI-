@@ -30,13 +30,14 @@ const NORMAL_ARABIC_WORDS = new Set([
   'والله', 'ولم', 'وهو', 'وهي', 'ومن', 'وفي', 'وعلى', 'فإن', 'لأن', 'كما',
 ]);
 
+// Only reversals that are not themselves common Arabic words (e.g. لك, عم, هذه, وهو are excluded).
 const REVERSED_ARABIC_WORDS = new Set([
-  'يف', 'نم', 'ىلع', 'ىلإ', 'ىلا', 'نع', 'هللا', 'لاق', 'نب', 'اذه', 'هذه',
-  'يتلا', 'يذلا', 'ناك', 'تناک', 'تناك', 'نإ', 'نا', 'نأ', 'ال', 'ام', 'مل', 'دق',
-  'وه', 'يه', 'لك', 'وأ', 'وا', 'مث', 'عم', 'نيب', 'دعب', 'لبق', 'ىتح',
-  'اذإ', 'اذا', 'باتك', 'لصف', 'ةروس', 'ةيآ', 'مسب', 'نمحرلا', 'ميحرلا',
+  'يف', 'نم', 'ىلع', 'ىلإ', 'ىلا', 'نع', 'هللا', 'لاق', 'نب', 'اذه', 
+  'يتلا', 'يذلا', 'ناك', 'تناک', 'تناك', 'نإ', 'نأ', 'ال', 'دق',
+  'وه', 'يه', 'وأ', 'مث', 'نيب', 'دعب', 'لبق', 'ىتح',
+  'اذإ', 'باتك', 'لصف', 'ةروس', 'ةيآ', 'مسب', 'نمحرلا', 'ميحرلا',
   'هيلع', 'ملسو', 'يضر', 'ىلاعت', 'باتكلا', 'مالسإلا', 'نآرقلا', 'ملعلا', 'سانلا',
-  'هللاو', 'ملو', 'وهو', 'يهو', 'نمو', 'يفو', 'ىلعو', 'نإف', 'نأل', 'امك',
+  'هللاو', 'ملو', 'يهو', 'نمو', 'يفو', 'ىلعو', 'نإف', 'نأل', 'امك',
 ]);
 
 // Valid 1-letter Arabic words (conjunctions/prepositions)
@@ -119,7 +120,7 @@ export function detectArabicPdfLigatureCorruption(text: string): boolean {
   //    - "إال" / "أال" / "آال" (reversed إلا / ألا / آلا)
   //    - "بإال" / "لإل"->ok, "هّللا", "هلل" after الحمد / سبحان / الشكر / المنة / تبارك / وصلى
   const definiteCorruptRe =
-    /(?:هللا|اإل|األ|اآل|إال|أال|آال|بأال|فأال|والإ|اإلسالم|اإليمان|اإلمام|اإلنسان|الحمد\s+هلل|فالحمد\s+هلل|سبحان\s+هلل|الشكر\s+هلل|المنة\s+هلل|ورحمة\s+هللا|وصلى\s+هللا|بسم\s+هللا|السالم\s+عليكم|عليه\s+السالم|وعليكم\s+السالم|باسالم|صالة\s+الله)/;
+    /(?:هللا|اإل|األ|اآل|إال|أال|آال|بأال|فأال|اإلسالم|اإليمان|اإلمام|اإلنسان|الحمد\s+هلل|فالحمد\s+هلل|سبحان\s+هلل|الشكر\s+هلل|المنة\s+هلل|ورحمة\s+هللا|وصلى\s+هللا|بسم\s+هللا|السالم\s+عليكم|عليه\s+السالم|وعليكم\s+السالم|باسالم|صالة\s+الله)/;
   if (definiteCorruptRe.test(plain)) {
     return true;
   }
@@ -127,10 +128,7 @@ export function detectArabicPdfLigatureCorruption(text: string): boolean {
   // 2. Check combinations of multiple suspect reversed Lam-Alef forms on the same page
   const suspectTokens = [
     /(?:^|\s)هلل(?:\s|[،؛:.]|$)/,
-    /(?:^|\s)فال(?:\s)/,
-    /(?:^|\s)وال(?:\s)/,
     /(?:^|\s)كالم(?:\s|[،؛:.]|$)/,
-    /(?:^|\s)خالف(?:\s|[،؛:.]|$)/,
     /(?:^|\s)صالة(?:\s|[،؛:.]|$)/,
     /(?:^|\s)المية(?:\s|[،؛:.]|$)/,
     /(?:^|\s)ماليين(?:\s|[،؛:.]|$)/,
@@ -138,7 +136,6 @@ export function detectArabicPdfLigatureCorruption(text: string): boolean {
     /(?:^|\s)أعالم(?:\s|[،؛:.]|$)/,
     /(?:^|\s)تالميذ(?:\s|[،؛:.]|$)/,
     /(?:^|\s)مالحظ/,
-    /(?:^|\s)عالمات(?:\s|[،؛:.]|$)/,
   ];
   let suspectHits = 0;
   for (const re of suspectTokens) {
@@ -222,7 +219,7 @@ export function detectArabicVisualReversal(rawText: string): boolean {
     if (base.startsWith('ى') && base.length >= 3) reversedScore += 4;
   }
 
-  return reversedScore >= 6 && reversedScore > normalScore * 1.45;
+  return reversedScore >= 10 && reversedScore > normalScore * 2;
 }
 
 /**
@@ -244,6 +241,55 @@ export function reverseArabicLine(line: string): string {
   return reversedTokens.join('');
 }
 
+const BRACKET_PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}', '«': '»', '﴾': '﴿' };
+const CLOSING_BRACKETS: Record<string, string> = Object.fromEntries(Object.entries(BRACKET_PAIRS).map(([o, c]) => [c, o]));
+
+function bracketsBalanced(line: string): boolean | null {
+  const stack: string[] = [];
+  let seen = false;
+  for (const ch of line) {
+    if (BRACKET_PAIRS[ch]) {
+      stack.push(BRACKET_PAIRS[ch]);
+      seen = true;
+    } else if (CLOSING_BRACKETS[ch]) {
+      seen = true;
+      if (stack.pop() !== ch) return false;
+    }
+  }
+  return seen ? stack.length === 0 : null;
+}
+
+/**
+ * RTL PDFs written by browsers/Word map mirrored bracket glyphs to the opposite code point, so a
+ * logical "(2020)" arrives as ")2020(". Swap brackets on a line only when the line is unbalanced
+ * as extracted and becomes perfectly balanced once mirrored; anything else is left untouched.
+ */
+export function fixInvertedRtlBrackets(line: string): string {
+  if (!line || !containsArabic(line) || bracketsBalanced(line) !== false) return line;
+  const mirrored = Array.from(line)
+    .map((ch) => (MIRROR_BRACKET_MAP[ch] && ch !== '<' && ch !== '>' ? MIRROR_BRACKET_MAP[ch] : ch))
+    .join('');
+  return bracketsBalanced(mirrored) === true ? mirrored : line;
+}
+
+/**
+ * Maps Arabic Presentation Forms (A/B) back to base letters without touching any other
+ * character. Word ligatures (U+FDF0–U+FDFF such as ﷺ, ﷲ, ﷽) are kept exactly as authored,
+ * and CJK full-width punctuation, superscripts and circled numbers are never NFKC-folded.
+ */
+export function normalizeArabicPresentationForms(text: string): string {
+  if (!text) return '';
+  return text.replace(/[\uFB50-\uFDEF\uFE70-\uFEFE]+/g, (run) =>
+    Array.from(run)
+      .map((ch) => {
+        const cp = ch.codePointAt(0)!;
+        if (cp >= 0xfe70 && cp <= 0xfe7f) return ch.normalize('NFKC').replace(/^\s+/, '');
+        return ch.normalize('NFKC');
+      })
+      .join('')
+  );
+}
+
 /**
  * Normalizes Arabic prose for crisp HarfBuzz / CoreText cursive shaping & diacritics.
  */
@@ -255,7 +301,7 @@ export function normalizeArabicProse(
 
   let text = raw
     .replace(/\u0000/g, '')
-    .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u20DD-\u20E0\uFFFC]/g, '');
+    .replace(/[\u202A-\u202E\uFEFF\u20DD-\u20E0\uFFFC]/g, '');
 
   const shouldReverse =
     options?.forceReverse === true ||
@@ -268,7 +314,7 @@ export function normalizeArabicProse(
       .join('\n');
   }
 
-  text = text.normalize('NFKC');
+  text = normalizeArabicPresentationForms(text);
 
   // Re-attach combining Harakat / Tashkeel marks separated by accidental whitespace
   text = text.replace(/[ \t]+([\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]+)/g, '$1');
@@ -317,8 +363,15 @@ export function detectBrokenArabicEncoding(text: string): boolean {
     return true;
   }
 
-  // 4. Shattered single-letter Arabic runs (e.g., "ا ل ك ت ا ب")
-  const arTokens = text.match(/[\u0621-\u064A\u0671\u064B-\u065F\u0670]+/g) || [];
+  // 4. Shattered single-letter Arabic runs (e.g., "ا ل ك ت ا ب").
+  // Presentation forms must be folded first, otherwise a word like "اﻟﻌﺪﻳﺪ" (base alef + FExx
+  // glyphs, typical of browser-generated PDFs) is mis-tokenized into single letters.
+  const folded = normalizeArabicPresentationForms(text);
+  const arabicLetterCount = (folded.match(/[\u0621-\u064A\u0671-\u06D3]/g) || []).length;
+  const otherLetterCount = (folded.match(/[A-Za-z\u00C0-\u024F\u4E00-\u9FFF]/g) || []).length;
+  // Only judge shattering when Arabic is the page's main script: Latin/CJK pages that quote
+  // isolated Arabic letters (alphabet tables, linguistics) are legitimate.
+  const arTokens = arabicLetterCount < otherLetterCount ? [] : folded.match(/[\u0621-\u064A\u0671\u064B-\u065F\u0670]+/g) || [];
   if (arTokens.length >= 12) {
     let singleCharCount = 0;
     for (const tok of arTokens) {
@@ -362,7 +415,11 @@ export function sanitizePdfExtractedText(raw: string): string {
  */
 export function detectGarbledOrNumericPdfText(text: string): boolean {
   if (!text) return false;
-  const trimmed = text.trim();
+  // URLs/DOIs in reference lists are digit-heavy but perfectly valid text.
+  const trimmed = normalizeArabicPresentationForms(text.trim())
+    .replace(/\b(?:https?:\/\/|www\.|doi:)[^\s，。、；）)〉」]+/gi, ' ')
+    .replace(/[\u2F00-\u2FD5]/g, (ch) => ch.normalize('NFKC'))
+    .trim();
   if (!trimmed) return false;
 
   // 1. Existing zero-tolerance Arabic corruption checks

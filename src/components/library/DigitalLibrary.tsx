@@ -45,6 +45,7 @@ import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
 import { listRecentReadingHistory, type BookProgressRecord } from '../../utils/readerPreferences.ts';
 import { convertPdfDocumentToEbook, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
+import { decodeBookTextBytes } from '../../utils/bookText/encoding.ts';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -1438,7 +1439,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
           void loadingTask.destroy().catch(() => {});
         }
       } else {
-        const rawDecoded = new TextDecoder('utf-8').decode(arrayBuffer).trim();
+        const rawDecoded = decodeBookTextBytes(arrayBuffer).text.trim();
         const text = sanitizeImportedBookText(rawDecoded, { preserveBlankLines: true });
         const arCount = (text.match(/[\u0600-\u06FF]/g) || []).length;
         const zhCount = (text.match(/[\u4E00-\u9FFF]/g) || []).length;

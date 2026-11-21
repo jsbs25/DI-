@@ -9,7 +9,8 @@ import { aiGateway } from './aiGateway.ts';
 import { getGeminiClient } from './geminiClient.ts';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { lookupAuthoritativeDictionary } from './dictionaryService.ts';
-import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
+import { cleanBookTextWithReport, sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
+import { buildTextProcessingRecord, decodeBookTextBytes } from '../src/utils/bookText/index.ts';
 
 type DataStore = typeof appStore;
 
@@ -1073,6 +1074,7 @@ export function registerNoorIslamicLibraryRoutes(
 
     // Path B: Full-text open book (e.g. Gutenberg plain text) -> download & split into readable chapters directly on Bookshelf!
     let downloadedText = String(fullText || '').trim();
+    let downloadedDecoding: ReturnType<typeof decodeBookTextBytes> | null = null;
     if (!downloadedText && typeof textUrl === 'string' && isAllowedPdfRemoteUrl(textUrl)) {
       try {
         const txtRes = await fetch(textUrl, {
@@ -1080,7 +1082,10 @@ export function registerNoorIslamicLibraryRoutes(
           signal: AbortSignal.timeout(18000),
         });
         if (txtRes.ok) {
-          downloadedText = (await txtRes.text()).slice(0, 350_000).trim();
+          downloadedDecoding = decodeBookTextBytes(new Uint8Array(await txtRes.arrayBuffer()), {
+            declaredCharset: txtRes.headers.get('content-type'),
+          });
+          downloadedText = downloadedDecoding.text.slice(0, 350_000).trim();
         }
       } catch {}
     }
@@ -1126,6 +1131,11 @@ export function registerNoorIslamicLibraryRoutes(
         description: String(description || '已下载到 ONE 网站书架的原著全文，支持 AI 逐页讲解与点词查义。').slice(0, 420),
         readProgress: 0,
         chapters,
+        textProcessing: buildTextProcessingRecord({
+          sourceFormat: 'plain_text',
+          text: bodyText,
+          decoded: downloadedDecoding,
+        }),
       };
       store.books.unshift(book);
     }
@@ -1212,12 +1222,21 @@ export function registerNoorIslamicLibraryRoutes(
       }
 
       if (isTextOrMd) {
-        const rawTextContent = buf.toString('utf8').trim();
+        const decoded = decodeBookTextBytes(buf);
+        const rawTextContent = decoded.text.trim();
+        const originalExt = lowerName.endsWith('.txt') ? 'txt' : 'md';
+        const originalFilename = `original_${hash}.${originalExt}`;
+        try {
+          fs.writeFileSync(path.join(PDF_VAULT_DIR, originalFilename), buf);
+        } catch {
+          // The derived text is still stored; the original copy is best-effort.
+        }
         if (!rawTextContent) {
           return res.status(400).json({ success: false, error: '文件内容为空。' });
         }
         const mdSections = rawTextContent.split(/\n(?=#{1,2}\s+)/).filter((s) => s.trim().length > 0);
-        const textContent = sanitizeImportedBookText(rawTextContent, { preserveBlankLines: true });
+        const cleanedUpload = cleanBookTextWithReport(rawTextContent, { preserveBlankLines: true });
+        const textContent = cleanedUpload.text;
         if (!textContent) {
           return res.status(400).json({ success: false, error: '文件内容为空。' });
         }
@@ -1279,6 +1298,13 @@ export function registerNoorIslamicLibraryRoutes(
           description: textContent.slice(0, 220),
           readProgress: 0,
           chapters: chapters.length > 0 ? chapters : [{ id: 'ch_1', title: sanitizeImportedChapterTitle(derivedTitle, derivedTitle), content: textContent }],
+          textProcessing: buildTextProcessingRecord({
+            sourceFormat: originalExt === 'txt' ? 'txt' : 'markdown',
+            text: textContent,
+            decoded,
+            cleanOperations: cleanedUpload.operations,
+            originalFile: { filename: originalFilename, bytes: buf.byteLength, sha1: crypto.createHash('sha1').update(buf).digest('hex') },
+          }),
         };
 
         const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
@@ -1348,6 +1374,11 @@ export function registerNoorIslamicLibraryRoutes(
           : `已完整导入本地 PDF 典籍${totalPagesNum ? `（全书共 ${totalPagesNum} 页）` : ''}，支持高清原版逐页直呈、AI 本页讲解、识字与翻译。`,
         readProgress: 0,
         chapters: finalChapters,
+        textProcessing: buildTextProcessingRecord({
+          sourceFormat: 'pdf',
+          text: finalChapters.map((c) => c.content).join('\n\n'),
+          originalFile: { filename: storedFilename, bytes: buf.byteLength, sha1: crypto.createHash('sha1').update(buf).digest('hex') },
+        }),
       };
 
       const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
@@ -1398,6 +1429,10 @@ export function registerNoorIslamicLibraryRoutes(
     book.chapters = sanitizedChapters;
     book.formatType = 'text';
     book.textAvailability = 'full_text';
+    book.textProcessing = buildTextProcessingRecord({
+      sourceFormat: 'pdf',
+      text: sanitizedChapters.map((c) => c.content).join('\n\n'),
+    });
     if (language === 'ar' || language === 'zh' || language === 'en') {
       book.language = language;
     }

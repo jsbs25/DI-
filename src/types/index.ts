@@ -362,6 +362,23 @@ export interface Book {
   rightsNote?: string;
   /** Explicitly distinguishes imported full text from excerpts and metadata-only records. */
   textAvailability?: 'full_text' | 'excerpt' | 'metadata_only' | 'unknown';
+  /** Traceable record of how the stored text was decoded, cleaned and quality-checked. */
+  textProcessing?: BookTextProcessingRecord;
+}
+
+export interface BookTextProcessingRecord {
+  pipelineVersion: number;
+  processedAt: string;
+  sourceFormat: 'pdf' | 'epub' | 'txt' | 'markdown' | 'html' | 'plain_text';
+  encoding?: string;
+  encodingConfidence?: number;
+  encodingMethod?: string;
+  decodeReplacementCount?: number;
+  /** Counts of artifact-only cleaning operations (no author text is rewritten). */
+  cleanOperations: { op: import('../utils/bookTextCleaner.ts').BookTextCleanOperation; count: number }[];
+  /** Original uploaded file kept byte-for-byte in the local vault. */
+  originalFile?: { filename: string; bytes: number; sha1: string };
+  quality?: import('../utils/bookText/quality.ts').BookTextQualityReport;
 }
 
 export type BookshelfStatus = 'reading' | 'finished' | 'want_to_read' | 'favorite';

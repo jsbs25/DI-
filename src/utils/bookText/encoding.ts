@@ -1,0 +1,178 @@
+/**
+ * Byte-level text encoding detection for imported books (TXT / Markdown / fetched plain text).
+ * Decoding is never lossy-silent: the result reports the chosen encoding, confidence and
+ * how many U+FFFD replacement characters the decoder had to insert.
+ */
+
+export type BookTextEncoding =
+  | 'utf-8'
+  | 'utf-16le'
+  | 'utf-16be'
+  | 'gb18030'
+  | 'big5'
+  | 'shift_jis'
+  | 'windows-1256'
+  | 'windows-1252';
+
+export interface DecodedBookText {
+  text: string;
+  encoding: BookTextEncoding;
+  /** 0..1 — 1 means unambiguous (BOM or strict UTF-8 validation). */
+  confidence: number;
+  hadBom: boolean;
+  replacementCount: number;
+  method: 'bom' | 'utf8-strict' | 'utf16-heuristic' | 'declared' | 'heuristic' | 'fallback';
+}
+
+const DECLARED_ALIASES: Record<string, BookTextEncoding> = {
+  'utf-8': 'utf-8',
+  utf8: 'utf-8',
+  'utf-16': 'utf-16le',
+  'utf-16le': 'utf-16le',
+  'utf-16be': 'utf-16be',
+  gb2312: 'gb18030',
+  gbk: 'gb18030',
+  gb18030: 'gb18030',
+  'x-gbk': 'gb18030',
+  big5: 'big5',
+  'big5-hkscs': 'big5',
+  shift_jis: 'shift_jis',
+  'shift-jis': 'shift_jis',
+  sjis: 'shift_jis',
+  'windows-1256': 'windows-1256',
+  cp1256: 'windows-1256',
+  'iso-8859-6': 'windows-1256',
+  'windows-1252': 'windows-1252',
+  'iso-8859-1': 'windows-1252',
+  latin1: 'windows-1252',
+  'us-ascii': 'utf-8',
+  ascii: 'utf-8',
+};
+
+export function normalizeDeclaredCharset(raw: string | null | undefined): BookTextEncoding | null {
+  if (!raw) return null;
+  const m = String(raw).match(/charset\s*=\s*["']?([\w.:-]+)/i);
+  const name = (m ? m[1] : String(raw)).trim().toLowerCase();
+  return DECLARED_ALIASES[name] || null;
+}
+
+function toBytes(input: ArrayBuffer | ArrayBufferView): Uint8Array {
+  if (input instanceof Uint8Array) return input;
+  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  return new Uint8Array(input);
+}
+
+function tryDecode(bytes: Uint8Array, encoding: string, fatal: boolean): string | null {
+  try {
+    return new TextDecoder(encoding, { fatal }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function countReplacement(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) === 0xfffd) n += 1;
+  return n;
+}
+
+function build(
+  bytes: Uint8Array,
+  encoding: BookTextEncoding,
+  confidence: number,
+  method: DecodedBookText['method'],
+  hadBom = false
+): DecodedBookText {
+  const body = hadBom ? bytes.subarray(encoding === 'utf-8' ? 3 : 2) : bytes;
+  const text = tryDecode(body, encoding, false) ?? '';
+  return { text, encoding, confidence, hadBom, replacementCount: countReplacement(text), method };
+}
+
+/** Share of non-ASCII characters that are Arabic-block characters when decoded as CP1256. */
+function cp1256ArabicRatio(bytes: Uint8Array): number {
+  const text = tryDecode(bytes, 'windows-1256', false);
+  if (!text) return 0;
+  let nonAscii = 0;
+  let arabic = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)!;
+    if (cp < 0x80) continue;
+    nonAscii += 1;
+    if (cp >= 0x0600 && cp <= 0x06ff) arabic += 1;
+  }
+  return nonAscii ? arabic / nonAscii : 0;
+}
+
+/** Share of GBK double-byte pairs that fall in the GB2312 level-1 (frequent hanzi) block. */
+function gbFrequentPairRatio(bytes: Uint8Array): number {
+  let pairs = 0;
+  let frequent = 0;
+  for (let i = 0; i < bytes.length - 1; i += 1) {
+    const b = bytes[i];
+    if (b < 0x81) continue;
+    const t = bytes[i + 1];
+    if (t >= 0x40 && t <= 0xfe) {
+      pairs += 1;
+      if (b >= 0xb0 && b <= 0xd7 && t >= 0xa1) frequent += 1;
+      i += 1;
+    }
+  }
+  return pairs ? frequent / pairs : 0;
+}
+
+function looksUtf16(bytes: Uint8Array): 'utf-16le' | 'utf-16be' | null {
+  const n = Math.min(bytes.length, 4096) & ~1;
+  if (n < 8) return null;
+  let evenZero = 0;
+  let oddZero = 0;
+  for (let i = 0; i < n; i += 2) {
+    if (bytes[i] === 0) evenZero += 1;
+    if (bytes[i + 1] === 0) oddZero += 1;
+  }
+  const half = n / 2;
+  if (oddZero / half > 0.3 && evenZero / half < 0.05) return 'utf-16le';
+  if (evenZero / half > 0.3 && oddZero / half < 0.05) return 'utf-16be';
+  return null;
+}
+
+export function decodeBookTextBytes(
+  input: ArrayBuffer | ArrayBufferView,
+  options?: { declaredCharset?: string | null }
+): DecodedBookText {
+  const bytes = toBytes(input);
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return build(bytes, 'utf-8', 1, 'bom', true);
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return build(bytes, 'utf-16le', 1, 'bom', true);
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return build(bytes, 'utf-16be', 1, 'bom', true);
+
+  const utf16 = looksUtf16(bytes);
+  if (utf16) return build(bytes, utf16, 0.85, 'utf16-heuristic');
+
+  const strictUtf8 = tryDecode(bytes, 'utf-8', true);
+  if (strictUtf8 !== null) {
+    return { text: strictUtf8, encoding: 'utf-8', confidence: 1, hadBom: false, replacementCount: 0, method: 'utf8-strict' };
+  }
+
+  const declared = normalizeDeclaredCharset(options?.declaredCharset);
+  if (declared && declared !== 'utf-8') {
+    const strict = tryDecode(bytes, declared, true);
+    if (strict !== null) return { text: strict, encoding: declared, confidence: 0.9, hadBom: false, replacementCount: 0, method: 'declared' };
+  }
+
+  const arabicRatio = cp1256ArabicRatio(bytes);
+  const gbRatio = gbFrequentPairRatio(bytes);
+  if (arabicRatio >= 0.85) return build(bytes, 'windows-1256', Math.min(0.9, arabicRatio), 'heuristic');
+  if (gbRatio >= 0.6 && tryDecode(bytes, 'gb18030', true) !== null) {
+    return build(bytes, 'gb18030', Math.min(0.9, gbRatio), 'heuristic');
+  }
+  for (const candidate of ['gb18030', 'big5', 'shift_jis'] as const) {
+    if (tryDecode(bytes, candidate, true) !== null) return build(bytes, candidate, 0.5, 'heuristic');
+  }
+  if (arabicRatio >= 0.6) return build(bytes, 'windows-1256', 0.45, 'heuristic');
+
+  // Mostly-UTF-8 with a few corrupt bytes beats a Latin-1 guess when the replacement rate is tiny.
+  const lenientUtf8 = build(bytes, 'utf-8', 0.4, 'fallback');
+  if (lenientUtf8.replacementCount <= Math.max(2, lenientUtf8.text.length * 0.001)) return lenientUtf8;
+  return build(bytes, 'windows-1252', 0.3, 'fallback');
+}
