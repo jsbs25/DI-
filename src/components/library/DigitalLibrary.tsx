@@ -733,6 +733,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     setReaderNotice(null);
     const pdf = getBookPdfUrl(ref);
     if (pdf) { setPdfReader({ url: pdf, title: ref.title || 'PDF', sourceUrl: ref.sourceUrl || ref.externalReadUrl || pdf }); return; }
+    const txt = typeof ref?.textUrl === 'string' && /^https?:\/\//i.test(ref.textUrl) ? ref.textUrl : null;
+    if (txt) {
+      const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(txt)}&filename=${encodeURIComponent(ref.title || 'book')}&ext=txt`;
+      setPdfReader({ url: proxied, title: ref.title || '电子书', sourceUrl: ref.sourceUrl || ref.externalReadUrl || txt });
+      return;
+    }
     const embed = getBookEmbedUrl(ref);
     if (embed) { setWebReader({ url: embed.url, title: ref.title || '在线阅读', sourceUrl: ref.sourceUrl || ref.externalReadUrl, label: embed.label }); return; }
     const reason = getOnlineReaderReason(ref);
@@ -924,6 +930,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       setAiSaveMessage(null);
       setSelectedText('');
       setAnnotationNote('');
+      return;
+    }
+    const txt = typeof (book as any)?.textUrl === 'string' && /^https?:\/\//i.test((book as any).textUrl) ? (book as any).textUrl : null;
+    if (txt) {
+      const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(txt)}&filename=${encodeURIComponent(book.title)}&ext=txt`;
+      setPdfReader({ url: proxied, title: book.title, sourceUrl: book.sourceUrl || book.externalReadUrl || txt, bookId: book.id });
+      await ensureShelfForReading(book);
       return;
     }
     const embed = getBookEmbedUrl(book as any);
@@ -2012,6 +2025,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                               onClick={() => {
                                 if (item.pdfUrl) {
                                   setPdfReader({ url: item.pdfUrl, title: item.title, sourceUrl: item.sourcePageUrl });
+                                } else if (item.textUrl) {
+                                  const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(item.textUrl)}&filename=${encodeURIComponent(item.title)}&ext=txt`;
+                                  setPdfReader({ url: proxied, title: item.title, sourceUrl: item.sourcePageUrl || item.textUrl });
                                 } else {
                                   void handleSaveIslamicBookToShelf(item, true);
                                 }
@@ -2077,14 +2093,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                                   {ingestingId === r.id ? <span>保存中…</span> : <><BookOpen className="h-3 w-3" /><span>加入并阅读</span></>}
                                 </button>
                               )}
-                              {(r.canReadOnline || embedInfo || getBookPdfUrl(r) || r.sourceUrl) && (
+                              {(r.canReadOnline || embedInfo || getBookPdfUrl(r) || r.textUrl || r.sourceUrl) && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     const pdf = getBookPdfUrl(r);
                                     if (pdf) { setPdfReader({ url: pdf, title: r.title, sourceUrl: r.sourceUrl }); return; }
-                                    if (embedInfo) { setWebReader({ url: embedInfo.url, title: r.title, sourceUrl: r.sourceUrl, label: embedInfo.label }); return; }
+                                    if (r.textUrl) {
+                                      const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(r.textUrl)}&filename=${encodeURIComponent(r.title)}&ext=txt`;
+                                      setPdfReader({ url: proxied, title: r.title, sourceUrl: r.sourceUrl || r.textUrl });
+                                      return;
+                                    }
                                     if (r.canImport) { void handleIngestCrawledBook(r); return; }
+                                    if (embedInfo) { setWebReader({ url: embedInfo.url, title: r.title, sourceUrl: r.sourceUrl, label: embedInfo.label }); return; }
                                     setReaderNotice(getOnlineReaderReason(r));
                                     if (r.sourceUrl) window.open(r.sourceUrl, '_blank', 'noopener,noreferrer');
                                   }}
