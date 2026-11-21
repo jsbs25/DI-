@@ -15,6 +15,7 @@ type DataStore = typeof appStore;
 
 const ISLAMHOUSE_API_BASE = 'https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main';
 const PDF_VAULT_DIR = path.resolve(process.cwd(), 'data', 'pdfs');
+const EPUB_VAULT_DIR = path.resolve(process.cwd(), 'data', 'epubs');
 const VOCAB_STORE_PATH = path.resolve(process.cwd(), 'data', 'vocabulary_bank.json');
 
 export interface SavedVocabItem {
@@ -1725,8 +1726,56 @@ export function registerNoorIslamicLibraryRoutes(
         });
       }
 
+      const isEpub =
+        lowerName.endsWith('.epub') ||
+        String((req.body || {}).mimeType || '').toLowerCase().includes('epub') ||
+        (buf.byteLength > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04);
+
+      if (isEpub) {
+        if (buf.byteLength < 64 || !(buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04)) {
+          return res.status(400).json({ success: false, error: '上传的文件不是有效的 EPUB（ZIP）格式。' });
+        }
+        fs.mkdirSync(EPUB_VAULT_DIR, { recursive: true });
+        const storedFilename = `upload_${hash}.epub`;
+        fs.writeFileSync(path.join(EPUB_VAULT_DIR, storedFilename), buf);
+        const localUrl = `/api/library/local-epubs/${storedFilename}`;
+
+        const newBook: Book = {
+          id: `book_epub_${hash}`,
+          title: derivedTitle.slice(0, 180),
+          author: String(author || '本地导入电子书').trim().slice(0, 120),
+          category: resolvedCategory,
+          language: cleanLang,
+          year: new Date().getFullYear().toString(),
+          source: 'Open Access',
+          externalReadUrl: localUrl,
+          epubUrl: localUrl,
+          formatType: 'epub',
+          textAvailability: 'metadata_only',
+          coverImage: coverUrl,
+          description: `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
+          readProgress: 0,
+          chapters: [],
+        };
+
+        const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
+        if (existingIdx !== -1) store.books[existingIdx] = newBook;
+        else store.books.unshift(newBook);
+        const shelfItem = store.addToBookShelf(userId, newBook.id, 'reading');
+        store.saveToDisk();
+
+        return res.json({
+          success: true,
+          book: newBook,
+          shelfItem,
+          isEpubBook: true,
+          localEpubUrl: localUrl,
+          downloadUrl: `${localUrl}?download=1&filename=${encodeURIComponent(newBook.title)}`,
+        });
+      }
+
       if (buf.byteLength < 512 || !buf.subarray(0, 8).toString('ascii').includes('%PDF')) {
-        return res.status(400).json({ success: false, error: '上传的文件不是标准 PDF、Markdown 或 TXT 格式。' });
+        return res.status(400).json({ success: false, error: '上传的文件不是标准 PDF、Markdown、TXT 或 EPUB 格式。' });
       }
 
       const storedFilename = `upload_${hash}.pdf`;
@@ -1864,6 +1913,24 @@ export function registerNoorIslamicLibraryRoutes(
     }
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'public, max-age=604800');
+    return res.sendFile(filePath);
+  });
+
+  app.get('/api/library/local-epubs/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '');
+    if (!/^[a-zA-Z0-9_-]+\.epub$/.test(rawName)) {
+      return res.status(400).json({ success: false, error: 'Invalid filename' });
+    }
+    const filePath = path.join(EPUB_VAULT_DIR, rawName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: 'EPUB file not found' });
+    }
+    const wantsDownload = req.query.download === '1' || req.query.download === 'true';
+    const requestedName =
+      typeof req.query.filename === 'string' && req.query.filename.trim() ? req.query.filename : rawName;
+    res.setHeader('Content-Type', 'application/epub+zip');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Content-Disposition', buildContentDisposition(requestedName, wantsDownload, 'epub'));
     return res.sendFile(filePath);
   });
 

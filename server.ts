@@ -5339,7 +5339,7 @@ app.post('/api/library/ingest', async (req, res) => {
   }
 });
 
-// EPUB proxy: download an EPUB from a legal source and stream it back
+// EPUB proxy: download an EPUB from a legal source or local vault and stream it back
 // (same-origin) so the browser epub.js reader is not blocked by CORS.
 app.get('/api/library/epub-proxy', async (req, res) => {
   const { url, bookId } = req.query;
@@ -5354,6 +5354,26 @@ app.get('/api/library/epub-proxy', async (req, res) => {
   if (!targetUrl || typeof targetUrl !== 'string') {
     return res.status(400).json({ success: false, error: 'url required' });
   }
+
+  // Serve locally uploaded EPUBs from the vault (same-origin, no external fetch).
+  const localEpubMatch = targetUrl.match(/^\/api\/library\/local-epubs\/([a-zA-Z0-9_-]+\.epub)$/);
+  if (localEpubMatch) {
+    try {
+      const localPath = path.resolve(process.cwd(), 'data', 'epubs', localEpubMatch[1]);
+      const vaultDir = path.resolve(process.cwd(), 'data', 'epubs');
+      if (!localPath.startsWith(vaultDir + path.sep) || !fs.existsSync(localPath)) {
+        return res.status(404).json({ success: false, error: 'Local EPUB not found' });
+      }
+      const buf = fs.readFileSync(localPath);
+      res.setHeader('Content-Type', 'application/epub+zip');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Length', String(buf.byteLength));
+      return res.send(buf);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to read local EPUB' });
+    }
+  }
+
   // Restrict transport to known library hosts; item-level rights are a separate check.
   let parsedUrl: URL;
   try { parsedUrl = new URL(targetUrl); } catch { return res.status(400).json({ success: false, error: 'Invalid URL' }); }
