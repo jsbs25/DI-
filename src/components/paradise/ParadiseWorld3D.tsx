@@ -1313,15 +1313,15 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         </div>
       )}
 
-      {/* Top-Center Clock, Location & Live Weather Pill — strictly aligned on the same row as top navbar on phone, tablet & desktop */}
+      {/* Top-Center Clock, Location & Live Weather Pill — compact, aligned, glare-free */}
       <div
-        className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(0.5rem,env(safe-area-inset-top))] sm:top-[max(0.65rem,env(safe-area-inset-top))] z-[56] flex flex-col items-center gap-2 max-w-[calc(100vw-11.25rem)] sm:max-w-[calc(100vw-13.5rem)] md:max-w-[calc(100vw-18.5rem)] lg:max-w-[calc(100vw-25rem)]"
+        className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(0.35rem,env(safe-area-inset-top))] sm:top-[max(0.65rem,env(safe-area-inset-top))] z-[56] flex flex-col items-center gap-2 max-w-[calc(100vw-7.5rem)] sm:max-w-[calc(100vw-13rem)] lg:max-w-[calc(100vw-24rem)]"
       >
-        <div className={`pointer-events-auto inline-flex h-8 sm:h-9 max-w-full items-center rounded-full border divide-x overflow-hidden transition-colors ${dockShellCls} ${dockDividerCls}`}>
+        <div className={`pointer-events-auto inline-flex h-9 sm:h-10 max-w-full items-center rounded-full border divide-x overflow-hidden transition-colors ${dockShellCls} ${dockDividerCls}`}>
           <button
             type="button"
             onClick={() => setControlsOpen((o) => !o)}
-            className="inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 text-[11px] sm:text-[11.5px] font-medium hover:opacity-85 transition-opacity cursor-pointer whitespace-nowrap"
+            className="inline-flex h-9 sm:h-10 min-w-0 max-w-full items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 text-[11px] sm:text-[11.5px] font-medium hover:opacity-85 transition-opacity cursor-pointer whitespace-nowrap"
             title={isZh ? '实时时间、定位与昼夜天气设置' : 'Live time, location, daylight & weather'}
           >
             <span className="tabular-nums text-[11px] sm:text-[12.5px] font-semibold tracking-tight leading-none shrink-0">
@@ -1375,7 +1375,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
             <button
               type="button"
               onClick={() => onImmersiveChange(false)}
-              className={`h-8 sm:h-9 px-2 sm:px-3 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${dockActiveCls}`}
+              className={`h-9 sm:h-10 px-2.5 sm:px-3 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${dockActiveCls}`}
             >
               {isZh ? '退出' : 'Exit'}
             </button>
