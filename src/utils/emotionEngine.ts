@@ -148,9 +148,9 @@ export function analyzeDialogueEmotion(
   let emotion: VoiceEmotion = 'calm';
   let intensity = 0.68;
 
-  if (/好累|累死了|疲惫|心累|难过|伤心|委屈|压力|焦虑|孤单|辛苦了|抱抱|sorry|tired|sad|stress|lonely|overwhelmed/i.test(combined)) {
+  if (/好累|累死了|疲惫|心累|难过|伤心|委屈|压力|焦虑|孤单|辛苦了|抱抱|想哭|崩溃|撑不住|害怕|恐惧|不安|烦死|绝望|受不了|好痛|痛苦|难受|没人懂|help me|i'm scared|anxious|panic|depressed|hurt|crying|can't take|overwhelmed|exhausted|heartbroken|afraid|terrified|i feel alone/i.test(combined)) {
     emotion = 'empathetic';
-    intensity = 0.88;
+    intensity = 0.95;
   } else if (/哈哈|笑死|逗我|幽默|开玩笑|俏皮|haha|lol|joke|playful/i.test(combined)) {
     emotion = 'playful';
     intensity = 0.84;
@@ -173,6 +173,15 @@ export function analyzeDialogueEmotion(
     intensity,
     ...EMOTION_PROFILES[emotion],
   };
+}
+
+export function detectUserDistress(text: string): { distressed: boolean; intensity: number; reason: string } {
+  const t = (text || '').trim();
+  if (!t) return { distressed: false, intensity: 0, reason: '' };
+  if (/好累|累死了|疲惫|心累|难过|伤心|委屈|压力|焦虑|孤单|辛苦了|抱抱|想哭|崩溃|撑不住|害怕|恐惧|不安|烦死|绝望|受不了|好痛|痛苦|难受|没人懂|我好怕|很怕|委屈死|stress|tired|sad|anxious|panic|depressed|hurt|crying|overwhelmed|exhausted|heartbroken|afraid|terrified|scared|lonely|can't take it|i feel alone/i.test(t)) {
+    return { distressed: true, intensity: 0.96, reason: 'distress_detected' };
+  }
+  return { distressed: false, intensity: 0, reason: '' };
 }
 
 /**

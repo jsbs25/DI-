@@ -42,6 +42,7 @@ import {
 import {
   analyzeDialogueEmotion,
   buildExpressivePhrases,
+  detectUserDistress,
   type VoiceEmotion,
 } from '../../utils/emotionEngine.ts';
 import {
@@ -733,6 +734,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     }
   }, [transcript, hudOpen]);
 
+  const distressHoldRef = useRef(0);
+  const lastComfortAtRef = useRef(0);
+
   const appendEntry = useCallback(
     (role: TranscriptEntry['role'], text: string, extra?: Partial<TranscriptEntry>) => {
       const clean = stripCompanionMarkup(text);
@@ -1125,9 +1129,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         }
 
         if (res.ok && data?.success) {
+          const distress = detectUserDistress(clean);
           let nextEmotion = (EMOTION_META[data.emotion as CompanionEmotion]
             ? data.emotion
             : 'calm') as CompanionEmotion;
+          if (distress.distressed) {
+            nextEmotion = 'empathetic';
+          }
 
           const actionSummaries: string[] = [];
           if (Array.isArray(data.toolCalls)) {
@@ -1150,7 +1158,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           }
 
           const cleanedDataReply = typeof data.reply === 'string' ? stripCompanionMarkup(data.reply) : '';
-          const finalReply =
+          let finalReply =
             cleanedDataReply ||
 
             (actionSummaries.length > 0
@@ -1158,18 +1166,32 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 ? `好的，已经为你搞定：${actionSummaries.join('、')}。`
                 : `All set! ${actionSummaries.join(', ')}.`
               : resolveConversationalFallback(clean, isZh));
+          if (distress.distressed) {
+            const comfortLead = isZh
+              ? '我听到你现在很难受，我在这里陪着你。'
+              : "I can hear you're hurting. I'm here with you.";
+            if (!/我在这里|陪着你|I'm here|with you/i.test(finalReply.slice(0, 40))) {
+              finalReply = `${comfortLead} ${finalReply}`.trim();
+            }
+          }
 
           // Also enrich emotion with local dialogue analysis if model stayed neutral
           if (nextEmotion === 'calm') {
             const analyzed = analyzeDialogueEmotion(clean, finalReply);
             nextEmotion = mapVoiceEmotionToCompanion(analyzed.emotion);
             setEmotionIntensity(analyzed.intensity);
+          } else if (distress.distressed) {
+            setEmotionIntensity(Math.max(distress.intensity, 0.92));
           } else {
             setEmotionIntensity(typeof data.emotionIntensity === 'number' ? data.emotionIntensity : 0.78);
           }
 
           setEmotion(nextEmotion);
-          setEmotionReason(typeof data.emotionReason === 'string' ? data.emotionReason : '');
+          setEmotionReason(
+            distress.distressed
+              ? (isZh ? '我听到你的情绪了，我在这里' : 'I hear you — I’m here')
+              : (typeof data.emotionReason === 'string' ? data.emotionReason : '')
+          );
 
           currentOutputTurnIdRef.current = appendEntry('assistant', finalReply, { emotion: nextEmotion });
           if (speakOut) {
@@ -1251,7 +1273,45 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           if (Date.now() < suppressUserSpeechUntilRef.current) {
             return;
           }
+
+          // Instant emotional sensing from interim speech: comfort immediately before final transcript.
+          if (heard) {
+            const distress = detectUserDistress(heard);
+            const now = Date.now();
+            if (distress.distressed) {
+              distressHoldRef.current += 1;
+              setEmotion('empathetic');
+              setEmotionIntensity(Math.max(emotionIntensityRef.current, distress.intensity));
+              setEmotionReason(isZh ? '听到你情绪不太好，我在这里' : 'I hear you — I’m here with you');
+              if (
+                phaseRef.current !== 'speaking' &&
+                !isSendingText &&
+                now - lastComfortAtRef.current > 12000 &&
+                distressHoldRef.current >= 1
+              ) {
+                lastComfortAtRef.current = now;
+                const comfort = isZh
+                  ? /累|疲惫|辛苦|撑不住|压力|exhausted|tired|overwhelmed/i.test(heard)
+                    ? '我听出来你真的很累了，我在这儿陪着你。先别逼自己，慢慢跟我说，我一直听着。'
+                    : /怕|恐惧|不安|焦虑|scared|afraid|anxious|panic/i.test(heard)
+                      ? '我听到你有点害怕和不安，我在这里，不会离开。你先慢慢说，我在认真听。'
+                      : '我听到你情绪很难受，我在这儿，先别一个人扛。你愿意的话，跟我慢慢说说发生了什么。'
+                  : /tired|exhausted|overwhelmed/i.test(heard)
+                    ? "I can hear how exhausted you are. I'm right here with you—take your time, I'm listening."
+                    : /scared|afraid|anxious|panic/i.test(heard)
+                      ? "I hear that you're feeling scared. I'm here with you, and you're not alone. Tell me what's happening."
+                      : "I can hear that you're hurting. I'm here with you—no need to carry it alone. I'm listening.";
+                stopAllOutputImmediately(true);
+                appendEntry('assistant', comfort, { emotion: 'empathetic' });
+                void speakFallbackReply(comfort, 'empathetic');
+              }
+            } else {
+              distressHoldRef.current = Math.max(0, distressHoldRef.current - 1);
+            }
+          }
+
           if (finalText.trim()) {
+            distressHoldRef.current = 0;
             void runCompanionTurnApi(finalText.trim(), true);
           }
         };
@@ -1267,7 +1327,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
     };
     launch();
-  }, [isZh, runCompanionTurnApi, stopAllOutputImmediately]);
+  }, [appendEntry, isZh, runCompanionTurnApi, speakFallbackReply, stopAllOutputImmediately]);
 
   // Start Gemini Live real-time full-duplex bidirectional voice session
   const startLiveVoiceSession = useCallback(async () => {
@@ -1395,6 +1455,34 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             Date.now() + 1200
           );
           return;
+        }
+
+        const heardPiece = piece.trim();
+        if (heardPiece) {
+          const distress = detectUserDistress(heardPiece);
+          const now = Date.now();
+          if (distress.distressed) {
+            distressHoldRef.current += 1;
+            setEmotion('empathetic');
+            setEmotionIntensity(Math.max(emotionIntensityRef.current, distress.intensity));
+            setEmotionReason(isZh ? '听到你情绪不太好，我在这里' : 'I hear you — I’m here with you');
+            if (
+              phaseRef.current !== 'speaking' &&
+              !isSendingText &&
+              now - lastComfortAtRef.current > 12000 &&
+              distressHoldRef.current >= 1
+            ) {
+              lastComfortAtRef.current = now;
+              const comfort = isZh
+                ? '我听到你现在很难受，我在这里陪着你。先别一个人扛，慢慢跟我说。'
+                : "I can hear you're hurting. I'm here with you—you're not alone. I'm listening.";
+              stopAllOutputImmediately(true);
+              appendEntry('assistant', comfort, { emotion: 'empathetic' });
+              void speakFallbackReply(comfort, 'empathetic');
+            }
+          } else {
+            distressHoldRef.current = Math.max(0, distressHoldRef.current - 1);
+          }
         }
 
         currentOutputTurnIdRef.current = null;
