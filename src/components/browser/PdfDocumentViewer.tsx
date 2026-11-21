@@ -2025,23 +2025,23 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
           {/* REFLOWABLE EBOOK MODE — Classical Open-Book Paper Sheet Layout */}
           {!error && pdfProxy && viewMode === 'reflow' && (
-            <div className="mx-auto w-full px-3 sm:px-6 py-5 sm:py-8 pb-28">
+            <div className="mx-auto w-full px-2 sm:px-6 py-3 sm:py-8 pb-[calc(7rem+env(safe-area-inset-bottom))]">
               {activeExtractedPage && (activeExtractedPage.isLikelyScanned || activeExtractedPage.extractionIssue) && (
-                <div className="mx-auto mb-4 max-w-[920px] rounded-xl border px-4 py-3 text-xs leading-relaxed" style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}>
+                <div className="mx-auto mb-3 max-w-[920px] rounded-2xl border px-4 py-3 text-[13px] leading-relaxed" style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}>
                   <div className="font-medium" style={{ color: palette.ink }}>
                     {isZh ? '已优先保护原版排版' : 'Original layout protected'}
                   </div>
                   <div className="mt-1">
                     {isZh
-                      ? '检测到该 PDF 文本层可能乱码、散字或为扫描版。为避免阿拉伯文字显示错误，已建议使用“原版页”阅读；可继续尝试 AI 识字/OCR 转电子版。'
-                      : 'This PDF text layer appears scanned/garbled. Original page rendering is recommended to preserve Arabic glyphs; you can still try AI OCR conversion.'}
+                      ? '该 PDF 文本层可能乱码、散字或为扫描版。为避免阿拉伯文字显示错误，建议使用“原版页”；也可尝试 AI 识字。'
+                      : 'Text layer may be scanned/garbled. Original page rendering preserves Arabic glyphs; AI OCR is optional.'}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setViewMode('original')} className="rounded-lg border px-3 py-1.5 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
-                      {isZh ? '切换原版页' : 'Original Page'}
+                    <button type="button" onClick={() => setViewMode('original')} className="min-h-10 rounded-full border px-4 py-2 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
+                      {isZh ? '原版页' : 'Original'}
                     </button>
-                    <button type="button" onClick={() => void ensurePageExtracted(pageNumber, true)} className="rounded-lg border px-3 py-1.5 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
-                      {isZh ? 'AI 识字本页' : 'AI OCR Page'}
+                    <button type="button" onClick={() => void ensurePageExtracted(pageNumber, true)} className="min-h-10 rounded-full border px-4 py-2 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
+                      {isZh ? 'AI 识字本页' : 'AI OCR'}
                     </button>
                   </div>
                 </div>
