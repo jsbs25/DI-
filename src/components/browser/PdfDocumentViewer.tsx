@@ -697,8 +697,10 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         if (cancelled) break;
         const already = extractedPages[p];
         if (!already) {
-          const res = await extractStructuredPdfPage(pdfProxy, p);
+          const extracted = await extractStructuredPdfPage(pdfProxy, p);
           if (cancelled) break;
+          const storedOcr = extracted.isLikelyScanned ? storedOcrRef.current[p] : undefined;
+          const res = storedOcr ? buildStoredOcrPage(p, storedOcr) : extracted;
           setExtractedPages((prev) => (prev[p] ? prev : { ...prev, [p]: res }));
         }
       }
