@@ -2576,6 +2576,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
             void saveProgress(progress, chapterId, detail);
           }}
           onAnnotationsChange={setAnnotations}
+          inactive={!!pdfReader}
           onOpenOriginal={
             resolveOriginalPdfUrl(readingBook)
               ? () =>

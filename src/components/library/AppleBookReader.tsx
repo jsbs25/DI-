@@ -421,6 +421,8 @@ export interface AppleBookReaderProps {
   onAnnotationsChange?: (annotations: BookAnnotation[]) => void;
   /** Opens the preserved original PDF (mode B) for books converted from a PDF. */
   onOpenOriginal?: () => void;
+  /** True while another reader (e.g. the original PDF) is layered on top: ignore keyboard input. */
+  inactive?: boolean;
 }
 
 export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
@@ -439,6 +441,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   onSaveProgress,
   onAnnotationsChange,
   onOpenOriginal,
+  inactive = false,
 }) => {
   const isZh = lang === 'zh';
   const [prefs, setPrefs] = useState<AppleReaderPrefs>(loadPrefs);
@@ -1218,6 +1221,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
   // Keyboard navigation
   useEffect(() => {
+    if (inactive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -1249,7 +1253,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lookupWord, pageAiOpen, appearanceOpen, drawerOpen, searchOpen, aiOpen, selectedText, effectiveLayout, rtl, goNextPage, goPrevPage, onClose]);
+  }, [inactive, lookupWord, pageAiOpen, appearanceOpen, drawerOpen, searchOpen, aiOpen, selectedText, effectiveLayout, rtl, goNextPage, goPrevPage, onClose]);
 
   const currentChapterAnnotations = useMemo(
     () => annotations.filter((a) => a.chapterId === activeChapter.id),
