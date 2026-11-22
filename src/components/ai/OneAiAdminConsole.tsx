@@ -12,16 +12,18 @@ import {
   RefreshCw,
   Shield,
   Sliders,
+  Wrench,
   X,
   XCircle,
 } from 'lucide-react';
+import { SelfDevStudio } from './SelfDevStudio';
 
 interface OneAiAdminConsoleProps {
   isZh: boolean;
   onClose: () => void;
 }
 
-type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit';
+type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'selfdev' | 'audit';
 
 export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onClose }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -354,6 +356,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onCl
             { id: 'providers', label: isZh ? '服务商与预算锁' : 'Providers & Caps', icon: KeyRound },
             { id: 'catalog', label: isZh ? '全球模型发现与审批' : 'Discovery & Approval', icon: Layers },
             { id: 'policies', label: isZh ? '15类任务调度矩阵' : 'Task Policies (A-O)', icon: Sliders },
+            { id: 'selfdev', label: isZh ? 'AI 自我开发' : 'Self-Dev', icon: Wrench },
             { id: 'audit', label: isZh ? '账本与安全审计' : 'Ledger & Audit', icon: Database },
           ].map((item) => {
             const Icon = item.icon;
@@ -869,6 +872,10 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onCl
                 </tbody>
               </table>
             </div>
+          )}
+
+          {tab === 'selfdev' && (
+            <SelfDevStudio lang={isZh ? 'zh' : 'en'} />
           )}
 
           {tab === 'audit' && (

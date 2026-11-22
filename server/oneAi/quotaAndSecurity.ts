@@ -31,11 +31,21 @@ const DEFAULT_ADMIN_USER_IDS = new Set(
     .filter(Boolean)
 );
 
+let firstRegisteredAdminResolver: (() => string | null | undefined) | null = null;
+
+export function configureFirstRegisteredAdminResolver(resolver: (() => string | null | undefined) | null) {
+  firstRegisteredAdminResolver = resolver;
+}
+
 export function isOneAiAdmin(user: User | undefined | null): boolean {
   if (!user) return false;
   if ((user as any).role === 'admin') return true;
   if (user.email && DEFAULT_ADMIN_EMAILS.has(user.email.toLowerCase())) return true;
   if (DEFAULT_ADMIN_USER_IDS.has(user.id)) return true;
+  try {
+    const firstId = firstRegisteredAdminResolver?.();
+    if (firstId && user.id === firstId) return true;
+  } catch {}
   // Local dev owner account when explicitly running non-production dev mode
   if (process.env.NODE_ENV !== 'production' && user.id === 'user_cn_1') return true;
   return false;

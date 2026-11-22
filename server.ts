@@ -18,11 +18,13 @@ import { handleEnvironmentWeatherRoute } from './server/environmentWeather.ts';
 import { handleReaderFontAssetRoute, handleReaderFontsCssRoute } from './server/chinaFontProxy.ts';
 import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
+import { startSelfDevAutoTrainingLoop } from './server/oneAi/selfDevEngine.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
 import {
   acquireStreamLock,
   checkIdempotency,
   checkUserQuota,
+  configureFirstRegisteredAdminResolver,
   isOneAiAdmin,
   markIdempotencyFinished,
   markIdempotencyStarted,
@@ -6986,6 +6988,10 @@ app.get('/api/search/global', (req, res) => {
 // 9. VITE SPA MIDDLEWARE / PRODUCTION STATIC SERVING
 // -------------------------------------------------------------
 async function startServer() {
+  configureFirstRegisteredAdminResolver(() => {
+    try { return store.getFirstRegisteredUserId(); } catch { return null; }
+  });
+  startSelfDevAutoTrainingLoop();
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);

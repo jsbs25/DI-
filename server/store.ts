@@ -1327,6 +1327,19 @@ class DataStore {
     this.nextEarthSequence = Math.max(this.nextEarthSequence || 100001, maxSeq + 1, 100001);
   }
 
+  getFirstRegisteredUserId(): string | null {
+    const real = this.users.filter((u) => !String(u.id || '').startsWith('seed_'));
+    const pool = real.length > 0 ? real : this.users;
+    if (pool.length === 0) return null;
+    const sorted = [...pool].sort((a, b) => {
+      const ta = new Date((a as any).joinedAt || 0).getTime();
+      const tb = new Date((b as any).joinedAt || 0).getTime();
+      if (ta !== tb) return ta - tb;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    return sorted[0]?.id || null;
+  }
+
   /** Deterministic, idempotent assignment for users missing earthId. Never reuses IDs. */
   ensureEarthIdsForAll(opts?: { persist?: boolean; backupPath?: string }) {
     const persist = !!opts?.persist;
