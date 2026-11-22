@@ -2261,14 +2261,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         <section
           id="one-ai-hud"
           aria-label={`${aiName} Living AI Companion`}
-          className={`fixed z-[65] flex flex-col overflow-hidden rounded-2xl border transition-all duration-200 ${
+          className={`fixed z-[65] flex flex-col overflow-hidden rounded-2xl border backdrop-blur-2xl transition-all duration-200 ${
             isGardenHome
               ? isGardenDay
-                ? 'border-[#1d2d25]/16 bg-[#f5efe4]/95 text-[#1d2b24] shadow-[0_14px_40px_rgba(20,34,27,0.20)]'
-                : 'border-[#dfb878]/26 bg-[#101a26]/94 text-[#f4eee2] shadow-[0_18px_46px_rgba(4,8,14,0.52)]'
+                ? 'border-sky-900/16 bg-[#f2f8ff]/80 text-slate-900 shadow-[0_18px_48px_rgba(10,30,64,0.22)]'
+                : 'border-sky-300/24 bg-[#071326]/80 text-sky-50 shadow-[0_18px_52px_rgba(2,8,23,0.62)]'
               : isDarkSurface
-                ? 'border-white/14 bg-[#101824]/96 text-[#f4efe4] shadow-[0_22px_60px_rgba(0,0,0,0.62)]'
-                : 'border-[#23362c]/14 bg-[#faf7f0]/98 text-[#1d2b24] shadow-[0_18px_50px_rgba(20,34,27,0.16)]'
+                ? 'border-sky-300/22 bg-[#071326]/82 text-sky-50 shadow-[0_22px_60px_rgba(2,8,23,0.66)]'
+                : 'border-sky-900/15 bg-[#f4f9ff]/84 text-slate-900 shadow-[0_18px_50px_rgba(10,30,64,0.18)]'
           } ${
             placement === 'center-bottom'
               ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-[4.5rem] left-1/2 -translate-x-1/2'
@@ -2278,9 +2278,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           } w-[calc(100vw-1.5rem)] max-w-[360px] max-h-[64dvh]`}
         >
           {/* Header with Garden Spirit Emblem + Emotion Status + Controls */}
-          <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-white/10' : 'border-black/10'}`}>
+          <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-sky-300/14' : 'border-sky-900/12'}`}>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center ${isDarkSurface ? 'bg-white/[0.05]' : 'bg-[#247864]/[0.07]'}`}>
+              <div className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center ${isDarkSurface ? 'bg-sky-400/10 border border-sky-300/20' : 'bg-sky-500/10 border border-sky-500/20'}`}>
                 <GardenSpiritEmblem
                   size={28}
                   isGardenHome={isGardenHome}
@@ -2292,7 +2292,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 />
               </div>
               <div className="min-w-0">
-                <div className={`flex items-center gap-1.5 text-xs font-semibold tracking-wide ${isDarkSurface ? 'text-white' : 'text-[#1d2a23]'}`}>
+                <div className={`flex items-center gap-1.5 text-xs font-semibold tracking-wide ${isDarkSurface ? 'text-sky-50' : 'text-slate-900'}`}>
                   <span>{aiName}</span>
                   <span className="opacity-45">·</span>
                   <span className="inline-flex items-center gap-1 font-medium opacity-85 truncate">
@@ -2300,7 +2300,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     <span>{isZh ? emotionInfo.zh : emotionInfo.en}</span>
                   </span>
                 </div>
-                <div className={`text-[11px] truncate ${isGardenDay ? 'text-[#42554a]' : 'text-slate-400'}`}>
+                <div className={`text-[11px] truncate ${isGardenDay ? 'text-slate-500' : 'text-slate-400'}`}>
                   {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
                 </div>
               </div>
@@ -2312,7 +2312,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 onClick={() => setMutedOutput((v) => !v)}
                 title={mutedOutput ? (isZh ? '取消静音' : 'Unmute AI') : (isZh ? '静音 AI 语音' : 'Mute AI')}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                  isGardenDay ? 'text-[#394b42] hover:bg-black/[0.06] hover:text-[#18251e]' : 'text-slate-400 hover:bg-white/[0.08] hover:text-white'
+                  isGardenDay ? 'text-slate-600 hover:bg-sky-900/[0.08] hover:text-slate-900' : 'text-slate-400 hover:bg-sky-300/[0.10] hover:text-sky-50'
                 }`}
               >
                 {mutedOutput ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4" />}
@@ -2322,7 +2322,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 onClick={() => setShowVoiceMenu((v) => !v)}
                 title={isZh ? '声线与双工模式设置' : 'Voice & Duplex Settings'}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                  isGardenDay ? 'text-[#394b42] hover:bg-black/[0.06] hover:text-[#18251e]' : 'text-slate-400 hover:bg-white/[0.08] hover:text-white'
+                  isGardenDay ? 'text-slate-600 hover:bg-sky-900/[0.08] hover:text-slate-900' : 'text-slate-400 hover:bg-sky-300/[0.10] hover:text-sky-50'
                 }`}
               >
                 <SlidersHorizontal className="h-4 w-4" />
@@ -2332,7 +2332,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 onClick={() => setHudOpen(false)}
                 title={isZh ? '收起面板' : 'Minimize'}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                  isGardenDay ? 'text-[#394b42] hover:bg-black/[0.06] hover:text-[#18251e]' : 'text-slate-400 hover:bg-white/[0.08] hover:text-white'
+                  isGardenDay ? 'text-slate-600 hover:bg-sky-900/[0.08] hover:text-slate-900' : 'text-slate-400 hover:bg-sky-300/[0.10] hover:text-sky-50'
                 }`}
               >
                 <X className="h-4 w-4" />
@@ -2408,11 +2408,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
                         voiceName === v.id
                           ? isGardenDay
-                            ? 'border-[#2a3832] bg-[#2a3832] text-[#f7f4ee]'
-                            : 'border-[#E5C17D]/60 bg-[#E5C17D]/15 text-[#F7E5BA]'
+                            ? 'border-sky-500 bg-sky-500/15 text-sky-900'
+                            : 'border-sky-400/60 bg-sky-400/18 text-sky-100'
                           : isGardenDay
-                            ? 'border-black/10 bg-white/55 text-[#223029] hover:bg-white/80'
-                            : 'border-white/10 bg-white/[0.02] text-slate-300 hover:bg-white/[0.06]'
+                            ? 'border-sky-900/10 bg-white/55 text-slate-700 hover:bg-white/80'
+                            : 'border-sky-300/14 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
                       }`}
                     >
                       {isZh ? v.labelZh : v.labelEn}
@@ -2425,7 +2425,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
           {/* Live Audio Energy Bar + Instant Interrupt Control */}
           {(voiceActive || phase === 'speaking') && (
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.02] px-3.5 py-2">
+            <div className="flex items-center justify-between gap-2 border-b border-sky-300/14 bg-sky-400/[0.04] px-3.5 py-2">
               <div className="flex items-center gap-1 h-5 flex-1">
                 {[0.45, 0.75, 1.0, 0.8, 0.6, 0.9, 0.5, 0.7, 0.4].map((w, idx) => {
                   const scale = Math.max(0.22, Math.min(1, 0.22 + activeLevel * w * 1.15));
@@ -2466,13 +2466,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           {/* Conversation & Executed Actions Stream */}
           <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5 min-h-[140px] max-h-[260px]">
             {transcript.length === 0 ? (
-              <div className={`space-y-1.5 py-2 text-xs leading-relaxed ${isGardenDay ? 'text-[#2b3b32]' : 'text-slate-300'}`}>
-                <p className={`font-medium ${isGardenDay ? 'text-[#18251e]' : 'text-white'}`}>
+              <div className={`space-y-1.5 py-2 text-xs leading-relaxed ${isGardenDay ? 'text-slate-600' : 'text-slate-300'}`}>
+                <p className={`font-medium ${isGardenDay ? 'text-slate-900' : 'text-sky-50'}`}>
                   {isZh
                     ? `你好，我是 ${aiName} — 随时与你实时对话。`
-                    : `Hi, I am ${aiName} — your real-time garden companion.`}
+                    : `Hi, I am ${aiName} — your real-time AI companion.`}
                 </p>
-                <p className={isGardenDay ? 'text-[#485a50]' : 'text-slate-400'}>
+                <p className={isGardenDay ? 'text-slate-500' : 'text-slate-400'}>
                   {isZh
                     ? '点击下方麦克风即可像真人一样自然对话：我说话时你随时开口就会立刻停下听你讲；还能记住你的喜好，并直接操控音乐、影院、图书馆、游戏、主题切换和页面上的所有元素。'
                     : 'Tap the mic for natural face-to-face voice chat: speak anytime to interrupt me mid-sentence, and ask me to control music, cinema, books, games, theme, or any control on screen.'}
@@ -2484,7 +2484,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center gap-1.5 text-[11px] text-[#E5C17D] px-1"
+                      className="flex items-center gap-1.5 text-[11px] text-sky-400 px-1"
                     >
                       <Zap className="h-3 w-3 shrink-0" />
                       <span>{item.text}</span>
@@ -2501,11 +2501,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       className={`max-w-[88%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
                         isUser
                           ? isGardenDay
-                            ? 'bg-[#2a3832]/12 border border-[#2a3832]/15 text-[#18251e]'
-                            : 'bg-white/12 border border-white/15 text-white'
+                            ? 'bg-sky-500/15 border border-sky-500/25 text-slate-900'
+                            : 'bg-sky-400/18 border border-sky-300/25 text-sky-50'
                           : isGardenDay
-                            ? 'bg-white/65 border border-black/8 text-[#1e2c25]'
-                            : 'bg-white/[0.06] border border-white/10 text-slate-100'
+                            ? 'bg-white/70 border border-sky-900/10 text-slate-800'
+                            : 'bg-white/[0.06] border border-sky-300/14 text-slate-100'
                       }`}
                     >
                       <span>{item.text}</span>
@@ -2523,13 +2523,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           </div>
 
           {!isGardenHome && proactiveSuggestions.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-white/10 px-3 py-2 [scrollbar-width:none]">
+            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-sky-300/14 px-3 py-2 [scrollbar-width:none]">
               {proactiveSuggestions.map((s) => (
                 <button
                   key={s.label}
                   type="button"
                   onClick={() => void handleSendText(s.prompt)}
-                  className="shrink-0 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/[0.1] hover:border-[#8ECFFF]/45 transition-colors cursor-pointer whitespace-nowrap"
+                  className="shrink-0 rounded-lg border border-sky-300/18 bg-sky-400/[0.06] px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-400/[0.14] hover:border-sky-300/45 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {s.label}
                 </button>
@@ -2543,7 +2543,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               void handleSendText();
             }}
             className={`flex items-center gap-2 border-t px-3 py-2.5 ${
-              isGardenDay ? 'border-black/10 bg-white/45' : 'border-white/10 bg-white/[0.03]'
+              isGardenDay ? 'border-sky-900/10 bg-white/50' : 'border-sky-300/14 bg-white/[0.03]'
             }`}
           >
             <button
@@ -2556,12 +2556,10 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               title={voiceActive ? (isZh ? '关闭实时语音' : 'Stop Voice') : (isZh ? '开启全双工实时语音' : 'Start Live Duplex Voice')}
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                 voiceActive
-                  ? isGardenDay
-                    ? 'border-[#2a3832] bg-[#2a3832] text-[#f7f4ee]'
-                    : 'border-white/30 bg-white/20 text-white'
+                  ? 'border-sky-400 bg-sky-500/25 text-sky-200'
                   : isGardenDay
-                    ? 'border-black/15 bg-white/70 text-[#223029] hover:bg-white'
-                    : 'border-white/12 bg-white/[0.05] text-slate-300 hover:bg-white/[0.1] hover:text-white'
+                    ? 'border-sky-900/15 bg-white/70 text-slate-700 hover:bg-white'
+                    : 'border-sky-300/18 bg-white/[0.05] text-slate-300 hover:bg-white/[0.1] hover:text-white'
               }`}
             >
               {voiceActive ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
@@ -2578,8 +2576,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               }
               className={`min-w-0 flex-1 h-9 rounded-xl border px-3 text-xs outline-none ${
                 isGardenDay
-                  ? 'border-black/15 bg-white/75 text-[#1d2a23] placeholder:text-[#4d5f54]/70 focus:border-[#2a3832]'
-                  : 'border-white/12 bg-white/[0.05] text-white placeholder:text-slate-400 focus:border-white/35'
+                  ? 'border-sky-900/15 bg-white/75 text-slate-900 placeholder:text-slate-400 focus:border-sky-500'
+                  : 'border-sky-300/18 bg-white/[0.05] text-sky-50 placeholder:text-slate-400 focus:border-sky-400'
               }`}
             />
 
@@ -2587,11 +2585,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               type="submit"
               disabled={!textInput.trim() || isSendingText}
               aria-label={isZh ? '发送' : 'Send'}
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer ${
-                isGardenDay
-                  ? 'bg-[#2a3832] text-[#f7f4ee] hover:bg-[#1e2924]'
-                  : 'bg-[#e9e2d4] text-[#17202b] hover:bg-white'
-              }`}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
             >
               <Send className="h-3.5 w-3.5" />
             </button>

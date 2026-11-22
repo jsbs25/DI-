@@ -126,27 +126,27 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
   };
 
   const cardCls = isDay
-    ? 'border-white/55 bg-[#f7f3eb]/78 text-[#223029] shadow-[0_12px_34px_rgba(24,36,28,0.14)]'
-    : 'border-white/14 bg-[#141d29]/68 text-[#f2eee6] shadow-[0_14px_38px_rgba(4,8,14,0.38)]';
+    ? 'border-sky-900/15 bg-[#f4f9ff]/80 backdrop-blur-2xl text-slate-900 shadow-[0_14px_38px_rgba(10,30,64,0.16)]'
+    : 'border-sky-300/22 bg-[#071326]/78 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,23,0.52)]';
 
   const subtleBtnCls = isDay
-    ? 'text-[#394b42]/80 hover:bg-black/[0.07] hover:text-[#1a2620]'
-    : 'text-[#e5dfd3]/80 hover:bg-white/[0.1] hover:text-white';
+    ? 'text-slate-600 hover:bg-sky-500/10 hover:text-slate-900'
+    : 'text-sky-100/80 hover:bg-sky-400/15 hover:text-white';
 
   const userBubbleCls = isDay
-    ? 'bg-[#2a3832]/12 text-[#1d2a23]'
-    : 'bg-white/12 text-[#f6f3ec]';
+    ? 'bg-sky-500/14 border border-sky-500/20 text-slate-900'
+    : 'bg-sky-400/18 border border-sky-300/20 text-sky-50';
 
   const aiBubbleCls = isDay
-    ? 'bg-white/62 text-[#1e2c25]'
-    : 'bg-black/22 text-[#f1ede4]';
+    ? 'bg-white/70 border border-sky-900/10 text-slate-800'
+    : 'bg-white/[0.06] border border-sky-300/14 text-slate-100';
 
   return (
     <div
       className={`pointer-events-auto fixed left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-3.5 top-[calc(6.55rem+env(safe-area-inset-top))] lg:top-[calc(3.85rem+env(safe-area-inset-top))] z-30 w-[min(92vw,328px)] max-h-[calc(100dvh-13.5rem)] overflow-y-auto overscroll-contain rounded-2xl border p-3 transition-colors ${cardCls}`}
       data-testid="pavilion-ai-hud"
     >
-      <div className={`flex items-center justify-between gap-1.5 border-b pb-2 ${isDay ? 'border-black/8' : 'border-white/10'}`}>
+      <div className={`flex items-center justify-between gap-1.5 border-b pb-2 ${isDay ? 'border-sky-900/10' : 'border-sky-300/14'}`}>
         <div className="flex items-center gap-1.5 min-w-0">
           {editingName ? (
             <div className="flex items-center gap-1">
@@ -282,9 +282,7 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
               }}
               className={`rounded-lg px-2 py-1 text-left text-[10px] font-medium transition-colors cursor-pointer truncate ${
                 snap.voiceName === v.id
-                  ? isDay
-                    ? 'bg-[#2a3832] text-[#f7f4ee]'
-                    : 'bg-[#e9e2d4] text-[#17202b]'
+                  ? 'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-semibold'
                   : subtleBtnCls
               }`}
             >
@@ -384,11 +382,7 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
           <button
             type="button"
             onClick={() => dispatchAgentClientActions(task.clientActions || [])}
-            className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer ${
-              isDay
-                ? 'bg-[#2a3832] text-[#f7f4ee] hover:bg-[#1e2924]'
-                : 'bg-[#e9e2d4] text-[#17202b] hover:bg-white'
-            }`}
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 px-2.5 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 cursor-pointer"
           >
             <Check className="h-3 w-3" />
             <span>{isZh ? '打开对应界面' : 'Open View'}</span>
@@ -405,18 +399,14 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
             placeholder={isZh ? `和 ${snap.aiName} 实时对话...` : `Chat with ${snap.aiName}...`}
             className={`h-7 flex-1 min-w-0 rounded-full border px-2.5 text-xs focus:outline-none ${
               isDay
-                ? 'border-black/12 bg-white/70 text-[#1d2a23] placeholder:text-[#485a50]/65'
-                : 'border-white/14 bg-black/22 text-white placeholder:text-[#ded8cb]/55'
+                ? 'border-sky-900/15 bg-white/75 text-slate-900 placeholder:text-slate-400 focus:border-sky-500'
+                : 'border-sky-300/18 bg-white/[0.06] text-sky-50 placeholder:text-slate-400 focus:border-sky-400'
             }`}
           />
           <button
             type="submit"
             disabled={!quickInput.trim() || sendingQuick}
-            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer disabled:opacity-40 ${
-              isDay
-                ? 'bg-[#2a3832] text-[#f7f4ee] hover:bg-[#1e2924]'
-                : 'bg-[#e9e2d4] text-[#17202b] hover:bg-white'
-            }`}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 transition cursor-pointer disabled:opacity-40"
             title={isZh ? '发送' : 'Send'}
           >
             <Send className="h-3 w-3" />
@@ -427,12 +417,12 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
       {pending && (
         <div
           className={`mt-2.5 rounded-xl border p-2.5 text-xs ${
-            isDay ? 'border-[#8a6d3b]/25 bg-[#f2e8d5]/80' : 'border-[#d6b984]/25 bg-[#241f18]/75'
+            isDay ? 'border-sky-500/30 bg-sky-500/10' : 'border-sky-400/30 bg-sky-500/12'
           }`}
           data-testid="agent-confirmation-gate"
         >
           <div className="flex items-center gap-1.5 font-medium">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0 opacity-80" />
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-sky-400" />
             <span>{isZh ? '发送前请确认' : 'Confirm Action'}</span>
           </div>
           <p className="mt-1 text-[11px] opacity-85">{pending.summary}</p>
@@ -444,8 +434,8 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
               rows={2}
               className={`mt-2 w-full rounded-lg border px-2 py-1 text-xs focus:outline-none ${
                 isDay
-                  ? 'border-black/15 bg-white/80 text-[#1d2924]'
-                  : 'border-white/15 bg-black/25 text-white'
+                  ? 'border-sky-900/15 bg-white/80 text-slate-900'
+                  : 'border-sky-300/20 bg-slate-950/50 text-sky-50'
               }`}
               placeholder={isZh ? '可修改发送内容...' : 'Edit message...'}
             />
@@ -464,11 +454,7 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
               type="button"
               disabled={confirmBusy}
               onClick={() => void handleConfirm('confirm')}
-              className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium cursor-pointer disabled:opacity-50 ${
-                isDay
-                  ? 'bg-[#2a3832] text-[#f7f4ee] hover:bg-[#1e2924]'
-                  : 'bg-[#e9e2d4] text-[#17202b] hover:bg-white'
-              }`}
+              className="inline-flex h-7 items-center gap-1 rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 px-2.5 text-[11px] font-semibold text-slate-950 hover:brightness-110 cursor-pointer disabled:opacity-50"
             >
               <Send className="h-3 w-3" />
               <span>{confirmBusy ? (isZh ? '执行中' : 'Busy') : isZh ? '确认' : 'Confirm'}</span>

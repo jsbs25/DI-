@@ -70,20 +70,19 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
   );
 
   const surfaceCls = isDay
-    ? 'border-[#d8cfbe] bg-[#faf7f0]/95 text-[#1e2c25] shadow-[0_14px_38px_rgba(24,36,28,0.18)]'
-    : 'border-white/18 bg-[#121b28]/94 text-[#f4f0e8] shadow-[0_16px_42px_rgba(3,7,14,0.52)]';
+    ? 'border-sky-900/15 bg-[#f4f9ff]/84 backdrop-blur-2xl text-slate-900 shadow-[0_14px_38px_rgba(10,30,64,0.18)]'
+    : 'border-sky-300/22 bg-[#071326]/82 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,23,0.58)]';
 
   const subCardCls = isDay
-    ? 'border-black/8 bg-white/85 text-[#1e2c25]'
-    : 'border-white/12 bg-[#1a2636]/90 text-[#f2eee6]';
+    ? 'border-sky-900/10 bg-white/75 text-slate-900'
+    : 'border-sky-300/15 bg-slate-900/65 text-sky-50';
 
   const btnGhostCls = isDay
-    ? 'text-[#31433a] hover:bg-black/[0.07]'
-    : 'text-[#e5dfd3] hover:bg-white/[0.11]';
+    ? 'text-slate-600 hover:bg-sky-500/10'
+    : 'text-sky-100/80 hover:bg-sky-400/15';
 
-  const accentBtnCls = isDay
-    ? 'bg-[#24382f] text-[#f7f4ec] hover:bg-[#192821]'
-    : 'bg-[#e9e1d0] text-[#141e2b] hover:bg-white';
+  const accentBtnCls =
+    'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-semibold hover:brightness-110';
 
   const handleUseRescueCard = (card: SpokenRescueCard) => {
     if (snap.activeRoleplayContext) {
@@ -217,11 +216,11 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
                   className={`truncate rounded px-1 py-0.5 text-[9px] font-medium ${
                     snap.liveVoiceActive || snap.voiceListening
                       ? isDay
-                        ? 'bg-[#dfeee6] text-[#1c4b39]'
-                        : 'bg-emerald-500/20 text-emerald-200'
+                        ? 'bg-sky-500/15 text-sky-800'
+                        : 'bg-sky-400/20 text-sky-200'
                       : isDay
-                      ? 'bg-black/[0.06] text-[#2b3f35]'
-                      : 'bg-white/[0.1] text-[#e8e2d5]'
+                      ? 'bg-sky-900/[0.06] text-slate-700'
+                      : 'bg-white/[0.1] text-sky-100'
                   }`}
                 >
                   {liveBadgeText}
@@ -236,8 +235,8 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
                   onClick={() => stopSpiritLiveVoice()}
                   className={`inline-flex h-6 items-center gap-1 rounded-lg px-1.5 text-[10px] font-medium cursor-pointer transition-colors ${
                     isDay
-                      ? 'bg-[#2a3832] text-[#f7f4ee] hover:bg-[#1e2924]'
-                      : 'bg-white/14 text-[#f5f1e8] hover:bg-white/22'
+                      ? 'bg-sky-950 text-sky-50 hover:bg-sky-900'
+                      : 'bg-sky-400/18 text-sky-100 hover:bg-sky-400/28'
                   }`}
                   title={isZh ? '结束实时语音' : 'End live voice'}
                 >
@@ -499,7 +498,7 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
         {/* Speech Bubble Pointer Tail pointing cleanly to the 3D Spirit's head */}
         <div
           className={`mx-auto -mt-[1px] h-2 w-2 rotate-45 border-b border-r ${
-            isDay ? 'border-[#d8cfbe] bg-[#faf7f0]' : 'border-white/18 bg-[#121b28]'
+            isDay ? 'border-sky-900/15 bg-[#f4f9ff]/90' : 'border-sky-300/22 bg-[#071326]/90'
           }`}
         />
       </div>

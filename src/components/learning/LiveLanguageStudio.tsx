@@ -707,31 +707,31 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
 
   const shellCls =
     variant === 'embedded'
-      ? 'w-full rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
+      ? 'w-full rounded-2xl border border-sky-900/12 bg-white/75 backdrop-blur-2xl text-slate-900 shadow-[0_12px_36px_rgba(2,12,27,0.12)] dark:border-sky-300/20 dark:bg-slate-950/70 dark:text-slate-100'
       : isDay
-        ? 'border-[#d7cebd] bg-[#faf7f0]/95 text-[#1e2c25] shadow-[0_18px_48px_rgba(20,34,26,0.22)]'
-        : 'border-white/15 bg-[#121b28]/94 text-[#f4f0e8] shadow-[0_20px_54px_rgba(2,6,14,0.58)]';
+        ? 'border-sky-900/15 bg-[#f4f9ff]/80 backdrop-blur-2xl text-slate-900 shadow-[0_18px_48px_rgba(2,18,40,0.18)]'
+        : 'border-sky-300/22 bg-[#071326]/78 backdrop-blur-2xl text-slate-100 shadow-[0_20px_54px_rgba(2,6,18,0.62)]';
 
   const cardCls =
     variant === 'embedded'
-      ? 'border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-800/60'
+      ? 'border-sky-900/10 bg-sky-50/55 dark:border-sky-300/16 dark:bg-slate-900/55'
       : isDay
-        ? 'border-black/10 bg-white/85'
-        : 'border-white/12 bg-white/[0.06]';
+        ? 'border-sky-900/12 bg-white/70'
+        : 'border-sky-300/16 bg-sky-950/35';
 
   const pillCls =
     variant === 'embedded'
-      ? 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200'
+      ? 'bg-sky-950/[0.05] text-slate-700 hover:bg-sky-950/[0.1] dark:bg-white/[0.08] dark:text-slate-200 dark:hover:bg-white/[0.14]'
       : isDay
-        ? 'bg-black/[0.06] text-[#24362d] hover:bg-black/[0.12]'
-        : 'bg-white/[0.08] text-[#ece6da] hover:bg-white/[0.15]';
+        ? 'bg-sky-950/[0.06] text-slate-800 hover:bg-sky-950/[0.12]'
+        : 'bg-white/[0.08] text-slate-200 hover:bg-white/[0.15]';
 
   const activePillCls =
     variant === 'embedded'
-      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+      ? 'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 shadow-[0_4px_16px_rgba(56,189,248,0.35)]'
       : isDay
-        ? 'bg-[#24382f] text-[#f7f4ec]'
-        : 'bg-[#e9e1d0] text-[#141e2b]';
+        ? 'bg-gradient-to-r from-sky-600 to-cyan-500 text-white shadow-[0_4px_14px_rgba(2,132,199,0.28)]'
+        : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-[0_4px_16px_rgba(56,189,248,0.35)]';
 
   const wrapperClass =
     variant === 'garden-drawer'
@@ -934,8 +934,8 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                     className={`rounded-xl border p-2.5 text-xs ${
                       m.role === 'user'
                         ? isDay
-                          ? 'border-[#24382f]/15 bg-[#24382f]/10'
-                          : 'border-white/15 bg-white/12'
+                          ? 'border-sky-500/25 bg-sky-500/12'
+                          : 'border-sky-300/25 bg-sky-400/16'
                         : cardCls
                     }`}
                   >

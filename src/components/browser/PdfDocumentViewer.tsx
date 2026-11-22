@@ -282,7 +282,7 @@ const InlineOriginalPdfPageCanvas: React.FC<{
             <button
               type="button"
               onClick={onNextPage}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#247864] px-3.5 py-1.5 text-xs font-medium text-white cursor-pointer hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 cursor-pointer hover:brightness-110"
             >
               <span>翻至下一页正文</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -551,7 +551,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
       wasmUrl: '/pdfjs-assets/wasm/',
       iccUrl: '/pdfjs-assets/iccs/',
-      rangeChunkSize: 65536,
+      rangeChunkSize: 131072,
       disableAutoFetch: true,
       disableStream: false,
     });
@@ -1587,11 +1587,12 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           showChrome ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none absolute inset-x-0 top-0'
         }`}
         style={{
-          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.95)' : 'rgba(255,255,255,0.94)',
-          borderColor: palette.border,
+          backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.72)' : 'rgba(244, 250, 255, 0.76)',
+          borderColor: palette.isDark ? 'rgba(125, 211, 252, 0.2)' : 'rgba(14, 165, 233, 0.2)',
           paddingTop: 'max(0.4rem, env(safe-area-inset-top))',
           paddingBottom: '0.4rem',
-          backdropFilter: 'blur(12px)',
+          backdropFilter: 'blur(22px)',
+          WebkitBackdropFilter: 'blur(22px)',
         }}
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -1640,7 +1641,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition cursor-pointer"
               style={
                 viewMode === 'original'
-                  ? { backgroundColor: palette.isDark ? '#F4F1EA' : '#1C2621', color: palette.isDark ? '#111821' : '#FFFFFF' }
+                  ? { backgroundColor: palette.isDark ? 'rgba(56,189,248,0.22)' : '#0284c7', color: palette.isDark ? '#7dd3fc' : '#FFFFFF' }
                   : { color: palette.muted }
               }
             >
@@ -1653,7 +1654,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition cursor-pointer"
               style={
                 viewMode === 'reflow'
-                  ? { backgroundColor: palette.isDark ? '#F4F1EA' : '#1C2621', color: palette.isDark ? '#111821' : '#FFFFFF' }
+                  ? { backgroundColor: palette.isDark ? 'rgba(56,189,248,0.22)' : '#0284c7', color: palette.isDark ? '#7dd3fc' : '#FFFFFF' }
                   : { color: palette.muted }
               }
             >
@@ -1683,7 +1684,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             title={isCurrentPageBookmarked ? '移除书签' : '添加书签'}
           >
             {isCurrentPageBookmarked ? (
-              <BookmarkCheck className="h-4 w-4 text-[#247864] dark:text-[#52b798]" />
+              <BookmarkCheck className="h-4 w-4 text-sky-500 dark:text-cyan-400" />
             ) : (
               <Bookmark className="h-4 w-4" />
             )}
@@ -1722,7 +1723,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             }}
             className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition cursor-pointer"
             style={{
-              backgroundColor: aiDrawerOpen ? '#247864' : palette.surface,
+              backgroundColor: aiDrawerOpen ? '#0284c7' : palette.surface,
               color: aiDrawerOpen ? '#FFFFFF' : palette.ink,
             }}
             title={isZh ? 'ONE AI 伴读' : 'ONE AI Reading'}
@@ -1748,8 +1749,11 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* TOC & Bookmarks Slide-over (Left) */}
         {tocOpen && (
           <aside
-            className="absolute inset-y-0 left-0 z-30 w-[min(86vw,310px)] border-r flex flex-col shadow-xl"
-            style={{ backgroundColor: palette.bg, borderColor: palette.border }}
+            className="absolute inset-y-0 left-0 z-30 w-[min(86vw,310px)] border-r flex flex-col shadow-2xl backdrop-blur-2xl"
+            style={{
+              backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.8)' : 'rgba(246, 251, 255, 0.84)',
+              borderColor: palette.isDark ? 'rgba(125, 211, 252, 0.2)' : 'rgba(14, 165, 233, 0.2)',
+            }}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.border }}>
               <span className="text-xs font-semibold tracking-wide">{isZh ? '目录与书签' : 'Contents & Bookmarks'}</span>
@@ -1785,7 +1789,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   />
                   <button
                     type="submit"
-                    className="rounded-lg px-3 py-1 text-xs font-medium bg-[#247864] text-white cursor-pointer"
+                    className="rounded-lg px-3 py-1 text-xs font-medium bg-[#0284c7] text-white cursor-pointer"
                   >
                     {isZh ? '跳转' : 'Go'}
                   </button>
@@ -1875,8 +1879,12 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* In-PDF Full-Text Search Popover */}
         {searchOpen && (
           <div
-            className="absolute right-3 top-3 z-30 w-[min(92vw,360px)] max-h-[76vh] flex flex-col rounded-2xl border p-3.5 shadow-2xl"
-            style={{ backgroundColor: palette.bg, borderColor: palette.border, color: palette.ink }}
+            className="absolute right-3 top-3 z-30 w-[min(92vw,360px)] max-h-[76vh] flex flex-col rounded-2xl border p-3.5 shadow-2xl backdrop-blur-2xl"
+            style={{
+              backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.82)' : 'rgba(246, 251, 255, 0.86)',
+              borderColor: palette.isDark ? 'rgba(125, 211, 252, 0.22)' : 'rgba(14, 165, 233, 0.22)',
+              color: palette.ink,
+            }}
           >
             <div className="flex items-center justify-between mb-2.5">
               <span className="text-xs font-semibold">{isZh ? '全书搜索' : 'Search PDF'}</span>
@@ -1911,7 +1919,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#247864] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                className="rounded-xl bg-[#0284c7] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
               >
                 {isZh ? '搜索' : 'Go'}
               </button>
@@ -1977,8 +1985,12 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Unified Reading Settings Popover */}
         {settingsOpen && (
           <div
-            className="absolute right-3 top-3 z-30 w-[min(92vw,350px)] max-h-[82vh] overflow-y-auto rounded-2xl border p-4 shadow-2xl space-y-4"
-            style={{ backgroundColor: palette.bg, borderColor: palette.border, color: palette.ink }}
+            className="absolute right-3 top-3 z-30 w-[min(92vw,350px)] max-h-[82vh] overflow-y-auto rounded-2xl border p-4 shadow-2xl backdrop-blur-2xl space-y-4"
+            style={{
+              backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.82)' : 'rgba(246, 251, 255, 0.86)',
+              borderColor: palette.isDark ? 'rgba(125, 211, 252, 0.22)' : 'rgba(14, 165, 233, 0.22)',
+              color: palette.ink,
+            }}
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold">{isZh ? '阅读设置' : 'Reading Settings'}</span>
@@ -2010,8 +2022,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                     onClick={() => updatePrefs({ layoutMode: opt.id })}
                     className="rounded-xl border py-1.5 text-xs font-medium transition cursor-pointer"
                     style={{
-                      borderColor: normalizedLayout === opt.id ? '#247864' : palette.border,
-                      backgroundColor: normalizedLayout === opt.id ? 'rgba(36,120,100,0.14)' : palette.surface,
+                      borderColor: normalizedLayout === opt.id ? '#0284c7' : palette.border,
+                      backgroundColor: normalizedLayout === opt.id ? 'rgba(56,189,248,0.16)' : palette.surface,
                     }}
                   >
                     {opt.label}
@@ -2037,8 +2049,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                     onClick={() => updatePrefs({ readingDirection: opt.id })}
                     className="rounded-xl border py-1.5 text-[11px] font-medium transition cursor-pointer"
                     style={{
-                      borderColor: prefs.readingDirection === opt.id ? '#247864' : palette.border,
-                      backgroundColor: prefs.readingDirection === opt.id ? 'rgba(36,120,100,0.14)' : palette.surface,
+                      borderColor: prefs.readingDirection === opt.id ? '#0284c7' : palette.border,
+                      backgroundColor: prefs.readingDirection === opt.id ? 'rgba(56,189,248,0.16)' : palette.surface,
                     }}
                   >
                     {opt.label}
@@ -2061,10 +2073,10 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       onClick={() => updatePrefs({ bgPreset: id })}
                       className="flex items-center justify-center rounded-xl border py-1.5 px-2 text-[11px] transition cursor-pointer"
                       style={{
-                        borderColor: active ? '#247864' : palette.border,
+                        borderColor: active ? '#0284c7' : palette.border,
                         backgroundColor: preset.paper,
                         color: preset.ink,
-                        boxShadow: active ? '0 0 0 1px #247864' : undefined,
+                        boxShadow: active ? '0 0 0 1px #0284c7' : undefined,
                       }}
                     >
                       <span className="font-medium truncate">{preset.label}</span>
@@ -2074,7 +2086,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 <label
                   className="flex items-center justify-center gap-1 rounded-xl border py-1.5 px-2 text-[11px] cursor-pointer"
                   style={{
-                    borderColor: prefs.bgPreset === 'custom' ? '#247864' : palette.border,
+                    borderColor: prefs.bgPreset === 'custom' ? '#0284c7' : palette.border,
                     backgroundColor: palette.surface,
                   }}
                 >
@@ -2122,7 +2134,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       step={1}
                       value={prefs.fontSize}
                       onChange={(e) => updatePrefs({ fontSize: Number(e.target.value) })}
-                      className="flex-1 accent-[#247864] cursor-pointer"
+                      className="flex-1 accent-[#0284c7] cursor-pointer"
                     />
                     <button
                       type="button"
@@ -2157,7 +2169,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         onClick={() => updatePrefs({ textColor: c.value })}
                         className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
                         style={{
-                          borderColor: prefs.textColor === c.value ? '#247864' : palette.border,
+                          borderColor: prefs.textColor === c.value ? '#0284c7' : palette.border,
                           backgroundColor: palette.surface,
                         }}
                       >
@@ -2190,9 +2202,9 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                               onClick={() => updatePrefs({ fontFamily: f.id })}
                               className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition cursor-pointer"
                               style={{
-                                borderColor: active ? '#247864' : palette.border,
-                                backgroundColor: active ? 'rgba(36,120,100,0.14)' : palette.surface,
-                                color: active ? '#247864' : palette.ink,
+                                borderColor: active ? '#0284c7' : palette.border,
+                                backgroundColor: active ? 'rgba(56,189,248,0.16)' : palette.surface,
+                                color: active ? '#0284c7' : palette.ink,
                               }}
                             >
                               <span className="truncate font-sans text-[11px]">{f.label}</span>
@@ -2245,7 +2257,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       step={0.05}
                       value={prefs.lineHeight}
                       onChange={(e) => updatePrefs({ lineHeight: Number(e.target.value) })}
-                      className="w-full accent-[#247864] cursor-pointer"
+                      className="w-full accent-[#0284c7] cursor-pointer"
                     />
                   </div>
                   <div>
@@ -2263,7 +2275,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       disabled={isRtlReading}
                       value={isRtlReading ? 0 : prefs.letterSpacing}
                       onChange={(e) => updatePrefs({ letterSpacing: Number(e.target.value) })}
-                      className="w-full accent-[#247864] cursor-pointer disabled:opacity-40"
+                      className="w-full accent-[#0284c7] cursor-pointer disabled:opacity-40"
                     />
                   </div>
                 </div>
@@ -2280,8 +2292,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                           onClick={() => updatePrefs({ marginMode: m })}
                           className="rounded-lg border py-1 text-[11px] cursor-pointer"
                           style={{
-                            borderColor: prefs.marginMode === m ? '#247864' : palette.border,
-                            backgroundColor: prefs.marginMode === m ? 'rgba(36,120,100,0.14)' : palette.surface,
+                            borderColor: prefs.marginMode === m ? '#0284c7' : palette.border,
+                            backgroundColor: prefs.marginMode === m ? 'rgba(56,189,248,0.16)' : palette.surface,
                           }}
                         >
                           {m === 'compact' ? '紧凑' : m === 'generous' ? '宽松' : '标准'}
@@ -2299,8 +2311,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                           onClick={() => updatePrefs({ widthMode: w })}
                           className="rounded-lg border py-1 text-[11px] cursor-pointer"
                           style={{
-                            borderColor: prefs.widthMode === w ? '#247864' : palette.border,
-                            backgroundColor: prefs.widthMode === w ? 'rgba(36,120,100,0.14)' : palette.surface,
+                            borderColor: prefs.widthMode === w ? '#0284c7' : palette.border,
+                            backgroundColor: prefs.widthMode === w ? 'rgba(56,189,248,0.16)' : palette.surface,
                           }}
                         >
                           {w === 'narrow' ? '窄栏' : w === 'wide' ? '宽栏' : '适中'}
@@ -2316,8 +2328,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         onClick={() => updatePrefs({ align: 'left' })}
                         className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
                         style={{
-                          borderColor: prefs.align === 'left' ? '#247864' : palette.border,
-                          backgroundColor: prefs.align === 'left' ? 'rgba(36,120,100,0.14)' : palette.surface,
+                          borderColor: prefs.align === 'left' ? '#0284c7' : palette.border,
+                          backgroundColor: prefs.align === 'left' ? 'rgba(56,189,248,0.16)' : palette.surface,
                         }}
                       >
                         <AlignLeft className="h-3 w-3" />
@@ -2328,8 +2340,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         onClick={() => updatePrefs({ align: 'justify' })}
                         className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
                         style={{
-                          borderColor: prefs.align === 'justify' ? '#247864' : palette.border,
-                          backgroundColor: prefs.align === 'justify' ? 'rgba(36,120,100,0.14)' : palette.surface,
+                          borderColor: prefs.align === 'justify' ? '#0284c7' : palette.border,
+                          backgroundColor: prefs.align === 'justify' ? 'rgba(56,189,248,0.16)' : palette.surface,
                         }}
                       >
                         <AlignJustify className="h-3 w-3" />
@@ -2366,7 +2378,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         >
           {status && !error && (
             <div className="flex flex-col items-center justify-center py-24 gap-3 text-sm" style={{ color: palette.muted }}>
-              <Loader2 className="h-6 w-6 animate-spin text-[#247864]" />
+              <Loader2 className="h-6 w-6 animate-spin text-[#0284c7]" />
               <span>{status}</span>
             </div>
           )}
@@ -2379,7 +2391,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 <a
                   href={downloadUrl}
                   download
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#247864] px-4 py-2 text-xs font-medium text-white"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284c7] px-4 py-2 text-xs font-medium text-white"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>{isZh ? '下载原始 PDF' : 'Download PDF'}</span>
@@ -2606,7 +2618,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                               type="button"
                               disabled={Boolean(pageTranslations[pNum]?.loading)}
                               onClick={() => void handleTranslatePageVisual(pNum)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#247864] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#0284c7] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
                             >
                               {pageTranslations[pNum]?.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
                               <span>{pageTranslations[pNum]?.loading ? (isZh ? '翻译中…' : 'Translating…') : isZh ? 'AI 翻译本页' : 'Translate Page'}</span>
@@ -2659,7 +2671,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             </div>
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10">
                               <div
-                                className="h-full rounded-full bg-[#247864] transition-all duration-300"
+                                className="h-full rounded-full bg-[#0284c7] transition-all duration-300"
                                 style={{
                                   width: `${Math.max(4, Math.round((convertingEbook.currentPage / Math.max(1, convertingEbook.totalPages)) * 100))}%`,
                                 }}
@@ -2694,7 +2706,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             </div>
                             {pageTranslations[pNum].loading ? (
                               <div className="flex items-center gap-2 py-2 text-xs" style={{ color: palette.muted }}>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#247864]" />
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0284c7]" />
                                 <span>{isZh ? '正在识别原页并生成准确译文…' : 'Reading authentic page & translating…'}</span>
                               </div>
                             ) : pageTranslations[pNum].error ? (
@@ -2791,7 +2803,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                                         e.stopPropagation();
                                         void handleLookupWord(cleaned, block.text);
                                       }}
-                                      className="cursor-pointer rounded-sm transition-colors hover:bg-[#247864]/15"
+                                      className="cursor-pointer rounded-sm transition-colors hover:bg-[#0284c7]/15"
                                     >
                                       {tok}
                                     </span>
@@ -2885,7 +2897,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             </div>
                             {pageTranslations[pNum].loading ? (
                               <div className="flex items-center gap-2 py-2 text-xs" style={{ color: palette.muted }}>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#247864]" />
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0284c7]" />
                                 <span>{isZh ? '正在生成本页准确译文…' : 'Translating page…'}</span>
                               </div>
                             ) : pageTranslations[pNum].error ? (
@@ -2966,7 +2978,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   className="mt-10 rounded-2xl border p-6 text-center space-y-3"
                   style={{ borderColor: palette.border, backgroundColor: palette.surface }}
                 >
-                  <CheckCircle2 className="mx-auto h-7 w-7 text-[#247864] dark:text-[#52b798]" />
+                  <CheckCircle2 className="mx-auto h-7 w-7 text-[#0284c7] dark:text-sky-400" />
                   <div className="text-sm font-semibold">{isZh ? '已读至全书末尾' : 'Finished reading'}</div>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button
@@ -2981,7 +2993,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#247864] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284c7] px-4 py-2 text-xs font-medium text-white cursor-pointer"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
                       <span>{isZh ? '读完 · 返回书架' : 'Return to Library'}</span>
@@ -3086,7 +3098,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             <button
               type="button"
               onClick={() => void handleDeepExplain(selectionAction.text)}
-              className="inline-flex items-center gap-1 rounded-full bg-[#247864] px-3 py-1 text-xs font-medium text-white cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full bg-[#0284c7] px-3 py-1 text-xs font-medium text-white cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>{isZh ? 'AI 精讲' : 'Deep Explain'}</span>
@@ -3123,7 +3135,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-base font-semibold" dir="auto">{wordCard.entry?.word || wordCard.word}</span>
                   {wordCard.entry?.cefrLevel && (
-                    <span className="rounded bg-[#247864]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#247864]">
+                    <span className="rounded bg-[#0284c7]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#0284c7]">
                       {wordCard.entry.cefrLevel}
                     </span>
                   )}
@@ -3135,7 +3147,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 </div>
                 {wordCard.entry?.reading && (
                   <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-mono" style={{ color: '#247864' }}>
+                    <span className="text-xs font-mono" style={{ color: '#0284c7' }}>
                       {wordCard.entry.reading}
                     </span>
                     <button
@@ -3155,7 +3167,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         }
                       }}
                       className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer transition hover:opacity-80"
-                      style={{ backgroundColor: palette.surface, color: '#247864' }}
+                      style={{ backgroundColor: palette.surface, color: '#0284c7' }}
                       title={isZh ? '朗读单词发音' : 'Pronounce word'}
                     >
                       <Volume2 className="h-3 w-3" />
@@ -3171,11 +3183,11 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                     onClick={() => void handleSaveWordToVocab()}
                     className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium cursor-pointer"
                     style={{
-                      borderColor: wordCard.saved ? '#247864' : palette.border,
-                      backgroundColor: wordCard.saved ? 'rgba(36,120,100,0.14)' : palette.surface,
+                      borderColor: wordCard.saved ? '#0284c7' : palette.border,
+                      backgroundColor: wordCard.saved ? 'rgba(56,189,248,0.16)' : palette.surface,
                     }}
                   >
-                    {wordCard.saved ? <Check className="h-3 w-3 text-[#247864]" /> : <Plus className="h-3 w-3" />}
+                    {wordCard.saved ? <Check className="h-3 w-3 text-[#0284c7]" /> : <Plus className="h-3 w-3" />}
                     <span>{wordCard.saved ? (isZh ? '已存生词' : 'Saved') : isZh ? '存生词本' : 'Save'}</span>
                   </button>
                 )}
@@ -3191,7 +3203,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
             {wordCard.loading ? (
               <div className="flex items-center gap-2 py-4 text-xs" style={{ color: palette.muted }}>
-                <Loader2 className="h-4 w-4 animate-spin text-[#247864]" />
+                <Loader2 className="h-4 w-4 animate-spin text-[#0284c7]" />
                 <span>{isZh ? '权威词典正在解析词义与音标…' : 'Looking up authoritative definition…'}</span>
               </div>
             ) : wordCard.error ? (
@@ -3236,12 +3248,15 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Lightweight Non-Blocking ONE AI Reading Side Sheet */}
         {aiDrawerOpen && (
           <aside
-            className="w-[min(92vw,370px)] shrink-0 border-l flex flex-col z-30 absolute inset-y-0 right-0 md:static shadow-2xl md:shadow-none"
-            style={{ backgroundColor: palette.bg, borderColor: palette.border }}
+            className="w-[min(92vw,370px)] shrink-0 border-l flex flex-col z-30 absolute inset-y-0 right-0 md:static shadow-2xl md:shadow-none backdrop-blur-2xl"
+            style={{
+              backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.8)' : 'rgba(246, 251, 255, 0.84)',
+              borderColor: palette.isDark ? 'rgba(125, 211, 252, 0.2)' : 'rgba(14, 165, 233, 0.2)',
+            }}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.border }}>
               <div className="flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-[#247864]" />
+                <Sparkles className="h-3.5 w-3.5 text-[#0284c7]" />
                 <span className="text-xs font-semibold">ONE AI {isZh ? '伴读' : 'Reading'}</span>
               </div>
               <button type="button" onClick={() => setAiDrawerOpen(false)} className="p-1 opacity-70 hover:opacity-100 cursor-pointer">
@@ -3263,7 +3278,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   onClick={() => setAiTab(t.id)}
                   className="py-2.5 border-b-2 transition cursor-pointer"
                   style={{
-                    borderBottomColor: aiTab === t.id ? '#247864' : 'transparent',
+                    borderBottomColor: aiTab === t.id ? '#0284c7' : 'transparent',
                     color: aiTab === t.id ? palette.ink : palette.muted,
                   }}
                 >
@@ -3283,14 +3298,14 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                     type="button"
                     onClick={() => void handleDeepExplain()}
                     disabled={deepExplainLoading}
-                    className="rounded-lg bg-[#247864] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer shrink-0"
+                    className="rounded-lg bg-[#0284c7] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer shrink-0"
                   >
                     {deepExplainLoading ? (isZh ? '精讲中…' : 'Working…') : isZh ? '精讲本页' : 'Explain Page'}
                   </button>
                 </div>
                 {deepExplainLoading ? (
                   <div className="flex items-center gap-2 py-8" style={{ color: palette.muted }}>
-                    <Loader2 className="h-4 w-4 animate-spin text-[#247864]" />
+                    <Loader2 className="h-4 w-4 animate-spin text-[#0284c7]" />
                     <span>{isZh ? '正在剖析背景、核心观点与句式难点…' : 'Analyzing passage…'}</span>
                   </div>
                 ) : deepExplainError ? (
@@ -3342,7 +3357,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   {qaHistory.map((m, i) => (
                     <div
                       key={i}
-                      className={`rounded-2xl px-3.5 py-2.5 leading-relaxed ${m.role === 'user' ? 'ml-6 bg-[#247864] text-white' : 'mr-2 border'}`}
+                      className={`rounded-2xl px-3.5 py-2.5 leading-relaxed ${m.role === 'user' ? 'ml-6 bg-[#0284c7] text-white' : 'mr-2 border'}`}
                       style={m.role === 'assistant' ? { borderColor: palette.border, backgroundColor: palette.surface } : undefined}
                     >
                       <div className="whitespace-pre-wrap text-[13px]">{m.content}</div>
@@ -3355,7 +3370,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   ))}
                   {qaLoading && (
                     <div className="flex items-center gap-2 text-xs" style={{ color: palette.muted }}>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#247864]" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0284c7]" />
                       <span>{isZh ? '正在检索全书并作答…' : 'Searching whole book…'}</span>
                     </div>
                   )}
@@ -3375,7 +3390,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   <button
                     type="submit"
                     disabled={qaLoading || !qaInput.trim()}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#247864] text-white disabled:opacity-40 cursor-pointer"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#0284c7] text-white disabled:opacity-40 cursor-pointer"
                   >
                     <Send className="h-3.5 w-3.5" />
                   </button>
@@ -3398,8 +3413,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       onClick={() => void handleRunSummary(s.id)}
                       className="rounded-xl border py-2 text-[11px] font-medium transition cursor-pointer"
                       style={{
-                        borderColor: summaryScope === s.id ? '#247864' : palette.border,
-                        backgroundColor: summaryScope === s.id ? 'rgba(36,120,100,0.14)' : palette.surface,
+                        borderColor: summaryScope === s.id ? '#0284c7' : palette.border,
+                        backgroundColor: summaryScope === s.id ? 'rgba(56,189,248,0.16)' : palette.surface,
                       }}
                     >
                       {s.label}
@@ -3409,7 +3424,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
                 {summaryLoading ? (
                   <div className="flex items-center gap-2 py-8" style={{ color: palette.muted }}>
-                    <Loader2 className="h-4 w-4 animate-spin text-[#247864]" />
+                    <Loader2 className="h-4 w-4 animate-spin text-[#0284c7]" />
                     <span>{isZh ? '正在提炼核心要点…' : 'Summarizing…'}</span>
                   </div>
                 ) : summaryError ? (
@@ -3446,7 +3461,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <span className="text-sm font-semibold" dir="auto">{item.word}</span>
-                          {item.reading && <span className="ml-2 font-mono text-[11px] text-[#247864]">{item.reading}</span>}
+                          {item.reading && <span className="ml-2 font-mono text-[11px] text-[#0284c7]">{item.reading}</span>}
                         </div>
                         <button
                           type="button"
@@ -3477,10 +3492,11 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
         }`}
         style={{
-          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.94)' : 'rgba(255,255,255,0.92)',
-          borderColor: palette.border,
+          backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.72)' : 'rgba(244, 250, 255, 0.76)',
+          borderColor: palette.isDark ? 'rgba(125, 211, 252, 0.2)' : 'rgba(14, 165, 233, 0.2)',
           paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))',
-          backdropFilter: 'blur(12px)',
+          backdropFilter: 'blur(22px)',
+          WebkitBackdropFilter: 'blur(22px)',
         }}
       >
         <button
@@ -3509,7 +3525,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             value={pageNumber}
             dir={isRtlReading ? 'rtl' : 'ltr'}
             onChange={(e) => jumpToPage(Number(e.target.value))}
-            className="flex-1 accent-[#247864] cursor-pointer"
+            className="flex-1 accent-[#0284c7] cursor-pointer"
           />
           <span className="tabular-nums text-[11px] shrink-0" style={{ color: palette.muted }}>
             {pageNumber} / {pageCount || 1} · {progressPct}%

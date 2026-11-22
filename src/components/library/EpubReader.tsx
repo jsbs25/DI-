@@ -479,7 +479,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           'line-height': '1.45 !important',
         },
         a: {
-          color: `${pal.isDark ? '#68c9ac' : '#247864'} !important`,
+          color: `${pal.isDark ? '#38bdf8' : '#0284c7'} !important`,
         },
         'img, svg, figure, table': {
           'max-width': '100% !important',
@@ -1234,7 +1234,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
             title={isCurrentBookmarked ? (isZh ? '移除书签' : 'Remove Bookmark') : isZh ? '添加书签' : 'Bookmark'}
           >
             {isCurrentBookmarked ? (
-              <BookmarkCheck className="h-4 w-4 text-[#247864] dark:text-[#52b798]" />
+              <BookmarkCheck className="h-4 w-4 text-[#0284c7] dark:text-[#38bdf8]" />
             ) : (
               <Bookmark className="h-4 w-4" />
             )}
@@ -1323,8 +1323,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                           dir="auto"
                           style={{
                             paddingInlineStart: `${10 + Math.min(item.depth, 3) * 14}px`,
-                            backgroundColor: isActive ? 'rgba(36,120,100,0.14)' : 'transparent',
-                            color: isActive ? '#247864' : palette.ink,
+                            backgroundColor: isActive ? 'rgba(56,189,248,0.16)' : 'transparent',
+                            color: isActive ? '#0284c7' : palette.ink,
                           }}
                           className="w-full text-start rounded-lg py-2 pe-2.5 text-xs transition hover:opacity-80 cursor-pointer line-clamp-2"
                         >
@@ -1473,7 +1473,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               />
               <button
                 type="submit"
-                className="rounded-xl bg-[#247864] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                className="rounded-xl bg-[#0284c7] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
               >
                 {isZh ? '搜索' : 'Go'}
               </button>
@@ -1564,8 +1564,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                     onClick={() => updatePrefs({ layoutMode: opt.id })}
                     className="rounded-xl border py-1.5 text-xs font-medium transition cursor-pointer"
                     style={{
-                      borderColor: normalizedLayout === opt.id ? '#247864' : palette.border,
-                      backgroundColor: normalizedLayout === opt.id ? 'rgba(36,120,100,0.14)' : palette.surface,
+                      borderColor: normalizedLayout === opt.id ? '#0284c7' : palette.border,
+                      backgroundColor: normalizedLayout === opt.id ? 'rgba(56,189,248,0.16)' : palette.surface,
                     }}
                   >
                     {opt.label}
@@ -1591,8 +1591,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                     onClick={() => updatePrefs({ readingDirection: opt.id })}
                     className="rounded-xl border py-1.5 text-[11px] font-medium transition cursor-pointer"
                     style={{
-                      borderColor: prefs.readingDirection === opt.id ? '#247864' : palette.border,
-                      backgroundColor: prefs.readingDirection === opt.id ? 'rgba(36,120,100,0.14)' : palette.surface,
+                      borderColor: prefs.readingDirection === opt.id ? '#0284c7' : palette.border,
+                      backgroundColor: prefs.readingDirection === opt.id ? 'rgba(56,189,248,0.16)' : palette.surface,
                     }}
                   >
                     {opt.label}
@@ -1616,10 +1616,10 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                         onClick={() => updatePrefs({ bgPreset: id })}
                         className="flex items-center justify-center rounded-xl border py-1.5 px-2 text-[11px] transition cursor-pointer"
                         style={{
-                          borderColor: active ? '#247864' : palette.border,
+                          borderColor: active ? '#0284c7' : palette.border,
                           backgroundColor: preset.paper,
                           color: preset.ink,
-                          boxShadow: active ? '0 0 0 1px #247864' : undefined,
+                          boxShadow: active ? '0 0 0 1px #0284c7' : undefined,
                         }}
                       >
                         <span className="font-medium truncate">{preset.label}</span>
@@ -1630,7 +1630,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 <label
                   className="flex items-center justify-center gap-1 rounded-xl border py-1.5 px-2 text-[11px] cursor-pointer"
                   style={{
-                    borderColor: prefs.bgPreset === 'custom' ? '#247864' : palette.border,
+                    borderColor: prefs.bgPreset === 'custom' ? '#0284c7' : palette.border,
                     backgroundColor: palette.surface,
                   }}
                 >
@@ -1667,7 +1667,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                   step={1}
                   value={prefs.fontSize}
                   onChange={(e) => updatePrefs({ fontSize: Number(e.target.value) })}
-                  className="flex-1 accent-[#247864] cursor-pointer"
+                  className="flex-1 accent-[#0284c7] cursor-pointer"
                 />
                 <button
                   type="button"
@@ -1694,7 +1694,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                   step={0.05}
                   value={prefs.lineHeight}
                   onChange={(e) => updatePrefs({ lineHeight: Number(e.target.value) })}
-                  className="w-full accent-[#247864] cursor-pointer"
+                  className="w-full accent-[#0284c7] cursor-pointer"
                 />
               </div>
               <div>
@@ -1712,7 +1712,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                   disabled={isRtl}
                   value={isRtl ? 0 : prefs.letterSpacing}
                   onChange={(e) => updatePrefs({ letterSpacing: Number(e.target.value) })}
-                  className="w-full accent-[#247864] cursor-pointer disabled:opacity-40"
+                  className="w-full accent-[#0284c7] cursor-pointer disabled:opacity-40"
                 />
               </div>
             </div>
@@ -1728,8 +1728,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                     onClick={() => updatePrefs({ marginMode: m })}
                     className="rounded-xl border py-1.5 text-xs cursor-pointer"
                     style={{
-                      borderColor: prefs.marginMode === m ? '#247864' : palette.border,
-                      backgroundColor: prefs.marginMode === m ? 'rgba(36,120,100,0.14)' : palette.surface,
+                      borderColor: prefs.marginMode === m ? '#0284c7' : palette.border,
+                      backgroundColor: prefs.marginMode === m ? 'rgba(56,189,248,0.16)' : palette.surface,
                     }}
                   >
                     {m === 'compact' ? (isZh ? '紧凑' : 'Tight') : m === 'generous' ? (isZh ? '宽松' : 'Wide') : isZh ? '标准' : 'Normal'}
@@ -1760,9 +1760,9 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                           onClick={() => updatePrefs({ fontFamily: f.id })}
                           className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition cursor-pointer"
                           style={{
-                            borderColor: active ? '#247864' : palette.border,
-                            backgroundColor: active ? 'rgba(36,120,100,0.14)' : palette.surface,
-                            color: active ? '#247864' : palette.ink,
+                            borderColor: active ? '#0284c7' : palette.border,
+                            backgroundColor: active ? 'rgba(56,189,248,0.16)' : palette.surface,
+                            color: active ? '#0284c7' : palette.ink,
                           }}
                         >
                           <span className="truncate font-sans text-[11px]">{f.label}</span>
@@ -1840,7 +1840,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 text-sm"
               style={{ color: palette.muted, backgroundColor: palette.bg }}
             >
-              <Loader2 className="h-6 w-6 animate-spin text-[#247864]" />
+              <Loader2 className="h-6 w-6 animate-spin text-[#0284c7]" />
               <span>{isZh ? '正在精心排版 EPUB 章节…' : 'Preparing EPUB chapters…'}</span>
             </div>
           )}
@@ -1953,7 +1953,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 <button
                   type="button"
                   onClick={() => saveSelectionAnnotation('amber', selectionPopup.noteDraft)}
-                  className="rounded-xl bg-[#247864] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  className="rounded-xl bg-[#0284c7] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
                 >
                   {isZh ? '保存' : 'Save'}
                 </button>
@@ -1996,7 +1996,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
             dir={isRtl ? 'rtl' : 'ltr'}
             onChange={(e) => handleScrubProgress(Number(e.target.value))}
             aria-label={isZh ? '阅读进度' : 'Reading progress'}
-            className="flex-1 accent-[#247864] cursor-pointer"
+            className="flex-1 accent-[#0284c7] cursor-pointer"
           />
           <span className="tabular-nums text-[11px] shrink-0" style={{ color: palette.muted }}>
             {progress}%
