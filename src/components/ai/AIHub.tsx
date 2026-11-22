@@ -11,6 +11,7 @@ import {
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
+import { SelfDevStudio } from './SelfDevStudio.tsx';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
@@ -45,7 +46,7 @@ interface AIHubProps {
   lang: Language;
 }
 
-type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate';
+type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate' | 'selfdev';
 
 interface Message {
   id: string;
@@ -381,6 +382,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
   };
 
   const handleSend = async (overrideText?: string, overrideMode?: AiCapabilityMode) => {
+    if ((overrideMode ?? capabilityMode) === 'selfdev') return;
     const textToSend = (overrideText ?? promptInput).trim();
     const imagesToSend = overrideText ? [] : attachedImages;
     const activeMode = overrideMode || capabilityMode;
@@ -405,6 +407,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
       deep: isZh ? '请先梳理核心问题与前提，再给出结构清晰、有深度的结论与可执行建议：\n' : 'Analyze step-by-step and provide structured, actionable conclusions:\n',
       code: isZh ? '请以资深工程师标准提供准确、可直接运行的方案与代码，并说明关键边界条件：\n' : 'Respond as a senior software engineer with accurate code and edge-case notes:\n',
       translate: isZh ? '请给出自然地道的专业翻译或润色表达，并简明解释关键用词差异：\n' : 'Provide natural, publication-grade translation or refinement with concise word-choice notes:\n',
+      selfdev: '',
     };
 
     const priorMessages = messages.slice(-16);
@@ -549,6 +552,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
     { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Brain },
     { id: 'code', label: isZh ? '代码架构' : 'Code', icon: Code2 },
     { id: 'translate', label: isZh ? '翻译写作' : 'Write', icon: Languages },
+    ...(isAdmin ? [{ id: 'selfdev' as const, label: isZh ? 'AI 开发' : 'AI Dev', icon: SlidersHorizontal }] : []),
   ];
 
   const starters: Array<{ title: string; desc: string; prompt: string; mode: AiCapabilityMode; icon: React.ComponentType<{ className?: string }> }> = [
@@ -673,6 +677,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
         </div>
       </div>
 
+      {capabilityMode === 'selfdev' && isAdmin ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+          <div className="mx-auto w-full max-w-[980px]">
+            <SelfDevStudio lang={isZh ? 'zh' : 'en'} />
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Collapsible Long-Term Memory Panel */}
       {showMemoryDrawer && (
         <div className="mx-auto mb-2.5 w-full max-w-[820px] shrink-0 px-3 sm:px-6">
@@ -977,6 +989,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
           )}
         </div>
       </div>
+
+      </>
+      )}
 
       {showAdminConsole && (
         <OneAiAdminConsole isZh={isZh} onClose={() => setShowAdminConsole(false)} />
