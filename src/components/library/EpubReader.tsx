@@ -264,6 +264,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     editingNote: boolean;
   } | null>(null);
   const [copiedNotice, setCopiedNotice] = useState(false);
+  const [aiPopup, setAiPopup] = useState<{ text: string; answer: string; loading: boolean; error: string } | null>(null);
 
   // Keep refs of dynamic values for epub.js event handlers without recreating rendition
   const prefsRef = useRef(prefs);
@@ -1085,6 +1086,30 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     },
     [selectionPopup, currentChapterTitle, highlights, book.id, renderHighlightsOnRendition]
   );
+
+  const explainSelectionWithAi = useCallback(async (selectedText: string) => {
+    const text = selectedText.trim();
+    if (!text) return;
+    setAiPopup({ text, answer: '', loading: true, error: '' });
+    try {
+      const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chapterId: currentChapterTitle || 'epub_selection',
+          selectedText: text,
+          replyLanguage: isZh ? 'zh' : lang || 'en',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || (isZh ? 'AI 解读暂时不可用。' : 'AI explanation unavailable.'));
+      }
+      setAiPopup({ text, answer: String(data?.message?.content || ''), loading: false, error: '' });
+    } catch (err: any) {
+      setAiPopup({ text, answer: '', loading: false, error: err?.message || (isZh ? 'AI 解读失败。' : 'AI explanation failed.') });
+    }
+  }, [book.id, currentChapterTitle, isZh, lang]);
 
   const deleteHighlight = useCallback(
     (item: EpubHighlightItem) => {
@@ -1999,11 +2024,39 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 </button>
               </div>
             )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => { const text = selectionPopup.text; setSelectionPopup(null); void explainSelectionWithAi(text); }}
+                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 px-3 py-1.5 text-xs font-semibold text-slate-950 cursor-pointer"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>{isZh ? 'AI 解读' : 'AI Explain'}</span>
+              </button>
+            </div>
           </div>
         )}
       </div>
 
       {/* Slim Bottom Progress Scrubber & RTL-Aware Navigation Bar */}
+        {aiPopup && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }} onClick={() => !aiPopup.loading && setAiPopup(null)}>
+            <div className="w-full max-w-2xl max-h-[75vh] overflow-hidden rounded-2xl border shadow-2xl" style={{ backgroundColor: palette.paper, borderColor: palette.border, color: palette.ink }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.border }}>
+                <div className="text-sm font-semibold">{isZh ? 'AI 解读' : 'AI Explanation'}</div>
+                <button type="button" onClick={() => !aiPopup.loading && setAiPopup(null)} className="p-1 opacity-60 hover:opacity-100 cursor-pointer"><X className="h-4 w-4" /></button>
+              </div>
+              <div className="p-4 overflow-y-auto max-h-[calc(75vh-56px)] space-y-3 text-sm leading-relaxed">
+                <div className="text-xs opacity-70 line-clamp-3">{aiPopup.text}</div>
+                {aiPopup.loading && <div className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{isZh ? 'AI 正在解读…' : 'Explaining…'}</div>}
+                {aiPopup.error && <div className="text-red-500 text-xs">{aiPopup.error}</div>}
+                {aiPopup.answer && <div className="whitespace-pre-wrap">{aiPopup.answer}</div>}
+              </div>
+            </div>
+          </div>
+        )}
+
       <footer
         className={`shrink-0 z-30 flex items-center justify-between gap-3 px-4 min-h-[46px] border-t text-xs select-none transition-all duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
