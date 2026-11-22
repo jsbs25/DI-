@@ -154,6 +154,37 @@ export class SelfDevDatabase {
         updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_self_dev_todos_status ON self_dev_todos(status, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS self_dev_training (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'instruction',
+        title TEXT NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_self_dev_training_kind ON self_dev_training(kind, enabled, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS self_dev_training_runs (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL DEFAULT 'running',
+        trigger TEXT NOT NULL DEFAULT 'manual',
+        summary TEXT NOT NULL DEFAULT '',
+        added_count INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        raw_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_self_dev_training_runs_created ON self_dev_training_runs(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS self_dev_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL
+      );
     `);
   }
 
