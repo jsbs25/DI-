@@ -34,7 +34,7 @@ export function hashOtp(code: string, salt: string): string {
 
 export function createChallenge(purpose: OtpPurpose, target: string, opts?: { ttlMs?: number; maxAttempts?: number; userId?: string; meta?: Record<string,string> }): { challenge: OtpChallenge; code: string } {
   const ttlMs = opts?.ttlMs ?? 10 * 60 * 1000;
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const code = String(crypto.randomInt(100000, 1000000));
   const salt = crypto.randomBytes(16).toString('hex');
   const challenge: OtpChallenge = {
     id: crypto.randomBytes(16).toString('hex'),
@@ -53,6 +53,10 @@ export function createChallenge(purpose: OtpPurpose, target: string, opts?: { tt
   return { challenge, code };
 }
 
+export function deleteChallenge(id: string): void {
+  challenges.delete(id);
+}
+
 export function getChallenge(id: string): OtpChallenge | undefined {
   const c = challenges.get(id);
   if (!c) return undefined;
@@ -62,13 +66,13 @@ export function getChallenge(id: string): OtpChallenge | undefined {
 
 export function verifyChallenge(id: string, code: string): { ok: boolean; error?: string; challenge?: OtpChallenge } {
   const c = challenges.get(id);
-  if (!c) return { ok: false, error: 'Invalid or expired code session.' };
-  if (c.consumedAt) return { ok: false, error: 'Code already used.' };
-  if (c.expiresAt <= Date.now()) return { ok: false, error: 'Code expired. Please request a new one.' };
-  if (c.attempts >= c.maxAttempts) return { ok: false, error: 'Too many attempts. Please request a new code.' };
+  if (!c) return { ok: false, error: '验证码会话无效或已过期，请重新发送。' };
+  if (c.consumedAt) return { ok: false, error: '该验证码已使用，请重新获取。' };
+  if (c.expiresAt <= Date.now()) return { ok: false, error: '验证码已过期，请重新发送。' };
+  if (c.attempts >= c.maxAttempts) return { ok: false, error: '验证错误次数过多，请重新发送验证码。' };
   c.attempts += 1;
   const ok = crypto.timingSafeEqual(Buffer.from(hashOtp(code, c.salt), 'hex'), Buffer.from(c.codeHash, 'hex'));
-  if (!ok) return { ok: false, error: 'Incorrect verification code.' };
+  if (!ok) return { ok: false, error: '验证码不正确，请核对后重试。' };
   c.consumedAt = Date.now();
   return { ok: true, challenge: c };
 }
@@ -82,6 +86,14 @@ export function canSendTo(target: string, windowMs = 60 * 1000, max = 1, hourMax
   arr.push(now);
   sendLog.set(target, arr);
   return { ok: true };
+}
+
+export function releaseSendSlot(target: string): void {
+  const arr = sendLog.get(target);
+  if (!arr || arr.length === 0) return;
+  arr.pop();
+  if (arr.length === 0) sendLog.delete(target);
+  else sendLog.set(target, arr);
 }
 
 export function cleanupOtps() {

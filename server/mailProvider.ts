@@ -265,17 +265,83 @@ export async function verifyEmailDomainReal(email: string): Promise<EmailDomainV
 interface ResolvedSmtpConfig {
   host: string;
   port: number;
+  portPinned: boolean;
   secure: boolean;
   user: string;
   pass: string;
-  from: string;
+  fromHeader: string;
+  envelopeFrom: string;
+}
+
+function sanitizeHeaderValue(value: string): string {
+  return String(value || '').replace(/[\r\n]+/g, ' ').trim();
+}
+
+function encodeMimeHeader(value: string): string {
+  const clean = sanitizeHeaderValue(value);
+  if (/^[\x20-\x7E]*$/.test(clean)) return clean;
+  return `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`;
+}
+
+function formatFromHeader(rawFrom: string, fallbackAddr: string): { fromHeader: string; envelopeFrom: string } {
+  const clean = sanitizeHeaderValue(rawFrom);
+  const match = /^(.*?)<([^<>\s]+@[^<>\s]+)>$/.exec(clean);
+  if (match) {
+    const display = match[1].trim().replace(/^["']|["']$/g, '');
+    const addr = match[2].trim();
+    const encodedDisplay = display ? `${encodeMimeHeader(display)} ` : '';
+    return { fromHeader: `${encodedDisplay}<${addr}>`, envelopeFrom: addr };
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    return { fromHeader: `EARTH ONE <${clean}>`, envelopeFrom: clean };
+  }
+  const addr = sanitizeHeaderValue(fallbackAddr);
+  return { fromHeader: `EARTH ONE <${addr}>`, envelopeFrom: addr };
+}
+
+function wrapBase64(input: string): string {
+  const b64 = Buffer.from(input, 'utf8').toString('base64');
+  const lines: string[] = [];
+  for (let i = 0; i < b64.length; i += 76) {
+    lines.push(b64.slice(i, i + 76));
+  }
+  return lines.join('\r\n');
+}
+
+const PLACEHOLDER_TOKENS = new Set([
+  'x', 'xx', 'xxx', 'none', 'null', 'undefined', 'placeholder', 'changeme', 'todo', 'test', 'dummy', 'fake', 'n/a', 'na',
+]);
+
+function isPlaceholderSecret(value: string): boolean {
+  const clean = sanitizeHeaderValue(value);
+  if (!clean || clean.length < 2) return true;
+  const lower = clean.toLowerCase();
+  if (PLACEHOLDER_TOKENS.has(lower)) return true;
+  if (lower.startsWith('my_') || lower.startsWith('your_') || (clean.startsWith('<') && clean.endsWith('>'))) {
+    return true;
+  }
+  return false;
+}
+
+function isValidSmtpHost(host: string): boolean {
+  if (isPlaceholderSecret(host)) return false;
+  const lower = host.toLowerCase();
+  if (lower === 'localhost' || lower === '127.0.0.1' || lower === '::1') return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(lower)) return true;
+  return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(lower);
 }
 
 function resolveSmtpConfig(): ResolvedSmtpConfig | null {
-  const user = String(process.env.SMTP_USER || '').trim();
-  const pass = String(process.env.SMTP_PASS || '').trim();
-  let host = String(process.env.SMTP_HOST || '').trim();
-  let port = Number(process.env.SMTP_PORT || 0);
+  const rawUser = sanitizeHeaderValue(process.env.SMTP_USER || '');
+  const user = isPlaceholderSecret(rawUser) ? '' : rawUser;
+  const rawPassEnv = String(process.env.SMTP_PASS || '').trim();
+  const rawPass = isPlaceholderSecret(rawPassEnv) ? '' : rawPassEnv;
+  const rawHost = sanitizeHeaderValue(process.env.SMTP_HOST || '');
+  // Ignore single-char/placeholder SMTP_HOST values (e.g. "x") so auto-detection from SMTP_USER still works
+  let host = isValidSmtpHost(rawHost) ? rawHost : '';
+  const portEnv = String(process.env.SMTP_PORT || '').trim();
+  const portPinned = Boolean(portEnv && /^\d+$/.test(portEnv) && Number(portEnv) > 0 && Number(portEnv) <= 65535);
+  let port = portPinned ? Number(portEnv) : 0;
   const secureEnv = String(process.env.SMTP_SECURE || '').trim().toLowerCase();
   let secure = secureEnv === 'true' || secureEnv === '1';
 
@@ -290,39 +356,84 @@ function resolveSmtpConfig(): ResolvedSmtpConfig | null {
       host = 'smtp.gmail.com';
       if (!port) port = 465;
       if (!secureEnv) secure = true;
-    } else if (lowerUser.endsWith('@163.com')) {
-      host = 'smtp.163.com';
+    } else if (lowerUser.endsWith('@163.com') || lowerUser.endsWith('@126.com')) {
+      host = lowerUser.endsWith('@126.com') ? 'smtp.126.com' : 'smtp.163.com';
       if (!port) port = 465;
       if (!secureEnv) secure = true;
-    } else if (lowerUser.endsWith('@outlook.com') || lowerUser.endsWith('@hotmail.com')) {
+    } else if (lowerUser.endsWith('@outlook.com') || lowerUser.endsWith('@hotmail.com') || lowerUser.endsWith('@live.com')) {
       host = 'smtp-mail.outlook.com';
       if (!port) port = 587;
       if (!secureEnv) secure = false;
     }
   }
 
+  if (!host || !isValidSmtpHost(host)) return null;
+
+  const isGmailHost = host.toLowerCase().includes('gmail.com');
+  const isStrictEnvelopeHost =
+    host.toLowerCase().includes('qq.com') ||
+    host.toLowerCase().includes('163.com') ||
+    host.toLowerCase().includes('126.com') ||
+    isGmailHost ||
+    host.toLowerCase().includes('outlook.com');
+
+  const pass = isGmailHost ? rawPass.replace(/\s+/g, '') : rawPass;
+
   if (!port) port = secure ? 465 : 587;
   if (!secureEnv && port === 465) secure = true;
 
-  const from = String(process.env.MAIL_FROM || user || '').trim();
-  if (!host || !port || !from) return null;
-  // Require credentials when connecting to public SMTP hosts
-  if ((host.includes('qq.com') || host.includes('gmail.com') || host.includes('163.com') || host.includes('outlook.com')) && (!user || !pass)) {
+  const rawFromEnv = sanitizeHeaderValue(process.env.MAIL_FROM || '');
+  const rawFrom = (!isPlaceholderSecret(rawFromEnv) && rawFromEnv.includes('@')) ? rawFromEnv : user;
+  if (!rawFrom || !rawFrom.includes('@')) return null;
+  if (isStrictEnvelopeHost && (!user || !pass)) {
     return null;
   }
 
-  return { host, port, secure, user, pass, from };
-}
+  // QQ / 163 / Gmail reject MAIL FROM when it differs from the authenticated SMTP_USER.
+  let parsed = formatFromHeader(rawFrom, user);
+  if (isStrictEnvelopeHost && user && parsed.envelopeFrom.toLowerCase() !== user.toLowerCase()) {
+    const displayMatch = /^(.*?)<[^>]+>$/.exec(rawFrom);
+    const display = displayMatch?.[1]?.trim().replace(/^["']|["']$/g, '') || 'EARTH ONE';
+    parsed = {
+      fromHeader: `${encodeMimeHeader(display)} <${user}>`,
+      envelopeFrom: user,
+    };
+  }
 
-function encodeMimeHeader(value: string): string {
-  if (/^[\x20-\x7E]*$/.test(value)) return value;
-  return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+  return {
+    host,
+    port,
+    portPinned,
+    secure,
+    user,
+    pass,
+    fromHeader: parsed.fromHeader,
+    envelopeFrom: parsed.envelopeFrom,
+  };
 }
 
 function escapeDotStuffing(body: string): string {
   return body
     .replace(/\r?\n/g, '\r\n')
     .replace(/^\./gm, '..');
+}
+
+function formatSmtpError(err: any, cfg: ResolvedSmtpConfig): string {
+  const raw = String(err?.message || err || 'SMTP 邮件发送失败');
+  const lower = raw.toLowerCase();
+  if (lower.includes('(535)') || lower.includes('535 ') || lower.includes('authentication failed') || lower.includes('invalid login') || lower.includes('username and password not accepted')) {
+    if (cfg.host.includes('qq.com')) {
+      return 'QQ 邮箱 SMTP 认证失败（535）：请确认 SMTP_PASS 填写的是 QQ 邮箱设置中生成的 16 位「POP3/SMTP 授权码」（而非 QQ 登录密码），且已开启 SMTP 服务。';
+    }
+    if (cfg.host.includes('gmail.com')) {
+      return 'Gmail SMTP 认证失败（535）：请确认已开启 Google 两步验证，并将 SMTP_PASS 设置为 16 位「应用专用密码 (App Password)」（而非 Gmail 登录密码）。';
+    }
+    return `SMTP 登录认证失败（535）：请检查 SMTP_USER 与 SMTP_PASS 授权码是否正确。（${raw}）`;
+  }
+  if (lower.includes('timed out') || lower.includes('etimedout') || lower.includes('econnrefused') || lower.includes('enetunreach') || lower.includes('ehostunreach')) {
+    return `无法连接邮件服务器 ${cfg.host}:${cfg.port}（网络超时或云平台限制了 SMTP 端口）。建议在环境变量中改用 HTTPS 邮件接口（RESEND_API_KEY 或 BREVO_API_KEY）以确保 443 端口稳定投递。`;
+  }
+  return raw;
 }
 
 async function sendViaNativeSmtp(
@@ -332,18 +443,22 @@ async function sendViaNativeSmtp(
   text: string,
   html?: string
 ): Promise<{ messageId: string }> {
+  const cleanTo = sanitizeHeaderValue(to);
+  const cleanSubject = sanitizeHeaderValue(subject);
+
   return new Promise((resolve, reject) => {
     let socket: net.Socket | tls.TLSSocket = cfg.secure
       ? tls.connect({ host: cfg.host, port: cfg.port, servername: cfg.host, rejectUnauthorized: true })
       : net.createConnection({ host: cfg.host, port: cfg.port });
 
-    socket.setTimeout(12_000);
+    socket.setTimeout(15_000);
 
     let buffer = '';
     let settled = false;
     let currentResolver: ((resp: { code: number; lines: string[] }) => void) | null = null;
     let currentRejecter: ((err: Error) => void) | null = null;
     let pendingLines: string[] = [];
+    const responseQueue: Array<{ code: number; lines: string[] }> = [];
 
     const finishError = (err: Error) => {
       if (settled) return;
@@ -373,14 +488,15 @@ async function sendViaNativeSmtp(
           pendingLines.push(line);
           const match = /^(\d{3})([ -])/.exec(line);
           if (match && match[2] === ' ') {
-            const code = Number(match[1]);
-            const lines = pendingLines;
+            const resp = { code: Number(match[1]), lines: pendingLines };
             pendingLines = [];
             if (currentResolver) {
               const r = currentResolver;
               currentResolver = null;
               currentRejecter = null;
-              r({ code, lines });
+              r(resp);
+            } else {
+              responseQueue.push(resp);
             }
           }
         }
@@ -395,11 +511,14 @@ async function sendViaNativeSmtp(
 
     attachSocketHandlers(socket);
 
-    const readResponse = () =>
-      new Promise<{ code: number; lines: string[] }>((res, rej) => {
+    const readResponse = () => {
+      const queued = responseQueue.shift();
+      if (queued) return Promise.resolve(queued);
+      return new Promise<{ code: number; lines: string[] }>((res, rej) => {
         currentResolver = res;
         currentRejecter = rej;
       });
+    };
 
     const sendCommand = async (cmd: string, expectedCodes: number[]) => {
       const respPromise = readResponse();
@@ -417,7 +536,8 @@ async function sendViaNativeSmtp(
         throw new Error(`SMTP greeting failed (${greeting.code}): ${greeting.lines.join(' | ')}`);
       }
 
-      const ehlo = await sendCommand('EHLO earth-one.local', [250]);
+      const ehloDomain = cfg.envelopeFrom.split('@')[1] || 'earth-one.app';
+      let ehlo = await sendCommand(`EHLO ${ehloDomain}`, [250]);
 
       if (!cfg.secure && ehlo.lines.some((l) => l.toUpperCase().includes('STARTTLS'))) {
         await sendCommand('STARTTLS', [220]);
@@ -425,37 +545,58 @@ async function sendViaNativeSmtp(
         socket.removeAllListeners('error');
         socket.removeAllListeners('timeout');
         socket.removeAllListeners('close');
-        socket = tls.connect({
+        buffer = '';
+        pendingLines = [];
+        const tlsSocket = tls.connect({
           socket,
           servername: cfg.host,
           rejectUnauthorized: true,
         });
-        socket.setTimeout(12_000);
+        await new Promise<void>((res, rej) => {
+          const onErr = (err: Error) => {
+            tlsSocket.removeListener('secureConnect', onConnect);
+            rej(err);
+          };
+          const onConnect = () => {
+            tlsSocket.removeListener('error', onErr);
+            res();
+          };
+          tlsSocket.once('error', onErr);
+          tlsSocket.once('secureConnect', onConnect);
+        });
+        socket = tlsSocket;
+        socket.setTimeout(15_000);
         attachSocketHandlers(socket);
-        await sendCommand('EHLO earth-one.local', [250]);
+        ehlo = await sendCommand(`EHLO ${ehloDomain}`, [250]);
       }
 
       if (cfg.user && cfg.pass) {
-        await sendCommand('AUTH LOGIN', [334]);
-        await sendCommand(Buffer.from(cfg.user, 'utf8').toString('base64'), [334]);
-        await sendCommand(Buffer.from(cfg.pass, 'utf8').toString('base64'), [235]);
+        const authLine = ehlo.lines.find((l) => /AUTH[\s=]/i.test(l))?.toUpperCase() || '';
+        const supportsLogin = authLine.includes('LOGIN') || !authLine;
+        const supportsPlain = authLine.includes('PLAIN');
+
+        if (!supportsLogin && supportsPlain) {
+          const plainToken = Buffer.from(`\u0000${cfg.user}\u0000${cfg.pass}`, 'utf8').toString('base64');
+          await sendCommand(`AUTH PLAIN ${plainToken}`, [235]);
+        } else {
+          await sendCommand('AUTH LOGIN', [334]);
+          await sendCommand(Buffer.from(cfg.user, 'utf8').toString('base64'), [334]);
+          await sendCommand(Buffer.from(cfg.pass, 'utf8').toString('base64'), [235]);
+        }
       }
 
-      const envelopeFromMatch = /<([^>]+)>/.exec(cfg.from);
-      const envelopeFrom = envelopeFromMatch ? envelopeFromMatch[1] : cfg.from;
-
-      await sendCommand(`MAIL FROM:<${envelopeFrom}>`, [250]);
-      await sendCommand(`RCPT TO:<${to}>`, [250, 251]);
+      await sendCommand(`MAIL FROM:<${cfg.envelopeFrom}>`, [250]);
+      await sendCommand(`RCPT TO:<${cleanTo}>`, [250, 251]);
       await sendCommand('DATA', [354]);
 
-      const messageId = `<${Date.now()}.${Math.random().toString(36).slice(2, 10)}@earth-one.local>`;
+      const messageId = `<${Date.now()}.${Math.random().toString(36).slice(2, 10)}@${ehloDomain}>`;
       const dateHeader = new Date().toUTCString();
-      const boundary = `----earth_one_${Date.now().toString(36)}`;
+      const boundary = `----earth_one_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
       const headers = [
-        `From: ${cfg.from}`,
-        `To: <${to}>`,
-        `Subject: ${encodeMimeHeader(subject)}`,
+        `From: ${cfg.fromHeader}`,
+        `To: <${cleanTo}>`,
+        `Subject: ${encodeMimeHeader(cleanSubject)}`,
         `Date: ${dateHeader}`,
         `Message-ID: ${messageId}`,
         'MIME-Version: 1.0',
@@ -471,19 +612,19 @@ async function sendViaNativeSmtp(
           'Content-Type: text/plain; charset=UTF-8',
           'Content-Transfer-Encoding: base64',
           '',
-          Buffer.from(text, 'utf8').toString('base64'),
+          wrapBase64(text),
           `--${boundary}`,
           'Content-Type: text/html; charset=UTF-8',
           'Content-Transfer-Encoding: base64',
           '',
-          Buffer.from(html, 'utf8').toString('base64'),
+          wrapBase64(html),
           `--${boundary}--`,
           '',
         ].join('\r\n');
       } else {
         headers.push('Content-Type: text/plain; charset=UTF-8');
         headers.push('Content-Transfer-Encoding: base64');
-        payload = [...headers, '', Buffer.from(text, 'utf8').toString('base64'), ''].join('\r\n');
+        payload = [...headers, '', wrapBase64(text), ''].join('\r\n');
       }
 
       const dataRespPromise = readResponse();
@@ -518,7 +659,7 @@ class UnconfiguredMailProvider implements MailProvider {
       success: false,
       provider: this.id,
       blocked: true,
-      error: '邮件服务尚未配置（可配置 QQ 邮箱或 Gmail 的 SMTP_USER / SMTP_PASS 授权码），未发送邮件。',
+      error: '服务端尚未配置邮件发送凭据（请在环境变量/Secrets 中设置 SMTP_USER + SMTP_PASS、RESEND_API_KEY 或 BREVO_API_KEY）。您也可以直接切换「密码登录 / 注册」进入系统。',
     };
   }
 }
@@ -535,7 +676,7 @@ class SmtpMailProvider implements MailProvider {
         success: false,
         provider: this.id,
         blocked: true,
-        error: 'SMTP 邮件凭据未配置完整（需要 SMTP_USER 与 SMTP_PASS，支持自动识别 smtp.qq.com 与 smtp.gmail.com），未发送邮件。',
+        error: 'SMTP 邮件凭据未配置完整（需要 SMTP_USER 与 SMTP_PASS，支持自动识别 smtp.qq.com 与 smtp.gmail.com）。',
       };
     }
 
@@ -543,11 +684,28 @@ class SmtpMailProvider implements MailProvider {
       const { messageId } = await sendViaNativeSmtp(cfg, to, subject, text, html);
       return { success: true, provider: this.id, messageId };
     } catch (e: any) {
+      const msg = String(e?.message || '');
+      const isConnectFailure = /timed out|ETIMEDOUT|ECONNREFUSED|ECONNRESET|closed unexpectedly/i.test(msg);
+      // Automatic fallback from SMTPS 465 to STARTTLS 587 when port wasn't explicitly pinned
+      if (!cfg.portPinned && cfg.port === 465 && isConnectFailure) {
+        try {
+          const fallbackCfg: ResolvedSmtpConfig = { ...cfg, port: 587, secure: false };
+          const { messageId } = await sendViaNativeSmtp(fallbackCfg, to, subject, text, html);
+          return { success: true, provider: this.id, messageId };
+        } catch (fallbackErr: any) {
+          return {
+            success: false,
+            provider: this.id,
+            blocked: false,
+            error: formatSmtpError(fallbackErr, cfg),
+          };
+        }
+      }
       return {
         success: false,
         provider: this.id,
         blocked: false,
-        error: e?.message || 'SMTP 邮件发送失败',
+        error: formatSmtpError(e, cfg),
       };
     }
   }
@@ -556,12 +714,14 @@ class SmtpMailProvider implements MailProvider {
 class ResendMailProvider implements MailProvider {
   id = 'resend';
   isConfigured() {
-    return Boolean(String(process.env.RESEND_API_KEY || '').trim());
+    const key = String(process.env.RESEND_API_KEY || '').trim();
+    return !isPlaceholderSecret(key) && key.length >= 8;
   }
   async send(to: string, subject: string, text: string, html?: string): Promise<MailSendResult> {
     const apiKey = String(process.env.RESEND_API_KEY || '').trim();
-    const from = String(process.env.MAIL_FROM || 'EARTH ONE <onboarding@resend.dev>').trim();
-    if (!apiKey) {
+    const rawFrom = sanitizeHeaderValue(process.env.MAIL_FROM || '');
+    const from = (!isPlaceholderSecret(rawFrom) && rawFrom.includes('@')) ? rawFrom : 'EARTH ONE <onboarding@resend.dev>';
+    if (isPlaceholderSecret(apiKey) || apiKey.length < 8) {
       return { success: false, provider: this.id, blocked: true, error: 'RESEND_API_KEY 未配置。' };
     }
     try {
@@ -573,19 +733,28 @@ class ResendMailProvider implements MailProvider {
         },
         body: JSON.stringify({
           from,
-          to: [to],
-          subject,
+          to: [sanitizeHeaderValue(to)],
+          subject: sanitizeHeaderValue(subject),
           text,
           ...(html ? { html } : {}),
         }),
       });
       const json: any = await resp.json().catch(() => ({}));
       if (!resp.ok || !json?.id) {
+        const rawErr = String(json?.message || `邮件发送失败 (HTTP ${resp.status})`);
+        if (resp.status === 403 && /only send testing emails to your own email/i.test(rawErr)) {
+          return {
+            success: false,
+            provider: this.id,
+            blocked: false,
+            error: 'Resend 当前处于测试发信模式（onboarding@resend.dev），仅允许发往 Resend 注册邮箱本人。请在 Resend 后台验证自定义发信域名并设置 MAIL_FROM，或改用 SMTP / BREVO_API_KEY。',
+          };
+        }
         return {
           success: false,
           provider: this.id,
           blocked: false,
-          error: json?.message || `邮件发送失败 (HTTP ${resp.status})`,
+          error: rawErr,
         };
       }
       return { success: true, provider: this.id, messageId: String(json.id) };
@@ -595,11 +764,69 @@ class ResendMailProvider implements MailProvider {
   }
 }
 
+class BrevoMailProvider implements MailProvider {
+  id = 'brevo';
+  isConfigured() {
+    const key = String(process.env.BREVO_API_KEY || '').trim();
+    const sender = sanitizeHeaderValue(process.env.MAIL_FROM || process.env.SMTP_USER || '');
+    return !isPlaceholderSecret(key) && key.length >= 8 && !isPlaceholderSecret(sender) && sender.includes('@');
+  }
+  async send(to: string, subject: string, text: string, html?: string): Promise<MailSendResult> {
+    const apiKey = String(process.env.BREVO_API_KEY || '').trim();
+    const rawSender = sanitizeHeaderValue(process.env.MAIL_FROM || process.env.SMTP_USER || '');
+    if (isPlaceholderSecret(apiKey) || apiKey.length < 8 || isPlaceholderSecret(rawSender) || !rawSender.includes('@')) {
+      return { success: false, provider: this.id, blocked: true, error: 'BREVO_API_KEY 或发件人邮箱 MAIL_FROM 未配置。' };
+    }
+    const parsed = formatFromHeader(rawSender, rawSender);
+    const nameMatch = /^(.*?)<[^>]+>$/.exec(rawSender);
+    const senderName = nameMatch?.[1]?.trim().replace(/^["']|["']$/g, '') || 'EARTH ONE';
+    try {
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: parsed.envelopeFrom },
+          to: [{ email: sanitizeHeaderValue(to) }],
+          subject: sanitizeHeaderValue(subject),
+          textContent: text,
+          ...(html ? { htmlContent: html } : {}),
+        }),
+      });
+      const json: any = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json?.messageId) {
+        return {
+          success: false,
+          provider: this.id,
+          blocked: false,
+          error: json?.message || `Brevo 邮件发送失败 (HTTP ${resp.status})`,
+        };
+      }
+      return { success: true, provider: this.id, messageId: String(json.messageId) };
+    } catch (e: any) {
+      return { success: false, provider: this.id, blocked: false, error: e?.message || 'Brevo 邮件发送失败' };
+    }
+  }
+}
+
 export function getMailProvider(): MailProvider {
   const p = (process.env.MAIL_PROVIDER || '').toLowerCase();
-  if (p === 'resend' && String(process.env.RESEND_API_KEY || '').trim()) return new ResendMailProvider();
-  if (p === 'smtp' || resolveSmtpConfig()) return new SmtpMailProvider();
-  if (String(process.env.RESEND_API_KEY || '').trim()) return new ResendMailProvider();
+  const resend = new ResendMailProvider();
+  const hasResend = resend.isConfigured();
+  const brevo = new BrevoMailProvider();
+  const hasBrevo = brevo.isConfigured();
+  const hasSmtp = Boolean(resolveSmtpConfig());
+
+  if (p === 'resend' && hasResend) return resend;
+  if (p === 'brevo' && hasBrevo) return brevo;
+  if (p === 'smtp' && hasSmtp) return new SmtpMailProvider();
+  // Auto-detect configured provider (prefer HTTPS APIs first in cloud runtimes, then SMTP)
+  if (hasResend) return resend;
+  if (hasBrevo) return brevo;
+  if (hasSmtp) return new SmtpMailProvider();
   return new UnconfiguredMailProvider();
 }
 
@@ -609,7 +836,14 @@ export function mailStatus() {
   return {
     provider: provider.id,
     configured: provider.isConfigured(),
-    smtpHostHint: cfg ? `${cfg.host}:${cfg.port}` : (provider.id === 'resend' ? 'api.resend.com' : null),
+    smtpHostHint:
+      provider.id === 'resend'
+        ? 'api.resend.com'
+        : provider.id === 'brevo'
+          ? 'api.brevo.com'
+          : cfg
+            ? `${cfg.host}:${cfg.port}`
+            : null,
     supportsGmailAndQQ: true,
   };
 }

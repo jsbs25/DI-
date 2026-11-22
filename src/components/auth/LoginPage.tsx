@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Language, User } from '../../types/index.ts';
-import { ArrowRight, CheckCircle2, KeyRound, Loader2, MailCheck, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Lock, MailCheck, ShieldCheck } from 'lucide-react';
 import { PWAInstallButton } from '../layout/PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
@@ -14,6 +14,7 @@ interface LoginPageProps {
 }
 
 type AccountProvider = 'google' | 'qq';
+type AuthMode = 'otp' | 'password' | 'register';
 
 function normalizeClientAccount(raw: string, provider: AccountProvider): { ok: boolean; email: string } {
   const clean = raw.trim().toLowerCase();
@@ -32,7 +33,11 @@ function normalizeClientAccount(raw: string, provider: AccountProvider): { ok: b
 export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpenBrand }) => {
   const L = (zh: string, en: string, ar?: string) => (lang === 'ar' ? (ar || en) : lang === 'en' ? en : zh);
   const [provider, setProvider] = useState<AccountProvider>('google');
+  const [authMode, setAuthMode] = useState<AuthMode>('otp');
+  const [modeManuallyChosen, setModeManuallyChosen] = useState(false);
   const [accountInput, setAccountInput] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [otpChallengeId, setOtpChallengeId] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -43,10 +48,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<{
+    loaded: boolean;
     googleConfigured: boolean;
     smtpConfigured: boolean;
     mailProvider: string;
-  }>({ googleConfigured: false, smtpConfigured: false, mailProvider: 'unconfigured' });
+  }>({ loaded: false, googleConfigured: false, smtpConfigured: false, mailProvider: 'unconfigured' });
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -55,13 +61,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       .then((r) => r.json())
       .then((data) => {
         if (!active || !data?.success) return;
+        const smtpConfigured = Boolean(data?.emailVerification?.smtpConfigured);
         setAuthStatus({
+          loaded: true,
           googleConfigured: Boolean(data?.google?.configured),
-          smtpConfigured: Boolean(data?.emailVerification?.smtpConfigured),
+          smtpConfigured,
           mailProvider: String(data?.emailVerification?.mailProvider || 'unconfigured'),
         });
+        if (!smtpConfigured) {
+          setAuthMode((prev) => (prev === 'otp' ? 'password' : prev));
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setAuthStatus((s) => ({ ...s, loaded: true }));
+      });
     return () => {
       active = false;
     };
@@ -178,6 +191,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
     setInfoMsg(null);
   };
 
+  const handleSelectMode = (next: AuthMode) => {
+    if (loading || sendingOtp || isTransitioning) return;
+    setModeManuallyChosen(true);
+    setAuthMode(next);
+    setErrorMsg(null);
+    setInfoMsg(null);
+  };
+
   const requestVerificationCode = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
@@ -203,7 +224,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
         setOtpCooldown(60);
         setInfoMsg(
           data.message ||
-            L(`6 位验证码已发送至 ${normalized.email}，请查收邮箱。`, `6-digit code sent to ${normalized.email}.`)
+            L(`6 位验证码已发送至 ${normalized.email}，请查收邮箱（如未看到请检查垃圾邮件箱）。`, `6-digit code sent to ${normalized.email}. Check your inbox or spam folder.`)
         );
       } else {
         setErrorMsg(data?.error || L('验证码发送失败，请稍后重试。', 'Unable to send verification code.'));
@@ -230,30 +251,82 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       );
       return;
     }
-    if (!otpChallengeId || otpCode.trim().length < 6) {
-      setErrorMsg(L('请先点击发送验证码，并输入邮箱收到的 6 位验证码。', 'Send and enter the 6-digit verification code from your inbox.'));
+
+    if (authMode === 'otp') {
+      if (!otpChallengeId || otpCode.trim().length < 6) {
+        setErrorMsg(L('请先点击发送验证码，并输入邮箱收到的 6 位验证码。', 'Send and enter the 6-digit verification code from your inbox.'));
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const res = await fetch('/api/auth/otp/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            provider,
+            account: accountInput.trim(),
+            challengeId: otpChallengeId,
+            code: otpCode.trim(),
+            displayName: displayName.trim() || undefined,
+          }),
+        });
+        const data = await parseJsonSafe(res);
+        if (res.ok && data?.success && data?.user) {
+          completeWithTransition(data.user, data.token || '', Boolean(data.isNewRegistration || !data.user.hasCompletedOnboarding));
+        } else {
+          setErrorMsg(data?.error || L('验证码校验失败，请检查后重试。', 'Verification failed. Check your code and try again.'));
+        }
+      } catch {
+        setErrorMsg(L('网络连接失败，请稍后重试。', 'Network error. Please try again.'));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (password.length < 6) {
+      setErrorMsg(L('请输入至少 6 位密码。', 'Password must be at least 6 characters.'));
       return;
     }
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/otp/login', {
+      const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const payload =
+        authMode === 'register'
+          ? {
+              provider,
+              email: accountInput.trim(),
+              password,
+              displayName: displayName.trim() || undefined,
+            }
+          : {
+              provider,
+              identifier: accountInput.trim(),
+              password,
+            };
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          provider,
-          account: accountInput.trim(),
-          challengeId: otpChallengeId,
-          code: otpCode.trim(),
-          displayName: displayName.trim() || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await parseJsonSafe(res);
       if (res.ok && data?.success && data?.user) {
-        completeWithTransition(data.user, data.token || '', Boolean(data.isNewRegistration || !data.user.hasCompletedOnboarding));
+        completeWithTransition(
+          data.user,
+          data.token || '',
+          authMode === 'register' || Boolean(!data.user.hasCompletedOnboarding)
+        );
       } else {
-        setErrorMsg(data?.error || L('验证码校验失败，请检查后重试。', 'Verification failed. Check your code and try again.'));
+        setErrorMsg(
+          data?.error ||
+            (authMode === 'register'
+              ? L('注册失败，请检查账号信息后重试。', 'Registration failed. Please try again.')
+              : L('登录失败，请检查邮箱或密码。', 'Sign-in failed. Check your email and password.'))
+        );
       }
     } catch {
       setErrorMsg(L('网络连接失败，请稍后重试。', 'Network error. Please try again.'));
@@ -261,6 +334,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       setLoading(false);
     }
   };
+
+  const canSubmit =
+    !loading &&
+    !isTransitioning &&
+    normalized.ok &&
+    (authMode === 'otp' ? otpCode.length >= 6 && Boolean(otpChallengeId) : password.length >= 6);
 
   return (
     <div
@@ -297,7 +376,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
             {L('验证身份进入 EARTH ONE', 'Verify & Enter EARTH ONE', 'تحقق وادخل EARTH ONE')}
           </h1>
           <p className="mt-1.5 text-[13px] leading-relaxed text-sky-200/72">
-            {L('仅支持 Google 账号与 QQ 账号，通过发送邮箱验证码安全登录。', 'Exclusive Google & QQ account verification via 6-digit email code.')}
+            {L('支持 Google 账号与 QQ 账号，可使用密码或邮箱验证码安全登录。', 'Google & QQ accounts supported via password or 6-digit email code.')}
           </p>
         </div>
 
@@ -307,7 +386,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
           style={{ WebkitBackdropFilter: 'blur(24px)' }}
         >
           {/* Strict 2-Account Selector: Google & QQ Only */}
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl border border-sky-300/16 bg-slate-950/55 mb-5">
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl border border-sky-300/16 bg-slate-950/55 mb-3.5">
             <button
               type="button"
               onClick={() => handleSelectProvider('google')}
@@ -342,9 +421,55 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
             </button>
           </div>
 
+          {/* Auth Mode Selector: Password Login / Password Register / Email OTP */}
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl border border-sky-300/14 bg-slate-950/45 mb-5">
+            <button
+              type="button"
+              onClick={() => handleSelectMode('password')}
+              className={`h-8 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                authMode === 'password'
+                  ? 'bg-white/12 text-white border border-sky-300/30'
+                  : 'text-slate-300/70 hover:text-white'
+              }`}
+            >
+              {L('密码登录', 'Password')}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectMode('register')}
+              className={`h-8 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                authMode === 'register'
+                  ? 'bg-white/12 text-white border border-sky-300/30'
+                  : 'text-slate-300/70 hover:text-white'
+              }`}
+            >
+              {L('密码注册', 'Sign Up')}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectMode('otp')}
+              className={`h-8 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                authMode === 'otp'
+                  ? 'bg-white/12 text-white border border-sky-300/30'
+                  : 'text-slate-300/70 hover:text-white'
+              }`}
+            >
+              {L('邮箱验证码', 'Email Code')}
+            </button>
+          </div>
+
           {errorMsg && (
-            <div className="mb-4 rounded-xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs text-rose-200 leading-relaxed">
-              {errorMsg}
+            <div className="mb-4 rounded-xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs text-rose-200 leading-relaxed space-y-2">
+              <div>{errorMsg}</div>
+              {authMode === 'otp' && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode('register')}
+                  className="text-[11px] font-semibold text-sky-300 hover:text-sky-200 underline underline-offset-2 cursor-pointer"
+                >
+                  {L('暂未收到验证码？改用「密码注册 / 登录」直接进入 →', 'No code received? Use Password Sign-Up / Sign-In →')}
+                </button>
+              )}
             </div>
           )}
           {infoMsg && (
@@ -353,11 +478,37 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
               <span>{infoMsg}</span>
             </div>
           )}
-          {!authStatus.smtpConfigured && (
-            <div className="mb-4 rounded-xl border border-sky-300/20 bg-sky-950/50 px-3.5 py-2.5 text-[11px] text-sky-200/85 leading-relaxed">
+          {authStatus.loaded && !authStatus.smtpConfigured && authMode === 'otp' && (
+            <div className="mb-4 rounded-xl border border-sky-300/22 bg-sky-950/55 px-3.5 py-2.5 text-[11px] text-sky-200/88 leading-relaxed space-y-2">
+              <p>
+                {L(
+                  '当前服务端尚未配置发信服务（SMTP_USER + SMTP_PASS 授权码、RESEND_API_KEY 或 BREVO_API_KEY），因此无法向邮箱投递验证码。',
+                  'Email delivery is not yet configured on the server (set SMTP_USER + SMTP_PASS, RESEND_API_KEY, or BREVO_API_KEY).'
+                )}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode('password')}
+                  className="px-2.5 py-1 rounded-lg bg-sky-400/20 border border-sky-300/35 text-sky-100 font-medium hover:bg-sky-400/30 transition cursor-pointer"
+                >
+                  {L('使用密码登录', 'Use Password Login')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode('register')}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-white font-medium hover:bg-white/15 transition cursor-pointer"
+                >
+                  {L('注册新账号', 'Create Account')}
+                </button>
+              </div>
+            </div>
+          )}
+          {authStatus.loaded && !authStatus.smtpConfigured && !modeManuallyChosen && authMode === 'password' && (
+            <div className="mb-4 rounded-xl border border-sky-300/18 bg-sky-950/40 px-3.5 py-2 text-[11px] text-sky-200/80 leading-relaxed">
               {L(
-                '提示：服务端需配置 QQ 邮箱 / Gmail SMTP 授权码（SMTP_USER + SMTP_PASS）或 RESEND_API_KEY 以向真实邮箱发送验证码。',
-                'Note: Configure SMTP_USER + SMTP_PASS (Gmail/QQ SMTP) or RESEND_API_KEY on the server to deliver live email codes.'
+                '当前可使用 Google / QQ 账号密码登录；首次使用请点击上方「密码注册」。',
+                'Sign in with your Google/QQ email and password, or switch to Sign Up for a new account.'
               )}
             </div>
           )}
@@ -396,62 +547,100 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
               {normalized.ok && (
                 <p className="text-[11px] text-sky-300/85 flex items-center gap-1.5">
                   <MailCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>{L(`验证码将发送至：${normalized.email}`, `Code will be sent to: ${normalized.email}`)}</span>
+                  <span>
+                    {authMode === 'otp'
+                      ? L(`验证码将发送至：${normalized.email}`, `Code will be sent to: ${normalized.email}`)
+                      : L(`已识别账号：${normalized.email}`, `Account: ${normalized.email}`)}
+                  </span>
                 </p>
               )}
             </label>
 
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-sky-100/90 flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 text-sky-300" />
-                <span>{L('邮箱验证码（6 位）', '6-Digit Email Verification Code')}</span>
-              </span>
-              <div className="flex items-center gap-2">
+            {authMode === 'otp' ? (
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-sky-100/90 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-sky-300" />
+                  <span>{L('邮箱验证码（6 位）', '6-Digit Email Verification Code')}</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                    disabled={loading}
+                    placeholder={L('输入 6 位验证码', '6-digit code')}
+                    className="flex-1 h-11 rounded-xl border border-sky-300/22 bg-slate-950/65 px-3.5 text-sm tracking-[0.26em] font-mono tabular-nums text-white placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400/65 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/25 disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={requestVerificationCode}
+                    disabled={sendingOtp || otpCooldown > 0 || loading || !normalized.ok}
+                    className="h-11 px-4 rounded-xl border border-sky-300/32 bg-sky-400/18 text-sky-100 text-xs font-semibold whitespace-nowrap transition hover:bg-sky-400/28 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    {sendingOtp
+                      ? L('发送中…', 'Sending…')
+                      : otpCooldown > 0
+                        ? `${otpCooldown}s`
+                        : otpChallengeId
+                          ? L('重新发送', 'Resend')
+                          : L('发送验证码', 'Send Code')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-sky-100/90 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-sky-300" />
+                  <span>
+                    {authMode === 'register'
+                      ? L('设置登录密码（至少 6 位）', 'Create Password (min 6 chars)')
+                      : L('登录密码', 'Password')}
+                  </span>
+                </span>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={loading}
+                    placeholder={authMode === 'register' ? L('请输入至少 6 位安全密码', 'At least 6 characters') : L('请输入您的密码', 'Enter your password')}
+                    className="w-full h-11 rounded-xl border border-sky-300/22 bg-slate-950/65 pl-3.5 pr-10 text-sm text-white placeholder:text-slate-400/65 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/25 disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? L('隐藏密码', 'Hide password') : L('显示密码', 'Show password')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-sky-200/65 hover:text-white cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </label>
+            )}
+
+            {(authMode === 'otp' || authMode === 'register') && (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-sky-200/75">
+                  {L('昵称（可选）', 'Display Name (optional)')}
+                </span>
                 <input
                   type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                  maxLength={40}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
                   disabled={loading}
-                  placeholder={L('输入 6 位验证码', '6-digit code')}
-                  className="flex-1 h-11 rounded-xl border border-sky-300/22 bg-slate-950/65 px-3.5 text-sm tracking-[0.26em] font-mono tabular-nums text-white placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400/65 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/25 disabled:opacity-50"
+                  className="w-full h-10 rounded-xl border border-sky-300/16 bg-slate-950/50 px-3.5 text-xs text-white placeholder:text-slate-400/55 outline-none transition focus:border-sky-400/70 disabled:opacity-50"
+                  placeholder={L('选填，用于展示您的称呼', 'Optional display name')}
                 />
-                <button
-                  type="button"
-                  onClick={requestVerificationCode}
-                  disabled={sendingOtp || otpCooldown > 0 || loading || !normalized.ok}
-                  className="h-11 px-4 rounded-xl border border-sky-300/32 bg-sky-400/18 text-sky-100 text-xs font-semibold whitespace-nowrap transition hover:bg-sky-400/28 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  {sendingOtp
-                    ? L('发送中…', 'Sending…')
-                    : otpCooldown > 0
-                      ? `${otpCooldown}s`
-                      : otpChallengeId
-                        ? L('重新发送', 'Resend')
-                        : L('发送验证码', 'Send Code')}
-                </button>
-              </div>
-            </div>
-
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-sky-200/75">
-                {L('昵称（首次登录可选）', 'Display Name (optional for new account)')}
-              </span>
-              <input
-                type="text"
-                maxLength={40}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                disabled={loading}
-                className="w-full h-10 rounded-xl border border-sky-300/16 bg-slate-950/50 px-3.5 text-xs text-white placeholder:text-slate-400/55 outline-none transition focus:border-sky-400/70 disabled:opacity-50"
-                placeholder={L('选填，用于展示您的称呼', 'Optional display name')}
-              />
-            </label>
+              </label>
+            )}
 
             <button
               type="submit"
-              disabled={loading || isTransitioning || !normalized.ok || otpCode.length < 6}
+              disabled={!canSubmit}
               className="w-full h-11 mt-1 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 text-sm font-semibold shadow-[0_8px_28px_rgba(56,189,248,0.34)] transition hover:brightness-110 active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
             >
               {(loading || isTransitioning) && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -460,7 +649,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
                   ? L('正在开启 EARTH ONE…', 'Entering EARTH ONE…')
                   : loading
                     ? L('正在验证…', 'Verifying…')
-                    : L('验证并进入 EARTH ONE', 'Verify & Enter EARTH ONE')}
+                    : authMode === 'register'
+                      ? L('创建账号并进入 EARTH ONE', 'Create Account & Enter')
+                      : authMode === 'password'
+                        ? L('登录进入 EARTH ONE', 'Sign In to EARTH ONE')
+                        : L('验证并进入 EARTH ONE', 'Verify & Enter EARTH ONE')}
               </span>
               {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
             </button>
@@ -484,7 +677,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
 
           <div className="mt-5 pt-4 border-t border-sky-300/12 flex items-center justify-center gap-1.5 text-[11px] text-sky-200/65">
             <ShieldCheck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-            <span>{L('仅限 Google 与 QQ 真实邮箱验证登录 · 全程加密保护', 'Google & QQ Verified Login Only · Encrypted Session')}</span>
+            <span>{L('Google 与 QQ 账号加密会话保护 · 支持密码与邮箱验证码', 'Google & QQ Encrypted Session · Password & Email OTP')}</span>
           </div>
         </div>
 

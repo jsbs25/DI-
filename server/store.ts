@@ -1580,12 +1580,16 @@ class DataStore {
     if (acc.passwordHash.startsWith('scrypt$')) {
       const parts = acc.passwordHash.split('$');
       if (parts.length !== 3) return false;
-      const derived = crypto.scryptSync(password, parts[1], 64).toString('hex');
-      return derived === parts[2];
+      const derived = crypto.scryptSync(password, parts[1], 64);
+      const expected = Buffer.from(parts[2], 'hex');
+      if (derived.length !== expected.length) return false;
+      return crypto.timingSafeEqual(derived, expected);
     }
     // Legacy SHA-256 hash
-    const legacy = crypto.createHash('sha256').update(password + acc.salt).digest('hex');
-    return legacy === acc.passwordHash;
+    const legacy = crypto.createHash('sha256').update(password + acc.salt).digest();
+    const expected = Buffer.from(acc.passwordHash, 'hex');
+    if (legacy.length !== expected.length) return false;
+    return crypto.timingSafeEqual(legacy, expected);
   }
 
   // Register new citizen
