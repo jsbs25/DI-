@@ -208,17 +208,28 @@ export const SelfDevStudio: React.FC<{ lang?: 'zh' | 'en' }> = ({ lang = 'zh' })
         </div>
 
         <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
-          <div className="mb-2 text-sm font-semibold">{isZh ? '训练记忆（让它更像你）' : 'Training Memory'}</div>
-          <div className="mb-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] p-3 text-[11px]">
+          <div className="mb-2 text-sm font-semibold">{isZh ? 'ONE-DEV 个人训练营' : 'ONE-DEV Personal Training Camp'}</div>
+          <div className="mb-3 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 text-[11px] space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{isZh ? '自动训练' : 'Auto training'}: {trainStatus?.settings?.enabled ? (isZh?'开启':'On') : (isZh?'关闭':'Off')}</span>
-              <span className="text-[var(--color-one-text-muted)]">{isZh ? '今日步数' : 'Runs today'}: {trainStatus?.runsToday ?? 0}/{trainStatus?.settings?.maxStepsPerDay ?? 6}</span>
-              <span className="text-[var(--color-one-text-muted)]">{isZh ? '间隔' : 'Interval'}: {trainStatus?.settings?.intervalMinutes ?? 360}m</span>
-              <button type="button" onClick={()=>void saveTrainingSettings({ enabled: !trainStatus?.settings?.enabled })} className="rounded-md border border-[var(--color-one-border)] px-2 py-1 cursor-pointer">{trainStatus?.settings?.enabled ? (isZh?'关闭':'Disable') : (isZh?'开启':'Enable')}</button>
-              <button type="button" onClick={()=>void runTrainingStep()} disabled={loading} className="rounded-md bg-sky-500 px-2 py-1 font-semibold text-slate-950 disabled:opacity-50 cursor-pointer">{isZh?'立即训练一步':'Train step'}</button>
+              <span className="font-semibold text-sky-400">{trainStatus?.profile?.modelName || 'ONE-DEV Personal Model'}</span>
+              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-300">{isZh ? '仅限' : 'Owner'}: {trainStatus?.profile?.ownerEmail || '3218884729@qq.com'}</span>
+              <span className="text-[var(--color-one-text-muted)]">{isZh ? '等级' : 'Level'}: {trainStatus?.profile?.level || 'bootstrapping'}</span>
+              <span className="text-[var(--color-one-text-muted)]">{isZh ? '成长分' : 'Score'}: {trainStatus?.profile?.score ?? 0}/100</span>
             </div>
-            <div className="mt-2 text-[var(--color-one-text-muted)]">{isZh ? '自动训练只提炼“训练记忆规则/反馈”，不会自动改代码、不会部署。' : 'Auto-training distills memory rules only; it does not change code or deploy.'}</div>
-            {trainStatus?.recentRuns?.[0] && <div className="mt-1 text-[var(--color-one-text-muted)]">last: {trainStatus.recentRuns[0].status} · {trainStatus.recentRuns[0].summary || ''}</div>}
+            <div className="flex flex-wrap items-center gap-3 text-[var(--color-one-text-muted)]">
+              <span>{isZh ? '训练记忆' : 'Memories'}: {trainStatus?.profile?.trainingCount ?? 0}</span>
+              <span>{isZh ? '完成训练' : 'Completed'}: {trainStatus?.profile?.completedRuns ?? 0}</span>
+              <span>{isZh ? '失败' : 'Failed'}: {trainStatus?.profile?.failedRuns ?? 0}</span>
+              <span>{isZh ? '今日步数' : 'Today'}: {trainStatus?.runsToday ?? 0}/{trainStatus?.settings?.maxStepsPerDay ?? 24}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{isZh ? '自动训练' : 'Auto training'}: {trainStatus?.settings?.enabled ? (isZh ? '开启' : 'On') : (isZh ? '关闭' : 'Off')}</span>
+              <span className="text-[var(--color-one-text-muted)]">{isZh ? '间隔' : 'Interval'}: {trainStatus?.settings?.intervalMinutes ?? 30}m</span>
+              <button type="button" onClick={() => void saveTrainingSettings({ enabled: !trainStatus?.settings?.enabled })} className="rounded-md border border-[var(--color-one-border)] px-2 py-1 cursor-pointer">{trainStatus?.settings?.enabled ? (isZh ? '暂停' : 'Pause') : (isZh ? '开启' : 'Enable')}</button>
+              <button type="button" onClick={() => void runTrainingStep()} disabled={loading} className="rounded-md bg-sky-500 px-2 py-1 font-semibold text-slate-950 disabled:opacity-50 cursor-pointer">{isZh ? '立即训练一步' : 'Train step'}</button>
+            </div>
+            <div className="text-[var(--color-one-text-muted)]">{isZh ? '持续提炼工程记忆并注入自开发代理；不自动改代码、不部署、不碰密钥。效果取决于训练记忆质量与可用 AI 引擎。' : 'Continuously distills engineering memory into the self-dev agent; no auto code changes, no deploy, no secrets.'}</div>
+            {trainStatus?.recentRuns?.[0] && <div className="text-[var(--color-one-text-muted)]">last: {trainStatus.recentRuns[0].status} · {trainStatus.recentRuns[0].summary || ''}</div>}
           </div>
           <div className="space-y-2">
             <div className="flex gap-2">

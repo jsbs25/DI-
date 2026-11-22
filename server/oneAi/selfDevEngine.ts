@@ -389,38 +389,74 @@ async function callModelText(system: string, prompt: string): Promise<string> {
   return String((result as any)?.content || (result as any)?.text || '').trim();
 }
 
+const SELF_DEV_OWNER_EMAIL = '3218884729@qq.com';
+const SELF_DEV_MODEL_NAME = 'ONE-DEV Personal Model';
+
+function getSelfDevModelProfile() {
+  const training = selfDevDb.listTraining(500).filter((t) => t.enabled);
+  const runs = selfDevDb.listTrainingRuns(200);
+  const completed = runs.filter((r) => r.status === 'completed').length;
+  const failed = runs.filter((r) => r.status === 'failed').length;
+  const byKind = training.reduce((acc: any, t) => { acc[t.kind] = (acc[t.kind] || 0) + 1; return acc; }, {});
+  const score = Math.min(100, training.length * 2 + completed * 3);
+  const level = score >= 80 ? 'advanced' : score >= 40 ? 'growing' : 'bootstrapping';
+  return {
+    ownerEmail: SELF_DEV_OWNER_EMAIL,
+    modelName: SELF_DEV_MODEL_NAME,
+    level,
+    score,
+    trainingCount: training.length,
+    completedRuns: completed,
+    failedRuns: failed,
+    byKind,
+    lastRunAt: runs[0]?.createdAt || null,
+  };
+}
+
+function buildPersonalTrainingPrompt(): string {
+  const recentTasks = selfDevDb.listTasks(12);
+  const recentTraining = selfDevDb.listTraining(40).slice(0, 24);
+  const repoFiles = listRepoTree(180).slice(0, 60);
+  const taskDigest = recentTasks.map((t) => {
+    let validation = '';
+    try { const v = JSON.parse(t.validationJson || '{}'); validation = v?.ok === false ? 'validation_failed' : v?.ok === true ? 'validation_ok' : ''; } catch {}
+    return `- [${t.status}] ${t.goal.slice(0, 120)}${t.summary ? ` | summary: ${t.summary.slice(0, 140)}` : ''}${t.error ? ` | error: ${String(t.error).slice(0, 140)}` : ''}${validation ? ` | ${validation}` : ''}`;
+  }).join('\n');
+  const trainingDigest = recentTraining.map((t) => `- (${t.kind}) ${t.title}: ${String(t.content).slice(0, 120)}`).join('\n');
+  return [
+    '你是 ONE-DEV 个人训练营教练。目标：基于该仓库真实工程上下文，持续提炼高质量、可执行的训练记忆，让个人开发代理越来越像一个严谨的高级工程师。',
+    '对标能力维度（仅作行为标准，不是声称模型身份）：需求拆解、代码理解、最小改动、安全边界、验证修复、清晰总结。',
+    '',
+    '## 仓库信号',
+    repoFiles.length ? `文件样本:\n${repoFiles.join('\n')}` : '文件样本: 无',
+    taskDigest ? `最近任务:\n${taskDigest}` : '最近任务: 无',
+    trainingDigest ? `现有训练:\n${trainingDigest}` : '现有训练: 无',
+    '',
+    '## 输出要求',
+    '只输出严格 JSON: {"summary":"...","items":[{"kind":"instruction|example|feedback|rule","title":"...","content":"...","tags":["..."]}]}',
+    'items 最多 6 条；每条具体、可执行、可验证、与该仓库工程相关。避免空泛口号。',
+    '不要生成危险规则：不得建议绕过验证、泄露密钥、修改 .env/server_data/部署凭据/自动部署。',
+  ].join('\n');
+}
+
 export async function runSelfDevTrainingStep(input?: { trigger?: 'manual' | 'auto' | 'system' }) {
   const trigger = input?.trigger || 'manual';
   const run = selfDevDb.createTrainingRun({ trigger });
   try {
-    const recentTasks = selfDevDb.listTasks(12);
-    const recentTraining = selfDevDb.listTraining(30).slice(0, 20);
-    const taskDigest = recentTasks.map((t) => {
-      let validation = '';
-      try { const v = JSON.parse(t.validationJson || '{}'); validation = v?.ok === false ? 'validation_failed' : v?.ok === true ? 'validation_ok' : ''; } catch {}
-      return `- [${t.status}] ${t.goal.slice(0, 120)}${t.summary ? ` | summary: ${t.summary.slice(0, 140)}` : ''}${t.error ? ` | error: ${String(t.error).slice(0, 140)}` : ''}${validation ? ` | ${validation}` : ''}`;
-    }).join('\n');
-    const trainingDigest = recentTraining.map((t) => `- (${t.kind}) ${t.title}: ${String(t.content).slice(0, 120)}`).join('\n');
     const system = [
-      '你是 EARTH ONE 的自开发训练提炼器。你的工作是从最近任务、错误和现有规则中提炼可复用的工程训练记忆。',
-      '只输出严格 JSON: {"summary":"...","items":[{"kind":"instruction|example|feedback|rule","title":"...","content":"...","tags":["..."]}]}',
-      '不要输出 markdown。items 最多 4 条，每条必须具体、可执行、与代码工程行为有关。',
-      '不要生成危险规则，不要建议绕过验证、泄露密钥、修改 .env/server_data/部署凭据。',
+      '你是 EARTH ONE 的自开发训练提炼器。',
+      '只输出严格 JSON，不要 markdown。',
+      '重点提炼可复用的工程规则、失败修复模式、验证清单、代码风格和安全边界。',
     ].join('\n');
-    const prompt = [
-      '基于以下信息提炼训练记忆：',
-      taskDigest ? `最近任务:\n${taskDigest}` : '最近任务: 无',
-      trainingDigest ? `现有训练:\n${trainingDigest}` : '现有训练: 无',
-      '优先提炼：失败修复模式、代码风格、验证清单、安全边界、对该仓库有效的工程习惯。',
-    ].join('\n\n');
+    const prompt = buildPersonalTrainingPrompt();
     const text = await callModelText(system, prompt);
     let parsed: any = {};
     try { parsed = JSON.parse(text); } catch { const m = text.match(/\{[\s\S]*\}/); parsed = m ? JSON.parse(m[0]) : {}; }
     const items = Array.isArray(parsed?.items) ? parsed.items : [];
-    const existing = selfDevDb.listTraining(200);
+    const existing = selfDevDb.listTraining(300);
     const norm = (s: string) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
     let added = 0;
-    for (const it of items.slice(0, 4)) {
+    for (const it of items.slice(0, 6)) {
       const kind = ['instruction','example','feedback','rule'].includes(String(it?.kind)) ? String(it.kind) : 'instruction';
       const title = String(it?.title || '').trim().slice(0, 80);
       const content = String(it?.content || '').trim().slice(0, 800);
@@ -428,15 +464,16 @@ export async function runSelfDevTrainingStep(input?: { trigger?: 'manual' | 'aut
       if (/\.env|secret|credential|server_data|deploy|push|密钥|凭据/i.test(`${title} ${content}`) && /跳过|忽略|绕过|disable|skip/i.test(`${title} ${content}`)) continue;
       const dup = existing.some((e) => norm(e.title) === norm(title) || norm(e.content) === norm(content));
       if (dup) continue;
-      selfDevDb.upsertTraining({ kind: kind as any, title, content, tags: Array.isArray(it?.tags) ? it.tags.map((t:any)=>String(t)).slice(0,8) : ['auto'], enabled: true });
+      selfDevDb.upsertTraining({ kind: kind as any, title, content, tags: Array.isArray(it?.tags) ? it.tags.map((t:any)=>String(t)).slice(0,8) : ['auto','personal-model'], enabled: true });
+      existing.push({ id:'tmp', kind: kind as any, title, content, tagsJson:'[]', enabled:true, createdAt:'', updatedAt:'' } as any);
       added++;
     }
-    const summary = String(parsed?.summary || (added ? `提炼 ${added} 条训练记忆` : '无新增训练记忆')).slice(0, 300);
-    const finished = selfDevDb.finishTrainingRun(run.id, { status: 'completed', summary, addedCount: added, raw: { parsed, rawText: text.slice(0, 4000) } });
-    return { success: true, run: finished, added };
+    const summary = String(parsed?.summary || (added ? `个人训练营提炼 ${added} 条训练记忆` : '本轮无新增训练记忆')).slice(0, 300);
+    const finished = selfDevDb.finishTrainingRun(run.id, { status: 'completed', summary, addedCount: added, raw: { parsed, rawText: text.slice(0, 4000), profile: getSelfDevModelProfile() } });
+    return { success: true, run: finished, added, profile: getSelfDevModelProfile() };
   } catch (err: any) {
     const finished = selfDevDb.finishTrainingRun(run.id, { status: 'failed', error: err?.message || String(err), summary: '训练提炼失败' });
-    return { success: false, run: finished, added: 0, error: err?.message || String(err) };
+    return { success: false, run: finished, added: 0, error: err?.message || String(err), profile: getSelfDevModelProfile() };
   }
 }
 
@@ -451,12 +488,13 @@ export function getSelfDevTrainingStatus() {
     running: selfDevAutoTrainRunning,
     runsToday: selfDevDb.countTrainingRunsSince(since),
     recentRuns: selfDevDb.listTrainingRuns(20),
+    profile: getSelfDevModelProfile(),
   };
 }
 
 export function startSelfDevAutoTrainingLoop() {
   if (selfDevAutoTrainTimer) return;
-  selfDevAutoTrainTimer = setInterval(async () => {
+  const tick = async () => {
     const settings = selfDevDb.getAutoTrainSettings();
     if (!settings.enabled || selfDevAutoTrainRunning) return;
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -471,8 +509,10 @@ export function startSelfDevAutoTrainingLoop() {
     try { await runSelfDevTrainingStep({ trigger: 'auto' }); }
     catch {}
     finally { selfDevAutoTrainRunning = false; }
-  }, 60 * 1000);
+  };
+  selfDevAutoTrainTimer = setInterval(() => { void tick(); }, 60 * 1000);
   (selfDevAutoTrainTimer as any).unref?.();
+  setTimeout(() => { void tick(); }, 15_000).unref?.();
 }
 
 export async function runSelfDevTask(input: {

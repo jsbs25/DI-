@@ -346,14 +346,17 @@ export class SelfDevDatabase {
 
   getAutoTrainSettings(): SelfDevAutoTrainSettings {
     const row = this.db.prepare(`SELECT value_json FROM self_dev_settings WHERE key='self_dev_auto_train'`).get() as any;
-    const defaults: SelfDevAutoTrainSettings = { enabled: false, intervalMinutes: 360, maxStepsPerDay: 6 };
-    if (!row?.value_json) return defaults;
+    const defaults: SelfDevAutoTrainSettings = { enabled: true, intervalMinutes: 30, maxStepsPerDay: 24 };
+    if (!row?.value_json) {
+      this.setAutoTrainSettings(defaults);
+      return defaults;
+    }
     try {
       const v = JSON.parse(String(row.value_json));
       return {
-        enabled: Boolean(v.enabled),
-        intervalMinutes: Math.max(30, Math.min(24 * 60, Number(v.intervalMinutes) || defaults.intervalMinutes)),
-        maxStepsPerDay: Math.max(1, Math.min(48, Number(v.maxStepsPerDay) || defaults.maxStepsPerDay)),
+        enabled: v.enabled === undefined ? defaults.enabled : Boolean(v.enabled),
+        intervalMinutes: Math.max(10, Math.min(24 * 60, Number(v.intervalMinutes) || defaults.intervalMinutes)),
+        maxStepsPerDay: Math.max(1, Math.min(96, Number(v.maxStepsPerDay) || defaults.maxStepsPerDay)),
       };
     } catch { return defaults; }
   }
