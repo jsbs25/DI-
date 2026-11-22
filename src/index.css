@@ -113,6 +113,17 @@ html.dark {
     html, body {
       background-color: #05070b;
     }
+    /* iPad/iPhone Add-to-Home-Screen: avoid blur haze over WebGL under status bar */
+    .backdrop-blur,
+    .backdrop-blur-sm,
+    .backdrop-blur-md,
+    .backdrop-blur-lg,
+    .backdrop-blur-xl,
+    .backdrop-blur-2xl,
+    .backdrop-blur-3xl {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
   }
   @media (max-width: 768px) {
     input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
@@ -169,14 +180,31 @@ html.dark {
 
 @layer components {
   .eo-glass {
-    background: var(--color-one-surface);
-    border: 1px solid var(--color-one-border);
+    background: rgba(10, 16, 25, 0.56);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: var(--shadow-one-sm);
   }
   .eo-glass-strong {
-    background: var(--color-one-surface-elevated);
-    border: 1px solid var(--color-one-border-strong);
+    background: rgba(10, 16, 25, 0.72);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow: var(--shadow-one-md);
+  }
+  @keyframes eo-orb-breathe {
+    0%, 100% {
+      opacity: 0.42;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.88;
+      transform: scale(1.14);
+    }
+  }
+  .eo-orb-breathe {
+    animation: eo-orb-breathe 3.2s ease-in-out infinite;
   }
 
   .one-surface {

@@ -34,7 +34,8 @@ export interface IslamicPdfBookItem {
   fullText?: string;
   language: 'ar' | 'zh' | 'en';
   contentType: string;
-  source: 'islamhouse' | 'archive' | 'openlibrary' | 'gutenberg' | 'local_vault' | 'noor_link';
+  source: 'islamhouse' | 'archive' | 'openlibrary' | 'gutenberg' | 'local_vault' | 'noor_link' | 'shamela' | 'waqfeya' | 'dorar' | 'standardebooks' | 'oapen' | 'doab' | 'wikisource' | 'nlc' | 'zlib';
+
   sourceName: string;
   pdfUrl?: string;
   streamUrl?: string;
@@ -216,12 +217,14 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
     const lower = file.name.toLowerCase();
     const isSupported =
       lower.endsWith('.pdf') ||
+      lower.endsWith('.epub') ||
       lower.endsWith('.md') ||
       lower.endsWith('.markdown') ||
       lower.endsWith('.txt') ||
-      file.type === 'application/pdf';
+      file.type === 'application/pdf' ||
+      file.type === 'application/epub+zip';
     if (!isSupported) {
-      setStatusNotice({ text: '支持导入 .pdf、.md 或 .txt 原版书籍到书架。' });
+      setStatusNotice({ text: '支持导入 .epub、.pdf、.md 或 .txt 原版书籍到书架。' });
       return;
     }
     if (file.size > 44 * 1024 * 1024) {
@@ -269,7 +272,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
           title: data.book.title,
           sourceUrl: 'https://www.noor-book.com/',
         });
-      } else if (data.isTextBook && onOpenBook) {
+      } else if ((data.isTextBook || data.isEpubBook) && onOpenBook) {
         onOpenBook(data.book);
       }
     } catch (err: any) {
@@ -292,229 +295,173 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
     onOpenPdf({ url: stream, title: label, sourceUrl: raw });
   };
 
+  const activeTabLabel = LANG_TABS.find((t) => t.id === selectedLang)?.label || '全部';
+
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
-      {/* Top action bar */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2 text-xs font-medium text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回图书馆</span>
-          </button>
+    <div className="mx-auto w-full max-w-7xl px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pt-6 lg:px-8">
+      <section className="relative overflow-hidden rounded-[28px] border border-[#d7cbb6] bg-[linear-gradient(180deg,#f7f3ea_0%,#efe5d2_100%)] text-[#1f2a24] shadow-sm dark:border-white/10 dark:bg-[linear-gradient(180deg,#18211d_0%,#111816_100%)] dark:text-[#f3efe6]">
+        <div className="pointer-events-none absolute inset-0 opacity-[0.08] [background-image:radial-gradient(circle_at_1px_1px,#1f2a24_1px,transparent_0)] [background-size:22px_22px] dark:opacity-[0.12] dark:[background-image:radial-gradient(circle_at_1px_1px,#f3efe6_1px,transparent_0)]" />
+        <div className="relative p-4 sm:p-6 lg:p-8">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-3xl">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[#2d4a3d]/15 bg-white/70 px-4 text-sm font-medium text-[#2d4a3d] backdrop-blur transition hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-[#f3efe6]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>返回书架</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onGoToShelf}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[#247864]/25 bg-[#247864]/10 px-4 text-sm font-semibold text-[#1f6a57] transition hover:bg-[#247864]/15 dark:text-[#8fd4c1]"
+                >
+                  <BookMarked className="h-4 w-4" />
+                  <span>我的书架</span>
+                </button>
+              </div>
 
-          <button
-            type="button"
-            onClick={onGoToShelf}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-accent)]/35 bg-[var(--color-one-accent)]/10 px-3.5 py-2 text-xs font-semibold text-[var(--color-one-accent)] transition hover:bg-[var(--color-one-accent)]/18"
-          >
-            <BookMarked className="h-3.5 w-3.5" />
-            <span>我的原文书架</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain"
-            onChange={handleLocalFileUpload}
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-border-strong)] disabled:opacity-50"
-          >
-            {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-            <span>{uploading ? '正在导入…' : '导入本地 PDF / Markdown'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowUrlImport((v) => !v)}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2 text-xs font-medium text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)]"
-          >
-            <Link2 className="h-3.5 w-3.5" />
-            <span>链接直开</span>
-          </button>
-
-          <a
-            href={noorBookSearchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2 text-xs font-medium text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)]"
-          >
-            <span dir="rtl" lang="ar" className="font-arabic-ui text-sm leading-normal">مكتبة النور</span>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-        </div>
-      </div>
-
-      {/* Focused Single-Search-Box Global Books Header */}
-      <section className="mb-7 rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 shadow-xs sm:p-7">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl">
-            <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
-              <h2
-                dir="rtl"
-                lang="ar"
-                className="font-arabic-book text-2xl font-bold leading-[1.7] text-[var(--color-one-text)] sm:text-3xl"
-              >
-                مكتبة النور
-              </h2>
-              <span className="text-base font-semibold text-[var(--color-one-text)] sm:text-lg">
-                全球原版书库
-              </span>
+              <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+                <h2 dir="rtl" lang="ar" className="font-arabic-book text-3xl font-bold leading-[1.5] text-[#1b332a] dark:text-[#f7f1e3] sm:text-4xl lg:text-5xl">
+                  المكتبة الإسلامية
+                </h2>
+                <span className="pb-1 text-base font-semibold tracking-wide text-[#5b5548] dark:text-[#d2c7b2] sm:text-lg">
+                  伊斯兰原版图书馆
+                </span>
+              </div>
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#5b5548] dark:text-[#d2c7b2] sm:text-[15px]">
+                面向手机与平板优化的阅读入口。优先检索阿拉伯语伊斯兰原版书，支持 PDF 原页阅读、AI 识字转排版、下载到书架与离线继续阅读。
+              </p>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-[var(--color-one-text-muted)] sm:text-sm">
-              直连 IslamHouse、Internet Archive、Project Gutenberg 等全球公开原版书籍。下载到书架后自动转为电子书重排阅读，支持 AI 精讲、段落翻译、点词查义与生词本。
-            </p>
+
+            <div className="grid grid-cols-2 gap-2 sm:w-auto sm:grid-cols-3 lg:w-[320px]">
+              <div className="rounded-2xl border border-[#2d4a3d]/10 bg-white/55 px-3 py-3 backdrop-blur dark:border-white/10 dark:bg-white/5">
+                <div className="text-[11px] text-[#746d60] dark:text-[#c7bcaa]">当前来源</div>
+                <div className="mt-1 text-sm font-semibold">IslamHouse / Archive</div>
+              </div>
+              <div className="rounded-2xl border border-[#2d4a3d]/10 bg-white/55 px-3 py-3 backdrop-blur dark:border-white/10 dark:bg-white/5">
+                <div className="text-[11px] text-[#746d60] dark:text-[#c7bcaa]">阅读模式</div>
+                <div className="mt-1 text-sm font-semibold">原版页优先</div>
+              </div>
+              <div className="col-span-2 rounded-2xl border border-[#247864]/20 bg-[#247864]/10 px-3 py-3 sm:col-span-1">
+                <div className="text-[11px] text-[#2f6656] dark:text-[#9ad8c7]">适配</div>
+                <div className="mt-1 text-sm font-semibold text-[#1f6a57] dark:text-[#bcebdd]">手机 / 平板</div>
+              </div>
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--color-one-accent)]">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>PDF 电子书重排 · AI 智能伴读</span>
-          </div>
-        </div>
-
-        {/* Optional direct PDF link bar */}
-        {showUrlImport && (
-          <form
-            onSubmit={handleOpenDirectUrl}
-            className="mt-4 grid grid-cols-1 gap-2.5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-3.5 sm:grid-cols-[1.5fr_1fr_auto]"
-          >
-            <input
-              type="url"
-              value={directPdfUrl}
-              onChange={(e) => setDirectPdfUrl(e.target.value)}
-              placeholder="粘贴 HTTPS .pdf 直链..."
-              className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2.5 text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none"
-            />
-            <input
-              type="text"
-              value={directPdfTitle}
-              onChange={(e) => setDirectPdfTitle(e.target.value)}
-              placeholder="书名（可选）"
-              className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2.5 text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none"
-            />
+          <form onSubmit={handleSearchSubmit} className="mt-5 flex flex-col gap-2 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#746d60] dark:text-[#c7bcaa]" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                dir={containsArabic(searchInput) ? 'rtl' : 'auto'}
+                placeholder="搜索阿语书名、作者、主题… 如: تفسير ابن كثير"
+                className={`min-h-12 w-full rounded-2xl border border-[#2d4a3d]/15 bg-white/85 py-3 pl-11 pr-4 text-[15px] text-[#1f2a24] placeholder:text-[#8a8376] shadow-inner focus:border-[#247864] focus:outline-none dark:border-white/10 dark:bg-[#0f1513]/70 dark:text-[#f3efe6] ${containsArabic(searchInput) ? 'font-arabic-ui' : ''}`}
+              />
+            </div>
             <button
               type="submit"
-              className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+              className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#247864] px-6 text-sm font-semibold text-white transition hover:bg-[#1d6555]"
             >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>立即打开</span>
-            </button>
-          </form>
-        )}
-
-        {/* Unified Global Book Search Box + Minimal Language Switcher */}
-        <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center">
-          <form onSubmit={handleSearchSubmit} className="relative flex-1">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-one-text-dim)]" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              dir={containsArabic(searchInput) ? 'rtl' : 'auto'}
-              placeholder="输入任意书名或作者（阿拉伯语 / 中文 / 英文）..."
-              className={`w-full rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-bg)] py-3 pl-11 pr-24 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none ${containsArabic(searchInput) ? 'font-arabic-ui' : ''}`}
-            />
-            <button
-              type="submit"
-              className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
-            >
-              搜索
+              <Search className="h-4 w-4" />
+              搜索图书
             </button>
           </form>
 
-          <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-1">
-            {LANG_TABS.map((tab) => {
-              const active = selectedLang === tab.id;
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {LANG_TABS.map((tab) => {
+                const active = selectedLang === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => { setSelectedLang(tab.id); setPage(1); }}
+                    className={`min-h-10 shrink-0 cursor-pointer rounded-full px-4 text-sm font-medium transition ${
+                      active
+                        ? 'bg-[#1f332b] text-[#f7f1e3] dark:bg-[#efe5d2] dark:text-[#18211d]'
+                        : 'bg-white/55 text-[#4f4a40] hover:bg-white dark:bg-white/5 dark:text-[#d2c7b2]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2">
+              <input ref={fileInputRef} type="file" accept=".epub,.pdf,.md,.markdown,.txt,application/epub+zip,application/pdf,text/markdown,text/plain" onChange={handleLocalFileUpload} className="hidden" />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#2d4a3d]/15 bg-white/60 px-3.5 text-xs font-medium text-[#2d4a3d] transition hover:bg-white disabled:opacity-50 dark:border-white/15 dark:bg-white/5 dark:text-[#f3efe6]"
+              >
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                <span>{uploading ? '导入中…' : '导入书籍'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowUrlImport((v) => !v)}
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#2d4a3d]/15 bg-white/60 px-3.5 text-xs font-medium text-[#2d4a3d] transition hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-[#f3efe6]"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                <span>链接</span>
+              </button>
+              <a href={noorBookSearchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#2d4a3d]/15 bg-white/60 px-3.5 text-xs font-medium text-[#2d4a3d] transition hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-[#f3efe6]">
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Noor</span>
+              </a>
+            </div>
+          </div>
+
+          {showUrlImport && (
+            <form onSubmit={handleOpenDirectUrl} className="mt-3 grid grid-cols-1 gap-2 rounded-2xl border border-[#2d4a3d]/10 bg-white/60 p-3 backdrop-blur dark:border-white/10 dark:bg-white/5 sm:grid-cols-[1.5fr_1fr_auto]">
+              <input type="url" value={directPdfUrl} onChange={(e) => setDirectPdfUrl(e.target.value)} placeholder="粘贴 https://...pdf 直链" className="min-h-11 rounded-xl border border-[#2d4a3d]/10 bg-white px-3 text-sm focus:border-[#247864] focus:outline-none dark:border-white/10 dark:bg-[#111816]" />
+              <input type="text" value={directPdfTitle} onChange={(e) => setDirectPdfTitle(e.target.value)} placeholder="书名（可选）" className="min-h-11 rounded-xl border border-[#2d4a3d]/10 bg-white px-3 text-sm focus:border-[#247864] focus:outline-none dark:border-white/10 dark:bg-[#111816]" />
+              <button type="submit" className="min-h-11 cursor-pointer rounded-xl bg-[#247864] px-4 text-sm font-semibold text-white hover:bg-[#1d6555]">打开</button>
+            </form>
+          )}
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            {QUICK_BOOK_TOPICS.map((topic) => {
+              const topicIsAr = containsArabic(topic.label);
               return (
                 <button
-                  key={tab.id}
+                  key={topic.label}
                   type="button"
-                  onClick={() => {
-                    setSelectedLang(tab.id);
-                    setPage(1);
-                  }}
-                  className={`cursor-pointer rounded-lg px-3 py-2 text-xs font-medium transition ${
-                    active
-                      ? 'bg-[var(--color-one-surface)] text-[var(--color-one-text)] shadow-xs'
-                      : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-                  }`}
+                  dir={topicIsAr ? 'rtl' : 'auto'}
+                  lang={topicIsAr ? 'ar' : undefined}
+                  onClick={() => { setSelectedLang(topic.lang); setSearchInput(topic.q); setPage(1); setActiveQuery(topic.q); }}
+                  className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2d4a3d]/10 bg-white/45 px-3 text-[13px] text-[#3f4a43] transition hover:border-[#247864]/35 hover:bg-white dark:border-white/10 dark:bg-white/5 dark:text-[#ddd2be] ${topicIsAr ? 'font-arabic-ui' : ''}`}
                 >
-                  {tab.label}
+                  {topic.label}
                 </button>
               );
             })}
-          </div>
-        </div>
-
-        {/* Minimal Quick Book Shortcuts */}
-        <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-          <span className="text-[11px] text-[var(--color-one-text-dim)]">快捷检索</span>
-          {QUICK_BOOK_TOPICS.map((topic) => {
-            const topicIsAr = containsArabic(topic.label);
-            return (
-              <button
-                key={topic.label}
-                type="button"
-                dir={topicIsAr ? 'rtl' : 'auto'}
-                lang={topicIsAr ? 'ar' : undefined}
-                onClick={() => {
-                  setSelectedLang(topic.lang);
-                  setSearchInput(topic.q);
-                  setPage(1);
-                  setActiveQuery(topic.q);
-                }}
-                className={`cursor-pointer text-[var(--color-one-text-muted)] underline-offset-4 transition hover:text-[var(--color-one-accent)] hover:underline ${
-                  topicIsAr ? 'font-arabic-ui text-sm leading-normal' : 'text-xs'
-                }`}
-              >
-                {topic.label}
+            {activeQuery && (
+              <button type="button" onClick={() => { setSearchInput(''); setActiveQuery(''); setPage(1); }} className="min-h-9 cursor-pointer rounded-full px-3 text-xs font-medium text-[#247864] hover:bg-[#247864]/10">
+                清除“{activeTabLabel}”筛选
               </button>
-            );
-          })}
-          {activeQuery && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput('');
-                setActiveQuery('');
-                setPage(1);
-              }}
-              className="cursor-pointer text-xs font-medium text-[var(--color-one-accent)] hover:underline"
-            >
-              清除筛选
-            </button>
-          )}
+            )}
+          </div>
         </div>
       </section>
 
       {statusNotice && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-one-accent)]/30 bg-[var(--color-one-accent)]/8 px-4 py-3 text-xs text-[var(--color-one-text)]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#247864]/25 bg-[#247864]/10 px-4 py-3 text-sm text-[#1f2a24] dark:text-[#e8efe8]">
           <span>{statusNotice.text}</span>
           <div className="flex items-center gap-2">
             {statusNotice.showShelfLink && (
-              <button
-                type="button"
-                onClick={onGoToShelf}
-                className="cursor-pointer rounded-lg bg-[var(--color-one-accent)] px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
-              >
-                去书架查看
+              <button type="button" onClick={onGoToShelf} className="cursor-pointer rounded-full bg-[#247864] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1d6555]">
+                去书架
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              className="cursor-pointer text-[11px] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]"
-            >
+            <button type="button" onClick={() => setStatusNotice(null)} className="cursor-pointer rounded-full px-2 py-1 text-xs text-[#5b5548] hover:bg-black/5 dark:text-[#c7bcaa] dark:hover:bg-white/10">
               关闭
             </button>
           </div>
@@ -522,201 +469,151 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
       )}
 
       {error && (
-        <div className="mb-5 rounded-2xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-xs text-rose-600 dark:text-rose-300">
+        <div className="mt-4 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-200">
           {error}
         </div>
       )}
 
-      {/* Clean Editorial Books Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-48 animate-pulse rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5"
-            />
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-6 py-14 text-center">
-          <FileText className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-text-dim)]" />
-          <p className="text-sm font-semibold text-[var(--color-one-text)]">暂未检索到匹配的书籍</p>
-          <p className="mx-auto mt-1.5 max-w-md text-xs text-[var(--color-one-text-muted)]">
-            可切换语言筛选或选择「全球全部」，也可直接导入本地 PDF / Markdown 到书架阅读。
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2.5">
-            <a
-              href={noorBookSearchUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-semibold text-white"
-            >
-              <span>在 مكتبة النور 检索</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput('');
-                setActiveQuery('');
-                setPage(1);
-              }}
-              className="cursor-pointer rounded-xl border border-[var(--color-one-border-strong)] px-4 py-2 text-xs text-[var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)]"
-            >
-              查看全部书目
-            </button>
+      <div className="mt-5">
+        {loading ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {Array.from({ length: 10 }).map((_, idx) => (
+              <div key={idx} className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]">
+                <div className="aspect-[3/4.2] animate-pulse bg-[var(--color-one-surface-soft)]" />
+                <div className="space-y-2 p-3">
+                  <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--color-one-surface-soft)]" />
+                  <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--color-one-surface-soft)]" />
+                </div>
+              </div>
+            ))}
           </div>
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {items.map((item) => {
-              const isArabic = item.language === 'ar' || containsArabic(item.title);
-              const savedEntry = savedMap[item.id];
-              const isOnShelf = Boolean(savedEntry || item.onShelf);
-              const pdfAtt = item.attachments?.find((a) => a.type === 'PDF');
-              const primaryDownloadUrl = pdfAtt?.downloadUrl || item.downloadUrl;
-
-              return (
-                <article
-                  key={item.id}
-                  className="flex flex-col justify-between rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 transition hover:border-[var(--color-one-border-strong)] hover:shadow-sm"
-                >
-                  <div>
-                    <div className="mb-2.5 flex items-center justify-between gap-2 text-[11px] text-[var(--color-one-text-dim)]">
-                      <span className="truncate font-medium text-[var(--color-one-accent)]">
-                        {isOnShelf ? '已在原文书架' : item.sourceName}
-                      </span>
-                      <span className="shrink-0 font-mono text-[10px]">
-                        {pdfAtt ? `PDF${pdfAtt.size ? ` · ${pdfAtt.size}` : ''}` : item.textUrl ? '全文' : '原版'}
-                      </span>
-                    </div>
-
-                    <h3
-                      dir={isArabic ? 'rtl' : 'ltr'}
-                      lang={item.language}
-                      className={`line-clamp-2 min-h-[4.4rem] font-semibold text-[var(--color-one-text)] ${
-                        isArabic ? 'font-arabic-book text-right text-[18px] leading-[1.9]' : 'text-[15px] leading-snug'
-                      }`}
-                    >
-                      {item.title}
-                    </h3>
-
-                    <p
-                      dir={isArabic ? 'rtl' : 'ltr'}
-                      lang={isArabic ? 'ar' : undefined}
-                      className={`mt-1 line-clamp-1 min-h-[1.5rem] text-[var(--color-one-text-muted)] ${
-                        isArabic ? 'font-arabic-ui text-right text-[13px] leading-[1.75]' : 'text-xs'
-                      }`}
-                    >
-                      {item.author || '\u00A0'}
-                    </p>
-
-                    <p
-                      dir={isArabic ? 'rtl' : 'ltr'}
-                      lang={isArabic ? 'ar' : undefined}
-                      className={`mt-2 line-clamp-3 min-h-[4.6rem] text-[var(--color-one-text-dim)] ${
-                        isArabic ? 'font-arabic-ui text-right text-[13px] leading-[1.85]' : 'text-xs leading-relaxed'
-                      } ${item.description ? '' : 'invisible'}`}
-                    >
-                      {item.description || ''}
-                    </p>
-                  </div>
-
-                  <div className="mt-4 space-y-2.5 border-t border-[var(--color-one-border)] pt-3.5">
-                    <div className="flex items-center gap-2">
-                      {isOnShelf ? (
-                        <button
-                          type="button"
-                          onClick={onGoToShelf}
-                          className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-accent)]/40 bg-[var(--color-one-accent)]/10 px-3 py-1.5 text-xs font-semibold text-[var(--color-one-accent)] transition hover:bg-[var(--color-one-accent)]/18"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          <span>已在书架</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadToShelf(item)}
-                          disabled={savingId === item.id}
-                          className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-55"
-                        >
-                          {savingId === item.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <BookMarked className="h-3.5 w-3.5" />
-                          )}
-                          <span>{savingId === item.id ? '下载中…' : '下载到书架'}</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenItemReader(item)}
-                        className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] px-3.5 py-1.5 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
-                      >
-                        <BookOpen className="h-3.5 w-3.5" />
-                        <span>阅读</span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-[var(--color-one-text-dim)]">
-                      {primaryDownloadUrl ? (
-                        <a
-                          href={primaryDownloadUrl}
-                          download
-                          className="inline-flex items-center gap-1 transition hover:text-[var(--color-one-text)]"
-                        >
-                          <Download className="h-3 w-3" />
-                          <span>下载原文件</span>
-                        </a>
-                      ) : (
-                        <span />
-                      )}
-                      {item.sourcePageUrl && (
-                        <a
-                          href={item.sourcePageUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 transition hover:text-[var(--color-one-text)]"
-                        >
-                          <span>原页</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          {!activeQuery && totalItems > 24 && (
-            <div className="mt-7 flex items-center justify-center gap-3">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-border-strong)] disabled:opacity-35"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                <span>上一页</span>
-              </button>
-              <span className="text-xs tabular-nums text-[var(--color-one-text-muted)]">
-                第 {page} 页 · 共约 {Math.ceil(totalItems / 24).toLocaleString()} 页
-              </span>
-              <button
-                type="button"
-                onClick={() => setPage((p) => p + 1)}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-border-strong)]"
-              >
-                <span>下一页</span>
-                <ChevronRight className="h-4 w-4" />
-              </button>
+        ) : items.length === 0 ? (
+          <div className="rounded-[28px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-6 py-14 text-center">
+            <FileText className="mx-auto mb-3 h-9 w-9 text-[var(--color-one-text-dim)]" />
+            <p className="text-base font-semibold text-[var(--color-one-text)]">未找到匹配书籍</p>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--color-one-text-muted)]">
+              试试切换到“阿拉伯语”，或搜索经典书名如《صحيح البخاري》《تفسير ابن كثير》。
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+              <button type="button" onClick={() => { setSearchInput(''); setActiveQuery(''); setPage(1); setSelectedLang('ar'); }} className="min-h-11 cursor-pointer rounded-full bg-[#247864] px-5 text-sm font-semibold text-white">浏览阿语书库</button>
+              <a href={noorBookSearchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[var(--color-one-border-strong)] px-5 text-sm text-[var(--color-one-text)]">مكتبة النور <ExternalLink className="h-3.5 w-3.5" /></a>
             </div>
-          )}
-        </>
-      )}
+          </div>
+        ) : (
+          <>
+            <div className="mb-3 flex items-center justify-between px-1 text-xs text-[var(--color-one-text-muted)]">
+              <span>{activeQuery ? `“${activeQuery}”` : activeTabLabel} · {items.length} 本</span>
+              <span className="hidden sm:inline">手机点封面可直接阅读</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {items.map((item) => {
+                const isArabic = item.language === 'ar' || containsArabic(item.title);
+                const savedEntry = savedMap[item.id];
+                const isOnShelf = Boolean(savedEntry || item.onShelf);
+                const pdfAtt = item.attachments?.find((a) => a.type === 'PDF');
+                const primaryDownloadUrl = pdfAtt?.downloadUrl || item.downloadUrl;
+                const cover = item.coverImage;
+
+                return (
+                  <article
+                    key={item.id}
+                    className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] transition hover:-translate-y-0.5 hover:border-[#247864]/30 hover:shadow-md"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenItemReader(item)}
+                      className="relative aspect-[3/4.2] w-full cursor-pointer overflow-hidden bg-[linear-gradient(160deg,#efe5d2,#d8cab1)] text-left dark:bg-[linear-gradient(160deg,#2a332f,#1a211e)]"
+                      title={item.title}
+                    >
+                      {cover ? (
+                        <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                      ) : null}
+                      <div className={`absolute inset-0 flex flex-col justify-between p-3 ${cover ? 'bg-gradient-to-t from-black/55 via-black/0 to-black/0 opacity-0 transition group-hover:opacity-100' : ''}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="rounded-full bg-black/35 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">{isOnShelf ? '已在书架' : pdfAtt ? 'PDF' : '原文'}</span>
+                          {item.language && <span className="rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-medium text-[#2d4a3d] dark:bg-black/35 dark:text-[#f3efe6]">{item.language.toUpperCase()}</span>}
+                        </div>
+                        {!cover && (
+                          <div dir={isArabic ? 'rtl' : 'auto'} lang={item.language} className={`line-clamp-5 ${isArabic ? 'font-arabic-book text-right text-[17px] leading-[1.8] text-[#2a241a] dark:text-[#f3efe6]' : 'text-sm font-semibold leading-snug text-[#2a241a] dark:text-[#f3efe6]'}`}>
+                            {item.title}
+                          </div>
+                        )}
+                        <div className="inline-flex items-center gap-1 self-start rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[#1f332b] dark:bg-black/45 dark:text-white">
+                          <BookOpen className="h-3 w-3" /> 阅读
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex flex-1 flex-col p-3">
+                      <h3
+                        dir={isArabic ? 'rtl' : 'ltr'}
+                        lang={item.language}
+                        className={`line-clamp-2 min-h-[2.75rem] font-semibold text-[var(--color-one-text)] ${isArabic ? 'font-arabic-book text-right text-[15px] leading-[1.75]' : 'text-[13px] leading-snug'}`}
+                        title={item.title}
+                      >
+                        {item.title}
+                      </h3>
+                      <p dir={isArabic ? 'rtl' : 'ltr'} className={`mt-1 line-clamp-1 min-h-[1.25rem] text-[11px] text-[var(--color-one-text-muted)] ${isArabic ? 'font-arabic-ui text-right' : ''}`}>
+                        {item.author || item.sourceName || '\u00A0'}
+                      </p>
+
+                      <div className="mt-3 flex items-center gap-1.5">
+                        {isOnShelf ? (
+                          <button type="button" onClick={onGoToShelf} className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[#247864]/30 bg-[#247864]/10 px-2 text-[11px] font-semibold text-[#247864]">
+                            <Check className="h-3.5 w-3.5" /> 书架
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadToShelf(item)}
+                            disabled={savingId === item.id}
+                            className="inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl bg-[#247864] px-2 text-[11px] font-semibold text-white transition hover:bg-[#1d6555] disabled:opacity-55"
+                          >
+                            {savingId === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                            {savingId === item.id ? '保存中' : '下载'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenItemReader(item)}
+                          className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] hover:border-[#247864]/35"
+                          aria-label="阅读"
+                          title="阅读"
+                        >
+                          <BookOpen className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      <div className="mt-2 flex items-center justify-between text-[10px] text-[var(--color-one-text-dim)]">
+                        {primaryDownloadUrl ? (
+                          <a href={primaryDownloadUrl} download className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)]"><Download className="h-3 w-3" />原文件</a>
+                        ) : <span />}
+                        {item.sourcePageUrl ? (
+                          <a href={item.sourcePageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)]">来源 <ExternalLink className="h-3 w-3" /></a>
+                        ) : <span />}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {!activeQuery && totalItems > 24 && (
+              <div className="mt-6 flex items-center justify-center gap-2 pb-[env(safe-area-inset-bottom)]">
+                <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] disabled:opacity-35">
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <span className="min-w-[120px] text-center text-xs tabular-nums text-[var(--color-one-text-muted)]">
+                  {page} / {Math.max(1, Math.ceil(totalItems / 24)).toLocaleString()}
+                </span>
+                <button type="button" onClick={() => setPage((p) => p + 1)} className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)]">
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 };

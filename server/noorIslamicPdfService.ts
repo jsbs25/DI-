@@ -9,11 +9,13 @@ import { aiGateway } from './aiGateway.ts';
 import { getGeminiClient } from './geminiClient.ts';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { lookupAuthoritativeDictionary } from './dictionaryService.ts';
+import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
 
 type DataStore = typeof appStore;
 
 const ISLAMHOUSE_API_BASE = 'https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main';
 const PDF_VAULT_DIR = path.resolve(process.cwd(), 'data', 'pdfs');
+const EPUB_VAULT_DIR = path.resolve(process.cwd(), 'data', 'epubs');
 const VOCAB_STORE_PATH = path.resolve(process.cwd(), 'data', 'vocabulary_bank.json');
 
 export interface SavedVocabItem {
@@ -80,7 +82,8 @@ export interface IslamicPdfBookItem {
   fullText?: string;
   language: 'ar' | 'zh' | 'en';
   contentType: Exclude<IslamicContentCategory, 'showall'>;
-  source: 'islamhouse' | 'archive' | 'openlibrary' | 'gutenberg' | 'local_vault' | 'noor_link';
+  source: 'islamhouse' | 'archive' | 'openlibrary' | 'gutenberg' | 'local_vault' | 'noor_link' | 'shamela' | 'waqfeya' | 'dorar' | 'standardebooks' | 'oapen' | 'doab' | 'wikisource' | 'nlc' | 'zlib';
+
   sourceName: string;
   /** Primary PDF URL if available */
   pdfUrl?: string;
@@ -102,11 +105,22 @@ const ALLOWED_PDF_HOST_SUFFIXES = [
   'islamhouse.com',
   'archive.org',
   'waqfeya.net',
+  'waqfeya.com',
+  'shamela.ws',
+  'dorar.net',
   'noor-book.com',
   'gutenberg.org',
   'wikimedia.org',
-  'shamela.ws',
   'openlibrary.org',
+  'standardebooks.org',
+  'oapen.org',
+  'doabooks.org',
+  'wikisource.org',
+  'nlc.cn',
+  'z-lib.sk',
+  'z-library.sk',
+  'singlelogin.re',
+  '1lib.sk',
 ];
 
 export function isAllowedPdfRemoteUrl(rawUrl: string): boolean {
@@ -135,7 +149,10 @@ export function isAllowedPdfRemoteUrl(rawUrl: string): boolean {
 function guessExtension(rawUrl: string, explicitExt?: string): string {
   if (explicitExt && /^[a-z0-9]{2,6}$/i.test(explicitExt)) return explicitExt.toLowerCase();
   try {
-    const pathname = new URL(rawUrl).pathname;
+    const parsed = new URL(rawUrl);
+    const waqfeyaDl = parsed.searchParams.get('dl');
+    if (waqfeyaDl && /^[a-z0-9]{2,6}$/i.test(waqfeyaDl)) return waqfeyaDl.toLowerCase();
+    const pathname = parsed.pathname;
     const m = pathname.match(/\.([a-z0-9]{2,6})$/i);
     if (m?.[1]) return m[1].toLowerCase();
   } catch {}
@@ -369,7 +386,6 @@ async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<Is
           );
           if (allPdfs.length === 0) return null;
 
-          // Exclude 1-page cover sheets (Waqfeya / Arabic Archive.org convention: 00_xxx.pdf, 000.pdf, cover.pdf, ghilaf.pdf)
           const isCoverLike = (name: string): boolean => {
             const base = name.split('/').pop() || name;
             return (
@@ -382,20 +398,17 @@ async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<Is
           const maxPdfSize = Math.max(...allPdfs.map((f) => Number(f.size || 0)));
           const contentPdfs = allPdfs.filter((f) => {
             if (isCoverLike(String(f.name || ''))) return false;
-            // If multi-PDF archive has real volumes (> 2.5MB) and tiny stub files (< 1.4MB), skip tiny stubs
             if (maxPdfSize > 2.5 * 1024 * 1024 && Number(f.size || 0) < 1.4 * 1024 * 1024) return false;
             return true;
           });
 
           const candidates = contentPdfs.length > 0 ? contentPdfs : allPdfs;
-          // Prefer primary readable edition (avoid duplicate *_text.pdf OCR bloat if clean primary PDF exists)
           const nonDupText = candidates.filter((f) => !/_text\.pdf$/i.test(String(f.name || '')));
           const pool = nonDupText.length > 0 ? nonDupText : candidates;
           pool.sort((a, b) =>
             String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' })
           );
 
-          // Pick Volume 1 (or the largest single-volume file when filenames aren't numbered volumes)
           const hasNumberedVolumes = pool.length > 1 && pool.some((f) => /^(0?1|vol|juz|part|p0?1)[_\-.\s]/i.test(String(f.name || '').split('/').pop() || ''));
           const pdfFile = hasNumberedVolumes
             ? pool[0]
@@ -464,6 +477,385 @@ async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<Is
   } catch {
     return [];
   }
+}
+
+/** Shamela (المكتبة الشاملة) — HTML search fallback (public API endpoint varies) */
+async function searchShamelaBooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const endpoints = [
+    `https://shamela.ws/api/search?q=${encodeURIComponent(q)}&page=1&limit=${Math.min(10, limit)}`,
+    `https://shamela.ws/search?search=${encodeURIComponent(q)}`,
+  ];
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        headers: { 'User-Agent': 'Mozilla/5.0 EarthOne-Library/1.0 (+https://earthone.world)', Accept: 'text/html,application/json' },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) continue;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const data: any = await res.json().catch(() => null);
+        const rows: any[] = Array.isArray(data?.data) ? data.data : Array.isArray(data?.books) ? data.books : Array.isArray(data) ? data : [];
+        const out: IslamicPdfBookItem[] = [];
+        for (const row of rows.slice(0, limit)) {
+          const title = String(row?.name || row?.title || row?.book_name || '').trim();
+          if (!title) continue;
+          const author = String(row?.author?.name || row?.author_name || row?.author || 'مؤلف').trim();
+          const bookId = String(row?.id || row?.book_id || '').trim();
+          const sourcePageUrl = bookId ? `https://shamela.ws/book/${bookId}` : `https://shamela.ws/search?q=${encodeURIComponent(q)}`;
+          const desc = String(row?.description || row?.betaka || 'كتاب من المكتبة الشاملة.').slice(0, 240);
+          out.push({
+            id: `shamela_${bookId || crypto.createHash('md5').update(title + author).digest('hex').slice(0, 10)}`,
+            title, author, description: desc, language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books',
+            source: 'shamela' as any, sourceName: 'المكتبة الشاملة · Shamela', attachments: [], sourcePageUrl,
+            coverImage: '/assets/library/cover-arabian-nights.jpg',
+          });
+        }
+        if (out.length) return out;
+      } else {
+        const html = await res.text();
+        const out: IslamicPdfBookItem[] = [];
+        const linkRe = /href="\/book\/(\d+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        const seen = new Set<string>();
+        let m: RegExpExecArray | null;
+        while ((m = linkRe.exec(html)) && out.length < limit) {
+          const bid = m[1];
+          if (seen.has(bid)) continue;
+          seen.add(bid);
+          const title = m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+          if (!title || title.length < 2) continue;
+          out.push({
+            id: `shamela_${bid}`, title, author: 'المكتبة الشاملة', description: 'كتاب من المكتبة الشاملة.', 
+            language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books',
+            source: 'shamela' as any, sourceName: 'المكتبة الشاملة · Shamela', attachments: [],
+            sourcePageUrl: `https://shamela.ws/book/${bid}`, coverImage: '/assets/library/cover-arabian-nights.jpg',
+          });
+        }
+        if (out.length) return out;
+      }
+    } catch {}
+  }
+  return [];
+}
+
+/** Waqfeya (المكتبة الوقفية) — HTML search fallback */
+async function searchWaqfeyaBooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const res = await fetch(`https://waqfeya.net/search.php?q=${encodeURIComponent(q)}&field=all`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 EarthOne-Library/1.0' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const out: IslamicPdfBookItem[] = [];
+    const linkRe = /href="(?:https?:\/\/waqfeya\.net)?\/book\.php\?bid=(\d+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    const seen = new Set<string>();
+    let m: RegExpExecArray | null;
+    while ((m = linkRe.exec(html)) && out.length < limit) {
+      const bid = m[1];
+      if (seen.has(bid)) continue;
+      seen.add(bid);
+      const title = m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+      if (!title || title.length < 2) continue;
+      const sourcePageUrl = `https://waqfeya.net/book.php?bid=${bid}`;
+      let pdfUrl: string | undefined;
+      let author = 'مؤلف';
+      try {
+        const detailRes = await fetch(sourcePageUrl, { headers: { 'User-Agent': 'Mozilla/5.0 EarthOne-Library/1.0' }, signal: AbortSignal.timeout(7000) });
+        if (detailRes.ok) {
+          const detail = await detailRes.text();
+          const pdfMatch = detail.match(/href="(https?:\/\/[^"]+\.pdf[^"]*|[^"]*\/files\/[^"]+\.pdf[^"]*)"/i)
+            || detail.match(/href="([^"]*book\.php\?bid=\d+&amp;dl=[^"]+)"/i)
+            || detail.match(/href="([^"]*dl=[^"]+)"/i);
+          if (pdfMatch?.[1]) {
+            const raw = pdfMatch[1].replace(/&amp;/g, '&');
+            pdfUrl = raw.startsWith('http') ? raw : `https://waqfeya.net/${raw.replace(/^\//, '')}`;
+          }
+          const authorMatch = detail.match(/المؤلف[\s\S]{0,120}?>([^<]{2,80})</i) || detail.match(/author[\s\S]{0,120}?>([^<]{2,80})</i);
+          if (authorMatch?.[1]) author = authorMatch[1].replace(/\s+/g, ' ').trim();
+        }
+      } catch {}
+      const streamUrl = pdfUrl ? buildStreamUrl(pdfUrl, title, false, 'pdf') : undefined;
+      const downloadUrl = pdfUrl ? buildStreamUrl(pdfUrl, title, true, 'pdf') : undefined;
+      out.push({
+        id: `waqfeya_${bid}`,
+        title,
+        author,
+        description: 'كتاب من المكتبة الوقفية، مصدر أصلي للكتب الإسلامية والعربية.',
+        language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en',
+        contentType: 'books',
+        source: 'waqfeya' as any,
+        sourceName: 'المكتبة الوقفية · Waqfeya',
+        pdfUrl,
+        streamUrl,
+        downloadUrl,
+        attachments: pdfUrl ? [{ type: 'PDF', url: pdfUrl, streamUrl: streamUrl!, downloadUrl: downloadUrl! }] : [],
+        sourcePageUrl,
+        coverImage: '/assets/library/cover-arabian-nights.jpg',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Dorar (الدرر السنية) — search via site endpoint fallback */
+async function searchDorarBooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const res = await fetch(`https://dorar.net/search?q=${encodeURIComponent(q)}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 EarthOne-Library/1.0', Accept: 'text/html,application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    const out: IslamicPdfBookItem[] = [];
+    if (ct.includes('application/json')) {
+      const data: any = await res.json().catch(() => null);
+      const rows = Array.isArray(data?.data) ? data.data : Array.isArray(data?.results) ? data.results : [];
+      for (const row of rows.slice(0, limit)) {
+        const title = String(row?.title || row?.name || '').trim();
+        if (!title) continue;
+        const url = String(row?.url || row?.link || `https://dorar.net/search?q=${encodeURIComponent(q)}`);
+        out.push({
+          id: `dorar_${crypto.createHash('md5').update(url).digest('hex').slice(0, 10)}`,
+          title,
+          author: String(row?.author || 'الدرر السنية'),
+          description: String(row?.description || row?.excerpt || 'نتيجة من الدرر السنية').slice(0, 240),
+          language: 'ar',
+          contentType: 'books',
+          source: 'dorar' as any,
+          sourceName: 'الدرر السنية · Dorar',
+          attachments: [],
+          sourcePageUrl: url,
+          coverImage: '/assets/library/cover-arabian-nights.jpg',
+        });
+      }
+      return out;
+    }
+    const html = await res.text();
+    const linkRe = /<a[^>]+href="((?:https?:\/\/dorar\.net)?\/(?:article|book|fatwa|hadith)\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    const seen = new Set<string>();
+    let m: RegExpExecArray | null;
+    while ((m = linkRe.exec(html)) && out.length < limit) {
+      const href = m[1].startsWith('http') ? m[1] : `https://dorar.net${m[1]}`;
+      if (seen.has(href)) continue;
+      seen.add(href);
+      const title = m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+      if (!title || title.length < 3) continue;
+      out.push({
+        id: `dorar_${crypto.createHash('md5').update(href).digest('hex').slice(0, 10)}`,
+        title,
+        author: 'الدرر السنية',
+        description: 'مورد من الدرر السنية العلمية.',
+        language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en',
+        contentType: 'books',
+        source: 'dorar' as any,
+        sourceName: 'الدرر السنية · Dorar',
+        attachments: [],
+        sourcePageUrl: href,
+        coverImage: '/assets/library/cover-arabian-nights.jpg',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Open Library (openlibrary.org) search */
+async function searchOpenLibraryBooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=${Math.min(12, limit)}&fields=key,title,author_name,first_publish_year,language,cover_i,ebook_access,editions,ia`, {
+      headers: { 'User-Agent': 'EarthOne-Library/1.0 (+https://earthone.world)', Accept: 'application/json' },
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!res.ok) return [];
+    const data: any = await res.json().catch(() => null);
+    const docs: any[] = Array.isArray(data?.docs) ? data.docs : [];
+    const out: IslamicPdfBookItem[] = [];
+    for (const doc of docs.slice(0, limit)) {
+      const title = String(doc?.title || '').trim();
+      if (!title) continue;
+      const author = Array.isArray(doc?.author_name) ? doc.author_name.filter(Boolean).slice(0, 2).join(' · ') : 'Open Library';
+      const key = String(doc?.key || '').trim();
+      const sourcePageUrl = key ? `https://openlibrary.org${key}` : `https://openlibrary.org/search?q=${encodeURIComponent(q)}`;
+      const year = doc?.first_publish_year ? String(doc.first_publish_year) : undefined;
+      const cover = doc?.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : undefined;
+      const langCode = Array.isArray(doc?.language) ? String(doc.language[0] || '').toLowerCase() : '';
+      const language: 'ar' | 'zh' | 'en' = /ara|ar/.test(langCode) || /[\u0600-\u06FF]/.test(title) ? 'ar' : /chi|zh/.test(langCode) || /[\u4e00-\u9fff]/.test(title) ? 'zh' : 'en';
+      out.push({
+        id: `ol_${crypto.createHash('md5').update(key || title).digest('hex').slice(0, 12)}`,
+        title, author,
+        description: `Open Library 书目结果${year ? ` · ${year}` : ''}。可打开来源页查看版本与借阅信息。`,
+        language, contentType: 'books', source: 'openlibrary' as any, sourceName: 'Open Library',
+        attachments: [], sourcePageUrl, coverImage: cover, year,
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
+/** Standard Ebooks (standardebooks.org) HTML search */
+async function searchStandardEbooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const res = await fetch(`https://standardebooks.org/ebooks?query=${encodeURIComponent(q)}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 EarthOne-Library/1.0' },
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const out: IslamicPdfBookItem[] = [];
+    const itemRe = /<li[^>]*typeof="schema:Book"[\s\S]*?<\/li>/gi;
+    const blocks = html.match(itemRe) || [];
+    for (const block of blocks.slice(0, limit)) {
+      const href = block.match(/href="(\/ebooks\/[^"]+)"/i)?.[1];
+      const title = block.match(/property="schema:name"[^>]*>([\s\S]*?)</i)?.[1]?.replace(/\s+/g, ' ').trim();
+      const author = block.match(/property="schema:name"[^>]*>([\s\S]*?)</i)?.[1]; // first may be title; refine below
+      if (!href || !title) continue;
+      const authorMatch = block.match(/<a[^>]*property="schema:author"[\s\S]*?<span[^>]*property="schema:name"[^>]*>([\s\S]*?)<\/span>/i)
+        || block.match(/property="schema:author"[\s\S]*?property="schema:name"[^>]*>([\s\S]*?)</i);
+      const authorName = authorMatch?.[1]?.replace(/\s+/g, ' ').trim() || 'Standard Ebooks';
+      const sourcePageUrl = `https://standardebooks.org${href}`;
+      const epub = `${sourcePageUrl}/downloads/${href.split('/').slice(2).join('_')}.epub`;
+      out.push({
+        id: `se_${crypto.createHash('md5').update(href).digest('hex').slice(0, 12)}`,
+        title, author: authorName, description: 'Standard Ebooks 精校公版电子书，可在来源页下载 EPUB/Kindle 等格式。',
+        language: 'en', contentType: 'books', source: 'standardebooks' as any, sourceName: 'Standard Ebooks',
+        attachments: [], sourcePageUrl, coverImage: `${sourcePageUrl}/images/cover.jpg`,
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
+/** Wikisource (wikisource.org/en/ar/zh) via MediaWiki API */
+async function searchWikisourceBooks(query: string, langPref: 'ar'|'zh'|'en'|'all', limit = 6): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const langs: Array<'ar'|'en'|'zh'> = langPref === 'all' ? ['ar','en','zh'] : [langPref === 'zh' ? 'zh' : langPref === 'ar' ? 'ar' : 'en'];
+  const out: IslamicPdfBookItem[] = [];
+  for (const l of langs) {
+    try {
+      const domain = l === 'ar' ? 'ar.wikisource.org' : l === 'zh' ? 'zh.wikisource.org' : 'en.wikisource.org';
+      const res = await fetch(`https://${domain}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&srlimit=${Math.ceil(limit/langs.length)+1}`, {
+        headers: { 'User-Agent': 'EarthOne-Library/1.0' }, signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) continue;
+      const data: any = await res.json().catch(() => null);
+      const rows: any[] = Array.isArray(data?.query?.search) ? data.query.search : [];
+      for (const row of rows) {
+        const title = String(row?.title || '').trim();
+        if (!title) continue;
+        const sourcePageUrl = `https://${domain}/wiki/${encodeURIComponent(title.replace(/ /g,'_'))}`;
+        out.push({
+          id: `ws_${l}_${row.pageid || crypto.createHash('md5').update(sourcePageUrl).digest('hex').slice(0,10)}`,
+          title, author: 'Wikisource', description: String(row?.snippet || '').replace(/<[^>]+>/g,'').slice(0,220) || 'Wikisource 公版文本。',
+          language: l, contentType: 'books', source: 'wikisource' as any, sourceName: `Wikisource (${l})`,
+          attachments: [], sourcePageUrl, coverImage: '/assets/library/cover-arabian-nights.jpg',
+        });
+      }
+    } catch {}
+  }
+  return out.slice(0, limit);
+}
+
+/** OAPEN (library.oapen.org DSpace REST) */
+async function searchOapenBooks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim(); if (!q) return [];
+  try {
+    const res = await fetch(`https://library.oapen.org/rest/search?query=${encodeURIComponent(q)}&expand=metadata&limit=${limit}`, {
+      headers: { 'User-Agent': 'EarthOne-Library/1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const data: any = await res.json().catch(() => null);
+    const rows: any[] = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
+    const out: IslamicPdfBookItem[] = [];
+    for (const row of rows.slice(0, limit)) {
+      const md = Array.isArray(row?.metadata) ? row.metadata : [];
+      const get = (k: string) => String(md.find((m: any) => m?.key === k)?.value || '').trim();
+      const title = get('dc.title') || String(row?.name || '').trim();
+      if (!title) continue;
+      const author = get('dc.contributor.author') || get('dc.creator') || 'OAPEN';
+      const handle = String(row?.handle || '').trim();
+      const sourcePageUrl = handle ? `https://library.oapen.org/handle/${handle}` : `https://library.oapen.org/discover?query=${encodeURIComponent(q)}`;
+      const uuid = String(row?.uuid || '').trim();
+      const pdfUrl = uuid ? `https://library.oapen.org/bitstream/handle/${handle}/${encodeURIComponent(title)}.pdf?sequence=1&isAllowed=y` : undefined;
+      out.push({
+        id: `oapen_${uuid || crypto.createHash('md5').update(title).digest('hex').slice(0,10)}`,
+        title, author, description: get('dc.description.abstract').slice(0,240) || 'OAPEN 开放获取学术书。',
+        language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books', source: 'oapen' as any, sourceName: 'OAPEN',
+        attachments: [], sourcePageUrl, coverImage: '/assets/library/cover-arabian-nights.jpg',
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
+/** DOAB (doabooks.org) - best effort HTML/JSON search */
+async function searchDoabBooks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim(); if (!q) return [];
+  try {
+    const res = await fetch(`https://www.doabooks.org/discover?query=${encodeURIComponent(q)}&locale-attribute=en`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 EarthOne-Library/1.0' }, signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const out: IslamicPdfBookItem[] = [];
+    const re = /<h4[^>]*>\s*<a[^>]+href="([^"]*\/handle\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html)) && out.length < limit) {
+      const href = m[1].startsWith('http') ? m[1] : `https://www.doabooks.org${m[1]}`;
+      const title = m[2].replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim();
+      if (!title) continue;
+      out.push({
+        id: `doab_${crypto.createHash('md5').update(href).digest('hex').slice(0,10)}`,
+        title, author: 'DOAB', description: 'Directory of Open Access Books 开放获取图书。',
+        language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books', source: 'doab' as any, sourceName: 'DOAB',
+        attachments: [], sourcePageUrl: href, coverImage: '/assets/library/cover-arabian-nights.jpg',
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
+/** NLC (nlc.cn) - provide source search links only (no reliable open API) */
+async function searchNlcBooks(query: string, limit = 4): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim(); if (!q) return [];
+  const url = `https://read.nlc.cn/allSearch/searchList?searchType=10024&showType=1&pageNo=1&searchWord=${encodeURIComponent(q)}`;
+  return [{
+    id: `nlc_${crypto.createHash('md5').update(q).digest('hex').slice(0,10)}`,
+    title: `中国国家图书馆检索：${q}`,
+    author: '中国国家图书馆 · NLC',
+    description: '在中国国家图书馆官方检索页查看该关键词的馆藏与数字资源。',
+    language: /[\u4e00-\u9fff]/.test(q) ? 'zh' : 'en', contentType: 'books', source: 'nlc' as any, sourceName: '中国国家图书馆 NLC',
+    attachments: [], sourcePageUrl: url, coverImage: '/assets/library/cover-arabian-nights.jpg',
+  }];
+}
+
+/** Z-Library - external search link only (no direct content proxying) */
+async function searchZlibBooks(query: string, limit = 4): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim(); if (!q) return [];
+  const url = `https://z-lib.sk/s/${encodeURIComponent(q)}`;
+  return [{
+    id: `zlib_${crypto.createHash('md5').update(q).digest('hex').slice(0,10)}`,
+    title: `Z-Library 检索：${q}`,
+    author: 'Z-Library',
+    description: '在 Z-Library 来源页检索该书名（外部来源，仅提供跳转）。',
+    language: /[\u0600-\u06FF]/.test(q) ? 'ar' : /[\u4e00-\u9fff]/.test(q) ? 'zh' : 'en',
+    contentType: 'books', source: 'zlib' as any, sourceName: 'Z-Library',
+    attachments: [], sourcePageUrl: url, coverImage: '/assets/library/cover-arabian-nights.jpg',
+  }];
 }
 
 /**
@@ -598,6 +990,16 @@ export async function queryNoorIslamicPdfs(opts: {
   let ihTotal = 0;
   let archiveItems: IslamicPdfBookItem[] = [];
   let gutenbergItems: IslamicPdfBookItem[] = [];
+  let shamelaItems: IslamicPdfBookItem[] = [];
+  let waqfeyaItems: IslamicPdfBookItem[] = [];
+  let dorarItems: IslamicPdfBookItem[] = [];
+  let openLibraryItems: IslamicPdfBookItem[] = [];
+  let standardEbooksItems: IslamicPdfBookItem[] = [];
+  let oapenItems: IslamicPdfBookItem[] = [];
+  let doabItems: IslamicPdfBookItem[] = [];
+  let wikisourceItems: IslamicPdfBookItem[] = [];
+  let nlcItems: IslamicPdfBookItem[] = [];
+  let zlibItems: IslamicPdfBookItem[] = [];
 
   if (!q) {
     if (langPref === 'all') {
@@ -620,15 +1022,25 @@ export async function queryNoorIslamicPdfs(opts: {
     const qLower = q.toLowerCase();
     const targetLangs: Array<'ar' | 'zh' | 'en'> = langPref === 'all' ? ['ar', 'zh', 'en'] : [langPref];
 
-    const [ihPages, iaResults, gutResults] = await Promise.all([
+    const [ihPages, iaResults, gutResults, shamResults, waqResults, dorResults, olResults, seResults, oapenResults, doabResults, wsResults, nlcResults, zlibResults] = await Promise.all([
       Promise.all(
         targetLangs.flatMap((l) => [
           fetchIslamHousePage(category, l, 1, 30).catch(() => ({ items: [], totalItems: 0 })),
           fetchIslamHousePage(category, l, 2, 30).catch(() => ({ items: [], totalItems: 0 })),
         ])
       ),
-      category === 'books' || category === 'showall' ? searchArchiveGlobalPdfBooks(q, 8) : Promise.resolve([]),
-      category === 'books' || category === 'showall' ? searchGutenbergBooks(q, 5) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchArchiveGlobalPdfBooks(q, 5) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchGutenbergBooks(q, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchShamelaBooks(q, 5) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchWaqfeyaBooks(q, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchDorarBooks(q, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchOpenLibraryBooks(q, 5) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchStandardEbooks(q, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchOapenBooks(q, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchDoabBooks(q, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchWikisourceBooks(q, langPref, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchNlcBooks(q, 1) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchZlibBooks(q, 1) : Promise.resolve([]),
     ]);
 
     const pool = ihPages.flatMap((p) => p.items);
@@ -640,7 +1052,17 @@ export async function queryNoorIslamicPdfs(opts: {
     );
     archiveItems = iaResults;
     gutenbergItems = gutResults;
-    ihTotal = ihItems.length + archiveItems.length + gutenbergItems.length;
+    shamelaItems = shamResults;
+    waqfeyaItems = waqResults;
+    dorarItems = dorResults;
+    openLibraryItems = olResults;
+    standardEbooksItems = seResults;
+    oapenItems = oapenResults;
+    doabItems = doabResults;
+    wikisourceItems = wsResults;
+    nlcItems = nlcResults;
+    zlibItems = zlibResults;
+    ihTotal = ihItems.length + archiveItems.length + gutenbergItems.length + shamelaItems.length + waqfeyaItems.length + dorarItems.length + openLibraryItems.length + standardEbooksItems.length + oapenItems.length + doabItems.length + wikisourceItems.length + nlcItems.length + zlibItems.length;
   }
 
   const filteredLocal = q
@@ -652,7 +1074,7 @@ export async function queryNoorIslamicPdfs(opts: {
       )
     : savedLocalItems;
 
-  const merged = [...filteredLocal, ...archiveItems, ...ihItems, ...gutenbergItems].map((item) => {
+  const merged = [...filteredLocal, ...shamelaItems, ...waqfeyaItems, ...ihItems, ...archiveItems, ...openLibraryItems, ...standardEbooksItems, ...oapenItems, ...doabItems, ...wikisourceItems, ...dorarItems, ...gutenbergItems, ...nlcItems, ...zlibItems].map((item) => {
     const savedId =
       item.savedBookId ||
       (item.sourcePageUrl ? savedByUrl.get(item.sourcePageUrl) : undefined) ||
@@ -680,9 +1102,19 @@ export async function queryNoorIslamicPdfs(opts: {
     category,
     noorBookSearchUrl,
     sources: [
+      { id: 'shamela', name: 'المكتبة الشاملة · Shamela', count: shamelaItems.length, status: 'ok' },
+      { id: 'waqfeya', name: 'المكتبة الوقفية · Waqfeya', count: waqfeyaItems.length, status: 'ok' },
+      { id: 'dorar', name: 'الدرر السنية · Dorar', count: dorarItems.length, status: 'ok' },
       { id: 'islamhouse', name: 'IslamHouse 全球伊斯兰书籍 API', count: ihItems.length, status: 'ok' },
       { id: 'archive', name: 'Internet Archive 全球 PDF 书库', count: archiveItems.length, status: 'ok' },
+      { id: 'openlibrary', name: 'Open Library', count: openLibraryItems.length, status: 'ok' },
+      { id: 'standardebooks', name: 'Standard Ebooks', count: standardEbooksItems.length, status: 'ok' },
+      { id: 'oapen', name: 'OAPEN', count: oapenItems.length, status: 'ok' },
+      { id: 'doab', name: 'DOAB', count: doabItems.length, status: 'ok' },
+      { id: 'wikisource', name: 'Wikisource', count: wikisourceItems.length, status: 'ok' },
       { id: 'gutenberg', name: 'Project Gutenberg 全球原著', count: gutenbergItems.length, status: 'ok' },
+      { id: 'nlc', name: '中国国家图书馆 NLC', count: nlcItems.length, status: 'ok' },
+      { id: 'zlib', name: 'Z-Library', count: zlibItems.length, status: 'ok' },
       { id: 'local_vault', name: '已下载到我的书架', count: filteredLocal.length, status: 'ok' },
     ],
   };
@@ -1224,22 +1656,35 @@ export function registerNoorIslamicLibraryRoutes(
       }
 
       if (isTextOrMd) {
-        const textContent = buf.toString('utf8').trim();
+        const rawTextContent = buf.toString('utf8').trim();
+        if (!rawTextContent) {
+          return res.status(400).json({ success: false, error: '文件内容为空。' });
+        }
+        const mdSections = rawTextContent.split(/\n(?=#{1,2}\s+)/).filter((s) => s.trim().length > 0);
+        const textContent = sanitizeImportedBookText(rawTextContent, { preserveBlankLines: true });
         if (!textContent) {
           return res.status(400).json({ success: false, error: '文件内容为空。' });
         }
-        const mdSections = textContent.split(/\n(?=#{1,2}\s+)/).filter((s) => s.trim().length > 0);
         let chapters: Array<{ id: string; title: string; content: string }>;
         if (mdSections.length >= 2) {
-          chapters = mdSections.slice(0, 200).map((sec, idx) => {
-            const firstLine = sec.split('\n')[0].replace(/^#+\s*/, '').trim();
-            const body = sec.replace(/^#+\s*[^\n]*\n?/, '').trim() || sec.trim();
-            return {
-              id: `ch_${idx + 1}`,
-              title: firstLine || `第 ${idx + 1} 节`,
-              content: body,
-            };
-          });
+          chapters = mdSections
+            .slice(0, 200)
+            .map((sec, idx) => {
+              const firstLine = sanitizeImportedChapterTitle(
+                sec.split('\n')[0].replace(/^#+\s*/, '').trim(),
+                `第 ${idx + 1} 节`
+              );
+              const body = sanitizeImportedBookText(
+                sec.replace(/^#+\s*[^\n]*\n?/, '').trim() || sec.trim(),
+                { preserveBlankLines: true }
+              );
+              return {
+                id: `ch_${idx + 1}`,
+                title: firstLine,
+                content: body,
+              };
+            })
+            .filter((ch) => ch.content.length > 0);
         } else {
           const rawParas = textContent.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
           const units = rawParas.length >= 3 ? rawParas : textContent.split(/\n+/).map((p) => p.trim()).filter(Boolean);
@@ -1258,7 +1703,7 @@ export function registerNoorIslamicLibraryRoutes(
           if (chunk.trim()) {
             chapters.push({
               id: `ch_${idx}`,
-              title: idx === 1 ? derivedTitle : `第 ${idx} 节`,
+              title: idx === 1 ? sanitizeImportedChapterTitle(derivedTitle, derivedTitle) : `第 ${idx} 节`,
               content: chunk.trim(),
             });
           }
@@ -1266,7 +1711,7 @@ export function registerNoorIslamicLibraryRoutes(
 
         const newBook: Book = {
           id: `book_upload_txt_${hash}`,
-          title: derivedTitle.slice(0, 180),
+          title: sanitizeImportedChapterTitle(derivedTitle, derivedTitle).slice(0, 180),
           author: String(author || '本地导入电子书').trim().slice(0, 120),
           category: resolvedCategory,
           language: cleanLang,
@@ -1277,7 +1722,7 @@ export function registerNoorIslamicLibraryRoutes(
           coverImage: coverUrl,
           description: textContent.slice(0, 220),
           readProgress: 0,
-          chapters: chapters.length > 0 ? chapters : [{ id: 'ch_1', title: derivedTitle, content: textContent }],
+          chapters: chapters.length > 0 ? chapters : [{ id: 'ch_1', title: sanitizeImportedChapterTitle(derivedTitle, derivedTitle), content: textContent }],
         };
 
         const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
@@ -1294,8 +1739,56 @@ export function registerNoorIslamicLibraryRoutes(
         });
       }
 
+      const isEpub =
+        lowerName.endsWith('.epub') ||
+        String((req.body || {}).mimeType || '').toLowerCase().includes('epub') ||
+        (buf.byteLength > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04);
+
+      if (isEpub) {
+        if (buf.byteLength < 64 || !(buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04)) {
+          return res.status(400).json({ success: false, error: '上传的文件不是有效的 EPUB（ZIP）格式。' });
+        }
+        fs.mkdirSync(EPUB_VAULT_DIR, { recursive: true });
+        const storedFilename = `upload_${hash}.epub`;
+        fs.writeFileSync(path.join(EPUB_VAULT_DIR, storedFilename), buf);
+        const localUrl = `/api/library/local-epubs/${storedFilename}`;
+
+        const newBook: Book = {
+          id: `book_epub_${hash}`,
+          title: derivedTitle.slice(0, 180),
+          author: String(author || '本地导入电子书').trim().slice(0, 120),
+          category: resolvedCategory,
+          language: cleanLang,
+          year: new Date().getFullYear().toString(),
+          source: 'Open Access',
+          externalReadUrl: localUrl,
+          epubUrl: localUrl,
+          formatType: 'epub',
+          textAvailability: 'metadata_only',
+          coverImage: coverUrl,
+          description: `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
+          readProgress: 0,
+          chapters: [],
+        };
+
+        const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
+        if (existingIdx !== -1) store.books[existingIdx] = newBook;
+        else store.books.unshift(newBook);
+        const shelfItem = store.addToBookShelf(userId, newBook.id, 'reading');
+        store.saveToDisk();
+
+        return res.json({
+          success: true,
+          book: newBook,
+          shelfItem,
+          isEpubBook: true,
+          localEpubUrl: localUrl,
+          downloadUrl: `${localUrl}?download=1&filename=${encodeURIComponent(newBook.title)}`,
+        });
+      }
+
       if (buf.byteLength < 512 || !buf.subarray(0, 8).toString('ascii').includes('%PDF')) {
-        return res.status(400).json({ success: false, error: '上传的文件不是标准 PDF、Markdown 或 TXT 格式。' });
+        return res.status(400).json({ success: false, error: '上传的文件不是标准 PDF、Markdown、TXT 或 EPUB 格式。' });
       }
 
       const storedFilename = `upload_${hash}.pdf`;
@@ -1309,9 +1802,13 @@ export function registerNoorIslamicLibraryRoutes(
             .slice(0, 300)
             .map((c: any, idx: number) => ({
               id: typeof c.id === 'string' && c.id.trim() ? c.id.trim().slice(0, 64) : `ch_${idx + 1}`,
-              title: typeof c.title === 'string' && c.title.trim() ? c.title.trim().slice(0, 140) : `第 ${idx + 1} 章`,
-              content: String(c.content).trim(),
+              title: sanitizeImportedChapterTitle(
+                typeof c.title === 'string' ? c.title.slice(0, 140) : '',
+                `第 ${idx + 1} 章`
+              ),
+              content: sanitizeImportedBookText(String(c.content), { preserveBlankLines: true }),
             }))
+            .filter((c) => c.content.length > 0)
         : [];
 
       const totalPagesNum = Number.isFinite(Number(pageCount)) && Number(pageCount) > 0 ? Math.floor(Number(pageCount)) : undefined;
@@ -1429,6 +1926,24 @@ export function registerNoorIslamicLibraryRoutes(
     }
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'public, max-age=604800');
+    return res.sendFile(filePath);
+  });
+
+  app.get('/api/library/local-epubs/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '');
+    if (!/^[a-zA-Z0-9_-]+\.epub$/.test(rawName)) {
+      return res.status(400).json({ success: false, error: 'Invalid filename' });
+    }
+    const filePath = path.join(EPUB_VAULT_DIR, rawName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: 'EPUB file not found' });
+    }
+    const wantsDownload = req.query.download === '1' || req.query.download === 'true';
+    const requestedName =
+      typeof req.query.filename === 'string' && req.query.filename.trim() ? req.query.filename : rawName;
+    res.setHeader('Content-Type', 'application/epub+zip');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Content-Disposition', buildContentDisposition(requestedName, wantsDownload, 'epub'));
     return res.sendFile(filePath);
   });
 

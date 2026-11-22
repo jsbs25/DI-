@@ -107,32 +107,24 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
     return null;
   }
 
-  // Crisp solid glare-free surfaces (no frosted-glass blur)
+  // Glassmorphic floating surfaces over the 3D courtyard canvas
   const glassBarCls = isDay
-    ? 'border-[#1d2d25]/14 bg-[#f7f4ec] text-[#18261f] shadow-[0_12px_34px_rgba(18,30,24,0.16)]'
-    : 'border-white/16 bg-[#0e1620] text-[#f4f0e8] shadow-[0_16px_42px_rgba(2,6,12,0.48)]';
+    ? 'border-white/22 bg-[#0d1824]/52 backdrop-blur-md text-[#f7f4ee] shadow-[0_12px_34px_rgba(6,12,20,0.28)]'
+    : 'border-white/16 bg-[#0a1019]/62 backdrop-blur-md text-[#f4f0e8] shadow-[0_16px_42px_rgba(2,6,12,0.52)]';
 
   const glassSheetCls = isDay
-    ? 'border-[#1d2d25]/14 bg-[#faf7f0] text-[#192620] shadow-[0_18px_46px_rgba(18,30,24,0.18)]'
-    : 'border-white/16 bg-[#101824] text-[#f4f0e8] shadow-[0_20px_50px_rgba(2,6,12,0.54)]';
+    ? 'border-white/22 bg-[#0d1824]/68 backdrop-blur-xl text-[#f7f4ee] shadow-[0_18px_46px_rgba(6,12,20,0.34)]'
+    : 'border-white/16 bg-[#0a1019]/76 backdrop-blur-xl text-[#f4f0e8] shadow-[0_20px_50px_rgba(2,6,12,0.58)]';
 
-  const iconBtnCls = isDay
-    ? 'text-[#31443b]/85 hover:bg-black/[0.07] hover:text-[#14201a]'
-    : 'text-[#e5dfd3]/80 hover:bg-white/[0.11] hover:text-white';
+  const iconBtnCls = 'text-white/80 hover:bg-white/[0.12] hover:text-white';
 
-  const primaryBtnCls = isDay
-    ? 'bg-[#1d3027] text-[#faf7f0] hover:bg-[#13221b]'
-    : 'bg-[#ede4d2] text-[#121c26] hover:bg-white';
+  const primaryBtnCls = 'bg-[#f0dec0] text-[#111c26] hover:bg-white';
 
-  const secondaryBtnCls = isDay
-    ? 'border border-black/12 bg-white/75 text-[#22332b] hover:bg-white'
-    : 'border border-white/14 bg-white/[0.08] text-[#f2eee6] hover:bg-white/[0.15]';
+  const secondaryBtnCls = 'border border-white/16 bg-white/[0.08] text-[#f4f1ea] hover:bg-white/[0.16]';
 
-  const liveActiveCls = isDay
-    ? 'bg-[#1f6a52] text-[#faf7f0] hover:bg-[#185642]'
-    : 'bg-[#2a7d61] text-[#f7f4ec] hover:bg-[#226850]';
+  const liveActiveCls = 'bg-[#2a7d61] text-[#f7f4ec] hover:bg-[#226850]';
 
-  const dividerCls = isDay ? 'border-black/[0.08]' : 'border-white/[0.10]';
+  const dividerCls = 'border-white/[0.12]';
 
   const hasResponseContent = Boolean(
     snap.liveVoiceActive ||
@@ -443,11 +435,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={placeholderText}
-          className={`h-full min-w-0 flex-1 bg-transparent text-[13.5px] focus:outline-none ${
-            isDay
-              ? 'text-[#16231d] placeholder:text-[#42554b]/75'
-              : 'text-[#f7f4ec] placeholder:text-[#dfd9cc]/60'
-          }`}
+          className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-[#f7f4ec] placeholder:text-white/60 focus:outline-none"
         />
 
         <input

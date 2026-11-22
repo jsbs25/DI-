@@ -3,6 +3,7 @@ import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, Creator
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 import { CommandPalette } from './components/layout/CommandPalette.tsx';
+import { AppDock } from './components/layout/AppDock.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { GlobalMessenger, type MessengerQuickAction } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
@@ -650,7 +651,7 @@ export default function App() {
         {currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
-            className="fixed inset-0 z-[77] bg-slate-950/28 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
             aria-hidden="true"
           />
@@ -762,6 +763,7 @@ export default function App() {
         lang={lang}
         theme={theme}
         isAuthenticated={true}
+        currentTab={currentTab}
         userName={currentUser.displayName || currentUser.username}
         userCity={currentUser.location?.cityName}
         showLauncher={currentTab !== 'aihub' && !immersive && !(isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
@@ -829,7 +831,14 @@ export default function App() {
         onOpenMessages={(cid) => handleOpenConversationFromHome(cid || 'conv_global')}
         onOpenCalls={handleOpenCallCenterFromHome}
         onQuickCall={handleQuickCall}
+      />
+
+      <AppDock
         currentTab={currentTab}
+        onSelectTab={navigateToTab}
+        lang={lang}
+        hidden={false}
+        hideMobileDock={isNarrowViewport && currentTab === 'chat' && mobileChatOpen}
       />
 
       {!isSpaceExperience && (

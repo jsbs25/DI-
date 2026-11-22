@@ -425,6 +425,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
+  const activeExtractedPage = extractedPages[pageNumber];
+
   const updatePrefs = useCallback((patch: Partial<ReaderPreferences>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -728,7 +730,14 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       }
 
       const extracted = existing || (await extractStructuredPdfPage(pdfProxy, targetPage));
+      const hasUsableText = extracted.plainText.trim().length >= 24 && !extracted.isLikelyScanned;
+      const shouldUseOriginal = extracted.isLikelyScanned || extracted.extractionIssue === 'garbled_arabic' || extracted.extractionIssue === 'garbled_numeric';
       setExtractedPages((prev) => ({ ...prev, [targetPage]: extracted }));
+
+      // For Arabic/garbled external PDFs, default to authentic original page rendering.
+      if (shouldUseOriginal && viewMode === 'reflow') {
+        setViewMode('original');
+      }
 
       // Automatically adjust font choice if page is Arabic and user hasn't picked an Arabic font
       if (extracted.dir === 'rtl' && targetPage === pageNumber && !prefs.fontFamily.endsWith('_ar')) {
@@ -774,7 +783,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
       return extracted;
     },
-    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang]
+    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang, viewMode]
   );
 
   // Extract active window of pages whenever pdfProxy / pageNumber / layout changes
@@ -2393,7 +2402,27 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
           {/* REFLOWABLE EBOOK MODE — Classical Open-Book Paper Sheet Layout */}
           {!error && pdfProxy && viewMode === 'reflow' && (
-            <div className="mx-auto w-full px-3 sm:px-6 py-5 sm:py-8 pb-28">
+            <div className="mx-auto w-full px-2 sm:px-6 py-3 sm:py-8 pb-[calc(7rem+env(safe-area-inset-bottom))]">
+              {activeExtractedPage && (activeExtractedPage.isLikelyScanned || activeExtractedPage.extractionIssue) && (
+                <div className="mx-auto mb-3 max-w-[920px] rounded-2xl border px-4 py-3 text-[13px] leading-relaxed" style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}>
+                  <div className="font-medium" style={{ color: palette.ink }}>
+                    {isZh ? '已优先保护原版排版' : 'Original layout protected'}
+                  </div>
+                  <div className="mt-1">
+                    {isZh
+                      ? '该 PDF 文本层可能乱码、散字或为扫描版。为避免阿拉伯文字显示错误，建议使用“原版页”；也可尝试 AI 识字。'
+                      : 'Text layer may be scanned/garbled. Original page rendering preserves Arabic glyphs; AI OCR is optional.'}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setViewMode('original')} className="min-h-10 rounded-full border px-4 py-2 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
+                      {isZh ? '原版页' : 'Original'}
+                    </button>
+                    <button type="button" onClick={() => void ensurePageExtracted(pageNumber, true)} className="min-h-10 rounded-full border px-4 py-2 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
+                      {isZh ? 'AI 识字本页' : 'AI OCR'}
+                    </button>
+                  </div>
+                </div>
+              )}
               <article
                 className="mx-auto w-full rounded-[14px] py-8 sm:py-11 transition-all"
                 style={{
@@ -2896,7 +2925,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               {/* Page-by-page navigation (book-style, ideal for tablet/pen reading) */}
               {normalizedLayout !== 'scroll' && pageCount > 1 && (
                 <nav
-                  className="sticky bottom-0 mt-8 -mx-1 flex items-center justify-between gap-3 border-t px-1 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md"
+                  className="sticky bottom-0 mt-8 -mx-1 flex items-center justify-between gap-3 border-t px-1 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
                   style={{ borderColor: palette.border, backgroundColor: palette.paper }}
                   aria-label={isZh ? '翻页导航' : 'Page navigation'}
                 >
@@ -2993,9 +3022,9 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Floating Selection Action Bar (Copy / Lookup / Translate / Deep Explain / Summarize) */}
         {selectionAction && (
           <div
-            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border px-2 py-1.5 shadow-xl backdrop-blur-xl"
+            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border px-2 py-1.5 shadow-xl"
             style={{
-              backgroundColor: palette.isDark ? 'rgba(24,30,39,0.96)' : 'rgba(255,255,255,0.96)',
+              backgroundColor: palette.isDark ? '#181e27' : '#ffffff',
               borderColor: palette.border,
             }}
           >

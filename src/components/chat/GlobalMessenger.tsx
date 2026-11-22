@@ -3311,7 +3311,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       )}
 
       {selectedProfile && (
-        <div className="fixed inset-0 z-[65] bg-slate-900/50 dark:bg-black/70 backdrop-blur-xs flex items-center justify-center p-4" onClick={()=>{ setSelectedProfile(null); setAvatarPreview(null); setProfileMode('view'); }}>
+        <div className="fixed inset-0 z-[65] bg-slate-900/60 dark:bg-black/80 flex items-center justify-center p-4" onClick={()=>{ setSelectedProfile(null); setAvatarPreview(null); setProfileMode('view'); }}>
           <div className="w-full max-w-md max-h-[85dvh] overflow-y-auto overscroll-contain rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-xl" dir={lang==='ar'?'rtl':'ltr'} onClick={e=>e.stopPropagation()}>
             {(() => {
               const u = selectedProfile.user || {};

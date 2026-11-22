@@ -42,6 +42,7 @@ import {
 import {
   analyzeDialogueEmotion,
   buildExpressivePhrases,
+  detectUserDistress,
   type VoiceEmotion,
 } from '../../utils/emotionEngine.ts';
 import {
@@ -57,6 +58,7 @@ import {
   stopSteadyVoice,
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
+import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 
 export type CompanionEmotion =
   | 'calm'
@@ -228,15 +230,7 @@ function mapCompanionToVoiceEmotion(c: CompanionEmotion): VoiceEmotion {
 }
 
 function stripCompanionMarkup(raw: string): string {
-  return (raw || '')
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
-    .replace(/<(?:think|thought)>[\s\S]*$/i, '')
-    .replace(/\[\[(?:EMO|EMOTION):[^\]]*\]\]\s*/gi, '')
-    .replace(/\[\[ACTION:[\s\S]*?\]\]\s*/gi, '')
-    .replace(/\[\[(?:EMO|EMOTION)(?::[a-z_-]*)?\]?\]?$/i, '')
-    .replace(/\[\[ACTION:[\s\S]*$/i, '')
-    .trim();
+  return sanitizeAiPlainReply(raw, { preserveCodeBlocks: false });
 }
 
 function EmotionIcon({ emotion }: { emotion: CompanionEmotion }) {
@@ -268,23 +262,24 @@ function buildUnifiedEmbedUrl(rawUrl: string | undefined, isPlaying: boolean): s
   try {
     const u = new URL(rawUrl);
     if (u.hostname.includes('youtube')) {
-      if (!u.searchParams.has('autoplay')) {
-        u.searchParams.set('autoplay', isPlaying ? '1' : '0');
-      } else {
-        u.searchParams.set('autoplay', '1');
-      }
+      // Keep YouTube embed URL stable per track so toggling play/pause uses postMessage instead of reloading iframe
+      u.searchParams.set('autoplay', '1');
       u.searchParams.set('enablejsapi', '1');
       u.searchParams.set('playsinline', '1');
       u.searchParams.set('rel', '0');
+      u.searchParams.set('modestbranding', '1');
       if (typeof window !== 'undefined' && window.location?.origin) {
         u.searchParams.set('origin', window.location.origin);
       }
       return u.toString();
     }
     if (u.hostname.includes('bilibili')) {
-      u.searchParams.set('autoplay', isPlaying ? '1' : '0');
+      u.searchParams.set('page', u.searchParams.get('page') || '1');
+      u.searchParams.set('high_quality', '1');
+      u.searchParams.set('as_wide', '1');
       u.searchParams.set('danmaku', '0');
-      u.searchParams.set('muted', '0');
+      u.searchParams.delete('muted');
+      u.searchParams.set('autoplay', isPlaying ? '1' : '0');
       return u.toString();
     }
     return rawUrl;
@@ -603,34 +598,48 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       setStageRect(null);
       return;
     }
+    const ro = new ResizeObserver(() => measure());
+    let observedTarget: Element | null = null;
     const measure = () => {
       const target = isOnVenus
         ? document.getElementById('venus-stage-slot')
         : musicPopoverOpen && showMiniVideo
           ? popoverStageAnchorRef.current
           : null;
+      if (target && target !== observedTarget) {
+        ro.disconnect();
+        ro.observe(target);
+        observedTarget = target;
+      }
       if (!target) {
         setStageRect(null);
         return;
       }
       const r = target.getBoundingClientRect();
-      if (r.width > 20 && r.height > 20) {
+      if (r.width > 20 && r.height > 20 && r.bottom > 54 && r.top < window.innerHeight) {
         setStageRect({ top: r.top, left: r.left, width: r.width, height: r.height });
       } else {
         setStageRect(null);
       }
     };
     measure();
-    const ro = new ResizeObserver(measure);
-    const slot = document.getElementById('venus-stage-slot');
-    if (slot) ro.observe(slot);
-    if (popoverStageAnchorRef.current) ro.observe(popoverStageAnchorRef.current);
+    const mo = isOnVenus
+      ? new MutationObserver(() => {
+          if (document.getElementById('venus-stage-slot') !== observedTarget) {
+            measure();
+          }
+        })
+      : null;
+    if (mo) {
+      mo.observe(document.body, { childList: true, subtree: true });
+    }
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
     window.addEventListener('one-venus-stage-change', measure);
     const rafTick = setInterval(measure, 250);
     return () => {
       ro.disconnect();
+      mo?.disconnect();
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
       window.removeEventListener('one-venus-stage-change', measure);
@@ -724,6 +733,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [transcript, hudOpen]);
+
+  const distressHoldRef = useRef(0);
+  const lastComfortAtRef = useRef(0);
 
   const appendEntry = useCallback(
     (role: TranscriptEntry['role'], text: string, extra?: Partial<TranscriptEntry>) => {
@@ -1117,9 +1129,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         }
 
         if (res.ok && data?.success) {
+          const distress = detectUserDistress(clean);
           let nextEmotion = (EMOTION_META[data.emotion as CompanionEmotion]
             ? data.emotion
             : 'calm') as CompanionEmotion;
+          if (distress.distressed) {
+            nextEmotion = 'empathetic';
+          }
 
           const actionSummaries: string[] = [];
           if (Array.isArray(data.toolCalls)) {
@@ -1142,7 +1158,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           }
 
           const cleanedDataReply = typeof data.reply === 'string' ? stripCompanionMarkup(data.reply) : '';
-          const finalReply =
+          let finalReply =
             cleanedDataReply ||
 
             (actionSummaries.length > 0
@@ -1150,18 +1166,32 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 ? `好的，已经为你搞定：${actionSummaries.join('、')}。`
                 : `All set! ${actionSummaries.join(', ')}.`
               : resolveConversationalFallback(clean, isZh));
+          if (distress.distressed) {
+            const comfortLead = isZh
+              ? '我听到你现在很难受，我在这里陪着你。'
+              : "I can hear you're hurting. I'm here with you.";
+            if (!/我在这里|陪着你|I'm here|with you/i.test(finalReply.slice(0, 40))) {
+              finalReply = `${comfortLead} ${finalReply}`.trim();
+            }
+          }
 
           // Also enrich emotion with local dialogue analysis if model stayed neutral
           if (nextEmotion === 'calm') {
             const analyzed = analyzeDialogueEmotion(clean, finalReply);
             nextEmotion = mapVoiceEmotionToCompanion(analyzed.emotion);
             setEmotionIntensity(analyzed.intensity);
+          } else if (distress.distressed) {
+            setEmotionIntensity(Math.max(distress.intensity, 0.92));
           } else {
             setEmotionIntensity(typeof data.emotionIntensity === 'number' ? data.emotionIntensity : 0.78);
           }
 
           setEmotion(nextEmotion);
-          setEmotionReason(typeof data.emotionReason === 'string' ? data.emotionReason : '');
+          setEmotionReason(
+            distress.distressed
+              ? (isZh ? '我听到你的情绪了，我在这里' : 'I hear you — I’m here')
+              : (typeof data.emotionReason === 'string' ? data.emotionReason : '')
+          );
 
           currentOutputTurnIdRef.current = appendEntry('assistant', finalReply, { emotion: nextEmotion });
           if (speakOut) {
@@ -1243,7 +1273,45 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           if (Date.now() < suppressUserSpeechUntilRef.current) {
             return;
           }
+
+          // Instant emotional sensing from interim speech: comfort immediately before final transcript.
+          if (heard) {
+            const distress = detectUserDistress(heard);
+            const now = Date.now();
+            if (distress.distressed) {
+              distressHoldRef.current += 1;
+              setEmotion('empathetic');
+              setEmotionIntensity(Math.max(emotionIntensityRef.current, distress.intensity));
+              setEmotionReason(isZh ? '听到你情绪不太好，我在这里' : 'I hear you — I’m here with you');
+              if (
+                phaseRef.current !== 'speaking' &&
+                !isSendingText &&
+                now - lastComfortAtRef.current > 12000 &&
+                distressHoldRef.current >= 1
+              ) {
+                lastComfortAtRef.current = now;
+                const comfort = isZh
+                  ? /累|疲惫|辛苦|撑不住|压力|exhausted|tired|overwhelmed/i.test(heard)
+                    ? '我听出来你真的很累了，我在这儿陪着你。先别逼自己，慢慢跟我说，我一直听着。'
+                    : /怕|恐惧|不安|焦虑|scared|afraid|anxious|panic/i.test(heard)
+                      ? '我听到你有点害怕和不安，我在这里，不会离开。你先慢慢说，我在认真听。'
+                      : '我听到你情绪很难受，我在这儿，先别一个人扛。你愿意的话，跟我慢慢说说发生了什么。'
+                  : /tired|exhausted|overwhelmed/i.test(heard)
+                    ? "I can hear how exhausted you are. I'm right here with you—take your time, I'm listening."
+                    : /scared|afraid|anxious|panic/i.test(heard)
+                      ? "I hear that you're feeling scared. I'm here with you, and you're not alone. Tell me what's happening."
+                      : "I can hear that you're hurting. I'm here with you—no need to carry it alone. I'm listening.";
+                stopAllOutputImmediately(true);
+                appendEntry('assistant', comfort, { emotion: 'empathetic' });
+                void speakFallbackReply(comfort, 'empathetic');
+              }
+            } else {
+              distressHoldRef.current = Math.max(0, distressHoldRef.current - 1);
+            }
+          }
+
           if (finalText.trim()) {
+            distressHoldRef.current = 0;
             void runCompanionTurnApi(finalText.trim(), true);
           }
         };
@@ -1259,7 +1327,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
     };
     launch();
-  }, [isZh, runCompanionTurnApi, stopAllOutputImmediately]);
+  }, [appendEntry, isZh, runCompanionTurnApi, speakFallbackReply, stopAllOutputImmediately]);
 
   // Start Gemini Live real-time full-duplex bidirectional voice session
   const startLiveVoiceSession = useCallback(async () => {
@@ -1387,6 +1455,34 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             Date.now() + 1200
           );
           return;
+        }
+
+        const heardPiece = piece.trim();
+        if (heardPiece) {
+          const distress = detectUserDistress(heardPiece);
+          const now = Date.now();
+          if (distress.distressed) {
+            distressHoldRef.current += 1;
+            setEmotion('empathetic');
+            setEmotionIntensity(Math.max(emotionIntensityRef.current, distress.intensity));
+            setEmotionReason(isZh ? '听到你情绪不太好，我在这里' : 'I hear you — I’m here with you');
+            if (
+              phaseRef.current !== 'speaking' &&
+              !isSendingText &&
+              now - lastComfortAtRef.current > 12000 &&
+              distressHoldRef.current >= 1
+            ) {
+              lastComfortAtRef.current = now;
+              const comfort = isZh
+                ? '我听到你现在很难受，我在这里陪着你。先别一个人扛，慢慢跟我说。'
+                : "I can hear you're hurting. I'm here with you—you're not alone. I'm listening.";
+              stopAllOutputImmediately(true);
+              appendEntry('assistant', comfort, { emotion: 'empathetic' });
+              void speakFallbackReply(comfort, 'empathetic');
+            }
+          } else {
+            distressHoldRef.current = Math.max(0, distressHoldRef.current - 1);
+          }
         }
 
         currentOutputTurnIdRef.current = null;
@@ -1634,6 +1730,19 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     moved: false,
   });
   const suppressClickRef = useRef(false);
+  const [fabHintVisible, setFabHintVisible] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('eo_fab_hint_seen_v1')) return;
+      sessionStorage.setItem('eo_fab_hint_seen_v1', '1');
+    } catch {
+      // ignore storage errors
+    }
+    setFabHintVisible(true);
+    const timer = window.setTimeout(() => setFabHintVisible(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const onResize = () => setLauncherPos((p) => clampLauncherPos(p.x, p.y));
@@ -1906,6 +2015,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   width: `${stageRect.width}px`,
                   height: `${stageRect.height}px`,
                   zIndex: isOnVenus ? 20 : 52,
+                  pointerEvents: 'auto',
                 }
               : {
                   position: 'fixed',
@@ -1927,17 +2037,23 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             src={liveEmbedSrc}
             onLoad={() => {
               if (!liveEmbedSrc || !liveEmbedSrc.includes('youtube')) return;
-              try {
-                const win = embedIframeRef.current?.contentWindow;
-                if (!win) return;
-                win.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
-                sendYouTubeCmd(isMusicPlayingRef.current ? 'playVideo' : 'pauseVideo');
-              } catch {}
+              const bindYtApi = () => {
+                try {
+                  const win = embedIframeRef.current?.contentWindow;
+                  if (!win) return;
+                  win.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+                  win.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }), '*');
+                  win.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onError'] }), '*');
+                  sendYouTubeCmd(isMusicPlayingRef.current ? 'playVideo' : 'pauseVideo');
+                } catch {}
+              };
+              bindYtApi();
+              setTimeout(bindYtApi, 500);
             }}
             className="h-full w-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
+            referrerPolicy={liveEmbedSrc.includes('bilibili') ? 'no-referrer' : 'strict-origin-when-cross-origin'}
           />
         </div>
       )}
@@ -2033,19 +2149,35 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           <div
             id="globe-ai-launcher"
             style={{ left: `${displayCornerLeft}px`, top: `${launcherPos.y}px` }}
-            className="fixed z-40 flex flex-col items-start select-none"
+            className="fixed z-40 flex flex-col items-end select-none"
           >
             {renderMusicPopover()}
+            {fabHintVisible && !voiceActive && (
+              <div
+                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#0a1019]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition-opacity duration-300"
+                style={{ WebkitBackdropFilter: 'blur(12px)' }}
+              >
+                {isZh ? '点击唤醒 ONE AI 语音' : 'Tap to wake ONE AI'}
+              </div>
+            )}
             <div
-              className={`inline-flex items-center gap-1 rounded-full border p-1 transition-all duration-300 ${activeBorderClass}`}
+              className={`relative inline-flex items-center gap-1 rounded-full border p-1 transition-all duration-300 backdrop-blur-md ${activeBorderClass}`}
+              style={{ WebkitBackdropFilter: 'blur(14px)' }}
             >
+              <span
+                aria-hidden="true"
+                className="eo-orb-breathe pointer-events-none absolute -inset-1.5 rounded-full border border-[#f5bfd2]/45 bg-[#f5bfd2]/10"
+              />
               <button
                 type="button"
                 onPointerDown={handleOrbPointerDown}
                 onPointerMove={handleOrbPointerMove}
                 onPointerUp={finishOrbDrag}
                 onPointerCancel={finishOrbDrag}
-                onClick={handleLauncherClick}
+                onClick={() => {
+                  setFabHintVisible(false);
+                  handleLauncherClick();
+                }}
                 style={{ touchAction: 'none' }}
                 aria-label={isZh ? '唤醒灵犀花灯 AI 伴侣' : 'Wake ONE Garden Companion'}
                 aria-pressed={voiceActive}

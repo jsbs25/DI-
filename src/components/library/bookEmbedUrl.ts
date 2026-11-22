@@ -95,6 +95,17 @@ export function isProbablyPdfUrl(url?: string): boolean {
   }
 }
 
+export function isProbablyPlainTextUrl(url?: string): boolean {
+  const s = safeHttps(url);
+  if (!s) return false;
+  try {
+    const u = new URL(s);
+    return /\.(txt|md|markdown)($|\?)/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function getBookPdfUrl(book: EmbeddableBookRef & { formatType?: string }): string | null {
   const candidates = [book.externalReadUrl, book.textUrl, book.sourceUrl];
   for (const c of candidates) {
@@ -103,6 +114,9 @@ export function getBookPdfUrl(book: EmbeddableBookRef & { formatType?: string })
       return c;
     }
     if (isProbablyPdfUrl(c)) return safeHttps(c);
+    if (isProbablyPlainTextUrl(c) && safeHttps(c)) {
+      return `/api/library/pdf-stream?url=${encodeURIComponent(safeHttps(c)!)}&ext=txt`;
+    }
   }
   return null;
 }

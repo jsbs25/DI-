@@ -40,12 +40,8 @@ export const OneHome: React.FC<Props> = ({
   onImmersiveChange,
 }) => {
   return (
-    <main
-      className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#17365c] ${
-        immersive ? '' : 'pt-[calc(3rem+env(safe-area-inset-top))] sm:pt-[calc(3.25rem+env(safe-area-inset-top))]'
-      }`}
-    >
-      <div className="relative min-h-0 flex-1 w-full overflow-hidden">
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#0a1320]">
+      <div className="absolute inset-0 h-full w-full overflow-hidden">
         <ParadiseWorld3D
           lang={lang}
           onSelectTab={onSelectTab}

@@ -1164,11 +1164,14 @@ export function createParadiseFlora(
     }
 
     const sample = sampleTerrainBiome(x, z);
-    if (sample.height < 0.18 || sample.height > 4.8 || sample.pathWeight > 0.32) continue;
+    if (sample.height < 0.18 || sample.height > 4.8 || sample.pathWeight > 0.16) continue;
+    // Keep foreground camera-facing corridor calm & breathable to frame the stone lane and pond
+    if (z > 9.2 && Math.abs(x) < 6.4 && rand() < 0.72) continue;
+    if (z > 13.5 && rand() < 0.55) continue;
     if (Math.hypot(x + 9.8, z - 1.6) < 3.5) continue;
     if (Math.hypot(x - 8.2, z - 6.8) < 3.6) continue;
     if (Math.hypot(x - 0.0, z + 10.8) < 4.1) continue;
-    if (Math.hypot(x + 4.2, z - 9.8) < 2.25) continue;
+    if (Math.hypot(x + 4.2, z - 9.8) < 2.45) continue;
     if (Math.hypot(x - 9.8, z + 6.2) < 3.85) continue;
 
     dummy.position.set(x, sample.height - 0.025, z);
@@ -1461,7 +1464,9 @@ export function createParadiseFlora(
   let hPlaced = 0;
   for (const [hx, hz, hScale, hHex] of curatedFlowerbedSpots) {
     const sample = sampleTerrainBiome(hx, hz);
-    if (sample.height < 0.2 || sample.pathWeight > 0.44) continue;
+    if (sample.height < 0.2 || sample.pathWeight > 0.22) continue;
+    // Leave open grassy breathing space directly in front of the camera path
+    if (hz > 12.2 && Math.abs(hx) < 6.2) continue;
     dummy.position.set(hx, sample.height - 0.04, hz);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
     dummy.scale.set(hScale * 1.08, hScale * 0.92, hScale * 1.08);

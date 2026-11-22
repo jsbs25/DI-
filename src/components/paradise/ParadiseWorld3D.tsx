@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { ChevronDown, ChevronUp, Compass, Download, Loader2, LocateFixed, Radio, RotateCcw, Search, SlidersHorizontal, SunMedium, Wind, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, Cloud, CloudRain, Compass, Download, GraduationCap, Headphones, Loader2, LocateFixed, MessageCircle, Moon, Radio, RotateCcw, Search, SlidersHorizontal, Sparkles, Sun, SunMedium, Wind, X } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { uiStateManager, useAgentUiState } from '../../agent/uiStateManager.ts';
 import {
@@ -37,7 +37,7 @@ import { createParadiseCat } from './paradiseCat.ts';
 import { triggerImageDownload } from './SpiritSpeechBubble.tsx';
 import { LiveLanguageStudio } from '../learning/LiveLanguageStudio.tsx';
 
-type CameraPresetId = 'overlook' | 'bridge' | 'library' | 'pavilion' | 'aihub' | 'language';
+type CameraPresetId = 'overlook' | 'waterfall' | 'bridge' | 'library' | 'pavilion' | 'aihub' | 'language';
 
 interface CameraPreset {
   id: CameraPresetId;
@@ -49,6 +49,7 @@ interface CameraPreset {
 
 const CAMERA_PRESETS: CameraPreset[] = [
   { id: 'overlook', zh: '全景', en: 'Overlook', pos: [0.0, 9.6, 25.4], target: [0.0, 1.8, -0.4] },
+  { id: 'waterfall', zh: '瀑布', en: 'Waterfall', pos: [-9.2, 5.2, -10.8], target: [-18.8, 3.8, -20.6] },
   {
     id: 'bridge',
     zh: '溪桥',
@@ -60,6 +61,64 @@ const CAMERA_PRESETS: CameraPreset[] = [
   { id: 'language', zh: '语言中心', en: 'Language', pos: [3.6, 4.0, 15.8], target: [8.2, 2.2, 6.8] },
   { id: 'pavilion', zh: '音乐馆', en: 'Music Hall', pos: [4.2, 4.6, 4.2], target: [9.8, 2.7, -6.2] },
   { id: 'aihub', zh: 'AI 中心', en: 'AI Center', pos: [0.0, 4.8, 0.2], target: [0.0, 2.6, -10.8] },
+];
+
+interface SpatialAnchorDef {
+  id: string;
+  zh: string;
+  en: string;
+  ar: string;
+  world: [number, number, number];
+  camPos: [number, number, number];
+  camTarget: [number, number, number];
+}
+
+const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
+  {
+    id: 'library',
+    zh: '图书馆',
+    en: 'Library',
+    ar: 'المكتبة',
+    world: [-9.8, 5.4, 1.6],
+    camPos: [-4.8, 4.2, 11.4],
+    camTarget: [-9.8, 2.3, 1.6],
+  },
+  {
+    id: 'venus',
+    zh: '音乐馆',
+    en: 'Music Hall',
+    ar: 'الموسيقى',
+    world: [9.8, 5.8, -6.2],
+    camPos: [4.2, 4.6, 4.2],
+    camTarget: [9.8, 2.7, -6.2],
+  },
+  {
+    id: 'arabic-learning',
+    zh: '语言中心',
+    en: 'Language',
+    ar: 'اللغات',
+    world: [8.2, 5.2, 6.8],
+    camPos: [3.6, 4.0, 15.8],
+    camTarget: [8.2, 2.2, 6.8],
+  },
+  {
+    id: 'aihub',
+    zh: 'AI 中心',
+    en: 'ONE AI',
+    ar: 'الذكاء',
+    world: [0.0, 6.4, -10.8],
+    camPos: [0.0, 4.8, 0.2],
+    camTarget: [0.0, 2.6, -10.8],
+  },
+  {
+    id: 'chat',
+    zh: '通讯驿站',
+    en: 'Connect',
+    ar: 'التواصل',
+    world: [-4.2, 4.6, 9.8],
+    camPos: [-1.4, 3.6, 16.4],
+    camTarget: [-4.2, 2.0, 9.8],
+  },
 ];
 
 function getResponsiveCameraConfig(aspect: number): { fov: number; distScale: number } {
@@ -114,6 +173,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 }) => {
   const isZh = lang === 'zh';
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const anchorRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const anchorNavTimerRef = useRef<number | null>(null);
   const onSelectTabRef = useRef(onSelectTab);
   onSelectTabRef.current = onSelectTab;
 
@@ -898,29 +959,29 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       if (sunLight.position.y < 6) sunLight.position.y = 6;
       sunLight.color.copy(st.sunLightColor);
 
-      const sunBaseInt = THREE.MathUtils.smoothstep(st.sunElevation, -0.02, 0.35) * 2.15 * st.sunAttenuation;
-      const moonBaseInt = THREE.MathUtils.smoothstep(st.moonDir.y, 0.0, 0.4) * 0.58 * (1 - st.cloudDarkness * 0.55);
-      sunLight.intensity = useMoon ? moonBaseInt : Math.max(0.25, sunBaseInt);
+      const sunBaseInt = THREE.MathUtils.smoothstep(st.sunElevation, -0.02, 0.35) * 2.45 * st.sunAttenuation;
+      const moonBaseInt = THREE.MathUtils.smoothstep(st.moonDir.y, 0.0, 0.4) * 0.72 * (1 - st.cloudDarkness * 0.5);
+      sunLight.intensity = useMoon ? moonBaseInt : Math.max(0.28, sunBaseInt);
 
       hemiLight.color.copy(st.hemiSkyColor);
       hemiLight.groundColor.copy(st.hemiGroundColor);
-      hemiLight.intensity = THREE.MathUtils.lerp(0.38, 0.85, st.dayFactor) * THREE.MathUtils.lerp(1, 0.72, st.cloudDarkness);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.24, 0.64, st.dayFactor) * THREE.MathUtils.lerp(1, 0.76, st.cloudDarkness);
 
       // Storm lightning illumination
       lightningLight.intensity = st.lightningFlash * 3.4;
       lightningLight.position.set(st.lightningAzimuth * 30, 32, -36);
 
-      // Warm lakeside Music Pavilion lantern, Library hearth, Language Hall, AI Center & Red Phone Booth glow
-      architecture.lanternLight.intensity = st.lanternGlow * 2.2;
-      architecture.lanternGlassMat.emissiveIntensity = 0.12 + st.lanternGlow * 1.85;
+      // Warm lakeside Music Pavilion lantern, Library hearth, Language Hall, AI Center & Courtyard Lantern Pavilion glow
+      architecture.lanternLight.intensity = 0.25 + st.lanternGlow * 2.85;
+      architecture.lanternGlassMat.emissiveIntensity = 0.16 + st.lanternGlow * 2.25;
       const spiritSleeping = spiritStateRef.current === 'sleeping_in_house' || spiritStateRef.current === 'returning_to_rest';
-      architecture.restHouseLight.intensity = 0.25 + st.lanternGlow * 1.5 + (spiritSleeping ? 0.85 : 0);
-      architecture.restWindowMat.emissiveIntensity = 0.18 + st.lanternGlow * 1.35 + (spiritSleeping ? 0.55 : 0);
+      architecture.restHouseLight.intensity = 0.32 + st.lanternGlow * 2.15 + (spiritSleeping ? 0.85 : 0);
+      architecture.restWindowMat.emissiveIntensity = 0.22 + st.lanternGlow * 1.75 + (spiritSleeping ? 0.55 : 0);
       for (const lgt of architecture.extraLights) {
-        lgt.intensity = 0.35 + st.lanternGlow * 1.75;
+        lgt.intensity = 0.42 + st.lanternGlow * 2.25;
       }
       for (const wMat of architecture.extraWindowMats) {
-        wMat.emissiveIntensity = 0.28 + st.lanternGlow * 1.25;
+        wMat.emissiveIntensity = 0.32 + st.lanternGlow * 1.65;
       }
       for (const portal of architecture.portals) {
         const isHovered = hoveredPortalId === portal.id;
@@ -957,6 +1018,12 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       terrain.waterfallUniforms.uTime.value = elapsed;
       terrain.waterfallUniforms.uDayFactor.value = st.dayFactor;
       (terrain.waterfallUniforms.uSkyHorizon.value as THREE.Color).copy(st.horizonColor);
+      if (terrain.waterfallUniforms.uSunDir) {
+        (terrain.waterfallUniforms.uSunDir.value as THREE.Vector3).copy(useMoon ? st.moonDir : st.sunDir);
+      }
+      if (terrain.waterfallUniforms.uSunColor) {
+        (terrain.waterfallUniforms.uSunColor.value as THREE.Color).copy(useMoon ? st.hemiSkyColor : st.sunLightColor);
+      }
       terrain.waterfallUniforms.uRainIntensity.value = st.rainIntensity;
       (terrain.waterfallUniforms.uFogColor.value as THREE.Color).copy(st.fogColor);
       terrain.waterfallUniforms.uFogDensity.value = st.fogDensity;
@@ -1062,6 +1129,39 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           sy = Math.max(rect.top + topSafe, Math.min(rect.top + vh - bottomSafe, sy));
         }
         bubbleEl.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0)`;
+      }
+
+      // Project 3D Building Spatial Anchors to razor-sharp 2D floating HTML tags (0 React re-renders/frame)
+      {
+        const vw = container.clientWidth || window.innerWidth;
+        const vh = container.clientHeight || window.innerHeight;
+        const padX = vw < 640 ? 48 : 68;
+        const topEdge = 64;
+        const botEdge = vh - 104;
+        for (const anchor of SPATIAL_ANCHORS) {
+          const el = anchorRefs.current[anchor.id];
+          if (!el) continue;
+          tmpKeyWorld.set(anchor.world[0], anchor.world[1], anchor.world[2]);
+          tmpKeyWorld.project(camera);
+          if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const rawX = (tmpKeyWorld.x * 0.5 + 0.5) * vw;
+          const rawY = (-tmpKeyWorld.y * 0.5 + 0.5) * vh;
+          const inFrame = rawX > -20 && rawX < vw + 20 && rawY > topEdge - 24 && rawY < botEdge + 24;
+          if (!inFrame) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const clampedX = Math.max(padX, Math.min(vw - padX, rawX));
+          const clampedY = Math.max(topEdge, Math.min(botEdge, rawY));
+          el.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, -100%)`;
+          el.style.opacity = '1';
+          el.style.pointerEvents = 'auto';
+        }
       }
 
       // Persist state continuously in case quality tier is switched seamlessly
@@ -1255,65 +1355,92 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const currentClockLabel = formatClockTime(timeOfDay);
   const activeWeatherMeta = WEATHER_OPTIONS.find((w) => w.id === activeWeather) || WEATHER_OPTIONS[0];
   const isDayUi = agentSnap.gardenDaylight > 0.44;
-  // Crisp solid glare-free surfaces (zero frosted-glass blur)
+  // Floating dark translucent glassmorphic shells harmonizing with sky, mountains & night stars
   const dockShellCls = isDayUi
-    ? 'border-[#1d2d25]/14 bg-[#f7f4ec] text-[#1d2b24] shadow-[0_14px_34px_rgba(16,28,22,0.16)]'
-    : 'border-white/12 bg-[#0e1620] text-[#f2eee6] shadow-[0_16px_38px_rgba(4,8,14,0.48)]';
-  const dockBorderCls = isDayUi ? 'border-black/10' : 'border-white/10';
-  const dockDividerCls = isDayUi ? 'divide-black/10' : 'divide-white/12';
-  const dockPillCls = isDayUi
-    ? 'bg-black/[0.06] text-[#223029] hover:bg-black/[0.12]'
-    : 'bg-white/[0.08] text-[#ece7dc] hover:bg-white/[0.15]';
-  const dockActiveCls = isDayUi
-    ? 'bg-[#2a3832] text-[#f7f4ee]'
-    : 'bg-[#e9e2d4] text-[#17202b]';
-  const inlineHoverCls = isDayUi
-    ? 'text-[#1b2b23] hover:bg-[#1d2d25]/[0.06]'
-    : 'text-[#f5f1e8] hover:bg-white/[0.08]';
+    ? 'border-white/22 bg-[#0b1622]/68 backdrop-blur-xl text-[#f7f5f0] shadow-[0_14px_38px_rgba(6,12,20,0.34)]'
+    : 'border-white/16 bg-[#0a1019]/74 backdrop-blur-xl text-[#f5f1e8] shadow-[0_16px_42px_rgba(2,6,12,0.54)]';
+  const dockBorderCls = 'border-white/14';
+  const dockPillCls = 'bg-white/[0.10] text-[#f2eee6] hover:bg-white/[0.18]';
+  const dockActiveCls = 'bg-[#f0dec0] text-[#111c26]';
+  const inlineHoverCls = 'text-[#f7f5f0] hover:bg-white/[0.12]';
 
+  const handleSpatialAnchorClick = (anchor: SpatialAnchorDef) => {
+    const el = stageRef.current;
+    const aspect =
+      el && el.clientHeight > 0
+        ? el.clientWidth / el.clientHeight
+        : window.innerWidth / Math.max(1, window.innerHeight);
+    const { distScale } = getResponsiveCameraConfig(aspect);
+    const look = new THREE.Vector3(...anchor.camTarget);
+    const pos = new THREE.Vector3(...anchor.camPos);
+    pos.sub(look).multiplyScalar(distScale).add(look);
+    cameraMoveRef.current.targetPos.copy(pos);
+    cameraMoveRef.current.targetLook.copy(look);
+    cameraMoveRef.current.active = true;
+
+    if (anchorNavTimerRef.current) {
+      window.clearTimeout(anchorNavTimerRef.current);
+    }
+    const delayMs = prefersReducedMotion() ? 0 : 380;
+    anchorNavTimerRef.current = window.setTimeout(() => {
+      onSelectTabRef.current?.(anchor.id);
+    }, delayMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (anchorNavTimerRef.current) {
+        window.clearTimeout(anchorNavTimerRef.current);
+      }
+    };
+  }, []);
+
+  const WeatherGlyph =
+    activeWeather === 'light-rain' || activeWeather === 'heavy-rain' || activeWeather === 'thunderstorm'
+      ? CloudRain
+      : activeWeather === 'overcast' || activeWeather === 'morning-fog' || activeWeather === 'light-mist'
+        ? Cloud
+        : isDayUi
+          ? Sun
+          : Moon;
+
+  // Streamlined Top-Center Location + Weather + Temperature (no duplicate phone status bar clock!)
   const topCenterNavControl = (
     <div
-      className={`inline-flex h-8 sm:h-9 max-w-full items-center gap-0.5 rounded-lg ${
-        immersive ? `border px-1 ${dockShellCls}` : ''
+      className={`inline-flex h-8 sm:h-9 max-w-full items-center gap-0.5 rounded-full ${
+        immersive ? `border px-1.5 ${dockShellCls}` : ''
       }`}
     >
       <button
         type="button"
         onClick={() => setControlsOpen((o) => !o)}
-        className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${inlineHoverCls}`}
-        title={isZh ? '实时时间、定位与昼夜天气设置' : 'Live time, location, daylight & weather'}
+        className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 text-[12px] sm:text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${inlineHoverCls}`}
+        title={isZh ? '实时定位、昼夜与天气控制' : 'Live location, daylight & weather'}
       >
-        <span className="tabular-nums font-semibold tracking-tight leading-none shrink-0">
-          {agentSnap.realtimeSync
-            ? `${String(liveClockNow.getHours()).padStart(2, '0')}:${String(liveClockNow.getMinutes()).padStart(2, '0')}`
-            : currentClockLabel}
-        </span>
-        <span className="opacity-35 leading-none shrink-0">·</span>
-        <span className="inline-flex items-center min-w-0 max-w-[5.25rem] sm:max-w-[9rem] md:max-w-[11rem] lg:max-w-[180px] truncate opacity-90">
-          <span className="truncate leading-none">
-            {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable
-              ? agentSnap.liveWeather.locationName
-              : isZh
-                ? '定位中'
-                : 'Locating'}
-          </span>
+        <WeatherGlyph className="h-3.5 w-3.5 shrink-0 text-[#f2d498]" />
+        <span className="truncate max-w-[11rem] sm:max-w-[16rem] md:max-w-[20rem] leading-none tracking-[0.01em]">
+          {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable
+            ? agentSnap.liveWeather.locationName
+            : isZh
+              ? '正在定位'
+              : 'Locating'}
         </span>
         {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable && (
           <>
-            <span className="hidden md:inline opacity-35 leading-none shrink-0">·</span>
-            <span className="hidden md:inline opacity-85 leading-none shrink-0 tabular-nums">
-              {Math.round(agentSnap.liveWeather.temperatureC)}°C {isZh ? activeWeatherMeta.zh : activeWeatherMeta.en}
+            <span className="opacity-40 leading-none shrink-0">·</span>
+            <span className="opacity-95 leading-none shrink-0 tabular-nums font-semibold">
+              {Math.round(agentSnap.liveWeather.temperatureC)}°C
             </span>
           </>
         )}
-        {controlsOpen ? <ChevronUp className="h-3.5 w-3.5 opacity-65 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 opacity-65 shrink-0" />}
+        {controlsOpen ? <ChevronUp className="h-3.5 w-3.5 opacity-70 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 opacity-70 shrink-0" />}
       </button>
 
       <button
         type="button"
         onClick={() => void fetchLiveWeather(true)}
         disabled={locating}
-        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg opacity-80 hover:opacity-100 transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${inlineHoverCls}`}
+        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full opacity-80 hover:opacity-100 transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${inlineHoverCls}`}
         title={isZh ? '高精度 GPS 重新定位' : 'Refresh precise GPS location'}
         aria-label={isZh ? '高精度定位' : 'Locate'}
       >
@@ -1323,7 +1450,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       <button
         type="button"
         onClick={() => moveCameraToPreset(CAMERA_PRESETS[0])}
-        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg opacity-80 hover:opacity-100 transition-colors cursor-pointer shrink-0 ${inlineHoverCls}`}
+        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full opacity-80 hover:opacity-100 transition-colors cursor-pointer shrink-0 ${inlineHoverCls}`}
         title={isZh ? '重置视角' : 'Reset View'}
         aria-label={isZh ? '重置视角' : 'Reset View'}
       >
@@ -1334,13 +1461,28 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <button
           type="button"
           onClick={() => onImmersiveChange(false)}
-          className={`h-8 rounded-md px-2.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${dockActiveCls}`}
+          className={`h-8 rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${dockActiveCls}`}
         >
           {isZh ? '退出' : 'Exit'}
         </button>
       )}
     </div>
   );
+
+  const renderAnchorIcon = (id: string) => {
+    switch (id) {
+      case 'library':
+        return <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#f2d498]" />;
+      case 'venus':
+        return <Headphones className="h-3.5 w-3.5 shrink-0 text-[#98dcf2]" />;
+      case 'arabic-learning':
+        return <GraduationCap className="h-3.5 w-3.5 shrink-0 text-[#a5e8c8]" />;
+      case 'aihub':
+        return <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#f7e2b2]" />;
+      default:
+        return <MessageCircle className="h-3.5 w-3.5 shrink-0 text-[#f5c8a2]" />;
+    }
+  };
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#0e1928] text-[#F7F5F0] select-none">
@@ -1361,6 +1503,33 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           <p className="mt-1.5 text-xs text-white/80">
             {isZh ? '3D 实时花园环境（需要启用 WebGL 渲染支持）' : 'Interactive 3D Paradise Garden (WebGL required)'}
           </p>
+        </div>
+      )}
+
+      {/* Razor-Sharp 2D Projected 3D Spatial Anchors (replaces blurry low-res 3D wooden plaques) */}
+      {webglReady && !contextLost && !immersive && (
+        <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-label={isZh ? '庭院空间锚点' : 'Courtyard Spatial Anchors'}>
+          {SPATIAL_ANCHORS.map((anchor) => {
+            const label = lang === 'ar' ? anchor.ar : lang === 'en' ? anchor.en : anchor.zh;
+            return (
+              <button
+                key={anchor.id}
+                ref={(el) => {
+                  anchorRefs.current[anchor.id] = el;
+                }}
+                type="button"
+                onClick={() => handleSpatialAnchorClick(anchor)}
+                style={{
+                  opacity: 0,
+                  WebkitBackdropFilter: 'blur(12px)',
+                }}
+                className="pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/22 bg-[#0a1019]/64 px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] text-[#f8f6f1] shadow-[0_6px_22px_rgba(4,8,16,0.42)] backdrop-blur-md transition-[opacity,background-color,border-color] duration-200 hover:border-[#f2d498]/60 hover:bg-[#101c2b]/82 active:scale-[0.96] cursor-pointer whitespace-nowrap"
+              >
+                {renderAnchorIcon(anchor.id)}
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -1411,7 +1580,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         </div>
       )}
 
-      {/* Top-Center Clock, Location & Live Weather — incorporated directly into Navbar Column 2 */}
+      {/* Top-Center Location & Live Weather — incorporated directly into Navbar Column 2 */}
       {!immersive && navbarCenterSlot
         ? createPortal(topCenterNavControl, navbarCenterSlot)
         : (
@@ -1420,17 +1589,18 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           </div>
         )}
 
-      {/* Environment / Weather / Camera Preset Dropdown anchored cleanly below top header bar */}
+      {/* Environment / Weather / Camera Preset Dropdown anchored cleanly below floating top glass bar */}
       {controlsOpen && (
         <div
           className={`fixed left-1/2 -translate-x-1/2 z-[58] pointer-events-auto w-[min(92vw,372px)] max-h-[calc(100dvh-10.5rem)] overflow-y-auto overscroll-contain rounded-2xl border p-3.5 text-xs transition-colors ${
             immersive
               ? 'top-[calc(3.2rem+env(safe-area-inset-top))]'
-              : 'top-[calc(3.45rem+env(safe-area-inset-top))] sm:top-[calc(3.7rem+env(safe-area-inset-top))]'
+              : 'top-[calc(3.55rem+env(safe-area-inset-top))] sm:top-[calc(3.8rem+env(safe-area-inset-top))]'
           } ${dockShellCls}`}
+          style={{ WebkitBackdropFilter: 'blur(20px)' }}
         >
 
-            <div className={`mb-2.5 space-y-2 rounded-xl border px-2.5 py-2 ${dockBorderCls} ${isDayUi ? 'bg-white/48' : 'bg-white/[0.04]'}`}>
+            <div className={`mb-2.5 space-y-2 rounded-xl border px-2.5 py-2 ${dockBorderCls} bg-white/[0.06]`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[11px] font-medium">

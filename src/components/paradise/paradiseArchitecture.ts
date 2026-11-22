@@ -544,6 +544,8 @@ export function createParadiseArchitecture(
     materials.push(faceMat);
 
     const signGroup = new THREE.Group();
+    // Hidden in favor of razor-sharp 2D HTML floating spatial anchors over each building
+    signGroup.visible = false;
     const groundY = terrainHeightAt(opts.worldX, opts.worldZ);
     signGroup.position.set(opts.worldX, groundY, opts.worldZ);
     // Face naturally toward the Overlook viewer at (0, y, 25.4)
@@ -2011,33 +2013,41 @@ export function createParadiseArchitecture(
   phoneBoothGroup.rotation.y = 0.22; // face viewer & lane gracefully from its dedicated side alcove
   phoneBoothGroup.scale.setScalar(pbScale);
 
+  // Harmonized Courtyard Dark Cedar & Patinated Bronze Communication Lantern Pavilion (通讯驿站)
   const boothRedMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xa42225,
-      roughness: 0.34,
-      metalness: 0.28,
+      color: 0x3d2d24,
+      roughness: 0.54,
+      metalness: 0.24,
+    })
+  );
+  const boothBronzeTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x7b6343,
+      roughness: 0.36,
+      metalness: 0.56,
     })
   );
   const boothGlassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xdff1f8,
-      emissive: new THREE.Color(0xffdfa8),
-      emissiveIntensity: 0.16,
-      roughness: 0.12,
-      metalness: 0.1,
+      color: 0xf7e7c8,
+      emissive: new THREE.Color(0xffd489),
+      emissiveIntensity: 0.28,
+      roughness: 0.18,
+      metalness: 0.06,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.54,
     })
   );
   const boothLampMat = new THREE.MeshStandardMaterial({
     color: 0xfff3d4,
     emissive: new THREE.Color(0xffc96b),
-    emissiveIntensity: 0.72,
-    roughness: 0.25,
+    emissiveIntensity: 0.85,
+    roughness: 0.22,
     metalness: 0.04,
   });
   materials.push(boothLampMat);
-  extraWindowMats.push(boothLampMat);
+  extraWindowMats.push(boothLampMat, boothGlassMat);
 
   // Landscaped Round Cobblestone Alcove Pad + Dressed Granite Curb Plinth
   const pbAlcovePad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.78, 1.88, 0.14, 24)), plinthStoneMat);
@@ -2094,14 +2104,14 @@ export function createParadiseArchitecture(
     gPane.position.set(0, 1.62, pbHalf);
     sGroup.add(gPane);
 
-    // 2 vertical mullions + 4 horizontal muntin bars = iconic 3x5 phone booth panes
+    // 2 vertical mullions + 4 horizontal muntin bars in antique patinated bronze
     for (const mx of [-0.28, 0.28]) {
-      const vb = new THREE.Mesh(vBarGeo, boothRedMat);
+      const vb = new THREE.Mesh(vBarGeo, boothBronzeTrimMat);
       vb.position.set(mx, 1.62, pbHalf);
       sGroup.add(vb);
     }
     for (let row = 0; row < 4; row++) {
-      const hb = new THREE.Mesh(hBarGeo, boothRedMat);
+      const hb = new THREE.Mesh(hBarGeo, boothBronzeTrimMat);
       hb.position.set(0, 0.94 + row * 0.42, pbHalf);
       sGroup.add(hb);
     }

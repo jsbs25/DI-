@@ -23,10 +23,10 @@ export const AppDock: React.FC<Props> = ({ currentTab, onSelectTab, lang, hidden
 
   return (
     <div className={hidden ? 'hidden' : 'block'}>
-      {/* Desktop Left Paradise Spatial Dock */}
+      {/* Bottom Spatial Dock */}
       <nav
         aria-label={lang === 'zh' ? '主空间导航' : 'Primary spatial dock'}
-        className={`pointer-events-auto fixed left-3 top-1/2 z-50 hidden max-h-[calc(100dvh-6rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-2xl border border-[#244e41]/14 dark:border-[#d6b77f]/16 bg-[#faf7f0] dark:bg-[#111b26] p-1.5 shadow-[0_14px_38px_rgba(24,42,33,0.14)] dark:shadow-[0_20px_50px_rgba(4,9,16,0.58)] [scrollbar-width:none] ${hideDesktopDock ? 'hidden' : 'md:flex'}`}
+        className={`pointer-events-auto fixed left-3 top-1/2 z-50 hidden max-h-[calc(100dvh-6rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-2xl border border-[#244e41]/14 dark:border-[#d6b77f]/16 bg-[#faf7f0]/92 dark:bg-[#0c141f]/82 backdrop-blur-md p-1.5 shadow-[0_14px_38px_rgba(24,42,33,0.14)] dark:shadow-[0_20px_50px_rgba(4,9,16,0.58)] [scrollbar-width:none] ${hideDesktopDock ? 'hidden' : 'md:flex'}`}
       >
         {items.map((it) => {
           const Icon = it.icon as any;
@@ -78,7 +78,7 @@ export const AppDock: React.FC<Props> = ({ currentTab, onSelectTab, lang, hidden
         aria-label={lang === 'zh' ? '移动端主导航' : 'Mobile spatial dock'}
         className={`pointer-events-auto fixed inset-x-0 bottom-0 z-50 ${hideMobileDock ? 'hidden' : 'md:hidden'}`}
       >
-        <div className="mx-auto flex max-w-xl items-center justify-around border-t border-[#244e41]/12 dark:border-[#d6b77f]/15 bg-[#faf7f0] dark:bg-[#111b26] px-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 shadow-sm">
+        <div className="mx-auto flex max-w-xl items-center justify-around border-t border-[#244e41]/12 dark:border-white/[0.12] bg-[#faf7f0]/90 dark:bg-[#0a1019]/75 backdrop-blur-md px-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 shadow-sm">
           {items.slice(0, 5).map((it) => {
             const Icon = it.icon as any;
             const active = currentTab === it.tab;

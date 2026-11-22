@@ -3096,9 +3096,9 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               type="button"
               aria-label="关闭 AI 网页研究伴侣"
               onClick={() => setIsAiPanelOpen(false)}
-              className="absolute inset-0 z-20 cursor-default bg-black/50 backdrop-blur-[2px] md:hidden"
+              className="absolute inset-0 z-20 cursor-default bg-black/60 md:hidden"
             />
-            <aside className="absolute inset-x-3 bottom-3 top-3 z-30 flex select-none flex-col overflow-hidden rounded-[24px] border border-white/10 bg-[rgba(10,14,20,0.98)] backdrop-blur-xl shadow-2xl md:relative md:inset-auto md:z-0 md:w-[360px] md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 md:border-l md:border-white/10 md:shadow-none">
+            <aside className="absolute inset-x-3 bottom-3 top-3 z-30 flex select-none flex-col overflow-hidden rounded-[24px] border border-white/10 bg-[rgba(10,14,20,0.98)] shadow-2xl md:relative md:inset-auto md:z-0 md:w-[360px] md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 md:border-l md:border-white/10 md:shadow-none">
             <div className="border-b border-white/10 bg-white/[0.02] p-4">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center space-x-2">

@@ -52,6 +52,7 @@ import {
   type BookProgressRecord,
 } from '../../utils/readerPreferences.ts';
 import { convertPdfDocumentToEbook, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
+import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -740,6 +741,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     setReaderNotice(null);
     const pdf = getBookPdfUrl(ref);
     if (pdf) { setPdfReader({ url: pdf, title: ref.title || 'PDF', sourceUrl: ref.sourceUrl || ref.externalReadUrl || pdf }); return; }
+    const txt = typeof ref?.textUrl === 'string' && /^https?:\/\//i.test(ref.textUrl) ? ref.textUrl : null;
+    if (txt) {
+      const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(txt)}&filename=${encodeURIComponent(ref.title || 'book')}&ext=txt`;
+      setPdfReader({ url: proxied, title: ref.title || '电子书', sourceUrl: ref.sourceUrl || ref.externalReadUrl || txt });
+      return;
+    }
     const embed = getBookEmbedUrl(ref);
     if (embed) { setWebReader({ url: embed.url, title: ref.title || '在线阅读', sourceUrl: ref.sourceUrl || ref.externalReadUrl, label: embed.label }); return; }
     const reason = getOnlineReaderReason(ref);
@@ -939,6 +946,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       setAiSaveMessage(null);
       setSelectedText('');
       setAnnotationNote('');
+      return;
+    }
+    const txt = typeof (book as any)?.textUrl === 'string' && /^https?:\/\//i.test((book as any).textUrl) ? (book as any).textUrl : null;
+    if (txt) {
+      const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(txt)}&filename=${encodeURIComponent(book.title)}&ext=txt`;
+      setPdfReader({ url: proxied, title: book.title, sourceUrl: book.sourceUrl || book.externalReadUrl || txt, bookId: book.id });
+      await ensureShelfForReading(book);
       return;
     }
     const embed = getBookEmbedUrl(book as any);
@@ -1380,16 +1394,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     const rawName = file.name || '未命名书籍.pdf';
     const lowerName = rawName.toLowerCase();
     const isPdf = lowerName.endsWith('.pdf') || file.type === 'application/pdf';
-    const isTextLike = lowerName.endsWith('.txt') || lowerName.endsWith('.md') || lowerName.endsWith('.markdown');
+    const isEpub = lowerName.endsWith('.epub') || file.type === 'application/epub+zip';
+    const isTextLike = !isEpub && (lowerName.endsWith('.txt') || lowerName.endsWith('.md') || lowerName.endsWith('.markdown'));
 
-    if (!isPdf && !isTextLike) {
+    if (!isPdf && !isTextLike && !isEpub) {
       setPdfImportState({
         filename: rawName,
         stage: 'error',
         currentPage: 0,
         totalPages: 0,
-        message: '暂仅支持 PDF、TXT 或 Markdown 文件。',
-        error: '请选择 .pdf / .txt / .md 电子书文件。',
+        message: '暂仅支持 EPUB、PDF、TXT 或 Markdown 文件。',
+        error: '请选择 .epub / .pdf / .txt / .md 电子书文件。',
       });
       return;
     }
@@ -1406,14 +1421,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       return;
     }
 
-    const derivedTitle = rawName.replace(/\.(pdf|txt|md|markdown)$/i, '').replace(/[_-]+/g, ' ').trim() || '未命名书籍';
+    const derivedTitle = rawName.replace(/\.(pdf|txt|md|markdown|epub)$/i, '').replace(/[_-]+/g, ' ').trim() || '未命名书籍';
 
     setPdfImportState({
       filename: rawName,
       stage: 'reading',
       currentPage: 0,
       totalPages: 0,
-      message: isPdf ? '正在读取本地 PDF 文件…' : '正在读取文本文档…',
+      message: isEpub ? '正在读取本地 EPUB 文件…' : isPdf ? '正在读取本地 PDF 文件…' : '正在读取文本文档…',
     });
 
     const readFileAsBase64 = (blob: File): Promise<string> =>
@@ -1442,7 +1457,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
 
       let cleanPages = 0;
 
-      if (isPdf) {
+      if (isEpub) {
+        pageCount = 0;
+        cleanPages = 0;
+      } else if (isPdf) {
         const loadingTask = getDocument({
           data: new Uint8Array(arrayBuffer),
           cMapUrl: '/pdfjs-assets/cmaps/',
@@ -1481,8 +1499,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         } finally {
           void loadingTask.destroy().catch(() => {});
         }
-      } else {
-        const text = new TextDecoder('utf-8').decode(arrayBuffer).trim();
+      } else if (!isEpub) {
+        const rawDecoded = new TextDecoder('utf-8').decode(arrayBuffer).trim();
+        const text = sanitizeImportedBookText(rawDecoded, { preserveBlankLines: true });
         const arCount = (text.match(/[\u0600-\u06FF]/g) || []).length;
         const zhCount = (text.match(/[\u4E00-\u9FFF]/g) || []).length;
         detectedLanguage = arCount >= 30 ? 'ar' : zhCount >= 20 ? 'zh' : 'en';
@@ -1506,7 +1525,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         if (buf.trim()) {
           chapters.push({
             id: `ch_${chIdx}`,
-            title: chIdx === 1 ? derivedTitle : `第 ${chIdx} 节`,
+            title: chIdx === 1 ? sanitizeImportedChapterTitle(derivedTitle, derivedTitle) : `第 ${chIdx} 节`,
             content: buf.trim(),
           });
         }
@@ -1520,7 +1539,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
           stage: 'uploading',
           currentPage: pageCount,
           totalPages: pageCount,
-          message: chapters.length > 0
+          message: isEpub
+            ? '正在将 EPUB 存入书架…'
+            : chapters.length > 0
             ? `已自动整本编排 ${chapters.length} 章电子版（全书 ${pageCount} 页），正在存入书架…`
             : `已保留全书共 ${pageCount} 页高清原版，正在快速存入书架…`,
           coverPreview: coverImageBase64 || prev?.coverPreview,
@@ -1708,7 +1729,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,application/pdf,.md,.markdown,.txt,text/plain"
+        accept=".epub,application/epub+zip,.pdf,application/pdf,.md,.markdown,.txt,text/plain"
         onChange={handleFileInputChange}
         className="hidden"
       />
@@ -1777,7 +1798,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
           <div className="rounded-2xl border border-dashed border-[var(--color-one-accent)] bg-[var(--color-one-surface)] px-10 py-8 text-center">
             <FileUp className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-accent)]" />
             <p className="font-serif text-base font-semibold text-[var(--color-one-text)]">松手导入 PDF，整本自动转为电子版</p>
-            <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">支持中文、英文、阿拉伯语 PDF、TXT、Markdown</p>
+            <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">支持中文、英文、阿拉伯语 EPUB、PDF、TXT、Markdown</p>
           </div>
         </div>
       )}
@@ -2055,6 +2076,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                               onClick={() => {
                                 if (item.pdfUrl) {
                                   setPdfReader({ url: item.pdfUrl, title: item.title, sourceUrl: item.sourcePageUrl });
+                                } else if (item.textUrl) {
+                                  const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(item.textUrl)}&filename=${encodeURIComponent(item.title)}&ext=txt`;
+                                  setPdfReader({ url: proxied, title: item.title, sourceUrl: item.sourcePageUrl || item.textUrl });
                                 } else {
                                   void handleSaveIslamicBookToShelf(item, true);
                                 }
@@ -2120,14 +2144,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                                   {ingestingId === r.id ? <span>保存中…</span> : <><BookOpen className="h-3 w-3" /><span>加入并阅读</span></>}
                                 </button>
                               )}
-                              {(r.canReadOnline || embedInfo || getBookPdfUrl(r) || r.sourceUrl) && (
+                              {(r.canReadOnline || embedInfo || getBookPdfUrl(r) || r.textUrl || r.sourceUrl) && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     const pdf = getBookPdfUrl(r);
                                     if (pdf) { setPdfReader({ url: pdf, title: r.title, sourceUrl: r.sourceUrl }); return; }
-                                    if (embedInfo) { setWebReader({ url: embedInfo.url, title: r.title, sourceUrl: r.sourceUrl, label: embedInfo.label }); return; }
+                                    if (r.textUrl) {
+                                      const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(r.textUrl)}&filename=${encodeURIComponent(r.title)}&ext=txt`;
+                                      setPdfReader({ url: proxied, title: r.title, sourceUrl: r.sourceUrl || r.textUrl });
+                                      return;
+                                    }
                                     if (r.canImport) { void handleIngestCrawledBook(r); return; }
+                                    if (embedInfo) { setWebReader({ url: embedInfo.url, title: r.title, sourceUrl: r.sourceUrl, label: embedInfo.label }); return; }
                                     setReaderNotice(getOnlineReaderReason(r));
                                     if (r.sourceUrl) window.open(r.sourceUrl, '_blank', 'noopener,noreferrer');
                                   }}
@@ -2463,7 +2492,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                 <div className="text-[11px] leading-relaxed text-[var(--color-one-text-dim)]">整本自动转为电子版阅读</div>
               </div>
               <span className="mt-2.5 text-[13px] font-medium text-[var(--color-one-accent)]">+ 添加手机 / 电脑书籍</span>
-              <span className="mt-0.5 text-[11px] text-[var(--color-one-text-dim)]">PDF · TXT · Markdown</span>
+              <span className="mt-0.5 text-[11px] text-[var(--color-one-text-dim)]">EPUB · PDF · TXT · Markdown</span>
             </button>
 
             {shelfBooks.map((item) => {

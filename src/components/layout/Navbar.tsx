@@ -182,27 +182,24 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const headerSurface = isGardenHome
     ? isGardenDay
-      ? 'border-b border-[#1d2d25]/12 bg-[#f7f4ec] text-[#1b2b23]'
-      : 'border-b border-white/10 bg-[#0e1620] text-[#f5f1e8]'
-    : 'border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0] dark:bg-[#0d141e] text-[#1b2b23] dark:text-[#f5f1e8]';
+      ? 'border-b border-white/[0.15] bg-[#0b1622]/42 text-[#f7f5f0] backdrop-blur-md'
+      : 'border-b border-white/[0.12] bg-[#0a1019]/55 text-[#f5f1e8] backdrop-blur-md'
+    : 'border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0]/95 dark:bg-[#0d141e]/92 backdrop-blur-md text-[#1b2b23] dark:text-[#f5f1e8]';
 
   const navItemHover = isGardenHome
-    ? isGardenDay
-      ? 'hover:bg-[#1d2d25]/[0.06] text-[#1b2b23]'
-      : 'hover:bg-white/[0.08] text-[#f5f1e8]'
+    ? 'hover:bg-white/[0.12] text-[#f7f5f0]'
     : 'hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.08] text-[#1b2b23] dark:text-[#f5f1e8]';
 
   const subtleBorderBtn = isGardenHome
-    ? isGardenDay
-      ? 'border-[#1d2d25]/12 bg-[#efeae0] text-[#1b2b23] hover:bg-[#e7e0d2]'
-      : 'border-white/12 bg-[#162130] text-[#f5f1e8] hover:bg-[#1d2b3e]'
+    ? 'border-white/[0.16] bg-white/[0.10] text-[#f7f5f0] hover:bg-white/[0.18]'
     : 'border-[#23362c]/12 dark:border-white/[0.12] bg-[#f1ede3] dark:bg-[#15202d] text-[#1b2b23] dark:text-[#f5f1e8] hover:bg-[#e8e2d5] dark:hover:bg-[#1c2b3c]';
 
   return (
     <>
-      {/* Unified Solid Top Header Bar — zero frosted-glass blur, single-row 3-zone grid */}
+      {/* Unified Floating Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
         className={`fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[env(safe-area-inset-top)] ${headerSurface}`}
+        style={isGardenHome ? { WebkitBackdropFilter: 'blur(16px)' } : undefined}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5">
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
@@ -218,7 +215,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-colors active:scale-[0.98] cursor-pointer shrink-0 ${navItemHover}`}
               >
                 <ParadiseBrandEmblem
-                  surface={isGardenDay ? 'garden-day' : 'garden-night'}
+                  surface="garden-night"
                   variant="medallion"
                   size={22}
                 />
