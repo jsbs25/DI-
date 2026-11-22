@@ -778,7 +778,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     for (const [k, ts] of seen) if (now - ts > 120000) seen.delete(k);
     seen.set(n.id, now);
     // avoid duplicate reminder when user is actively viewing current conversation
-    if (n.conversationId && n.conversationId === activeConvIdRef.current && document?.hasFocus?.() && !document.hidden) return;
+    const viewedConvId = getViewedConversationId();
+    if (n.conversationId && viewedConvId && n.conversationId === viewedConvId) return;
     if (desktopAllowed) {
       try {
         const bridge = (window as any).earthOneDesktop;
@@ -1114,6 +1115,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             setNotifUnread(msg.unreadCount);
             void updateAppBadge(msg.unreadCount);
           }
+          void onRefreshConversations?.();
           maybeAlertNotification(msg.notification, msg.alert);
           return;
         }

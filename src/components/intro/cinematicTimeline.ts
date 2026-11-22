@@ -61,37 +61,37 @@ export interface CinematicEvaluation {
   activeCaption: string;
 }
 
-export const INTRO_TOTAL_DURATION_SEC = 13.2;
+export const INTRO_TOTAL_DURATION_SEC = 7.2;
 
 export const INTRO_PHASES: readonly CinematicPhaseMeta[] = [
   {
     id: 'awakening',
     startSec: 0.0,
-    endSec: 2.8,
+    endSec: 1.6,
     enLabel: 'World Awakening',
     zhLabel: '晨曦初醒',
   },
   {
     id: 'brandReveal',
-    startSec: 2.8,
-    endSec: 6.4,
+    startSec: 1.6,
+    endSec: 4.2,
     enLabel: 'ONE',
     zhLabel: '独一之境',
-    voAtSec: 2.85,
-    voLine: 'Light breaks across a quiet valley. One sky. One living sanctuary.',
+    voAtSec: 1.65,
+    voLine: 'One sky. One living sanctuary.',
   },
   {
     id: 'welcomeSequence',
-    startSec: 6.4,
-    endSec: 10.6,
+    startSec: 4.2,
+    endSec: 6.4,
     enLabel: 'Living Sanctuary',
     zhLabel: '万物共生',
-    voAtSec: 6.45,
+    voAtSec: 4.25,
     voLine: 'Welcome to ONE. Where nature, thought, and humanity meet as one.',
   },
   {
     id: 'mainWorldTransition',
-    startSec: 10.6,
+    startSec: 6.4,
     endSec: INTRO_TOTAL_DURATION_SEC,
     enLabel: 'Entering ONE',
     zhLabel: '进入 ONE',
@@ -134,50 +134,50 @@ const LOOKAT_PATH_POINTS: Array<[number, number, number]> = [
 const ATMOSPHERE_TRACK: readonly TimelineTrackPoint[] = [
   {
     sec: 0.0,
-    timeOfDay: 0.214, // pre-dawn indigo twilight with fading stars
-    fogDensity: 0.0155,
-    windStrength: 0.14,
-    godRayIntensity: 0.06,
+    timeOfDay: 0.224, // pre-dawn indigo with first peach horizon
+    fogDensity: 0.0128,
+    windStrength: 0.18,
+    godRayIntensity: 0.12,
     bloomStrength: 0.42,
-    mistOpacity: 0.92,
-    petalIntensity: 0.45,
-    lanternGlow: 1.0,
-    fov: 48,
+    mistOpacity: 0.82,
+    petalIntensity: 0.55,
+    lanternGlow: 0.95,
+    fov: 46,
   },
   {
-    sec: 2.8,
-    timeOfDay: 0.246, // first golden peach horizon break
-    fogDensity: 0.0125,
-    windStrength: 0.28,
-    godRayIntensity: 0.26,
-    bloomStrength: 0.48,
-    mistOpacity: 0.84,
-    petalIntensity: 0.85,
-    lanternGlow: 0.88,
-    fov: 45.5,
+    sec: 1.6,
+    timeOfDay: 0.25, // golden horizon break
+    fogDensity: 0.0102,
+    windStrength: 0.32,
+    godRayIntensity: 0.32,
+    bloomStrength: 0.46,
+    mistOpacity: 0.68,
+    petalIntensity: 0.88,
+    lanternGlow: 0.72,
+    fov: 44.5,
+  },
+  {
+    sec: 4.2,
+    timeOfDay: 0.282, // radiant sunrise
+    fogDensity: 0.0072,
+    windStrength: 0.42,
+    godRayIntensity: 0.4,
+    bloomStrength: 0.4,
+    mistOpacity: 0.48,
+    petalIntensity: 1.0,
+    lanternGlow: 0.38,
+    fov: 43.0,
   },
   {
     sec: 6.4,
-    timeOfDay: 0.268, // radiant sunrise across sakura & ginkgo valley
-    fogDensity: 0.0086,
-    windStrength: 0.44,
-    godRayIntensity: 0.44,
-    bloomStrength: 0.46,
-    mistOpacity: 0.62,
-    petalIntensity: 1.0,
-    lanternGlow: 0.56,
-    fov: 43.5,
-  },
-  {
-    sec: 10.6,
-    timeOfDay: 0.305, // crisp morning light bridging toward daytime garden
-    fogDensity: 0.0056,
-    windStrength: 0.32,
-    godRayIntensity: 0.28,
-    bloomStrength: 0.32,
-    mistOpacity: 0.34,
-    petalIntensity: 0.78,
-    lanternGlow: 0.22,
+    timeOfDay: 0.318, // crisp morning bridge to overlook
+    fogDensity: 0.0052,
+    windStrength: 0.3,
+    godRayIntensity: 0.24,
+    bloomStrength: 0.3,
+    mistOpacity: 0.26,
+    petalIntensity: 0.72,
+    lanternGlow: 0.14,
     fov: 42.2,
   },
   {
@@ -283,15 +283,15 @@ export class SceneTimelineDirector {
 
     const atmo = sampleAtmosphereTrack(elapsedSec);
 
-    const brandOpacity = windowFade(elapsedSec, 2.35, 3.3, 5.7, 6.45);
-    const welcomeOpacity = windowFade(elapsedSec, 6.35, 7.1, 10.1, 10.95);
+    const brandOpacity = windowFade(elapsedSec, 1.35, 1.9, 3.75, 4.35);
+    const welcomeOpacity = windowFade(elapsedSec, 4.15, 4.55, 5.95, 6.55);
     const fadeOutOverlay =
-      elapsedSec > 11.7 ? smooth01((elapsedSec - 11.7) / (this.durationSec - 11.7)) : 0;
+      elapsedSec > 6.5 ? smooth01((elapsedSec - 6.5) / (this.durationSec - 6.5)) : 0;
 
     let activeCaption = '';
-    if (elapsedSec >= 2.75 && elapsedSec < 6.25) {
+    if (elapsedSec >= 1.55 && elapsedSec < 4.15) {
       activeCaption = INTRO_PHASES[1].voLine || '';
-    } else if (elapsedSec >= 6.35 && elapsedSec < 10.85) {
+    } else if (elapsedSec >= 4.2 && elapsedSec < 6.45) {
       activeCaption = formatPersonalWelcomeVo(userName);
     }
 

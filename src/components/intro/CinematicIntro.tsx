@@ -474,7 +474,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
     window.setTimeout(() => {
       audioRef.current?.dispose();
       onComplete();
-    }, 780);
+    }, 560);
   }, [onComplete]);
 
   useEffect(() => {
@@ -1011,9 +1011,9 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
 
       // Update ambient audio & English Voice Over triggers cleanly
       audioRef.current?.updateAtmosphere(ev.windStrength, ev.timeOfDay);
-      if (timelineSec >= 2.85 && timelineSec < 6.0) {
+      if (timelineSec >= 1.65 && timelineSec < 4.0) {
         audioRef.current?.speakCueOnce('phase_brand', INTRO_PHASES[1].voLine || '');
-      } else if (timelineSec >= 6.45 && timelineSec < 10.2) {
+      } else if (timelineSec >= 4.25 && timelineSec < 6.3) {
         audioRef.current?.speakCueOnce('phase_welcome', formatPersonalWelcomeVo(userNameRef.current));
       }
 
