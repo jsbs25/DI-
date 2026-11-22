@@ -821,17 +821,37 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           }
         });
 
+        // Safety: clear loading on displayed event or after timeout so UI never gets stuck.
+        let loadingCleared = false;
+        const clearLoading = () => {
+          if (cancelled || loadingCleared) return;
+          loadingCleared = true;
+          setLoading(false);
+          renderHighlightsOnRendition(rend, highlightsRef.current);
+        };
+        rend.on('displayed', clearLoading);
+        const loadingTimeout = window.setTimeout(() => {
+          if (!cancelled && !loadingCleared) {
+            console.warn('[EpubReader] display timeout, clearing loading overlay');
+            clearLoading();
+          }
+        }, 15000);
+
         const restoreTarget = currentCfiRef.current || initialCfi || undefined;
         try {
           await rend.display(restoreTarget);
-        } catch {
-          if (restoreTarget) await rend.display();
-          else throw new Error('Unable to open EPUB');
+        } catch (displayErr) {
+          if (restoreTarget) {
+            try { await rend.display(); }
+            catch (e2) { window.clearTimeout(loadingTimeout); throw e2; }
+          } else {
+            window.clearTimeout(loadingTimeout);
+            throw displayErr;
+          }
         }
-
+        window.clearTimeout(loadingTimeout);
         if (cancelled) return;
-        setLoading(false);
-        renderHighlightsOnRendition(rend, highlightsRef.current);
+        clearLoading();
 
         // Generate locations asynchronously so scrubber bar & exact percentage work smoothly
         void bookObj.locations
