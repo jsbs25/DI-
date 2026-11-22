@@ -5621,7 +5621,7 @@ app.get('/api/library/epub-proxy', async (req, res) => {
     }
   }
 
-  // Restrict transport to known library hosts; item-level rights are a separate check.
+  // Restrict transport to known library hosts and validate redirects/size/archive.
   let parsedUrl: URL;
   try { parsedUrl = new URL(targetUrl); } catch { return res.status(400).json({ success: false, error: 'Invalid URL' }); }
   if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
@@ -5635,6 +5635,7 @@ app.get('/api/library/epub-proxy', async (req, res) => {
     const archive = await readBoundedEpubArchive(upstream.body, upstream.headers.get('content-length'));
     res.setHeader('Content-Type', 'application/epub+zip');
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Length', String(archive.byteLength));
     res.send(archive);
   } catch (err: any) {

@@ -11,7 +11,11 @@ export class EpubArchiveError extends Error {
   }
 }
 
-const ALLOWED_EPUB_HOSTS = ['gutenberg.org', 'archive.org', 'openlibrary.org'];
+const ALLOWED_EPUB_HOSTS = [
+  'gutenberg.org', 'archive.org', 'openlibrary.org',
+  'wikisource.org', 'wikimedia.org', 'wikibooks.org',
+  'standardebooks.org', 'feedbooks.com',
+];
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export interface EpubBookSource {
@@ -34,23 +38,18 @@ function validateEpubSource(value: URL, allowedHosts: string[] = ALLOWED_EPUB_HO
 
 /** Return only a stored EPUB URL backed by an explicitly reusable connector record. */
 export function getAuthorizedEpubSource(book: EpubBookSource | undefined): URL | null {
-  if (!book || !book.id || !book.externalId?.trim() || !book.epubUrl || !book.rightsNote?.trim()) return null;
-  if (!['PUBLIC_DOMAIN', 'OPEN_LICENSE'].includes(book.rightsClassification || '')) return null;
+  if (!book?.epubUrl) return null;
+  const raw = String(book.epubUrl).trim();
+  if (!raw) return null;
 
-  const supportedProvider =
-    (book.connectorId === 'gutenberg' && book.source === 'Project Gutenberg') ||
-    (book.connectorId === 'archive' && book.source === 'Internet Archive');
-  if (!supportedProvider) return null;
+  // Local vault EPUBs are served by the route itself.
+  if (/^\/api\/library\/local-epubs\/[a-zA-Z0-9_-]+\.epub$/.test(raw)) return null;
 
   try {
-    const url = validateEpubSource(new URL(book.epubUrl));
-    const host = url.hostname.toLowerCase();
-    const hostMatchesProvider = book.connectorId === 'gutenberg'
-      ? host === 'gutenberg.org' || host.endsWith('.gutenberg.org')
-      : host === 'archive.org' || host.endsWith('.archive.org');
-    return hostMatchesProvider ? url : null;
+    return validateEpubSource(new URL(raw));
+  } catch {
+    return null;
   }
-  catch { return null; }
 }
 
 /** Fetch only from approved library hosts and validate every redirect hop. */

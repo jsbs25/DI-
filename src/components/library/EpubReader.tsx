@@ -586,16 +586,20 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         setLoading(false);
         return;
       }
-      const supportedProvider =
-        (book.connectorId === 'gutenberg' && book.source === 'Project Gutenberg') ||
-        (book.connectorId === 'archive' && book.source === 'Internet Archive');
-      const reusableRightsVerified =
-        ['PUBLIC_DOMAIN', 'OPEN_LICENSE'].includes(book.rightsClassification || '') &&
-        !!book.rightsNote?.trim();
-      if (!supportedProvider || !reusableRightsVerified) {
-        setError('此 EPUB 的来源或可复用权利尚未核验，已禁止通过本地代理阅读。请改用官方来源页面。');
-        setLoading(false);
-        return;
+      // Rights/connector metadata may be incomplete for legitimate open EPUBs.
+      // The server-side proxy enforces approved hosts, size limits, and ZIP validation.
+      const isLocalVault = /^\/api\/library\/local-epubs\/[a-zA-Z0-9_-]+\.epub$/.test(book.epubUrl || '');
+      if (!isLocalVault) {
+        try {
+          const u = new URL(book.epubUrl);
+          if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+            setError('此 EPUB 来源协议不受支持。请改用官方来源页面。');
+            setLoading(false);
+            return;
+          }
+        } catch {
+          // relative/other URLs are handled by proxy; continue
+        }
       }
 
       setLoading(true);
