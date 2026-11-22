@@ -1589,7 +1589,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     const minX = vw >= 768 ? 82 : 10;
     const maxX = Math.max(minX, vw - ORB_SIZE - 10);
     const minY = 66;
-    const maxY = Math.max(minY, vh - ORB_SIZE - (vw < 768 ? 86 : 18));
+    const maxY = Math.max(minY, vh - ORB_SIZE - (vw < 768 ? 86 : 76));
     return {
       x: Math.min(Math.max(x, minX), maxX),
       y: Math.min(Math.max(y, minY), maxY),
@@ -1782,7 +1782,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
   const renderMusicPopover = () =>
     showUnifiedMusicControls && musicPopoverOpen ? (
-      <div className="mb-3 w-[min(88vw,288px)] rounded-2xl border border-slate-200/90 bg-white/95 p-3.5 shadow-xl backdrop-blur-2xl dark:border-white/15 dark:bg-[#162238]/95">
+      <div className="mb-3 w-[min(88vw,288px)] rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-white/15 dark:bg-[#162238]">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">{trackTitle}</div>

@@ -5460,14 +5460,17 @@ app.post('/api/library/shelf/:bookId/epub-reading-state', (req, res) => {
   }
   const book = store.books.find(b => b.id === req.params.bookId);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
-  const { cfi, progress } = req.body;
+  const { cfi, progress, clientUpdatedAt } = req.body;
   if (!isSyntacticallyValidEpubCfi(cfi)) {
     return res.status(400).json({ success: false, error: 'A valid EPUB CFI location is required' });
   }
   if (typeof progress !== 'number' || !Number.isFinite(progress) || progress < 0 || progress > 100) {
     return res.status(400).json({ success: false, error: 'A valid reading progress percentage is required' });
   }
-  const item = store.updateBookShelfEpubReadingState(user.id, book.id, cfi, progress);
+  const safeClientUpdatedAt = typeof clientUpdatedAt === 'string' && Number.isFinite(Date.parse(clientUpdatedAt))
+    ? clientUpdatedAt
+    : undefined;
+  const item = store.updateBookShelfEpubReadingState(user.id, book.id, cfi, progress, safeClientUpdatedAt);
   if (!item) return res.status(404).json({ success: false, error: 'Book is not on this user’s bookshelf' });
   res.json({ success: true, item });
 });
@@ -5663,6 +5666,10 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
     scrollRatio: body.scrollRatio !== undefined ? Number(body.scrollRatio) : undefined,
     segmentIndex: body.segmentIndex !== undefined ? Number(body.segmentIndex) : undefined,
     cfi: typeof body.cfi === 'string' ? body.cfi : undefined,
+    clientUpdatedAt:
+      typeof body.clientUpdatedAt === 'string' && Number.isFinite(Date.parse(body.clientUpdatedAt))
+        ? body.clientUpdatedAt
+        : undefined,
   });
   res.json({ success: true, item });
 });
@@ -6748,27 +6755,12 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production' || process.env.EARTH_ONE_SERVE_DIST === 'true';
   if (isProd) {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(
-      express.static(distDir, {
-        setHeaders: (res, filePath) => {
-          if (
-            filePath.endsWith('index.html') ||
-            filePath.endsWith('sw.js') ||
-            filePath.endsWith('manifest.webmanifest')
-          ) {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-          }
-        },
-      })
-    );
+    app.use(express.static(distDir));
     // SPA fallback for client routes (do not intercept API, websocket, or pdfjs asset paths)
     app.get(/^(?!\/api|\/ws|\/pdfjs-assets).*/, (req, res, next) => {
       if (req.method !== 'GET') return next();
       const indexPath = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexPath)) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        return res.sendFile(indexPath);
-      }
+      if (fs.existsSync(indexPath)) return res.sendFile(indexPath);
       return next();
     });
   } else {

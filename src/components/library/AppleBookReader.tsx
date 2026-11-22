@@ -25,19 +25,37 @@ import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, Languag
 import { isRtlLanguage } from './bookEmbedUrl.ts';
 import { speakSpiritReply, stopSpiritSpeech } from '../../agent/agentClient.ts';
 
-import { loadBookProgress, saveBookProgress, TEXT_COLOR_PRESETS } from '../../utils/readerPreferences.ts';
+import {
+  loadBookProgress,
+  sanitizeCustomFontName,
+  saveBookProgress,
+  TEXT_COLOR_PRESETS,
+  type ReaderDirectionMode,
+} from '../../utils/readerPreferences.ts';
 import { containsArabic, isArabicHeavyText, normalizeArabicProse } from '../../utils/arabicTextNormalize.ts';
 
 export type AppleThemeId = 'original' | 'quiet' | 'paper' | 'calm' | 'midnight' | 'custom';
-export type AppleFontId = 'serif' | 'sans' | 'kai' | 'georgia' | 'amiri' | 'scheherazade' | 'naskh' | 'plex_ar';
+export type AppleFontId =
+  | 'system'
+  | 'serif'
+  | 'sans'
+  | 'kai'
+  | 'georgia'
+  | 'amiri'
+  | 'scheherazade'
+  | 'naskh'
+  | 'plex_ar'
+  | 'custom';
 export type AppleLayoutMode = 'spread' | 'single' | 'scroll';
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple';
 
 interface AppleReaderPrefs {
   theme: AppleThemeId;
   font: AppleFontId;
+  customFontFamily: string;
   fontSize: number;
   lineHeight: number;
+  letterSpacing: number;
   paragraphSpacing: number;
   pageMargin: number;
   maxWidth: number;
@@ -45,6 +63,7 @@ interface AppleReaderPrefs {
   customTextColor: string | null;
   customBgColor: string;
   layout: AppleLayoutMode;
+  readingDirection: ReaderDirectionMode;
 }
 
 const PREFS_STORAGE_KEY = 'one_apple_books_prefs_v2';
@@ -52,8 +71,10 @@ const PREFS_STORAGE_KEY = 'one_apple_books_prefs_v2';
 const DEFAULT_PREFS: AppleReaderPrefs = {
   theme: 'quiet',
   font: 'serif',
+  customFontFamily: '',
   fontSize: 19,
   lineHeight: 1.9,
+  letterSpacing: 0,
   paragraphSpacing: 20,
   pageMargin: 36,
   maxWidth: 740,
@@ -61,6 +82,7 @@ const DEFAULT_PREFS: AppleReaderPrefs = {
   customTextColor: null,
   customBgColor: '#F6F3EC',
   layout: 'spread',
+  readingDirection: 'auto',
 };
 
 const THEME_TOKENS: Record<
@@ -167,7 +189,16 @@ const THEME_TOKENS: Record<
   },
 };
 
-const FONT_STACKS: Record<AppleFontId, { label: string; sample: string; script: 'zh' | 'ar' | 'en'; family: string }> = {
+const FONT_STACKS: Record<
+  Exclude<AppleFontId, 'custom'>,
+  { label: string; sample: string; script: 'system' | 'zh' | 'ar' | 'en'; family: string }
+> = {
+  system: {
+    label: '系统默认',
+    sample: 'Aa',
+    script: 'system',
+    family: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif',
+  },
   serif: {
     label: '典雅宋体',
     sample: '宋',
@@ -331,9 +362,11 @@ function loadPrefs(): AppleReaderPrefs {
     const parsed = JSON.parse(raw);
     return {
       theme: parsed.theme in THEME_TOKENS ? parsed.theme : DEFAULT_PREFS.theme,
-      font: parsed.font in FONT_STACKS ? parsed.font : DEFAULT_PREFS.font,
+      font: parsed.font === 'custom' || parsed.font in FONT_STACKS ? parsed.font : DEFAULT_PREFS.font,
+      customFontFamily: sanitizeCustomFontName(parsed.customFontFamily || ''),
       fontSize: typeof parsed.fontSize === 'number' ? Math.min(30, Math.max(13, parsed.fontSize)) : DEFAULT_PREFS.fontSize,
       lineHeight: typeof parsed.lineHeight === 'number' ? Math.min(2.5, Math.max(1.4, parsed.lineHeight)) : DEFAULT_PREFS.lineHeight,
+      letterSpacing: typeof parsed.letterSpacing === 'number' ? Math.min(0.14, Math.max(0, parsed.letterSpacing)) : DEFAULT_PREFS.letterSpacing,
       paragraphSpacing: typeof parsed.paragraphSpacing === 'number' ? Math.min(40, Math.max(8, parsed.paragraphSpacing)) : DEFAULT_PREFS.paragraphSpacing,
       pageMargin: typeof parsed.pageMargin === 'number' ? Math.min(72, Math.max(16, parsed.pageMargin)) : DEFAULT_PREFS.pageMargin,
       maxWidth: typeof parsed.maxWidth === 'number' ? Math.min(980, Math.max(540, parsed.maxWidth)) : DEFAULT_PREFS.maxWidth,
@@ -341,6 +374,8 @@ function loadPrefs(): AppleReaderPrefs {
       customTextColor: typeof parsed.customTextColor === 'string' ? parsed.customTextColor : null,
       customBgColor: typeof parsed.customBgColor === 'string' ? parsed.customBgColor : DEFAULT_PREFS.customBgColor,
       layout: ['spread', 'single', 'scroll'].includes(parsed.layout) ? parsed.layout : DEFAULT_PREFS.layout,
+      readingDirection:
+        parsed.readingDirection === 'ltr' || parsed.readingDirection === 'rtl' ? parsed.readingDirection : 'auto',
     };
   } catch {
     return DEFAULT_PREFS;
@@ -723,14 +758,34 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       ink: resolvedInk,
     };
   }, [baseTheme, prefs.theme, prefs.customBgColor, prefs.customTextColor]);
-  const fontMeta = FONT_STACKS[prefs.font];
-  const rtl = useMemo(
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const touchStartYRef = useRef<number | null>(null);
+  const fontMeta = useMemo(() => {
+    if (prefs.font === 'custom') {
+      const clean = sanitizeCustomFontName(prefs.customFontFamily || '');
+      if (clean) {
+        return {
+          label: clean,
+          sample: 'Aa',
+          script: 'system' as const,
+          family: `"${clean}", "Songti SC", "Noto Naskh Arabic", Georgia, serif`,
+        };
+      }
+    }
+    return FONT_STACKS[prefs.font === 'custom' ? 'serif' : prefs.font] || FONT_STACKS.serif;
+  }, [prefs.font, prefs.customFontFamily]);
+  const autoDetectedRtl = useMemo(
     () =>
       isRtlLanguage(book.language) ||
       isArabicHeavyText(activeChapter.content || '') ||
       isArabicHeavyText(book.title || ''),
     [activeChapter.content, book.language, book.title]
   );
+  const rtl = useMemo(() => {
+    if (prefs.readingDirection === 'rtl') return true;
+    if (prefs.readingDirection === 'ltr') return false;
+    return autoDetectedRtl;
+  }, [prefs.readingDirection, autoDetectedRtl]);
 
   const effectiveLayout: AppleLayoutMode =
     prefs.layout === 'spread' && !isDesktopWide ? 'single' : prefs.layout;
@@ -1754,7 +1809,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           fontSize: `${rtl ? Math.max(prefs.fontSize + 4, 22) : prefs.fontSize}px`,
           lineHeight: rtl ? Math.max(prefs.lineHeight, 2.3) : prefs.lineHeight,
           wordSpacing: rtl ? '0.05em' : undefined,
-          letterSpacing: rtl ? '0' : undefined,
+          letterSpacing: rtl ? '0' : prefs.letterSpacing ? `${prefs.letterSpacing}em` : undefined,
           fontFeatureSettings: rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
           unicodeBidi: rtl ? 'plaintext' : undefined,
           color: theme.ink,
@@ -1857,26 +1912,38 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       style={{ backgroundColor: theme.bg, color: theme.ink }}
       onTouchStart={(e) => {
         touchStartXRef.current = e.touches[0]?.clientX ?? null;
+        touchStartYRef.current = e.touches[0]?.clientY ?? null;
       }}
       onTouchEnd={(e) => {
         if (effectiveLayout === 'scroll' || touchStartXRef.current === null) return;
         const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
-        const delta = endX - touchStartXRef.current;
+        const endY = e.changedTouches[0]?.clientY ?? (touchStartYRef.current ?? 0);
+        const dx = endX - touchStartXRef.current;
+        const dy = endY - (touchStartYRef.current ?? endY);
         touchStartXRef.current = null;
-        if (Math.abs(delta) > 54) {
-          if (delta < 0) goNextPage();
+        touchStartYRef.current = null;
+        if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          const swipeLeft = dx < 0;
+          const goNext = rtl ? !swipeLeft : swipeLeft;
+          if (goNext) goNextPage();
           else goPrevPage();
         }
       }}
     >
       {/* ================================================================= */}
-      {/* APPLE BOOKS TOP NAVIGATION BAR                                    */}
+      {/* APPLE BOOKS TOP NAVIGATION BAR (auto-hides on immersive tap)      */}
       {/* ================================================================= */}
       <header
-        className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:px-6 select-none transition-colors"
+        className={`relative z-30 flex min-h-[56px] shrink-0 items-center justify-between gap-2 px-3 sm:px-6 select-none transition-all duration-200 ${
+          chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
+            ? 'translate-y-0 opacity-100'
+            : '-translate-y-full opacity-0 pointer-events-none absolute inset-x-0 top-0'
+        }`}
         style={{
           backgroundColor: theme.chromeBg,
           borderBottom: `1px solid ${theme.border}`,
+          paddingTop: 'max(0.35rem, env(safe-area-inset-top))',
+          paddingBottom: '0.35rem',
         }}
       >
         {/* Left: Back to Bookshelf + Contents Drawer */}
@@ -2106,9 +2173,10 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               </div>
             </div>
 
-            {/* Font Family — Cleanly Grouped by Script (Chinese / Arabic / English) */}
+            {/* Font Family — Cleanly Grouped by Script (System / Chinese / Arabic / English / Custom) */}
             <div className="py-3 space-y-3" style={{ borderBottom: `1px solid ${theme.border}` }}>
               {([
+                { script: 'system' as const, title: isZh ? '系统字体' : 'System' },
                 { script: 'zh' as const, title: isZh ? '中文字体' : 'Chinese' },
                 { script: 'ar' as const, title: isZh ? '阿拉伯语字体 · العربية' : 'Arabic · العربية' },
                 { script: 'en' as const, title: isZh ? '英文字体' : 'English' },
@@ -2118,7 +2186,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     {group.title}
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {(Object.keys(FONT_STACKS) as AppleFontId[])
+                    {(Object.keys(FONT_STACKS) as Array<Exclude<AppleFontId, 'custom'>>)
                       .filter((fid) => FONT_STACKS[fid].script === group.script)
                       .map((fid) => {
                         const f = FONT_STACKS[fid];
@@ -2150,6 +2218,22 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   </div>
                 </div>
               ))}
+              <div>
+                <div className="mb-1 text-[11px] font-medium" style={{ color: theme.muted }}>
+                  {isZh ? '自定义本地字体' : 'Custom Font'}
+                </div>
+                <input
+                  type="text"
+                  value={prefs.customFontFamily || ''}
+                  onChange={(e) => {
+                    const clean = sanitizeCustomFontName(e.target.value);
+                    setPrefs((p) => ({ ...p, customFontFamily: clean, font: clean ? 'custom' : p.font }));
+                  }}
+                  placeholder={isZh ? '例如：LXGW WenKai / Traditional Arabic' : 'e.g. Palatino / Amiri'}
+                  className="w-full rounded-xl px-2.5 py-1.5 text-xs bg-transparent outline-none"
+                  style={{ border: `1px solid ${theme.border}` }}
+                />
+              </div>
             </div>
 
             {/* Custom Text Color + Reset */}
@@ -2192,7 +2276,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               </div>
             </div>
 
-            {/* Spacing, Margins, Width, Alignment & Layout */}
+            {/* Spacing, Tracking, Margins, Direction, Alignment & Layout */}
             <div className="pt-3 space-y-3">
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-[11px]" style={{ color: theme.muted }}>
@@ -2200,8 +2284,21 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   <input type="range" min={1.4} max={2.4} step={0.1} value={prefs.lineHeight} onChange={(e) => setPrefs((p) => ({ ...p, lineHeight: Number(e.target.value) }))} className="mt-1 w-full" style={{ accentColor: theme.accent }} />
                 </label>
                 <label className="text-[11px]" style={{ color: theme.muted }}>
-                  <span className="flex justify-between"><span>段距</span><span className="font-mono">{prefs.paragraphSpacing}px</span></span>
-                  <input type="range" min={10} max={36} step={2} value={prefs.paragraphSpacing} onChange={(e) => setPrefs((p) => ({ ...p, paragraphSpacing: Number(e.target.value) }))} className="mt-1 w-full" style={{ accentColor: theme.accent }} />
+                  <span className="flex justify-between">
+                    <span>字间距</span>
+                    <span className="font-mono">{rtl ? '0(阿语)' : `${(prefs.letterSpacing || 0).toFixed(2)}em`}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.12}
+                    step={0.01}
+                    disabled={rtl}
+                    value={rtl ? 0 : prefs.letterSpacing || 0}
+                    onChange={(e) => setPrefs((p) => ({ ...p, letterSpacing: Number(e.target.value) }))}
+                    className="mt-1 w-full disabled:opacity-40"
+                    style={{ accentColor: theme.accent }}
+                  />
                 </label>
               </div>
 
@@ -2214,6 +2311,30 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   <span className="flex justify-between"><span>版心宽度</span><span className="font-mono">{prefs.maxWidth}px</span></span>
                   <input type="range" min={560} max={940} step={20} value={prefs.maxWidth} onChange={(e) => setPrefs((p) => ({ ...p, maxWidth: Number(e.target.value) }))} className="mt-1 w-full" style={{ accentColor: theme.accent }} />
                 </label>
+              </div>
+
+              <div>
+                <div className="mb-1 text-[11px]" style={{ color: theme.muted }}>{isZh ? '阅读方向' : 'Direction'}</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: 'auto' as ReaderDirectionMode, label: isZh ? `自动${autoDetectedRtl ? '(RTL)' : '(LTR)'}` : 'Auto' },
+                    { id: 'ltr' as ReaderDirectionMode, label: 'LTR →' },
+                    { id: 'rtl' as ReaderDirectionMode, label: '← RTL' },
+                  ]).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPrefs((p) => ({ ...p, readingDirection: opt.id }))}
+                      className="rounded-xl py-1.5 text-[11px] font-medium cursor-pointer"
+                      style={{
+                        border: `1px solid ${(prefs.readingDirection || 'auto') === opt.id ? theme.accent : theme.border}`,
+                        color: (prefs.readingDirection || 'auto') === opt.id ? theme.accent : theme.ink,
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">
@@ -2532,9 +2653,19 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         {/* =============================================================== */}
         <main
           className="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden px-2 py-3 sm:px-6 sm:py-5"
-          onClick={() => {
-            if (appearanceOpen) setAppearanceOpen(false);
-            if (searchOpen) setSearchOpen(false);
+          onClick={(e) => {
+            if (appearanceOpen) {
+              setAppearanceOpen(false);
+              return;
+            }
+            if (searchOpen) {
+              setSearchOpen(false);
+              return;
+            }
+            const target = e.target as HTMLElement | null;
+            if (target?.closest('button, a, input, p, h1, h2, h3, [role="dialog"]')) return;
+            const sel = window.getSelection()?.toString().trim() || '';
+            if (!sel) setChromeVisible((v) => !v);
           }}
         >
           {effectiveLayout === 'scroll' ? (
@@ -3278,7 +3409,11 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       {/* APPLE BOOKS BOTTOM SCRUBBER & PROGRESS BAR                        */}
       {/* ================================================================= */}
       <footer
-        className="shrink-0 select-none px-4 py-2.5 sm:px-8"
+        className={`shrink-0 select-none px-4 py-2.5 sm:px-8 transition-all duration-200 ${
+          chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
+            ? 'translate-y-0 opacity-100'
+            : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
+        }`}
         style={{
           backgroundColor: theme.chromeBg,
           borderTop: `1px solid ${theme.border}`,

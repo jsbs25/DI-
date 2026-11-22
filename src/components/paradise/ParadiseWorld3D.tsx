@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -179,19 +180,40 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Sync browser status-bar theme-color & document backdrop while 3D Garden is active
-  // so iPhone / iPad top notch safe-area matches the deep sky and NEVER flashes white glare.
+  const [navbarCenterSlot, setNavbarCenterSlot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (immersive) {
+      setNavbarCenterSlot(null);
+      return;
+    }
+    const attachSlot = () => {
+      const el = document.getElementById('navbar-center-slot');
+      if (el) setNavbarCenterSlot(el);
+    };
+    attachSlot();
+    const raf = window.requestAnimationFrame(attachSlot);
+    return () => window.cancelAnimationFrame(raf);
+  }, [immersive]);
+
+  // Sync browser status-bar theme-color & document backdrop with unified solid top bar
   const isGardenDayTheme = agentSnap.gardenDaylight > 0.44;
   useEffect(() => {
-    const skyColor = isGardenDayTheme ? '#1e4f94' : '#091322';
+    const barColor = immersive
+      ? isGardenDayTheme
+        ? '#1e4f94'
+        : '#091322'
+      : isGardenDayTheme
+        ? '#f7f4ec'
+        : '#0e1620';
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     const prevMetaValues = metaTags.map((m) => m.getAttribute('content'));
-    metaTags.forEach((m) => m.setAttribute('content', skyColor));
+    metaTags.forEach((m) => m.setAttribute('content', barColor));
 
     const prevHtmlBg = document.documentElement.style.backgroundColor;
     const prevBodyBg = document.body.style.backgroundColor;
-    document.documentElement.style.backgroundColor = skyColor;
-    document.body.style.backgroundColor = skyColor;
+    document.documentElement.style.backgroundColor = barColor;
+    document.body.style.backgroundColor = barColor;
 
     return () => {
       metaTags.forEach((m, idx) => {
@@ -201,7 +223,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       document.documentElement.style.backgroundColor = prevHtmlBg;
       document.body.style.backgroundColor = prevBodyBg;
     };
-  }, [isGardenDayTheme]);
+  }, [isGardenDayTheme, immersive]);
 
   // Real-time external weather & standard location fetcher (GPS -> saved -> IP -> IANA timezone)
   const fetchLiveWeather = async (useGeoPrompt = false, customCity?: string) => {
@@ -668,6 +690,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         const hitObj = actorHits[0].object;
         if (hitObj === cat.hitTarget) {
           weatherFX.emitPetalBurst(cat.group.position);
+          fauna.spawnInteractionButterflies(cat.group.position, 2);
           return;
         }
         uiStateManager.setPavilionHudOpen(false);
@@ -685,6 +708,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               : `I'm right here! Click any labeled building or the red Phone Booth to enter, or chat directly with ${aiName}.`,
         });
         weatherFX.emitPetalBurst(spirit.spiritPos);
+        fauna.spawnInteractionButterflies(spirit.spiritPos, 2);
         return;
       }
 
@@ -702,6 +726,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         terrain.triggerWaterRipple(hit.point.x, hit.point.z, clock.getElapsedTime(), 1.15);
       } else {
         weatherFX.emitPetalBurst(hit.point);
+        fauna.spawnInteractionButterflies(hit.point, 2);
       }
     };
 
@@ -1211,6 +1236,12 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     cameraMoveRef.current.active = true;
   };
 
+  useEffect(() => {
+    const onResetView = () => moveCameraToPreset(CAMERA_PRESETS[0]);
+    window.addEventListener('one-garden-reset-view', onResetView);
+    return () => window.removeEventListener('one-garden-reset-view', onResetView);
+  }, []);
+
   const selectQuality = (q: UserQualityChoice) => {
     setUserQuality(q);
     try {
@@ -1224,10 +1255,10 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const currentClockLabel = formatClockTime(timeOfDay);
   const activeWeatherMeta = WEATHER_OPTIONS.find((w) => w.id === activeWeather) || WEATHER_OPTIONS[0];
   const isDayUi = agentSnap.gardenDaylight > 0.44;
-  // Glare-free natural stone/obsidian surfaces (no backdrop-blur or bright white rings over WebGL)
+  // Crisp solid glare-free surfaces (zero frosted-glass blur)
   const dockShellCls = isDayUi
-    ? 'border-[#1d2d25]/14 bg-[#f3eee4]/92 text-[#1d2b24] shadow-[0_6px_18px_rgba(16,28,22,0.14)]'
-    : 'border-white/12 bg-[#0f1722]/88 text-[#f2eee6] shadow-[0_8px_22px_rgba(4,8,14,0.34)]';
+    ? 'border-[#1d2d25]/14 bg-[#f7f4ec] text-[#1d2b24] shadow-[0_14px_34px_rgba(16,28,22,0.16)]'
+    : 'border-white/12 bg-[#0e1620] text-[#f2eee6] shadow-[0_16px_38px_rgba(4,8,14,0.48)]';
   const dockBorderCls = isDayUi ? 'border-black/10' : 'border-white/10';
   const dockDividerCls = isDayUi ? 'divide-black/10' : 'divide-white/12';
   const dockPillCls = isDayUi
@@ -1236,6 +1267,80 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const dockActiveCls = isDayUi
     ? 'bg-[#2a3832] text-[#f7f4ee]'
     : 'bg-[#e9e2d4] text-[#17202b]';
+  const inlineHoverCls = isDayUi
+    ? 'text-[#1b2b23] hover:bg-[#1d2d25]/[0.06]'
+    : 'text-[#f5f1e8] hover:bg-white/[0.08]';
+
+  const topCenterNavControl = (
+    <div
+      className={`inline-flex h-8 sm:h-9 max-w-full items-center gap-0.5 rounded-lg ${
+        immersive ? `border px-1 ${dockShellCls}` : ''
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setControlsOpen((o) => !o)}
+        className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 text-[11.5px] sm:text-[12.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${inlineHoverCls}`}
+        title={isZh ? '实时时间、定位与昼夜天气设置' : 'Live time, location, daylight & weather'}
+      >
+        <span className="tabular-nums font-semibold tracking-tight leading-none shrink-0">
+          {agentSnap.realtimeSync
+            ? `${String(liveClockNow.getHours()).padStart(2, '0')}:${String(liveClockNow.getMinutes()).padStart(2, '0')}`
+            : currentClockLabel}
+        </span>
+        <span className="opacity-35 leading-none shrink-0">·</span>
+        <span className="inline-flex items-center min-w-0 max-w-[5.25rem] sm:max-w-[9rem] md:max-w-[11rem] lg:max-w-[180px] truncate opacity-90">
+          <span className="truncate leading-none">
+            {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable
+              ? agentSnap.liveWeather.locationName
+              : isZh
+                ? '定位中'
+                : 'Locating'}
+          </span>
+        </span>
+        {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable && (
+          <>
+            <span className="hidden md:inline opacity-35 leading-none shrink-0">·</span>
+            <span className="hidden md:inline opacity-85 leading-none shrink-0 tabular-nums">
+              {Math.round(agentSnap.liveWeather.temperatureC)}°C {isZh ? activeWeatherMeta.zh : activeWeatherMeta.en}
+            </span>
+          </>
+        )}
+        {controlsOpen ? <ChevronUp className="h-3.5 w-3.5 opacity-65 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 opacity-65 shrink-0" />}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => void fetchLiveWeather(true)}
+        disabled={locating}
+        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg opacity-80 hover:opacity-100 transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${inlineHoverCls}`}
+        title={isZh ? '高精度 GPS 重新定位' : 'Refresh precise GPS location'}
+        aria-label={isZh ? '高精度定位' : 'Locate'}
+      >
+        {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LocateFixed className="h-3.5 w-3.5" />}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => moveCameraToPreset(CAMERA_PRESETS[0])}
+        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg opacity-80 hover:opacity-100 transition-colors cursor-pointer shrink-0 ${inlineHoverCls}`}
+        title={isZh ? '重置视角' : 'Reset View'}
+        aria-label={isZh ? '重置视角' : 'Reset View'}
+      >
+        <RotateCcw className="h-3.5 w-3.5" />
+      </button>
+
+      {immersive && onImmersiveChange && (
+        <button
+          type="button"
+          onClick={() => onImmersiveChange(false)}
+          className={`h-8 rounded-md px-2.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${dockActiveCls}`}
+        >
+          {isZh ? '退出' : 'Exit'}
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#0e1928] text-[#F7F5F0] select-none">
@@ -1306,77 +1411,24 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         </div>
       )}
 
-      {/* Top-Center Clock, Location & Live Weather Pill — strictly aligned on the same row as top navbar on phone, tablet & desktop */}
-      <div
-        className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(0.5rem,env(safe-area-inset-top))] sm:top-[max(0.65rem,env(safe-area-inset-top))] z-[56] flex flex-col items-center gap-2 max-w-[calc(100vw-11.25rem)] sm:max-w-[calc(100vw-13.5rem)] md:max-w-[calc(100vw-18.5rem)] lg:max-w-[calc(100vw-25rem)]"
-      >
-        <div className={`pointer-events-auto inline-flex h-8 sm:h-9 max-w-full items-center rounded-full border divide-x overflow-hidden transition-colors ${dockShellCls} ${dockDividerCls}`}>
-          <button
-            type="button"
-            onClick={() => setControlsOpen((o) => !o)}
-            className="inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 text-[11px] sm:text-[11.5px] font-medium hover:opacity-85 transition-opacity cursor-pointer whitespace-nowrap"
-            title={isZh ? '实时时间、定位与昼夜天气设置' : 'Live time, location, daylight & weather'}
-          >
-            <span className="tabular-nums text-[11px] sm:text-[12.5px] font-semibold tracking-tight leading-none shrink-0">
-              {agentSnap.realtimeSync
-                ? `${String(liveClockNow.getHours()).padStart(2, '0')}:${String(liveClockNow.getMinutes()).padStart(2, '0')}`
-                : currentClockLabel}
-            </span>
-            <span className="opacity-35 leading-none shrink-0">·</span>
-            <span className="inline-flex items-center min-w-0 max-w-[5.25rem] sm:max-w-[8.5rem] md:max-w-[10.5rem] lg:max-w-[175px] truncate opacity-90">
-              <span className="truncate leading-none">
-                {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable
-                  ? agentSnap.liveWeather.locationName
-                  : isZh
-                    ? '定位中'
-                    : 'Locating'}
-              </span>
-            </span>
-            {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable && (
-              <>
-                <span className="hidden md:inline opacity-35 leading-none shrink-0">·</span>
-                <span className="hidden md:inline opacity-85 leading-none shrink-0">
-                  {Math.round(agentSnap.liveWeather.temperatureC)}°C {isZh ? activeWeatherMeta.zh : activeWeatherMeta.en}
-                </span>
-              </>
-            )}
-            {controlsOpen ? <ChevronUp className="h-3 w-3 opacity-65 shrink-0" /> : <ChevronDown className="h-3 w-3 opacity-65 shrink-0" />}
-          </button>
+      {/* Top-Center Clock, Location & Live Weather — incorporated directly into Navbar Column 2 */}
+      {!immersive && navbarCenterSlot
+        ? createPortal(topCenterNavControl, navbarCenterSlot)
+        : (
+          <div className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(0.5rem,env(safe-area-inset-top))] z-[56] flex flex-col items-center">
+            <div className="pointer-events-auto">{topCenterNavControl}</div>
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => void fetchLiveWeather(true)}
-            disabled={locating}
-            className="hidden md:inline-flex h-9 w-9 items-center justify-center opacity-80 hover:opacity-100 transition-opacity cursor-pointer disabled:opacity-45 shrink-0"
-            title={isZh ? '高精度 GPS 重新定位' : 'Refresh precise GPS location'}
-            aria-label={isZh ? '高精度定位' : 'Locate'}
-          >
-            {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LocateFixed className="h-3.5 w-3.5" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => moveCameraToPreset(CAMERA_PRESETS[0])}
-            className="hidden md:inline-flex h-9 w-9 items-center justify-center opacity-80 hover:opacity-100 transition-opacity cursor-pointer shrink-0"
-            title={isZh ? '重置视角' : 'Reset View'}
-            aria-label={isZh ? '重置视角' : 'Reset View'}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-
-          {immersive && onImmersiveChange && (
-            <button
-              type="button"
-              onClick={() => onImmersiveChange(false)}
-              className={`h-8 sm:h-9 px-2 sm:px-3 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${dockActiveCls}`}
-            >
-              {isZh ? '退出' : 'Exit'}
-            </button>
-          )}
-        </div>
-
-        {controlsOpen && (
-          <div className={`pointer-events-auto w-[min(92vw,372px)] max-h-[calc(100dvh-11.5rem)] overflow-y-auto overscroll-contain rounded-[22px] border p-3.5 text-xs transition-colors ${dockShellCls}`}>
+      {/* Environment / Weather / Camera Preset Dropdown anchored cleanly below top header bar */}
+      {controlsOpen && (
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-[58] pointer-events-auto w-[min(92vw,372px)] max-h-[calc(100dvh-10.5rem)] overflow-y-auto overscroll-contain rounded-2xl border p-3.5 text-xs transition-colors ${
+            immersive
+              ? 'top-[calc(3.2rem+env(safe-area-inset-top))]'
+              : 'top-[calc(3.45rem+env(safe-area-inset-top))] sm:top-[calc(3.7rem+env(safe-area-inset-top))]'
+          } ${dockShellCls}`}
+        >
 
             <div className={`mb-2.5 space-y-2 rounded-xl border px-2.5 py-2 ${dockBorderCls} ${isDayUi ? 'bg-white/48' : 'bg-white/[0.04]'}`}>
               <div className="flex items-center justify-between gap-2">
@@ -1599,9 +1651,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                 })}
               </div>
             </div>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

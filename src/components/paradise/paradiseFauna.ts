@@ -18,6 +18,7 @@ export interface ParadiseFaunaHandle {
     cameraPos?: THREE.Vector3,
     cameraForward?: THREE.Vector3
   ) => void;
+  spawnInteractionButterflies: (origin: THREE.Vector3, count?: number) => void;
   butterflyPositions: THREE.Vector3[];
   dispose: () => void;
 }
@@ -38,6 +39,9 @@ interface ButterflyAgent {
   resting: boolean;
   phase: number;
   homeFlowerIdx: number;
+  active: boolean;
+  age: number;
+  maxLife: number;
 }
 
 interface BirdAgent {
@@ -118,7 +122,8 @@ export function createParadiseFauna(
     [0x6ab4d8, 0x1a314d, 0xd8f3ff], // Soft Blue Morpho
   ];
 
-  const totalButterflies = Math.max(2, Math.min(5, quality.butterflyCount));
+  // Lightweight reusable pool of 6 interaction-only butterflies (0 visible in idle state)
+  const totalButterflies = 6;
 
   const butterflies: ButterflyAgent[] = [];
   const butterflyPositions: THREE.Vector3[] = [];
@@ -134,7 +139,7 @@ export function createParadiseFauna(
           uTime: { value: 0 },
           uFlapAmp: { value: 1.0 },
           uFlapFreq: { value: 13.5 },
-          uOpacity: { value: 1.0 },
+          uOpacity: { value: 0.0 },
           uGlowStrength: { value: isGlowingBlue ? 1.35 : 0.0 },
           uMainColor: { value: new THREE.Color(cMain) },
           uEdgeColor: { value: new THREE.Color(cEdge) },
@@ -166,10 +171,8 @@ export function createParadiseFauna(
           void main() {
             vec2 p = vUv - vec2(0.5, 0.5);
             float bodyAxis = abs(p.x);
-            // Slender dark thorax & abdomen down centerline
             float bodyMask = (1.0 - smoothstep(0.015, 0.032, bodyAxis)) * (1.0 - smoothstep(0.05, 0.32, abs(p.y)));
 
-            // Organic forewing + hindwing double-lobe silhouette
             vec2 fp = vec2(abs(p.x) - 0.23, p.y - 0.13);
             float lobeTop = length(fp * vec2(1.42, 1.85));
             vec2 hp = vec2(abs(p.x) - 0.18, p.y + 0.17);
@@ -179,7 +182,6 @@ export function createParadiseFauna(
             float wingGap = smoothstep(0.012, 0.035, bodyAxis);
             if (wingShape > 0.42 && bodyMask < 0.2) discard;
 
-            // Delicate radial venation ribs & sub-marginal ocelli spots
             float angle = atan(p.y * 1.15, abs(p.x));
             float veins = smoothstep(0.86, 0.99, abs(sin(angle * 7.5 + wingShape * 4.0)));
             float rim = smoothstep(0.24, 0.41, wingShape);
@@ -204,11 +206,10 @@ export function createParadiseFauna(
     const mesh = new THREE.Mesh(bflyGeo, mat);
     const homeIdx = (i * 3) % anchors.length;
     const origin = anchors[homeIdx];
-    const startPos = origin
-      .clone()
-      .add(new THREE.Vector3((Math.random() - 0.5) * 4.5, 0.45 + Math.random() * 0.95, (Math.random() - 0.5) * 4.5));
+    const startPos = origin.clone().add(new THREE.Vector3(0, 0.5, 0));
     mesh.position.copy(startPos);
-    mesh.scale.setScalar(0.74 + Math.random() * 0.22);
+    mesh.scale.setScalar(0.76 + (i % 3) * 0.08);
+    mesh.visible = false;
     group.add(mesh);
 
     butterflies.push({
@@ -216,18 +217,52 @@ export function createParadiseFauna(
       mat,
       isGlowingBlue,
       pos: startPos,
-      target: origin.clone().add(new THREE.Vector3(0, 0.45, 0)),
-      speed: 0.95 + Math.random() * 0.42,
+      target: startPos.clone(),
+      speed: 1.05 + (i % 3) * 0.22,
       yaw: Math.random() * Math.PI * 2,
       roll: 0,
-      restTimer: 1.2 + Math.random() * 3.5,
+      restTimer: 0,
       curiousTimer: 0,
-      resting: i % 2 === 1,
+      resting: false,
       phase: Math.random() * Math.PI * 2,
       homeFlowerIdx: homeIdx,
+      active: false,
+      age: 0,
+      maxLife: 7.5,
     });
-    butterflyPositions.push(startPos);
   }
+
+  let nextButterflySlot = 0;
+  const spawnInteractionButterflies = (origin: THREE.Vector3, count = 2) => {
+    const clampedCount = Math.max(1, Math.min(3, count));
+    for (let k = 0; k < clampedCount; k++) {
+      const b = butterflies[nextButterflySlot];
+      nextButterflySlot = (nextButterflySlot + 1) % butterflies.length;
+      const angle = (k / clampedCount) * Math.PI * 2 + Math.random() * 1.4;
+      const spread = 0.25 + Math.random() * 0.55;
+      const groundY = Math.max(0.2, terrainHeightAt(origin.x, origin.z));
+      b.pos.set(
+        origin.x + Math.cos(angle) * spread,
+        Math.max(origin.y, groundY) + 0.35 + k * 0.14,
+        origin.z + Math.sin(angle) * spread
+      );
+      b.target.set(
+        origin.x + Math.cos(angle + 0.6) * (2.6 + Math.random() * 2.2),
+        groundY + 1.15 + Math.random() * 1.35,
+        origin.z + Math.sin(angle + 0.6) * (2.6 + Math.random() * 2.2)
+      );
+      b.yaw = Math.atan2(b.target.x - b.pos.x, b.target.z - b.pos.z);
+      b.roll = 0;
+      b.resting = false;
+      b.restTimer = 0;
+      b.curiousTimer = 0;
+      b.active = true;
+      b.age = 0;
+      b.maxLife = 6.2 + Math.random() * 2.4;
+      b.mesh.position.copy(b.pos);
+      b.mesh.visible = true;
+    }
+  };
 
   // =========================================================================
   // 2. Graceful Soaring White Egrets (白鹭) with Articulated 2-Joint Cambered Wings
@@ -571,114 +606,70 @@ export function createParadiseFauna(
     cameraPos?: THREE.Vector3,
     cameraForward?: THREE.Vector3
   ) => {
-    // 1. Update butterflies (active during daytime/dawn/dusk when rain is low)
-    const bflyVis = THREE.MathUtils.clamp(
-      (dayFactor * 1.15 + 0.16 - nightFactor * 0.88) * (1 - rainIntensity * 0.92),
-      0,
+    // 1. Update interaction-only butterflies (0 visible unless spawned by user interaction)
+    const bflyEnvVis = THREE.MathUtils.clamp(
+      (dayFactor * 1.15 + 0.24 - nightFactor * 0.65) * (1 - rainIntensity * 0.85),
+      0.15,
       1
     );
 
-    // Keep butterflies serenely drifting over flowerbeds (no aggressive camera-lens fly-bys)
     void cameraPos;
     void cameraForward;
+    butterflyPositions.length = 0;
 
     for (const b of butterflies) {
-      const activeVis = b.isGlowingBlue
-        ? Math.max(0.74, bflyVis) * (1 - rainIntensity * 0.85)
-        : bflyVis;
-      b.mesh.visible = activeVis > 0.04;
-      if (b.halo) b.halo.visible = b.mesh.visible;
+      if (!b.active) {
+        b.mesh.visible = false;
+        continue;
+      }
+
+      b.age += dt;
+      if (b.age >= b.maxLife) {
+        b.active = false;
+        b.mesh.visible = false;
+        continue;
+      }
+
+      const fadeIn = THREE.MathUtils.smoothstep(b.age, 0, 0.45);
+      const fadeOut = 1.0 - THREE.MathUtils.smoothstep(b.age, b.maxLife - 1.35, b.maxLife);
+      const activeVis = bflyEnvVis * fadeIn * fadeOut;
+
+      b.mesh.visible = activeVis > 0.02;
       if (!b.mesh.visible) continue;
 
       b.mat.uniforms.uTime.value = elapsed + b.phase;
       b.mat.uniforms.uOpacity.value = activeVis;
+      b.mat.uniforms.uFlapAmp.value = THREE.MathUtils.damp(b.mat.uniforms.uFlapAmp.value, 1.0, 7, dt);
+      b.mat.uniforms.uFlapFreq.value = THREE.MathUtils.damp(b.mat.uniforms.uFlapFreq.value, 14.0, 7, dt);
 
-      // Scatter gently if user sweeps pointer close
-      const distPtr = b.pos.distanceTo(pointerWorld);
-      if (pointerActive > 0.25 && distPtr < 3.0) {
-        b.resting = false;
-        b.curiousTimer = 0;
-        b.restTimer = 0;
-        tmpDir.copy(b.pos).sub(pointerWorld).setY(0.7).normalize();
-        b.target.copy(b.pos).addScaledVector(tmpDir, 2.8);
+      tmpDir.copy(b.target).sub(b.pos);
+      const distT = tmpDir.length();
+      if (distT < 0.45) {
+        const nextIdx = (b.homeFlowerIdx + 1 + Math.floor(Math.random() * 4)) % anchors.length;
+        b.homeFlowerIdx = nextIdx;
+        b.target
+          .copy(anchors[nextIdx])
+          .add(new THREE.Vector3((Math.random() - 0.5) * 4.2, 0.8 + Math.random() * 1.5, (Math.random() - 0.5) * 4.2));
+      } else if (distT > 0.02) {
+        tmpDir.normalize();
+        sampleWindField(b.pos.x, b.pos.y, b.pos.z, elapsed, windStrength, tmpWind);
+        const flutter = Math.sin(elapsed * 5.2 + b.phase) * 0.42;
+        b.pos.addScaledVector(tmpDir, b.speed * dt);
+        b.pos.y += (flutter + 0.09) * dt;
+        b.pos.addScaledVector(tmpWind, 0.14 * dt);
+
+        const desiredYaw = Math.atan2(tmpDir.x, tmpDir.z);
+        const prevYaw = b.yaw;
+        b.yaw = lerpAngle(b.yaw, desiredYaw, Math.min(1, dt * 6.5));
+        const turnRate = THREE.MathUtils.clamp((b.yaw - prevYaw) * 14, -0.45, 0.45);
+        b.roll = THREE.MathUtils.damp(b.roll, -turnRate, 6, dt);
       }
 
-      // Camera-curiosity fly-by target
-      if (b.curiousTimer > 0 && cameraPos && cameraForward) {
-        b.curiousTimer -= dt;
-        tmpSide.set(-cameraForward.z, 0, cameraForward.x).normalize();
-        const swayX = Math.sin(elapsed * 1.45 + b.phase) * 0.95;
-        const swayY = Math.cos(elapsed * 1.9 + b.phase) * 0.35 - 0.18;
-        tmpCamSpot
-          .copy(cameraPos)
-          .addScaledVector(cameraForward, 2.75)
-          .addScaledVector(tmpSide, swayX);
-        tmpCamSpot.y += swayY;
-        const minGround = terrainHeightAt(tmpCamSpot.x, tmpCamSpot.z) + 0.55;
-        if (tmpCamSpot.y < minGround) tmpCamSpot.y = minGround;
-        b.target.copy(tmpCamSpot);
-      }
-
-      if (b.resting) {
-        b.restTimer -= dt;
-        b.mat.uniforms.uFlapAmp.value = THREE.MathUtils.damp(b.mat.uniforms.uFlapAmp.value, 0.2, 6, dt);
-        b.mat.uniforms.uFlapFreq.value = THREE.MathUtils.damp(b.mat.uniforms.uFlapFreq.value, 3.0, 6, dt);
-        b.roll = THREE.MathUtils.damp(b.roll, 0, 5, dt);
-        if (b.restTimer <= 0) {
-          b.resting = false;
-          const nextIdx = (b.homeFlowerIdx + 1 + Math.floor(Math.random() * 4)) % anchors.length;
-          b.homeFlowerIdx = nextIdx;
-          b.target
-            .copy(anchors[nextIdx])
-            .add(new THREE.Vector3((Math.random() - 0.5) * 3.5, 0.4 + Math.random() * 1.5, (Math.random() - 0.5) * 3.5));
-        }
-      } else {
-        b.mat.uniforms.uFlapAmp.value = THREE.MathUtils.damp(b.mat.uniforms.uFlapAmp.value, 1.0, 7, dt);
-        b.mat.uniforms.uFlapFreq.value = THREE.MathUtils.damp(b.mat.uniforms.uFlapFreq.value, 14.2, 7, dt);
-
-        tmpDir.copy(b.target).sub(b.pos);
-        const distT = tmpDir.length();
-        if (distT < 0.34 && b.curiousTimer <= 0) {
-          if (Math.random() > 0.45) {
-            b.resting = true;
-            b.restTimer = 1.6 + Math.random() * 2.8;
-          } else {
-            const nextIdx = (b.homeFlowerIdx + 1 + Math.floor(Math.random() * 5)) % anchors.length;
-            b.homeFlowerIdx = nextIdx;
-            b.target
-              .copy(anchors[nextIdx])
-              .add(new THREE.Vector3((Math.random() - 0.5) * 4.5, 0.5 + Math.random() * 1.6, (Math.random() - 0.5) * 4.5));
-          }
-        } else if (distT > 0.02) {
-          tmpDir.normalize();
-          sampleWindField(b.pos.x, b.pos.y, b.pos.z, elapsed, windStrength, tmpWind);
-          const flutter = Math.sin(elapsed * 4.8 + b.phase) * 0.36;
-          const flySpeed = b.curiousTimer > 0 ? Math.min(2.6, b.speed * 1.45) : b.speed;
-          b.pos.addScaledVector(tmpDir, flySpeed * dt);
-          b.pos.y += flutter * dt;
-          b.pos.addScaledVector(tmpWind, 0.14 * dt);
-
-          const desiredYaw = Math.atan2(tmpDir.x, tmpDir.z);
-          const prevYaw = b.yaw;
-          b.yaw = lerpAngle(b.yaw, desiredYaw, Math.min(1, dt * 6.5));
-          const turnRate = THREE.MathUtils.clamp((b.yaw - prevYaw) * 14, -0.45, 0.45);
-          b.roll = THREE.MathUtils.damp(b.roll, -turnRate, 6, dt);
-        }
-      }
-
-      const groundFloor = Math.max(0.25, terrainHeightAt(b.pos.x, b.pos.z) + 0.28);
+      const groundFloor = Math.max(0.25, terrainHeightAt(b.pos.x, b.pos.z) + 0.3);
       if (b.pos.y < groundFloor) b.pos.y = groundFloor;
       b.mesh.position.copy(b.pos);
       b.mesh.rotation.set(0, b.yaw, b.roll);
-
-      if (b.halo && b.haloMat) {
-        b.halo.position.copy(b.pos);
-        const pulse = 0.72 + 0.28 * Math.sin(elapsed * 4.5 + b.phase);
-        const nightBoost = THREE.MathUtils.lerp(0.65, 1.0, nightFactor);
-        b.haloMat.opacity = activeVis * pulse * nightBoost * 0.78;
-        const sc = 0.78 + 0.24 * pulse;
-        b.halo.scale.set(sc, sc, sc);
-      }
+      butterflyPositions.push(b.pos);
     }
 
     // 2. Update graceful soaring White Egrets across valley sky
@@ -778,6 +769,7 @@ export function createParadiseFauna(
   return {
     group,
     update,
+    spawnInteractionButterflies,
     butterflyPositions,
     dispose: () => {
       geometries.forEach((g) => g.dispose());

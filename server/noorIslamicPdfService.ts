@@ -696,19 +696,32 @@ async function runFastLibraryAiText(
   imageBase64?: string,
   speed: 'fast' | 'deep' = 'fast'
 ): Promise<string> {
-  const res = await runUnifiedAiTurn({
-    prompt,
-    systemInstruction,
-    imageBase64,
-    maxTokens,
-    speed,
-    mode: 'library-reading',
-    subjectKey: `ip:${req.ip || 'unknown'}`,
-  });
-  if (res.success && res.content.trim()) {
-    return res.content.trim();
+  const controller = new AbortController();
+  const resRef = req.res;
+  const onClose = () => {
+    if (resRef && !resRef.writableEnded) {
+      controller.abort();
+    }
+  };
+  resRef?.once('close', onClose);
+  try {
+    const res = await runUnifiedAiTurn({
+      prompt,
+      systemInstruction,
+      imageBase64,
+      maxTokens,
+      speed,
+      mode: 'library-reading',
+      subjectKey: `ip:${req.ip || 'unknown'}`,
+      signal: controller.signal,
+    });
+    if (res.success && res.content.trim()) {
+      return res.content.trim();
+    }
+    throw new Error(res.errorMessage || 'ONE AI 阅读引擎暂忙，请稍后重试。');
+  } finally {
+    resRef?.off('close', onClose);
   }
-  throw new Error(res.errorMessage || 'ONE AI 阅读引擎暂忙，请稍后重试。');
 }
 
 export function registerNoorIslamicLibraryRoutes(

@@ -10,6 +10,7 @@ import type {
   VideoItem,
 } from '../../types/index.ts';
 import { ParadiseWorld3D } from '../paradise/ParadiseWorld3D.tsx';
+import { HomeBottomNav } from './HomeBottomNav.tsx';
 
 type Props = {
   lang: Language;
@@ -39,13 +40,26 @@ export const OneHome: React.FC<Props> = ({
   onImmersiveChange,
 }) => {
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden bg-gradient-to-b from-[#17365c] via-[#1f4859] to-[#23402e]">
-      <ParadiseWorld3D
-        lang={lang}
-        onSelectTab={onSelectTab}
-        immersive={immersive}
-        onImmersiveChange={onImmersiveChange}
-      />
+    <main
+      className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#17365c] ${
+        immersive ? '' : 'pt-[calc(3rem+env(safe-area-inset-top))] sm:pt-[calc(3.25rem+env(safe-area-inset-top))]'
+      }`}
+    >
+      <div className="relative min-h-0 flex-1 w-full overflow-hidden">
+        <ParadiseWorld3D
+          lang={lang}
+          onSelectTab={onSelectTab}
+          immersive={immersive}
+          onImmersiveChange={onImmersiveChange}
+        />
+      </div>
+      {!immersive && (
+        <HomeBottomNav
+          lang={lang}
+          currentTab="globe"
+          onSelectTab={onSelectTab}
+        />
+      )}
     </main>
   );
 };

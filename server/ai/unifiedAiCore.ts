@@ -46,7 +46,10 @@ export function isGeminiModelInCooldown(model: string): boolean {
   return true;
 }
 
-export function recordGeminiModelFailure(model: string, err: any): { isQuotaError: boolean; isNotFound: boolean } {
+export function recordGeminiModelFailure(
+  model: string,
+  err: any
+): { isQuotaError: boolean; isNotFound: boolean; isTransient: boolean } {
   const msg = String(err?.message || err || '');
   const status = Number(err?.status || err?.code || 0);
   const isQuotaError =
@@ -59,6 +62,12 @@ export function recordGeminiModelFailure(model: string, err: any): { isQuotaErro
     msg.includes('NOT_FOUND') ||
     msg.includes('"code":404') ||
     msg.includes('is no longer available');
+  const isTransient =
+    status === 503 ||
+    status === 504 ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('DEADLINE_EXCEEDED') ||
+    msg.includes('Gemini timeout');
 
   if (isQuotaError) {
     // Parse retryDelay if provided, capped between 60s and 20m so key upgrades recover quickly
@@ -68,9 +77,11 @@ export function recordGeminiModelFailure(model: string, err: any): { isQuotaErro
     modelCooldownUntil.set(model, Date.now() + cooldownMs);
   } else if (isNotFound) {
     modelCooldownUntil.set(model, Date.now() + 60 * 60 * 1000);
+  } else if (isTransient) {
+    modelCooldownUntil.set(model, Date.now() + 45 * 1000);
   }
 
-  return { isQuotaError, isNotFound };
+  return { isQuotaError, isNotFound, isTransient };
 }
 
 export function hasUnifiedLiveEngine(): boolean {
@@ -97,11 +108,12 @@ function buildGeminiContents(req: UnifiedAiRequest): Array<{ role: 'user' | 'mod
 
   const userParts: any[] = [{ text: req.prompt }];
   if (req.imageBase64) {
-    const cleanImg = req.imageBase64.replace(/^data:image\/[a-z+]+;base64,/i, '').trim();
+    const parsedImg = parseDataUrl(req.imageBase64);
+    const cleanImg = (parsedImg ? parsedImg.data : req.imageBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')).trim();
     if (cleanImg.length > 64) {
       userParts.push({
         inlineData: {
-          mimeType: req.imageMimeType || 'image/jpeg',
+          mimeType: req.imageMimeType || parsedImg?.mimeType || 'image/jpeg',
           data: cleanImg,
         },
       });
@@ -169,12 +181,17 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     req.imageBase64 || (Array.isArray(req.attachments) && req.attachments.length > 0)
   );
   const maxOutputTokens = req.maxTokens ?? (req.speed === 'deep' ? 2000 : 1200);
-  // Generous timeouts so Vision OCR/translation and Gemini 4 thinking never abort prematurely at 14s
-  const perAttemptTimeoutMs = hasVisualInput
-    ? 48_000
+  // Idle/first-chunk timeout resets as chunks stream in; hard timeout caps total attempt duration
+  const idleTimeoutMs = hasVisualInput
+    ? 45_000
     : req.speed === 'deep'
       ? 42_000
       : 30_000;
+  const hardTimeoutMs = hasVisualInput
+    ? 90_000
+    : req.speed === 'deep'
+      ? 65_000
+      : 45_000;
   let sawQuotaExhausted = false;
 
   if (gemini) {
@@ -200,55 +217,58 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       if (req.signal) {
         req.signal.addEventListener('abort', onParentAbort, { once: true });
       }
-      const timeoutHandle = setTimeout(() => attemptController.abort(), perAttemptTimeoutMs);
+      let timedOutReason = '';
+      let idleHandle: ReturnType<typeof setTimeout> | null = null;
+      const resetIdleTimer = () => {
+        if (idleHandle) clearTimeout(idleHandle);
+        idleHandle = setTimeout(() => {
+          timedOutReason = `Gemini timeout (${idleTimeoutMs}ms idle)`;
+          attemptController.abort();
+        }, idleTimeoutMs);
+      };
+      resetIdleTimer();
+      const hardHandle = setTimeout(() => {
+        timedOutReason = `Gemini timeout (${hardTimeoutMs}ms total)`;
+        attemptController.abort();
+      }, hardTimeoutMs);
 
       try {
         const config = buildModelConfig(model, req, maxOutputTokens, attemptController.signal);
 
-        if (req.onDelta) {
-          const stream = await gemini.models.generateContentStream({
-            model,
-            contents,
-            config,
-          });
-          let fullText = '';
-          for await (const chunk of stream) {
-            if (req.signal?.aborted) break;
-            if (attemptController.signal.aborted) {
-              throw new Error(`Gemini timeout (${perAttemptTimeoutMs}ms)`);
-            }
-            const piece = chunk.text || '';
-            if (piece) {
-              fullText += piece;
-              req.onDelta(piece);
-            }
+        // Stream internally for both streaming and non-streaming requests so active
+        // Vision OCR / translation generations refresh liveness instead of aborting mid-output.
+        const stream = await gemini.models.generateContentStream({
+          model,
+          contents,
+          config,
+        });
+        let fullText = '';
+        let totalTokens = 0;
+        for await (const chunk of stream) {
+          if (req.signal?.aborted) break;
+          if (attemptController.signal.aborted) {
+            throw new Error(timedOutReason || `Gemini timeout (${idleTimeoutMs}ms)`);
           }
-          if (fullText.trim()) {
-            return {
-              success: true,
-              content: fullText.trim(),
-              tokens: Math.max(1, Math.ceil((req.prompt.length + fullText.length) / 2.8)),
-              modelLabel: 'ONE AI',
-            };
+          resetIdleTimer();
+          const usageTotal = (chunk as any)?.usageMetadata?.totalTokenCount;
+          if (typeof usageTotal === 'number' && usageTotal > totalTokens) {
+            totalTokens = usageTotal;
           }
-        } else {
-          const resp = await gemini.models.generateContent({
-            model,
-            contents,
-            config,
-          });
-          const text = (resp.text || '').trim();
-          if (text) {
-            const totalTokens =
-              resp.usageMetadata?.totalTokenCount ||
-              Math.max(1, Math.ceil((req.prompt.length + text.length) / 2.8));
-            return {
-              success: true,
-              content: text,
-              tokens: totalTokens,
-              modelLabel: 'ONE AI',
-            };
+          const piece = chunk.text || '';
+          if (piece) {
+            fullText += piece;
+            req.onDelta?.(piece);
           }
+        }
+        if (fullText.trim()) {
+          return {
+            success: true,
+            content: fullText.trim(),
+            tokens:
+              totalTokens ||
+              Math.max(1, Math.ceil((req.prompt.length + fullText.length) / 2.8)),
+            modelLabel: 'ONE AI',
+          };
         }
       } catch (err: any) {
         if (req.signal?.aborted) {
@@ -257,7 +277,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           throw abortErr;
         }
         const effectiveErr = attemptController.signal.aborted
-          ? new Error(`Gemini timeout (${perAttemptTimeoutMs}ms)`)
+          ? new Error(timedOutReason || `Gemini timeout (${idleTimeoutMs}ms)`)
           : err;
         const { isQuotaError } = recordGeminiModelFailure(model, effectiveErr);
         if (isQuotaError) sawQuotaExhausted = true;
@@ -269,7 +289,8 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           );
         }
       } finally {
-        clearTimeout(timeoutHandle);
+        if (idleHandle) clearTimeout(idleHandle);
+        clearTimeout(hardHandle);
         if (req.signal) {
           req.signal.removeEventListener('abort', onParentAbort);
         }

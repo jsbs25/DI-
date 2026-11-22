@@ -1,5 +1,6 @@
-export type ReaderBgPresetId = 'white' | 'warm' | 'cream' | 'night' | 'custom';
+export type ReaderBgPresetId = 'white' | 'warm' | 'cream' | 'dark' | 'black' | 'night' | 'custom';
 export type ReaderFontFamilyId =
+  | 'system'
   | 'serif_zh'
   | 'sans_zh'
   | 'kai_zh'
@@ -8,31 +9,38 @@ export type ReaderFontFamilyId =
   | 'tajawal_ar'
   | 'plex_ar'
   | 'georgia_en'
-  | 'sf_en';
+  | 'sf_en'
+  | 'custom';
 export type ReaderAlignMode = 'left' | 'justify';
 export type ReaderMarginMode = 'compact' | 'standard' | 'generous';
 export type ReaderWidthMode = 'narrow' | 'standard' | 'wide';
-export type ReaderLayoutMode = 'scroll' | 'paged';
+export type ReaderLayoutMode = 'scroll' | 'paged' | 'single' | 'spread';
+export type ReaderDirectionMode = 'auto' | 'ltr' | 'rtl';
 
 export interface ReaderPreferences {
   fontSize: number; // 14..34
   fontFamily: ReaderFontFamilyId;
+  customFontFamily: string;
   textColor: string; // '' means preset default
   bgPreset: ReaderBgPresetId;
   customBgColor: string;
   lineHeight: number; // 1.4..2.4
+  letterSpacing: number; // 0..0.14 (em; auto-forced to 0 for Arabic/RTL)
   paragraphSpacing: number; // 0.6..2.2 (em)
   marginMode: ReaderMarginMode;
   widthMode: ReaderWidthMode;
   align: ReaderAlignMode;
   layoutMode: ReaderLayoutMode;
+  readingDirection: ReaderDirectionMode;
 }
 
 export interface BookBookmarkItem {
   id: string;
   pageNumber: number;
+  cfi?: string;
   label: string;
   excerpt: string;
+  note?: string;
   createdAt: string;
 }
 
@@ -42,54 +50,75 @@ export interface BookProgressRecord {
   sourceUrl?: string;
   pageNumber: number;
   totalPages: number;
+  chapterId?: string;
+  chapterTitle?: string;
+  cfi?: string;
   scrollRatio: number; // 0..1 within current section/document
   progressPct: number; // 0..100
   bookmarks: BookBookmarkItem[];
   updatedAt: string;
 }
 
+export interface PendingProgressSyncItem {
+  bookId: string;
+  kind: 'book' | 'epub';
+  endpoint: string;
+  body: Record<string, unknown>;
+  clientUpdatedAt: string;
+}
+
 export const READER_BG_PRESETS: Record<
-  Exclude<ReaderBgPresetId, 'custom'>,
+  Exclude<ReaderBgPresetId, 'custom' | 'night'>,
   { label: string; bg: string; paper: string; surface: string; ink: string; muted: string; border: string; isDark: boolean }
 > = {
   white: {
     label: '纯白',
-    bg: '#F3F3F5',
+    bg: '#F4F4F6',
     paper: '#FFFFFF',
-    surface: '#F7F7F8',
-    ink: '#1A1C1E',
+    surface: '#F6F6F8',
+    ink: '#1C1E21',
     muted: '#6E7178',
-    border: 'rgba(28, 30, 33, 0.1)',
+    border: 'rgba(28, 30, 33, 0.10)',
     isDark: false,
   },
   warm: {
-    label: '典籍纸张',
-    bg: '#EDE6D8',
-    paper: '#FCF9F2',
-    surface: '#F3EDE0',
-    ink: '#1B1713',
-    muted: '#8B7557',
-    border: '#DDD4C0',
+    label: '米色',
+    bg: '#EFECE4',
+    paper: '#FAF7F0',
+    surface: '#F2ECE0',
+    ink: '#211C16',
+    muted: '#7B6E5B',
+    border: '#DFD7C6',
     isDark: false,
   },
   cream: {
-    label: '米黄护眼',
-    bg: '#E5DAC2',
-    paper: '#F5EEDB',
-    surface: '#EBE1C9',
-    ink: '#261E14',
-    muted: '#816D51',
-    border: '#D4C5A6',
+    label: '羊皮纸',
+    bg: '#E6DBC5',
+    paper: '#F3E9D2',
+    surface: '#E9DDC2',
+    ink: '#2C2318',
+    muted: '#7E6A4E',
+    border: '#D4C3A3',
     isDark: false,
   },
-  night: {
-    label: '深色夜间',
-    bg: '#0E1117',
-    paper: '#151A23',
-    surface: '#1C222E',
+  dark: {
+    label: '深色',
+    bg: '#161920',
+    paper: '#1E232D',
+    surface: '#262C38',
     ink: '#E7E4DC',
-    muted: '#949CA8',
+    muted: '#9AA3B0',
     border: 'rgba(231, 228, 220, 0.12)',
+    isDark: true,
+  },
+  black: {
+    label: '纯黑',
+    bg: '#000000',
+    paper: '#0A0A0D',
+    surface: '#15151A',
+    ink: '#E2E2E7',
+    muted: '#8D8D96',
+    border: 'rgba(255, 255, 255, 0.12)',
     isDark: true,
   },
 };
@@ -97,14 +126,22 @@ export const READER_BG_PRESETS: Record<
 export const READER_FONT_FAMILIES: Array<{
   id: ReaderFontFamilyId;
   label: string;
-  script: 'zh' | 'ar' | 'en';
+  script: 'zh' | 'ar' | 'en' | 'system';
   langTag: string;
   sample: string;
   css: string;
 }> = [
   {
+    id: 'system',
+    label: '系统默认',
+    script: 'system',
+    langTag: '默认',
+    sample: 'Aa',
+    css: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", system-ui, sans-serif',
+  },
+  {
     id: 'serif_zh',
-    label: '人文宋体',
+    label: '典雅宋体',
     script: 'zh',
     langTag: '中文',
     sample: '宋',
@@ -156,7 +193,7 @@ export const READER_FONT_FAMILIES: Array<{
     script: 'ar',
     langTag: 'العربية',
     sample: 'أبجد',
-    css: '"IBM Plex Sans Arabic", "Cairo", sans-serif',
+    css: '"IBM Plex Sans Arabic", "Noto Naskh Arabic", "Geeza Pro", sans-serif',
   },
   {
     id: 'georgia_en',
@@ -175,6 +212,13 @@ export const READER_FONT_FAMILIES: Array<{
     css: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", system-ui, sans-serif',
   },
 ];
+
+export function sanitizeCustomFontName(raw: string): string {
+  return String(raw || '')
+    .replace(/[^a-zA-Z0-9\u4e00-\u9fff\u0600-\u06ff\s\-_]/g, '')
+    .trim()
+    .slice(0, 64);
+}
 
 export function isArabicReaderFont(fontId: ReaderFontFamilyId): boolean {
   return (
@@ -195,21 +239,39 @@ export const TEXT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
 ];
 
 export const DEFAULT_READER_PREFS: ReaderPreferences = {
-  fontSize: 20,
+  fontSize: 19,
   fontFamily: 'serif_zh',
+  customFontFamily: '',
   textColor: '',
   bgPreset: 'warm',
-  customBgColor: '#FCF9F2',
-  lineHeight: 1.95,
-  paragraphSpacing: 1.1,
+  customBgColor: '#FAF7F0',
+  lineHeight: 1.85,
+  letterSpacing: 0,
+  paragraphSpacing: 1.05,
   marginMode: 'standard',
   widthMode: 'standard',
   align: 'justify',
-  layoutMode: 'paged',
+  layoutMode: 'single',
+  readingDirection: 'auto',
 };
 
 const PREFS_KEY = 'earth_one_reader_prefs:v2';
 const PROGRESS_KEY = 'earth_one_reader_progress:v2';
+const PENDING_SYNC_KEY = 'earth_one_reader_pending_sync:v1';
+
+export function normalizeLayoutMode(mode: ReaderLayoutMode | string | undefined): 'single' | 'spread' | 'scroll' {
+  if (mode === 'scroll') return 'scroll';
+  if (mode === 'spread') return 'spread';
+  return 'single';
+}
+
+export function normalizeBgPreset(preset: ReaderBgPresetId | string | undefined): Exclude<ReaderBgPresetId, 'night'> {
+  if (preset === 'night') return 'dark';
+  if (preset === 'white' || preset === 'warm' || preset === 'cream' || preset === 'dark' || preset === 'black' || preset === 'custom') {
+    return preset;
+  }
+  return 'warm';
+}
 
 export function loadReaderPreferences(): ReaderPreferences {
   try {
@@ -219,8 +281,16 @@ export function loadReaderPreferences(): ReaderPreferences {
     return {
       ...DEFAULT_READER_PREFS,
       ...parsed,
+      bgPreset: normalizeBgPreset(parsed?.bgPreset),
+      layoutMode: normalizeLayoutMode(parsed?.layoutMode),
+      readingDirection:
+        parsed?.readingDirection === 'ltr' || parsed?.readingDirection === 'rtl'
+          ? parsed.readingDirection
+          : 'auto',
+      customFontFamily: sanitizeCustomFontName(parsed?.customFontFamily || ''),
       fontSize: Math.min(34, Math.max(14, Number(parsed?.fontSize || DEFAULT_READER_PREFS.fontSize))),
       lineHeight: Math.min(2.4, Math.max(1.4, Number(parsed?.lineHeight || DEFAULT_READER_PREFS.lineHeight))),
+      letterSpacing: Math.min(0.14, Math.max(0, Number(parsed?.letterSpacing ?? 0))),
       paragraphSpacing: Math.min(2.2, Math.max(0.5, Number(parsed?.paragraphSpacing || DEFAULT_READER_PREFS.paragraphSpacing))),
     };
   } catch {
@@ -248,27 +318,34 @@ export function isHexColorDark(hex: string): boolean {
 }
 
 export function resolveReaderPalette(prefs: ReaderPreferences) {
-  if (prefs.bgPreset === 'custom') {
-    const paper = /^#[0-9a-fA-F]{6}$/.test(prefs.customBgColor) ? prefs.customBgColor : '#FCF9F2';
+  const normalized = normalizeBgPreset(prefs.bgPreset);
+  if (normalized === 'custom') {
+    const paper = /^#[0-9a-fA-F]{6}$/.test(prefs.customBgColor) ? prefs.customBgColor : '#FAF7F0';
     const isDark = isHexColorDark(paper);
     return {
       bg: isDark ? '#0E1117' : '#EDE6D8',
       paper,
-      surface: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
+      surface: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.045)',
       ink: prefs.textColor || (isDark ? '#ECEAE2' : '#1B1713'),
       muted: isDark ? '#A0A7B0' : '#8B7557',
       border: isDark ? 'rgba(255,255,255,0.12)' : '#DDD4C0',
       isDark,
     };
   }
-  const base = READER_BG_PRESETS[prefs.bgPreset] || READER_BG_PRESETS.warm;
+  const base = READER_BG_PRESETS[normalized] || READER_BG_PRESETS.warm;
   return {
     ...base,
     ink: prefs.textColor || base.ink,
   };
 }
 
-export function resolveFontCss(fontId: ReaderFontFamilyId): string {
+export function resolveFontCss(fontId: ReaderFontFamilyId, customFontFamily?: string): string {
+  if (fontId === 'custom') {
+    const clean = sanitizeCustomFontName(customFontFamily || '');
+    if (clean) {
+      return `"${clean}", "Songti SC", "Noto Naskh Arabic", Georgia, serif`;
+    }
+  }
   return READER_FONT_FAMILIES.find((f) => f.id === fontId)?.css || READER_FONT_FAMILIES[0].css;
 }
 
@@ -288,10 +365,18 @@ export function resolveHorizontalPadding(mode: ReaderMarginMode): string {
     case 'compact':
       return 'clamp(14px, 3vw, 24px)';
     case 'generous':
-      return 'clamp(28px, 7vw, 64px)';
+      return 'clamp(28px, 7vw, 68px)';
     default:
       return 'clamp(20px, 5vw, 44px)';
   }
+}
+
+export function isTimestampNewer(candidateIso?: string | null, baselineIso?: string | null): boolean {
+  const cMs = candidateIso ? Date.parse(candidateIso) : NaN;
+  const bMs = baselineIso ? Date.parse(baselineIso) : NaN;
+  if (!Number.isFinite(cMs)) return false;
+  if (!Number.isFinite(bMs)) return true;
+  return cMs > bMs;
 }
 
 function readAllProgressMap(): Record<string, BookProgressRecord> {
@@ -310,17 +395,28 @@ export function loadBookProgress(bookKey: string): BookProgressRecord | null {
   return map[bookKey] || null;
 }
 
+/**
+ * Saves reading progress locally while guaranteeing that an older timestamp
+ * can never overwrite a newer reading position.
+ */
 export function saveBookProgress(record: BookProgressRecord): void {
   try {
     const map = readAllProgressMap();
+    const existing = map[record.bookKey];
+    if (existing?.updatedAt && record.updatedAt && !isTimestampNewer(record.updatedAt, existing.updatedAt)) {
+      const existingMs = Date.parse(existing.updatedAt);
+      const nextMs = Date.parse(record.updatedAt);
+      if (Number.isFinite(existingMs) && Number.isFinite(nextMs) && nextMs + 1000 < existingMs) {
+        return;
+      }
+    }
     map[record.bookKey] = record;
-    // Keep most recent 80 books
     const entries = Object.entries(map)
       .sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''))
-      .slice(0, 80);
+      .slice(0, 120);
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
-    // ignore
+    // ignore storage errors
   }
 }
 
@@ -329,4 +425,73 @@ export function listRecentReadingHistory(limit = 12): BookProgressRecord[] {
   return Object.values(map)
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
     .slice(0, limit);
+}
+
+// ============================================================================
+// Offline-Resilient Cross-Device Reading Progress Sync Queue
+// ============================================================================
+
+function readPendingSyncMap(): Record<string, PendingProgressSyncItem> {
+  try {
+    const raw = localStorage.getItem(PENDING_SYNC_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePendingSyncMap(map: Record<string, PendingProgressSyncItem>): void {
+  try {
+    localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function queuePendingProgressSync(item: PendingProgressSyncItem): void {
+  const map = readPendingSyncMap();
+  const key = `${item.kind}:${item.bookId}`;
+  const existing = map[key];
+  if (existing && !isTimestampNewer(item.clientUpdatedAt, existing.clientUpdatedAt)) {
+    return;
+  }
+  map[key] = item;
+  writePendingSyncMap(map);
+}
+
+export async function flushPendingProgressSync(authHeaders?: Record<string, string>): Promise<number> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+  const map = readPendingSyncMap();
+  const entries = Object.entries(map);
+  if (entries.length === 0) return 0;
+
+  let synced = 0;
+  for (const [key, item] of entries) {
+    try {
+      const res = await fetch(item.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(authHeaders || {}) },
+        body: JSON.stringify({ ...item.body, clientUpdatedAt: item.clientUpdatedAt }),
+      });
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 408 && res.status !== 429)) {
+        delete map[key];
+        synced += 1;
+      }
+    } catch {
+      // Keep queued for next reconnect
+    }
+  }
+  writePendingSyncMap(map);
+  return synced;
+}
+
+let onlineSyncListenerBound = false;
+export function ensureOfflineProgressSyncListener(): void {
+  if (onlineSyncListenerBound || typeof window === 'undefined') return;
+  onlineSyncListenerBound = true;
+  window.addEventListener('online', () => {
+    void flushPendingProgressSync();
+  });
 }

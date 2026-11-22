@@ -2464,11 +2464,22 @@ class DataStore {
       scrollRatio?: number;
       segmentIndex?: number;
       cfi?: string;
+      clientUpdatedAt?: string;
     }
   ): BookShelfItem {
     const now = new Date().toISOString();
     let item = this.bookShelf.find(s => s.userId === userId && s.bookId === bookId);
     const clampedProgress = Math.min(100, Math.max(0, Math.round(Number(payload.progress) || 0)));
+
+    // Never allow a stale/offline older record to overwrite a newer server reading position
+    if (item && payload.clientUpdatedAt) {
+      const incomingMs = Date.parse(payload.clientUpdatedAt);
+      const existingMs = Date.parse(item.updatedAt || '');
+      if (Number.isFinite(incomingMs) && Number.isFinite(existingMs) && incomingMs + 1000 < existingMs) {
+        return item;
+      }
+    }
+
     if (!item) {
       item = {
         id: `shelf_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
@@ -2501,7 +2512,12 @@ class DataStore {
     if (typeof payload.cfi === 'string' && payload.cfi.trim()) {
       item.lastReadEpubCfi = payload.cfi.trim();
     }
-    item.updatedAt = now;
+    const incomingMs = payload.clientUpdatedAt ? Date.parse(payload.clientUpdatedAt) : NaN;
+    const nowMs = Date.now();
+    item.updatedAt =
+      Number.isFinite(incomingMs) && incomingMs <= nowMs + 60_000
+        ? new Date(Math.max(incomingMs, Date.parse(item.updatedAt || '') || 0)).toISOString()
+        : now;
 
     if (item.progress >= 99 && item.status !== 'finished') {
       item.status = 'finished';
@@ -2518,9 +2534,22 @@ class DataStore {
     return item;
   }
 
-  updateBookShelfEpubReadingState(userId: string, bookId: string, cfi: string, progress: number): BookShelfItem | null {
+  updateBookShelfEpubReadingState(
+    userId: string,
+    bookId: string,
+    cfi: string,
+    progress: number,
+    clientUpdatedAt?: string
+  ): BookShelfItem | null {
     const item = this.bookShelf.find(s => s.userId === userId && s.bookId === bookId);
     if (!item) return null;
+    if (clientUpdatedAt) {
+      const incomingMs = Date.parse(clientUpdatedAt);
+      const existingMs = Date.parse(item.updatedAt || '');
+      if (Number.isFinite(incomingMs) && Number.isFinite(existingMs) && incomingMs + 1000 < existingMs) {
+        return item;
+      }
+    }
     item.lastReadEpubCfi = cfi;
     item.progress = Math.min(100, Math.max(0, progress));
     item.updatedAt = new Date().toISOString();

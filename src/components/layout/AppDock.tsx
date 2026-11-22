@@ -26,7 +26,7 @@ export const AppDock: React.FC<Props> = ({ currentTab, onSelectTab, lang, hidden
       {/* Desktop Left Paradise Spatial Dock */}
       <nav
         aria-label={lang === 'zh' ? '主空间导航' : 'Primary spatial dock'}
-        className={`pointer-events-auto fixed left-3 top-1/2 z-50 hidden max-h-[calc(100dvh-6rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-2xl border border-[#244e41]/14 dark:border-[#d6b77f]/16 bg-[#faf7f0]/88 dark:bg-[#111b26]/86 p-1.5 backdrop-blur-2xl saturate-150 shadow-[0_14px_38px_rgba(24,42,33,0.14)] dark:shadow-[0_20px_50px_rgba(4,9,16,0.58)] [scrollbar-width:none] ${hideDesktopDock ? 'hidden' : 'md:flex'}`}
+        className={`pointer-events-auto fixed left-3 top-1/2 z-50 hidden max-h-[calc(100dvh-6rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-2xl border border-[#244e41]/14 dark:border-[#d6b77f]/16 bg-[#faf7f0] dark:bg-[#111b26] p-1.5 shadow-[0_14px_38px_rgba(24,42,33,0.14)] dark:shadow-[0_20px_50px_rgba(4,9,16,0.58)] [scrollbar-width:none] ${hideDesktopDock ? 'hidden' : 'md:flex'}`}
       >
         {items.map((it) => {
           const Icon = it.icon as any;
@@ -78,7 +78,7 @@ export const AppDock: React.FC<Props> = ({ currentTab, onSelectTab, lang, hidden
         aria-label={lang === 'zh' ? '移动端主导航' : 'Mobile spatial dock'}
         className={`pointer-events-auto fixed inset-x-0 bottom-0 z-50 ${hideMobileDock ? 'hidden' : 'md:hidden'}`}
       >
-        <div className="mx-auto flex max-w-xl items-center justify-around border-t border-[#244e41]/12 dark:border-[#d6b77f]/15 bg-[#faf7f0]/90 dark:bg-[#111b26]/88 px-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-2xl saturate-150 shadow-sm">
+        <div className="mx-auto flex max-w-xl items-center justify-around border-t border-[#244e41]/12 dark:border-[#d6b77f]/15 bg-[#faf7f0] dark:bg-[#111b26] px-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 shadow-sm">
           {items.slice(0, 5).map((it) => {
             const Icon = it.icon as any;
             const active = currentTab === it.tab;
@@ -122,8 +122,8 @@ export const AppDock: React.FC<Props> = ({ currentTab, onSelectTab, lang, hidden
       {/* Spatial Module Matrix Drawer */}
       <Drawer.Root open={moreOpen} onOpenChange={setMoreOpen}>
         <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-[70] bg-[#0e1920]/45 dark:bg-black/65 backdrop-blur-sm" />
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-[71] mt-24 flex max-h-[82vh] flex-col rounded-t-[26px] border-t border-[#244e41]/16 dark:border-[#d6b77f]/18 bg-[#faf7f0]/98 dark:bg-[#111b26]/98 outline-none backdrop-blur-xl shadow-[0_-16px_48px_rgba(12,24,18,0.28)]">
+          <Drawer.Overlay className="fixed inset-0 z-[70] bg-[#0e1920]/45 dark:bg-black/65" />
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-[71] mt-24 flex max-h-[82vh] flex-col rounded-t-[26px] border-t border-[#244e41]/16 dark:border-[#d6b77f]/18 bg-[#faf7f0] dark:bg-[#111b26] outline-none shadow-[0_-16px_48px_rgba(12,24,18,0.28)]">
             <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[#244e41]/20 dark:bg-[#d6b77f]/25" />
             <div className="flex items-center justify-between px-5 py-3.5">
               <div className="flex items-center gap-2.5">

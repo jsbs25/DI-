@@ -169,16 +169,12 @@ html.dark {
 
 @layer components {
   .eo-glass {
-    background: var(--color-hud-surface);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+    background: var(--color-one-surface);
     border: 1px solid var(--color-one-border);
     box-shadow: var(--shadow-one-sm);
   }
   .eo-glass-strong {
-    background: var(--color-hud-surface-strong);
-    backdrop-filter: blur(22px);
-    -webkit-backdrop-filter: blur(22px);
+    background: var(--color-one-surface-elevated);
     border: 1px solid var(--color-one-border-strong);
     box-shadow: var(--shadow-one-md);
   }
@@ -352,4 +348,61 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
   animation: one-aurora-spin 4.2s linear infinite;
   will-change: transform;
 }
+
+/* ============================================================================
+ * EARTH ONE Professional Digital Reader — PDF.js TextLayer & Arabic RTL Shaping
+ * ============================================================================ */
+.earth-pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.earth-pdf-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.earth-pdf-text-layer ::selection {
+  background: rgba(36, 120, 100, 0.28);
+  color: transparent;
+}
+
+.earth-pdf-text-layer .earth-pdf-match {
+  background: rgba(250, 204, 21, 0.42);
+  border-radius: 2px;
+  color: transparent;
+}
+
+.earth-pdf-text-layer .earth-pdf-match-active {
+  background: rgba(249, 115, 22, 0.56);
+  border-radius: 2px;
+  color: transparent;
+}
+
+.earth-arabic-prose {
+  direction: rtl;
+  unicode-bidi: plaintext;
+  letter-spacing: 0 !important;
+  font-feature-settings: "liga" 1, "calt" 1, "mark" 1, "mkmk" 1, "kern" 1;
+  font-variant-ligatures: common-ligatures contextual;
+  text-rendering: optimizeLegibility;
+}
+
+.earth-arabic-prose bdi,
+.earth-arabic-prose .earth-bidi-embed {
+  unicode-bidi: isolate;
+}
+
 

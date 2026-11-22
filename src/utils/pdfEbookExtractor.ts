@@ -491,16 +491,20 @@ export async function renderPdfPageToJpegDataUrl(
   scale = 1.65
 ): Promise<string> {
   const page = await pdf.getPage(pageNumber);
-  const viewport = page.getViewport({ scale });
+  const baseVp = page.getViewport({ scale: 1 });
+  const maxEdge = 1536;
+  const longestBase = Math.max(1, baseVp.width, baseVp.height);
+  const clampedScale = Math.min(scale, maxEdge / longestBase);
+  const viewport = page.getViewport({ scale: Math.max(0.35, clampedScale) });
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('Canvas context unavailable');
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
   canvas.width = 0;
   canvas.height = 0;
   return dataUrl;

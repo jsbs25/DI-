@@ -180,38 +180,49 @@ export const Navbar: React.FC<NavbarProps> = ({
     return null;
   }
 
-  const surfaceChip = isGardenHome
+  const headerSurface = isGardenHome
     ? isGardenDay
-      ? 'border-[#1d2d25]/14 bg-[#f3eee4]/92 text-[#1b2b23] hover:bg-[#f8f4ec] shadow-[0_6px_18px_rgba(16,28,22,0.14)]'
-      : 'border-white/12 bg-[#0f1722]/88 text-[#f5f1e8] hover:bg-[#162231]/94 shadow-[0_8px_22px_rgba(2,6,12,0.38)]'
-    : 'border-[#23362c]/12 dark:border-white/[0.14] bg-[#fcfaf5]/95 dark:bg-[#101924]/94 text-[#1b2b23] dark:text-[#f5f1e8] hover:bg-white dark:hover:bg-[#182534] shadow-[0_6px_18px_rgba(20,34,27,0.08)] dark:shadow-[0_10px_24px_rgba(0,0,0,0.36)]';
+      ? 'border-b border-[#1d2d25]/12 bg-[#f7f4ec] text-[#1b2b23]'
+      : 'border-b border-white/10 bg-[#0e1620] text-[#f5f1e8]'
+    : 'border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0] dark:bg-[#0d141e] text-[#1b2b23] dark:text-[#f5f1e8]';
+
+  const navItemHover = isGardenHome
+    ? isGardenDay
+      ? 'hover:bg-[#1d2d25]/[0.06] text-[#1b2b23]'
+      : 'hover:bg-white/[0.08] text-[#f5f1e8]'
+    : 'hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.08] text-[#1b2b23] dark:text-[#f5f1e8]';
+
+  const subtleBorderBtn = isGardenHome
+    ? isGardenDay
+      ? 'border-[#1d2d25]/12 bg-[#efeae0] text-[#1b2b23] hover:bg-[#e7e0d2]'
+      : 'border-white/12 bg-[#162130] text-[#f5f1e8] hover:bg-[#1d2b3e]'
+    : 'border-[#23362c]/12 dark:border-white/[0.12] bg-[#f1ede3] dark:bg-[#15202d] text-[#1b2b23] dark:text-[#f5f1e8] hover:bg-[#e8e2d5] dark:hover:bg-[#1c2b3c]';
 
   return (
     <>
-      {/* Minimal Top Floating Corners: Brand Home Return (Left) + Theme/Lang/Profile (Right) */}
+      {/* Unified Solid Top Header Bar — zero frosted-glass blur, single-row 3-zone grid */}
       <header
-        className={`fixed inset-x-0 top-0 z-[55] px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 sm:pt-[max(0.65rem,env(safe-area-inset-top))] ${
-          isGardenHome
-            ? 'pointer-events-none'
-            : 'pointer-events-auto border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0]/92 dark:bg-[#0d141e]/92 backdrop-blur-md pb-2 sm:pb-2.5'
-        }`}
+        className={`fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[env(safe-area-inset-top)] ${headerSurface}`}
       >
-        <div className="mx-auto grid h-8 sm:h-9 w-full max-w-[1380px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2.5">
-          {/* Column 1 (Left): Brand Medallion on Garden Home; Single Return-Home Control inside Sub-Modules */}
-          <div className="pointer-events-auto flex min-w-0 items-center justify-self-start">
+        <div className="mx-auto grid h-12 sm:h-[52px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5">
+          {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
+          <div className="flex min-w-0 items-center justify-self-start">
             {isGardenHome ? (
               <button
                 type="button"
-                onClick={() => onSelectTab('globe')}
+                onClick={() => {
+                  onSelectTab('globe');
+                  window.dispatchEvent(new Event('one-garden-reset-view'));
+                }}
                 title={lang === 'zh' ? 'EARTH ONE 主页' : 'EARTH ONE Home'}
-                className={`flex h-8 w-8 sm:h-9 sm:w-9 lg:w-auto items-center justify-center lg:justify-start gap-1.5 rounded-full border p-0.5 lg:pl-0.5 lg:pr-2.5 transition-all active:scale-[0.97] cursor-pointer shrink-0 ${surfaceChip}`}
+                className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-colors active:scale-[0.98] cursor-pointer shrink-0 ${navItemHover}`}
               >
                 <ParadiseBrandEmblem
                   surface={isGardenDay ? 'garden-day' : 'garden-night'}
                   variant="medallion"
-                  size={20}
+                  size={22}
                 />
-                <span className="hidden lg:inline whitespace-nowrap text-[10px] font-semibold tracking-[0.16em]">
+                <span className="hidden sm:inline whitespace-nowrap text-[11.5px] font-semibold tracking-[0.15em]">
                   EARTH ONE
                 </span>
               </button>
@@ -220,7 +231,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={() => onSelectTab('globe')}
                 title={lang === 'zh' ? '返回主界面' : 'Return Home'}
-                className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-full border pl-2 pr-2.5 sm:pl-2.5 sm:pr-3 text-[11.5px] sm:text-xs font-medium transition-all active:scale-[0.97] cursor-pointer shrink-0 ${surfaceChip}`}
+                className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-[12px] font-medium transition-colors active:scale-[0.98] cursor-pointer shrink-0 ${subtleBorderBtn}`}
               >
                 <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
                 <span className="whitespace-nowrap">
@@ -230,21 +241,28 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {/* Column 2 (Center): Reserved for Garden Live Clock on Home; Centered Active Workspace Title in Sub-Modules (Zero Sub-Module Navigation Links) */}
+          {/* Column 2 (Center): Incorporated Live Clock/Location/Weather Slot on Home; Centered Active Workspace Title in Sub-Modules */}
           <div className="flex min-w-0 items-center justify-center justify-self-center">
-            {!isGardenHome && SUBPAGE_TITLES[currentTab] && (
-              <h1 className="truncate max-w-[8.5rem] sm:max-w-[16rem] md:max-w-[22rem] text-center text-[13px] sm:text-[14px] font-semibold tracking-tight text-[#1b2b23] dark:text-[#f5f1e8]">
-                {lang === 'ar'
-                  ? SUBPAGE_TITLES[currentTab].ar
-                  : lang === 'en'
-                    ? SUBPAGE_TITLES[currentTab].en
-                    : SUBPAGE_TITLES[currentTab].zh}
-              </h1>
+            {isGardenHome ? (
+              <div
+                id="navbar-center-slot"
+                className="flex min-w-0 items-center justify-center"
+              />
+            ) : (
+              SUBPAGE_TITLES[currentTab] && (
+                <h1 className="truncate max-w-[9rem] sm:max-w-[16rem] md:max-w-[22rem] text-center text-[13.5px] sm:text-[14.5px] font-semibold tracking-tight text-[#1b2b23] dark:text-[#f5f1e8]">
+                  {lang === 'ar'
+                    ? SUBPAGE_TITLES[currentTab].ar
+                    : lang === 'en'
+                      ? SUBPAGE_TITLES[currentTab].en
+                      : SUBPAGE_TITLES[currentTab].zh}
+                </h1>
+              )
             )}
           </div>
 
-          {/* Column 3 (Right): Minimal Utilities & Profile Avatar */}
-          <div className="pointer-events-auto flex shrink-0 items-center justify-self-end gap-1 sm:gap-1.5">
+          {/* Column 3 (Right): Clean Integrated Utilities & Profile Avatar */}
+          <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-1.5">
             {batteryState && (
               <div
                 title={
@@ -257,7 +275,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : `Battery ${batteryState.level}%`
                 }
                 aria-label={`Battery ${batteryState.level}%${batteryState.charging ? ' charging' : ''}`}
-                className={`${isGardenHome ? 'hidden lg:flex' : 'hidden sm:flex'} h-9 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium tabular-nums transition-all ${surfaceChip}`}
+                className={`${isGardenHome ? 'hidden lg:flex' : 'hidden sm:flex'} h-8 items-center gap-1 px-2 text-[11px] font-medium tabular-nums opacity-85`}
               >
                 {batteryState.charging ? (
                   <BatteryCharging className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
@@ -278,7 +296,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleTheme}
                 title={theme === 'dark' ? (lang === 'zh' ? '切换明亮模式' : 'Switch to Light mode') : (lang === 'zh' ? '切换深色模式' : 'Switch to Dark mode')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border transition-all active:scale-[0.96] cursor-pointer ${surfaceChip}`}
+                className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4 text-[#d6b77f]" /> : <Moon className="h-4 w-4 text-[#247864]" />}
               </button>
@@ -290,13 +308,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 aria-expanded={langMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => { setLangMenuOpen(v => !v); setUserDropdownOpen(false); }}
-                className={`flex h-8 sm:h-9 items-center gap-0.5 rounded-full border px-2 sm:px-2.5 text-[10px] sm:text-[11px] font-medium transition-all active:scale-[0.97] cursor-pointer ${surfaceChip}`}
+                className={`flex h-8 sm:h-9 items-center gap-0.5 rounded-lg px-2 text-[11px] font-medium transition-colors active:scale-[0.97] cursor-pointer ${navItemHover}`}
               >
                 <span className="uppercase">{lang}</span>
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="absolute right-0 z-[60] mt-2 w-40 rounded-2xl border border-[#23362c]/14 dark:border-white/[0.14] bg-[#f8f5ee] dark:bg-[#111b26] py-1.5 shadow-2xl">
+                <div role="menu" className="absolute right-0 z-[60] mt-2 w-40 rounded-xl border border-[#23362c]/14 dark:border-white/[0.14] bg-[#f8f5ee] dark:bg-[#111b26] py-1.5 shadow-xl">
                   {languages.map(l => (
                     <button
                       key={l.code}
@@ -323,7 +341,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-expanded={userDropdownOpen}
                   aria-haspopup="menu"
                   onClick={() => { setUserDropdownOpen(v => !v); setLangMenuOpen(false); }}
-                  className={`flex h-8 sm:h-9 items-center gap-2 rounded-full border p-0.5 ${isGardenHome ? 'lg:pr-2.5' : 'sm:pr-2.5'} transition-all active:scale-[0.97] cursor-pointer ${surfaceChip}`}
+                  className={`flex h-8 sm:h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-colors active:scale-[0.97] cursor-pointer ${navItemHover}`}
                   title={currentUser.displayName}
                 >
                   <span className="relative h-6 w-6 sm:h-7 sm:w-7 shrink-0">
@@ -335,7 +353,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-65`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#23362c]/14 dark:border-white/[0.14] bg-[#f8f5ee] dark:bg-[#111b26] py-2 text-xs shadow-2xl">
+                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[#23362c]/14 dark:border-white/[0.14] bg-[#f8f5ee] dark:bg-[#111b26] py-2 text-xs shadow-xl">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-[#23362c]/10 dark:border-white/[0.1] px-3.5 py-2.5">
                       <img src={currentUser.avatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0" />
                       <div className="min-w-0">
@@ -383,7 +401,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="h-8 sm:h-9 whitespace-nowrap rounded-full bg-[#244e41] dark:bg-[#e5d9be] px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#faf7f0] dark:text-[#152028] transition-colors hover:bg-[#1c3e33] dark:hover:bg-[#f2e8d2] cursor-pointer"
+                className="h-8 sm:h-9 whitespace-nowrap rounded-lg bg-[#244e41] dark:bg-[#e5d9be] px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#faf7f0] dark:text-[#152028] transition-colors hover:bg-[#1c3e33] dark:hover:bg-[#f2e8d2] cursor-pointer"
               >
                 {t.signIn || 'Sign in'}
               </button>

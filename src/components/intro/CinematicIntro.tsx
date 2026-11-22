@@ -82,8 +82,12 @@ function applyBacklitFoliageNormalPatch(mat: THREE.MeshStandardMaterial) {
       '#include <normal_fragment_begin>',
       `
       #include <normal_fragment_begin>
-      normal = normalize( vNormal );
-      nonPerturbedNormal = normal;
+      #ifndef FLAT_SHADED
+        #ifdef DOUBLE_SIDED
+          normal *= faceDirection;
+          nonPerturbedNormal = normal;
+        #endif
+      #endif
       `
     );
   };

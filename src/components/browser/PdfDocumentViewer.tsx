@@ -15,6 +15,7 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -23,11 +24,14 @@ import {
   Layers,
   List,
   Loader2,
+  Maximize,
   MessageSquare,
+  Minimize,
   Minus,
   Plus,
   RotateCcw,
   ScanText,
+  Search,
   Send,
   SlidersHorizontal,
   Sparkles,
@@ -44,16 +48,20 @@ import {
   isArabicReaderFont,
   loadBookProgress,
   loadReaderPreferences,
+  normalizeBgPreset,
+  normalizeLayoutMode,
   resolveColumnMaxWidth,
   resolveFontCss,
   resolveHorizontalPadding,
   resolveReaderPalette,
+  sanitizeCustomFontName,
   saveBookProgress,
   saveReaderPreferences,
   type BookBookmarkItem,
   type ReaderBgPresetId,
   type ReaderPreferences,
 } from '../../utils/readerPreferences.ts';
+import { PdfOriginalStage } from './PdfOriginalStage.tsx';
 import {
   convertPdfDocumentToEbook,
   extractPdfToc,
@@ -324,22 +332,43 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
-  // Reflowable Ebook vs Original Page View
-  const [viewMode, setViewMode] = useState<'reflow' | 'original'>('reflow');
+  // Original Authentic PDF View (default) vs Reflowable Ebook Mode
+  const [viewMode, setViewMode] = useState<'reflow' | 'original'>('original');
   const [extractedPages, setExtractedPages] = useState<Record<number, ExtractedEbookPage>>({});
   const [scrollWindowEnd, setScrollWindowEnd] = useState(3);
   const [ocrLoadingPage, setOcrLoadingPage] = useState<number | null>(null);
 
-  // Original PDF canvas zoom & ref
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [originalZoom, setOriginalZoom] = useState(1.15);
+  // Immersive chrome, fullscreen & RTL auto-detection
+  const readerRootRef = useRef<HTMLDivElement>(null);
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [autoDetectedRtl, setAutoDetectedRtl] = useState(() => /[\u0600-\u06FF\u0750-\u077F]/.test(title || ''));
+  const [copiedNotice, setCopiedNotice] = useState(false);
+
+  // In-PDF Full-Text Search
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
+  const [activeSearchQuery, setActiveSearchQuery] = useState('');
+  const [searchRunning, setSearchRunning] = useState(false);
+  const [searchScannedPages, setSearchScannedPages] = useState(0);
+  const [searchResults, setSearchResults] = useState<Array<{ pageNumber: number; snippet: string; count: number }>>([]);
+  const searchAbortRef = useRef(0);
 
   // Reader Typography Preferences (persisted)
   const [prefs, setPrefs] = useState<ReaderPreferences>(() => loadReaderPreferences());
   const palette = useMemo(() => resolveReaderPalette(prefs), [prefs]);
-  const fontCss = useMemo(() => resolveFontCss(prefs.fontFamily), [prefs.fontFamily]);
+  const fontCss = useMemo(
+    () => resolveFontCss(prefs.fontFamily, prefs.customFontFamily),
+    [prefs.fontFamily, prefs.customFontFamily]
+  );
   const colMaxWidth = useMemo(() => resolveColumnMaxWidth(prefs.widthMode), [prefs.widthMode]);
   const horizPad = useMemo(() => resolveHorizontalPadding(prefs.marginMode), [prefs.marginMode]);
+  const normalizedLayout = useMemo(() => normalizeLayoutMode(prefs.layoutMode), [prefs.layoutMode]);
+  const isRtlReading = useMemo(() => {
+    if (prefs.readingDirection === 'rtl') return true;
+    if (prefs.readingDirection === 'ltr') return false;
+    return autoDetectedRtl;
+  }, [prefs.readingDirection, autoDetectedRtl]);
 
   // Drawers & Lightweight Panels
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -510,7 +539,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     wholeBookChunksRef.current = [];
     setWholeBookIndexedPages(0);
     setError('');
-    setStatus(isZh ? '正在解析电子书排版…' : 'Preparing reflowable ebook…');
+    setStatus(isZh ? '正在高清载入 PDF 页面…' : 'Loading PDF document…');
 
     const task = getDocument({
       url: streamUrl,
@@ -532,7 +561,30 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         setPageCount(pdf.numPages);
         setStatus('');
         const outline = await extractPdfToc(pdf);
-        if (!cancelled) setToc(outline);
+        if (!cancelled) {
+          setToc(outline);
+          const outlineSample = outline.slice(0, 8).map((o) => o.title).join(' ');
+          if (/[\u0600-\u06FF\u0750-\u077F]/.test(`${title} ${outlineSample}`)) {
+            setAutoDetectedRtl(true);
+          } else {
+            // Check page 1 text sample to detect Arabic/RTL PDFs automatically
+            try {
+              const p1 = await pdf.getPage(1);
+              const tc = await p1.getTextContent();
+              const sample = (tc.items as any[])
+                .slice(0, 120)
+                .map((it) => (typeof it?.str === 'string' ? it.str : ''))
+                .join(' ');
+              const arChars = (sample.match(/[\u0600-\u06FF\u0750-\u077F]/g) || []).length;
+              const latinOrCjk = (sample.match(/[A-Za-z\u4E00-\u9FFF]/g) || []).length;
+              if (!cancelled && arChars >= 12 && arChars >= latinOrCjk * 0.45) {
+                setAutoDetectedRtl(true);
+              }
+            } catch {
+              // ignore scanned cover page
+            }
+          }
+        }
       })
       .catch((reason) => {
         if (cancelled) return;
@@ -549,7 +601,122 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       cancelled = true;
       void task.destroy();
     };
-  }, [streamUrl, isZh]);
+  }, [streamUrl, isZh, title]);
+
+  // Sync fullscreen state with browser document.fullscreenElement
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await (readerRootRef.current || document.documentElement).requestFullscreen();
+      }
+    } catch {
+      // Fallback: toggle chrome cleanly if browser restricts fullscreen API inside iframe
+      setChromeVisible((v) => !v);
+    }
+  }, []);
+
+  // Load server-synced PDF bookmarks when bookId is present (merging with local bookmarks)
+  useEffect(() => {
+    if (!bookId) return;
+    let cancelled = false;
+    fetch(`/api/library/books/${encodeURIComponent(bookId)}/annotations`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data?.annotations)) return;
+        const serverBms: BookBookmarkItem[] = data.annotations
+          .filter((a: any) => a?.kind === 'bookmark' && Number.isFinite(Number(a?.pageNumber)))
+          .map((a: any) => ({
+            id: String(a.id),
+            pageNumber: Number(a.pageNumber),
+            label: a.chapterTitle || `第 ${a.pageNumber} 页`,
+            excerpt: String(a.quote || a.note || '').slice(0, 90),
+            createdAt: String(a.createdAt || new Date().toISOString()),
+          }));
+        if (serverBms.length > 0) {
+          setBookmarks((prev) => {
+            const byPage = new Map<number, BookBookmarkItem>();
+            for (const b of [...serverBms, ...prev]) {
+              if (!byPage.has(b.pageNumber)) byPage.set(b.pageNumber, b);
+            }
+            return Array.from(byPage.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [bookId]);
+
+  // Async batched full-text search across the PDF with cancellation
+  const runPdfSearch = useCallback(
+    async (rawQuery: string) => {
+      const q = rawQuery.trim();
+      const token = ++searchAbortRef.current;
+      setActiveSearchQuery(q);
+      setSearchResults([]);
+      setSearchScannedPages(0);
+      if (!q || !pdfProxy || pageCount <= 0) {
+        setSearchRunning(false);
+        return;
+      }
+      setSearchRunning(true);
+      const needle = q.toLowerCase();
+      const hits: Array<{ pageNumber: number; snippet: string; count: number }> = [];
+      for (let p = 1; p <= pageCount; p++) {
+        if (searchAbortRef.current !== token) return;
+        try {
+          const page = await pdfProxy.getPage(p);
+          const tc = await page.getTextContent({ includeMarkedContent: false });
+          const text = (tc.items as any[])
+            .map((it) => (typeof it?.str === 'string' ? it.str : ''))
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const lower = text.toLowerCase();
+          let idx = lower.indexOf(needle);
+          if (idx !== -1) {
+            let count = 0;
+            let scan = idx;
+            while (scan !== -1) {
+              count += 1;
+              scan = lower.indexOf(needle, scan + needle.length);
+            }
+            const start = Math.max(0, idx - 34);
+            const end = Math.min(text.length, idx + needle.length + 56);
+            const snippet = `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+            hits.push({ pageNumber: p, snippet, count });
+            if (searchAbortRef.current === token) {
+              setSearchResults([...hits]);
+            }
+          }
+        } catch {
+          // ignore unreadable/scanned page
+        }
+        if (p % 6 === 0 || p === pageCount) {
+          if (searchAbortRef.current === token) {
+            setSearchScannedPages(p);
+          }
+          // Yield to UI thread so large PDFs stay responsive
+          await new Promise((r) => window.setTimeout(r, 0));
+        }
+      }
+      if (searchAbortRef.current === token) {
+        setSearchRunning(false);
+      }
+    },
+    [pdfProxy, pageCount]
+  );
 
   // Extract structured reflowable content for active page(s)
   const ensurePageExtracted = useCallback(
@@ -617,7 +784,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     let cancelled = false;
 
     const pagesToLoad: number[] = [];
-    if (prefs.layoutMode === 'paged') {
+    if (normalizedLayout !== 'scroll') {
       pagesToLoad.push(pageNumber);
       if (pageNumber + 1 <= pdfProxy.numPages) pagesToLoad.push(pageNumber + 1);
     } else {
@@ -705,42 +872,6 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     };
   }, [pdfProxy, pageCount]);
 
-  // Render Original Page Canvas when in 'original' fallback view
-  useEffect(() => {
-    if (!pdfProxy || viewMode !== 'original') return;
-    let cancelled = false;
-    let renderTask: RenderTask | undefined;
-
-    pdfProxy
-      .getPage(pageNumber)
-      .then((page) => {
-        if (cancelled || !canvasRef.current) return;
-        const viewport = page.getViewport({ scale: originalZoom });
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const canvas = canvasRef.current;
-        const ctx = canvas.getContext('2d', { alpha: false });
-        if (!ctx) return;
-        canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
-        canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
-        canvas.style.width = `${Math.floor(viewport.width)}px`;
-        canvas.style.height = `${Math.floor(viewport.height)}px`;
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.restore();
-        const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined;
-        renderTask = page.render({ canvas, canvasContext: ctx, viewport, transform });
-        return renderTask.promise;
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-      renderTask?.cancel();
-    };
-  }, [pdfProxy, viewMode, pageNumber, originalZoom]);
-
   // Load Personal Vocabulary Bank
   const fetchVocabulary = useCallback(async () => {
     setVocabLoading(true);
@@ -761,39 +892,59 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     void fetchVocabulary();
   }, [fetchVocabulary]);
 
-  // Keyboard navigation in paged / original modes
+  // Keyboard navigation in paged / spread / original modes (RTL-aware)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
-        if (prefs.layoutMode === 'paged' || viewMode === 'original') {
-          setPageNumber((p) => Math.min(Math.max(1, pageCount), p + 1));
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        setChromeVisible(true);
+        return;
+      }
+      const step = normalizedLayout === 'spread' && viewMode === 'original' ? 2 : 1;
+      if (e.key === 'ArrowRight') {
+        if (normalizedLayout !== 'scroll') {
+          setPageNumber((p) =>
+            isRtlReading ? Math.max(1, p - step) : Math.min(Math.max(1, pageCount), p + step)
+          );
         }
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-        if (prefs.layoutMode === 'paged' || viewMode === 'original') {
-          setPageNumber((p) => Math.max(1, p - 1));
+      } else if (e.key === 'ArrowLeft') {
+        if (normalizedLayout !== 'scroll') {
+          setPageNumber((p) =>
+            isRtlReading ? Math.min(Math.max(1, pageCount), p + step) : Math.max(1, p - step)
+          );
+        }
+      } else if (e.key === 'PageDown') {
+        if (normalizedLayout !== 'scroll') {
+          setPageNumber((p) => Math.min(Math.max(1, pageCount), p + step));
+        }
+      } else if (e.key === 'PageUp') {
+        if (normalizedLayout !== 'scroll') {
+          setPageNumber((p) => Math.max(1, p - step));
         }
       } else if (e.key === 'Escape') {
         setWordCard(null);
         setSelectionAction(null);
         setSettingsOpen(false);
         setTocOpen(false);
+        setSearchOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [prefs.layoutMode, viewMode, pageCount]);
+  }, [normalizedLayout, viewMode, pageCount, isRtlReading]);
 
   const pageTouchStartXRef = useRef<number | null>(null);
   const pageTouchStartYRef = useRef<number | null>(null);
 
   const handlePageTouchStart = useCallback((e: React.TouchEvent) => {
     if (e.touches.length !== 1) return;
-    if (prefs.layoutMode !== 'paged' && viewMode !== 'original') return;
+    if (viewMode === 'original' || normalizedLayout === 'scroll') return;
     if (aiDrawerOpen || settingsOpen || tocOpen || wordCard) return;
     pageTouchStartXRef.current = e.touches[0].clientX;
     pageTouchStartYRef.current = e.touches[0].clientY;
-  }, [aiDrawerOpen, prefs.layoutMode, settingsOpen, tocOpen, viewMode, wordCard]);
+  }, [aiDrawerOpen, normalizedLayout, settingsOpen, tocOpen, viewMode, wordCard]);
 
   const handlePageTouchEnd = useCallback((e: React.TouchEvent) => {
     const startX = pageTouchStartXRef.current;
@@ -801,18 +952,17 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     pageTouchStartXRef.current = null;
     pageTouchStartYRef.current = null;
     if (startX == null || startY == null) return;
-    if (prefs.layoutMode !== 'paged' && viewMode !== 'original') return;
+    if (viewMode === 'original' || normalizedLayout === 'scroll') return;
     if (aiDrawerOpen || settingsOpen || tocOpen || wordCard) return;
     const t = e.changedTouches[0];
     if (!t) return;
     const dx = t.clientX - startX;
     const dy = t.clientY - startY;
     if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-    setPageNumber((p) => {
-      if (dx < 0) return Math.min(Math.max(1, pageCount), p + 1);
-      return Math.max(1, p - 1);
-    });
-  }, [aiDrawerOpen, pageCount, prefs.layoutMode, settingsOpen, tocOpen, viewMode, wordCard]);
+    const swipeLeft = dx < 0;
+    const goNext = isRtlReading ? !swipeLeft : swipeLeft;
+    setPageNumber((p) => (goNext ? Math.min(Math.max(1, pageCount), p + 1) : Math.max(1, p - 1)));
+  }, [aiDrawerOpen, isRtlReading, normalizedLayout, pageCount, settingsOpen, tocOpen, viewMode, wordCard]);
 
   // Listen for text selection inside reflowable prose
   const handleProseMouseUp = useCallback(() => {
@@ -1207,26 +1357,51 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     [extractedPages, pageNumber, title, lang]
   );
 
-  // Toggle Bookmark for current page
+  // Toggle Bookmark for current page (local + backend annotation sync when bookId is present)
   const isCurrentPageBookmarked = bookmarks.some((b) => b.pageNumber === pageNumber);
   const toggleBookmark = useCallback(() => {
-    setBookmarks((prev) => {
-      if (prev.some((b) => b.pageNumber === pageNumber)) {
-        return prev.filter((b) => b.pageNumber !== pageNumber);
+    const existing = bookmarks.find((b) => b.pageNumber === pageNumber);
+    if (existing) {
+      setBookmarks((prev) => prev.filter((b) => b.pageNumber !== pageNumber));
+      if (bookId && existing.id && !existing.id.startsWith('bm_')) {
+        void fetch(`/api/library/books/${encodeURIComponent(bookId)}/annotations/${encodeURIComponent(existing.id)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
       }
-      const excerpt = (extractedPages[pageNumber]?.plainText || '').slice(0, 90);
-      return [
-        {
-          id: `bm_${Date.now()}`,
+      return;
+    }
+    const excerpt = (extractedPages[pageNumber]?.plainText || '').slice(0, 90);
+    const localId = `bm_${Date.now()}`;
+    const newItem: BookBookmarkItem = {
+      id: localId,
+      pageNumber,
+      label: `第 ${pageNumber} 页`,
+      excerpt,
+      createdAt: new Date().toISOString(),
+    };
+    setBookmarks((prev) => [newItem, ...prev]);
+    if (bookId) {
+      void fetch(`/api/library/books/${encodeURIComponent(bookId)}/annotations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'bookmark',
           pageNumber,
-          label: `第 ${pageNumber} 页`,
-          excerpt,
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ];
-    });
-  }, [pageNumber, extractedPages]);
+          chapterTitle: newItem.label,
+          quote: excerpt,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.annotation?.id) {
+            setBookmarks((prev) =>
+              prev.map((b) => (b.id === localId ? { ...b, id: String(data.annotation.id) } : b))
+            );
+          }
+        })
+        .catch(() => {});
+    }
+  }, [bookmarks, pageNumber, extractedPages, bookId]);
 
   // ---- Virtual Scroll Layout across ALL PDF Pages (1..pageCount) ----
   const DEFAULT_PDF_PAGE_HEIGHT = 860;
@@ -1367,31 +1542,47 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
   const visiblePageNumbers = useMemo(() => {
     if (pageCount <= 0) return [];
-    if (prefs.layoutMode === 'paged') return [pageNumber];
+    if (normalizedLayout !== 'scroll') return [pageNumber];
     const list: number[] = [];
     for (let p = pdfVirtualWindow.renderStart; p <= pdfVirtualWindow.renderEnd; p++) {
       list.push(p);
     }
     return list;
-  }, [pageCount, pageNumber, prefs.layoutMode, pdfVirtualWindow.renderStart, pdfVirtualWindow.renderEnd]);
+  }, [pageCount, pageNumber, normalizedLayout, pdfVirtualWindow.renderStart, pdfVirtualWindow.renderEnd]);
 
   const progressPct = pageCount > 0 ? Math.min(100, Math.round((pageNumber / pageCount) * 100)) : 0;
   const isLastPage = pageCount > 0 && pageNumber >= pageCount;
+  const currentChapterLabel = useMemo(() => {
+    if (!toc.length) return '';
+    let active = '';
+    for (const item of toc) {
+      if (item.pageNumber <= pageNumber) active = item.title;
+      else break;
+    }
+    return active;
+  }, [toc, pageNumber]);
+
+  const anyOverlayOpen = tocOpen || settingsOpen || searchOpen || aiDrawerOpen;
+  const showChrome = chromeVisible || anyOverlayOpen;
 
   return (
     <div
+      ref={readerRootRef}
       className="fixed inset-0 z-[75] flex flex-col overflow-hidden transition-colors duration-200"
       style={{ backgroundColor: palette.bg, color: palette.ink }}
       data-testid="pdf-ebook-reader"
     >
-      {/* Minimal Apple Books-Grade Top Navigation Bar */}
+      {/* Minimal Apple Books-Grade Top Navigation Bar (auto-hides on tap in immersive reading) */}
       <header
-        className="shrink-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b backdrop-blur-xl transition-colors"
+        className={`shrink-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b transition-all duration-200 ${
+          showChrome ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none absolute inset-x-0 top-0'
+        }`}
         style={{
-          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.9)' : 'rgba(255,255,255,0.88)',
+          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.95)' : 'rgba(255,255,255,0.94)',
           borderColor: palette.border,
           paddingTop: 'max(0.4rem, env(safe-area-inset-top))',
           paddingBottom: '0.4rem',
+          backdropFilter: 'blur(12px)',
         }}
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -1419,29 +1610,21 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             <List className="h-4 w-4" />
           </button>
           <div className="min-w-0 hidden sm:block pl-1">
-            <h1 className="truncate text-[13px] font-semibold tracking-tight max-w-[34vw]">{title}</h1>
+            <h1 className="truncate text-[13px] font-semibold tracking-tight max-w-[30vw]">{title}</h1>
+            {currentChapterLabel && (
+              <p className="truncate text-[10.5px] max-w-[30vw]" style={{ color: palette.muted }}>
+                {currentChapterLabel}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Reflowable Ebook vs Original PDF Fallback Switch */}
+          {/* Authentic Original PDF vs Reflowable Ebook Switch */}
           <div
             className="inline-flex items-center rounded-lg p-0.5 text-[11px] font-medium border"
             style={{ borderColor: palette.border, backgroundColor: palette.surface }}
           >
-            <button
-              type="button"
-              onClick={() => setViewMode('reflow')}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition cursor-pointer"
-              style={
-                viewMode === 'reflow'
-                  ? { backgroundColor: palette.isDark ? '#F4F1EA' : '#1C2621', color: palette.isDark ? '#111821' : '#FFFFFF' }
-                  : { color: palette.muted }
-              }
-            >
-              <BookOpen className="h-3 w-3" />
-              <span className="hidden xs:inline">{isZh ? '电子书' : 'Ebook'}</span>
-            </button>
             <button
               type="button"
               onClick={() => setViewMode('original')}
@@ -1453,9 +1636,36 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               }
             >
               <Eye className="h-3 w-3" />
-              <span className="hidden xs:inline">{isZh ? '原版面' : 'Original'}</span>
+              <span className="hidden xs:inline">{isZh ? '原版 PDF' : 'Original'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('reflow')}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition cursor-pointer"
+              style={
+                viewMode === 'reflow'
+                  ? { backgroundColor: palette.isDark ? '#F4F1EA' : '#1C2621', color: palette.isDark ? '#111821' : '#FFFFFF' }
+                  : { color: palette.muted }
+              }
+            >
+              <BookOpen className="h-3 w-3" />
+              <span className="hidden xs:inline">{isZh ? '重排' : 'Reflow'}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((v) => !v);
+              setSettingsOpen(false);
+              setTocOpen(false);
+            }}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-75 cursor-pointer"
+            style={{ backgroundColor: searchOpen ? palette.surface : 'transparent' }}
+            title={isZh ? '页内全文搜索 (⌘F)' : 'Search in PDF'}
+          >
+            <Search className="h-4 w-4" />
+          </button>
 
           <button
             type="button"
@@ -1475,13 +1685,23 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             onClick={() => {
               setSettingsOpen((v) => !v);
               setTocOpen(false);
+              setSearchOpen(false);
             }}
-            className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition hover:opacity-75 cursor-pointer"
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition hover:opacity-75 cursor-pointer"
             style={{ backgroundColor: settingsOpen ? palette.surface : 'transparent' }}
-            title={isZh ? '排版与外观' : 'Reading Settings'}
+            title={isZh ? '阅读设置' : 'Reading Settings'}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">{isZh ? '排版' : 'Aa'}</span>
+            <span className="hidden md:inline">{isZh ? '设置' : 'Aa'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-75 cursor-pointer"
+            title={isFullscreen ? (isZh ? '退出全屏' : 'Exit Fullscreen') : isZh ? '全屏阅读' : 'Fullscreen'}
+          >
+            {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
           </button>
 
           <button
@@ -1489,8 +1709,9 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             onClick={() => {
               setAiDrawerOpen((v) => !v);
               setSettingsOpen(false);
+              setSearchOpen(false);
             }}
-            className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition cursor-pointer"
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition cursor-pointer"
             style={{
               backgroundColor: aiDrawerOpen ? '#247864' : palette.surface,
               color: aiDrawerOpen ? '#FFFFFF' : palette.ink,
@@ -1498,18 +1719,17 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             title={isZh ? 'ONE AI 伴读' : 'ONE AI Reading'}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">AI</span>
+            <span className="hidden lg:inline">AI</span>
           </button>
 
           <a
             href={downloadUrl}
             download
-            className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition hover:opacity-80"
+            className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-80"
             style={{ backgroundColor: palette.surface, color: palette.ink }}
             title={isZh ? '下载原始 PDF' : 'Download Original PDF'}
           >
             <Download className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">{isZh ? '原 PDF' : 'PDF'}</span>
           </a>
         </div>
       </header>
@@ -1643,14 +1863,116 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           </aside>
         )}
 
-        {/* Custom Typography & Reading Settings Popover */}
+        {/* In-PDF Full-Text Search Popover */}
+        {searchOpen && (
+          <div
+            className="absolute right-3 top-3 z-30 w-[min(92vw,360px)] max-h-[76vh] flex flex-col rounded-2xl border p-3.5 shadow-2xl"
+            style={{ backgroundColor: palette.bg, borderColor: palette.border, color: palette.ink }}
+          >
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-xs font-semibold">{isZh ? '全书搜索' : 'Search PDF'}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  searchAbortRef.current += 1;
+                  setSearchRunning(false);
+                  setSearchOpen(false);
+                }}
+                className="p-1 opacity-65 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runPdfSearch(searchInput);
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={isZh ? '输入关键词检索全文…' : 'Search text in PDF…'}
+                dir="auto"
+                autoFocus
+                className="flex-1 rounded-xl border px-3 py-1.5 text-xs bg-transparent outline-none"
+                style={{ borderColor: palette.border }}
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#247864] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+              >
+                {isZh ? '搜索' : 'Go'}
+              </button>
+            </form>
+            {activeSearchQuery && (
+              <div className="mt-2 flex items-center justify-between text-[11px]" style={{ color: palette.muted }}>
+                <span>
+                  {searchRunning
+                    ? isZh
+                      ? `正在检索 ${searchScannedPages} / ${pageCount} 页…`
+                      : `Scanning ${searchScannedPages} / ${pageCount}…`
+                    : isZh
+                      ? `共找到 ${searchResults.length} 页匹配`
+                      : `${searchResults.length} matching pages`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    searchAbortRef.current += 1;
+                    setSearchInput('');
+                    setActiveSearchQuery('');
+                    setSearchResults([]);
+                    setSearchRunning(false);
+                  }}
+                  className="underline cursor-pointer"
+                >
+                  {isZh ? '清除' : 'Clear'}
+                </button>
+              </div>
+            )}
+            <div className="mt-2.5 flex-1 overflow-y-auto space-y-1.5 pr-0.5">
+              {searchResults.map((hit) => (
+                <button
+                  key={hit.pageNumber}
+                  type="button"
+                  onClick={() => {
+                    jumpToPage(hit.pageNumber);
+                    setSearchOpen(false);
+                  }}
+                  className="w-full text-left rounded-xl border px-3 py-2 transition hover:opacity-85 cursor-pointer"
+                  style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+                >
+                  <div className="flex items-center justify-between text-[11px] font-medium mb-0.5">
+                    <span>{isZh ? `第 ${hit.pageNumber} 页` : `Page ${hit.pageNumber}`}</span>
+                    <span className="tabular-nums opacity-70">{hit.count} 处</span>
+                  </div>
+                  <p className="text-[11px] line-clamp-2 leading-relaxed" dir="auto" style={{ color: palette.muted }}>
+                    {hit.snippet}
+                  </p>
+                </button>
+              ))}
+              {!searchRunning && activeSearchQuery && searchResults.length === 0 && (
+                <p className="py-6 text-center text-xs" style={{ color: palette.muted }}>
+                  {isZh
+                    ? '未匹配到内置文本（若为扫描版 PDF，可切至重排模式使用单页 OCR 识别）。'
+                    : 'No embedded text matches found (scanned PDFs can use OCR in Reflow mode).'}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Unified Reading Settings Popover */}
         {settingsOpen && (
           <div
-            className="absolute right-3 top-3 z-30 w-[min(92vw,340px)] max-h-[82vh] overflow-y-auto rounded-2xl border p-4 shadow-2xl space-y-4"
+            className="absolute right-3 top-3 z-30 w-[min(92vw,350px)] max-h-[82vh] overflow-y-auto rounded-2xl border p-4 shadow-2xl space-y-4"
             style={{ backgroundColor: palette.bg, borderColor: palette.border, color: palette.ink }}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">{isZh ? '阅读外观与排版' : 'Typography & Theme'}</span>
+              <span className="text-xs font-semibold">{isZh ? '阅读设置' : 'Reading Settings'}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -1664,13 +1986,14 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               </button>
             </div>
 
-            {/* Reading Mode: Continuous Scroll vs Page Flip */}
+            {/* Page Layout: Single / Two-Page Spread / Continuous Scroll */}
             <div>
-              <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>{isZh ? '翻页方式' : 'Reading Flow'}</div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>{isZh ? '页面布局' : 'Page Layout'}</div>
+              <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: 'scroll' as const, label: isZh ? '连续滚动阅读' : 'Continuous Scroll' },
-                  { id: 'paged' as const, label: isZh ? '单页翻页阅读' : 'Page-by-Page' },
+                  { id: 'single' as const, label: isZh ? '单页' : 'Single' },
+                  { id: 'spread' as const, label: isZh ? '双页' : 'Spread' },
+                  { id: 'scroll' as const, label: isZh ? '连续滚动' : 'Scroll' },
                 ].map((opt) => (
                   <button
                     key={opt.id}
@@ -1678,8 +2001,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                     onClick={() => updatePrefs({ layoutMode: opt.id })}
                     className="rounded-xl border py-1.5 text-xs font-medium transition cursor-pointer"
                     style={{
-                      borderColor: prefs.layoutMode === opt.id ? '#247864' : palette.border,
-                      backgroundColor: prefs.layoutMode === opt.id ? 'rgba(36,120,100,0.14)' : palette.surface,
+                      borderColor: normalizedLayout === opt.id ? '#247864' : palette.border,
+                      backgroundColor: normalizedLayout === opt.id ? 'rgba(36,120,100,0.14)' : palette.surface,
                     }}
                   >
                     {opt.label}
@@ -1688,278 +2011,326 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               </div>
             </div>
 
-            {/* Font Size */}
+            {/* Reading Direction: Auto / LTR / RTL */}
             <div>
-              <div className="flex items-center justify-between text-[11px] mb-1.5" style={{ color: palette.muted }}>
-                <span>{isZh ? '字体大小' : 'Font Size'}</span>
-                <span className="tabular-nums font-medium">{prefs.fontSize}px</span>
+              <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>
+                {isZh ? '阅读与翻页方向' : 'Reading Direction'}
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) })}
-                  className="inline-flex h-8 w-9 items-center justify-center rounded-lg border cursor-pointer"
-                  style={{ borderColor: palette.border, backgroundColor: palette.surface }}
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                </button>
-                <input
-                  type="range"
-                  min={14}
-                  max={34}
-                  step={1}
-                  value={prefs.fontSize}
-                  onChange={(e) => updatePrefs({ fontSize: Number(e.target.value) })}
-                  className="flex-1 accent-[#247864] cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={() => updatePrefs({ fontSize: Math.min(34, prefs.fontSize + 1) })}
-                  className="inline-flex h-8 w-9 items-center justify-center rounded-lg border cursor-pointer"
-                  style={{ borderColor: palette.border, backgroundColor: palette.surface }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { id: 'auto' as const, label: isZh ? `自动${autoDetectedRtl ? '(RTL)' : '(LTR)'}` : 'Auto' },
+                  { id: 'ltr' as const, label: 'LTR →' },
+                  { id: 'rtl' as const, label: '← RTL 阿语' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updatePrefs({ readingDirection: opt.id })}
+                    className="rounded-xl border py-1.5 text-[11px] font-medium transition cursor-pointer"
+                    style={{
+                      borderColor: prefs.readingDirection === opt.id ? '#247864' : palette.border,
+                      backgroundColor: prefs.readingDirection === opt.id ? 'rgba(36,120,100,0.14)' : palette.surface,
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Background Themes + Custom Color */}
+            {/* 5 Background Themes + Custom Color */}
             <div>
               <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>{isZh ? '阅读背景' : 'Background'}</div>
-              <div className="grid grid-cols-5 gap-1.5">
-                {(['white', 'warm', 'cream', 'night'] as Array<Exclude<ReaderBgPresetId, 'custom'>>).map((id) => {
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['white', 'warm', 'cream', 'dark', 'black'] as Array<Exclude<ReaderBgPresetId, 'custom' | 'night'>>).map((id) => {
                   const preset = READER_BG_PRESETS[id];
-                  const active = prefs.bgPreset === id;
+                  const active = normalizeBgPreset(prefs.bgPreset) === id;
                   return (
                     <button
                       key={id}
                       type="button"
                       onClick={() => updatePrefs({ bgPreset: id })}
-                      className="flex flex-col items-center gap-1 rounded-xl border p-1.5 text-[10px] transition cursor-pointer"
+                      className="flex items-center justify-center rounded-xl border py-1.5 px-2 text-[11px] transition cursor-pointer"
                       style={{
                         borderColor: active ? '#247864' : palette.border,
-                        backgroundColor: preset.bg,
+                        backgroundColor: preset.paper,
                         color: preset.ink,
+                        boxShadow: active ? '0 0 0 1px #247864' : undefined,
                       }}
                     >
-                      <span className="font-medium truncate w-full text-center">{preset.label}</span>
+                      <span className="font-medium truncate">{preset.label}</span>
                     </button>
                   );
                 })}
                 <label
-                  className="flex flex-col items-center justify-center gap-0.5 rounded-xl border p-1.5 text-[10px] cursor-pointer"
+                  className="flex items-center justify-center gap-1 rounded-xl border py-1.5 px-2 text-[11px] cursor-pointer"
                   style={{
                     borderColor: prefs.bgPreset === 'custom' ? '#247864' : palette.border,
-                    backgroundColor: prefs.customBgColor,
+                    backgroundColor: palette.surface,
                   }}
                 >
                   <input
                     type="color"
                     value={prefs.customBgColor}
                     onChange={(e) => updatePrefs({ bgPreset: 'custom', customBgColor: e.target.value })}
-                    className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                    className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
                   />
-                  <span className="text-[9px] font-medium" style={{ color: palette.ink }}>{isZh ? '自定义' : 'Custom'}</span>
+                  <span className="font-medium">{isZh ? '自定义' : 'Custom'}</span>
                 </label>
               </div>
             </div>
 
-            {/* Text Color + Custom Picker + Reset */}
-            <div>
-              <div className="flex items-center justify-between text-[11px] mb-1.5" style={{ color: palette.muted }}>
-                <span>{isZh ? '文字颜色' : 'Text Color'}</span>
-                {prefs.textColor && (
-                  <button
-                    type="button"
-                    onClick={() => updatePrefs({ textColor: '' })}
-                    className="text-[10px] underline cursor-pointer"
-                  >
-                    {isZh ? '恢复默认' : 'Default'}
-                  </button>
-                )}
+            {viewMode === 'original' ? (
+              <div
+                className="rounded-xl border p-3 text-[11px] leading-relaxed"
+                style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}
+              >
+                {isZh
+                  ? '当前为「原版 PDF」模式：完整保留原始排版、页面比例与高清扫描图像，不会强行覆盖字体。如需自定义字号、字体或行距，可切换顶部「重排」模式。'
+                  : 'Original PDF mode preserves authentic page layout, fonts, and scanned images without overriding typography. Switch to Reflow mode for custom typography.'}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {TEXT_COLOR_PRESETS.map((c) => (
-                  <button
-                    key={c.label}
-                    type="button"
-                    onClick={() => updatePrefs({ textColor: c.value })}
-                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
-                    style={{
-                      borderColor: prefs.textColor === c.value ? '#247864' : palette.border,
-                      backgroundColor: palette.surface,
-                    }}
-                  >
-                    {c.value && <span className="h-2.5 w-2.5 rounded-full border border-black/20" style={{ backgroundColor: c.value }} />}
-                    <span>{c.label}</span>
-                  </button>
-                ))}
-                <label className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer" style={{ borderColor: palette.border }}>
-                  <input
-                    type="color"
-                    value={prefs.textColor || palette.ink}
-                    onChange={(e) => updatePrefs({ textColor: e.target.value })}
-                    className="h-3.5 w-3.5 border-0 bg-transparent p-0 cursor-pointer"
-                  />
-                  <span>{isZh ? '自选' : 'Pick'}</span>
-                </label>
-              </div>
-            </div>
-
-            {/* Font Family — Cleanly Grouped by Script (Chinese / Arabic / English) */}
-            <div className="space-y-3">
-              {([
-                { script: 'zh' as const, title: isZh ? '中文字体' : 'Chinese' },
-                { script: 'ar' as const, title: isZh ? '阿拉伯语字体 · العربية' : 'Arabic · العربية' },
-                { script: 'en' as const, title: isZh ? '英文字体' : 'English' },
-              ]).map((group) => (
-                <div key={group.script}>
-                  <div className="text-[11px] font-medium mb-1.5" style={{ color: palette.muted }}>
-                    {group.title}
+            ) : (
+              <>
+                {/* Font Size */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px] mb-1.5" style={{ color: palette.muted }}>
+                    <span>{isZh ? '字体大小' : 'Font Size'}</span>
+                    <span className="tabular-nums font-medium">{prefs.fontSize}px</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {READER_FONT_FAMILIES.filter((f) => f.script === group.script).map((f) => {
-                      const active = prefs.fontFamily === f.id;
-                      return (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) })}
+                      className="inline-flex h-8 w-9 items-center justify-center rounded-lg border cursor-pointer"
+                      style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      type="range"
+                      min={14}
+                      max={34}
+                      step={1}
+                      value={prefs.fontSize}
+                      onChange={(e) => updatePrefs({ fontSize: Number(e.target.value) })}
+                      className="flex-1 accent-[#247864] cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => updatePrefs({ fontSize: Math.min(34, prefs.fontSize + 1) })}
+                      className="inline-flex h-8 w-9 items-center justify-center rounded-lg border cursor-pointer"
+                      style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Text Color + Custom Picker */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px] mb-1.5" style={{ color: palette.muted }}>
+                    <span>{isZh ? '文字颜色' : 'Text Color'}</span>
+                    {prefs.textColor && (
+                      <button
+                        type="button"
+                        onClick={() => updatePrefs({ textColor: '' })}
+                        className="text-[10px] underline cursor-pointer"
+                      >
+                        {isZh ? '恢复默认' : 'Default'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {TEXT_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c.label}
+                        type="button"
+                        onClick={() => updatePrefs({ textColor: c.value })}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
+                        style={{
+                          borderColor: prefs.textColor === c.value ? '#247864' : palette.border,
+                          backgroundColor: palette.surface,
+                        }}
+                      >
+                        {c.value && <span className="h-2.5 w-2.5 rounded-full border border-black/20" style={{ backgroundColor: c.value }} />}
+                        <span>{c.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Font Family — System / Chinese / Arabic / English / Custom */}
+                <div className="space-y-3">
+                  {([
+                    { script: 'system' as const, title: isZh ? '系统字体' : 'System' },
+                    { script: 'zh' as const, title: isZh ? '中文字体' : 'Chinese' },
+                    { script: 'ar' as const, title: isZh ? '阿拉伯语专用字体 · العربية' : 'Arabic · العربية' },
+                    { script: 'en' as const, title: isZh ? '英文字体' : 'English' },
+                  ]).map((group) => (
+                    <div key={group.script}>
+                      <div className="text-[11px] font-medium mb-1.5" style={{ color: palette.muted }}>
+                        {group.title}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {READER_FONT_FAMILIES.filter((f) => f.script === group.script).map((f) => {
+                          const active = prefs.fontFamily === f.id;
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => updatePrefs({ fontFamily: f.id })}
+                              className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition cursor-pointer"
+                              style={{
+                                borderColor: active ? '#247864' : palette.border,
+                                backgroundColor: active ? 'rgba(36,120,100,0.14)' : palette.surface,
+                                color: active ? '#247864' : palette.ink,
+                              }}
+                            >
+                              <span className="truncate font-sans text-[11px]">{f.label}</span>
+                              <span
+                                dir={group.script === 'ar' ? 'rtl' : 'ltr'}
+                                lang={group.script === 'ar' ? 'ar' : undefined}
+                                className="shrink-0 text-sm leading-none"
+                                style={{ fontFamily: f.css }}
+                              >
+                                {f.sample}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  {/* Extensible Custom Font Input */}
+                  <div>
+                    <div className="text-[11px] font-medium mb-1" style={{ color: palette.muted }}>
+                      {isZh ? '自定义本地字体' : 'Custom Font Name'}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={prefs.customFontFamily}
+                        onChange={(e) => {
+                          const clean = sanitizeCustomFontName(e.target.value);
+                          updatePrefs({ customFontFamily: clean, fontFamily: clean ? 'custom' : prefs.fontFamily });
+                        }}
+                        placeholder={isZh ? '例如：LXGW WenKai / Sakkal Majalla' : 'e.g. Palatino / Traditional Arabic'}
+                        className="flex-1 rounded-lg border px-2.5 py-1.5 text-xs bg-transparent outline-none"
+                        style={{ borderColor: palette.border }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Line Height & Letter Spacing */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1" style={{ color: palette.muted }}>
+                      <span>{isZh ? '行距' : 'Line Height'}</span>
+                      <span className="tabular-nums">{prefs.lineHeight.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1.4}
+                      max={2.4}
+                      step={0.05}
+                      value={prefs.lineHeight}
+                      onChange={(e) => updatePrefs({ lineHeight: Number(e.target.value) })}
+                      className="w-full accent-[#247864] cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1" style={{ color: palette.muted }}>
+                      <span>{isZh ? '字间距' : 'Tracking'}</span>
+                      <span className="tabular-nums">
+                        {isRtlReading ? '0 (阿语锁定)' : `${prefs.letterSpacing.toFixed(2)}em`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={0.12}
+                      step={0.01}
+                      disabled={isRtlReading}
+                      value={isRtlReading ? 0 : prefs.letterSpacing}
+                      onChange={(e) => updatePrefs({ letterSpacing: Number(e.target.value) })}
+                      className="w-full accent-[#247864] cursor-pointer disabled:opacity-40"
+                    />
+                  </div>
+                </div>
+
+                {/* Margins, Column Width & Alignment */}
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <div className="text-[10px] mb-1" style={{ color: palette.muted }}>{isZh ? '页边距' : 'Margins'}</div>
+                    <div className="flex flex-col gap-1">
+                      {(['compact', 'standard', 'generous'] as const).map((m) => (
                         <button
-                          key={f.id}
+                          key={m}
                           type="button"
-                          onClick={() => updatePrefs({ fontFamily: f.id })}
-                          className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition cursor-pointer"
+                          onClick={() => updatePrefs({ marginMode: m })}
+                          className="rounded-lg border py-1 text-[11px] cursor-pointer"
                           style={{
-                            borderColor: active ? '#247864' : palette.border,
-                            backgroundColor: active ? 'rgba(36,120,100,0.14)' : palette.surface,
-                            color: active ? '#247864' : palette.ink,
+                            borderColor: prefs.marginMode === m ? '#247864' : palette.border,
+                            backgroundColor: prefs.marginMode === m ? 'rgba(36,120,100,0.14)' : palette.surface,
                           }}
                         >
-                          <span className="truncate font-sans text-[11px]">{f.label}</span>
-                          <span
-                            dir={group.script === 'ar' ? 'rtl' : 'ltr'}
-                            lang={group.script === 'ar' ? 'ar' : undefined}
-                            className="shrink-0 text-sm leading-none"
-                            style={{ fontFamily: f.css }}
-                          >
-                            {f.sample}
-                          </span>
+                          {m === 'compact' ? '紧凑' : m === 'generous' ? '宽松' : '标准'}
                         </button>
-                      );
-                    })}
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] mb-1" style={{ color: palette.muted }}>{isZh ? '阅读宽度' : 'Width'}</div>
+                    <div className="flex flex-col gap-1">
+                      {(['narrow', 'standard', 'wide'] as const).map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => updatePrefs({ widthMode: w })}
+                          className="rounded-lg border py-1 text-[11px] cursor-pointer"
+                          style={{
+                            borderColor: prefs.widthMode === w ? '#247864' : palette.border,
+                            backgroundColor: prefs.widthMode === w ? 'rgba(36,120,100,0.14)' : palette.surface,
+                          }}
+                        >
+                          {w === 'narrow' ? '窄栏' : w === 'wide' ? '宽栏' : '适中'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] mb-1" style={{ color: palette.muted }}>{isZh ? '对齐' : 'Align'}</div>
+                    <div className="flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updatePrefs({ align: 'left' })}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
+                        style={{
+                          borderColor: prefs.align === 'left' ? '#247864' : palette.border,
+                          backgroundColor: prefs.align === 'left' ? 'rgba(36,120,100,0.14)' : palette.surface,
+                        }}
+                      >
+                        <AlignLeft className="h-3 w-3" />
+                        <span>自然</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updatePrefs({ align: 'justify' })}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
+                        style={{
+                          borderColor: prefs.align === 'justify' ? '#247864' : palette.border,
+                          backgroundColor: prefs.align === 'justify' ? 'rgba(36,120,100,0.14)' : palette.surface,
+                        }}
+                      >
+                        <AlignJustify className="h-3 w-3" />
+                        <span>两端</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              ))}
-              {extractedPages[pageNumber]?.isLikelyScanned && (
-                <p className="text-[11px] leading-relaxed" style={{ color: palette.muted }}>
-                  {isZh
-                    ? '当前页为原版扫描图直呈；点击页面下方「整本转电子版」后即可自由切换阿语与中文字体。'
-                    : 'Current page is a scanned image; convert to full ebook to customize typography.'}
-                </p>
-              )}
-            </div>
-
-            {/* Line Height & Paragraph Spacing */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <div className="flex items-center justify-between text-[11px] mb-1" style={{ color: palette.muted }}>
-                  <span>{isZh ? '行间距' : 'Line Height'}</span>
-                  <span className="tabular-nums">{prefs.lineHeight.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={1.4}
-                  max={2.4}
-                  step={0.05}
-                  value={prefs.lineHeight}
-                  onChange={(e) => updatePrefs({ lineHeight: Number(e.target.value) })}
-                  className="w-full accent-[#247864] cursor-pointer"
-                />
-              </div>
-              <div>
-                <div className="flex items-center justify-between text-[11px] mb-1" style={{ color: palette.muted }}>
-                  <span>{isZh ? '段间距' : 'Paragraph'}</span>
-                  <span className="tabular-nums">{prefs.paragraphSpacing.toFixed(1)}em</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.6}
-                  max={2.2}
-                  step={0.1}
-                  value={prefs.paragraphSpacing}
-                  onChange={(e) => updatePrefs({ paragraphSpacing: Number(e.target.value) })}
-                  className="w-full accent-[#247864] cursor-pointer"
-                />
-              </div>
-            </div>
-
-            {/* Margins, Column Width & Alignment */}
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <div className="text-[10px] mb-1" style={{ color: palette.muted }}>{isZh ? '页边距' : 'Margins'}</div>
-                <div className="flex flex-col gap-1">
-                  {(['compact', 'standard', 'generous'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => updatePrefs({ marginMode: m })}
-                      className="rounded-lg border py-1 text-[11px] cursor-pointer"
-                      style={{
-                        borderColor: prefs.marginMode === m ? '#247864' : palette.border,
-                        backgroundColor: prefs.marginMode === m ? 'rgba(36,120,100,0.14)' : palette.surface,
-                      }}
-                    >
-                      {m === 'compact' ? '紧凑' : m === 'generous' ? '宽松' : '标准'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] mb-1" style={{ color: palette.muted }}>{isZh ? '阅读宽度' : 'Width'}</div>
-                <div className="flex flex-col gap-1">
-                  {(['narrow', 'standard', 'wide'] as const).map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => updatePrefs({ widthMode: w })}
-                      className="rounded-lg border py-1 text-[11px] cursor-pointer"
-                      style={{
-                        borderColor: prefs.widthMode === w ? '#247864' : palette.border,
-                        backgroundColor: prefs.widthMode === w ? 'rgba(36,120,100,0.14)' : palette.surface,
-                      }}
-                    >
-                      {w === 'narrow' ? '窄栏' : w === 'wide' ? '宽栏' : '适中'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] mb-1" style={{ color: palette.muted }}>{isZh ? '对齐' : 'Align'}</div>
-                <div className="flex flex-col gap-1">
-                  <button
-                    type="button"
-                    onClick={() => updatePrefs({ align: 'left' })}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
-                    style={{
-                      borderColor: prefs.align === 'left' ? '#247864' : palette.border,
-                      backgroundColor: prefs.align === 'left' ? 'rgba(36,120,100,0.14)' : palette.surface,
-                    }}
-                  >
-                    <AlignLeft className="h-3 w-3" />
-                    <span>自然</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updatePrefs({ align: 'justify' })}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
-                    style={{
-                      borderColor: prefs.align === 'justify' ? '#247864' : palette.border,
-                      backgroundColor: prefs.align === 'justify' ? 'rgba(36,120,100,0.14)' : palette.surface,
-                    }}
-                  >
-                    <AlignJustify className="h-3 w-3" />
-                    <span>两端</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1967,14 +2338,20 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         <div
           ref={scrollContainerRef}
           onScroll={handlePdfVirtualScroll}
-          className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden"
-          style={{ touchAction: (prefs.layoutMode === 'paged' || viewMode === 'original') ? 'pan-y' : undefined }}
-          onMouseUp={handleProseMouseUp}
+          className={
+            viewMode === 'original' && !error && pdfProxy
+              ? 'flex-1 min-w-0 flex flex-col overflow-hidden'
+              : 'flex-1 min-w-0 overflow-y-auto overflow-x-hidden'
+          }
+          style={{
+            touchAction: viewMode === 'reflow' && normalizedLayout !== 'scroll' ? 'pan-y' : undefined,
+          }}
+          onMouseUp={viewMode === 'reflow' ? handleProseMouseUp : undefined}
           onTouchStart={(e) => {
             handlePageTouchStart(e);
           }}
           onTouchEnd={(e) => {
-            handleProseMouseUp();
+            if (viewMode === 'reflow') handleProseMouseUp();
             handlePageTouchEnd(e);
           }}
         >
@@ -2100,7 +2477,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         fontSize: `${effectivePageFontSize}px`,
                         textAlign: effectivePageTextAlign,
                         wordSpacing: isArabicPage ? '0.05em' : undefined,
-                        letterSpacing: isArabicPage ? '0' : undefined,
+                        letterSpacing: isArabicPage ? '0' : prefs.letterSpacing ? `${prefs.letterSpacing}em` : undefined,
                         fontFeatureSettings: isArabicPage ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
                         unicodeBidi: isArabicPage ? 'plaintext' : undefined,
                       }}
@@ -2517,7 +2894,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               )}
 
               {/* Page-by-page navigation (book-style, ideal for tablet/pen reading) */}
-              {prefs.layoutMode === 'paged' && pageCount > 1 && (
+              {normalizedLayout !== 'scroll' && pageCount > 1 && (
                 <nav
                   className="sticky bottom-0 mt-8 -mx-1 flex items-center justify-between gap-3 border-t px-1 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md"
                   style={{ borderColor: palette.border, backgroundColor: palette.paper }}
@@ -2525,13 +2902,13 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => jumpToPage(pageNumber - 1)}
-                    disabled={pageNumber <= 1}
+                    onClick={() => jumpToPage(isRtlReading ? Math.min(pageCount, pageNumber + 1) : pageNumber - 1)}
+                    disabled={isRtlReading ? pageNumber >= pageCount : pageNumber <= 1}
                     className="inline-flex h-10 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-full border px-4 text-sm font-medium transition disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                     style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.ink }}
                   >
                     <ArrowLeft className="h-4 w-4" />
-                    <span>{isZh ? '上一页' : 'Prev'}</span>
+                    <span>{isRtlReading ? (isZh ? '下一页' : 'Next') : isZh ? '上一页' : 'Prev'}</span>
                   </button>
                   <div className="flex flex-col items-center min-w-0">
                     <span className="text-xs font-medium tabular-nums" style={{ color: palette.ink }}>
@@ -2543,12 +2920,12 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => jumpToPage(Math.min(pageCount, pageNumber + 1))}
-                    disabled={pageNumber >= pageCount}
+                    onClick={() => jumpToPage(isRtlReading ? Math.max(1, pageNumber - 1) : Math.min(pageCount, pageNumber + 1))}
+                    disabled={isRtlReading ? pageNumber <= 1 : pageNumber >= pageCount}
                     className="inline-flex h-10 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-full border px-4 text-sm font-medium transition disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                     style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.ink }}
                   >
-                    <span>{isZh ? '下一页' : 'Next'}</span>
+                    <span>{isRtlReading ? (isZh ? '上一页' : 'Prev') : isZh ? '下一页' : 'Next'}</span>
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 </nav>
@@ -2587,34 +2964,33 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             </div>
           )}
 
-          {/* ORIGINAL PDF FALLBACK MODE (Complex layouts / tables / diagrams) */}
+          {/* AUTHENTIC ORIGINAL PDF MODE (Mozilla PDF.js Canvas + TextLayer + Single/Spread/Scroll + Pinch Zoom) */}
           {!error && pdfProxy && viewMode === 'original' && (
-            <div className="flex flex-col items-center px-3 py-6 pb-24">
-              <div className="mb-4 flex items-center gap-2 rounded-full border px-3 py-1 text-xs" style={{ borderColor: palette.border, backgroundColor: palette.surface }}>
-                <button
-                  type="button"
-                  onClick={() => setOriginalZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
-                  className="p-1 cursor-pointer"
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                </button>
-                <span className="tabular-nums w-11 text-center">{Math.round(originalZoom * 100)}%</span>
-                <button
-                  type="button"
-                  onClick={() => setOriginalZoom((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
-                  className="p-1 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <div className="max-w-full overflow-x-auto rounded-xl shadow-lg border" style={{ borderColor: palette.border }}>
-                <canvas ref={canvasRef} className="block bg-white" />
-              </div>
-            </div>
+            <PdfOriginalStage
+              pdf={pdfProxy}
+              pageCount={pageCount}
+              pageNumber={pageNumber}
+              layout={normalizedLayout}
+              isRtl={isRtlReading}
+              isDarkTheme={palette.isDark}
+              isZh={isZh}
+              searchQuery={activeSearchQuery}
+              palette={palette}
+              chromeVisible={showChrome}
+              onPageChange={(next) => setPageNumber(Math.max(1, Math.min(pageCount, next)))}
+              onToggleChrome={() => setChromeVisible((v) => !v)}
+              onTextSelectionChange={(txt) => {
+                if (txt.length >= 2 && txt.length <= 2800) {
+                  setSelectionAction({ text: txt });
+                } else if (!txt) {
+                  setSelectionAction(null);
+                }
+              }}
+            />
           )}
         </div>
 
-        {/* Floating Selection Action Bar (Translate / Deep Explain / Summarize / Lookup) */}
+        {/* Floating Selection Action Bar (Copy / Lookup / Translate / Deep Explain / Summarize) */}
         {selectionAction && (
           <div
             className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border px-2 py-1.5 shadow-xl backdrop-blur-xl"
@@ -2623,6 +2999,22 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               borderColor: palette.border,
             }}
           >
+            <button
+              type="button"
+              onClick={() => {
+                const txt = selectionAction.text;
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(txt).catch(() => {});
+                }
+                setCopiedNotice(true);
+                window.setTimeout(() => setCopiedNotice(false), 1400);
+                setSelectionAction(null);
+              }}
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>{copiedNotice ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -3050,23 +3442,34 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         )}
       </div>
 
-      {/* Subtle Bottom Progress & Page Navigation Bar */}
+      {/* Subtle Bottom Progress & Page Navigation Bar (auto-hides in immersive reading) */}
       <footer
-        className="shrink-0 z-20 flex items-center justify-between gap-3 px-4 h-11 border-t text-xs select-none"
+        className={`shrink-0 z-30 flex items-center justify-between gap-3 px-4 min-h-[46px] border-t text-xs select-none transition-all duration-200 ${
+          showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
+        }`}
         style={{
-          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.92)' : 'rgba(255,255,255,0.9)',
+          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.94)' : 'rgba(255,255,255,0.92)',
           borderColor: palette.border,
-          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))',
+          backdropFilter: 'blur(12px)',
         }}
       >
         <button
           type="button"
-          disabled={pageNumber <= 1}
-          onClick={() => jumpToPage(pageNumber - 1)}
+          disabled={isRtlReading ? pageNumber >= pageCount : pageNumber <= 1}
+          onClick={() =>
+            jumpToPage(
+              isRtlReading
+                ? Math.min(pageCount, pageNumber + (normalizedLayout === 'spread' ? 2 : 1))
+                : Math.max(1, pageNumber - (normalizedLayout === 'spread' ? 2 : 1))
+            )
+          }
           className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition disabled:opacity-35 cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{isZh ? '上一页' : 'Prev'}</span>
+          <span className="hidden sm:inline">
+            {isRtlReading ? (isZh ? '下一页' : 'Next') : isZh ? '上一页' : 'Prev'}
+          </span>
         </button>
 
         <div className="flex flex-1 max-w-md items-center gap-3">
@@ -3075,6 +3478,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             min={1}
             max={Math.max(1, pageCount)}
             value={pageNumber}
+            dir={isRtlReading ? 'rtl' : 'ltr'}
             onChange={(e) => jumpToPage(Number(e.target.value))}
             className="flex-1 accent-[#247864] cursor-pointer"
           />
@@ -3085,11 +3489,19 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
         <button
           type="button"
-          disabled={pageNumber >= pageCount}
-          onClick={() => jumpToPage(pageNumber + 1)}
+          disabled={isRtlReading ? pageNumber <= 1 : pageNumber >= pageCount}
+          onClick={() =>
+            jumpToPage(
+              isRtlReading
+                ? Math.max(1, pageNumber - (normalizedLayout === 'spread' ? 2 : 1))
+                : Math.min(pageCount, pageNumber + (normalizedLayout === 'spread' ? 2 : 1))
+            )
+          }
           className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition disabled:opacity-35 cursor-pointer"
         >
-          <span className="hidden sm:inline">{isZh ? '下一页' : 'Next'}</span>
+          <span className="hidden sm:inline">
+            {isRtlReading ? (isZh ? '上一页' : 'Prev') : isZh ? '下一页' : 'Next'}
+          </span>
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </footer>

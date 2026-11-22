@@ -739,7 +739,7 @@ export function createParadiseTerrain(
     seed: number,
     mossAmount = 0.72
   ): THREE.BufferGeometry => {
-    const geo = new THREE.IcosahedronGeometry(1, 3);
+    const geo = new THREE.IcosahedronGeometry(1, 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
     const cDry = new THREE.Color(0x4c545b);
@@ -893,7 +893,7 @@ export function createParadiseTerrain(
     return geo;
   };
 
-  // 3 Distinct Braided Natural Cascade Streams (Main Central + Left Silver Veil + Right Stepped Flow)
+  // 3 Lightweight Braided Natural Cascade Streams (Main Central + Left Silver Veil + Right Stepped Flow)
   const mainChuteGeo = createWaterfallRibbonGeo({
     topX: -0.08,
     botX: 0.05,
@@ -906,6 +906,8 @@ export function createParadiseTerrain(
     topWidth: 2.35,
     botWidth: 3.45,
     bowOut: 0.48,
+    segsX: 16,
+    segsY: 22,
   });
 
   const leftVeilGeo = createWaterfallRibbonGeo({
@@ -920,8 +922,8 @@ export function createParadiseTerrain(
     topWidth: 0.88,
     botWidth: 1.55,
     bowOut: 0.28,
-    segsX: 16,
-    segsY: 28,
+    segsX: 10,
+    segsY: 18,
   });
 
   const rightSteppedGeo = createWaterfallRibbonGeo({
@@ -936,25 +938,8 @@ export function createParadiseTerrain(
     topWidth: 1.05,
     botWidth: 1.78,
     bowOut: 0.32,
-    segsX: 16,
-    segsY: 28,
-  });
-
-  // Soft outer spray curtain hovering slightly proud of main cascade for volumetric depth
-  const mainSprayVeilGeo = createWaterfallRibbonGeo({
-    topX: -0.04,
-    botX: 0.08,
-    topY: 8.75,
-    botY: -0.25,
-    topZ: 1.12,
-    midLedgeT: 0.49,
-    midLedgeOut: 0.72,
-    botZ: 4.55,
-    topWidth: 2.55,
-    botWidth: 4.15,
-    bowOut: 0.58,
-    segsX: 18,
-    segsY: 24,
+    segsX: 10,
+    segsY: 18,
   });
 
   const waterfallUniforms: Record<string, THREE.IUniform> = {
@@ -1015,10 +1000,8 @@ export function createParadiseTerrain(
 
         float fbmStreak(vec2 p) {
           float s = 0.0;
-          s += 0.50 * noise(p);
-          s += 0.28 * noise(p * vec2(2.15, 1.85) + vec2(4.3, 1.9));
-          s += 0.14 * noise(p * vec2(4.4, 3.6) - vec2(2.1, 6.4));
-          s += 0.08 * noise(p * vec2(8.8, 6.8) + vec2(1.7, 3.3));
+          s += 0.64 * noise(p);
+          s += 0.36 * noise(p * vec2(2.2, 1.9) + vec2(4.3, 1.9));
           return s;
         }
 
@@ -1093,8 +1076,7 @@ export function createParadiseTerrain(
   const mainWfMat = buildWaterfallShaderMat({ isVeil: false, flowSeed: 0.4, shelfY: 0.51, speedMult: 1.0 });
   const leftWfMat = buildWaterfallShaderMat({ isVeil: false, flowSeed: 3.1, shelfY: 0.36, speedMult: 1.12 });
   const rightWfMat = buildWaterfallShaderMat({ isVeil: false, flowSeed: 6.7, shelfY: 0.56, speedMult: 0.94 });
-  const sprayVeilMat = buildWaterfallShaderMat({ isVeil: true, flowSeed: 1.9, shelfY: 0.51, speedMult: 1.24 });
-  waterfallMats.push(mainWfMat, leftWfMat, rightWfMat, sprayVeilMat);
+  waterfallMats.push(mainWfMat, leftWfMat, rightWfMat);
 
   const waterfallMesh = new THREE.Mesh(mainChuteGeo, mainWfMat);
   waterfallMesh.renderOrder = 3;
@@ -1108,14 +1090,10 @@ export function createParadiseTerrain(
   rightWfMesh.renderOrder = 3;
   wfAnchor.add(rightWfMesh);
 
-  const sprayVeilMesh = new THREE.Mesh(mainSprayVeilGeo, sprayVeilMat);
-  sprayVeilMesh.renderOrder = 4;
-  wfAnchor.add(sprayVeilMesh);
-
   group.add(wfAnchor);
 
-  // Organic Turbulent Plunge-Pool Whitewater Foam Sheet (replaces synthetic concentric bullseye ring!)
-  const plungeDiscGeo = new THREE.CircleGeometry(5.1, 44);
+  // Organic Turbulent Plunge-Pool Whitewater Foam Sheet
+  const plungeDiscGeo = new THREE.CircleGeometry(5.1, 28);
   plungeDiscGeo.rotateX(-Math.PI / 2);
   waterfallGeos.push(plungeDiscGeo);
 
@@ -1202,13 +1180,13 @@ export function createParadiseTerrain(
   plungeFoamMesh.renderOrder = 3;
   group.add(plungeFoamMesh);
 
-  // Soft Volumetric Rising Mist Clouds billowing gently from plunge pool & mid-cliff splash shelf
-  const mistCount = 26;
+  // Lightweight Rising Mist Particles billowing gently from plunge pool & mid-cliff shelf
+  const mistCount = 16;
   const mistGeo = new THREE.BufferGeometry();
   const mistPos = new Float32Array(mistCount * 3);
   const mistSeeds = new Float32Array(mistCount * 3);
   for (let i = 0; i < mistCount; i++) {
-    const isMidShelf = i >= 18;
+    const isMidShelf = i >= 11;
     const ang = (i / mistCount) * Math.PI * 2 + i * 0.7;
     const rad = isMidShelf ? 0.4 + (i % 3) * 0.75 : 0.45 + (i % 4) * 0.85;
     if (isMidShelf) {
@@ -1278,8 +1256,8 @@ export function createParadiseTerrain(
   sprayMistPoints.renderOrder = 5;
   group.add(sprayMistPoints);
 
-  // Fine Gravity-Arcing Falling Spray Droplets bouncing off mid-cliff ledges into plunge pool
-  const dropCount = 48;
+  // Lightweight Gravity-Arcing Spray Droplets
+  const dropCount = 24;
   const dropGeo = new THREE.BufferGeometry();
   const dropPos = new Float32Array(dropCount * 3);
   const dropSeeds = new Float32Array(dropCount * 3);

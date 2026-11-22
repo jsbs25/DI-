@@ -42,7 +42,15 @@ import { getBookEmbedUrl, getBookPdfUrl, isRtlLanguage } from './bookEmbedUrl.ts
 import { AdminLibrary } from './AdminLibrary.tsx';
 import { filterLibrarySearchResults, getLibrarySearchFilterOptions, LIBRARY_RIGHTS_FILTER_LABELS } from './searchFilters.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
-import { listRecentReadingHistory, type BookProgressRecord } from '../../utils/readerPreferences.ts';
+import {
+  ensureOfflineProgressSyncListener,
+  flushPendingProgressSync,
+  isTimestampNewer,
+  listRecentReadingHistory,
+  loadBookProgress,
+  queuePendingProgressSync,
+  type BookProgressRecord,
+} from '../../utils/readerPreferences.ts';
 import { convertPdfDocumentToEbook, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -808,12 +816,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       const pdf = getBookPdfUrl(book as any) || (book.formatType === 'pdf' ? (book as any).textUrl || book.externalReadUrl : null);
       if (pdf) {
         const shelfItem = shelf.find(item => item.bookId === book.id) || (await fetchServerReadingProgress(book.id)) || undefined;
+        const localSaved = loadBookProgress(`book:${book.id}`);
+        const useLocalNewer =
+          localSaved?.pageNumber &&
+          localSaved.pageNumber >= 1 &&
+          isTimestampNewer(localSaved.updatedAt, shelfItem?.updatedAt);
+        const restoredPage = useLocalNewer
+          ? localSaved.pageNumber
+          : shelfItem?.lastReadPage || localSaved?.pageNumber;
         setPdfReader({
           url: pdf,
           title: book.title,
           sourceUrl: book.sourceUrl || book.externalReadUrl || pdf,
           bookId: book.id,
-          initialPage: shelfItem?.lastReadPage,
+          initialPage: restoredPage,
         });
         await ensureShelfForReading(book);
         return;
@@ -1206,18 +1222,36 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     }
   };
 
+  // Register online reconnect listener & flush any queued offline reading records
+  useEffect(() => {
+    ensureOfflineProgressSyncListener();
+    void flushPendingProgressSync(libraryAuthHeaders());
+    const onOnline = () => {
+      void flushPendingProgressSync(libraryAuthHeaders());
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [currentUser?.id]);
+
   const saveEpubProgress = async (bookId: string, progress: number, cfi: string, ownerId?: string) => {
     if (!ownerId || currentUser?.id !== ownerId) return;
     if (!shelf.some(item => item.bookId === bookId && item.userId === ownerId)) {
       const book = readingEpub?.id === bookId ? readingEpub : selectedBook?.id === bookId ? selectedBook : books.find(b => b.id === bookId);
       if (book) await ensureShelfForReading(book);
     }
+    const clientUpdatedAt = new Date().toISOString();
+    const endpoint = `/api/library/shelf/${encodeURIComponent(bookId)}/epub-reading-state`;
+    const reqBody = { progress, cfi, ownerId, clientUpdatedAt };
     try {
-      const res = await fetch(`/api/library/shelf/${encodeURIComponent(bookId)}/epub-reading-state`, {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
-        body: JSON.stringify({ progress, cfi, ownerId })
+        body: JSON.stringify(reqBody),
       });
+      if (!res.ok) {
+        queuePendingProgressSync({ bookId, kind: 'epub', endpoint, body: { progress, cfi, ownerId }, clientUpdatedAt });
+        return;
+      }
       const data = await res.json();
       if (data.success && data.item) {
         setShelf(prev => {
@@ -1228,11 +1262,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         });
       }
     } catch (e) {
+      queuePendingProgressSync({ bookId, kind: 'epub', endpoint, body: { progress, cfi, ownerId }, clientUpdatedAt });
       console.error(e);
     }
   };
 
   // Unified server-side reading progress persistence (works for authenticated users & guests, text & PDF books)
+  // Includes clientUpdatedAt conflict protection and offline retry queueing on network failure.
   const saveReadingProgressToServer = useCallback(
     async (
       bookId: string,
@@ -1248,23 +1284,31 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       bookRefFallback?: Book
     ) => {
       if (!bookId) return;
-      const bodyStr = JSON.stringify({
+      const clientUpdatedAt = new Date().toISOString();
+      const endpoint = `/api/library/books/${encodeURIComponent(bookId)}/reading-progress`;
+      const bodyObj = {
         progress: payload.progress,
         chapterId: payload.chapterId,
         pageNumber: payload.pageNumber,
         totalPages: payload.totalPages,
         scrollRatio: payload.scrollRatio,
         segmentIndex: payload.segmentIndex,
-      });
+        clientUpdatedAt,
+      };
+      const bodyStr = JSON.stringify(bodyObj);
 
       try {
-        const res = await fetch(`/api/library/books/${encodeURIComponent(bookId)}/reading-progress`, {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
           body: bodyStr,
           keepalive: Boolean(payload.keepalive),
         });
-        if (!payload.keepalive && res.ok) {
+        if (!res.ok) {
+          queuePendingProgressSync({ bookId, kind: 'book', endpoint, body: bodyObj, clientUpdatedAt });
+          return;
+        }
+        if (!payload.keepalive) {
           const data = await res.json();
           if (data?.success && data.item && mountedRef.current) {
             setShelf(prev => {
@@ -1281,6 +1325,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
           }
         }
       } catch (e) {
+        queuePendingProgressSync({ bookId, kind: 'book', endpoint, body: bodyObj, clientUpdatedAt });
         if (!payload.keepalive) console.error(e);
       }
     },
@@ -2571,16 +2616,30 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       {/* ===================================================================== */}
       {/* EPUB READER                                                          */}
       {/* ===================================================================== */}
-      {readingEpub && (
-        <EpubReader
-          key={`${currentUser?.id || 'guest'}:${readingEpub.id}`}
-          book={readingEpub}
-          ownerId={currentUser?.id}
-          initialCfi={shelf.find((item) => item.bookId === readingEpub.id && item.userId === currentUser?.id)?.lastReadEpubCfi}
-          onProgress={(progress, cfi, bookId, ownerId) => { void saveEpubProgress(bookId, progress, cfi, ownerId); }}
-          onClose={() => setReadingEpub(null)}
-        />
-      )}
+      {readingEpub && (() => {
+        const shelfEntry = shelf.find((item) => item.bookId === readingEpub.id && item.userId === currentUser?.id);
+        const localEpub = loadBookProgress(`epub:${readingEpub.id}`);
+        const preferLocalCfi =
+          Boolean(localEpub?.cfi) &&
+          isTimestampNewer(localEpub?.updatedAt, shelfEntry?.updatedAt);
+        const resolvedInitialCfi = preferLocalCfi
+          ? localEpub?.cfi
+          : shelfEntry?.lastReadEpubCfi || localEpub?.cfi;
+        return (
+          <EpubReader
+            key={`${currentUser?.id || 'guest'}:${readingEpub.id}`}
+            book={readingEpub}
+            ownerId={currentUser?.id}
+            lang={lang}
+            initialCfi={resolvedInitialCfi}
+            onProgress={(progress, cfi, bookId, ownerId) => { void saveEpubProgress(bookId, progress, cfi, ownerId); }}
+            onClose={() => {
+              setReadingEpub(null);
+              refreshRecentHistory();
+            }}
+          />
+        );
+      })()}
       {crawlReader && (() => {
         const embed = getBookEmbedUrl(crawlReader);
         return (
