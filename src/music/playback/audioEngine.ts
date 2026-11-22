@@ -28,7 +28,10 @@ class GlobalAudioEngine {
     if (typeof document === 'undefined') return null;
     if (this.audio) return this.audio;
     const el = document.createElement('audio');
-    el.preload = 'metadata';
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    el.setAttribute('webkit-playsinline', '');
+    el.setAttribute('x-webkit-airplay', 'allow');
     // Do not force crossOrigin: some valid audio hosts omit CORS headers and would fail to load/play.
     // Visual analyser is best-effort when CORS allows it.
     // keep it out of layout but in DOM for consistent behavior

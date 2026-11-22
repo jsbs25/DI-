@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import type { ParadiseQualityProfile, ProceduralTextureSet } from './paradiseQuality.ts';
 import { BRIDGE_CONFIG, gardenPathFactor, terrainHeightAt } from './paradiseTerrain.ts';
 
-export const PAVILION_WORLD_POS = new THREE.Vector3(9.8, terrainHeightAt(9.8, -6.2) + 0.74, -6.2);
-export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-9.8, terrainHeightAt(-9.8, 1.6) + 0.38, 1.6);
-export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(8.2, terrainHeightAt(8.2, 6.8) + 0.38, 6.8);
-export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -10.8) + 0.44, -10.8);
-export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-4.2, terrainHeightAt(-4.2, 9.8) + 0.26, 9.8);
+export const PAVILION_WORLD_POS = new THREE.Vector3(10.0, terrainHeightAt(10.0, -4.8) + 0.74, -4.8);
+export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-10.0, terrainHeightAt(-10.0, -0.8) + 0.38, -0.8);
+export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(7.2, terrainHeightAt(7.2, 8.6) + 0.38, 8.6);
+export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -11.4) + 0.44, -11.4);
+export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-7.2, terrainHeightAt(-7.2, 8.6) + 0.26, 8.6);
 
 export type ArchitecturePortalId = 'library' | 'arabic-learning' | 'aihub' | 'chat' | 'venus';
 
@@ -326,27 +326,27 @@ export function createParadiseArchitecture(
 
   const plasterWallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf2eadb,
-      roughness: 0.88,
-      metalness: 0.01,
+      color: 0xe6eff8,
+      roughness: 0.42,
+      metalness: 0.14,
       map: textures.plasterWallMap,
       normalMap: textures.rockNormalMap,
-      normalScale: new THREE.Vector2(0.24, 0.24),
+      normalScale: new THREE.Vector2(0.14, 0.14),
       aoMap: textures.plasterAoMap,
-      aoMapIntensity: 0.72,
+      aoMapIntensity: 0.55,
     })
   );
 
   const ceramicTileMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x45505d,
-      roughness: 0.84,
-      metalness: 0.16,
+      color: 0x263547,
+      roughness: 0.46,
+      metalness: 0.42,
       map: textures.slateRoofMap,
       normalMap: textures.slateNormalMap,
-      normalScale: new THREE.Vector2(1.05, 1.05),
+      normalScale: new THREE.Vector2(0.75, 0.75),
       aoMap: textures.slateAoMap,
-      aoMapIntensity: 0.95,
+      aoMapIntensity: 0.75,
       roughnessMap: textures.slateRoughnessMap,
       side: THREE.DoubleSide,
     })
@@ -354,30 +354,30 @@ export function createParadiseArchitecture(
 
   const ridgeStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2c343e,
-      roughness: 0.56,
-      metalness: 0.14,
+      color: 0x1d2b3b,
+      roughness: 0.38,
+      metalness: 0.48,
       normalMap: textures.slateNormalMap,
-      normalScale: new THREE.Vector2(0.45, 0.45),
+      normalScale: new THREE.Vector2(0.35, 0.35),
       aoMap: textures.slateAoMap,
-      aoMapIntensity: 0.65,
+      aoMapIntensity: 0.55,
     })
   );
 
   const bronzeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb08d4c,
-      roughness: 0.26,
+      color: 0xa9c3d9,
+      roughness: 0.22,
       metalness: 0.88,
     })
   );
 
   const lanternGlassMat = new THREE.MeshStandardMaterial({
-    color: 0xffebc6,
-    emissive: new THREE.Color(0xffaa44),
-    emissiveIntensity: 0.18,
-    roughness: 0.35,
-    metalness: 0.04,
+    color: 0xdff5ff,
+    emissive: new THREE.Color(0x52c8ff),
+    emissiveIntensity: 0.36,
+    roughness: 0.18,
+    metalness: 0.16,
   });
   materials.push(lanternGlassMat);
 
@@ -645,15 +645,15 @@ export function createParadiseArchitecture(
   };
 
   // =========================================================================
-  // 1. Waterside Double-Eave Timber Pavilion (音乐馆) at (9.8, y, -6.2)
+  // 1. Waterside Acoustic Glass & Slate Pavilion (音乐馆) at (10.0, y, -4.8)
   // =========================================================================
   const pav = new THREE.Group();
-  const pavX = 9.8;
-  const pavZ = -6.2;
+  const pavX = 10.0;
+  const pavZ = -4.8;
   const pavScale = 1.18;
   const pavBaseY = terrainHeightAt(pavX, pavZ);
   pav.position.set(pavX, pavBaseY, pavZ);
-  pav.rotation.y = -0.36; // angled cleanly toward lake & Overlook viewer so plaque reads sharply
+  pav.rotation.y = -0.48; // balanced symmetric mid-east lakeside orientation
   pav.scale.setScalar(pavScale);
 
   // Lower carved stone terrace plinth (seats cleanly below terrain)
@@ -1356,26 +1356,27 @@ export function createParadiseArchitecture(
 
     group.add(cg);
   };
-  buildCrossroadsSignpost(1.85, 11.4);
+  // Crossroads wooden signpost omitted to keep the symmetric glass courtyard pristine
+  void buildCrossroadsSignpost;
 
   // =========================================================================
-  // 5. Realistic East-Asian Library Cottage (图书馆) at (-9.8, y, 1.6)
+  // 5. Architectural Glass & Slate Library Pavilion (图书馆) at (-10.0, y, -0.8)
   // =========================================================================
   const restHouseGroup = new THREE.Group();
-  const rhX = -9.8;
-  const rhZ = 1.6;
+  const rhX = -10.0;
+  const rhZ = -0.8;
   const rhScale = 1.15;
   const rhBaseY = terrainHeightAt(rhX, rhZ);
   restHouseGroup.position.set(rhX, rhBaseY, rhZ);
-  restHouseGroup.rotation.y = 0.38; // face southeast cleanly toward viewer & main courtyard
+  restHouseGroup.rotation.y = 0.48; // balanced symmetric mid-west orientation facing central courtyard
   restHouseGroup.scale.setScalar(rhScale);
 
   const restWindowMat = new THREE.MeshStandardMaterial({
-    color: 0xffe4b3,
-    emissive: new THREE.Color(0xffa748),
-    emissiveIntensity: 0.24,
-    roughness: 0.32,
-    metalness: 0.04,
+    color: 0xd8f3ff,
+    emissive: new THREE.Color(0x4bc8ff),
+    emissiveIntensity: 0.34,
+    roughness: 0.16,
+    metalness: 0.18,
   });
   materials.push(restWindowMat);
 
@@ -1657,7 +1658,7 @@ export function createParadiseArchitecture(
   rhPorchLantern.position.set(0.84, 1.88, 1.66);
   restHouseGroup.add(rhPorchLantern);
 
-  const restHouseLight = new THREE.PointLight(0xffb463, 0.25, 10, 1.6);
+  const restHouseLight = new THREE.PointLight(0x6bd5ff, 0.34, 11, 1.55);
   restHouseLight.position.set(0, 1.35, 1.35);
   restHouseGroup.add(restHouseLight);
 
@@ -1665,15 +1666,15 @@ export function createParadiseArchitecture(
   const librarySign = createStandingSignpost({
     title: '图书馆',
     icon: 'library',
-    worldX: -6.8,
-    worldZ: 3.3,
+    worldX: -7.2,
+    worldZ: 1.0,
     boardW: 2.2,
     boardH: 0.76,
     postH: 2.1,
-    bgHex: '#24150e',
-    borderHex: '#e6c473',
-    textHex: '#fffcf5',
-    emissiveHex: 0xffe2a4,
+    bgHex: '#0a1626',
+    borderHex: '#7dd3fc',
+    textHex: '#f0f9ff',
+    emissiveHex: 0x7dd3fc,
   });
   const libraryPortalGroup = new THREE.Group();
   libraryPortalGroup.add(restHouseGroup, librarySign.group);
@@ -1683,56 +1684,56 @@ export function createParadiseArchitecture(
   const extraWindowMats: THREE.MeshStandardMaterial[] = [];
 
   // =========================================================================
-  // 6. Warm Sand-Plaster & Arched Language Center Hall (语言中心)
-  //    at (8.2, y, 6.8) — right-foreground sunlit flower meadow
+  // 6. Modern Frosted-Glass & Titanium Language Center Hall (语言中心)
+  //    at (7.2, y, 8.6) — symmetric front-east pavilion mirroring Communication Hub
   // =========================================================================
   const langHouseGroup = new THREE.Group();
-  const lhX = 8.2;
-  const lhZ = 6.8;
-  const lhScale = 1.16;
+  const lhX = 7.2;
+  const lhZ = 8.6;
+  const lhScale = 1.14;
   const lhBaseY = terrainHeightAt(lhX, lhZ);
   langHouseGroup.position.set(lhX, lhBaseY, lhZ);
-  langHouseGroup.rotation.y = -0.34; // angled cleanly toward viewer & foreground path
+  langHouseGroup.rotation.y = -0.36; // exact mirror symmetry with front-west Comm Hub
   langHouseGroup.scale.setScalar(lhScale);
 
   const terracottaTileMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x7c4a38,
-      roughness: 0.82,
-      metalness: 0.08,
+      color: 0x1e2e42,
+      roughness: 0.42,
+      metalness: 0.46,
       map: textures.slateRoofMap,
       normalMap: textures.slateNormalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.65, 0.65),
       aoMap: textures.slateAoMap,
-      aoMapIntensity: 0.85,
+      aoMapIntensity: 0.65,
       side: THREE.DoubleSide,
     })
   );
   const warmSandWallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf4e7d2,
-      roughness: 0.86,
-      metalness: 0.01,
+      color: 0xe3eef8,
+      roughness: 0.34,
+      metalness: 0.16,
       map: textures.plasterWallMap,
       normalMap: textures.rockNormalMap,
-      normalScale: new THREE.Vector2(0.22, 0.22),
+      normalScale: new THREE.Vector2(0.14, 0.14),
       aoMap: textures.plasterAoMap,
-      aoMapIntensity: 0.65,
+      aoMapIntensity: 0.45,
     })
   );
   const emeraldTrimMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1e4c3f,
-      roughness: 0.56,
-      metalness: 0.14,
+      color: 0x162b42,
+      roughness: 0.34,
+      metalness: 0.56,
     })
   );
   const langWindowMat = new THREE.MeshStandardMaterial({
-    color: 0xffe6b8,
-    emissive: new THREE.Color(0xffb452),
-    emissiveIntensity: 0.28,
-    roughness: 0.28,
-    metalness: 0.05,
+    color: 0xd8f3ff,
+    emissive: new THREE.Color(0x38bdf8),
+    emissiveIntensity: 0.36,
+    roughness: 0.16,
+    metalness: 0.18,
   });
   materials.push(langWindowMat);
   extraWindowMats.push(langWindowMat);
@@ -1844,7 +1845,7 @@ export function createParadiseArchitecture(
   lhFinial.scale.setScalar(0.82);
   langHouseGroup.add(lhFinial);
 
-  const langHouseLight = new THREE.PointLight(0xffbb66, 0.28, 11, 1.6);
+  const langHouseLight = new THREE.PointLight(0x52c8ff, 0.36, 11, 1.55);
   langHouseLight.position.set(0, 1.7, 1.45);
   langHouseGroup.add(langHouseLight);
   extraLights.push(langHouseLight);
@@ -1853,340 +1854,362 @@ export function createParadiseArchitecture(
   const languageSign = createStandingSignpost({
     title: '语言中心',
     icon: 'language',
-    worldX: 5.3,
-    worldZ: 8.6,
+    worldX: 5.0,
+    worldZ: 9.8,
     boardW: 2.3,
     boardH: 0.76,
     postH: 2.02,
-    bgHex: '#102c24',
-    borderHex: '#e8c87a',
-    textHex: '#fffcf5',
-    emissiveHex: 0xffe8ad,
+    bgHex: '#0a1626',
+    borderHex: '#7dd3fc',
+    textHex: '#f0f9ff',
+    emissiveHex: 0x7dd3fc,
   });
   const languagePortalGroup = new THREE.Group();
   languagePortalGroup.add(langHouseGroup, languageSign.group);
   group.add(languagePortalGroup);
 
   // =========================================================================
-  // 7. Starlight Timber-and-Glass AI Atelier (AI 中心)
-  //    at (0.0, y, -10.8) — hero north lakeside terrace right across the mirror-lake
+  // 7. Futuristic High-Tech Quantum Observatory Dome (AI 中心)
+  //    at (0.0, y, -11.4) — hero centerpiece on the north symmetry axis
   // =========================================================================
   const aiHouseGroup = new THREE.Group();
   const aiX = 0.0;
-  const aiZ = -10.8;
-  const aiScale = 1.22;
+  const aiZ = -11.4;
+  const aiScale = 1.24;
   const aiBaseY = terrainHeightAt(aiX, aiZ);
   aiHouseGroup.position.set(aiX, aiBaseY, aiZ);
-  aiHouseGroup.rotation.y = 0.02; // face south straight across lake toward viewer
+  aiHouseGroup.rotation.y = 0.0; // aligned squarely on the central courtyard axis
   aiHouseGroup.scale.setScalar(aiScale);
 
-  const aiGlassMat = new THREE.MeshStandardMaterial({
-    color: 0xdff5ff,
-    emissive: new THREE.Color(0x74d4ff),
-    emissiveIntensity: 0.42,
-    roughness: 0.16,
-    metalness: 0.18,
-  });
-  materials.push(aiGlassMat);
-  extraWindowMats.push(aiGlassMat);
-
-  const aiSlateRoofMat = trackMat(
+  const aiTitaniumMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2a3644,
-      roughness: 0.72,
-      metalness: 0.24,
-      map: textures.slateRoofMap,
-      normalMap: textures.slateNormalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      color: 0xb8cfe4,
+      roughness: 0.22,
+      metalness: 0.86,
+    })
+  );
+  const aiObsidianMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0e1929,
+      roughness: 0.28,
+      metalness: 0.72,
+    })
+  );
+  const aiCyanNeonMat = new THREE.MeshStandardMaterial({
+    color: 0xbff0ff,
+    emissive: new THREE.Color(0x22d3ee),
+    emissiveIntensity: 1.35,
+    roughness: 0.14,
+    metalness: 0.2,
+  });
+  const aiGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xd8f3ff,
+    emissive: new THREE.Color(0x38bdf8),
+    emissiveIntensity: 0.48,
+    roughness: 0.1,
+    metalness: 0.28,
+    transparent: true,
+    opacity: 0.76,
+  });
+  const aiDomeGlassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xcbeeff,
+      emissive: new THREE.Color(0x2563eb),
+      emissiveIntensity: 0.3,
+      roughness: 0.08,
+      metalness: 0.35,
+      transparent: true,
+      opacity: 0.62,
       side: THREE.DoubleSide,
     })
   );
+  materials.push(aiGlassMat, aiCyanNeonMat);
+  extraWindowMats.push(aiGlassMat, aiCyanNeonMat);
 
-  // Stepped dark ashlar stone terrace + broad steps
-  const aiPlinthLower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 0.56, 4.4)), graniteMat);
-  aiPlinthLower.position.set(0, 0.04, 0);
-  aiPlinthLower.castShadow = quality.enableShadows;
-  aiPlinthLower.receiveShadow = quality.enableShadows;
-  aiHouseGroup.add(aiPlinthLower);
+  // Two-tier Circular Obsidian & Titanium Pedestal with Luminous Cyan Rim Light
+  const aiBaseTier1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.25, 3.48, 0.38, 32)), aiObsidianMat);
+  aiBaseTier1.position.set(0, 0.04, 0);
+  aiBaseTier1.castShadow = quality.enableShadows;
+  aiBaseTier1.receiveShadow = quality.enableShadows;
+  aiHouseGroup.add(aiBaseTier1);
 
-  const aiPlinthTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.74, 0.16, 3.96)), plinthStoneMat);
-  aiPlinthTop.position.set(0, 0.36, 0);
-  aiPlinthTop.receiveShadow = quality.enableShadows;
-  aiHouseGroup.add(aiPlinthTop);
+  const aiBaseTier2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.86, 2.98, 0.24, 32)), aiTitaniumMat);
+  aiBaseTier2.position.set(0, 0.32, 0);
+  aiBaseTier2.receiveShadow = quality.enableShadows;
+  aiHouseGroup.add(aiBaseTier2);
 
+  const aiBaseNeonRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.94, 0.04, 10, 48)), aiCyanNeonMat);
+  aiBaseNeonRing.rotation.x = Math.PI / 2;
+  aiBaseNeonRing.position.set(0, 0.44, 0);
+  aiHouseGroup.add(aiBaseNeonRing);
+
+  // Sleek illuminated front entry steps facing south (+Z)
   for (let s = 0; s < 3; s++) {
-    const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.15, 0.13, 0.38)), plinthStoneMat);
-    step.position.set(0, 0.3 - s * 0.12, 2.18 + s * 0.34);
+    const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.05 - s * 0.12, 0.11, 0.34)), aiObsidianMat);
+    step.position.set(0, 0.36 - s * 0.11, 2.95 + s * 0.32);
     step.receiveShadow = quality.enableShadows;
     aiHouseGroup.add(step);
+    const stepGlow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.96 - s * 0.12, 0.025, 0.03)), aiCyanNeonMat);
+    stepGlow.position.set(0, 0.415 - s * 0.11, 3.11 + s * 0.32);
+    aiHouseGroup.add(stepGlow);
   }
 
-  // Luminous Floor-to-Ceiling Gallery Glass Core framed by Sleek Charred-Cedar & Bronze Columns
-  const aiCoreGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.72, 2.42, 2.86)), aiGlassMat);
-  aiCoreGlass.position.set(0, 1.65, -0.1);
-  aiHouseGroup.add(aiCoreGlass);
+  // Luminous Cylindrical Panoramic Glass Rotunda + Inner Quantum Core Pillar
+  const aiGlassRotunda = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.26, 2.34, 2.32, 32)), aiGlassMat);
+  aiGlassRotunda.position.set(0, 1.58, 0);
+  aiHouseGroup.add(aiGlassRotunda);
 
-  // Exterior structural timber & bronze columns + architectural mullions
-  const aiPostGeo = trackGeo(new THREE.BoxGeometry(0.16, 2.52, 0.16));
-  for (const px of [-2.02, -0.95, 0.95, 2.02]) {
-    for (const pz of [-1.62, 1.48]) {
-      const post = new THREE.Mesh(aiPostGeo, charredCedarMat);
-      post.position.set(px, 1.68, pz);
-      post.castShadow = quality.enableShadows;
-      aiHouseGroup.add(post);
-    }
+  const aiInnerCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.46, 0.58, 2.18, 16)), aiCyanNeonMat);
+  aiInnerCore.position.set(0, 1.56, 0);
+  aiHouseGroup.add(aiInnerCore);
+
+  // 8 Sculpted Brushed-Titanium Architectural Fin Ribs embracing the glass rotunda
+  const finGeo = trackGeo(new THREE.BoxGeometry(0.14, 2.48, 0.46));
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const fin = new THREE.Mesh(finGeo, aiTitaniumMat);
+    fin.position.set(Math.sin(ang) * 2.36, 1.62, Math.cos(ang) * 2.36);
+    fin.rotation.y = ang;
+    fin.castShadow = quality.enableShadows;
+    aiHouseGroup.add(fin);
   }
-  // Horizontal fascia beams & slim bronze mullions across glass front
-  const aiFasciaX = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.42, 0.22, 3.48)), charredCedarMat);
-  aiFasciaX.position.set(0, 2.94, -0.06);
-  aiHouseGroup.add(aiFasciaX);
-  const aiBronzeBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.48, 0.06, 3.54)), bronzeMat);
-  aiBronzeBand.position.set(0, 2.82, -0.06);
-  aiHouseGroup.add(aiBronzeBand);
 
-  // Double-tier Modernist-Kyoto Cantilevered Slate Roof
-  const aiLowerRoof = new THREE.Mesh(
-    trackGeo(createSweepingPagodaRoofGeo(3.05, 1.12, 0.32, 16, 18)),
-    aiSlateRoofMat
+  // Futuristic Glass Entry Portal Arch on Front (+Z)
+  const portalArch = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.84, 0.075, 10, 24, Math.PI)),
+    aiTitaniumMat
   );
-  aiLowerRoof.position.set(0, 2.94, -0.06);
-  aiLowerRoof.castShadow = quality.enableShadows;
-  aiLowerRoof.receiveShadow = quality.enableShadows;
-  aiHouseGroup.add(aiLowerRoof);
-
-  // Upper luminous clerestory lantern skylight + upper cap roof
-  const aiSkylight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.74, 0.56, 1.54)), aiGlassMat);
-  aiSkylight.position.set(0, 4.02, -0.06);
-  aiHouseGroup.add(aiSkylight);
-  const aiUpperRoof = new THREE.Mesh(
-    trackGeo(createSweepingPagodaRoofGeo(1.62, 0.72, 0.24, 12, 14)),
-    aiSlateRoofMat
+  portalArch.position.set(0, 1.32, 2.38);
+  aiHouseGroup.add(portalArch);
+  const portalGlowArch = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.76, 0.028, 8, 24, Math.PI)),
+    aiCyanNeonMat
   );
-  aiUpperRoof.position.set(0, 4.24, -0.06);
-  aiUpperRoof.castShadow = quality.enableShadows;
-  aiHouseGroup.add(aiUpperRoof);
+  portalGlowArch.position.set(0, 1.32, 2.4);
+  aiHouseGroup.add(portalGlowArch);
 
-  // Sculpted Gilded Bronze Astrolabe / Star-Ring Crown Finial (gently rotates in animation loop!)
+  // Cantilevered Upper Titanium Halo Ring Canopy + Glowing Sky Band
+  const aiUpperRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.04, 2.74, 0.28, 36)), aiObsidianMat);
+  aiUpperRing.position.set(0, 2.86, 0);
+  aiUpperRing.castShadow = quality.enableShadows;
+  aiUpperRing.receiveShadow = quality.enableShadows;
+  aiHouseGroup.add(aiUpperRing);
+
+  const aiCanopyTrim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.04, 0.045, 10, 48)), aiCyanNeonMat);
+  aiCanopyTrim.rotation.x = Math.PI / 2;
+  aiCanopyTrim.position.set(0, 2.92, 0);
+  aiHouseGroup.add(aiCanopyTrim);
+
+  // Translucent Geodesic Glass Observatory Dome + Meridian Titanium Ribs
+  const aiDome = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(2.12, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+    aiDomeGlassMat
+  );
+  aiDome.position.set(0, 2.98, 0);
+  aiHouseGroup.add(aiDome);
+
+  const domeMeridianGeo = trackGeo(new THREE.TorusGeometry(2.14, 0.036, 8, 32, Math.PI));
+  for (let m = 0; m < 4; m++) {
+    const mer = new THREE.Mesh(domeMeridianGeo, aiTitaniumMat);
+    mer.position.set(0, 2.98, 0);
+    mer.rotation.y = (m * Math.PI) / 4;
+    aiHouseGroup.add(mer);
+  }
+  const domeEquator = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.52, 0.032, 8, 36)), aiCyanNeonMat);
+  domeEquator.rotation.x = Math.PI / 2;
+  domeEquator.position.set(0, 4.46, 0);
+  aiHouseGroup.add(domeEquator);
+
+  // Hovering Dual-Axis Holographic Orbital Rings & Quantum Crystal Core (rotates continuously)
   const aiCrownGroup = new THREE.Group();
-  aiCrownGroup.position.set(0, 5.28, -0.06);
-  const ring1 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.42, 0.032, 8, 28)), bronzeMat);
-  const ring2 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.3, 0.026, 8, 24)), bronzeMat);
+  aiCrownGroup.position.set(0, 5.75, 0);
+  const ring1 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.68, 0.032, 10, 36)), aiCyanNeonMat);
+  ring1.rotation.x = Math.PI * 0.28;
+  const ring2 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.48, 0.026, 10, 32)), aiTitaniumMat);
   ring2.rotation.y = Math.PI / 3;
-  ring2.rotation.x = Math.PI / 4;
-  const starCore = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.14, 0)), aiGlassMat);
+  ring2.rotation.x = -Math.PI * 0.34;
+  const starCore = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.22, 0)), aiCyanNeonMat);
   aiCrownGroup.add(ring1, ring2, starCore);
   aiHouseGroup.add(aiCrownGroup);
 
-  const aiHouseLight = new THREE.PointLight(0x88dcff, 0.42, 14, 1.55);
-  aiHouseLight.position.set(0, 2.2, 1.4);
+  const aiHouseLight = new THREE.PointLight(0x38bdf8, 0.62, 16, 1.45);
+  aiHouseLight.position.set(0, 2.6, 1.6);
   aiHouseGroup.add(aiHouseLight);
   extraLights.push(aiHouseLight);
 
-  // Grounded garden standing signpost placed cleanly beside the AI Center
   const aiSign = createStandingSignpost({
     title: 'AI 中心',
     icon: 'ai',
     worldX: 3.9,
-    worldZ: -8.8,
+    worldZ: -9.4,
     boardW: 2.65,
     boardH: 0.88,
     postH: 2.4,
-    bgHex: '#0e1b2b',
-    borderHex: '#92daf7',
+    bgHex: '#071426',
+    borderHex: '#7dd3fc',
     textHex: '#ffffff',
-    emissiveHex: 0xb6e8ff,
+    emissiveHex: 0x7dd3fc,
   });
   const aiPortalGroup = new THREE.Group();
   aiPortalGroup.add(aiHouseGroup, aiSign.group);
   group.add(aiPortalGroup);
 
   // =========================================================================
-  // 8. Classic Heritage Red Telephone Booth (通讯 · 电话亭)
-  //    at (-4.2, y, 9.8) — nestled in a landscaped roadside cobblestone flower alcove 4.4m off the footpath!
+  // 8. High-Tech Frosted-Glass Holo-Comm Pavilion (通讯中心)
+  //    at (-7.2, y, 8.6) — exact front-west mirror symmetry with Language Center
   // =========================================================================
   const phoneBoothGroup = new THREE.Group();
-  const pbX = -4.2;
-  const pbZ = 9.8;
-  const pbScale = 1.14;
+  const pbX = -7.2;
+  const pbZ = 8.6;
+  const pbScale = 1.16;
   const pbBaseY = terrainHeightAt(pbX, pbZ);
   phoneBoothGroup.position.set(pbX, pbBaseY, pbZ);
-  phoneBoothGroup.rotation.y = 0.22; // face viewer & lane gracefully from its dedicated side alcove
+  phoneBoothGroup.rotation.y = 0.36; // exact mirror symmetry with front-east Language Center
   phoneBoothGroup.scale.setScalar(pbScale);
 
-  // Harmonized Courtyard Dark Cedar & Patinated Bronze Communication Lantern Pavilion (通讯驿站)
-  const boothRedMat = trackMat(
+  const commObsidianMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3d2d24,
-      roughness: 0.54,
-      metalness: 0.24,
+      color: 0x101e30,
+      roughness: 0.3,
+      metalness: 0.72,
     })
   );
-  const boothBronzeTrimMat = trackMat(
+  const commTitaniumMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x7b6343,
-      roughness: 0.36,
-      metalness: 0.56,
+      color: 0xb2cce2,
+      roughness: 0.24,
+      metalness: 0.86,
     })
   );
   const boothGlassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf7e7c8,
-      emissive: new THREE.Color(0xffd489),
-      emissiveIntensity: 0.28,
-      roughness: 0.18,
-      metalness: 0.06,
+      color: 0xd6f2ff,
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 0.34,
+      roughness: 0.1,
+      metalness: 0.24,
       transparent: true,
-      opacity: 0.54,
+      opacity: 0.56,
     })
   );
   const boothLampMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3d4,
-    emissive: new THREE.Color(0xffc96b),
-    emissiveIntensity: 0.85,
-    roughness: 0.22,
-    metalness: 0.04,
+    color: 0xc8f4ff,
+    emissive: new THREE.Color(0x22d3ee),
+    emissiveIntensity: 1.15,
+    roughness: 0.16,
+    metalness: 0.16,
   });
   materials.push(boothLampMat);
   extraWindowMats.push(boothLampMat, boothGlassMat);
 
-  // Landscaped Round Cobblestone Alcove Pad + Dressed Granite Curb Plinth
-  const pbAlcovePad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.78, 1.88, 0.14, 24)), plinthStoneMat);
-  pbAlcovePad.position.y = -0.02;
+  // Circular Sleek Obsidian & Titanium Platform + Luminous Cyan Rim Light
+  const pbAlcovePad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.02, 2.16, 0.22, 32)), commObsidianMat);
+  pbAlcovePad.position.y = 0.02;
+  pbAlcovePad.castShadow = quality.enableShadows;
   pbAlcovePad.receiveShadow = quality.enableShadows;
   phoneBoothGroup.add(pbAlcovePad);
 
-  const pbBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.64, 0.24, 1.64)), graniteMat);
-  pbBase.position.y = 0.08;
-  pbBase.castShadow = quality.enableShadows;
-  pbBase.receiveShadow = quality.enableShadows;
-  phoneBoothGroup.add(pbBase);
+  const pbDeckTop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.76, 1.82, 0.12, 32)), commTitaniumMat);
+  pbDeckTop.position.y = 0.18;
+  pbDeckTop.receiveShadow = quality.enableShadows;
+  phoneBoothGroup.add(pbDeckTop);
 
-  const pbFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.36, 0.08, 1.36)), plinthStoneMat);
-  pbFloor.position.y = 0.22;
-  phoneBoothGroup.add(pbFloor);
+  const pbBaseGlow = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.86, 0.032, 8, 36)), boothLampMat);
+  pbBaseGlow.rotation.x = Math.PI / 2;
+  pbBaseGlow.position.y = 0.22;
+  phoneBoothGroup.add(pbBaseGlow);
 
-  // 4 Sturdy Heritage Red Corner Pilasters
-  const pbHalf = 0.62;
-  const pbPostGeo = trackGeo(new THREE.BoxGeometry(0.14, 2.52, 0.14));
+  // 4 Sleek Brushed-Titanium Structural Corner Pillars
+  const pbHalf = 0.84;
+  const pbPostGeo = trackGeo(new THREE.CylinderGeometry(0.068, 0.078, 2.52, 12));
   for (const sx of [-pbHalf, pbHalf]) {
     for (const sz of [-pbHalf, pbHalf]) {
-      const p = new THREE.Mesh(pbPostGeo, boothRedMat);
-      p.position.set(sx, 1.46, sz);
+      const p = new THREE.Mesh(pbPostGeo, commTitaniumMat);
+      p.position.set(sx, 1.48, sz);
       p.castShadow = quality.enableShadows;
       phoneBoothGroup.add(p);
     }
   }
 
-  // Lower iron kick-panels around all 4 sides + brass door handle on front (+Z)
-  const kickXGeo = trackGeo(new THREE.BoxGeometry(1.16, 0.52, 0.08));
-  const kickZGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.52, 1.16));
-  for (const sz of [-pbHalf, pbHalf]) {
-    const k = new THREE.Mesh(kickXGeo, boothRedMat);
-    k.position.set(0, 0.48, sz);
-    phoneBoothGroup.add(k);
-  }
-  for (const sx of [-pbHalf, pbHalf]) {
-    const k = new THREE.Mesh(kickZGeo, boothRedMat);
-    k.position.set(sx, 0.48, 0);
-    phoneBoothGroup.add(k);
-  }
-
-  // Multi-pane Glass Panels & Classic Red Mullion Grids on all 4 sides
-  const glassPaneGeo = trackGeo(new THREE.PlaneGeometry(1.1, 1.72));
-  const hBarGeo = trackGeo(new THREE.BoxGeometry(1.12, 0.036, 0.045));
-  const vBarGeo = trackGeo(new THREE.BoxGeometry(0.036, 1.74, 0.045));
-
+  // Curved Panoramic Frosted-Glass Enclosure with Minimalist Titanium Mullions
+  const glassPaneGeo = trackGeo(new THREE.PlaneGeometry(1.52, 2.16));
+  const hBarGeo = trackGeo(new THREE.BoxGeometry(1.54, 0.028, 0.032));
   for (let side = 0; side < 4; side++) {
     const sGroup = new THREE.Group();
     sGroup.rotation.y = side * (Math.PI / 2);
 
-    const gPane = new THREE.Mesh(glassPaneGeo, boothGlassMat);
-    gPane.position.set(0, 1.62, pbHalf);
-    sGroup.add(gPane);
+    // Leave front (+Z) slightly open glass entry framed by glowing cyan accents
+    if (side !== 0) {
+      const gPane = new THREE.Mesh(glassPaneGeo, boothGlassMat);
+      gPane.position.set(0, 1.44, pbHalf);
+      sGroup.add(gPane);
+    } else {
+      const leftDoor = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.46, 2.16)), boothGlassMat);
+      leftDoor.position.set(-0.54, 1.44, pbHalf);
+      const rightDoor = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.46, 2.16)), boothGlassMat);
+      rightDoor.position.set(0.54, 1.44, pbHalf);
+      sGroup.add(leftDoor, rightDoor);
+    }
 
-    // 2 vertical mullions + 4 horizontal muntin bars in antique patinated bronze
-    for (const mx of [-0.28, 0.28]) {
-      const vb = new THREE.Mesh(vBarGeo, boothBronzeTrimMat);
-      vb.position.set(mx, 1.62, pbHalf);
-      sGroup.add(vb);
-    }
-    for (let row = 0; row < 4; row++) {
-      const hb = new THREE.Mesh(hBarGeo, boothBronzeTrimMat);
-      hb.position.set(0, 0.94 + row * 0.42, pbHalf);
-      sGroup.add(hb);
-    }
+    const topMullion = new THREE.Mesh(hBarGeo, commTitaniumMat);
+    topMullion.position.set(0, 2.52, pbHalf);
+    const midMullion = new THREE.Mesh(hBarGeo, commTitaniumMat);
+    midMullion.position.set(0, 0.44, pbHalf);
+    sGroup.add(topMullion, midMullion);
     phoneBoothGroup.add(sGroup);
   }
 
-  // Polished Brass Door Handle on Front Door (+Z)
-  const doorHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 8)), bronzeMat);
-  doorHandle.position.set(0.42, 1.24, pbHalf + 0.07);
-  phoneBoothGroup.add(doorHandle);
+  // Sculpted Interior: Holographic Quantum Transceiver Console + Glowing Signal Core
+  const consoleStand = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.28, 1.06, 16)), commObsidianMat);
+  consoleStand.position.set(0, 0.76, -0.1);
+  phoneBoothGroup.add(consoleStand);
 
-  // Sculpted Interior: Cedar Shelf, Classic Wall Payphone Box, Silver Keypad & Curved Handset
-  const pbShelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.96, 0.06, 0.34)), cedarDeckMat);
-  pbShelf.position.set(0, 1.12, -0.38);
-  phoneBoothGroup.add(pbShelf);
+  const consoleScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.74, 0.44, 0.05)), boothLampMat);
+  consoleScreen.position.set(0, 1.48, -0.14);
+  consoleScreen.rotation.x = -0.18;
+  phoneBoothGroup.add(consoleScreen);
 
-  const phoneBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.44, 0.16)), charredCedarMat);
-  phoneBody.position.set(0, 1.48, -0.46);
-  phoneBoothGroup.add(phoneBody);
+  const holoRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.022, 8, 28)), boothLampMat);
+  holoRing.position.set(0, 2.08, -0.08);
+  holoRing.rotation.x = Math.PI * 0.42;
+  phoneBoothGroup.add(holoRing);
 
-  const phoneDial = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.18, 0.03)), bronzeMat);
-  phoneDial.position.set(0, 1.44, -0.37);
-  phoneBoothGroup.add(phoneDial);
-
-  const handsetBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.28, 8)), charredCedarMat);
-  handsetBar.position.set(-0.2, 1.52, -0.44);
-  phoneBoothGroup.add(handsetBar);
-
-  // Warm Glowing Interior Ceiling Dome Lamp + PointLight
-  const ceilingLamp = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 12, 8)), boothLampMat);
-  ceilingLamp.position.set(0, 2.52, 0);
-  phoneBoothGroup.add(ceilingLamp);
-
-  const phoneBoothLight = new THREE.PointLight(0xffcb74, 0.45, 9, 1.6);
-  phoneBoothLight.position.set(0, 2.32, 0);
+  const phoneBoothLight = new THREE.PointLight(0x38bdf8, 0.48, 11, 1.5);
+  phoneBoothLight.position.set(0, 2.24, 0.2);
   phoneBoothGroup.add(phoneBoothLight);
   extraLights.push(phoneBoothLight);
 
-  // Upper Cornice Transom Box + Domed Cupola Roof + Bronze Crown Finial
-  const pbCornice = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.52, 0.34, 1.52)), boothRedMat);
-  pbCornice.position.y = 2.74;
-  pbCornice.castShadow = quality.enableShadows;
-  phoneBoothGroup.add(pbCornice);
+  // Cantilevered Floating Glass-and-Obsidian Canopy + Cyan Orbital Relay Beacon
+  const pbCanopy = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.56, 1.44, 0.2, 28)), commObsidianMat);
+  pbCanopy.position.y = 2.82;
+  pbCanopy.castShadow = quality.enableShadows;
+  phoneBoothGroup.add(pbCanopy);
 
-  // Illuminated ivory top transom strip around all 4 sides
-  const transomGlow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.56, 0.15, 1.56)), boothLampMat);
-  transomGlow.position.y = 2.74;
+  const transomGlow = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.54, 0.036, 10, 40)), boothLampMat);
+  transomGlow.rotation.x = Math.PI / 2;
+  transomGlow.position.y = 2.84;
   phoneBoothGroup.add(transomGlow);
 
-  const pbDome = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.84, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.48)),
-    boothRedMat
-  );
-  pbDome.scale.set(0.95, 0.62, 0.95);
-  pbDome.position.y = 2.86;
-  pbDome.castShadow = quality.enableShadows;
-  phoneBoothGroup.add(pbDome);
+  const pbAntennaSpire = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.06, 0.92, 10)), commTitaniumMat);
+  pbAntennaSpire.position.y = 3.36;
+  phoneBoothGroup.add(pbAntennaSpire);
 
-  const pbCrown = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.11, 10, 8)), bronzeMat);
-  pbCrown.position.y = 3.42;
-  phoneBoothGroup.add(pbCrown);
+  const pbSignalBeacon = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.14, 0)), boothLampMat);
+  pbSignalBeacon.position.y = 3.88;
+  phoneBoothGroup.add(pbSignalBeacon);
 
-  // Grounded garden standing signpost placed cleanly beside the Red Telephone Booth
   const phoneSign = createStandingSignpost({
     title: '通讯',
     icon: 'phone',
-    worldX: -1.95,
-    worldZ: 10.6,
+    worldX: -5.0,
+    worldZ: 9.8,
     boardW: 1.72,
     boardH: 0.66,
     postH: 1.82,
-    bgHex: '#591216',
-    borderHex: '#ebd082',
-    textHex: '#fffcf5',
-    emissiveHex: 0xffe4ad,
+    bgHex: '#0a1626',
+    borderHex: '#7dd3fc',
+    textHex: '#f0f9ff',
+    emissiveHex: 0x7dd3fc,
   });
   const phonePortalGroup = new THREE.Group();
   phonePortalGroup.add(phoneBoothGroup, phoneSign.group);

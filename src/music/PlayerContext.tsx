@@ -626,6 +626,103 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const resumeAudioContext = useCallback(() => engine.resumeContext(), [engine]);
   const unlockAudio = useCallback(() => engine.unlockPlayback(), [engine]);
 
+  // Apple iOS Lock Screen / Dynamic Island / Control Center & OS Media Session API integration
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') {
+      return;
+    }
+    const ms = navigator.mediaSession;
+    if (!currentTrack || !sessionActivated) {
+      try {
+        ms.metadata = null;
+        ms.playbackState = 'none';
+      } catch {}
+      return;
+    }
+
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const fallbackArt = `${origin}/pwa-512x512.png`;
+    let artUrl = fallbackArt;
+    if (currentTrack.coverUrl) {
+      try {
+        artUrl = new URL(currentTrack.coverUrl, origin || undefined).href;
+      } catch {
+        artUrl = fallbackArt;
+      }
+    }
+
+    try {
+      ms.metadata = new MediaMetadata({
+        title: currentTrack.title || 'EARTH ONE Music',
+        artist: currentTrack.artist || 'EARTH ONE',
+        album: currentTrack.album || 'EARTH ONE 音乐空间',
+        artwork: [
+          { src: artUrl, sizes: '512x512', type: 'image/png' },
+          { src: fallbackArt, sizes: '192x192', type: 'image/png' },
+        ],
+      });
+      ms.playbackState = state.isPlaying ? 'playing' : 'paused';
+    } catch {}
+  }, [currentTrack, sessionActivated, state.isPlaying]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (!currentTrack || !sessionActivated) return;
+    try {
+      ms.playbackState = state.isPlaying ? 'playing' : 'paused';
+      if (typeof ms.setPositionState === 'function' && Number.isFinite(state.durationSec) && state.durationSec > 0) {
+        const clampedPos = Math.max(0, Math.min(state.durationSec, Number.isFinite(state.positionSec) ? state.positionSec : 0));
+        ms.setPositionState({
+          duration: state.durationSec,
+          playbackRate: 1,
+          position: clampedPos,
+        });
+      }
+    } catch {}
+  }, [currentTrack, sessionActivated, state.isPlaying, state.durationSec, Math.floor(state.positionSec)]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const safeHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {}
+    };
+
+    safeHandler('play', () => play());
+    safeHandler('pause', () => pause());
+    safeHandler('previoustrack', () => playPrevious());
+    safeHandler('nexttrack', () => playNext());
+    safeHandler('stop', () => stopPlayback());
+    safeHandler('seekbackward', (details) => {
+      const offset = details?.seekOffset ?? 10;
+      seek(Math.max(0, (stateRef.current.positionSec || 0) - offset));
+    });
+    safeHandler('seekforward', (details) => {
+      const offset = details?.seekOffset ?? 10;
+      const dur = stateRef.current.durationSec || 0;
+      seek(dur > 0 ? Math.min(dur, (stateRef.current.positionSec || 0) + offset) : (stateRef.current.positionSec || 0) + offset);
+    });
+    safeHandler('seekto', (details) => {
+      if (typeof details?.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+        seek(details.seekTime);
+      }
+    });
+
+    return () => {
+      safeHandler('play', null);
+      safeHandler('pause', null);
+      safeHandler('previoustrack', null);
+      safeHandler('nexttrack', null);
+      safeHandler('stop', null);
+      safeHandler('seekbackward', null);
+      safeHandler('seekforward', null);
+      safeHandler('seekto', null);
+    };
+  }, [play, pause, playPrevious, playNext, stopPlayback, seek]);
+
   const api = useMemo<MusicPlayerApi>(
     () => ({
       state,

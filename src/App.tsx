@@ -19,6 +19,8 @@ import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
 import { PlayerProvider } from './music/PlayerContext.tsx';
+import { GlobalMiniPlayer } from './music/GlobalMiniPlayer.tsx';
+import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifications.ts';
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
 import { uiStateManager, useAgentUiState } from './agent/uiStateManager.ts';
 import { initWebVitalsMonitor } from './utils/webVitalsMonitor.ts';
@@ -68,8 +70,9 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       const saved = localStorage.getItem('earth-one-theme');
-      return saved === 'dark' ? 'dark' : 'light';
-    } catch { return 'light'; }
+      if (saved === 'light' || saved === 'dark') return saved;
+      return 'dark';
+    } catch { return 'dark'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -295,6 +298,58 @@ export default function App() {
     fetch('/api/videos').then(r => r.json()).then(d => { if (d.success) setVideos(d.videos); }).catch(() => {});
     fetch('/api/communities').then(r => r.json()).then(d => { if (d.success) setCommunities(d.communities); }).catch(() => {});
   }, []);
+
+  // Keep Web Push subscription synced across sessions once user logs in, and listen for background notification clicks
+  useEffect(() => {
+    if (!currentUser) return;
+    void syncPushSubscriptionToServer(false);
+    void updateAppBadge(0);
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    const openFromNotificationPayload = (data: { conversationId?: string | null; callId?: string | null; url?: string | null }) => {
+      if (data.conversationId) {
+        setActiveConversationId(data.conversationId);
+        setDirectOpenSeq((s) => s + 1);
+      }
+      if (data.callId || data.conversationId || (data.url && data.url.includes('module=chat'))) {
+        navigateToTab('chat');
+      }
+    };
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'EARTH_ONE_NOTIFICATION_CLICK') {
+        openFromNotificationPayload(event.data);
+      }
+    };
+    const onCustomNotifOpen = (event: Event) => {
+      const detail = (event as CustomEvent<any>).detail || {};
+      openFromNotificationPayload(detail);
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    window.addEventListener('earthone-open-notification', onCustomNotifOpen);
+
+    // Handle deep-link from OS background incoming call notification (?incomingCall=1)
+    try {
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('incomingCall') === '1' || p.get('callId')) {
+        const cid = p.get('conv');
+        if (cid) setActiveConversationId(cid);
+        setDirectOpenSeq((s) => s + 1);
+        navigateToTab('chat');
+      }
+    } catch {}
+
+    return () => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+      window.removeEventListener('earthone-open-notification', onCustomNotifOpen);
+    };
+  }, [navigateToTab]);
 
   const handleLikePost = async (postId: string) => { try { const res = await fetch(`/api/posts/${postId}/like`, { method: 'POST' }); const data = await res.json(); if (data.success) setPosts(prev => prev.map(p => p.id === postId ? { ...p, liked: data.liked, likesCount: data.likesCount } : p)); } catch {} };
   const handleAddComment = async (postId: string, content: string) => { try { const res = await fetch(`/api/posts/${postId}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) }); const data = await res.json(); if (data.success && data.post) setPosts(prev => prev.map(p => p.id === postId ? data.post : p)); } catch {} };
@@ -590,7 +645,7 @@ export default function App() {
           currentUser={currentUser}
         />
       )}
-      {welcomeToast && <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[#244e41]/18 dark:border-[#d6b77f]/24 bg-[#faf7f0]/92 dark:bg-[#121c27]/92 text-[#1d2e26] dark:text-[#f5f1e8] shadow-lg text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-[#247864] dark:text-[#d6b77f]" /><span>{welcomeToast}</span></div>}
+      {welcomeToast && <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
 
       <Navbar
         currentTab={currentTab}
@@ -837,21 +892,26 @@ export default function App() {
         currentTab={currentTab}
         onSelectTab={navigateToTab}
         lang={lang}
-        hidden={false}
+        hidden={currentTab === 'globe' || immersive}
         hideMobileDock={isNarrowViewport && currentTab === 'chat' && mobileChatOpen}
       />
 
       {!isSpaceExperience && (
-        <footer className="w-full border-t border-[#244e41]/12 dark:border-[#d6b77f]/14 bg-[#faf7f0]/88 dark:bg-[#111b26]/88 py-5 px-4 text-xs text-[#5d7066] dark:text-[#96a6ae]">
+        <footer className="w-full border-t border-sky-400/18 bg-white/65 dark:bg-[#061122]/78 backdrop-blur-xl py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <ParadiseBrandEmblem variant="medallion" size={24} surface={theme === 'dark' ? 'dark' : 'light'} />
-              <span className="font-semibold text-[#1d2e26] dark:text-[#f5f1e8] tracking-[0.14em]">EARTH ONE</span>
+              <span className="font-semibold text-[var(--color-one-text)] tracking-[0.14em]">EARTH ONE</span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-[#5d7066] dark:text-[#96a6ae]"><span>{t.motto}</span><span className="flex items-center gap-1 text-[#247864] dark:text-[#d6b77f]"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
+            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-sky-600 dark:text-cyan-300"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
           </div>
         </footer>
       )}
+      <GlobalMiniPlayer
+        currentTab={currentTab}
+        lang={lang}
+        onOpenMusic={() => navigateToTab('venus')}
+      />
       <FloatingCommWidget
         lang={lang}
         currentUser={currentUser}

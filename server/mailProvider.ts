@@ -96,6 +96,93 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+const GOOGLE_EMAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
+const QQ_EMAIL_DOMAINS = new Set(['qq.com', 'vip.qq.com', 'foxmail.com']);
+
+export interface NormalizedAuthAccount {
+  ok: boolean;
+  email: string;
+  provider: 'google' | 'qq' | null;
+  providerLabel: string;
+  error?: string;
+}
+
+/**
+ * Strictly allows ONLY Google (Gmail) and QQ (QQ number / QQ Mail / Foxmail) accounts.
+ * Pure 5-12 digit QQ numbers are normalized automatically to `<qq>@qq.com`.
+ */
+export function normalizeGoogleOrQQAccount(
+  rawInput: string,
+  expectedProvider?: 'google' | 'qq'
+): NormalizedAuthAccount {
+  const raw = String(rawInput || '').trim().toLowerCase();
+  if (!raw) {
+    return {
+      ok: false,
+      email: '',
+      provider: null,
+      providerLabel: '',
+      error: expectedProvider === 'qq'
+        ? '请输入 QQ 号或 QQ 邮箱（例如 123456789 或 123456789@qq.com）。'
+        : expectedProvider === 'google'
+          ? '请输入 Google 邮箱（例如 yourname@gmail.com）。'
+          : '请输入 Google 邮箱（@gmail.com）或 QQ 账号（QQ 号 / @qq.com）。',
+    };
+  }
+
+  let email = raw;
+  if (/^[1-9]\d{4,11}$/.test(raw)) {
+    email = `${raw}@qq.com`;
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) {
+    return {
+      ok: false,
+      email: '',
+      provider: null,
+      providerLabel: '',
+      error: expectedProvider === 'qq'
+        ? 'QQ 账号格式无效，请输入 5-12 位 QQ 号或 @qq.com / @foxmail.com 邮箱。'
+        : '账号格式无效，仅支持 Google 邮箱（@gmail.com）或 QQ 账号（QQ 号 / @qq.com）。',
+    };
+  }
+
+  const domain = email.slice(email.lastIndexOf('@') + 1);
+  if (GOOGLE_EMAIL_DOMAINS.has(domain)) {
+    if (expectedProvider === 'qq') {
+      return {
+        ok: false,
+        email: '',
+        provider: null,
+        providerLabel: '',
+        error: '当前选择的是 QQ 账号登录，请切换到 Google 账号标签或输入 QQ 邮箱。',
+      };
+    }
+    return { ok: true, email, provider: 'google', providerLabel: 'Google 账号 (Gmail)' };
+  }
+
+  if (QQ_EMAIL_DOMAINS.has(domain)) {
+    if (expectedProvider === 'google') {
+      return {
+        ok: false,
+        email: '',
+        provider: null,
+        providerLabel: '',
+        error: '当前选择的是 Google 账号登录，请切换到 QQ 账号标签或输入 Gmail 邮箱。',
+      };
+    }
+    return { ok: true, email, provider: 'qq', providerLabel: 'QQ 账号 (QQ 邮箱)' };
+  }
+
+  return {
+    ok: false,
+    email: '',
+    provider: null,
+    providerLabel: '',
+    error: '仅支持 Google 账号（@gmail.com）和 QQ 账号（QQ 号 / @qq.com / @foxmail.com）登录。',
+  };
+}
+
 export function detectEmailProviderLabel(email: string): { domain: string; providerLabel: string } {
   const clean = String(email || '').trim().toLowerCase();
   const atIdx = clean.lastIndexOf('@');
@@ -114,7 +201,7 @@ export async function verifyEmailDomainReal(email: string): Promise<EmailDomainV
       ok: false,
       domain: '',
       providerLabel: '',
-      error: '请输入格式正确的真实邮箱地址（支持 Gmail、QQ 邮箱等）。',
+      error: '请输入格式正确的 Google 邮箱或 QQ 邮箱地址。',
     };
   }
 
@@ -466,9 +553,53 @@ class SmtpMailProvider implements MailProvider {
   }
 }
 
+class ResendMailProvider implements MailProvider {
+  id = 'resend';
+  isConfigured() {
+    return Boolean(String(process.env.RESEND_API_KEY || '').trim());
+  }
+  async send(to: string, subject: string, text: string, html?: string): Promise<MailSendResult> {
+    const apiKey = String(process.env.RESEND_API_KEY || '').trim();
+    const from = String(process.env.MAIL_FROM || 'EARTH ONE <onboarding@resend.dev>').trim();
+    if (!apiKey) {
+      return { success: false, provider: this.id, blocked: true, error: 'RESEND_API_KEY 未配置。' };
+    }
+    try {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          subject,
+          text,
+          ...(html ? { html } : {}),
+        }),
+      });
+      const json: any = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json?.id) {
+        return {
+          success: false,
+          provider: this.id,
+          blocked: false,
+          error: json?.message || `邮件发送失败 (HTTP ${resp.status})`,
+        };
+      }
+      return { success: true, provider: this.id, messageId: String(json.id) };
+    } catch (e: any) {
+      return { success: false, provider: this.id, blocked: false, error: e?.message || 'Resend 邮件发送失败' };
+    }
+  }
+}
+
 export function getMailProvider(): MailProvider {
   const p = (process.env.MAIL_PROVIDER || '').toLowerCase();
+  if (p === 'resend' && String(process.env.RESEND_API_KEY || '').trim()) return new ResendMailProvider();
   if (p === 'smtp' || resolveSmtpConfig()) return new SmtpMailProvider();
+  if (String(process.env.RESEND_API_KEY || '').trim()) return new ResendMailProvider();
   return new UnconfiguredMailProvider();
 }
 
@@ -478,7 +609,7 @@ export function mailStatus() {
   return {
     provider: provider.id,
     configured: provider.isConfigured(),
-    smtpHostHint: cfg ? `${cfg.host}:${cfg.port}` : null,
+    smtpHostHint: cfg ? `${cfg.host}:${cfg.port}` : (provider.id === 'resend' ? 'api.resend.com' : null),
     supportsGmailAndQQ: true,
   };
 }

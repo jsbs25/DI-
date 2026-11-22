@@ -15,6 +15,7 @@ import { createCallMediaSession, type ICallMediaSession, type CallMediaState, ty
 import { startIncomingRingtone, startOutgoingRingback, stopCallTones } from '../../services/calls/ringtone.ts';
 import { CallCenterPanel, type CallLogEntry, type CallCapabilitiesSummary } from './CallCenterPanel.tsx';
 import { startClearVoiceRecorder, type VoiceRecorderSession } from '../../utils/voiceMessageAudio.ts';
+import { showBackgroundLocalNotification, updateAppBadge } from '../../utils/pushNotifications.ts';
 
 const VoiceAudioPlayer: React.FC<{ src: string; durationSec?: number; isMe?: boolean }> = ({ src, durationSec, isMe }) => {
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -777,7 +778,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     for (const [k, ts] of seen) if (now - ts > 120000) seen.delete(k);
     seen.set(n.id, now);
     // avoid duplicate reminder when user is actively viewing current conversation
-    if (n.conversationId && n.conversationId === activeConvIdRef.current && document?.hasFocus?.()) return;
+    if (n.conversationId && n.conversationId === activeConvIdRef.current && document?.hasFocus?.() && !document.hidden) return;
     if (desktopAllowed) {
       try {
         const bridge = (window as any).earthOneDesktop;
@@ -785,8 +786,19 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           const r = bridge.showNotification({ id: n.id, title: n.title || 'EARTH ONE', body: n.body || '', conversationId: n.conversationId || null, type: n.type || '' });
           if (r && typeof r.then === 'function') r.then((res: any) => { if (res && res.ok === false && (res.error === 'unsupported' || res.error === 'denied')) setNotice(lang==='ar'?'إذن إشعارات سطح المكتب غير متاح.':lang==='en'?'Desktop notification permission unavailable.':'桌面通知权限不可用。'); }).catch(()=>{});
         } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          const sys = new Notification(n.title || 'EARTH ONE', { body: n.body || '', tag: n.conversationId ? `conv:${n.conversationId}` : `ntf:${n.id}` });
-          sys.onclick = () => { try { window.focus(); } catch {}; if (n.conversationId) { onSelectConversation(n.conversationId); setTab('chats'); } else { setTab('notifs'); } };
+          const isCall = n.type === 'call_invite';
+          void showBackgroundLocalNotification({
+            title: n.title || (isCall ? 'EARTH ONE 来电' : 'EARTH ONE 新消息'),
+            body: n.body || '',
+            tag: isCall && n.callId ? `call:${n.callId}` : n.conversationId ? `conv:${n.conversationId}` : `ntf:${n.id}`,
+            isCall,
+            requireInteraction: isCall,
+            conversationId: n.conversationId || undefined,
+            callId: n.callId || undefined,
+            url: isCall
+              ? `/?module=chat&incomingCall=1&callId=${encodeURIComponent(n.callId || '')}${n.conversationId ? `&conv=${encodeURIComponent(n.conversationId)}` : ''}`
+              : `/?module=chat${n.conversationId ? `&conv=${encodeURIComponent(n.conversationId)}` : ''}`,
+          });
         } else if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
           Notification.requestPermission().then(p => { if (p === 'denied') setNotice(lang==='ar'?'تم رفض إذن إشعارات سطح المكتب.':lang==='en'?'Desktop notification permission denied.':'桌面通知权限被拒绝。'); }).catch(()=>{});
         } else if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
@@ -1098,12 +1110,18 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             return;
           }
           setNotifications(prev => [msg.notification, ...prev.filter(n => n.id !== msg.notification.id)]);
-          if (typeof msg.unreadCount === 'number') setNotifUnread(msg.unreadCount);
+          if (typeof msg.unreadCount === 'number') {
+            setNotifUnread(msg.unreadCount);
+            void updateAppBadge(msg.unreadCount);
+          }
           maybeAlertNotification(msg.notification, msg.alert);
           return;
         }
         if (type === 'notification_sync') {
-          if (typeof msg.unreadCount === 'number') setNotifUnread(msg.unreadCount);
+          if (typeof msg.unreadCount === 'number') {
+            setNotifUnread(msg.unreadCount);
+            void updateAppBadge(msg.unreadCount);
+          }
           if (msg.conversationId) clearConvNotifsLocal(msg.conversationId);
           void loadNotifications();
           return;
@@ -1116,6 +1134,20 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           if (msg.call.initiatorId !== currentUser?.id) {
             setIncomingCall(msg.call);
             void ensureAudioUnlocked();
+            if (typeof document !== 'undefined' && (document.hidden || !document.hasFocus())) {
+              const callerName = msg.call.initiatorName || '好友来电';
+              const isVideo = msg.call.kind === 'video';
+              void showBackgroundLocalNotification({
+                title: isVideo ? `${callerName} 邀请你视频通话` : `${callerName} 邀请你语音通话`,
+                body: '点击立即返回 EARTH ONE 接听通话',
+                tag: `call:${msg.call.id}`,
+                isCall: true,
+                requireInteraction: true,
+                conversationId: msg.call.conversationId || undefined,
+                callId: msg.call.id,
+                url: `/?module=chat&incomingCall=1&callId=${encodeURIComponent(msg.call.id)}${msg.call.conversationId ? `&conv=${encodeURIComponent(msg.call.conversationId)}` : ''}`,
+              });
+            }
           }
           void loadCallLogs();
           return;
@@ -2398,7 +2430,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <button
               type="button"
               onClick={() => { setTab('search'); setMobileShowChat(false); }}
-              className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#247864] hover:bg-[#1d6251] dark:bg-[#e5d9be] dark:text-[#141d28] px-2.5 text-xs font-medium text-white transition-colors cursor-pointer"
+              className="inline-flex h-8 items-center gap-1 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 px-2.5 text-xs font-semibold text-slate-950 shadow-[0_6px_16px_rgba(56,189,248,0.28)] transition cursor-pointer"
               title="添加注册用户为好友"
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -2416,7 +2448,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               type="button"
               onClick={() => setTab(t => t === 'msgsearch' ? 'chats' : 'msgsearch')}
               title={lang==='ar'?'بحث الرسائل':lang==='en'?'Search messages':'搜索消息'}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='msgsearch' ? 'bg-[#247864]/12 text-[#247864] dark:text-[#e5d9be]' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='msgsearch' ? 'bg-cyan-500/15 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
             >
               <Search className="w-4 h-4" />
             </button>
@@ -2424,7 +2456,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               type="button"
               onClick={() => { setTab(t => t === 'privacy' ? 'chats' : 'privacy'); void loadPrivacy(); void loadBlocked(); }}
               title={lang==='ar'?'الخصوصية':lang==='en'?'Privacy':'隐私与安全'}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='privacy' ? 'bg-[#247864]/12 text-[#247864] dark:text-[#e5d9be]' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='privacy' ? 'bg-cyan-500/15 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
             >
               <Shield className="w-4 h-4" />
             </button>
@@ -2440,14 +2472,14 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               type="button"
               onClick={() => setShowIntegrations(v => !v)}
               title="官方接入"
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${showIntegrations ? 'bg-[#247864]/12 text-[#247864] dark:text-[#e5d9be]' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${showIntegrations ? 'bg-cyan-500/15 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
             >
               <Plug className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {notice && <div className="mb-2.5 rounded-xl border border-[#247864]/30 bg-[#247864]/10 px-3 py-2 text-xs text-[var(--color-one-text)] flex items-center justify-between gap-2"><span className="min-w-0">{notice}</span><button onClick={()=>setNotice(null)} className="opacity-70 hover:opacity-100 p-1 shrink-0 cursor-pointer">×</button></div>}
+        {notice && <div className="mb-2.5 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-xs text-[var(--color-one-text)] backdrop-blur-lg flex items-center justify-between gap-2"><span className="min-w-0">{notice}</span><button onClick={()=>setNotice(null)} className="opacity-70 hover:opacity-100 p-1 shrink-0 cursor-pointer">×</button></div>}
 
         {/* Clean Underline Navigation Tabs */}
         <div className="flex items-center gap-4 border-b border-[var(--color-one-border)] mb-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -2473,7 +2505,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 }}
                 className={`relative pb-2.5 pt-1 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1 ${
                   active
-                    ? 'border-[#247864] text-[var(--color-one-text)] dark:border-[#e5d9be]'
+                    ? 'border-sky-500 text-[var(--color-one-text)] dark:border-cyan-300'
                     : 'border-transparent text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
                 }`}
               >
@@ -2489,17 +2521,17 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         </div>
 
         {showIntegrations && (
-          <div className="mb-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3 space-y-2">
+          <div className="mb-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] backdrop-blur-xl p-3 space-y-2">
             <p className="text-[11px] text-[var(--color-one-text-muted)] leading-relaxed">官方接口接入；不支持个人微信/WhatsApp 聊天同步或非官方自动化。</p>
             <div className="space-y-1.5 max-h-40 overflow-y-auto">
               {integrations.map(it => (
                 <div key={it.id} className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/50 p-2 text-[11px]">
                   <div className="flex items-center justify-between gap-2"><span className="font-medium text-[var(--color-one-text)]">{it.name}</span>
-                    {it.id==='google' ? <button onClick={connectGoogle} className="px-2.5 py-1 rounded-lg bg-[#247864] text-white font-medium cursor-pointer">Google</button>
-                    : it.id==='wechat' ? <button onClick={connectWechat} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-[#247864] text-white cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'微信登录':'未配置'}</button>
+                    {it.id==='google' ? <button onClick={connectGoogle} className="px-2.5 py-1 rounded-lg bg-sky-500 text-white font-medium cursor-pointer">Google</button>
+                    : it.id==='wechat' ? <button onClick={connectWechat} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-sky-500 text-white cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'微信登录':'未配置'}</button>
                     : <span className="text-[11px] text-[var(--color-one-text-dim)]">{it.status}</span>}
                   </div>
-                  {it.limitations?.[0] && <p className="mt-1 text-amber-600 dark:text-amber-300/80 flex gap-1"><ShieldAlert className="w-3 h-3 mt-0.5 shrink-0"/>{it.limitations[0]}</p>}
+                  {it.limitations?.[0] && <p className="mt-1 text-sky-600 dark:text-cyan-300/80 flex gap-1"><ShieldAlert className="w-3 h-3 mt-0.5 shrink-0"/>{it.limitations[0]}</p>}
                 </div>
               ))}
             </div>
@@ -2514,7 +2546,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 value={convQuery}
                 onChange={e=>setConvQuery(e.target.value)}
                 placeholder="搜索会话或联系人…"
-                className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl bg-[var(--color-one-surface)] border border-[var(--color-one-border)] text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none focus:border-[#247864] transition-colors"
+                className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl bg-[var(--color-one-surface)] border border-[var(--color-one-border)] text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none focus:border-sky-400 transition-colors"
               />
             </div>
             <div className="flex-1 overflow-y-auto space-y-1 min-h-0 pr-0.5">
@@ -2526,12 +2558,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     onClick={() => { onSelectConversation(conv.id); setMobileShowChat(true); }}
                     className={`w-full min-h-[60px] flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-[#247864]/10 dark:bg-[#e5d9be]/12'
+                        ? 'bg-sky-500/12 dark:bg-sky-400/14 border border-sky-400/25'
                         : 'hover:bg-[var(--color-one-surface)]'
                     }`}
                   >
                     {conv.type==='global_channel' ? (
-                      <div className="w-10 h-10 rounded-full bg-[#247864]/12 border border-[#247864]/25 flex items-center justify-center text-[#247864] dark:text-[#e5d9be] shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-sky-500/14 border border-sky-400/30 flex items-center justify-center text-sky-600 dark:text-cyan-300 shrink-0">
                         <Globe className="w-4 h-4" />
                       </div>
                     ) : (
@@ -2548,11 +2580,11 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className={`text-sm truncate ${isSelected ? 'font-semibold text-[#247864] dark:text-[#e5d9be]' : 'font-medium text-[var(--color-one-text)]'}`}>
+                        <span className={`text-sm truncate ${isSelected ? 'font-semibold text-sky-600 dark:text-cyan-300' : 'font-medium text-[var(--color-one-text)]'}`}>
                           {conv.name}
                         </span>
                         {(conv.unreadCount||0)>0 && (
-                          <span className="text-[11px] tabular-nums px-1.5 min-w-[18px] text-center rounded-full bg-[#247864] text-white font-semibold">
+                          <span className="text-[11px] tabular-nums px-1.5 min-w-[18px] text-center rounded-full bg-sky-500 text-white font-semibold">
                             {conv.unreadCount}
                           </span>
                         )}
@@ -2568,7 +2600,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   <button
                     type="button"
                     onClick={()=>setTab('search')}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#247864] px-3.5 py-2 text-xs font-medium text-white cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-3.5 py-2 text-xs font-semibold text-slate-950 cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     <span>去添加好友聊天</span>
@@ -2611,7 +2643,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <div className="flex items-center justify-between gap-2 pb-1">
               <p className="text-xs text-[var(--color-one-text-muted)] tabular-nums">联系人 · {friends.length}</p>
               <div className="flex items-center gap-2">
-                <button onClick={()=>setTab('search')} className="px-2.5 py-1 rounded-lg bg-[#247864] text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"><UserPlus className="w-3.5 h-3.5"/>加好友</button>
+                <button onClick={()=>setTab('search')} className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"><UserPlus className="w-3.5 h-3.5"/>加好友</button>
                 <button onClick={()=>{void loadFriends(); void loadRecent();}} className="px-2 py-1 rounded-lg border border-[var(--color-one-border)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] text-xs cursor-pointer">刷新</button>
               </div>
             </div>
@@ -2628,7 +2660,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   </button>
                 </div>
                 <div className="grid grid-cols-5 gap-1.5">
-                  <button onClick={()=>void openDirect(f.id)} className="col-span-2 min-h-[36px] px-2 rounded-lg bg-[#247864] hover:bg-[#1d6251] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"><MessageCircle className="w-3.5 h-3.5"/>发消息</button>
+                  <button onClick={()=>void openDirect(f.id)} className="col-span-2 min-h-[36px] px-2 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"><MessageCircle className="w-3.5 h-3.5"/>发消息</button>
                   <button onClick={()=>void startCall('audio', { targetUserId: f.id })} disabled={!!callAction} className="min-h-[36px] px-2 rounded-lg border border-[var(--color-one-border)] text-[var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer" title="语音通话"><Phone className="w-3.5 h-3.5"/><span>语音</span></button>
                   <button onClick={()=>void startCall('video', { targetUserId: f.id })} disabled={!!callAction} className="min-h-[36px] px-2 rounded-lg border border-[var(--color-one-border)] text-[var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer" title="视频通话"><Video className="w-3.5 h-3.5"/><span>视频</span></button>
                   <button onClick={()=>void removeFriend(f.id)} className="min-h-[36px] px-1 rounded-lg border border-[var(--color-one-border)] text-[var(--color-one-text-dim)] hover:text-rose-600 text-xs inline-flex items-center justify-center cursor-pointer" title="删除好友"><Trash2 className="w-3.5 h-3.5"/></button>
@@ -2639,16 +2671,16 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               <button key={c.id} onClick={()=>{ onSelectConversation(c.id); setTab('chats'); setMobileShowChat(true); }} className="w-full min-h-[46px] flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-[var(--color-one-surface)] text-left cursor-pointer">
                 <img src={c.otherUser?.avatar || c.avatar || '/earth-one-cover.jpg'} alt={c.name} className="w-8 h-8 rounded-full object-cover shrink-0 border border-[var(--color-one-border)]"/>
                 <div className="flex-1 min-w-0"><p className="text-xs font-medium text-[var(--color-one-text)] truncate">{c.name}</p><p className="text-[11px] text-[var(--color-one-text-muted)] truncate">{c.lastMessage || ''}</p></div>
-                {(c.unreadCount||0)>0 && <span className="text-[10px] tabular-nums px-1.5 rounded-full bg-[#247864] text-white font-semibold">{c.unreadCount}</span>}
+                {(c.unreadCount||0)>0 && <span className="text-[10px] tabular-nums px-1.5 rounded-full bg-sky-500 text-white font-semibold">{c.unreadCount}</span>}
               </button>
             ))}</div>}
             {blocked.length>0 && <div className="pt-2.5 border-t border-[var(--color-one-border)]"><p className="text-xs text-[var(--color-one-text-muted)] mb-1.5">已屏蔽用户</p>{blocked.map(b => (
-              <div key={b.id} className="flex items-center justify-between p-2.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-xs"><span className="text-[var(--color-one-text)]">{b.displayName}</span><button onClick={()=>unblockUser(b.id)} className="text-[#247864] dark:text-[#e5d9be] px-2 py-1 cursor-pointer">解除屏蔽</button></div>
+              <div key={b.id} className="flex items-center justify-between p-2.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-xs"><span className="text-[var(--color-one-text)]">{b.displayName}</span><button onClick={()=>unblockUser(b.id)} className="text-sky-600 dark:text-cyan-300 px-2 py-1 cursor-pointer">解除屏蔽</button></div>
             ))}</div>}
             {friends.length===0 && (
               <div className="text-xs text-[var(--color-one-text-muted)] text-center py-8 space-y-3">
                 <p>暂无联系人</p>
-                <button onClick={()=>setTab('search')} className="px-4 py-2 rounded-xl bg-[#247864] text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"><UserPlus className="w-4 h-4"/>去添加注册用户</button>
+                <button onClick={()=>setTab('search')} className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-semibold inline-flex items-center gap-1.5 cursor-pointer"><UserPlus className="w-4 h-4"/>去添加注册用户</button>
               </div>
             )}
           </div>
@@ -3038,12 +3070,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               </>
             )}
             {activeConv?.type === 'group' && <button type="button" onClick={()=>{ setShowGroupPanel(v=>!v); if (!showGroupPanel) void loadGroupDetail(activeConv.id); }} className="min-h-[36px] min-w-[36px] rounded-xl text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] inline-flex items-center justify-center cursor-pointer" title="群信息"><Info className="w-4 h-4"/></button>}
-            <button type="button" onClick={()=>{ setInChatSearchOpen(v=>!v); setInChatResults([]); }} className={`min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${inChatSearchOpen ? 'bg-[#247864]/12 text-[#247864] dark:text-[#e5d9be]' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'}`} title="会话内查找"><Search className="w-4 h-4"/></button>
-            <button type="button" onClick={()=>setShowTranslateBar(v=>!v)} className={`sm:hidden min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${autoTranslate ? 'bg-[#247864]/12 text-[#247864] dark:text-[#e5d9be]' : 'text-[var(--color-one-text-muted)]'}`} title="实时翻译"><Languages className="w-4 h-4"/></button>
+            <button type="button" onClick={()=>{ setInChatSearchOpen(v=>!v); setInChatResults([]); }} className={`min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${inChatSearchOpen ? 'bg-sky-500/14 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'}`} title="会话内查找"><Search className="w-4 h-4"/></button>
+            <button type="button" onClick={()=>setShowTranslateBar(v=>!v)} className={`sm:hidden min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${autoTranslate ? 'bg-sky-500/14 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)]'}`} title="实时翻译"><Languages className="w-4 h-4"/></button>
             <div className="hidden sm:flex items-center gap-1.5 pl-1">
               <Languages className="w-3.5 h-3.5 text-[var(--color-one-text-dim)]" />
               <select value={targetTranslateLang} onChange={e=>setTargetTranslateLang(e.target.value)} className="bg-transparent border border-[var(--color-one-border)] rounded-lg px-2 py-1 text-[var(--color-one-text)] text-xs outline-none"><option value="Chinese">中文</option><option value="English">English</option><option value="Arabic">العربية</option><option value="Spanish">Español</option><option value="French">Français</option><option value="Russian">Русский</option></select>
-              <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2 py-1 rounded-lg text-[11px] border font-medium cursor-pointer ${autoTranslate ? 'bg-[#247864] text-white border-[#247864] dark:bg-[#e5d9be] dark:text-[#141d28] dark:border-[#e5d9be]' : 'border-[var(--color-one-border)] text-[var(--color-one-text-muted)]'}`}>{autoTranslate ? '自动译' : '关闭'}</button>
+              <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2 py-1 rounded-lg text-[11px] border font-semibold cursor-pointer ${autoTranslate ? 'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 border-sky-400/50' : 'border-[var(--color-one-border)] text-[var(--color-one-text-muted)]'}`}>{autoTranslate ? '自动译' : '关闭'}</button>
             </div>
             <button type="button" onClick={()=>void fetchMessages(false)} className="min-h-[36px] min-w-[36px] rounded-xl text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] inline-flex items-center justify-center cursor-pointer" title="刷新"><RefreshCw className="w-4 h-4"/></button>
           </div>
@@ -3104,7 +3136,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 <img src={msg.senderAvatar} className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-white/10 mt-1"/>
                 <div className={`max-w-[min(42rem,88%)] sm:max-w-[min(42rem,85%)] ${isMe?'items-end':'items-start'}`}>
                   <div className={`flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mb-1 ${isMe?'justify-end':''}`}><span className="font-semibold text-slate-700 dark:text-slate-300">{msg.senderName}</span><span>{new Date(msg.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span></div>
-                  <div className={`p-3 rounded-2xl text-sm leading-relaxed space-y-2 ${isMe ? 'bg-[#247864] dark:bg-[#223544] text-white rounded-tr-sm' : 'bg-[var(--color-one-surface)] text-[var(--color-one-text)] border border-[var(--color-one-border)] rounded-tl-sm'}`}>
+                  <div className={`p-3 rounded-2xl text-sm leading-relaxed space-y-2 ${isMe ? 'border border-sky-400/28 bg-gradient-to-br from-sky-600/90 to-cyan-600/85 dark:from-sky-500/30 dark:to-cyan-500/20 backdrop-blur-xl text-white dark:text-sky-50 rounded-tr-sm shadow-[0_6px_20px_rgba(3,12,28,0.2)]' : 'bg-[var(--color-one-surface)] backdrop-blur-xl text-[var(--color-one-text)] border border-[var(--color-one-border)] rounded-tl-sm'}`}>
                     {msg.replyToId && (
                       <button
                         type="button"
@@ -3204,7 +3236,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center text-[var(--color-one-text-muted)] gap-3">
               <MessageCircle className="w-9 h-9 opacity-30" />
               <p className="text-sm">选择左侧会话，或搜索并添加好友开始对话</p>
-              <button type="button" onClick={() => { setTab('search'); setMobileShowChat(false); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[#247864] hover:bg-[#1d6251] px-4 py-2 text-xs font-medium text-white transition-colors cursor-pointer">
+              <button type="button" onClick={() => { setTab('search'); setMobileShowChat(false); }} className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 px-4 py-2 text-xs font-semibold text-slate-950 transition-all cursor-pointer">
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>查找并添加好友</span>
               </button>
@@ -3256,7 +3288,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button type="button" onClick={stopVoiceRecordingCleanup} className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/10 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">取消</button>
-                <button type="button" onClick={() => void sendVoiceRecording()} disabled={voiceSending} className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#247864] hover:bg-[#1d6251] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer">{voiceSending ? '处理中…' : '发送语音'}</button>
+                <button type="button" onClick={() => void sendVoiceRecording()} disabled={voiceSending} className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-slate-950 text-xs font-semibold disabled:opacity-40 cursor-pointer">{voiceSending ? '处理中…' : '发送语音'}</button>
               </div>
             </div>
           ) : (
@@ -3279,9 +3311,9 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); void handleSendMessage(); } }}
                 placeholder="输入消息…（Enter 发送，Shift+Enter 换行）"
                 rows={1}
-                className="flex-1 min-h-[44px] max-h-[120px] resize-none px-3.5 py-2.5 rounded-2xl bg-[var(--color-one-surface-soft)] dark:bg-[rgba(15,20,28,0.72)] border border-[var(--color-one-border)] text-base sm:text-sm text-[var(--color-one-text)] outline-none focus:border-[var(--color-one-accent)] transition-colors"
+                className="flex-1 min-h-[44px] max-h-[120px] resize-none px-3.5 py-2.5 rounded-2xl bg-[var(--color-one-surface-soft)] dark:bg-[#071426]/72 border border-[var(--color-one-border)] text-base sm:text-sm text-[var(--color-one-text)] outline-none focus:border-[var(--color-one-accent)] transition-colors"
               />
-              <button type="submit" disabled={(!inputText.trim() && pendingUploads.length===0) || isSending || isUploading || !activeConv} className="px-4 rounded-2xl bg-[#247864] hover:bg-[#1c6150] disabled:opacity-40 text-white font-semibold text-xs flex items-center gap-1.5 h-[44px] shrink-0 cursor-pointer transition-colors"><Send className="w-3.5 h-3.5"/><span>{(isSending||isUploading)?'...':'发送'}</span></button>
+              <button type="submit" disabled={(!inputText.trim() && pendingUploads.length===0) || isSending || isUploading || !activeConv} className="px-4 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 disabled:opacity-40 text-slate-950 font-semibold text-xs flex items-center gap-1.5 h-[44px] shrink-0 cursor-pointer transition-all shadow-[0_6px_18px_rgba(56,189,248,0.28)]"><Send className="w-3.5 h-3.5"/><span>{(isSending||isUploading)?'...':'发送'}</span></button>
             </div>
           )}
         </form>

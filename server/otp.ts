@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-export type OtpPurpose = 'phone_login' | 'email_verify' | 'email_login' | 'password_reset' | 'bind_phone' | 'bind_email';
+export type OtpPurpose = 'phone_login' | 'email_verify' | 'email_login' | 'auth_otp_login' | 'password_reset' | 'bind_phone' | 'bind_email';
 
 export interface OtpChallenge {
   id: string;

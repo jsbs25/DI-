@@ -82,6 +82,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-push.js'],
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,

@@ -57,10 +57,10 @@ const CAMERA_PRESETS: CameraPreset[] = [
     pos: [BRIDGE_CONFIG.centerX + 5.6, 3.8, BRIDGE_CONFIG.centerZ + 10.8],
     target: [BRIDGE_CONFIG.centerX, 1.25, BRIDGE_CONFIG.centerZ],
   },
-  { id: 'library', zh: '图书馆', en: 'Library', pos: [-4.8, 4.2, 11.4], target: [-9.8, 2.3, 1.6] },
-  { id: 'language', zh: '语言中心', en: 'Language', pos: [3.6, 4.0, 15.8], target: [8.2, 2.2, 6.8] },
-  { id: 'pavilion', zh: '音乐馆', en: 'Music Hall', pos: [4.2, 4.6, 4.2], target: [9.8, 2.7, -6.2] },
-  { id: 'aihub', zh: 'AI 中心', en: 'AI Center', pos: [0.0, 4.8, 0.2], target: [0.0, 2.6, -10.8] },
+  { id: 'library', zh: '图书馆', en: 'Library', pos: [-4.6, 4.2, 8.8], target: [-10.0, 2.3, -0.8] },
+  { id: 'language', zh: '语言中心', en: 'Language', pos: [2.8, 4.0, 16.8], target: [7.2, 2.2, 8.6] },
+  { id: 'pavilion', zh: '音乐馆', en: 'Music Hall', pos: [4.4, 4.6, 5.4], target: [10.0, 2.7, -4.8] },
+  { id: 'aihub', zh: 'AI 中心', en: 'AI Center', pos: [0.0, 4.8, -0.4], target: [0.0, 2.8, -11.4] },
 ];
 
 interface SpatialAnchorDef {
@@ -79,45 +79,45 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
     zh: '图书馆',
     en: 'Library',
     ar: 'المكتبة',
-    world: [-9.8, 5.4, 1.6],
-    camPos: [-4.8, 4.2, 11.4],
-    camTarget: [-9.8, 2.3, 1.6],
+    world: [-10.0, 5.3, -0.8],
+    camPos: [-4.6, 4.2, 8.8],
+    camTarget: [-10.0, 2.3, -0.8],
   },
   {
     id: 'venus',
     zh: '音乐馆',
     en: 'Music Hall',
     ar: 'الموسيقى',
-    world: [9.8, 5.8, -6.2],
-    camPos: [4.2, 4.6, 4.2],
-    camTarget: [9.8, 2.7, -6.2],
+    world: [10.0, 5.7, -4.8],
+    camPos: [4.4, 4.6, 5.4],
+    camTarget: [10.0, 2.7, -4.8],
   },
   {
     id: 'arabic-learning',
     zh: '语言中心',
     en: 'Language',
     ar: 'اللغات',
-    world: [8.2, 5.2, 6.8],
-    camPos: [3.6, 4.0, 15.8],
-    camTarget: [8.2, 2.2, 6.8],
+    world: [7.2, 5.2, 8.6],
+    camPos: [2.8, 4.0, 16.8],
+    camTarget: [7.2, 2.2, 8.6],
   },
   {
     id: 'aihub',
     zh: 'AI 中心',
     en: 'ONE AI',
     ar: 'الذكاء',
-    world: [0.0, 6.4, -10.8],
-    camPos: [0.0, 4.8, 0.2],
-    camTarget: [0.0, 2.6, -10.8],
+    world: [0.0, 7.6, -11.4],
+    camPos: [0.0, 4.8, -0.4],
+    camTarget: [0.0, 2.8, -11.4],
   },
   {
     id: 'chat',
-    zh: '通讯驿站',
+    zh: '通讯中心',
     en: 'Connect',
     ar: 'التواصل',
-    world: [-4.2, 4.6, 9.8],
-    camPos: [-1.4, 3.6, 16.4],
-    camTarget: [-4.2, 2.0, 9.8],
+    world: [-7.2, 5.1, 8.6],
+    camPos: [-2.8, 4.0, 16.8],
+    camTarget: [-7.2, 2.2, 8.6],
   },
 ];
 
@@ -1355,14 +1355,14 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const currentClockLabel = formatClockTime(timeOfDay);
   const activeWeatherMeta = WEATHER_OPTIONS.find((w) => w.id === activeWeather) || WEATHER_OPTIONS[0];
   const isDayUi = agentSnap.gardenDaylight > 0.44;
-  // Floating dark translucent glassmorphic shells harmonizing with sky, mountains & night stars
+  // High-tech cool translucent glassmorphic shells harmonizing with sky, dome & night stars
   const dockShellCls = isDayUi
-    ? 'border-white/22 bg-[#0b1622]/68 backdrop-blur-xl text-[#f7f5f0] shadow-[0_14px_38px_rgba(6,12,20,0.34)]'
-    : 'border-white/16 bg-[#0a1019]/74 backdrop-blur-xl text-[#f5f1e8] shadow-[0_16px_42px_rgba(2,6,12,0.54)]';
-  const dockBorderCls = 'border-white/14';
-  const dockPillCls = 'bg-white/[0.10] text-[#f2eee6] hover:bg-white/[0.18]';
-  const dockActiveCls = 'bg-[#f0dec0] text-[#111c26]';
-  const inlineHoverCls = 'text-[#f7f5f0] hover:bg-white/[0.12]';
+    ? 'border-sky-300/24 bg-[#071426]/66 backdrop-blur-2xl text-sky-50 shadow-[0_14px_38px_rgba(3,10,24,0.38)]'
+    : 'border-sky-300/20 bg-[#060f1e]/76 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,20,0.58)]';
+  const dockBorderCls = 'border-sky-200/16';
+  const dockPillCls = 'bg-sky-200/[0.08] text-sky-100 hover:bg-sky-300/[0.18]';
+  const dockActiveCls = 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(56,189,248,0.35)]';
+  const inlineHoverCls = 'text-sky-50 hover:bg-sky-200/[0.12]';
 
   const handleSpatialAnchorClick = (anchor: SpatialAnchorDef) => {
     const el = stageRef.current;
@@ -1417,7 +1417,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 text-[12px] sm:text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${inlineHoverCls}`}
         title={isZh ? '实时定位、昼夜与天气控制' : 'Live location, daylight & weather'}
       >
-        <WeatherGlyph className="h-3.5 w-3.5 shrink-0 text-[#f2d498]" />
+        <WeatherGlyph className="h-3.5 w-3.5 shrink-0 text-sky-300" />
         <span className="truncate max-w-[11rem] sm:max-w-[16rem] md:max-w-[20rem] leading-none tracking-[0.01em]">
           {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable
             ? agentSnap.liveWeather.locationName
@@ -1472,15 +1472,15 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const renderAnchorIcon = (id: string) => {
     switch (id) {
       case 'library':
-        return <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#f2d498]" />;
+        return <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-300" />;
       case 'venus':
-        return <Headphones className="h-3.5 w-3.5 shrink-0 text-[#98dcf2]" />;
+        return <Headphones className="h-3.5 w-3.5 shrink-0 text-cyan-300" />;
       case 'arabic-learning':
-        return <GraduationCap className="h-3.5 w-3.5 shrink-0 text-[#a5e8c8]" />;
+        return <GraduationCap className="h-3.5 w-3.5 shrink-0 text-teal-300" />;
       case 'aihub':
-        return <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#f7e2b2]" />;
+        return <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-200" />;
       default:
-        return <MessageCircle className="h-3.5 w-3.5 shrink-0 text-[#f5c8a2]" />;
+        return <MessageCircle className="h-3.5 w-3.5 shrink-0 text-indigo-300" />;
     }
   };
 
@@ -1523,7 +1523,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                   opacity: 0,
                   WebkitBackdropFilter: 'blur(12px)',
                 }}
-                className="pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/22 bg-[#0a1019]/64 px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] text-[#f8f6f1] shadow-[0_6px_22px_rgba(4,8,16,0.42)] backdrop-blur-md transition-[opacity,background-color,border-color] duration-200 hover:border-[#f2d498]/60 hover:bg-[#101c2b]/82 active:scale-[0.96] cursor-pointer whitespace-nowrap"
+                className="pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-sky-300/28 bg-[#061224]/64 px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] text-sky-50 shadow-[0_6px_22px_rgba(3,10,24,0.46),inset_0_1px_0_rgba(186,230,253,0.2)] backdrop-blur-xl transition-[opacity,background-color,border-color] duration-200 hover:border-cyan-300/65 hover:bg-[#0b1f3b]/82 active:scale-[0.96] cursor-pointer whitespace-nowrap"
               >
                 {renderAnchorIcon(anchor.id)}
                 <span>{label}</span>
@@ -1551,7 +1551,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               alt={agentSnap.imageLightbox.captionZh}
               className="max-h-[76vh] max-w-[88vw] object-contain"
             />
-            <div className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-2.5 text-xs text-[#f4f0e8]">
+            <div className="flex items-center justify-between gap-3 border-t border-sky-200/14 px-4 py-2.5 text-xs text-sky-50">
               <div className="min-w-0">
                 <div className="font-semibold truncate">{agentSnap.imageLightbox.captionZh}</div>
                 <div className="text-[11px] opacity-65 truncate">
@@ -1562,7 +1562,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                 <button
                   type="button"
                   onClick={() => agentSnap.imageLightbox && triggerImageDownload(agentSnap.imageLightbox)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#e9e1d0] px-3 py-1.5 font-medium text-[#141e2b] cursor-pointer hover:bg-white"
+                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-sky-400 to-cyan-300 px-3 py-1.5 font-semibold text-slate-950 cursor-pointer hover:brightness-110"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>{isZh ? '下载图片' : 'Download'}</span>
@@ -1745,7 +1745,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                 setAutoCycle(false);
                 setTimeOfDay(v);
               }}
-              className={`mt-2 w-full cursor-pointer ${isDayUi ? 'accent-[#2a3832]' : 'accent-[#e9e2d4]'}`}
+              className="mt-2 w-full cursor-pointer accent-sky-400"
             />
 
             <div className={`mt-2.5 flex items-center justify-between gap-2 pt-2 border-t ${dockBorderCls}`}>

@@ -512,19 +512,363 @@ function createShrubClusterGeo(): THREE.BufferGeometry {
 }
 
 /**
- * Builds a crossed 2-card botanical flower clump geometry
+ * Normalizes a BufferGeometry to non-indexed with flat uniform vertex color & UVs
+ * so multiple botanical sub-parts merge cleanly with zero attribute mismatches.
  */
-function createCrossWildflowerGeo(): THREE.BufferGeometry {
-  const p1 = new THREE.PlaneGeometry(0.32, 0.42);
-  p1.translate(0, 0.21, 0);
-  const p2 = new THREE.PlaneGeometry(0.32, 0.42);
-  p2.rotateY(Math.PI / 2);
-  p2.translate(0, 0.21, 0);
-  const merged = mergeGeometries([p1, p2], false);
-  p1.dispose();
-  p2.dispose();
-  merged.computeVertexNormals();
-  return merged;
+function tintPartForMerge(
+  geo: THREE.BufferGeometry,
+  r: number,
+  g: number,
+  b: number
+): THREE.BufferGeometry {
+  const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+  if (geo.index) geo.dispose();
+  const count = nonIdx.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = r;
+    colors[i * 3 + 1] = g;
+    colors[i * 3 + 2] = b;
+  }
+  nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (!nonIdx.attributes.uv) {
+    nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  return nonIdx;
+}
+
+/**
+ * Builds a single curved, cupped, outward-recurved 3D rose petal shell
+ * with smooth heart/ovate silhouette and velvety base-to-rim vertex shading.
+ */
+function createSculptedRosePetalGeo(
+  width: number,
+  height: number,
+  cupDepth: number,
+  lipCurl: number,
+  baseShade: number,
+  tipShade: number
+): THREE.BufferGeometry {
+  const segU = 3;
+  const segV = 3;
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = petal base at receptacle, 1 = upper velvety rim
+    // Classic rounded-ovate rose petal width profile (narrow base, plump broad top)
+    const widthProfile = Math.sin(Math.pow(v, 0.72) * Math.PI * 0.92) * 0.96 + 0.14 * (1 - v);
+    const halfW = width * 0.5 * widthProfile;
+    // Slight heart-notch / ruffle along top lip
+    const yBase = v * height;
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU; // 0..1 across width
+      const s = u * 2 - 1; // -1..1
+      const x = s * halfW;
+      // Cup curvature around rose heart + subtle outward recurve near upper rim
+      const cupZ = (1 - s * s) * cupDepth * Math.sin(v * Math.PI * 0.85);
+      const flareZ = Math.pow(v, 2.2) * lipCurl;
+      const z = -cupZ + flareZ;
+      // Gently arched top edge
+      const y = yBase + (1 - s * s) * height * 0.08 * v;
+
+      positions.push(x, y, z);
+      uvs.push(u, v);
+
+      // Velvety gradient: deep saturated tone inside petal base, luminous highlight on outer curved edge
+      const shade = THREE.MathUtils.lerp(baseShade, tipShade, Math.pow(v, 0.85)) * (0.94 + 0.06 * (1 - Math.abs(s)));
+      colors.push(shade, shade * (0.985 + 0.015 * v), shade * (0.99 + 0.01 * v));
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = (iv + 1) * cols + iu;
+      const c = (iv + 1) * cols + (iu + 1);
+      const d = iv * cols + (iu + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const nonIdx = geo.toNonIndexed();
+  geo.dispose();
+  return nonIdx;
+}
+
+/**
+ * Builds an articulated, multi-whorl 3D Garden Rose blossom (4 spiral whorls = 19 curved petals)
+ * plus a separate green calyx/sepal cradle for dual-material PBR rendering.
+ */
+function buildSculptedRoseParts(
+  scale: number,
+  isBud: boolean
+): { petals: THREE.BufferGeometry[]; calyx: THREE.BufferGeometry[] } {
+  const petals: THREE.BufferGeometry[] = [];
+  const calyx: THREE.BufferGeometry[] = [];
+  const goldenAngle = 2.3999632;
+
+  // 1. Tightly furled central rosebud heart (cone-swirl core)
+  const coreCount = isBud ? 3 : 4;
+  for (let i = 0; i < coreCount; i++) {
+    const yaw = i * ((Math.PI * 2) / coreCount) + 0.25;
+    const p = createSculptedRosePetalGeo(
+      0.044 * scale,
+      0.066 * scale,
+      0.022 * scale,
+      0.004 * scale,
+      0.42,
+      0.72
+    );
+    p.rotateX(isBud ? 0.14 : 0.22);
+    p.translate(0, 0.008 * scale, 0.012 * scale);
+    p.rotateY(yaw);
+    petals.push(p);
+  }
+
+  // 2. Inner cupped whorl (swirling around the bud heart)
+  const whorl1Count = isBud ? 4 : 5;
+  for (let i = 0; i < whorl1Count; i++) {
+    const yaw = i * ((Math.PI * 2) / whorl1Count) + goldenAngle;
+    const p = createSculptedRosePetalGeo(
+      0.064 * scale,
+      0.08 * scale,
+      0.028 * scale,
+      (isBud ? 0.01 : 0.02) * scale,
+      0.54,
+      0.86
+    );
+    p.rotateX(isBud ? 0.28 : 0.44);
+    p.translate(0, 0.004 * scale, (isBud ? 0.018 : 0.026) * scale);
+    p.rotateY(yaw);
+    petals.push(p);
+  }
+
+  if (!isBud) {
+    // 3. Middle velvety whorl (gracefully cupped outward)
+    const whorl2Count = 5;
+    for (let i = 0; i < whorl2Count; i++) {
+      const yaw = i * ((Math.PI * 2) / whorl2Count) + goldenAngle * 2.1;
+      const p = createSculptedRosePetalGeo(
+        0.084 * scale,
+        0.092 * scale,
+        0.03 * scale,
+        0.036 * scale,
+        0.66,
+        0.96
+      );
+      p.rotateX(0.76);
+      p.translate(0, 0.0, 0.038 * scale);
+      p.rotateY(yaw);
+      petals.push(p);
+    }
+
+    // 4. Outer guard petals (broad, gently recurved sun-catching rim)
+    const whorl3Count = 6;
+    for (let i = 0; i < whorl3Count; i++) {
+      const yaw = i * ((Math.PI * 2) / whorl3Count) + goldenAngle * 3.3;
+      const p = createSculptedRosePetalGeo(
+        0.098 * scale,
+        0.096 * scale,
+        0.026 * scale,
+        0.052 * scale,
+        0.74,
+        1.02
+      );
+      p.rotateX(1.12);
+      p.translate(0, -0.004 * scale, 0.044 * scale);
+      p.rotateY(yaw);
+      petals.push(p);
+    }
+  }
+
+  // Green receptacle cup & 5 slender cradling sepals under the rose head
+  const cup = new THREE.ConeGeometry(0.028 * scale, 0.046 * scale, 5);
+  cup.rotateX(Math.PI);
+  cup.translate(0, -0.018 * scale, 0);
+  calyx.push(tintPartForMerge(cup, 0.22, 0.42, 0.19));
+
+  for (let s = 0; s < 5; s++) {
+    const yaw = (s / 5) * Math.PI * 2 + 0.18;
+    const sepal = new THREE.ConeGeometry(0.011 * scale, 0.056 * scale, 3);
+    sepal.scale(1.0, 1.0, 0.35);
+    sepal.translate(0, 0.024 * scale, 0);
+    sepal.rotateX(isBud ? 0.32 : 1.24);
+    sepal.translate(0, -0.006 * scale, 0.022 * scale);
+    sepal.rotateY(yaw);
+    calyx.push(tintPartForMerge(sepal, 0.26, 0.48, 0.21));
+  }
+
+  return { petals, calyx };
+}
+
+/**
+ * Builds an arched, slightly glossy 3D ovate rose leaflet blade.
+ */
+function createRoseLeafletGeo(length: number, width: number, shade: number): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(width, length, 2, 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const t = (py + length * 0.5) / length; // 0 = base, 1 = pointed tip
+    // Classic tapered ovate rose leaf silhouette
+    const wScale = Math.sin(Math.pow(t, 0.8) * Math.PI) * 1.05;
+    const nx = px * wScale;
+    // Gentle midrib V-fold and graceful downward arch along leaf length
+    const archZ = Math.sin(t * Math.PI) * length * 0.16 - Math.abs(px) * 0.22;
+    pos.setXYZ(i, nx, py + length * 0.5, archZ);
+  }
+  geo.computeVertexNormals();
+  return tintPartForMerge(geo, 0.19 * shade, 0.41 * shade, 0.17 * shade);
+}
+
+interface RoseBushPrototype {
+  foliageGeo: THREE.BufferGeometry;
+  blossomGeo: THREE.BufferGeometry;
+}
+
+/**
+ * Builds a complete, realistic manicured English/Courtyard 3D Rose Bush prototype
+ * split into two synchronized geometries:
+ * - foliageGeo: woody branching green canes, layered compound ovate rose leaves & calyxes (glossy botanical PBR)
+ * - blossomGeo: 5–6 multi-whorl sculpted 3D roses + 3–4 half-open rosebuds (velvety satin PBR, tinted per bush)
+ */
+function buildRoseBushPrototype(seed: number, styleVariant: 0 | 1): RoseBushPrototype {
+  const rand = seededRand(seed);
+  const foliageParts: THREE.BufferGeometry[] = [];
+  const blossomParts: THREE.BufferGeometry[] = [];
+
+  // 1. Rich layered rose foliage sprays radiating naturally from the base crown
+  const leafSprayCount = styleVariant === 0 ? 15 : 13;
+  for (let i = 0; i < leafSprayCount; i++) {
+    const ringFrac = i < 7 ? 0.35 : 0.85;
+    const yaw = (i / leafSprayCount) * Math.PI * 2 + (rand() - 0.5) * 0.42;
+    const r = (0.08 + ringFrac * 0.24) * (0.85 + rand() * 0.32);
+    const baseY = 0.04 + (1 - ringFrac) * 0.16 + rand() * 0.12;
+    const shade = 0.82 + rand() * 0.38;
+
+    // 3-leaflet compound rose leaf spray (terminal leaflet + 2 lateral leaflets)
+    const leafSpecs: Array<[number, number, number, number, number]> = [
+      [0.18, 0.105, 0.72 + ringFrac * 0.42, 0, 0],
+      [0.135, 0.08, 0.84 + ringFrac * 0.36, -0.78, -0.02],
+      [0.135, 0.08, 0.84 + ringFrac * 0.36, 0.78, -0.02],
+    ];
+    for (const [len, wid, pitch, sideYaw, yOff] of leafSpecs) {
+      const leaf = createRoseLeafletGeo(len, wid, shade);
+      leaf.rotateX(pitch + (rand() - 0.5) * 0.18);
+      leaf.rotateY(yaw + sideYaw);
+      leaf.translate(Math.sin(yaw) * r, baseY + yOff, Math.cos(yaw) * r);
+      foliageParts.push(leaf);
+    }
+  }
+
+  // Compact dark inner leaf cushion deep inside the bush so the base looks lush & grounded
+  const coreLeafLobes: Array<[number, number, number, number, number]> = [
+    [0.0, 0.13, 0.0, 0.24, 0.74],
+    [0.14, 0.11, 0.1, 0.17, 0.84],
+    [-0.14, 0.11, 0.08, 0.17, 0.8],
+    [0.04, 0.11, -0.14, 0.17, 0.76],
+  ];
+  for (const [cx, cy, cz, cr, sh] of coreLeafLobes) {
+    const mound = new THREE.SphereGeometry(cr, 7, 5);
+    mound.scale(1.18, 0.66, 1.14);
+    mound.translate(cx, cy, cz);
+    foliageParts.push(tintPartForMerge(mound, 0.15 * sh, 0.33 * sh, 0.14 * sh));
+  }
+
+  // 2. Graceful arched rose stems topped with full sculpted multi-whorl roses & half-open buds
+  const bloomConfigs: Array<{
+    x: number;
+    y: number;
+    z: number;
+    scale: number;
+    isBud: boolean;
+    tiltX: number;
+    tiltZ: number;
+  }> =
+    styleVariant === 0
+      ? [
+          { x: 0.0, y: 0.48, z: 0.02, scale: 1.38, isBud: false, tiltX: 0.12, tiltZ: -0.06 },
+          { x: 0.22, y: 0.39, z: 0.14, scale: 1.22, isBud: false, tiltX: 0.26, tiltZ: -0.28 },
+          { x: -0.22, y: 0.41, z: 0.12, scale: 1.24, isBud: false, tiltX: 0.22, tiltZ: 0.28 },
+          { x: 0.16, y: 0.37, z: -0.19, scale: 1.15, isBud: false, tiltX: -0.26, tiltZ: -0.18 },
+          { x: -0.18, y: 0.35, z: -0.18, scale: 1.12, isBud: false, tiltX: -0.24, tiltZ: 0.24 },
+          { x: 0.33, y: 0.31, z: -0.02, scale: 1.04, isBud: true, tiltX: 0.1, tiltZ: -0.38 },
+          { x: -0.31, y: 0.32, z: -0.04, scale: 1.0, isBud: true, tiltX: -0.12, tiltZ: 0.36 },
+          { x: 0.03, y: 0.36, z: 0.28, scale: 1.06, isBud: true, tiltX: 0.36, tiltZ: 0.05 },
+        ]
+      : [
+          { x: 0.04, y: 0.52, z: -0.02, scale: 1.42, isBud: false, tiltX: -0.08, tiltZ: -0.1 },
+          { x: -0.18, y: 0.44, z: 0.16, scale: 1.28, isBud: false, tiltX: 0.26, tiltZ: 0.22 },
+          { x: 0.24, y: 0.4, z: 0.12, scale: 1.2, isBud: false, tiltX: 0.22, tiltZ: -0.3 },
+          { x: -0.12, y: 0.38, z: -0.22, scale: 1.18, isBud: false, tiltX: -0.28, tiltZ: 0.16 },
+          { x: 0.22, y: 0.34, z: -0.16, scale: 1.1, isBud: false, tiltX: -0.24, tiltZ: -0.24 },
+          { x: 0.02, y: 0.33, z: 0.27, scale: 1.14, isBud: false, tiltX: 0.34, tiltZ: -0.04 },
+          { x: -0.28, y: 0.31, z: -0.02, scale: 1.02, isBud: true, tiltX: 0.08, tiltZ: 0.36 },
+          { x: 0.31, y: 0.34, z: 0.04, scale: 0.98, isBud: true, tiltX: 0.14, tiltZ: -0.34 },
+        ];
+
+  for (const b of bloomConfigs) {
+    // Slender woody-green curved cane connecting root crown to blossom calyx
+    const canePts = [
+      new THREE.Vector3(b.x * 0.18, 0.0, b.z * 0.18),
+      new THREE.Vector3(b.x * 0.62, b.y * 0.52, b.z * 0.62),
+      new THREE.Vector3(b.x, b.y - 0.018 * b.scale, b.z),
+    ];
+    const caneCurve = new THREE.CatmullRomCurve3(canePts);
+    const caneGeo = new THREE.TubeGeometry(caneCurve, 4, 0.0095, 4, false);
+    foliageParts.push(tintPartForMerge(caneGeo, 0.21, 0.38, 0.16));
+
+    // Upper stem paired rose leaves right beneath each rose head
+    const stemLeafYaw = Math.atan2(b.x, b.z) + (rand() - 0.5) * 0.5;
+    for (const side of [-1, 1]) {
+      const upperLeaf = createRoseLeafletGeo(0.115, 0.066, 0.96);
+      upperLeaf.rotateX(0.95);
+      upperLeaf.rotateY(stemLeafYaw + side * 0.92);
+      upperLeaf.translate(b.x * 0.78, b.y * 0.66, b.z * 0.78);
+      foliageParts.push(upperLeaf);
+    }
+
+    // Sculpted 3D rose head & calyx
+    const { petals, calyx } = buildSculptedRoseParts(b.scale, b.isBud);
+    const spin = rand() * Math.PI * 2;
+    for (const p of petals) {
+      p.rotateY(spin);
+      p.rotateX(b.tiltX);
+      p.rotateZ(b.tiltZ);
+      p.translate(b.x, b.y, b.z);
+      blossomParts.push(p);
+    }
+    for (const c of calyx) {
+      c.rotateY(spin);
+      c.rotateX(b.tiltX);
+      c.rotateZ(b.tiltZ);
+      c.translate(b.x, b.y, b.z);
+      foliageParts.push(c);
+    }
+  }
+
+  const foliageGeo = mergeGeometries(foliageParts, false);
+  foliageParts.forEach((g) => g.dispose());
+  foliageGeo.computeVertexNormals();
+
+  const blossomGeo = mergeGeometries(blossomParts, false);
+  blossomParts.forEach((g) => g.dispose());
+  blossomGeo.computeVertexNormals();
+
+  return { foliageGeo, blossomGeo };
 }
 
 /**
@@ -817,15 +1161,15 @@ export function createParadiseFlora(
     const st = streamDistanceAndFlow(x, z);
     if (st.dist < st.width * 1.45) return false;
     if (gardenPathFactor(x, z) > minPathDist) return false;
-    // Keep all 5 spacious courtyard buildings & bridgehead clear of trees
-    if (Math.hypot(x - 9.8, z + 6.2) < 6.4) return false;
+    // Keep all 5 symmetric courtyard buildings & bridgehead clear of trees
+    if (Math.hypot(x - 10.0, z + 4.8) < 6.4) return false;
     if (Math.hypot(x - BRIDGE_CONFIG.centerX, z - BRIDGE_CONFIG.centerZ) < 5.6) return false;
     if (Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) < 4.2) return false;
     if (Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) < 4.2) return false;
-    if (Math.hypot(x + 9.8, z - 1.6) < 6.0) return false;
-    if (Math.hypot(x - 8.2, z - 6.8) < 6.0) return false;
-    if (Math.hypot(x - 0.0, z + 10.8) < 6.6) return false;
-    if (Math.hypot(x + 4.2, z - 9.8) < 4.4) return false;
+    if (Math.hypot(x + 10.0, z + 0.8) < 6.0) return false;
+    if (Math.hypot(x - 7.2, z - 8.6) < 6.0) return false;
+    if (Math.hypot(x - 0.0, z + 11.4) < 7.0) return false;
+    if (Math.hypot(x + 7.2, z - 8.6) < 5.4) return false;
     // Keep the entire wide panoramic sightline open so ALL 5 houses are immediately unobstructed on load
     if (z > -12.8 && z < 30.0 && Math.abs(x) < 14.2) return false;
     if (z > 8.0 && Math.abs(x) < 17.5) return false;
@@ -1066,15 +1410,17 @@ export function createParadiseFlora(
     const x = -22 + rand() * 44;
     const z = -22 + rand() * 42;
     const sample = sampleTerrainBiome(x, z);
-    if (sample.height < 0.2 || sample.height > 4.6 || sample.pathWeight > 0.38) continue;
-    if (Math.hypot(x - 9.8, z + 6.2) < 4.5) continue;
+    if (sample.height < 0.2 || sample.height > 4.6 || sample.pathWeight > 0.32) continue;
+    // Keep the manicured central courtyard lawn & foreground clear of wild scrub bushes
+    if (Math.hypot(x, z - 2.0) < 15.2 && z > -11.5) continue;
+    if (Math.hypot(x - 10.0, z + 4.8) < 4.6) continue;
     if (Math.hypot(x - BRIDGE_CONFIG.centerX, z - BRIDGE_CONFIG.centerZ) < 4.6) continue;
     if (Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) < 3.0) continue;
     if (Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) < 3.0) continue;
-    if (Math.hypot(x + 9.8, z - 1.6) < 4.3) continue;
-    if (Math.hypot(x - 8.2, z - 6.8) < 4.3) continue;
-    if (Math.hypot(x - 0.0, z + 10.8) < 4.8) continue;
-    if (Math.hypot(x + 4.2, z - 9.8) < 3.0) continue;
+    if (Math.hypot(x + 10.0, z + 0.8) < 4.5) continue;
+    if (Math.hypot(x - 7.2, z - 8.6) < 4.4) continue;
+    if (Math.hypot(x - 0.0, z + 11.4) < 5.2) continue;
+    if (Math.hypot(x + 7.2, z - 8.6) < 4.0) continue;
 
     dummy.position.set(x, sample.height - 0.06, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
@@ -1093,394 +1439,192 @@ export function createParadiseFlora(
   group.add(shrubMesh);
 
   // =========================================================================
-  // 3. Organic Wildflower Drifts & Sculpted 3D Cupped Meadow Blossoms
-  //    (Replaces spiky grass blades with lush, natural floral clusters)
+  // 3. Manicured 3D Botanical Garden Rose Beds (Sculpted Multi-Whorl Roses)
+  //    Replaces messy scattered billboard wildflowers with curated rose bushes
   // =========================================================================
   const gColor = new THREE.Color();
   const flowerSpots: THREE.Vector3[] = [];
 
-  // Expansive, breathable floral drifts spanning the entire open valley (abundant blooms without crowding)
-  const driftCenters: Array<{ x: number; z: number; r: number; palette: number[] }> = [
-    { x: -11.5, z: 6.4, r: 6.4, palette: [0xf7b8ce, 0xfef4dc, 0xf5d2e0, 0xffffff] },
-    { x: -6.8, z: 12.4, r: 6.6, palette: [0xfce494, 0xfef8e6, 0xf8bcd0, 0xffffff] },
-    { x: 0.2, z: 14.8, r: 6.8, palette: [0xf8bcd0, 0xfef4dc, 0xcabaf5, 0xa0cbf4] },
-    { x: 7.4, z: 12.6, r: 6.6, palette: [0xc8b8f5, 0x9dc9f4, 0xffffff, 0xf8c2d4] },
-    { x: 13.4, z: 6.4, r: 6.2, palette: [0xf8bdd2, 0xfee7a0, 0xffffff, 0xe4d0f8] },
-    { x: -14.2, z: -1.6, r: 6.4, palette: [0xfbe294, 0xf7c0d0, 0xfef8e8, 0xffffff] },
-    { x: -12.0, z: 12.2, r: 6.4, palette: [0xf9bdd0, 0xd1bef6, 0xfef5de, 0xa2cbf4] },
-    { x: -4.2, z: 5.8, r: 5.4, palette: [0xf9c2d4, 0xfee9a8, 0xffffff, 0xcbbaf5] },
-    { x: 3.8, z: 6.2, r: 5.4, palette: [0xa2ccf4, 0xf8c0d2, 0xfef5df, 0xd4c0f6] },
-    { x: 13.8, z: -1.2, r: 6.0, palette: [0xd0bdf6, 0xa4ccf4, 0xffffff, 0xf8bfd2] },
-    { x: 14.4, z: -7.8, r: 6.2, palette: [0xf9c0d2, 0xfef5df, 0xfce198, 0xffffff] },
-    { x: 5.4, z: -11.8, r: 6.0, palette: [0xb0d2f6, 0xd4c2f7, 0xffffff, 0xf9c5d5] },
-    { x: -6.2, z: -10.8, r: 6.0, palette: [0xf8bfd2, 0xfee7a0, 0xfef8e8, 0xcbb9f5] },
-    { x: -1.6, z: 19.2, r: 6.8, palette: [0xf8bcd0, 0xfef5dd, 0xfcd888, 0xc9b8f4] },
-    { x: 9.2, z: 17.8, r: 6.6, palette: [0xa0cbf5, 0xf9c0d2, 0xfef5e0, 0xd6c2f6] },
+  const roseProtos = [
+    buildRoseBushPrototype(7103, 0),
+    buildRoseBushPrototype(8429, 1),
   ];
+  for (const rp of roseProtos) {
+    trackGeo(rp.foliageGeo);
+    trackGeo(rp.blossomGeo);
+  }
 
-  // 3a. Soft Painterly Multi-Petal Wildflower Drifts (lush across the wider valley with natural breathing room)
-  const flowerGeo = trackGeo(createCrossWildflowerGeo());
-  const flowerMat = trackMat(
+  // Glossy botanical dark-green rose leaves & woody canes
+  const roseFoliageMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: textures.wildflowerTex,
-      alphaTest: 0.34,
       color: 0xffffff,
-      roughness: 0.54,
+      vertexColors: true,
+      roughness: 0.38,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    })
+  );
+  applyBotanicalWind(roseFoliageMat, {
+    freq: 1.42,
+    amp: 0.065,
+    heightFactor: 1.25,
+    pointerReactive: true,
+    cacheKey: 'paradise-rose-foliage-v1',
+  });
+
+  // Velvety satin rose petals (tinted per-bush via realistic cultivar instanceColor)
+  const rosePetalMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.58,
       metalness: 0.02,
       side: THREE.DoubleSide,
     })
   );
-  applyBotanicalWind(flowerMat, {
-    freq: 1.95,
-    amp: 0.16,
-    heightFactor: 1.4,
+  applyBotanicalWind(rosePetalMat, {
+    freq: 1.42,
+    amp: 0.065,
+    heightFactor: 1.25,
     pointerReactive: true,
     nightBloomGlow: true,
-    cacheKey: 'paradise-flower-wind-v3',
+    translucencyColor: '0.16, 0.05, 0.07',
+    cacheKey: 'paradise-rose-petals-v1',
   });
 
-  const targetFlowerCount = Math.round(quality.flowerCount * 1.55);
-  const flowerMesh = new THREE.InstancedMesh(flowerGeo, flowerMat, targetFlowerCount);
-  const defaultFlowerPalette = [0xf7b8ce, 0xfef4d8, 0xc8b6f5, 0xfcd884, 0xffffff, 0x9dc9f4];
-  let fPlaced = 0;
-  let fAttempts = 0;
-  while (fPlaced < targetFlowerCount && fAttempts < targetFlowerCount * 7) {
-    fAttempts++;
-    let x: number;
-    let z: number;
-    let palette = defaultFlowerPalette;
+  // Cohesive luxury courtyard rose cultivar palettes (never chaotic rainbow confetti)
+  const CRIMSON_ROSES = [0xb51b36, 0xa1162f, 0xc72843, 0x95142b];
+  const BLUSH_EDEN_ROSES = [0xe88ca5, 0xf2a5bc, 0xdc6e8e, 0xf4b6c8];
+  const CHAMPAGNE_IVORY_ROSES = [0xf7ead6, 0xf1ddc0, 0xfbf3e6, 0xedd3b4];
+  const PEACH_JULIET_ROSES = [0xec9e82, 0xf2b096, 0xe38874, 0xf6c4ac];
 
-    // 74% grow in natural sweeping floral drifts; 26% scatter gracefully across the open meadow
-    if (rand() < 0.74) {
-      const drift = driftCenters[Math.floor(rand() * driftCenters.length)];
-      const ang = rand() * Math.PI * 2;
-      const dist = Math.pow(rand(), 0.72) * drift.r;
-      x = drift.x + Math.cos(ang) * dist;
-      z = drift.z + Math.sin(ang) * dist;
-      palette = drift.palette;
-    } else {
-      x = (rand() - 0.5) * 54;
-      z = (rand() - 0.5) * 48 + 2.0;
-    }
-
-    const sample = sampleTerrainBiome(x, z);
-    if (sample.height < 0.18 || sample.height > 4.8 || sample.pathWeight > 0.16) continue;
-    // Keep foreground camera-facing corridor calm & breathable to frame the stone lane and pond
-    if (z > 9.2 && Math.abs(x) < 6.4 && rand() < 0.72) continue;
-    if (z > 13.5 && rand() < 0.55) continue;
-    if (Math.hypot(x + 9.8, z - 1.6) < 3.5) continue;
-    if (Math.hypot(x - 8.2, z - 6.8) < 3.6) continue;
-    if (Math.hypot(x - 0.0, z + 10.8) < 4.1) continue;
-    if (Math.hypot(x + 4.2, z - 9.8) < 2.45) continue;
-    if (Math.hypot(x - 9.8, z + 6.2) < 3.85) continue;
-
-    dummy.position.set(x, sample.height - 0.025, z);
-    dummy.rotation.set((rand() - 0.5) * 0.14, rand() * Math.PI * 2, (rand() - 0.5) * 0.14);
-    const sc = 0.82 + rand() * 0.88;
-    dummy.scale.set(sc * (0.92 + rand() * 0.22), sc * (0.88 + rand() * 0.26), sc * (0.92 + rand() * 0.22));
-    dummy.updateMatrix();
-    flowerMesh.setMatrixAt(fPlaced, dummy.matrix);
-
-    gColor.setHex(palette[Math.floor(rand() * palette.length)]);
-    flowerMesh.setColorAt(fPlaced, gColor);
-    if (flowerSpots.length < 72) {
-      flowerSpots.push(new THREE.Vector3(x, sample.height + 0.44, z));
-    }
-    fPlaced++;
+  interface RoseBedSpec {
+    x: number;
+    z: number;
+    rx: number;
+    rz: number;
+    count: number;
+    scale: number;
+    palette: number[];
   }
-  flowerMesh.count = fPlaced;
-  flowerMesh.instanceMatrix.needsUpdate = true;
-  if (flowerMesh.instanceColor) flowerMesh.instanceColor.needsUpdate = true;
-  flowerMesh.computeBoundingSphere();
-  group.add(flowerMesh);
 
-  // 3b. Sculpted 3D Cupped Multi-Petal Blossom Clusters (hero foreground florals)
-  const buildSculptedMeadowBloomGeo = (): THREE.BufferGeometry => {
-    const parts: THREE.BufferGeometry[] = [];
-    const addPart = (g: THREE.BufferGeometry, tintHex: number) => {
-      const nonIdx = g.index ? g.toNonIndexed() : g;
-      const count = nonIdx.attributes.position.count;
-      const colors = new Float32Array(count * 3);
-      const col = new THREE.Color(tintHex);
-      for (let i = 0; i < count; i++) {
-        colors[i * 3] = col.r;
-        colors[i * 3 + 1] = col.g;
-        colors[i * 3 + 2] = col.b;
-      }
-      nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      if (!nonIdx.attributes.uv) {
-        nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
-      }
-      parts.push(nonIdx);
-    };
-
-    // Soft rounded botanical foliage cushion at base
-    const leafOffsets: Array<[number, number, number, number]> = [
-      [0.0, 0.04, 0.0, 0.15],
-      [0.11, 0.035, 0.06, 0.12],
-      [-0.1, 0.035, 0.07, 0.12],
-      [0.03, 0.035, -0.11, 0.12],
-    ];
-    for (const [lx, ly, lz, lr] of leafOffsets) {
-      const leaf = new THREE.SphereGeometry(lr, 7, 5);
-      leaf.scale(1.25, 0.45, 1.1);
-      leaf.translate(lx, ly, lz);
-      addPart(leaf, 0x487642);
-    }
-
-    // 3 sculpted cupped blooms per cluster at varied heights & tilts
-    const heads: Array<{ x: number; y: number; z: number; scale: number; tiltX: number; tiltZ: number }> = [
-      { x: 0.0, y: 0.25, z: 0.0, scale: 1.05, tiltX: 0.06, tiltZ: -0.04 },
-      { x: 0.12, y: 0.19, z: 0.07, scale: 0.84, tiltX: 0.18, tiltZ: -0.22 },
-      { x: -0.11, y: 0.17, z: -0.06, scale: 0.78, tiltX: -0.16, tiltZ: 0.2 },
-    ];
-
-    for (const h of heads) {
-      // Slender botanical stem
-      const stem = new THREE.CylinderGeometry(0.008, 0.013, h.y, 4);
-      stem.translate(h.x * 0.7, h.y * 0.5, h.z * 0.7);
-      addPart(stem, 0x4f7c44);
-
-      // 5 softly cupped 3D petals (tinted white so instanceColor controls blossom hue!)
-      const petalCount = 5;
-      for (let p = 0; p < petalCount; p++) {
-        const a = (p / petalCount) * Math.PI * 2;
-        const petal = new THREE.SphereGeometry(0.058 * h.scale, 6, 5);
-        petal.scale(0.85, 0.28, 1.48);
-        petal.rotateX(-0.34);
-        petal.translate(0, 0.012 * h.scale, 0.055 * h.scale);
-        petal.rotateY(a);
-        petal.rotateX(h.tiltX);
-        petal.rotateZ(h.tiltZ);
-        petal.translate(h.x, h.y, h.z);
-        addPart(petal, 0xffffff);
-      }
-
-      // Warm golden stamen center
-      const stamen = new THREE.SphereGeometry(0.028 * h.scale, 6, 5);
-      stamen.scale(1, 0.65, 1);
-      stamen.translate(h.x, h.y + 0.018 * h.scale, h.z);
-      addPart(stamen, 0xf7cf52);
-    }
-
-    const merged = mergeGeometries(parts, false);
-    for (const part of parts) part.dispose();
-    if (!merged) return new THREE.SphereGeometry(0.12, 6, 5);
-    merged.computeVertexNormals();
-    return merged;
-  };
-
-  const bloomClusterGeo = trackGeo(buildSculptedMeadowBloomGeo());
-  const bloomClusterMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.52,
-      metalness: 0.02,
-    })
-  );
-  applyBotanicalWind(bloomClusterMat, {
-    freq: 1.8,
-    amp: 0.14,
-    heightFactor: 1.5,
-    pointerReactive: true,
-    nightBloomGlow: true,
-    cacheKey: 'paradise-bloom-cluster-wind-v1',
-  });
-
-  const bloomClusterCount = Math.max(220, Math.min(480, Math.round(quality.flowerCount * 0.44)));
-  const bloomClusterMesh = new THREE.InstancedMesh(bloomClusterGeo, bloomClusterMat, bloomClusterCount);
-  bloomClusterMesh.receiveShadow = quality.enableShadows;
-  let bcPlaced = 0;
-  let bcAttempts = 0;
-  while (bcPlaced < bloomClusterCount && bcAttempts < bloomClusterCount * 8) {
-    bcAttempts++;
-    const drift = driftCenters[Math.floor(rand() * driftCenters.length)];
-    const ang = rand() * Math.PI * 2;
-    const dist = Math.pow(rand(), 0.68) * (drift.r * 1.08);
-    const x = drift.x + Math.cos(ang) * dist;
-    const z = drift.z + Math.sin(ang) * dist;
-    const sample = sampleTerrainBiome(x, z);
-    if (sample.height < 0.2 || sample.height > 4.4 || sample.pathWeight > 0.3) continue;
-    if (Math.hypot(x + 9.8, z - 1.6) < 3.55) continue;
-    if (Math.hypot(x - 8.2, z - 6.8) < 3.65) continue;
-    if (Math.hypot(x - 0.0, z + 10.8) < 4.15) continue;
-    if (Math.hypot(x + 4.2, z - 9.8) < 2.3) continue;
-    if (Math.hypot(x - 9.8, z + 6.2) < 3.9) continue;
-
-    dummy.position.set(x, sample.height - 0.02, z);
-    dummy.rotation.set((rand() - 0.5) * 0.1, rand() * Math.PI * 2, (rand() - 0.5) * 0.1);
-    const sc = 0.92 + rand() * 0.68;
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    bloomClusterMesh.setMatrixAt(bcPlaced, dummy.matrix);
-
-    gColor.setHex(drift.palette[Math.floor(rand() * drift.palette.length)]);
-    bloomClusterMesh.setColorAt(bcPlaced, gColor);
-    bcPlaced++;
-  }
-  bloomClusterMesh.count = bcPlaced;
-  bloomClusterMesh.instanceMatrix.needsUpdate = true;
-  if (bloomClusterMesh.instanceColor) bloomClusterMesh.instanceColor.needsUpdate = true;
-  bloomClusterMesh.computeBoundingSphere();
-  group.add(bloomClusterMesh);
-
-  // 3c. Curated Architectural Hydrangea & Garden Rose Floral Mounds framing buildings & footpaths
-  const buildHydrangeaMoundGeo = (): THREE.BufferGeometry => {
-    const parts: THREE.BufferGeometry[] = [];
-    const addPart = (g: THREE.BufferGeometry, hex: number) => {
-      const nonIdx = g.index ? g.toNonIndexed() : g;
-      const cnt = nonIdx.attributes.position.count;
-      const cols = new Float32Array(cnt * 3);
-      const col = new THREE.Color(hex);
-      for (let i = 0; i < cnt; i++) {
-        cols[i * 3] = col.r;
-        cols[i * 3 + 1] = col.g;
-        cols[i * 3 + 2] = col.b;
-      }
-      nonIdx.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-      if (!nonIdx.attributes.uv) {
-        nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
-      }
-      parts.push(nonIdx);
-    };
-
-    // Sculpted layered garden leaf base cushion (deep & mid botanical greens)
-    const bushLobes: Array<[number, number, number, number, number]> = [
-      [0.0, 0.17, 0.0, 0.42, 0x355f32],
-      [0.24, 0.14, 0.16, 0.3, 0x3f6f39],
-      [-0.23, 0.15, 0.14, 0.31, 0x3b6936],
-      [0.18, 0.14, -0.22, 0.29, 0x325a30],
-      [-0.2, 0.14, -0.18, 0.3, 0x45763e],
-    ];
-    for (const [bx, by, bz, br, hex] of bushLobes) {
-      const lobe = new THREE.IcosahedronGeometry(br, 1);
-      lobe.scale(1.12, 0.72, 1.08);
-      lobe.translate(bx, by, bz);
-      addPart(lobe, hex);
-    }
-
-    // 7 plump domed blossom pom-poms (white vertex color -> tinted cleanly by instanceColor!)
-    const pomCoords: Array<[number, number, number, number]> = [
-      [0.0, 0.44, 0.02, 0.155],
-      [0.22, 0.36, 0.14, 0.135],
-      [-0.22, 0.37, 0.12, 0.135],
-      [0.14, 0.35, -0.18, 0.13],
-      [-0.17, 0.34, -0.17, 0.125],
-      [0.34, 0.27, -0.02, 0.115],
-      [-0.33, 0.28, -0.04, 0.115],
-    ];
-    for (const [px, py, pz, pr] of pomCoords) {
-      const pom = new THREE.IcosahedronGeometry(pr, 1);
-      pom.scale(1.08, 0.86, 1.08);
-      pom.translate(px, py, pz);
-      addPart(pom, 0xffffff);
-    }
-
-    const merged = mergeGeometries(parts, false);
-    for (const p of parts) p.dispose();
-    if (!merged) return new THREE.IcosahedronGeometry(0.35, 1);
-    merged.computeVertexNormals();
-    return merged;
-  };
-
-  const hydrangeaGeo = trackGeo(buildHydrangeaMoundGeo());
-  const hydrangeaMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.62,
-      metalness: 0.02,
-    })
-  );
-  applyBotanicalWind(hydrangeaMat, {
-    freq: 1.45,
-    amp: 0.06,
-    heightFactor: 0.9,
-    pointerReactive: true,
-    nightBloomGlow: true,
-    cacheKey: 'paradise-hydrangea-wind-v1',
-  });
-
-  // Elegantly spaced floral border beds around all 5 buildings & open foreground meadow (rich yet airy, never crowded)
-  const curatedFlowerbedSpots: Array<[number, number, number, number]> = [
-    // Flanking Telephone Booth cobblestone alcove (-4.2, 9.8)
-    [-6.4, 8.8, 0.92, 0xf6b8cc],
-    [-6.5, 11.0, 0.96, 0xa2c8f5],
-    [-4.4, 12.1, 0.9, 0xfdf2d6],
-    [-2.2, 11.4, 0.86, 0xd4bdf5],
-    [-2.1, 8.2, 0.84, 0xf7bed0],
-    // Framing Library Cottage terrace (-9.8, 1.6)
-    [-6.8, 4.2, 0.96, 0xf8bed2],
-    [-9.6, 5.2, 1.0, 0xfee5a2],
-    [-12.8, 3.8, 1.06, 0xc8b8f2],
-    [-13.2, 0.6, 1.02, 0xfdf5e2],
-    [-12.2, -2.0, 0.98, 0xf7bacc],
-    [-7.6, -1.8, 0.92, 0x9ecaf5],
-    // Framing Language Center Hall terrace (8.2, 6.8)
-    [5.2, 8.6, 0.96, 0xf7bfd0],
-    [6.0, 4.0, 0.94, 0x9ccaf4],
-    [11.2, 9.0, 1.06, 0xfee49e],
-    [11.8, 5.6, 1.02, 0xd4c2f6],
-    [10.6, 3.4, 0.98, 0xf8c0d4],
-    [8.2, 10.4, 1.0, 0xfdf4dd],
-    // Framing Music Hall waterside pavilion (9.8, -6.2)
-    [6.6, -4.4, 0.94, 0xf8bed2],
-    [12.8, -3.6, 1.02, 0xfdf4de],
-    [13.4, -6.8, 1.08, 0xa6c8f5],
-    [12.4, -9.8, 1.04, 0xf7c2d4],
-    [7.2, -9.6, 0.96, 0xfee49c],
-    // Framing AI Center north lakeside terrace (0.0, -10.8)
-    [-3.6, -9.4, 0.98, 0xa0ccf6],
-    [3.6, -9.6, 0.98, 0xcabaf5],
-    [-4.0, -13.2, 1.06, 0xf8c4d4],
-    [4.0, -13.2, 1.04, 0xfef5df],
-    // Graceful foreground & lakeside flower islands with open sunlit grass between them
-    [-10.4, 13.8, 1.08, 0xf8bcd0],
-    [-7.4, 15.6, 1.04, 0xa4caf5],
-    [-3.6, 15.8, 1.02, 0xcab8f5],
-    [-1.4, 13.6, 0.94, 0xfef5e0],
-    [2.6, 15.4, 1.02, 0xf8bed2],
-    [5.6, 13.8, 1.0, 0xa2ccf5],
-    [9.4, 14.8, 1.08, 0xfee59e],
-    [12.4, 12.2, 1.08, 0xc9b8f4],
-    [-12.2, 8.8, 1.06, 0xf8c0d4],
-    [-8.6, 9.6, 0.98, 0xfee398],
-    [3.2, 11.4, 0.94, 0xd2bff6],
-    [-1.2, 6.2, 0.9, 0xf8bed2],
-    [2.8, 5.2, 0.92, 0xa2cbf5],
-    [12.4, 0.6, 1.02, 0xfee49c],
-    [-13.0, 6.0, 1.04, 0xa4caf5],
-    [-11.8, 17.6, 1.1, 0xf8bcd0],
-    [-5.8, 18.6, 1.08, 0xa2cbf5],
-    [4.4, 18.4, 1.08, 0xfee49c],
-    [11.4, 17.8, 1.1, 0xd0bcf6],
-    [0.0, 17.6, 1.02, 0xf8bed2],
+  // Disciplined, manicured rose beds symmetrically framing all 5 pavilions & foreground avenue
+  const roseBeds: RoseBedSpec[] = [
+    // Flanking the Front-West Holo-Comm Pavilion (-7.2, 8.6) — Velvet Crimson & Blush
+    { x: -10.5, z: 9.2, rx: 1.5, rz: 1.5, count: 7, scale: 1.06, palette: CRIMSON_ROSES },
+    { x: -7.2, z: 12.2, rx: 1.6, rz: 1.1, count: 6, scale: 1.0, palette: BLUSH_EDEN_ROSES },
+    { x: -3.8, z: 10.2, rx: 1.3, rz: 1.1, count: 5, scale: 0.96, palette: CHAMPAGNE_IVORY_ROSES },
+    // Flanking the Front-East Language Center Hall (7.2, 8.6) — Mirror Symmetry
+    { x: 10.5, z: 9.2, rx: 1.5, rz: 1.5, count: 7, scale: 1.06, palette: CRIMSON_ROSES },
+    { x: 7.2, z: 12.2, rx: 1.6, rz: 1.1, count: 6, scale: 1.0, palette: BLUSH_EDEN_ROSES },
+    { x: 3.8, z: 10.2, rx: 1.3, rz: 1.1, count: 5, scale: 0.96, palette: CHAMPAGNE_IVORY_ROSES },
+    // Framing the Mid-West Library Terrace (-10.0, -0.8) — English Blush & Champagne Ivory
+    { x: -7.2, z: 2.2, rx: 1.4, rz: 1.2, count: 6, scale: 1.06, palette: BLUSH_EDEN_ROSES },
+    { x: -13.2, z: 1.8, rx: 1.6, rz: 1.8, count: 7, scale: 1.1, palette: CRIMSON_ROSES },
+    { x: -13.0, z: -3.6, rx: 1.5, rz: 1.5, count: 6, scale: 1.06, palette: CHAMPAGNE_IVORY_ROSES },
+    // Framing the Mid-East Lakeside Music Pavilion (10.0, -4.8) — Champagne Ivory & Blush Roses
+    { x: 6.8, z: -2.6, rx: 1.3, rz: 1.2, count: 5, scale: 1.0, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: 13.4, z: -2.4, rx: 1.5, rz: 1.6, count: 6, scale: 1.08, palette: BLUSH_EDEN_ROSES },
+    { x: 13.0, z: -7.8, rx: 1.5, rz: 1.5, count: 6, scale: 1.06, palette: CRIMSON_ROSES },
+    // Symmetrically Framing the North AI Observatory Dome (0.0, -11.4)
+    { x: -4.4, z: -9.8, rx: 1.4, rz: 1.1, count: 5, scale: 1.05, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: 4.4, z: -9.8, rx: 1.4, rz: 1.1, count: 5, scale: 1.05, palette: BLUSH_EDEN_ROSES },
+    // Scenic Sweeping Lawn Rose Islands (framing left & right foreground while leaving center avenue open)
+    { x: -10.8, z: 14.4, rx: 2.0, rz: 1.5, count: 8, scale: 1.14, palette: CRIMSON_ROSES },
+    { x: -8.6, z: 16.4, rx: 1.8, rz: 1.3, count: 7, scale: 1.12, palette: BLUSH_EDEN_ROSES },
+    { x: 10.8, z: 14.4, rx: 2.0, rz: 1.5, count: 8, scale: 1.14, palette: CRIMSON_ROSES },
+    { x: 8.6, z: 16.4, rx: 1.8, rz: 1.3, count: 7, scale: 1.12, palette: PEACH_JULIET_ROSES },
+    { x: -12.6, z: 5.4, rx: 1.5, rz: 1.4, count: 6, scale: 1.08, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: 12.2, z: 4.6, rx: 1.5, rz: 1.4, count: 6, scale: 1.08, palette: PEACH_JULIET_ROSES },
   ];
 
-  const hydrangeaMesh = new THREE.InstancedMesh(hydrangeaGeo, hydrangeaMat, curatedFlowerbedSpots.length);
-  hydrangeaMesh.castShadow = quality.enableShadows;
-  hydrangeaMesh.receiveShadow = quality.enableShadows;
-  let hPlaced = 0;
-  for (const [hx, hz, hScale, hHex] of curatedFlowerbedSpots) {
-    const sample = sampleTerrainBiome(hx, hz);
-    if (sample.height < 0.2 || sample.pathWeight > 0.22) continue;
-    // Leave open grassy breathing space directly in front of the camera path
-    if (hz > 12.2 && Math.abs(hx) < 6.2) continue;
-    dummy.position.set(hx, sample.height - 0.04, hz);
-    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    dummy.scale.set(hScale * 1.08, hScale * 0.92, hScale * 1.08);
-    dummy.updateMatrix();
-    hydrangeaMesh.setMatrixAt(hPlaced, dummy.matrix);
-    gColor.setHex(hHex);
-    hydrangeaMesh.setColorAt(hPlaced, gColor);
-    hPlaced++;
+  const densityScale = quality.tier === 'high' ? 1.0 : quality.tier === 'medium' ? 0.8 : 0.62;
+  const placedRoseCoords: Array<[number, number]> = [];
+  const roseBuckets: Array<Array<{ x: number; y: number; z: number; rotY: number; scale: number; hex: number }>> =
+    roseProtos.map(() => []);
+
+  for (const bed of roseBeds) {
+    const targetInBed = Math.max(2, Math.round(bed.count * densityScale));
+    let placedHere = 0;
+    let triesHere = 0;
+    while (placedHere < targetInBed && triesHere < targetInBed * 10) {
+      triesHere++;
+      const ang = (placedHere / targetInBed) * Math.PI * 2 + (rand() - 0.5) * 0.75;
+      const rad = placedHere === 0 ? rand() * 0.25 : 0.35 + Math.pow(rand(), 0.65) * 0.65;
+      const rx = bed.x + Math.cos(ang) * bed.rx * rad;
+      const rz = bed.z + Math.sin(ang) * bed.rz * rad;
+
+      const sample = sampleTerrainBiome(rx, rz);
+      if (sample.height < 0.2 || sample.height > 4.6 || sample.pathWeight > 0.14) continue;
+      // Keep direct center foreground corridor open & calm
+      if (rz > 12.4 && Math.abs(rx) < 5.2) continue;
+      // Keep all 5 symmetric building footprints clear
+      if (Math.hypot(rx + 10.0, rz + 0.8) < 3.6) continue;
+      if (Math.hypot(rx - 7.2, rz - 8.6) < 3.6) continue;
+      if (Math.hypot(rx - 0.0, rz + 11.4) < 4.5) continue;
+      if (Math.hypot(rx + 7.2, rz - 8.6) < 3.0) continue;
+      if (Math.hypot(rx - 10.0, rz + 4.8) < 3.8) continue;
+      // Enforce organic rose-bush spacing so bushes never intersect messily
+      if (placedRoseCoords.some(([px, pz]) => Math.hypot(rx - px, rz - pz) < 0.78)) continue;
+
+      placedRoseCoords.push([rx, rz]);
+      const variantIdx = (placedHere + Math.floor(rand() * 2)) % roseProtos.length;
+      const bushScale = bed.scale * (0.86 + rand() * 0.3);
+      const hex = bed.palette[Math.floor(rand() * bed.palette.length)];
+
+      roseBuckets[variantIdx].push({
+        x: rx,
+        y: sample.height - 0.025,
+        z: rz,
+        rotY: rand() * Math.PI * 2,
+        scale: bushScale,
+        hex,
+      });
+
+      if (flowerSpots.length < 72) {
+        flowerSpots.push(new THREE.Vector3(rx, sample.height + 0.52 * bushScale, rz));
+      }
+      placedHere++;
+    }
   }
-  hydrangeaMesh.count = hPlaced;
-  hydrangeaMesh.instanceMatrix.needsUpdate = true;
-  if (hydrangeaMesh.instanceColor) hydrangeaMesh.instanceColor.needsUpdate = true;
-  hydrangeaMesh.computeBoundingSphere();
-  group.add(hydrangeaMesh);
+
+  for (let i = 0; i < roseProtos.length; i++) {
+    const items = roseBuckets[i];
+    if (items.length === 0) continue;
+    const proto = roseProtos[i];
+
+    const foliageInst = new THREE.InstancedMesh(proto.foliageGeo, roseFoliageMat, items.length);
+    foliageInst.castShadow = quality.enableShadows;
+    foliageInst.receiveShadow = quality.enableShadows;
+
+    const blossomInst = new THREE.InstancedMesh(proto.blossomGeo, rosePetalMat, items.length);
+    blossomInst.castShadow = quality.enableShadows;
+    blossomInst.receiveShadow = quality.enableShadows;
+
+    for (let j = 0; j < items.length; j++) {
+      const it = items[j];
+      dummy.position.set(it.x, it.y, it.z);
+      dummy.rotation.set((rand() - 0.5) * 0.06, it.rotY, (rand() - 0.5) * 0.06);
+      dummy.scale.set(
+        it.scale * (0.94 + rand() * 0.14),
+        it.scale * (0.92 + rand() * 0.18),
+        it.scale * (0.94 + rand() * 0.14)
+      );
+      dummy.updateMatrix();
+      foliageInst.setMatrixAt(j, dummy.matrix);
+      blossomInst.setMatrixAt(j, dummy.matrix);
+
+      gColor.setHex(it.hex);
+      blossomInst.setColorAt(j, gColor);
+    }
+
+    foliageInst.instanceMatrix.needsUpdate = true;
+    blossomInst.instanceMatrix.needsUpdate = true;
+    if (blossomInst.instanceColor) blossomInst.instanceColor.needsUpdate = true;
+    foliageInst.computeBoundingSphere();
+    blossomInst.computeBoundingSphere();
+    group.add(foliageInst, blossomInst);
+  }
 
   // =========================================================================
   // 5. Delicate Shoreline Reeds, Sculpted Multi-Petal Water Lotus & Floating Leaves

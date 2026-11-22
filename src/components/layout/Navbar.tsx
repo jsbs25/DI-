@@ -17,10 +17,17 @@ import {
   BatteryFull,
   BatteryMedium,
   BatteryLow,
+  Bell,
+  BellRing,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
+import {
+  enableBackgroundPushNotifications,
+  getNotificationPermissionState,
+  type PushPermissionState,
+} from '../../utils/pushNotifications.ts';
 
 interface NavbarProps {
   currentTab: string;
@@ -89,9 +96,22 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [batteryState, setBatteryState] = useState<{ level: number; charging: boolean } | null>(null);
+  const [pushPerm, setPushPerm] = useState<PushPermissionState>(() => getNotificationPermissionState());
+  const [pushToast, setPushToast] = useState<string | null>(null);
 
   const langMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  const handleEnablePush = async () => {
+    const res = await enableBackgroundPushNotifications();
+    setPushPerm(res.permission);
+    if (res.ok) {
+      setPushToast(lang === 'zh' ? '后台来电与消息推送已开启' : 'Background alerts enabled');
+    } else if (res.error) {
+      setPushToast(res.error);
+    }
+    window.setTimeout(() => setPushToast(null), 4200);
+  };
 
   useEffect(() => {
     const nav = navigator as Navigator & {
@@ -182,24 +202,29 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const headerSurface = isGardenHome
     ? isGardenDay
-      ? 'border-b border-white/[0.15] bg-[#0b1622]/42 text-[#f7f5f0] backdrop-blur-md'
-      : 'border-b border-white/[0.12] bg-[#0a1019]/55 text-[#f5f1e8] backdrop-blur-md'
-    : 'border-b border-[#23362c]/10 dark:border-white/[0.1] bg-[#faf7f0]/95 dark:bg-[#0d141e]/92 backdrop-blur-md text-[#1b2b23] dark:text-[#f5f1e8]';
+      ? 'border-b border-sky-300/20 bg-[#061122]/48 text-[#eef6ff] backdrop-blur-xl'
+      : 'border-b border-sky-300/18 bg-[#050c1a]/62 text-[#eef6ff] backdrop-blur-xl'
+    : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd]/76 dark:bg-[#061020]/68 backdrop-blur-2xl text-[#0b192c] dark:text-[#eef6ff]';
 
   const navItemHover = isGardenHome
-    ? 'hover:bg-white/[0.12] text-[#f7f5f0]'
-    : 'hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.08] text-[#1b2b23] dark:text-[#f5f1e8]';
+    ? 'hover:bg-sky-300/[0.14] text-[#eef6ff]'
+    : 'hover:bg-sky-500/[0.1] dark:hover:bg-sky-300/[0.12] text-[#0b192c] dark:text-[#eef6ff]';
 
   const subtleBorderBtn = isGardenHome
-    ? 'border-white/[0.16] bg-white/[0.10] text-[#f7f5f0] hover:bg-white/[0.18]'
-    : 'border-[#23362c]/12 dark:border-white/[0.12] bg-[#f1ede3] dark:bg-[#15202d] text-[#1b2b23] dark:text-[#f5f1e8] hover:bg-[#e8e2d5] dark:hover:bg-[#1c2b3c]';
+    ? 'border-sky-300/22 bg-sky-400/12 text-[#eef6ff] hover:bg-sky-400/22'
+    : 'border-sky-900/14 dark:border-sky-300/20 bg-white/65 dark:bg-sky-400/10 text-[#0b192c] dark:text-[#eef6ff] hover:bg-white/85 dark:hover:bg-sky-400/18';
 
   return (
     <>
-      {/* Unified Floating Glassmorphic Top Header Bar — single-row 3-zone grid */}
+      {pushToast && (
+        <div className="fixed top-[calc(3.6rem+env(safe-area-inset-top))] right-4 z-[70] max-w-xs rounded-2xl border border-sky-300/28 bg-[#061224]/88 px-3.5 py-2.5 text-xs text-sky-100 shadow-2xl backdrop-blur-2xl">
+          {pushToast}
+        </div>
+      )}
+      {/* Unified Floating Cool Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
         className={`fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[env(safe-area-inset-top)] ${headerSurface}`}
-        style={isGardenHome ? { WebkitBackdropFilter: 'blur(16px)' } : undefined}
+        style={{ WebkitBackdropFilter: 'blur(20px)' }}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5">
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
@@ -247,7 +272,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               />
             ) : (
               SUBPAGE_TITLES[currentTab] && (
-                <h1 className="truncate max-w-[9rem] sm:max-w-[16rem] md:max-w-[22rem] text-center text-[13.5px] sm:text-[14.5px] font-semibold tracking-tight text-[#1b2b23] dark:text-[#f5f1e8]">
+                <h1 className="truncate max-w-[9rem] sm:max-w-[16rem] md:max-w-[22rem] text-center text-[13.5px] sm:text-[14.5px] font-semibold tracking-tight text-[#0b192c] dark:text-[#eef6ff]">
                   {lang === 'ar'
                     ? SUBPAGE_TITLES[currentTab].ar
                     : lang === 'en'
@@ -275,27 +300,47 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`${isGardenHome ? 'hidden lg:flex' : 'hidden sm:flex'} h-8 items-center gap-1 px-2 text-[11px] font-medium tabular-nums opacity-85`}
               >
                 {batteryState.charging ? (
-                  <BatteryCharging className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
+                  <BatteryCharging className="h-4 w-4 text-cyan-400" />
                 ) : batteryState.level >= 70 ? (
-                  <BatteryFull className="h-4 w-4 text-[#247864] dark:text-[#d6b77f]" />
+                  <BatteryFull className="h-4 w-4 text-sky-400" />
                 ) : batteryState.level >= 25 ? (
                   <BatteryMedium className="h-4 w-4 opacity-80" />
                 ) : (
-                  <BatteryLow className="h-4 w-4 text-rose-500 dark:text-rose-400" />
+                  <BatteryLow className="h-4 w-4 text-rose-400" />
                 )}
                 <span className="hidden md:inline">{batteryState.level}%</span>
               </div>
+            )}
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => void handleEnablePush()}
+                title={
+                  pushPerm === 'granted'
+                    ? lang === 'zh' ? '后台来电与消息推送已启用（点击测试推送）' : 'Background alerts active'
+                    : lang === 'zh' ? '开启后台来电与消息推送通知' : 'Enable background call & message alerts'
+                }
+                aria-label="Enable background notifications"
+                className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
+              >
+                {pushPerm === 'granted' ? (
+                  <BellRing className="h-4 w-4 text-sky-400" />
+                ) : (
+                  <Bell className="h-4 w-4 text-sky-300/85" />
+                )}
+              </button>
             )}
 
             {onToggleTheme && (
               <button
                 type="button"
                 onClick={onToggleTheme}
-                title={theme === 'dark' ? (lang === 'zh' ? '切换明亮模式' : 'Switch to Light mode') : (lang === 'zh' ? '切换深色模式' : 'Switch to Dark mode')}
+                title={theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Switch to Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Switch to Obsidian Glass')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
-                {theme === 'dark' ? <Sun className="h-4 w-4 text-[#d6b77f]" /> : <Moon className="h-4 w-4 text-[#247864]" />}
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-sky-300" /> : <Moon className="h-4 w-4 text-sky-600" />}
               </button>
             )}
 
@@ -311,7 +356,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="absolute right-0 z-[60] mt-2 w-40 rounded-xl border border-[#23362c]/14 dark:border-white/[0.14] bg-[#f8f5ee] dark:bg-[#111b26] py-1.5 shadow-xl">
+                <div role="menu" className="absolute right-0 z-[60] mt-2 w-40 rounded-2xl border border-sky-300/22 bg-[#eef6ff]/90 dark:bg-[#071326]/90 backdrop-blur-2xl py-1.5 shadow-2xl">
                   {languages.map(l => (
                     <button
                       key={l.code}
@@ -319,8 +364,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={() => { onSelectLang(l.code); setLangMenuOpen(false); }}
                       className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs cursor-pointer ${
                         lang === l.code
-                          ? 'text-[#247864] dark:text-[#d6b77f] font-semibold'
-                          : 'text-[#24362d] dark:text-[#ebe5d8] hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06]'
+                          ? 'text-sky-600 dark:text-sky-300 font-semibold'
+                          : 'text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10'
                       }`}
                     >
                       <span>{l.flag}</span>
@@ -342,7 +387,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   title={currentUser.displayName}
                 >
                   <span className="relative h-6 w-6 sm:h-7 sm:w-7 shrink-0">
-                    <img src={currentUser.avatar} alt={currentUser.displayName} className="h-full w-full rounded-full object-cover" />
+                    <img src={currentUser.avatar} alt={currentUser.displayName} className="h-full w-full rounded-full object-cover ring-1 ring-sky-300/35" />
                   </span>
                   <span className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} max-w-[84px] truncate text-xs font-medium`}>
                     {currentUser.displayName}
@@ -350,44 +395,48 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-65`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[#23362c]/14 dark:border-white/[0.14] bg-[#f8f5ee] dark:bg-[#111b26] py-2 text-xs shadow-xl">
-                    <div className="mb-1 flex items-center gap-2.5 border-b border-[#23362c]/10 dark:border-white/[0.1] px-3.5 py-2.5">
-                      <img src={currentUser.avatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0" />
+                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-sky-300/22 bg-[#eef6ff]/92 dark:bg-[#071326]/92 backdrop-blur-2xl py-2 text-xs shadow-2xl">
+                    <div className="mb-1 flex items-center gap-2.5 border-b border-sky-900/10 dark:border-sky-300/14 px-3.5 py-2.5">
+                      <img src={currentUser.avatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0 ring-1 ring-sky-300/35" />
                       <div className="min-w-0">
-                        <span className="block font-semibold text-[#1c2b24] dark:text-white truncate">{currentUser.displayName}</span>
-                        <span className="block text-[11px] text-[#556b5f] dark:text-[#b7b0a2] truncate">@{currentUser.username}</span>
+                        <span className="block font-semibold text-[#0b192c] dark:text-white truncate">{currentUser.displayName}</span>
+                        <span className="block text-[11px] text-[#3d5675] dark:text-sky-200/70 truncate">@{currentUser.username}</span>
                       </div>
                     </div>
                     <PWAInstallButton lang={lang} variant="menu-item" onActionDone={() => setUserDropdownOpen(false)} />
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); void handleEnablePush(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
+                      <BellRing className="h-4 w-4 text-sky-500 dark:text-sky-300" />
+                      <span>{pushPerm === 'granted' ? (lang === 'zh' ? '后台来电/消息通知（测试）' : 'Test Background Alerts') : (lang === 'zh' ? '开启后台来电与消息推送' : 'Enable Push Alerts')}</span>
+                    </button>
                     {onToggleTheme && (
-                      <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#24362d] dark:text-[#ebe5d8] hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06] cursor-pointer">
-                        {theme === 'dark' ? <Sun className="h-4 w-4 text-[#d6b77f]" /> : <Moon className="h-4 w-4 text-[#247864]" />}
-                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换明亮模式' : 'Light mode') : (lang === 'zh' ? '切换深色模式' : 'Dark mode')}</span>
+                      <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
+                        {theme === 'dark' ? <Sun className="h-4 w-4 text-sky-300" /> : <Moon className="h-4 w-4 text-sky-600" />}
+                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Obsidian Dark Glass')}</span>
                       </button>
                     )}
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#24362d] dark:text-[#ebe5d8] hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <UserIcon className="h-4 w-4" />
                       <span>{t.myProfile || 'Profile'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenOnboarding(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#24362d] dark:text-[#ebe5d8] hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenOnboarding(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <MapPin className="h-4 w-4" />
                       <span>{lang === 'zh' ? '编辑个人坐标' : lang === 'ar' ? 'تعديل الموقع' : 'Edit Location'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onToggleLocationPrivacy(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#24362d] dark:text-[#ebe5d8] hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06] cursor-pointer">
-                      {currentUser.location?.isPublic ? <Eye className="h-4 w-4 text-[#247864] dark:text-emerald-400" /> : <EyeOff className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onToggleLocationPrivacy(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
+                      {currentUser.location?.isPublic ? <Eye className="h-4 w-4 text-cyan-500 dark:text-cyan-400" /> : <EyeOff className="h-4 w-4 text-slate-400" />}
                       <span>{currentUser.location?.isPublic ? t.locationPublic : t.locationPrivate}</span>
                     </button>
                     {onReplayIntro && (
-                      <button type="button" onClick={() => { setUserDropdownOpen(false); onReplayIntro(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#24362d] dark:text-[#ebe5d8] hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06] cursor-pointer">
+                      <button type="button" onClick={() => { setUserDropdownOpen(false); onReplayIntro(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                         <Sparkles className="h-4 w-4" />
                         <span>{lang === 'zh' ? '重播开场仪式' : 'Replay intro'}</span>
                       </button>
                     )}
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenSecurity?.(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#24362d] dark:text-[#ebe5d8] hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenSecurity?.(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <ShieldCheck className="h-4 w-4" />
                       <span>{lang === 'zh' ? '账户、安全与系统健康' : 'Account, Security & Health'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onLogout(); }} className="mt-1 flex w-full items-center gap-2.5 border-t border-[#23362c]/10 dark:border-white/[0.1] px-3.5 py-2.5 text-rose-600 dark:text-rose-400 hover:bg-[#23362c]/[0.06] dark:hover:bg-white/[0.06] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onLogout(); }} className="mt-1 flex w-full items-center gap-2.5 border-t border-sky-900/10 dark:border-sky-300/14 px-3.5 py-2.5 text-rose-500 dark:text-rose-400 hover:bg-sky-500/10 cursor-pointer">
                       <LogOut className="h-4 w-4" />
                       <span>{t.logOut || 'Log out'}</span>
                     </button>
@@ -398,7 +447,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="h-8 sm:h-9 whitespace-nowrap rounded-lg bg-[#244e41] dark:bg-[#e5d9be] px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#faf7f0] dark:text-[#152028] transition-colors hover:bg-[#1c3e33] dark:hover:bg-[#f2e8d2] cursor-pointer"
+                className="h-8 sm:h-9 whitespace-nowrap rounded-lg bg-gradient-to-r from-sky-400 to-cyan-300 px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-slate-950 transition hover:brightness-110 cursor-pointer"
               >
                 {t.signIn || 'Sign in'}
               </button>

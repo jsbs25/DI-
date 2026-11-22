@@ -523,7 +523,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
         {/* Balanced 2-Column Studio Layout */}
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
           {/* Unified Responsive Player Deck (hosts #venus-stage-slot across all viewports) */}
-          <section className="w-full min-w-0 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-white/12 dark:bg-[#162238] sm:p-5 lg:sticky lg:top-20">
+          <section className="w-full min-w-0 rounded-2xl border border-sky-400/22 bg-white/65 p-4 shadow-[0_14px_40px_rgba(3,12,28,0.18)] backdrop-blur-2xl dark:border-sky-300/20 dark:bg-[#081529]/68 sm:p-5 lg:sticky lg:top-20">
             <div className="relative w-full overflow-hidden rounded-2xl border border-slate-200/70 bg-slate-950 shadow-sm dark:border-white/10">
               {hasEmbed && showEmbedStage && !player.userStopped ? (
                 <div
@@ -603,8 +603,8 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                {isZh ? '退出页面将自动转入音乐灵腕' : 'Continues in Wrist-Orb on exit'}
+              <span className="text-[11px] font-medium text-sky-600/80 dark:text-cyan-300/80">
+                {isZh ? '退出页面与锁屏 / 灵动岛均保持播放' : 'Continues on exit & iOS Lock Screen'}
               </span>
 
               <div className="flex items-center gap-1.5">
@@ -666,7 +666,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
           </section>
 
           {/* Right Clean Library / Queue (Strictly YouTube & Bilibili) */}
-          <section className="w-full min-w-0 rounded-2xl border border-slate-200/90 bg-white p-4 dark:border-white/12 dark:bg-[#162238] sm:p-5">
+          <section className="w-full min-w-0 rounded-2xl border border-sky-400/22 bg-white/65 p-4 shadow-[0_14px_40px_rgba(3,12,28,0.18)] backdrop-blur-2xl dark:border-sky-300/20 dark:bg-[#081529]/68 sm:p-5">
             {view === 'discover' ? (
               <>
                 <div className="flex items-center gap-2">

@@ -208,24 +208,24 @@ export function gardenPathFactor(x: number, z: number): number {
     return Math.hypot(x - (ax + sdx * st), z - (az + sdz * st));
   };
 
-  // Segment 1: Foreground entry (0.4, 18.5) -> open courtyard fork (0.4, 9.6) -> SW shore (-6.2, 5.0) -> SW bridge landing
-  const dEntry = segDist(0.4, 18.5, 0.4, 9.6);
-  const dWestCurve = segDist(0.4, 9.6, -6.2, 5.0);
-  const dToBridge = segDist(-6.2, 5.0, BRIDGE_CONFIG.bankAX, BRIDGE_CONFIG.bankAZ);
+  // Segment 1: Foreground central axis (0.0, 18.5) -> courtyard plaza fork (0.0, 9.2) -> SW shore (-6.2, 4.2) -> SW bridge landing
+  const dEntry = segDist(0.0, 18.5, 0.0, 9.2);
+  const dWestCurve = segDist(0.0, 9.2, -6.2, 4.2);
+  const dToBridge = segDist(-6.2, 4.2, BRIDGE_CONFIG.bankAX, BRIDGE_CONFIG.bankAZ);
 
-  // Segment 2: NE bridge landing -> north waterfront AI Center (0.0, -10.8) -> Music Hall (9.8, -6.2)
+  // Segment 2: NE bridge landing -> north centerpiece AI Observatory (0.0, -11.4) -> east Music Hall (10.0, -4.8)
   const dNorthWalk = segDist(BRIDGE_CONFIG.bankBX, BRIDGE_CONFIG.bankBZ, 0.0, -8.8);
-  const dToMusic = segDist(0.0, -8.8, 8.6, -6.2);
+  const dToMusic = segDist(0.0, -8.8, 8.8, -4.8);
 
   // Landing aprons right at both ends of the bridge
   const dBankA = Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) * 0.85;
   const dBankB = Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) * 0.85;
 
-  // Dedicated stone spur trails branching cleanly off the main footpath to each building's terrace
-  const dSpurLib = segDist(-6.2, 5.0, -8.6, 2.2) + 0.22;
-  const dSpurBooth = segDist(0.4, 9.8, -2.8, 9.8) + 0.28;
-  const dBoothAlcove = Math.hypot(x + 4.2, z - 9.8) * 0.88;
-  const dSpurLang = segDist(0.4, 9.2, 6.8, 7.2) + 0.22;
+  // Clean symmetric stone spur trails branching off the central avenue to all 5 buildings
+  const dSpurLib = segDist(-6.2, 4.2, -8.8, -0.4) + 0.22;
+  const dSpurBooth = segDist(0.0, 9.2, -5.6, 8.8) + 0.22;
+  const dBoothAlcove = Math.hypot(x + 7.2, z - 8.6) * 0.82;
+  const dSpurLang = segDist(0.0, 9.2, 5.6, 8.8) + 0.22;
 
   const d = Math.min(dEntry, dWestCurve, dToBridge, dNorthWalk, dToMusic, dBankA, dBankB, dSpurLib, dSpurBooth, dBoothAlcove, dSpurLang);
   return 1 - smoothstep(0.62, 1.78, d);
@@ -248,8 +248,8 @@ export function sampleTerrainBiome(x: number, z: number): TerrainBiomeSample {
     fbm2(x * 0.032 + 3.1, z * 0.032 - 1.7) * 1.2 +
     Math.sin(x * 0.075) * Math.cos(z * 0.065) * 0.32;
 
-  const fgLeftMound = Math.exp(-Math.pow((x + 9.2) / 9.2, 2) - Math.pow((z - 11.2) / 8.0, 2)) * 1.65;
-  const fgRightMound = Math.exp(-Math.pow((x - 14.0) / 9.8, 2) - Math.pow((z - 12.2) / 8.5, 2)) * 1.85;
+  const fgLeftMound = Math.exp(-Math.pow((x + 11.2) / 9.2, 2) - Math.pow((z - 13.0) / 8.0, 2)) * 1.55;
+  const fgRightMound = Math.exp(-Math.pow((x - 12.6) / 9.8, 2) - Math.pow((z - 13.0) / 8.5, 2)) * 1.65;
   h += fgLeftMound + fgRightMound;
 
   const lakeD = lakeSignedDist(x, z);
@@ -259,28 +259,28 @@ export function sampleTerrainBiome(x: number, z: number): TerrainBiomeSample {
     h = THREE.MathUtils.lerp(h, basinBottom, lakeCarve);
   }
 
-  // Spacious dry elevated terrace pads with 10-16m breathing room between all 5 buildings:
-  // Music Hall (9.8, -6.2), Library (-9.8, 1.6), Language Center (8.2, 6.8),
-  // AI Center (0.0, -10.8), and Roadside Phone Booth Alcove (-4.2, 9.8)
-  const pavDist = Math.hypot(x - 9.8, z + 6.2);
+  // Symmetric dry elevated terrace pads with generous breathing room between all 5 buildings:
+  // AI Observatory (0.0, -11.4), Library (-10.0, -0.8), Music Hall (10.0, -4.8),
+  // Communication Pavilion (-7.2, 8.6), and Language Center (7.2, 8.6)
+  const pavDist = Math.hypot(x - 10.0, z + 4.8);
   const pavFlat = 1 - smoothstep(3.1, 6.1, pavDist);
-  h = THREE.MathUtils.lerp(h, 1.06, pavFlat);
+  h = THREE.MathUtils.lerp(h, 1.08, pavFlat);
 
-  const restDist = Math.hypot(x + 9.8, z - 1.6);
-  const restFlat = 1 - smoothstep(2.7, 5.2, restDist);
-  h = THREE.MathUtils.lerp(h, 1.36, restFlat);
+  const restDist = Math.hypot(x + 10.0, z + 0.8);
+  const restFlat = 1 - smoothstep(2.9, 5.5, restDist);
+  h = THREE.MathUtils.lerp(h, 1.32, restFlat);
 
-  const langDist = Math.hypot(x - 8.2, z - 6.8);
-  const langFlat = 1 - smoothstep(2.8, 5.3, langDist);
-  h = THREE.MathUtils.lerp(h, 1.24, langFlat);
+  const langDist = Math.hypot(x - 7.2, z - 8.6);
+  const langFlat = 1 - smoothstep(2.9, 5.5, langDist);
+  h = THREE.MathUtils.lerp(h, 1.18, langFlat);
 
-  const aiDist = Math.hypot(x - 0.0, z + 10.8);
-  const aiFlat = 1 - smoothstep(3.2, 6.0, aiDist);
-  h = THREE.MathUtils.lerp(h, 1.26, aiFlat);
+  const aiDist = Math.hypot(x - 0.0, z + 11.4);
+  const aiFlat = 1 - smoothstep(3.6, 6.4, aiDist);
+  h = THREE.MathUtils.lerp(h, 1.28, aiFlat);
 
-  const boothDist = Math.hypot(x + 4.2, z - 9.8);
-  const boothFlat = 1 - smoothstep(1.8, 3.6, boothDist);
-  h = THREE.MathUtils.lerp(h, 0.96, boothFlat);
+  const boothDist = Math.hypot(x + 7.2, z - 8.6);
+  const boothFlat = 1 - smoothstep(2.6, 5.0, boothDist);
+  h = THREE.MathUtils.lerp(h, 1.18, boothFlat);
 
   const stream = streamDistanceAndFlow(x, z);
   const streamCarve = 1 - smoothstep(stream.width * 0.48, stream.width * 1.46, stream.dist);

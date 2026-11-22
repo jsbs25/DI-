@@ -1,0 +1,115 @@
+import React from 'react';
+import { Disc3, Pause, Play, SkipForward, X } from 'lucide-react';
+import { usePlayerContext } from './PlayerContext.tsx';
+import type { Language } from '../types/index.ts';
+
+interface GlobalMiniPlayerProps {
+  currentTab: string;
+  lang: Language;
+  onOpenMusic: () => void;
+}
+
+/**
+ * Persistent high-tech frosted glass mini player so when music starts in Music Space
+ * and the user returns to Home or opens any other workspace, playback stays visible and controllable.
+ */
+export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
+  currentTab,
+  lang,
+  onOpenMusic,
+}) => {
+  const { state, currentTrack, sessionActivated, togglePlay, playNext, stopPlayback } = usePlayerContext();
+
+  if (!currentTrack || !sessionActivated || currentTab === 'venus') {
+    return null;
+  }
+
+  const progressPct =
+    state.durationSec > 0
+      ? Math.min(100, Math.max(0, (state.positionSec / state.durationSec) * 100))
+      : 0;
+
+  const bottomOffsetClass =
+    currentTab === 'globe'
+      ? 'bottom-[calc(4.9rem+env(safe-area-inset-bottom))] sm:bottom-[calc(5.2rem+env(safe-area-inset-bottom))]'
+      : 'bottom-[calc(4.6rem+env(safe-area-inset-bottom))] md:bottom-5';
+
+  return (
+    <div
+      className={`fixed left-1/2 -translate-x-1/2 z-[53] w-[calc(100%-1.5rem)] max-w-[380px] pointer-events-auto transition-all duration-200 ${bottomOffsetClass}`}
+      role="region"
+      aria-label={lang === 'zh' ? '正在播放音乐' : 'Now Playing'}
+    >
+      <div
+        className="relative overflow-hidden rounded-2xl border border-sky-300/22 bg-[#071120]/76 text-slate-100 shadow-[0_14px_38px_rgba(2,8,20,0.58)] backdrop-blur-2xl"
+        style={{ WebkitBackdropFilter: 'blur(22px)' }}
+      >
+        <div className="flex items-center gap-2.5 px-3 py-2">
+          <button
+            type="button"
+            onClick={onOpenMusic}
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer group"
+            title={lang === 'zh' ? '返回音乐中心' : 'Open Music'}
+          >
+            <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-sky-300/25 bg-sky-950/60">
+              {currentTrack.coverUrl ? (
+                <img
+                  src={currentTrack.coverUrl}
+                  alt={currentTrack.title}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-sky-300">
+                  <Disc3 className={`h-4 w-4 ${state.isPlaying ? 'animate-spin' : ''}`} />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-semibold text-white group-hover:text-sky-200 transition-colors">
+                {currentTrack.title}
+              </div>
+              <div className="truncate text-[11px] text-sky-200/70">
+                {currentTrack.artist || (lang === 'zh' ? 'EARTH ONE 音乐' : 'EARTH ONE Music')}
+              </div>
+            </div>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={state.isPlaying ? 'Pause' : 'Play'}
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-300/30 bg-sky-400/20 text-sky-100 hover:bg-sky-400/30 transition-colors cursor-pointer"
+            >
+              {state.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />}
+            </button>
+            <button
+              type="button"
+              onClick={playNext}
+              aria-label="Next track"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] transition-colors cursor-pointer"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={stopPlayback}
+              aria-label="Stop music"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="h-[2px] w-full bg-white/10">
+          <div
+            className="h-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-[width] duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};

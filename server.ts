@@ -97,8 +97,16 @@ import { musicStore } from './server/musicStore.ts';
 import { resolveMusicEmbedUrlAsync, searchYouTubeMusic } from './server/youtubeMusicSearch.ts';
 import { getChannelIntegrations } from './server/channelIntegrations.ts';
 import { getSmsProvider, smsStatus } from './server/smsProvider.ts';
-import { getMailProvider, mailStatus, verifyEmailDomainReal } from './server/mailProvider.ts';
+import { getMailProvider, mailStatus, normalizeGoogleOrQQAccount, verifyEmailDomainReal } from './server/mailProvider.ts';
 import { createChallenge, verifyChallenge, canSendTo, normalizePhone, isValidE164 } from './server/otp.ts';
+import {
+  getUserPushSubscriptionCount,
+  getVapidPublicKey,
+  removePushSubscription,
+  savePushSubscription,
+  sendWebPushToUser,
+  validatePushSubscriptionInput,
+} from './server/pushNotificationService.ts';
 import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, broadcastToUsers, isUserViewingConversation, getWsHealthMetrics } from './server/messengerWs.ts';
 import { getSystemHealthSnapshot, startEventLoopMonitor } from './server/systemHealth.ts';
 import { gzipSync } from 'node:zlib';
@@ -414,64 +422,56 @@ app.get('/api/integrations', (req, res) => {
 app.post('/api/auth/register', async (req, res) => {
   const {
     email,
+    provider,
     password,
     displayName,
     username,
     emailVerificationChallengeId,
     emailVerificationCode,
   } = req.body || {};
-  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  if (!cleanEmail || !password) {
-    return res.status(400).json({ success: false, error: 'Email and password are required.' });
+  const expectedProvider = provider === 'google' || provider === 'qq' ? provider : undefined;
+  const acctCheck = normalizeGoogleOrQQAccount(typeof email === 'string' ? email : '', expectedProvider);
+  if (!acctCheck.ok) {
+    return res.status(400).json({ success: false, error: acctCheck.error || '仅支持 Google 账号或 QQ 账号注册。' });
   }
-  if (String(password).length < 6) {
-    return res.status(400).json({ success: false, error: 'Password must be at least 6 characters.' });
+  const cleanEmail = acctCheck.email;
+  if (!password || String(password).length < 6) {
+    return res.status(400).json({ success: false, error: '请设置至少 6 位密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
   if (!checkAuthRateLimit(`register:${clientKey}`, 20)) {
     return res.status(429).json({ success: false, error: '注册尝试过于频繁，请稍后再试。' });
   }
 
-  // Server-side real email domain & MX verification (blocks fake/disposable domains)
   const domainCheck = await verifyEmailDomainReal(cleanEmail);
   if (!domainCheck.ok) {
     store.addAudit(undefined, 'register_blocked_email_domain', `email=${cleanEmail}`, req.ip);
-    return res.status(400).json({ success: false, error: domainCheck.error || '请输入有效的真实邮箱（支持 Gmail / QQ 邮箱）。' });
+    return res.status(400).json({ success: false, error: domainCheck.error || '请输入有效的 Google 或 QQ 邮箱。' });
   }
 
-  // Optional or enforced email OTP verification when SMTP is configured
-  const mail = mailStatus();
-  const requireEmailOtp = mail.configured && String(process.env.REQUIRE_EMAIL_VERIFICATION || '').toLowerCase() === 'true';
-  let verifiedByOtp = false;
-  if (emailVerificationChallengeId || emailVerificationCode) {
-    const cid = typeof emailVerificationChallengeId === 'string' ? emailVerificationChallengeId.trim() : '';
-    const code = typeof emailVerificationCode === 'string' ? emailVerificationCode.trim() : '';
-    if (!cid || !code) {
-      return res.status(400).json({ success: false, error: '请输入完整的邮箱验证码。' });
-    }
-    const v = verifyChallenge(cid, code);
-    if (!v.ok || !v.challenge || v.challenge.purpose !== 'email_verify' || v.challenge.target !== cleanEmail) {
-      return res.status(400).json({ success: false, error: v.error || '邮箱验证码无效或已过期，请重新获取。' });
-    }
-    verifiedByOtp = true;
-  } else if (requireEmailOtp) {
-    return res.status(400).json({ success: false, error: '请先获取并输入邮箱验证码后再完成注册。' });
+  const cid = typeof emailVerificationChallengeId === 'string' ? emailVerificationChallengeId.trim() : '';
+  const code = typeof emailVerificationCode === 'string' ? emailVerificationCode.trim() : '';
+  if (!cid || !code) {
+    return res.status(400).json({ success: false, error: '请先发送并输入发送到您 Google / QQ 邮箱的 6 位验证码。' });
+  }
+  const v = verifyChallenge(cid, code);
+  if (!v.ok || !v.challenge || (v.challenge.purpose !== 'email_verify' && v.challenge.purpose !== 'auth_otp_login') || v.challenge.target !== cleanEmail) {
+    return res.status(400).json({ success: false, error: v.error || '邮箱验证码无效或已过期，请重新获取。' });
   }
 
   try {
     const { user, token } = store.registerUser(cleanEmail, password, displayName, username);
-    if (verifiedByOtp) {
-      (user as any).emailVerified = true;
-      store.persist();
-    }
-    store.addAudit(user.id, 'register_success', `provider=${domainCheck.providerLabel} otp=${verifiedByOtp}`, req.ip);
+    (user as any).emailVerified = true;
+    (user as any).authProvider = acctCheck.provider;
+    store.persist();
+    store.addAudit(user.id, 'register_success', `provider=${acctCheck.providerLabel} otp=true`, req.ip);
     setSessionCookie(req, res, token);
     res.json({
       success: true,
       user,
       token,
-      emailProvider: domainCheck.providerLabel,
-      emailVerified: Boolean((user as any).emailVerified),
+      emailProvider: acctCheck.providerLabel,
+      emailVerified: true,
       message: 'Welcome to Earth One! Please complete your citizen profile.',
     });
   } catch (err: any) {
@@ -479,13 +479,104 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
+app.post('/api/auth/otp/login', async (req, res) => {
+  const { account, email, provider, challengeId, code, displayName } = req.body || {};
+  const rawAccount = typeof account === 'string' ? account : (typeof email === 'string' ? email : '');
+  const expectedProvider = provider === 'google' || provider === 'qq' ? provider : undefined;
+  const acctCheck = normalizeGoogleOrQQAccount(rawAccount, expectedProvider);
+  if (!acctCheck.ok) {
+    return res.status(400).json({ success: false, error: acctCheck.error || '仅支持 Google 账号或 QQ 账号登录。' });
+  }
+  const cleanEmail = acctCheck.email;
+  const cid = typeof challengeId === 'string' ? challengeId.trim() : '';
+  const cleanCode = typeof code === 'string' ? code.trim() : '';
+  if (!cid || !cleanCode) {
+    return res.status(400).json({ success: false, error: '请先获取并输入 6 位邮箱验证码。' });
+  }
+
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAuthRateLimit(`otp-login:${clientKey}:${cleanEmail}`, 12, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '验证尝试过于频繁，请稍后再试。' });
+  }
+
+  const v = verifyChallenge(cid, cleanCode);
+  if (!v.ok || !v.challenge || (v.challenge.purpose !== 'auth_otp_login' && v.challenge.purpose !== 'email_verify') || v.challenge.target !== cleanEmail) {
+    store.addAudit(undefined, 'otp_login_failed', `email=${cleanEmail}`, req.ip);
+    return res.status(400).json({ success: false, error: v.error || '验证码无效或已过期，请重新发送。' });
+  }
+
+  try {
+    let isNewRegistration = false;
+    let user = store.findUserByEmail(cleanEmail);
+    let token = '';
+
+    if (!user) {
+      isNewRegistration = true;
+      const localPart = cleanEmail.split('@')[0] || 'citizen';
+      const baseHandle = localPart.replace(/[^a-z0-9_]/gi, '_').slice(0, 24) || (acctCheck.provider === 'qq' ? 'qq_user' : 'google_user');
+      let candidateUsername = baseHandle;
+      let idx = 1;
+      while ((store as any).accounts?.has?.(candidateUsername) || store.users.some((u: any) => String(u.username || '').toLowerCase() === candidateUsername.toLowerCase())) {
+        candidateUsername = `${baseHandle}_${idx++}`;
+      }
+      const cleanName = typeof displayName === 'string' && displayName.trim()
+        ? displayName.trim().slice(0, 40)
+        : (acctCheck.provider === 'qq' ? `QQ用户 ${localPart.slice(-4)}` : localPart);
+      const randomPwd = randomBytes(24).toString('hex');
+      const reg = store.registerUser(cleanEmail, randomPwd, cleanName, candidateUsername);
+      user = reg.user;
+      token = reg.token;
+    } else {
+      token = randomBytes(32).toString('hex');
+      (store as any).sessions.set(token, user.id);
+      user.isOnline = true;
+      (user as any).lastActiveAt = new Date().toISOString();
+      (store as any).currentUser = user;
+    }
+
+    (user as any).emailVerified = true;
+    (user as any).authProvider = acctCheck.provider;
+    store.upsertLinkedIdentity(user as any, {
+      provider: (acctCheck.provider === 'google' ? 'google' : 'email') as any,
+      providerUserId: cleanEmail,
+      email: cleanEmail,
+      linkedAt: new Date().toISOString(),
+    });
+    store.addAudit(user.id, 'otp_login_success', `provider=${acctCheck.providerLabel}`, req.ip);
+    store.persist();
+    setSessionCookie(req, res, token);
+    return res.json({
+      success: true,
+      user,
+      token,
+      isNewRegistration,
+      provider: acctCheck.provider,
+      emailProvider: acctCheck.providerLabel,
+      emailVerified: true,
+    });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '验证码登录失败，请稍后重试。' });
+  }
+});
+
 app.post('/api/auth/login', (req, res) => {
-  const { identifier, password } = req.body;
-  if (!identifier || !password) {
-    return res.status(400).json({ success: false, error: 'Please enter your email/username and password.' });
+  const { identifier, password, emailVerificationChallengeId, emailVerificationCode, provider } = req.body || {};
+  const expectedProvider = provider === 'google' || provider === 'qq' ? provider : undefined;
+  const acctCheck = normalizeGoogleOrQQAccount(typeof identifier === 'string' ? identifier : '', expectedProvider);
+  if (!acctCheck.ok) {
+    return res.status(400).json({ success: false, error: acctCheck.error || '仅支持 Google 账号或 QQ 账号登录。' });
+  }
+  const cid = typeof emailVerificationChallengeId === 'string' ? emailVerificationChallengeId.trim() : '';
+  const code = typeof emailVerificationCode === 'string' ? emailVerificationCode.trim() : '';
+  if (!cid || !code) {
+    return res.status(400).json({ success: false, error: '请先向您的 Google / QQ 邮箱发送验证码并完成验证登录。' });
+  }
+  const v = verifyChallenge(cid, code);
+  if (!v.ok || !v.challenge || (v.challenge.purpose !== 'auth_otp_login' && v.challenge.purpose !== 'email_verify') || v.challenge.target !== acctCheck.email) {
+    return res.status(400).json({ success: false, error: v.error || '邮箱验证码无效或已过期。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  const lockKey = `${clientKey}:${String(identifier||'').trim().toLowerCase()}`;
+  const lockKey = `${clientKey}:${acctCheck.email}`;
   const locked = store.isLoginLocked(lockKey);
   if (locked.locked) {
     return res.status(429).json({ success: false, error: 'Too many failed login attempts. Please try again later.', retryAfterMs: locked.retryAfterMs });
@@ -494,14 +585,16 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(429).json({ success: false, error: 'Too many login attempts. Please try again later.' });
   }
   try {
-    const { user, token } = store.loginUser(identifier, password);
+    const { user, token } = store.loginUser(acctCheck.email, password);
+    (user as any).emailVerified = true;
     store.clearLoginFailures(lockKey);
-    store.addAudit(user.id, 'login_success', String(identifier||''), req.ip);
+    store.addAudit(user.id, 'login_success', acctCheck.email, req.ip);
+    store.persist();
     setSessionCookie(req, res, token);
     res.json({ success: true, user, token });
   } catch (err: any) {
     store.recordLoginFailure(lockKey);
-    store.addAudit(undefined, 'login_failed', String(identifier||''), req.ip);
+    store.addAudit(undefined, 'login_failed', acctCheck.email, req.ip);
     res.status(401).json({ success: false, error: err.message || 'Invalid credentials.' });
   }
 });
@@ -526,16 +619,17 @@ app.get('/api/auth/status', (req, res) => {
   res.json({
     success: true,
     env: st.env,
+    allowedProviders: ['google', 'qq'],
     devQuickLogin: {
       enabled: false,
       available: false,
-      reason: '已移除测试/虚拟账号，请使用真实账号注册或登录。',
+      reason: '仅支持 Google 账号（Gmail）与 QQ 账号（QQ 号 / QQ 邮箱）验证码登录。',
       demoUser: null,
     },
     wechat: {
-      configured: st.wechat.configured,
+      configured: false,
       appUrlIsPlaceholder: st.wechat.appUrlIsPlaceholder,
-      message: st.wechat.configured ? (st.wechat.appUrlIsPlaceholder ? 'APP_URL 仍为占位值，需配置真实回调地址后才能完成生产可用登录。' : '微信登录已具备配置条件。') : '微信登录尚未配置，请使用邮箱注册或登录。',
+      message: '当前入口仅支持 Google 账号与 QQ 账号验证码登录。',
     },
     google: { configured: st.google.configured },
     emailVerification: {
@@ -543,8 +637,8 @@ app.get('/api/auth/status', (req, res) => {
       mailProvider: mail.provider,
       smtpHostHint: mail.smtpHostHint,
       domainMxCheckEnabled: true,
-      requireVerification: mail.configured && String(process.env.REQUIRE_EMAIL_VERIFICATION || '').toLowerCase() === 'true',
-      supportedProviders: ['gmail.com', 'qq.com', 'foxmail.com', 'outlook.com', 'icloud.com', '163.com'],
+      requireVerification: true,
+      supportedProviders: ['gmail.com', 'googlemail.com', 'qq.com', 'vip.qq.com', 'foxmail.com'],
     },
   });
 });
@@ -754,22 +848,47 @@ async function sendMailOrBlock(to: string, subject: string, text: string, html?:
 }
 
 app.post('/api/auth/email/send-verification', async (req, res) => {
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  if (!isValidEmail(email)) return res.status(400).json({ success: false, error: '请输入有效的邮箱地址。' });
+  const rawInput = typeof req.body?.account === 'string' ? req.body.account : (typeof req.body?.email === 'string' ? req.body.email : '');
+  const expectedProvider = req.body?.provider === 'google' || req.body?.provider === 'qq' ? req.body.provider : undefined;
+  const acctCheck = normalizeGoogleOrQQAccount(rawInput, expectedProvider);
+  if (!acctCheck.ok) {
+    return res.status(400).json({ success: false, error: acctCheck.error || '仅支持 Google 账号（@gmail.com）或 QQ 账号（QQ 号 / @qq.com）。' });
+  }
+  const email = acctCheck.email;
   const domainCheck = await verifyEmailDomainReal(email);
   if (!domainCheck.ok) {
     return res.status(400).json({ success: false, error: domainCheck.error || '邮箱域名无法接收邮件。' });
   }
-  if (!checkAuthRateLimit(`email-verify:${req.ip||'ip'}:${email}`, 5, 15*60*1000)) return res.status(429).json({ success:false, error:'验证码请求过于频繁，请稍后再试。' });
-  const gate = canSendTo(`email:${email}`, 60*1000, 1, 5);
-  if (!gate.ok) return res.status(429).json({ success:false, error:'请等待 60 秒后再重新发送验证码。', retryAfterMs: gate.retryAfterMs });
-  const { challenge, code } = createChallenge('email_verify', email, { ttlMs: 30*60*1000, maxAttempts: 5 });
-  const plain = `EARTH ONE 邮箱验证码：${code}（30 分钟内有效）。\nYour EARTH ONE verification code is ${code}. It expires in 30 minutes.`;
-  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1d2b24;background:#faf7f0;border-radius:16px;border:1px solid #e5dfd1;"><h2 style="margin:0 0 12px;font-size:18px;color:#244e41;">EARTH ONE · 邮箱身份验证</h2><p style="margin:0 0 16px;font-size:14px;line-height:1.6;">您正在验证 <strong>${email}</strong>，请在 30 分钟内输入以下 6 位验证码：</p><div style="font-size:28px;font-weight:700;letter-spacing:6px;color:#1c3e33;background:#ffffff;padding:14px 20px;border-radius:12px;text-align:center;border:1px solid #d9d2c2;">${code}</div><p style="margin:16px 0 0;font-size:12px;color:#5a6e63;">如果这不是您的本人操作，请忽略此邮件。</p></div>`;
-  const mail = await sendMailOrBlock(email, 'EARTH ONE 邮箱验证码 / Email Verification', plain, html);
-  if (!mail.ok) return res.status(503).json({ success:false, blocked:true, error: mail.error, provider: mail.provider });
-  store.addAudit(undefined, 'email_verify_sent', `email=${email} provider=${domainCheck.providerLabel}`, req.ip);
-  res.json({ success:true, challengeId: challenge.id, expiresAt: challenge.expiresAt, emailProvider: domainCheck.providerLabel, message:`验证码已发送至您的 ${domainCheck.providerLabel}，请查收。` });
+  if (!checkAuthRateLimit(`email-verify:${req.ip || 'ip'}:${email}`, 6, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '验证码请求过于频繁，请稍后再试。' });
+  }
+  const gate = canSendTo(`email:${email}`, 60 * 1000, 1, 6);
+  if (!gate.ok) {
+    return res.status(429).json({ success: false, error: '请等待 60 秒后再重新发送验证码。', retryAfterMs: gate.retryAfterMs });
+  }
+  const { challenge, code } = createChallenge('auth_otp_login', email, { ttlMs: 10 * 60 * 1000, maxAttempts: 5 });
+  const plain = `EARTH ONE 登录验证码：${code}（10 分钟内有效，请勿泄露给他人）。\nYour EARTH ONE sign-in verification code is ${code}. It expires in 10 minutes.`;
+  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;padding:28px;color:#e2f0ff;background:#07111f;border-radius:18px;border:1px solid rgba(56,189,248,0.28);"><h2 style="margin:0 0 12px;font-size:18px;color:#38bdf8;letter-spacing:0.06em;">EARTH ONE · 安全登录验证</h2><p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#cbd5e1;">您正在通过 <strong>${acctCheck.providerLabel}</strong>（${email}）登录 EARTH ONE，请在 10 分钟内输入以下 6 位验证码：</p><div style="font-size:30px;font-weight:700;letter-spacing:8px;color:#f8fafc;background:rgba(15,29,51,0.92);padding:16px 20px;border-radius:14px;text-align:center;border:1px solid rgba(56,189,248,0.4);">${code}</div><p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">如非本人操作，请忽略此邮件。验证码 10 分钟后自动失效。</p></div>`;
+  const mail = await sendMailOrBlock(email, 'EARTH ONE 登录验证码 / Sign-in Verification Code', plain, html);
+  if (!mail.ok) {
+    return res.status(503).json({
+      success: false,
+      blocked: true,
+      error: mail.error,
+      provider: mail.provider,
+      normalizedEmail: email,
+    });
+  }
+  store.addAudit(undefined, 'email_verify_sent', `email=${email} provider=${acctCheck.providerLabel}`, req.ip);
+  res.json({
+    success: true,
+    challengeId: challenge.id,
+    expiresAt: challenge.expiresAt,
+    normalizedEmail: email,
+    provider: acctCheck.provider,
+    emailProvider: acctCheck.providerLabel,
+    message: `6 位验证码已发送至 ${email}，请前往邮箱查收。`,
+  });
 });
 
 app.post('/api/auth/email/verify', async (req, res) => {
@@ -1657,15 +1776,50 @@ function emitNotification(userId: string, input: any, opts?: { dndActive?: boole
   const decision = decideNotification(prefs, String(input?.type || ''), opts);
   // must be called inside store.mutate or we persist separately; caller controls
   created = store.createNotification({ userId, ...input });
+  const unreadCount = store.getUnreadNotificationCount(userId);
   if (created && decision.pushRealtime) {
     try {
       wsBroadcastToUser(userId, {
         type: 'notification',
         notification: created,
-        unreadCount: store.getUnreadNotificationCount(userId),
+        unreadCount,
         alert: { desktop: decision.alertDesktop, sound: decision.alertSound, dndActive: decision.dndActive, categoryEnabled: decision.categoryEnabled },
       });
     } catch {}
+  }
+
+  // Deliver real background OS Web Push notifications (including when PWA is closed or on home screen)
+  if (created && (decision.alertDesktop || input?.type === 'call_invite')) {
+    const notifType = String(input?.type || 'notification');
+    const isCall = notifType === 'call_invite';
+    const isMissed = notifType === 'call_missed';
+    const isMessage = notifType === 'message_new';
+    const convId = input?.conversationId ? String(input.conversationId) : undefined;
+    const callId = input?.data?.callId ? String(input.data.callId) : undefined;
+    const callKind = input?.data?.kind === 'video' ? 'video' : 'audio';
+    const title = isCall
+      ? `${input?.actorName || '联系人'} 正在发起${callKind === 'video' ? '视频' : '语音'}通话`
+      : String(input?.title || 'EARTH ONE 新消息');
+    const body = String(input?.body || (isCall ? '点击立即接听通话' : '点击查看新消息'));
+    const url = isCall
+      ? `/?module=chat${convId ? `&conv=${encodeURIComponent(convId)}` : ''}${callId ? `&callId=${encodeURIComponent(callId)}` : ''}&incomingCall=1`
+      : convId
+        ? `/?module=chat&conv=${encodeURIComponent(convId)}`
+        : '/?module=chat';
+
+    void sendWebPushToUser(userId, {
+      type: isCall ? 'call_invite' : isMissed ? 'call_missed' : isMessage ? 'message_new' : 'notification',
+      title,
+      body,
+      url,
+      unreadCount,
+      conversationId: convId,
+      callId,
+      callKind: isCall ? callKind : undefined,
+      actorName: input?.actorName,
+      actorAvatar: input?.actorAvatar,
+      requireInteraction: isCall,
+    }).catch(() => {});
   }
   return created ? { notification: created, decision } : null;
 }
@@ -1678,6 +1832,49 @@ function emitNotifications(userIds: string[], input: any, opts?: { dndActive?: b
   }
   return out;
 }
+
+// ---------------- Background Web Push Subscription Endpoints ----------------
+app.get('/api/push/vapid-public-key', (req, res) => {
+  const user = getSessionUser(req);
+  res.json({
+    success: true,
+    publicKey: getVapidPublicKey(),
+    subscribedDevices: user ? getUserPushSubscriptionCount(user.id) : 0,
+  });
+});
+
+app.post('/api/push/subscribe', (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const validated = validatePushSubscriptionInput(req.body?.subscription || req.body);
+  if (!validated.ok) {
+    return res.status(400).json({ success: false, error: validated.error });
+  }
+  const count = savePushSubscription(user.id, validated.value, req.headers['user-agent']);
+  store.addAudit(user.id, 'push_subscribed', `devices=${count}`, req.ip);
+  res.json({ success: true, subscribedDevices: count });
+});
+
+app.post('/api/push/unsubscribe', (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : undefined;
+  const count = removePushSubscription(user.id, endpoint);
+  res.json({ success: true, subscribedDevices: count });
+});
+
+app.post('/api/push/test', async (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const result = await sendWebPushToUser(user.id, {
+    type: 'test',
+    title: 'EARTH ONE 后台通知已就绪',
+    body: '即使切回主界面或锁屏，来电与新消息也会第一时间提醒您。',
+    url: '/?module=chat',
+    unreadCount: store.getUnreadNotificationCount(user.id),
+  });
+  res.json({ success: true, ...result });
+});
 
 app.get('/api/notifications', (req, res) => {
   const user = requireSessionUser(req, res);

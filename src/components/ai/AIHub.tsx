@@ -597,7 +597,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
                 onClick={() => setCapabilityMode(m.id)}
                 className={`inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                   active
-                    ? 'border-[#247864] text-[#247864] dark:border-[#d6b77f] dark:text-[#d6b77f]'
+                    ? 'border-sky-500 text-sky-600 dark:border-cyan-300 dark:text-cyan-300'
                     : 'border-transparent text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
                 }`}
               >
@@ -614,7 +614,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
             onClick={() => setShowMemoryDrawer((v) => !v)}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
               showMemoryDrawer
-                ? 'border-[#247864]/45 bg-[#247864]/10 text-[#247864] dark:border-[#d6b77f]/45 dark:bg-[#d6b77f]/12 dark:text-[#d6b77f]'
+                ? 'border-sky-400/50 bg-sky-400/14 text-sky-600 dark:border-cyan-300/45 dark:bg-cyan-400/14 dark:text-cyan-200'
                 : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
             }`}
             title={isZh ? '长期记忆' : 'Long-term memory'}
@@ -628,7 +628,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
             onClick={() => setStrictPrivacyMode((v) => !v)}
             className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
               strictPrivacyMode
-                ? 'border-[#247864]/45 bg-[#247864]/10 text-[#247864] dark:border-[#52b798]/45 dark:text-[#52b798]'
+                ? 'border-sky-400/50 bg-sky-400/14 text-sky-600 dark:border-cyan-300/45 dark:text-cyan-300'
                 : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
             }`}
             title={strictPrivacyMode ? (isZh ? '隐私无痕模式已开启' : 'Strict privacy active') : (isZh ? '切换隐私无痕模式' : 'Toggle privacy mode')}
@@ -641,7 +641,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
             onClick={() => setVoiceOutput((v) => !v)}
             className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
               voiceOutput
-                ? 'border-[#247864]/45 bg-[#247864]/10 text-[#247864] dark:border-[#52b798]/45 dark:text-[#52b798]'
+                ? 'border-sky-400/50 bg-sky-400/14 text-sky-600 dark:border-cyan-300/45 dark:text-cyan-300'
                 : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
             }`}
             title={isZh ? '自动语音朗读' : 'Auto voice readback'}
@@ -703,7 +703,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
                 placeholder={isZh ? '添加一条重要背景、偏好或项目目标…' : 'Add a durable preference or goal…'}
                 className="h-9 flex-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-3 text-xs outline-none focus:border-[var(--color-one-accent)]"
               />
-              <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-[#247864] px-3 text-xs font-medium text-white hover:bg-[#1d6251] cursor-pointer shrink-0">
+              <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-3 text-xs font-semibold text-slate-950 hover:brightness-110 cursor-pointer shrink-0">
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isZh ? '保存' : 'Save'}</span>
               </button>
@@ -728,7 +728,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
                             onChange={(e) => setEditingMemoryText(e.target.value)}
                             className="h-7 flex-1 rounded-lg border border-[var(--color-one-accent)] bg-[var(--color-one-surface)] px-2 text-xs outline-none"
                           />
-                          <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-lg bg-[#247864] px-2.5 py-1 text-[11px] text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
+                          <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
                           <button type="button" onClick={() => setEditingMemoryId(null)} className="text-[11px] text-[var(--color-one-text-muted)] cursor-pointer">{isZh ? '取消' : 'Cancel'}</button>
                         </div>
                       ) : (
@@ -800,7 +800,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
                 if (isUser) {
                   return (
                     <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[85%] sm:max-w-[75%] rounded-[22px] bg-[#244e41] dark:bg-[#223544] px-4 py-3 text-[15px] leading-relaxed text-[#faf8f3] shadow-xs">
+                      <div className="max-w-[85%] sm:max-w-[75%] rounded-[22px] border border-sky-400/28 bg-gradient-to-br from-sky-600/90 to-cyan-600/85 dark:from-sky-500/30 dark:to-cyan-500/20 backdrop-blur-xl px-4 py-3 text-[15px] leading-relaxed text-white dark:text-sky-50 shadow-[0_8px_24px_rgba(3,12,28,0.22)]">
                         {Array.isArray(msg.images) && msg.images.length > 0 && (
                           <div className="mb-2 flex flex-wrap gap-2">
                             {msg.images.map((src, i) => (
@@ -947,7 +947,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
             onClick={toggleSpeechRecognition}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
               isListening
-                ? 'bg-[#247864]/15 text-[#247864] dark:text-[#52b798]'
+                ? 'bg-sky-400/18 text-sky-600 dark:text-cyan-300'
                 : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
             }`}
             title={isZh ? '语音输入' : 'Voice input'}
@@ -969,7 +969,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
               type="button"
               onClick={() => void handleSend()}
               disabled={!promptInput.trim() && attachedImages.length === 0}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#247864] text-white hover:bg-[#1d6251] dark:bg-[#e5d9be] dark:text-[#141d28] disabled:opacity-30 cursor-pointer transition-colors"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 disabled:opacity-30 cursor-pointer transition-all shadow-[0_0_16px_rgba(56,189,248,0.3)]"
               title={isZh ? '发送' : 'Send'}
             >
               <ArrowUp className="h-4 w-4" />

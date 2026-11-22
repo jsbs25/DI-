@@ -55,15 +55,15 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         onClick={() => onSelectTab(item.tab)}
         aria-current={active ? 'page' : undefined}
         title={label}
-        className={`group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+        className={`group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/50 ${
           active
-            ? 'text-[#f2d498]'
-            : 'text-white/78 hover:text-white active:scale-[0.97]'
+            ? 'text-sky-300'
+            : 'text-slate-200/80 hover:text-white active:scale-[0.97]'
         }`}
       >
         <Icon
           className={`h-[20px] w-[20px] shrink-0 transition-transform duration-150 ${
-            active ? 'scale-[1.06]' : 'group-hover:-translate-y-[1px]'
+            active ? 'scale-[1.06] drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]' : 'group-hover:-translate-y-[1px]'
           }`}
         />
         <span className="max-w-full truncate whitespace-nowrap text-[11px] font-medium leading-none tracking-[0.02em]">
@@ -74,7 +74,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   };
 
   const centerActive = currentTab === 'aihub' || currentTab === 'globe';
-  const centerLabel = lang === 'ar' ? 'ONE AI' : lang === 'en' ? 'ONE AI' : 'ONE AI';
+  const centerLabel = 'ONE AI';
 
   return (
     <nav
@@ -82,29 +82,29 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
       className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none px-3 pb-[max(0.55rem,env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
       <div
-        className="pointer-events-auto mx-auto grid w-full max-w-[460px] grid-cols-5 items-center rounded-[24px] border border-white/[0.16] bg-[#0a1019]/58 px-2 py-0.5 text-[#f6f3ec] shadow-[0_12px_36px_rgba(4,8,16,0.45)] backdrop-blur-xl"
-        style={{ WebkitBackdropFilter: 'blur(20px)' }}
+        className="pointer-events-auto mx-auto grid w-full max-w-[460px] grid-cols-5 items-center rounded-[24px] border border-sky-300/22 bg-[#061020]/64 px-2 py-0.5 text-slate-100 shadow-[0_14px_40px_rgba(2,8,22,0.58),inset_0_1px_0_rgba(186,230,253,0.16)] backdrop-blur-2xl"
+        style={{ WebkitBackdropFilter: 'blur(22px)' }}
       >
         {LEFT_ITEMS.map(renderTab)}
 
-        {/* Centered Prominent ONE AI Spatial Energy Orb */}
+        {/* Centered Prominent ONE AI High-Tech Cyan Glass Orb */}
         <div className="relative flex flex-col items-center justify-center">
           <button
             type="button"
             onClick={() => onSelectTab('aihub')}
             aria-label={lang === 'zh' ? '进入 ONE AI 空间' : 'Open ONE AI Hub'}
             title={lang === 'zh' ? 'ONE AI 核心空间' : 'ONE AI Hub'}
-            className="group relative -mt-4 flex h-[52px] w-[52px] items-center justify-center rounded-full border border-[#f2d498]/45 bg-gradient-to-br from-[#234b5c] via-[#173042] to-[#0f1d2c] text-[#f7e2b2] shadow-[0_8px_24px_rgba(12,24,38,0.6),0_0_18px_rgba(226,192,126,0.28)] transition-transform duration-200 hover:scale-[1.06] active:scale-[0.95] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f2d498]/70"
+            className="group relative -mt-4 flex h-[52px] w-[52px] items-center justify-center rounded-full border border-sky-300/55 bg-gradient-to-br from-sky-400/35 via-cyan-500/28 to-[#091830]/92 text-sky-100 shadow-[0_10px_28px_rgba(4,14,32,0.7),0_0_22px_rgba(56,189,248,0.42)] backdrop-blur-xl transition-transform duration-200 hover:scale-[1.06] active:scale-[0.95] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/75"
           >
             <span
               aria-hidden="true"
-              className="eo-orb-breathe pointer-events-none absolute -inset-1 rounded-full border border-[#f2d498]/40 bg-[#f2d498]/10"
+              className="eo-orb-breathe pointer-events-none absolute -inset-1 rounded-full border border-cyan-300/45 bg-sky-400/12"
             />
-            <Sparkles className="relative h-[22px] w-[22px] drop-shadow-[0_0_8px_rgba(247,226,178,0.65)]" />
+            <Sparkles className="relative h-[22px] w-[22px] text-cyan-200 drop-shadow-[0_0_10px_rgba(56,189,248,0.85)]" />
           </button>
           <span
             className={`mt-0.5 whitespace-nowrap text-[10px] font-semibold leading-none tracking-[0.04em] ${
-              centerActive ? 'text-[#f2d498]' : 'text-white/75'
+              centerActive ? 'text-sky-300' : 'text-slate-200/75'
             }`}
           >
             {centerLabel}
