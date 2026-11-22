@@ -38,7 +38,7 @@ export function configureFirstRegisteredAdminResolver(resolver: (() => string | 
 }
 
 const SELF_DEV_ALLOWED_IDS = new Set(
-  String(process.env.ONE_AI_SELF_DEV_USER_IDS || '328884729')
+  String(process.env.ONE_AI_SELF_DEV_USER_IDS || '328884729,3218884729@qq.com')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
