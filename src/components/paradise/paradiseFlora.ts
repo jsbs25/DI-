@@ -722,7 +722,7 @@ function createRoseLeafletGeo(length: number, width: number, shade: number): THR
   for (let i = 0; i < pos.count; i++) {
     const px = pos.getX(i);
     const py = pos.getY(i);
-    const t = (py + length * 0.5) / length; // 0 = base, 1 = pointed tip
+    const t = THREE.MathUtils.clamp((py + length * 0.5) / Math.max(1e-5, length), 0, 1); // 0 = base, 1 = pointed tip
     // Classic tapered ovate rose leaf silhouette
     const wScale = Math.sin(Math.pow(t, 0.8) * Math.PI) * 1.05;
     const nx = px * wScale;
