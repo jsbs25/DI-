@@ -609,7 +609,17 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
       try {
         const ePub = (await import('epubjs')).default;
         const proxyUrl = `/api/library/epub-proxy?bookId=${encodeURIComponent(book.id)}`;
-        const bookObj = ePub(proxyUrl);
+
+        // Fast path: fetch EPUB bytes directly so first render isn't blocked by epub.js internal loader behavior.
+        let bookObj: any;
+        try {
+          const resp = await fetch(proxyUrl, { credentials: 'include' });
+          if (!resp.ok) throw new Error(`EPUB proxy ${resp.status}`);
+          const buf = await resp.arrayBuffer();
+          bookObj = ePub(buf);
+        } catch {
+          bookObj = ePub(proxyUrl);
+        }
         localBook = bookObj;
 
         if (!viewerRef.current) return;
@@ -821,7 +831,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           }
         });
 
-        // Safety: clear loading on displayed event or after timeout so UI never gets stuck.
+        // Safety: clear loading on displayed event or after short timeout so UI never gets stuck.
         let loadingCleared = false;
         const clearLoading = () => {
           if (cancelled || loadingCleared) return;
@@ -835,7 +845,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
             console.warn('[EpubReader] display timeout, clearing loading overlay');
             clearLoading();
           }
-        }, 15000);
+        }, 6000);
 
         const restoreTarget = currentCfiRef.current || initialCfi || undefined;
         try {
@@ -853,13 +863,19 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         if (cancelled) return;
         clearLoading();
 
-        // Generate locations asynchronously so scrubber bar & exact percentage work smoothly
-        void bookObj.locations
-          .generate(1200)
-          .then(() => {
-            if (!cancelled) setLocationsReady(true);
-          })
-          .catch(() => {});
+        // Generate locations asynchronously in idle time; do not block first paint.
+        const genLocations = () => {
+          if (cancelled) return;
+          void bookObj.locations
+            .generate(900)
+            .then(() => { if (!cancelled) setLocationsReady(true); })
+            .catch(() => {});
+        };
+        if (typeof (window as any).requestIdleCallback === 'function') {
+          (window as any).requestIdleCallback(genLocations, { timeout: 1200 });
+        } else {
+          setTimeout(genLocations, 300);
+        }
       } catch (err: any) {
         if (!cancelled) {
           setError('EPUB 加载失败: ' + (err?.message || err));
@@ -1865,7 +1881,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               style={{ color: palette.muted, backgroundColor: palette.bg }}
             >
               <Loader2 className="h-6 w-6 animate-spin text-[#0284c7]" />
-              <span>{isZh ? '正在精心排版 EPUB 章节…' : 'Preparing EPUB chapters…'}</span>
+              <span>{isZh ? '正在打开 EPUB…' : 'Opening EPUB…'}</span>
             </div>
           )}
 
