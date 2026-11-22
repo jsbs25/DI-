@@ -37,8 +37,30 @@ export function configureFirstRegisteredAdminResolver(resolver: (() => string | 
   firstRegisteredAdminResolver = resolver;
 }
 
+const SELF_DEV_ALLOWED_IDS = new Set(
+  String(process.env.ONE_AI_SELF_DEV_USER_IDS || '328884729')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+export function isSelfDevAllowed(user: User | undefined | null): boolean {
+  if (!user) return false;
+  const candidates = [
+    user.id,
+    (user as any).username,
+    (user as any).displayName,
+    (user as any).email,
+    (user as any).phone,
+    (user as any).phoneNumber,
+    (user as any).earthId,
+  ].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+  return candidates.some((v) => SELF_DEV_ALLOWED_IDS.has(v));
+}
+
 export function isOneAiAdmin(user: User | undefined | null): boolean {
   if (!user) return false;
+  if (isSelfDevAllowed(user)) return true;
   if ((user as any).role === 'admin') return true;
   if (user.email && DEFAULT_ADMIN_EMAILS.has(user.email.toLowerCase())) return true;
   if (DEFAULT_ADMIN_USER_IDS.has(user.id)) return true;

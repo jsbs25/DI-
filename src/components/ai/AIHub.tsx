@@ -164,6 +164,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
   const [isListening, setIsListening] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canSelfDev, setCanSelfDev] = useState(false);
   const [showAdminConsole, setShowAdminConsole] = useState(false);
 
   const [showMemoryDrawer, setShowMemoryDrawer] = useState(false);
@@ -230,7 +231,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
     fetch('/api/one-ai/quota')
       .then((r) => r.json())
       .then((d) => {
-        if (d?.success) setIsAdmin(Boolean(d.isAdmin));
+        if (d?.success) {
+          setIsAdmin(Boolean(d.isAdmin));
+          setCanSelfDev(Boolean(d.canSelfDev));
+        }
       })
       .catch(() => {});
   }, []);
@@ -552,7 +556,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
     { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Brain },
     { id: 'code', label: isZh ? '代码架构' : 'Code', icon: Code2 },
     { id: 'translate', label: isZh ? '翻译写作' : 'Write', icon: Languages },
-    ...(isAdmin ? [{ id: 'selfdev' as const, label: isZh ? 'AI 开发' : 'AI Dev', icon: SlidersHorizontal }] : []),
+    ...(canSelfDev ? [{ id: 'selfdev' as const, label: isZh ? 'AI 开发' : 'AI Dev', icon: SlidersHorizontal }] : []),
   ];
 
   const starters: Array<{ title: string; desc: string; prompt: string; mode: AiCapabilityMode; icon: React.ComponentType<{ className?: string }> }> = [
@@ -677,7 +681,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
         </div>
       </div>
 
-      {capabilityMode === 'selfdev' && isAdmin ? (
+      {capabilityMode === 'selfdev' && canSelfDev ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
           <div className="mx-auto w-full max-w-[980px]">
             <SelfDevStudio lang={isZh ? 'zh' : 'en'} />

@@ -1,6 +1,6 @@
 import express from 'express';
 import type { User } from '../../src/types/index.ts';
-import { requireAdminMiddleware } from './quotaAndSecurity.ts';
+import { requireAdminMiddleware, isSelfDevAllowed } from './quotaAndSecurity.ts';
 import { selfDevDb } from './selfDevDb.ts';
 import {
   getSelfDevOverview,
@@ -22,6 +22,10 @@ export function createOneAiSelfDevRouter(resolveSessionUser: (req: express.Reque
   router.use((req, res, next) => {
     const admin = requireAdminMiddleware(resolveSessionUser, req, res);
     if (!admin) return;
+    if (!isSelfDevAllowed(admin)) {
+      res.status(403).json({ success: false, error: '权限不足：该功能仅指定管理员账号可用。' });
+      return;
+    }
     (req as any).__oneAiAdmin = admin;
     next();
   });
