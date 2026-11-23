@@ -41,6 +41,13 @@ export interface AccessKeyRecord {
   boundDisplayName?: string;
   lastUsedAt?: string;
   usageCount: number;
+  /** Single-device binding: first device that activated/used the key. */
+  boundDeviceId?: string;
+  /** Number of times a different device attempted login (kicks previous device). */
+  deviceSwitchCount?: number;
+  /** Auto-locked after excessive device switches. */
+  deviceLockedAt?: string;
+  deviceLockReason?: string;
 }
 
 export interface User {

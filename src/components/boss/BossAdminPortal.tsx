@@ -155,6 +155,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       accentText: isLight ? 'text-amber-700' : 'text-amber-300',
       emeraldText: isLight ? 'text-emerald-700' : 'text-emerald-400',
       roseText: isLight ? 'text-rose-700' : 'text-rose-400',
+      amberText: isLight ? 'text-amber-600' : 'text-amber-400',
     }),
     [isLight]
   );
@@ -1110,13 +1111,21 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                                   </button>
                                 </div>
                               </td>
-                              <td className={`px-4 py-3 font-medium whitespace-nowrap ${statusColor}`}>{statusLabel}</td>
+                              <td className={`px-4 py-3 font-medium whitespace-nowrap ${statusColor}`}>
+                                <div>{statusLabel}</div>
+                                {(k.deviceSwitchCount || 0) > 0 && (
+                                  <div className={`text-[10px] font-normal ${k.deviceLockedAt ? t.roseText : t.amberText}`}>
+                                    {k.deviceLockedAt ? L('设备已锁定', 'Device locked') : L(`设备切换 ${k.deviceSwitchCount} 次`, `${k.deviceSwitchCount} device switches`)}
+                                  </div>
+                                )}
+                              </td>
                               <td className={`px-4 py-3 ${t.subtext}`}>
                                 <span className="tabular-nums">{k.durationLabel}</span>
                                 {k.note && <span className={t.muted}> · {k.note}</span>}
                               </td>
                               <td className={`px-4 py-3 ${t.subtext}`}>
-                                {k.boundDisplayName || k.boundUserId || <span className={t.muted}>—</span>}
+                                <div>{k.boundDisplayName || k.boundUserId || <span className={t.muted}>—</span>}</div>
+                                {k.boundDeviceId && <div className={`text-[10px] font-mono ${t.muted}`}>{k.boundDeviceId.slice(0, 12)}…</div>}
                               </td>
                               <td className={`px-4 py-3 font-mono tabular-nums whitespace-nowrap ${t.subtext}`}>
                                 {k.expiresAt ? formatDateTime(k.expiresAt) : L('首次解锁起算', 'On first unlock')}

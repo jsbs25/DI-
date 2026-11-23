@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { PWAInstallButton } from '../layout/PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
+import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 
 interface LoginPageProps {
@@ -379,10 +380,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           body: JSON.stringify({
             code: cleanCode,
             displayName: memberName.trim() || undefined,
+            deviceId: getClientDeviceId(),
           }),
         });
         const data = await parseJsonSafe(res);
         if (res.ok && data?.success && data?.user) {
+          if (data?.deviceWarning) {
+            setInfoMsg(data.deviceWarning);
+          }
           completeWithTransition(data.user, data.token || '');
         } else {
           setErrorMsg(data?.error || L('钥匙码无效或已过期，请核对后重试。', 'Invalid or expired unlock key.'));

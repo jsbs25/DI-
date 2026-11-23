@@ -12,6 +12,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import type { User, Language } from '../../types/index.ts';
+import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 
 interface AuthModalProps {
@@ -191,10 +192,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ code: unlockCode.trim().toUpperCase() }),
+          body: JSON.stringify({ code: unlockCode.trim().toUpperCase(), deviceId: getClientDeviceId() }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data?.success && data?.user) {
+          if (data?.deviceWarning) setInfoMsg(data.deviceWarning);
           onAuthSuccess(data.user, data.token || '', false);
           onClose();
         } else {

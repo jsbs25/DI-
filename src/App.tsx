@@ -337,14 +337,15 @@ export default function App() {
           if (!d?.success || !d?.user) {
             try { localStorage.removeItem('earth_one_token'); } catch {}
             setCurrentUser(null);
-            setWelcomeToast(lang === 'en' ? 'Your access key has expired or been revoked.' : '您的钥匙码已过期或已被停用，请联系 Boss 获取新钥匙码。');
+            setWelcomeToast(lang === 'en' ? 'Your session is no longer valid. Please sign in again.' : '当前登录已失效（可能在其他设备登录或钥匙码被锁定），请重新登录。');
             setTimeout(() => setWelcomeToast(null), 6000);
           }
         })
         .catch(() => {});
     };
     document.addEventListener('visibilitychange', verifyAccessKeySession);
-    return () => document.removeEventListener('visibilitychange', verifyAccessKeySession);
+    const interval = setInterval(verifyAccessKeySession, 30000);
+    return () => { document.removeEventListener('visibilitychange', verifyAccessKeySession); clearInterval(interval); };
   }, [currentUser?.id, currentUser?.isBoss, currentUser?.role, lang]);
 
   useEffect(() => {

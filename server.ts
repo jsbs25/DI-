@@ -462,6 +462,7 @@ function serializeAccessKeyForBoss(key: AccessKeyRecord) {
     status,
     remainingMs,
     remainingDays: status === 'active' ? Math.ceil(remainingMs / (24 * 60 * 60 * 1000)) : 0,
+    deviceSwitchCount: key.deviceSwitchCount || 0,
   };
 }
 
@@ -688,7 +689,7 @@ app.post('/api/auth/boss/forgot/reset', async (req, res) => {
 });
 
 app.post('/api/auth/unlock', async (req, res) => {
-  const { code, key, unlockCode, displayName } = req.body || {};
+  const { code, key, unlockCode, displayName, deviceId } = req.body || {};
   const rawCode =
     typeof code === 'string'
       ? code
@@ -705,10 +706,10 @@ app.post('/api/auth/unlock', async (req, res) => {
     return res.status(429).json({ success: false, error: '解锁尝试过于频繁，请稍后再试。' });
   }
   try {
-    let result!: { user: any; token: string; key: AccessKeyRecord };
+    let result!: { user: any; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string };
     await store.mutate(async () => {
-      result = store.unlockWithAccessKey(rawCode, typeof displayName === 'string' ? displayName : undefined);
-      store.addAudit(result.user.id, 'access_key_unlock', `key=${result.key.id} duration=${result.key.duration}`, req.ip);
+      result = store.unlockWithAccessKey(rawCode, typeof displayName === 'string' ? displayName : undefined, typeof deviceId === 'string' ? deviceId : undefined);
+      store.addAudit(result.user.id, 'access_key_unlock', `key=${result.key.id} duration=${result.key.duration} kicked=${result.kickedOtherDevice ? 1 : 0} switches=${result.key.deviceSwitchCount || 0}`, req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({
@@ -716,6 +717,8 @@ app.post('/api/auth/unlock', async (req, res) => {
       user: result.user,
       token: result.token,
       accessKey: serializeAccessKeyForBoss(result.key),
+      kickedOtherDevice: result.kickedOtherDevice,
+      deviceWarning: result.deviceWarning,
     });
   } catch (err: any) {
     store.addAudit(undefined, 'access_key_unlock_failed', `len=${rawCode.trim().length}`, req.ip);

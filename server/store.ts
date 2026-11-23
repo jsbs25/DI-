@@ -1868,7 +1868,7 @@ class DataStore {
     u.isBoss = false;
     if (u.accessKeyId) {
       const key = this.accessKeys.find(k => k.id === u.accessKeyId);
-      if (!key || key.revokedAt) {
+      if (!key || key.revokedAt || key.deviceLockedAt) {
         this.sessions.delete(token);
         return null;
       }
@@ -2163,6 +2163,7 @@ class DataStore {
       createdAt: new Date().toISOString(),
       createdBy: bossUserId,
       usageCount: 0,
+      deviceSwitchCount: 0,
     };
     this.accessKeys.unshift(record);
     this.persist();
@@ -2213,6 +2214,10 @@ class DataStore {
     if (!key) {
       throw new Error('未找到该钥匙码。');
     }
+    // Boss manual extend also clears device lock
+    key.deviceLockedAt = undefined;
+    key.deviceLockReason = undefined;
+    key.deviceSwitchCount = 0;
     if (!key.activatedAt || !key.expiresAt) {
       key.durationDays = (key.durationDays || 0) + spec.days;
       key.durationLabel = `${key.durationDays} 天`;
@@ -2372,7 +2377,7 @@ class DataStore {
     };
   }
 
-  unlockWithAccessKey(rawCode: string, displayName?: string): { user: User; token: string; key: AccessKeyRecord } {
+  unlockWithAccessKey(rawCode: string, displayName?: string, deviceId?: string): { user: User; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string } {
     const normalizedInput = normalizeKeyCode(rawCode);
     if (normalizedInput.length < 8) {
       throw new Error('请输入完整的钥匙码（例如 ONE-XXXX-XXXX-XXXX-XXXX）。');
@@ -2383,6 +2388,9 @@ class DataStore {
     }
     if (key.revokedAt) {
       throw new Error('该钥匙码已被 Boss 停用，请联系 Boss 获取新钥匙码。');
+    }
+    if (key.deviceLockedAt) {
+      throw new Error('该钥匙码因多设备异常登录已被自动锁定，请联系 Boss 重新解锁。');
     }
 
     const nowMs = Date.now();
@@ -2395,6 +2403,34 @@ class DataStore {
       const expIso = new Date(nowMs + key.durationDays * 24 * 60 * 60 * 1000).toISOString();
       key.activatedAt = nowIso;
       key.expiresAt = expIso;
+    }
+
+    const cleanDeviceId = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim().slice(0, 128) : '';
+    let kickedOtherDevice = false;
+    let deviceWarning: string | undefined;
+    if (cleanDeviceId) {
+      if (!key.boundDeviceId) {
+        key.boundDeviceId = cleanDeviceId;
+        key.deviceSwitchCount = key.deviceSwitchCount || 0;
+      } else if (key.boundDeviceId !== cleanDeviceId) {
+        key.deviceSwitchCount = (key.deviceSwitchCount || 0) + 1;
+        // Auto-lock at 3rd switch (i.e. 4th distinct device attempt pattern: 3 switches)
+        if ((key.deviceSwitchCount || 0) >= 3) {
+          key.deviceLockedAt = new Date(nowMs).toISOString();
+          key.deviceLockReason = 'too_many_device_switches';
+          this.invalidateSessionsForUser(key.boundUserId);
+          this.persist();
+          throw new Error('该钥匙码因多设备异常登录已被自动锁定，请联系 Boss 重新解锁。');
+        }
+        // Kick previous device sessions and bind to new device
+        this.invalidateSessionsForUser(key.boundUserId);
+        key.boundDeviceId = cleanDeviceId;
+        kickedOtherDevice = true;
+        const remaining = Math.max(0, 3 - (key.deviceSwitchCount || 0));
+        deviceWarning = remaining <= 0
+          ? '该钥匙码已被锁定。'
+          : `检测到新设备登录，其他设备已下线。再切换 ${remaining} 次将自动锁定该钥匙码。`;
+      }
     }
 
     const cleanName = typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 40) : '';
@@ -2459,7 +2495,7 @@ class DataStore {
     const token = crypto.randomBytes(32).toString('hex');
     this.sessions.set(token, user.id);
     this.persist();
-    return { user, token, key };
+    return { user, token, key, kickedOtherDevice, deviceWarning };
   }
 
   // Complete profile onboarding wizard
