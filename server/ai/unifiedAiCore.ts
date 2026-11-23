@@ -32,6 +32,7 @@ export interface UnifiedAiResponse {
 
 export const UNIFIED_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const UNIFIED_LITE_MODEL = 'gemini-3.1-flash-lite';
+const UNIFIED_FALLBACK_MODELS = ['gemini-3-flash-preview'] as const;
 
 // In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED or 404 NOT_FOUND models
 // are skipped gracefully instead of spamming upstream errors on every turn.
@@ -223,8 +224,14 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
         : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
 
-    const availableModels = preferredOrder.filter((m) => !isGeminiModelInCooldown(m));
-    const modelsToTry = availableModels.length > 0 ? availableModels : [UNIFIED_LITE_MODEL];
+    const preferredAvailable = preferredOrder.filter((m) => !isGeminiModelInCooldown(m));
+    const fallbackAvailable = UNIFIED_FALLBACK_MODELS.filter(
+      (m) => !preferredOrder.includes(m) && !isGeminiModelInCooldown(m)
+    );
+    const modelsToTry =
+      preferredAvailable.length > 0
+        ? [...preferredAvailable, ...fallbackAvailable]
+        : [...fallbackAvailable, UNIFIED_LITE_MODEL];
 
     for (const model of modelsToTry) {
       if (req.signal?.aborted) {

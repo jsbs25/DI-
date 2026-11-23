@@ -634,9 +634,9 @@ async function generateStructuredJson<T>(opts: {
 }): Promise<T> {
   const ai = getGeminiClient();
 
-  const callGemini = (model: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen'): Promise<T | null> => {
+  const callGemini = (model: string): Promise<T | null> => {
     if (!ai) return Promise.resolve(null);
-    const thinkingLevel = model === 'gemini-3.1-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
+    const thinkingLevel = model.includes('flash-lite') ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
     return withTimeout(
       ai.models
         .generateContent({
@@ -684,11 +684,13 @@ async function generateStructuredJson<T>(opts: {
     );
 
   if (ai) {
-    // Use gemini-3.1-flash-lite first for fast structured JSON without burning gemini-4-hydrogen daily quota
+    // Prefer fast lite, then primary, then stable preview fallback before router.
     const lite = await callGemini('gemini-3.1-flash-lite');
     if (lite) return lite;
     const primary = await callGemini('gemini-4-hydrogen');
     if (primary) return primary;
+    const preview = await callGemini('gemini-3-flash-preview');
+    if (preview) return preview;
     const routed = await routerRunner();
     if (routed) return routed;
   } else {
