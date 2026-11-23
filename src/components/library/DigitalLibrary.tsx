@@ -32,6 +32,7 @@ import {
   Upload,
   FileUp,
   Layers,
+  Film,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
@@ -65,6 +66,7 @@ interface DigitalLibraryProps {
   focusBookAutoRead?: boolean;
   /** Driven by One. voice AI: searches & immediately opens the matched book reader cleanly on mobile and desktop. */
   quickAction?: LibraryAgentAction | null;
+  onOpenPromoFilm?: () => void;
 }
 
 interface OnlineLibraryResult {
@@ -139,7 +141,7 @@ const SHELF_TABS: { id: BookshelfStatus | 'all'; label: string }[] = [
   { id: 'favorite', label: '收藏' }
 ];
 
-export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUser, focusBookId, focusBookSeq, focusBookAutoRead, quickAction }) => {
+export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUser, focusBookId, focusBookSeq, focusBookAutoRead, quickAction, onOpenPromoFilm }) => {
   // ---- View routing ----
   const [view, setView] = useState<'home' | 'category' | 'detail' | 'shelf' | 'vocab' | 'admin'>('home');
   const [activeCategory, setActiveCategory] = useState<string>('all');
@@ -176,8 +178,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     if (view === 'home' || view === 'shelf') refreshRecentHistory();
   }, [view]);
 
-  // ---- Data ----
-  const [books, setBooks] = useState<Book[]>([]);
+  // ---- Data (instant stale-while-revalidate cache so Library opens in <10ms) ----
+  const [books, setBooks] = useState<Book[]>(() => {
+    try {
+      const cached = sessionStorage.getItem('earth_one_library_books_cache_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [];
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -275,17 +286,30 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
   // =========================================================================
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
-  // Data loading
+  // Data loading (stale-while-revalidate: never block UI with blank spinner if cache exists)
   // =========================================================================
   const loadBooks = async () => {
-    setIsLoading(true);
+    const isDefaultAll = activeCategory === 'all' && !searchQuery.trim();
+    if (!isDefaultAll || books.length === 0) {
+      setIsLoading(true);
+    }
     try {
       const url = new URL('/api/library/books', window.location.origin);
       if (activeCategory !== 'all') url.searchParams.set('category', activeCategory);
       if (searchQuery.trim()) url.searchParams.set('search', searchQuery.trim());
       const res = await fetch(url.toString());
       const data = await res.json();
-      if (data.success && data.books) setBooks(data.books);
+      if (data.success && Array.isArray(data.books)) {
+        setBooks(data.books);
+        if (isDefaultAll && data.books.length > 0) {
+          try {
+            sessionStorage.setItem(
+              'earth_one_library_books_cache_v1',
+              JSON.stringify(data.books.slice(0, 80))
+            );
+          } catch {}
+        }
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -1879,6 +1903,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
             <p className="mt-2.5 text-sm leading-relaxed text-[var(--color-one-text-muted)]">
               直通全球公开典籍与阿拉伯语原版书库，亦可一键导入手机本地 PDF 自动整本转为精排电子版。
             </p>
+            {onOpenPromoFilm && (
+              <div className="mt-3 flex justify-center">
+                <button
+                  type="button"
+                  onClick={onOpenPromoFilm}
+                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--color-one-accent)] transition hover:underline"
+                >
+                  <Film className="h-3.5 w-3.5 shrink-0" />
+                  <span>{lang === 'en' ? 'Watch Library & Platform Film' : '观看图书馆与四境殿堂高清宣传片'}</span>
+                </button>
+              </div>
+            )}
 
             {/* Clean Single Search Field */}
             <div className="mt-6">
@@ -1939,6 +1975,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                     </button>
                   </React.Fragment>
                 ))}
+                <span className="text-[var(--color-one-border-strong)]">·</span>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event('one-open-promo-film'))}
+                  className="cursor-pointer font-medium text-[var(--color-one-accent)] transition hover:underline"
+                >
+                  观看图书馆高清宣传片
+                </button>
               </div>
             </div>
 
@@ -2777,10 +2821,53 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
 // ===========================================================================
 // Tactile Book Cover Thumbnail with Graceful Editorial Fallback (Zero Broken Images)
 // ===========================================================================
+const ARCHIVAL_COVER_PALETTES = [
+  { bg: '#273532', border: 'rgba(218,197,156,0.28)', accent: '#d9c296', text: '#f8f5ef', dim: 'rgba(248,245,239,0.58)' },
+  { bg: '#342824', border: 'rgba(232,199,154,0.26)', accent: '#e4be8b', text: '#faf6f0', dim: 'rgba(250,246,240,0.58)' },
+  { bg: '#222f40', border: 'rgba(147,197,253,0.26)', accent: '#93c5fd', text: '#f4f7fb', dim: 'rgba(244,247,251,0.58)' },
+  { bg: '#322f26', border: 'rgba(221,202,163,0.28)', accent: '#d9c59b', text: '#faf8f2', dim: 'rgba(250,248,242,0.58)' },
+  { bg: '#292938', border: 'rgba(196,181,253,0.24)', accent: '#c4b5fd', text: '#f6f5fa', dim: 'rgba(246,245,250,0.58)' },
+  { bg: '#233329', border: 'rgba(167,214,185,0.26)', accent: '#a7d6b9', text: '#f4f9f5', dim: 'rgba(244,249,245,0.58)' },
+];
+
+function pickCoverPalette(title: string) {
+  let hash = 0;
+  for (let i = 0; i < title.length; i++) {
+    hash = (hash * 31 + title.charCodeAt(i)) | 0;
+  }
+  return ARCHIVAL_COVER_PALETTES[Math.abs(hash) % ARCHIVAL_COVER_PALETTES.length];
+}
+
+function isSlowBlockedCoverHost(url?: string): boolean {
+  if (!url) return true;
+  return /images\.unsplash\.com|source\.unsplash\.com/i.test(url);
+}
+
 function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: string; size?: 'sm' | 'md' | 'lg' }) {
-  const [failed, setFailed] = useState(false);
+  const skipExternal = isSlowBlockedCoverHost(src);
+  const [failed, setFailed] = useState(skipExternal);
+  const [loaded, setLoaded] = useState(false);
+  const loadedRef = useRef(false);
+
+  // Fast 3.5s guard: if an overseas cover URL stalls in Mainland China, fall back immediately to crisp archival cloth cover
+  useEffect(() => {
+    if (skipExternal || !src) {
+      loadedRef.current = false;
+      setFailed(true);
+      return;
+    }
+    loadedRef.current = false;
+    setFailed(false);
+    setLoaded(false);
+    const timer = window.setTimeout(() => {
+      if (!loadedRef.current) setFailed(true);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [src, skipExternal]);
+
   const showFallback = !src || failed;
   const isAr = /[\u0600-\u06FF]/.test(title || '');
+  const pal = useMemo(() => pickCoverPalette(title || 'ONE'), [title]);
   const dims =
     size === 'sm'
       ? 'h-16 w-11 rounded-md'
@@ -2790,32 +2877,50 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] bg-[var(--color-one-surface)] ${dims}`}
+      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] shadow-[0_6px_18px_rgba(15,23,42,0.08)] dark:shadow-[0_8px_22px_rgba(0,0,0,0.35)] ${dims}`}
+      style={{ backgroundColor: pal.bg }}
     >
       {/* Subtle book spine crease highlight */}
-      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[5px] bg-gradient-to-r from-black/15 via-white/10 to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[7px] bg-gradient-to-r from-black/28 via-white/12 to-transparent" />
       {showFallback ? (
         <div
           dir={isAr ? 'rtl' : 'auto'}
-          className="flex h-full w-full flex-col justify-between bg-[var(--color-one-surface-soft)] p-3 text-left"
+          className="flex h-full w-full flex-col justify-between p-3.5 text-left"
+          style={{
+            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(12,16,22,0.92) 100%)`,
+          }}
         >
-          <span className="h-[2px] w-5 bg-[var(--color-one-accent)]/60" />
+          <span className="h-[2px] w-6 rounded-full" style={{ backgroundColor: pal.accent }} />
           <span
-            className={`line-clamp-4 font-serif font-semibold leading-snug text-[var(--color-one-text)] ${
-              size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-lg' : 'text-xs'
+            className={`line-clamp-4 font-serif font-semibold leading-snug ${
+              size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-lg' : 'text-[12.5px]'
             }`}
+            style={{ color: pal.text }}
           >
             {title}
           </span>
-          <span className="text-[9px] uppercase tracking-widest text-[var(--color-one-text-dim)]">EDITION</span>
+          <span
+            className="text-[8.5px] uppercase tracking-[0.2em]"
+            style={{ color: pal.dim }}
+          >
+            ONE ARCHIVE
+          </span>
         </div>
       ) : (
         <img
           src={src}
-          alt=""
+          alt={title}
           loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={() => {
+            loadedRef.current = true;
+            setLoaded(true);
+          }}
           onError={() => setFailed(true)}
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          className={`h-full w-full object-cover transition-all duration-500 group-hover:scale-[1.03] ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          }`}
         />
       )}
     </div>

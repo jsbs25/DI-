@@ -40,6 +40,7 @@ import {
   X,
 } from 'lucide-react';
 import { type Book, Language } from '../../types/index.ts';
+import { CleanReadingProse } from '../library/CleanReadingProse.tsx';
 import {
   DEFAULT_READER_PREFS,
   READER_BG_PRESETS,
@@ -2729,8 +2730,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             ) : pageTranslations[pNum].error ? (
                               <p className="text-xs text-rose-500">{pageTranslations[pNum].error}</p>
                             ) : (
-                              <div className="whitespace-pre-wrap" style={{ color: palette.ink }}>
-                                {pageTranslations[pNum].text}
+                              <div style={{ color: palette.ink }}>
+                                <CleanReadingProse text={pageTranslations[pNum].text} compact mutedColor={palette.muted} accentColor="#0284c7" />
                               </div>
                             )}
                           </div>
@@ -2869,7 +2870,9 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                                     <span className="text-xs text-rose-500">{tr.error}</span>
                                   ) : (
                                     <div className="flex items-start justify-between gap-2">
-                                      <div className="whitespace-pre-wrap">{tr.text}</div>
+                                      <div className="flex-1 min-w-0">
+                                        <CleanReadingProse text={tr.text} compact mutedColor={palette.muted} accentColor="#0284c7" />
+                                      </div>
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -2920,8 +2923,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             ) : pageTranslations[pNum].error ? (
                               <p className="text-xs text-rose-500">{pageTranslations[pNum].error}</p>
                             ) : (
-                              <div className="whitespace-pre-wrap" style={{ color: palette.ink }}>
-                                {pageTranslations[pNum].text}
+                              <div style={{ color: palette.ink }}>
+                                <CleanReadingProse text={pageTranslations[pNum].text} compact mutedColor={palette.muted} accentColor="#0284c7" />
                               </div>
                             )}
                           </div>
@@ -3329,7 +3332,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 ) : deepExplainError ? (
                   <p className="text-rose-500">{deepExplainError}</p>
                 ) : deepExplainText ? (
-                  <div className="whitespace-pre-wrap leading-7 text-[13px]">{deepExplainText}</div>
+                  <CleanReadingProse text={deepExplainText} mutedColor={palette.muted} accentColor="#0284c7" />
                 ) : (
                   <div className="rounded-xl border p-4 text-center space-y-2" style={{ borderColor: palette.border, backgroundColor: palette.surface }}>
                     <p style={{ color: palette.muted }}>
@@ -3378,7 +3381,11 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       className={`rounded-2xl px-3.5 py-2.5 leading-relaxed ${m.role === 'user' ? 'ml-6 bg-[#0284c7] text-white' : 'mr-2 border'}`}
                       style={m.role === 'assistant' ? { borderColor: palette.border, backgroundColor: palette.surface } : undefined}
                     >
-                      <div className="whitespace-pre-wrap text-[13px]">{m.content}</div>
+                      {m.role === 'assistant' ? (
+                        <CleanReadingProse text={m.content} compact mutedColor={palette.muted} accentColor="#0284c7" />
+                      ) : (
+                        <div className="text-[13px] leading-relaxed">{m.content}</div>
+                      )}
                       {m.cited && m.cited.length > 0 && (
                         <div className="mt-1.5 text-[10px] opacity-70">
                           {isZh ? '参考出处：' : 'Sources: '}{m.cited.join(' · ')}
@@ -3448,7 +3455,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 ) : summaryError ? (
                   <p className="text-rose-500">{summaryError}</p>
                 ) : summaryText ? (
-                  <div className="whitespace-pre-wrap leading-7 text-[13px]">{summaryText}</div>
+                  <CleanReadingProse text={summaryText} mutedColor={palette.muted} accentColor="#0284c7" />
                 ) : (
                   <p style={{ color: palette.muted }}>
                     {isZh ? '点击上方按钮即可生成本页或整本书的精炼总结。' : 'Choose a scope above to generate a summary.'}

@@ -37,7 +37,7 @@ import { createParadiseCat } from './paradiseCat.ts';
 import { triggerImageDownload } from './SpiritSpeechBubble.tsx';
 import { LiveLanguageStudio } from '../learning/LiveLanguageStudio.tsx';
 
-type CameraPresetId = 'overlook' | 'waterfall' | 'bridge' | 'library' | 'pavilion' | 'aihub' | 'language' | 'chat';
+type CameraPresetId = 'overlook' | 'waterfall' | 'bridge' | 'library' | 'aihub' | 'language' | 'chat';
 
 interface CameraPreset {
   id: CameraPresetId;

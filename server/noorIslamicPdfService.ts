@@ -2219,6 +2219,19 @@ export function registerNoorIslamicLibraryRoutes(
     }
   });
 
+  const cleanAiReadingProse = (raw: string): string =>
+    String(raw || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/```[\s\S]*?```/g, (m) => m.replace(/^```[^\n]*\n?/, '').replace(/```$/, '').trim())
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+      .replace(/^[ \t]*[-_*=]{3,}[ \t]*$/gm, '')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2728}\u{2705}\u{274C}]/gu, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
   // 10. AI Deep Explanation (AI 精讲：支持 PdfDocumentViewer 与 AppleBookReader 双向字段)
   app.post('/api/library/ai/deep-explain', async (req: Request, res: Response) => {
     const {
@@ -2254,8 +2267,8 @@ export function registerNoorIslamicLibraryRoutes(
         : '';
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? '你是 ONE AI 资深人文与学术伴读导师。请对读者正在阅读的书页或段落进行清晰、有深度的讲解。排版干净克制，直接用小标题分段（不要使用 1. 2. 3. 4. 5. 6. 机械编号）：\n【核心大意】概括本段/本页的核心思想与出处语境\n【重点词句】挑选 3–5 个关键词语或原语表达，给出读音与准确释义\n【深度剖析】拆解长难句结构、深层逻辑与容易忽略的细微含义\n【延伸启发】关联相关思想或阅读建议\n如果读者提出了具体追问，优先直接回应其问题。'
-      : 'You are ONE AI scholarly reading mentor. Explain the passage with clean, unnumbered sections: Core Meaning, Key Vocabulary, Deeper Analysis, and Reading Takeaways. If the reader asked a specific question, answer it first.';
+      ? '你是 ONE AI 资深人文与学术伴读导师。请以干净、舒展、雅致的纯中文书评体排版讲解读者正在阅读的内容。严格禁止使用任何 Markdown 符号（绝对不要出现 #、*、**、---、`、> 或表情符号，也不要使用 1. 2. 3. 机械编号）。直接按以下四个小节自然分段即可：\n核心大意：\n用简洁温和的段落概括核心思想与语境。\n\n重点词句：\n挑出 3 至 4 个关键词语，每条单独一行，以「· 词语：释义」的纯净格式说明。\n\n深度剖析：\n拆解句式层次、隐含逻辑与细微意味。\n\n延伸启发：\n给出一句凝练的阅读启发。如果读者提出了具体追问，请直接优先回应。'
+      : 'You are ONE AI scholarly reading mentor. Write clean, comfortable editorial prose with zero Markdown symbols (no #, *, **, ---, backticks, or emojis). Use clear short section titles: Core Meaning, Key Vocabulary, Deeper Analysis, and Reading Takeaways. If the reader asked a specific question, answer it first.';
 
     const prompt = [
       resolvedTitle ? `书名：《${resolvedTitle}》` : '',
@@ -2266,7 +2279,7 @@ export function registerNoorIslamicLibraryRoutes(
       .filter(Boolean)
       .join('\n\n');
     try {
-      const explanation = await runFastLibraryAiText(
+      const rawExplanation = await runFastLibraryAiText(
         req,
         systemInstruction,
         prompt,
@@ -2274,6 +2287,7 @@ export function registerNoorIslamicLibraryRoutes(
         !cleanText && hasImage ? pageImageBase64 : undefined,
         'fast'
       );
+      const explanation = cleanAiReadingProse(rawExplanation);
       return res.json({ success: true, explanation, answer: explanation });
     } catch (err: any) {
       return res.status(503).json({ success: false, error: err?.message || 'AI 精讲暂时不可用。' });
@@ -2366,8 +2380,8 @@ export function registerNoorIslamicLibraryRoutes(
 
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? '你是 ONE AI 书籍伴读专家。你会结合「全书检索到的多处上下文片段」与「读者当前所读页面」，精准、深刻地回答读者关于整本书的问题。引用书中依据时注明对应页码或章节，语言简洁优雅，不编造书中未出现的内容。'
-      : 'You are ONE AI book reading assistant. Answer the reader using the retrieved excerpts from across the entire book plus the current reading section. Cite chapter/page references accurately and concisely.';
+      ? '你是 ONE AI 书籍伴读专家。请结合全书检索上下文与当前阅读页面，用干净、舒适、无多余符号的纯中文段落作答。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。引用书中依据时自然注明页码或章节，语言克制优雅，不编造书中未出现的内容。'
+      : 'You are ONE AI book reading assistant. Answer cleanly in plain editorial prose with zero Markdown symbols (#, *, **, ---, backticks, or emojis). Cite chapter/page references accurately and concisely.';
 
     const excerptsBlock = pickedExcerpts
       .map((ex) => `【${ex.label}】\n${ex.text.slice(0, 1400)}`)
@@ -2403,7 +2417,7 @@ export function registerNoorIslamicLibraryRoutes(
       }
       return res.json({
         success: true,
-        answer: resAi.content,
+        answer: cleanAiReadingProse(resAi.content),
         citedSections: pickedExcerpts.map((p) => p.label),
       });
     } catch (err: any) {
@@ -2431,8 +2445,8 @@ export function registerNoorIslamicLibraryRoutes(
     const scopeLabel = scope === 'book' ? '整本书' : scope === 'paragraph' ? '当前段落' : '当前章节';
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? `你是 ONE AI 精炼图书总结专家。请针对「${scopeLabel}」生成干净利落的中文总结（不要使用 1. 2. 3. 机械编号）：先用 1–2 句话点出核心主旨，再用简短要点提炼关键脉络，最后附一句值得回味的启发。`
-      : `You are ONE AI book summarizer. Summarize the ${scope} clearly with clean prose: a 1–2 sentence thesis, concise bullet takeaways, and one memorable insight.`;
+      ? `你是 ONE AI 精炼图书总结专家。请针对「${scopeLabel}」生成干净舒朗的中文提要。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、反引号、表情符号或 1. 2. 3. 编号）。先用「核心观点：」点出主旨，再用「关键脉络：」配以「· 要点」分条凝练，最后用「延伸启发：」写一句回味。`
+      : `You are ONE AI book summarizer. Summarize the ${scope} in clean, symbol-free editorial prose (zero #, *, **, ---, backticks, or emojis): a short thesis, clean concise takeaways, and one memorable insight.`;
 
     const prompt = [
       `书名：《${resolvedTitle}》${author ? ` · 作者：${String(author).slice(0, 80)}` : ''}`,
@@ -2441,7 +2455,8 @@ export function registerNoorIslamicLibraryRoutes(
     ].join('\n\n');
 
     try {
-      const summary = await runFastLibraryAiText(req, systemInstruction, prompt, 1200, undefined, 'fast');
+      const rawSummary = await runFastLibraryAiText(req, systemInstruction, prompt, 1200, undefined, 'fast');
+      const summary = cleanAiReadingProse(rawSummary);
       return res.json({ success: true, summary, scope });
     } catch (err: any) {
       return res.status(503).json({ success: false, error: err?.message || 'AI 总结暂时不可用。' });

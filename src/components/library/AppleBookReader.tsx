@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, Language } from '../../types/index.ts';
 import { isRtlLanguage } from './bookEmbedUrl.ts';
+import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
 import { speakSpiritReply, stopSpiritSpeech } from '../../agent/agentClient.ts';
 
 import {
@@ -2925,7 +2926,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                         {ann.note && <div className="text-xs leading-relaxed">{ann.note}</div>}
                         {ann.aiExplanation && (
                           <div className="text-[11px] leading-relaxed line-clamp-3" style={{ color: theme.muted }}>
-                            AI 伴读：{ann.aiExplanation}
+                            AI 伴读：{stripReadingSymbols(ann.aiExplanation)}
                           </div>
                         )}
                       </div>
@@ -3392,7 +3393,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   {inlineTranslation.loading ? (
                     <div className="flex items-center gap-1.5 py-1 opacity-75"><Loader2 className="h-3.5 w-3.5 animate-spin" /><span>正在翻译…</span></div>
                   ) : (
-                    <div className="whitespace-pre-wrap">{inlineTranslation.text}</div>
+                    <CleanReadingProse text={inlineTranslation.text} compact mutedColor={theme.muted} accentColor={theme.accent} />
                   )}
                 </div>
               )}
@@ -3716,25 +3717,33 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   <div>{pageAiError}</div>
                 </div>
               ) : pageAiTab === 'explain' ? (
-                <div className="whitespace-pre-wrap leading-7">
-                  {pageAiAnswer || '点击下方按钮或选中段落，获取内容背景、核心观点、重点词汇、句式结构与难点精讲。'}
-                </div>
+                pageAiAnswer ? (
+                  <CleanReadingProse text={pageAiAnswer} mutedColor={theme.muted} accentColor={theme.accent} />
+                ) : (
+                  <p className="leading-7" style={{ color: theme.muted }}>
+                    点击下方按钮或选中段落，获取内容背景、核心观点、重点词汇、句式结构与难点精讲。
+                  </p>
+                )
               ) : pageAiTab === 'qa' ? (
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   {bookQaHistory.length === 0 && (
                     <p style={{ color: theme.muted }}>输入关于整本书的任意问题，ONE AI 将结合全书章节上下文作答。</p>
                   )}
                   {bookQaHistory.map((turn, i) => (
-                    <div key={i} className="space-y-1.5">
+                    <div key={i} className="space-y-2">
                       <div className="rounded-xl px-3 py-2 font-medium" style={{ backgroundColor: theme.bg }}>问：{turn.q}</div>
-                      <div className="whitespace-pre-wrap px-1 leading-7">{turn.a}</div>
+                      <div className="px-1">
+                        <CleanReadingProse text={turn.a} compact mutedColor={theme.muted} accentColor={theme.accent} />
+                      </div>
                     </div>
                   ))}
                 </div>
+              ) : summaryText ? (
+                <CleanReadingProse text={summaryText} mutedColor={theme.muted} accentColor={theme.accent} />
               ) : (
-                <div className="whitespace-pre-wrap leading-7">
-                  {summaryText || '选择上方「本段总结 / 本章总结 / 全书总结」一键生成结构化提要。'}
-                </div>
+                <p className="leading-7" style={{ color: theme.muted }}>
+                  选择上方「本段总结 / 本章总结 / 全书总结」一键生成结构化提要。
+                </p>
               )}
             </div>
 

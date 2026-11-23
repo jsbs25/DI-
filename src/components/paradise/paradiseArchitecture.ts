@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import type { ParadiseQualityProfile, ProceduralTextureSet } from './paradiseQuality.ts';
 import { BRIDGE_CONFIG, gardenPathFactor, terrainHeightAt } from './paradiseTerrain.ts';
 
-export const PAVILION_WORLD_POS = new THREE.Vector3(10.0, terrainHeightAt(10.0, -4.8) + 0.74, -4.8);
+export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -11.4) + 0.44, -11.4);
+export const PAVILION_WORLD_POS = AI_HOUSE_WORLD_POS.clone();
 export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-10.0, terrainHeightAt(-10.0, -0.8) + 0.38, -0.8);
 export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(7.2, terrainHeightAt(7.2, 8.6) + 0.38, 8.6);
-export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -11.4) + 0.44, -11.4);
 export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-7.2, terrainHeightAt(-7.2, 8.6) + 0.26, 8.6);
 
 export type ArchitecturePortalId = 'library' | 'arabic-learning' | 'aihub' | 'chat' | 'venus';
@@ -645,266 +645,17 @@ export function createParadiseArchitecture(
   };
 
   // =========================================================================
-  // 1. Waterside Acoustic Glass & Slate Pavilion (音乐馆) at (10.0, y, -4.8)
+  // 1. Music Pavilion removed for clean 4-pillar architectural harmony
+  // Keep lightweight empty group & dormant light handle for downstream type compatibility,
+  // plus shared roof detail profiles used by the remaining 4 buildings.
   // =========================================================================
   const pav = new THREE.Group();
-  const pavX = 10.0;
-  const pavZ = -4.8;
-  const pavScale = 1.18;
-  const pavBaseY = terrainHeightAt(pavX, pavZ);
-  pav.position.set(pavX, pavBaseY, pavZ);
-  pav.rotation.y = -0.48; // balanced symmetric mid-east lakeside orientation
-  pav.scale.setScalar(pavScale);
+  pav.visible = false;
+  const lanternLight = new THREE.PointLight(0xffb45c, 0.0, 1, 2);
+  lanternLight.visible = false;
 
-  // Lower carved stone terrace plinth (seats cleanly below terrain)
-  const lowerPlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.26, 0.58, 5.26)), graniteMat);
-  lowerPlinth.position.y = -0.02;
-  lowerPlinth.castShadow = quality.enableShadows;
-  lowerPlinth.receiveShadow = quality.enableShadows;
-  pav.add(lowerPlinth);
-
-  // Recessed upper stone podium molding (须弥座台基)
-  const upperPlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.64, 0.34, 4.64)), plinthStoneMat);
-  upperPlinth.position.y = 0.42;
-  upperPlinth.castShadow = quality.enableShadows;
-  upperPlinth.receiveShadow = quality.enableShadows;
-  pav.add(upperPlinth);
-
-  // Grooved cedar plank floor deck + edge trim
-  const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.26, 0.12, 4.26)), cedarDeckMat);
-  deck.position.y = 0.64;
-  deck.receiveShadow = quality.enableShadows;
-  pav.add(deck);
-
-  // 3 Wide carved granite entrance steps facing garden path + side cheek curbs
-  for (let s = 0; s < 3; s++) {
-    const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.16, 0.44)), plinthStoneMat);
-    step.position.set(0, 0.48 - s * 0.16, 2.48 + s * 0.42);
-    step.receiveShadow = quality.enableShadows;
-    pav.add(step);
-  }
-  for (const side of [-1.12, 1.12]) {
-    const cheek = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.17, 0.42, 1.36)), graniteMat);
-    cheek.position.set(side, 0.32, 2.86);
-    cheek.rotation.x = 0.34;
-    pav.add(cheek);
-  }
-
-  // Carved stone drum column bases (LatheGeometry 柱础) + 4 Rosewood Pillars
-  const drumProfile = [
-    new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.24, 0.0),
-    new THREE.Vector2(0.24, 0.06),
-    new THREE.Vector2(0.21, 0.1),
-    new THREE.Vector2(0.19, 0.16),
-    new THREE.Vector2(0.15, 0.19),
-    new THREE.Vector2(0.0, 0.19),
-  ];
-  const drumGeo = trackGeo(new THREE.LatheGeometry(drumProfile, 16));
-  const pillarGeo = trackGeo(new THREE.CylinderGeometry(0.115, 0.138, 2.76, 16));
-
-  const mainCols: Array<[number, number]> = [
-    [-1.68, -1.68],
-    [1.68, -1.68],
-    [-1.68, 1.68],
-    [1.68, 1.68],
-  ];
-  for (const [cx, cz] of mainCols) {
-    const drum = new THREE.Mesh(drumGeo, plinthStoneMat);
-    drum.position.set(cx, 0.7, cz);
-    pav.add(drum);
-
-    const col = new THREE.Mesh(pillarGeo, rosewoodMat);
-    col.position.set(cx, 2.15, cz);
-    col.castShadow = quality.enableShadows;
-    pav.add(col);
-  }
-
-  // Carved lakeside balustrade benches (美人靠) along West, North, and East bays
-  const railBarGeo = trackGeo(new THREE.BoxGeometry(3.26, 0.09, 0.13));
-  const seatPlankGeo = trackGeo(new THREE.BoxGeometry(3.06, 0.08, 0.46));
-  const spindleGeo = trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.46, 6));
-
-  const addBayBalustrade = (rotY: number) => {
-    const bay = new THREE.Group();
-    bay.rotation.y = rotY;
-    const topRail = new THREE.Mesh(railBarGeo, rosewoodMat);
-    topRail.position.set(0, 1.38, -1.68);
-    bay.add(topRail);
-
-    const midRail = new THREE.Mesh(railBarGeo, rosewoodMat);
-    midRail.position.set(0, 0.96, -1.68);
-    bay.add(midRail);
-
-    const seat = new THREE.Mesh(seatPlankGeo, cedarDeckMat);
-    seat.position.set(0, 0.94, -1.46);
-    bay.add(seat);
-
-    for (let k = -4; k <= 4; k++) {
-      const sp = new THREE.Mesh(spindleGeo, rosewoodMat);
-      sp.position.set(k * 0.32, 1.17, -1.68);
-      bay.add(sp);
-    }
-    pav.add(bay);
-  };
-  addBayBalustrade(0);
-  addBayBalustrade(Math.PI / 2);
-  addBayBalustrade(-Math.PI / 2);
-
-  // Upper eave tie-beams (额枋), stepped Dougong brackets (斗拱) & carved arch braces (雀替)
-  const beamXGeo = trackGeo(new THREE.BoxGeometry(3.92, 0.18, 0.16));
-  const beamZGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.18, 3.92));
-  const lowerBeamXGeo = trackGeo(new THREE.BoxGeometry(3.46, 0.1, 0.11));
-  const lowerBeamZGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.1, 3.46));
-  const bracketBaseGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.1, 0.28));
-  const bracketTopGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.11, 0.42));
-  const corbelGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.18, 0.08));
-
-  for (const z of [-1.68, 1.68]) {
-    const b = new THREE.Mesh(beamXGeo, rosewoodMat);
-    b.position.set(0, 3.44, z);
-    pav.add(b);
-    const lb = new THREE.Mesh(lowerBeamXGeo, cedarDeckMat);
-    lb.position.set(0, 3.16, z);
-    pav.add(lb);
-  }
-  for (const x of [-1.68, 1.68]) {
-    const b = new THREE.Mesh(beamZGeo, rosewoodMat);
-    b.position.set(x, 3.44, 0);
-    pav.add(b);
-    const lb = new THREE.Mesh(lowerBeamZGeo, cedarDeckMat);
-    lb.position.set(x, 3.16, 0);
-    pav.add(lb);
-  }
-  for (const [cx, cz] of mainCols) {
-    const br1 = new THREE.Mesh(bracketBaseGeo, rosewoodMat);
-    br1.position.set(cx, 3.55, cz);
-    pav.add(br1);
-    const br2 = new THREE.Mesh(bracketTopGeo, bronzeMat);
-    br2.position.set(cx, 3.63, cz);
-    pav.add(br2);
-
-    // Carved corner braces along both tie-beam axes
-    const c1 = new THREE.Mesh(corbelGeo, cedarDeckMat);
-    c1.position.set(cx - Math.sign(cx) * 0.24, 3.28, cz);
-    pav.add(c1);
-    const c2 = new THREE.Mesh(corbelGeo, cedarDeckMat);
-    c2.position.set(cx, 3.28, cz - Math.sign(cz) * 0.24);
-    c2.rotation.y = Math.PI / 2;
-    pav.add(c2);
-  }
-
-  // Radiating wooden eave rafters beneath lower roof
-  const rafterGeo = trackGeo(new THREE.BoxGeometry(0.055, 0.06, 1.78));
-  for (let side = 0; side < 4; side++) {
-    for (let r = -4; r <= 4; r++) {
-      const rafter = new THREE.Mesh(rafterGeo, cedarDeckMat);
-      const ang = side * (Math.PI / 2);
-      const localX = r * 0.44;
-      const localZ = 2.04;
-      rafter.position.set(
-        localX * Math.cos(ang) - localZ * Math.sin(ang),
-        3.56,
-        localX * Math.sin(ang) + localZ * Math.cos(ang)
-      );
-      rafter.rotation.y = ang;
-      rafter.rotation.x = 0.24;
-      pav.add(rafter);
-    }
-  }
-
-  // Lower sweeping concave roof (飞檐翘角) + 4 diagonal curved ridge beams + eave-edge wadang tile discs
-  const lowerRoofSpan = 2.88;
-  const lowerRoofHeight = 1.24;
-  const lowerRoofLift = 0.46;
-  const lowerRoofGeo = trackGeo(createSweepingPagodaRoofGeo(lowerRoofSpan, lowerRoofHeight, lowerRoofLift, 18, 20));
-  const lowerRoof = new THREE.Mesh(lowerRoofGeo, ceramicTileMat);
-  lowerRoof.position.y = 3.5;
-  lowerRoof.castShadow = quality.enableShadows;
-  lowerRoof.receiveShadow = quality.enableShadows;
-  pav.add(lowerRoof);
-
-  const lowerRidgeGeo = trackGeo(createHipRidgeGeo(lowerRoofSpan, lowerRoofHeight, lowerRoofLift, 0.056));
-  for (let q = 0; q < 4; q++) {
-    const ridge = new THREE.Mesh(lowerRidgeGeo, ridgeStoneMat);
-    ridge.position.y = 3.5;
-    ridge.rotation.y = q * (Math.PI / 2);
-    pav.add(ridge);
-  }
-
-  // Sculpted eave-end circular Wadang (瓦当) tile caps along lower roof eaves
   const wadangGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 8));
   wadangGeo.rotateX(Math.PI / 2);
-  for (let q = 0; q < 4; q++) {
-    const ang = q * (Math.PI / 2);
-    const cosA = Math.cos(ang);
-    const sinA = Math.sin(ang);
-    for (let k = -9; k <= 9; k++) {
-      const u = k / 9.5;
-      const sx = u * lowerRoofSpan;
-      const sz = lowerRoofSpan;
-      const yLift = Math.pow(Math.abs(u), 2.1) * lowerRoofLift;
-      const cap = new THREE.Mesh(wadangGeo, ridgeStoneMat);
-      cap.position.set(sx * cosA - sz * sinA, 3.49 + yLift, sx * sinA + sz * cosA);
-      cap.rotation.y = ang;
-      pav.add(cap);
-    }
-  }
-
-  // Architectural 8-post carved clerestory collar drum (重檐镂空腰阁) between lower & upper tiers
-  const clerestoryGroup = new THREE.Group();
-  clerestoryGroup.position.y = 4.46;
-  const clerestoryCore = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.56, 0.46, 1.56)), plasterWallMat);
-  clerestoryGroup.add(clerestoryCore);
-  const clPostGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.56, 0.11));
-  for (const px of [-0.84, 0, 0.84]) {
-    for (const pz of [-0.84, 0, 0.84]) {
-      if (px === 0 && pz === 0) continue;
-      const cp = new THREE.Mesh(clPostGeo, rosewoodMat);
-      cp.position.set(px, 0, pz);
-      clerestoryGroup.add(cp);
-    }
-  }
-  const clRing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.84, 0.11, 1.84)), rosewoodMat);
-  clRing.position.y = 0.24;
-  clerestoryGroup.add(clRing);
-  pav.add(clerestoryGroup);
-
-  // Upper sweeping concave roof (重檐顶) + 4 upper hip ridges + upper wadang caps
-  const upperRoofSpan = 1.68;
-  const upperRoofHeight = 0.94;
-  const upperRoofLift = 0.36;
-  const upperRoofGeo = trackGeo(createSweepingPagodaRoofGeo(upperRoofSpan, upperRoofHeight, upperRoofLift, 14, 16));
-  const upperRoof = new THREE.Mesh(upperRoofGeo, ceramicTileMat);
-  upperRoof.position.y = 4.64;
-  upperRoof.castShadow = quality.enableShadows;
-  pav.add(upperRoof);
-
-  const upperRidgeGeo = trackGeo(createHipRidgeGeo(upperRoofSpan, upperRoofHeight, upperRoofLift, 0.044));
-  for (let q = 0; q < 4; q++) {
-    const ridge = new THREE.Mesh(upperRidgeGeo, ridgeStoneMat);
-    ridge.position.y = 4.64;
-    ridge.rotation.y = q * (Math.PI / 2);
-    pav.add(ridge);
-  }
-
-  for (let q = 0; q < 4; q++) {
-    const ang = q * (Math.PI / 2);
-    const cosA = Math.cos(ang);
-    const sinA = Math.sin(ang);
-    for (let k = -5; k <= 5; k++) {
-      const u = k / 5.5;
-      const sx = u * upperRoofSpan;
-      const sz = upperRoofSpan;
-      const yLift = Math.pow(Math.abs(u), 2.1) * upperRoofLift;
-      const cap = new THREE.Mesh(wadangGeo, ridgeStoneMat);
-      cap.position.set(sx * cosA - sz * sinA, 4.63 + yLift, sx * sinA + sz * cosA);
-      cap.rotation.y = ang;
-      pav.add(cap);
-    }
-  }
-
-  // Multi-part turned bronze lotus finial (宝顶 LatheGeometry)
   const finialProfile = [
     new THREE.Vector2(0.0, 0.0),
     new THREE.Vector2(0.22, 0.0),
@@ -916,66 +667,6 @@ export function createParadiseArchitecture(
     new THREE.Vector2(0.025, 0.58),
     new THREE.Vector2(0.0, 0.72),
   ];
-  const finial = new THREE.Mesh(trackGeo(new THREE.LatheGeometry(finialProfile, 16)), bronzeMat);
-  finial.position.y = 5.5;
-  pav.add(finial);
-
-  // Hanging Silk-Paper & Bronze Palace Lantern inside pavilion
-  const lanternCord = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.55, 6)), bronzeMat);
-  lanternCord.position.set(0, 3.22, 0);
-  pav.add(lanternCord);
-
-  const lanternCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.22, 0.11, 8)), bronzeMat);
-  lanternCap.position.set(0, 2.94, 0);
-  pav.add(lanternCap);
-
-  const lanternBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 0.12, 0.32, 8)), lanternGlassMat);
-  lanternBody.position.set(0, 2.74, 0);
-  pav.add(lanternBody);
-
-  const lanternBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.12, 0.06, 0.08, 8)), bronzeMat);
-  lanternBase.position.set(0, 2.54, 0);
-  pav.add(lanternBase);
-
-  const lanternLight = new THREE.PointLight(0xffb45c, 0.0, 16, 1.65);
-  lanternLight.position.set(0, 2.7, 0);
-  pav.add(lanternLight);
-
-  // Classical Music Stage inside Pavilion: Carved Guqin Table & 7-String Zither
-  const musicTableTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.52, 0.07, 0.58)), rosewoodMat);
-  musicTableTop.position.set(0, 1.32, -0.32);
-  musicTableTop.castShadow = quality.enableShadows;
-  pav.add(musicTableTop);
-  const tableLegGeo = trackGeo(new THREE.BoxGeometry(0.07, 0.62, 0.48));
-  for (const tx of [-0.62, 0.62]) {
-    const leg = new THREE.Mesh(tableLegGeo, rosewoodMat);
-    leg.position.set(tx, 1.0, -0.32);
-    pav.add(leg);
-  }
-  const guqinBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.055, 0.22)), charredCedarMat);
-  guqinBody.position.set(0, 1.385, -0.32);
-  pav.add(guqinBody);
-  const guqinTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.014, 0.14)), bronzeMat);
-  guqinTrim.position.set(0, 1.42, -0.32);
-  pav.add(guqinTrim);
-
-  // Grounded garden standing signpost placed cleanly beside the Music Pavilion
-  const musicSign = createStandingSignpost({
-    title: '音乐馆',
-    icon: 'music',
-    worldX: 12.9,
-    worldZ: -4.2,
-    boardW: 2.45,
-    boardH: 0.84,
-    postH: 2.3,
-    bgHex: '#2f1317',
-    borderHex: '#e6c677',
-    textHex: '#fffcf5',
-    emissiveHex: 0xffe4aa,
-  });
-  const musicPortalGroup = new THREE.Group();
-  musicPortalGroup.add(pav, musicSign.group);
-  group.add(musicPortalGroup);
 
   // =========================================================================
   // 2. Realistic Bank-to-Bank Arched Timber & Granite Bridge (连岸石基木拱桥)
@@ -1201,7 +892,7 @@ export function createParadiseArchitecture(
     group.add(lg);
   };
 
-  // Place warm stone lanterns flanking both ends of the bridge and the pavilion approach
+  // Place warm stone lanterns flanking both ends of the bridge
   buildStoneLantern(
     BRIDGE_CONFIG.bankAX + BRIDGE_CONFIG.axisZ * 2.1 - BRIDGE_CONFIG.axisX * 0.9,
     BRIDGE_CONFIG.bankAZ - BRIDGE_CONFIG.axisX * 2.1 - BRIDGE_CONFIG.axisZ * 0.9
@@ -1210,7 +901,6 @@ export function createParadiseArchitecture(
     BRIDGE_CONFIG.bankBX - BRIDGE_CONFIG.axisZ * 2.0 + BRIDGE_CONFIG.axisX * 0.9,
     BRIDGE_CONFIG.bankBZ + BRIDGE_CONFIG.axisX * 2.0 + BRIDGE_CONFIG.axisZ * 0.9
   );
-  buildStoneLantern(8.8, -8.2);
 
   // =========================================================================
   // 4. Natural Shoreline Accent Boulders (trimmed cleanly — waterfall gorge rocks live in paradiseTerrain)
@@ -2214,9 +1904,6 @@ export function createParadiseArchitecture(
   const phonePortalGroup = new THREE.Group();
   phonePortalGroup.add(phoneBoothGroup, phoneSign.group);
   group.add(phonePortalGroup);
-
-  // Keep the scenic pavilion quiet without a music signpost on the main screen
-  musicSign.group.visible = false;
 
   const portals: ArchitecturePortal[] = [
     {

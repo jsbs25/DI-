@@ -70,7 +70,7 @@ export async function handleReaderFontsCssRoute(_req: express.Request, res: expr
           'User-Agent': CHROME_UA,
           Accept: 'text/css,*/*;q=0.1',
         },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(2500),
       });
       if (!response.ok) continue;
       const rawCss = await response.text();

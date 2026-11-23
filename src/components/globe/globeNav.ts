@@ -1,23 +1,34 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Home,
-  BookOpen,
-  Music2,
-  GraduationCap,
   Sparkles,
-  Phone,
+  MessageCircle,
+  GraduationCap,
+  BookOpen,
 } from 'lucide-react';
 
-export type DockItem = { id: string; tab: string; icon: LucideIcon; labelZh: string; labelEn: string; group?: string };
+export type DockItem = {
+  id: string;
+  tab: string;
+  icon: LucideIcon;
+  labelZh: string;
+  labelEn: string;
+  labelAr: string;
+  group?: string;
+};
 
-// Unified streamlined navigation: Home + five core portals
+// Unified 4 core pillars matching HomeBottomNav exactly (ONE AI · 通讯 · 语言中心 · 图书馆)
+export const CORE_PILLAR_NAV: DockItem[] = [
+  { id: 'aihub', tab: 'aihub', icon: Sparkles, labelZh: 'ONE AI', labelEn: 'ONE AI', labelAr: 'الذكاء', group: 'core' },
+  { id: 'messages', tab: 'chat', icon: MessageCircle, labelZh: '通讯', labelEn: 'Connect', labelAr: 'التواصل', group: 'core' },
+  { id: 'learning', tab: 'arabic-learning', icon: GraduationCap, labelZh: '语言中心', labelEn: 'Language', labelAr: 'اللغات', group: 'core' },
+  { id: 'library', tab: 'library', icon: BookOpen, labelZh: '图书馆', labelEn: 'Library', labelAr: 'المكتبة', group: 'core' },
+];
+
+// Mobile subpage dock: Home + the exact same 4 core pillars
 export const DOCK_ITEMS: DockItem[] = [
-  { id: 'home', tab: 'globe', icon: Home, labelZh: '首页', labelEn: 'Home', group: 'core' },
-  { id: 'library', tab: 'library', icon: BookOpen, labelZh: '图书馆', labelEn: 'Library', group: 'core' },
-  { id: 'music', tab: 'venus', icon: Music2, labelZh: '音乐馆', labelEn: 'Music', group: 'core' },
-  { id: 'learning', tab: 'arabic-learning', icon: GraduationCap, labelZh: '语言中心', labelEn: 'Language', group: 'core' },
-  { id: 'aihub', tab: 'aihub', icon: Sparkles, labelZh: 'AI 中心', labelEn: 'ONE AI', group: 'core' },
-  { id: 'messages', tab: 'chat', icon: Phone, labelZh: '通讯', labelEn: 'Messages', group: 'core' },
+  { id: 'home', tab: 'globe', icon: Home, labelZh: '主页', labelEn: 'Home', labelAr: 'الرئيسية', group: 'core' },
+  ...CORE_PILLAR_NAV,
 ];
 
 export const MORE_ITEMS: DockItem[] = [];

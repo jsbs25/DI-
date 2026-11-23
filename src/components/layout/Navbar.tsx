@@ -21,7 +21,9 @@ import {
   BellRing,
   KeyRound,
   Crown,
+  Film,
 } from 'lucide-react';
+import { CORE_PILLAR_NAV } from '../globe/globeNav.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
@@ -53,6 +55,7 @@ interface NavbarProps {
   onOpenKnowledge?: (nodeId: string) => void;
   onReplayIntro?: () => void;
   onOpenCommand?: () => void;
+  onOpenPromoFilm?: () => void;
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
@@ -92,6 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOnboarding,
   onToggleLocationPrivacy,
   onReplayIntro,
+  onOpenPromoFilm,
 }) => {
   const isGardenHome = currentTab === 'globe';
   const agentSnap = useAgentUiState();
@@ -267,7 +271,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {/* Column 2 (Center): Incorporated Live Clock/Location/Weather Slot on Home; Centered Active Workspace Title in Sub-Modules */}
+          {/* Column 2 (Center): Live Clock/Weather Slot on Home; Unified 4-Pillar Nav Bar (Desktop) & Crisp Title (Mobile) inside Sub-Modules */}
           <div className="flex min-w-0 items-center justify-center justify-self-center">
             {isGardenHome ? (
               <div
@@ -275,15 +279,44 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="flex min-w-0 items-center justify-center"
               />
             ) : (
-              SUBPAGE_TITLES[currentTab] && (
-                <h1 className="truncate max-w-[9rem] sm:max-w-[16rem] md:max-w-[22rem] text-center text-[13.5px] sm:text-[14.5px] font-semibold tracking-tight text-[#0b192c] dark:text-[#eef6ff]">
-                  {lang === 'ar'
-                    ? SUBPAGE_TITLES[currentTab].ar
-                    : lang === 'en'
-                      ? SUBPAGE_TITLES[currentTab].en
-                      : SUBPAGE_TITLES[currentTab].zh}
-                </h1>
-              )
+              <>
+                <nav
+                  aria-label={lang === 'zh' ? '核心功能导航' : 'Primary feature navigation'}
+                  className="hidden md:flex items-center gap-1 rounded-xl border border-sky-900/10 dark:border-sky-300/18 bg-white/55 dark:bg-[#071428]/70 p-1"
+                >
+                  {CORE_PILLAR_NAV.map((item) => {
+                    const Icon = item.icon;
+                    const active = currentTab === item.tab;
+                    const labelText =
+                      lang === 'ar' ? item.labelAr : lang === 'en' ? item.labelEn : item.labelZh;
+                    return (
+                      <button
+                        key={item.tab}
+                        type="button"
+                        onClick={() => onSelectTab(item.tab)}
+                        aria-current={active ? 'page' : undefined}
+                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-sky-600 text-white dark:bg-sky-400/22 dark:text-sky-200 shadow-xs'
+                            : 'text-[#28405c] dark:text-slate-300 hover:bg-sky-500/10 dark:hover:bg-sky-300/10 hover:text-[#0b192c] dark:hover:text-white'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{labelText}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+                {SUBPAGE_TITLES[currentTab] && (
+                  <h1 className="md:hidden truncate max-w-[9.5rem] sm:max-w-[14rem] text-center text-[13.5px] font-semibold tracking-tight text-[#0b192c] dark:text-[#eef6ff]">
+                    {lang === 'ar'
+                      ? SUBPAGE_TITLES[currentTab].ar
+                      : lang === 'en'
+                        ? SUBPAGE_TITLES[currentTab].en
+                        : SUBPAGE_TITLES[currentTab].zh}
+                  </h1>
+                )}
+              </>
             )}
           </div>
 
@@ -316,14 +349,28 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
+            {onOpenPromoFilm && (
+              <button
+                type="button"
+                onClick={onOpenPromoFilm}
+                title={lang === 'en' ? 'Watch Official Promo Film' : '观看官方高清宣传片'}
+                className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors active:scale-[0.97] cursor-pointer shrink-0 ${subtleBorderBtn}`}
+              >
+                <Film className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-300" />
+                <span className="whitespace-nowrap">
+                  {lang === 'en' ? 'Film' : '宣传片'}
+                </span>
+              </button>
+            )}
+
             {currentUser?.isBoss && onOpenBossKeys && (
               <button
                 type="button"
                 onClick={onOpenBossKeys}
                 title={lang === 'zh' ? 'Boss 钥匙码管理（生成 1月/2月/3月/1年解锁码）' : 'Boss Unlock Key Manager'}
-                className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/16 px-2.5 text-[11.5px] font-semibold text-amber-200 transition hover:bg-amber-400/26 active:scale-[0.97] cursor-pointer shrink-0"
+                className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/16 px-2.5 text-[11.5px] font-semibold text-amber-700 dark:text-amber-200 transition hover:bg-amber-400/26 active:scale-[0.97] cursor-pointer shrink-0"
               >
-                <KeyRound className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                <KeyRound className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
                 <span className="whitespace-nowrap">{lang === 'en' ? 'Keys' : '钥匙码'}</span>
               </button>
             )}
