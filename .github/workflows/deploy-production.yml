@@ -1,0 +1,162 @@
+name: Deploy EARTH ONE to Production (Enzonic Node 11)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      force_sync_deps:
+        description: '强制全量同步 node_modules 到 SFTP 服务器（默认仅在 package.json 变化时同步）'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-earth-one-production
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build, Deploy & Healthcheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: TypeScript lint check
+        run: npm run lint
+
+      - name: Build production frontend bundle
+        env:
+          VITE_BASE: /
+        run: npm run build
+
+      - name: Determine deployment transport mode
+        id: mode
+        shell: bash
+        env:
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          DEPLOY_MODE: ${{ secrets.DEPLOY_MODE }}
+        run: |
+          if [[ "$DEPLOY_MODE" == "ssh" ]] || [[ -z "$SFTP_HOST" && -n "$SSH_HOST" && -n "$SSH_USERNAME" ]]; then
+            echo "transport=ssh" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$SFTP_HOST" && -n "$SFTP_USERNAME" ]]; then
+            echo "transport=sftp" >> "$GITHUB_OUTPUT"
+          else
+            echo "transport=unconfigured" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate deployment secrets configured
+        if: steps.mode.outputs.transport == 'unconfigured'
+        shell: bash
+        run: |
+          echo "::error::未检测到服务器部署凭据（GitHub Secrets）。请在仓库 Settings → Secrets and variables → Actions 中配置以下任一模式凭据："
+          echo "  模式 A（Enzonic / Pterodactyl 推荐 · SFTP + 面板重启）："
+          echo "    - SFTP_HOST, SFTP_PORT (默认 2022), SFTP_USERNAME, SFTP_PASSWORD (或 SFTP_PRIVATE_KEY)"
+          echo "    - PANEL_URL, PANEL_API_KEY, PANEL_SERVER_ID"
+          echo "  模式 B（标准 VPS · SSH + rsync）："
+          echo "    - SSH_HOST, SSH_PORT (默认 22), SSH_USERNAME, SSH_PRIVATE_KEY (或 SSH_PASSWORD)"
+          echo "    - DEPLOY_REMOTE_DIR (例如 /var/www/earthone)"
+          exit 1
+
+      - name: Prepare protected deploy staging bundle
+        shell: bash
+        run: |
+          rm -rf _deploy_stage
+          mkdir -p _deploy_stage
+
+          # Copy ONLY application code & built assets (NEVER .env, server_data, uploads, or DBs)
+          for item in dist server server.ts src public data index.html package.json package-lock.json tsconfig.json vite.config.ts metadata.json .env.example; do
+            if [ -e "$item" ]; then
+              cp -a "$item" "_deploy_stage/$item"
+            fi
+          done
+
+          # Double-check zero protected user files entered staging
+          rm -rf _deploy_stage/server_data _deploy_stage/uploads _deploy_stage/var_data _deploy_stage/.git
+          rm -f _deploy_stage/.env _deploy_stage/.env.local _deploy_stage/.env.production _deploy_stage/.env.development
+          rm -f _deploy_stage/server_data.json* _deploy_stage/data/vocabulary_bank.json
+          find _deploy_stage -maxdepth 3 \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.sqlite' -o -name '*.one_ai_master_key*' \) -delete
+
+      - name: Prepare production node_modules for SFTP deployment
+        if: steps.mode.outputs.transport == 'sftp' && secrets.SYNC_NODE_MODULES != 'false'
+        shell: bash
+        run: |
+          cd _deploy_stage
+          npm install --omit=dev --no-audit --no-fund
+          if [ ! -x node_modules/.bin/tsx ]; then
+            npm install --no-save tsx --no-audit --no-fund
+          fi
+
+      - name: Deploy via SFTP (protected user data preserved)
+        if: steps.mode.outputs.transport == 'sftp'
+        shell: bash
+        env:
+          STAGE_DIR: _deploy_stage
+          DEPLOY_REMOTE_DIR: ${{ secrets.DEPLOY_REMOTE_DIR }}
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_PORT: ${{ secrets.SFTP_PORT || '2022' }}
+          SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
+          SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+          SFTP_PRIVATE_KEY: ${{ secrets.SFTP_PRIVATE_KEY }}
+          SYNC_NODE_MODULES: ${{ secrets.SYNC_NODE_MODULES || 'true' }}
+          FORCE_SYNC_DEPS: ${{ inputs.force_sync_deps }}
+          SFTP_CLIENT_MODULE: /tmp/deploy-tools/node_modules/ssh2-sftp-client
+        run: |
+          mkdir -p /tmp/deploy-tools
+          npm --prefix /tmp/deploy-tools install --no-save --no-audit --no-fund ssh2-sftp-client
+          node .github/scripts/deploy-sftp.mjs
+
+      - name: Restart Node.js via Enzonic / Pterodactyl Panel API
+        if: steps.mode.outputs.transport == 'sftp'
+        env:
+          PANEL_URL: ${{ secrets.PANEL_URL }}
+          PANEL_API_KEY: ${{ secrets.PANEL_API_KEY }}
+          PANEL_SERVER_ID: ${{ secrets.PANEL_SERVER_ID }}
+        run: node .github/scripts/panel-restart.mjs
+
+      - name: Deploy & restart via SSH + rsync
+        if: steps.mode.outputs.transport == 'ssh'
+        shell: bash
+        env:
+          STAGE_DIR: _deploy_stage
+          DEPLOY_REMOTE_DIR: ${{ secrets.DEPLOY_REMOTE_DIR }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          APP_PORT: '26027'
+          DEPLOY_RESTART_CMD: ${{ secrets.DEPLOY_RESTART_CMD }}
+        run: |
+          if ! command -v sshpass >/dev/null 2>&1 || ! command -v rsync >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq rsync sshpass
+          fi
+          chmod +x .github/scripts/deploy-ssh.sh
+          bash .github/scripts/deploy-ssh.sh
+
+      - name: Verify live production website health
+        env:
+          DEPLOY_HEALTHCHECK_URL: ${{ secrets.DEPLOY_HEALTHCHECK_URL || 'https://www.xn--dqry4os3s3gb.com' }}
+        run: node .github/scripts/healthcheck.mjs
