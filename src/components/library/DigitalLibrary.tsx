@@ -67,7 +67,6 @@ interface DigitalLibraryProps {
   focusBookAutoRead?: boolean;
   /** Driven by One. voice AI: searches & immediately opens the matched book reader cleanly on mobile and desktop. */
   quickAction?: LibraryAgentAction | null;
-  onOpenPromoFilm?: () => void;
 }
 
 interface OnlineLibraryResult {
@@ -142,7 +141,7 @@ const SHELF_TABS: { id: BookshelfStatus | 'all'; label: string }[] = [
   { id: 'favorite', label: '收藏' }
 ];
 
-export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUser, focusBookId, focusBookSeq, focusBookAutoRead, quickAction, onOpenPromoFilm }) => {
+export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUser, focusBookId, focusBookSeq, focusBookAutoRead, quickAction }) => {
   // ---- View routing ----
   const [view, setView] = useState<'home' | 'category' | 'detail' | 'shelf' | 'vocab' | 'admin'>('home');
   const [activeCategory, setActiveCategory] = useState<string>('all');
@@ -1876,18 +1875,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
             <p className="mt-2.5 text-sm leading-relaxed text-[var(--color-one-text-muted)]">
               直通全球公开典籍与阿拉伯语原版书库，拖入或导入任意文档、代码与软件包即可秒开精排并启用 ONE AI 阅读。
             </p>
-            {onOpenPromoFilm && (
-              <div className="mt-3 flex justify-center">
-                <button
-                  type="button"
-                  onClick={onOpenPromoFilm}
-                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--color-one-accent)] transition hover:underline"
-                >
-                  <Film className="h-3.5 w-3.5 shrink-0" />
-                  <span>{lang === 'en' ? 'Watch Library & Platform Film' : '观看图书馆与四境殿堂高清宣传片'}</span>
-                </button>
-              </div>
-            )}
 
             {/* Clean Single Search Field */}
             <div className="mt-6">
@@ -1948,14 +1935,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                     </button>
                   </React.Fragment>
                 ))}
-                <span className="text-[var(--color-one-border-strong)]">·</span>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new Event('one-open-promo-film'))}
-                  className="cursor-pointer font-medium text-[var(--color-one-accent)] transition hover:underline"
-                >
-                  观看图书馆高清宣传片
-                </button>
               </div>
             </div>
 

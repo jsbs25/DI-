@@ -55,7 +55,6 @@ interface NavbarProps {
   onOpenKnowledge?: (nodeId: string) => void;
   onReplayIntro?: () => void;
   onOpenCommand?: () => void;
-  onOpenPromoFilm?: () => void;
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
@@ -95,7 +94,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOnboarding,
   onToggleLocationPrivacy,
   onReplayIntro,
-  onOpenPromoFilm,
 }) => {
   const isGardenHome = currentTab === 'globe';
   const agentSnap = useAgentUiState();
@@ -347,20 +345,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
                 <span className="hidden md:inline">{batteryState.level}%</span>
               </div>
-            )}
-
-            {onOpenPromoFilm && (
-              <button
-                type="button"
-                onClick={onOpenPromoFilm}
-                title={lang === 'en' ? 'Watch Official Promo Film' : '观看官方高清宣传片'}
-                className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors active:scale-[0.97] cursor-pointer shrink-0 ${subtleBorderBtn}`}
-              >
-                <Film className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-300" />
-                <span className="whitespace-nowrap">
-                  {lang === 'en' ? 'Film' : '宣传片'}
-                </span>
-              </button>
             )}
 
             {currentUser?.isBoss && onOpenBossKeys && (

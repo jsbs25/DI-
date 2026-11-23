@@ -19,7 +19,6 @@ import { CinematicIntro } from './components/intro/CinematicIntro.tsx';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
-import { PromoFilmModal } from './components/brand/PromoFilmModal.tsx';
 import { PlayerProvider } from './music/PlayerContext.tsx';
 import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifications.ts';
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
@@ -98,18 +97,6 @@ export default function App() {
     return 'globe';
   });
   const [searchQuery, setSearchQuery] = useState('');
-  const [isPromoFilmOpen, setIsPromoFilmOpen] = useState<boolean>(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('promo') === '1';
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    const onOpenPromo = () => setIsPromoFilmOpen(true);
-    window.addEventListener('one-open-promo-film', onOpenPromo);
-    return () => window.removeEventListener('one-open-promo-film', onOpenPromo);
-  }, []);
   const [browserInitialQuery, setBrowserInitialQuery] = useState<string | null>(() =>
     window.location.pathname === '/jupiter/search' ? new URLSearchParams(window.location.search).get('q') : null
   );
@@ -678,7 +665,6 @@ export default function App() {
         onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }}
         onReplayIntro={() => { setIntroGestureUnlocked(true); setShowIntro(true); }}
         onOpenCommand={() => setCommandOpen(true)}
-        onOpenPromoFilm={() => setIsPromoFilmOpen(true)}
       />
 
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} />
@@ -750,7 +736,7 @@ export default function App() {
           onMobileChatChange={handleMobileChatChange}
         />
         {currentTab === 'aihub' && <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><AIHub lang={lang} /></div>}
-        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}><div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><DigitalLibrary lang={lang} currentUser={currentUser} focusBookId={libraryFocusBookId} focusBookSeq={libraryFocusSeq} focusBookAutoRead={libraryFocusAutoRead} quickAction={libraryQuickAction} onOpenPromoFilm={() => setIsPromoFilmOpen(true)} /></div></div>
+        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}><div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><DigitalLibrary lang={lang} currentUser={currentUser} focusBookId={libraryFocusBookId} focusBookSeq={libraryFocusSeq} focusBookAutoRead={libraryFocusAutoRead} quickAction={libraryQuickAction} /></div></div>
         {currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
           <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]">
@@ -921,12 +907,6 @@ export default function App() {
           </div>
         </footer>
       )}
-      <PromoFilmModal
-        isOpen={isPromoFilmOpen}
-        onClose={() => setIsPromoFilmOpen(false)}
-        lang={lang}
-        onJumpToFeature={(tab: string) => navigateToTab(tab)}
-      />
       <FloatingCommWidget
         lang={lang}
         currentUser={currentUser}
