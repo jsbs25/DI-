@@ -39,14 +39,17 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Wrench,
   X,
 } from 'lucide-react';
 
 interface AIHubProps {
   lang: Language;
+  initialSelfDevGoal?: string;
+  selfDevSeq?: number;
 }
 
-type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate' | 'selfdev';
+type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate' | 'self-dev';
 
 interface Message {
   id: string;
@@ -139,7 +142,7 @@ const FormattedMessageContent: React.FC<{ text: string; isZh: boolean }> = ({ te
   );
 };
 
-export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
+export const AIHub: React.FC<AIHubProps> = ({ lang, initialSelfDevGoal, selfDevSeq }) => {
   const isZh = lang === 'zh';
 
   const [sessionId, setSessionId] = useState<string>(() => {
@@ -155,6 +158,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
   });
 
   const [capabilityMode, setCapabilityMode] = useState<AiCapabilityMode>('general');
+  useEffect(() => {
+    if (selfDevSeq && selfDevSeq > 0) {
+      setCapabilityMode('self-dev');
+    }
+  }, [selfDevSeq]);
   const [promptInput, setPromptInput] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
@@ -164,7 +172,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
   const [isListening, setIsListening] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [canSelfDev, setCanSelfDev] = useState(false);
   const [showAdminConsole, setShowAdminConsole] = useState(false);
 
   const [showMemoryDrawer, setShowMemoryDrawer] = useState(false);
@@ -231,10 +238,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
     fetch('/api/one-ai/quota')
       .then((r) => r.json())
       .then((d) => {
-        if (d?.success) {
-          setIsAdmin(Boolean(d.isAdmin));
-          setCanSelfDev(Boolean(d.canSelfDev));
-        }
+        if (d?.success) setIsAdmin(Boolean(d.isAdmin));
       })
       .catch(() => {});
   }, []);
@@ -386,7 +390,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
   };
 
   const handleSend = async (overrideText?: string, overrideMode?: AiCapabilityMode) => {
-    if ((overrideMode ?? capabilityMode) === 'selfdev') return;
     const textToSend = (overrideText ?? promptInput).trim();
     const imagesToSend = overrideText ? [] : attachedImages;
     const activeMode = overrideMode || capabilityMode;
@@ -406,13 +409,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
       timestamp: nowTime,
     };
 
-    const modePrefixMap: Record<AiCapabilityMode, string> = {
+    const modePrefixMap: Record<Exclude<AiCapabilityMode, 'self-dev'>, string> = {
       general: '',
       deep: isZh ? '请先梳理核心问题与前提，再给出结构清晰、有深度的结论与可执行建议：\n' : 'Analyze step-by-step and provide structured, actionable conclusions:\n',
       code: isZh ? '请以资深工程师标准提供准确、可直接运行的方案与代码，并说明关键边界条件：\n' : 'Respond as a senior software engineer with accurate code and edge-case notes:\n',
       translate: isZh ? '请给出自然地道的专业翻译或润色表达，并简明解释关键用词差异：\n' : 'Provide natural, publication-grade translation or refinement with concise word-choice notes:\n',
-      selfdev: '',
     };
+    const promptPrefix = activeMode === 'self-dev' ? modePrefixMap.code : modePrefixMap[activeMode];
 
     const priorMessages = messages.slice(-16);
     setMessages((prev) => [...prev, userMsg]);
@@ -424,7 +427,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
 
     try {
       const payload: any = {
-        prompt: `${modePrefixMap[activeMode]}${textToSend || (isZh ? '请分析这张图片的内容。' : 'Please analyze this image.')}`,
+        prompt: `${promptPrefix}${textToSend || (isZh ? '请分析这张图片的内容。' : 'Please analyze this image.')}`,
         sessionId,
         channel: 'hub',
         profileKey: getAiProfileKey(),
@@ -556,7 +559,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
     { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Brain },
     { id: 'code', label: isZh ? '代码架构' : 'Code', icon: Code2 },
     { id: 'translate', label: isZh ? '翻译写作' : 'Write', icon: Languages },
-    ...(canSelfDev ? [{ id: 'selfdev' as const, label: isZh ? 'AI 开发' : 'AI Dev', icon: SlidersHorizontal }] : []),
+    { id: 'self-dev', label: isZh ? '自我开发' : 'Self-Dev', icon: Wrench },
   ];
 
   const starters: Array<{ title: string; desc: string; prompt: string; mode: AiCapabilityMode; icon: React.ComponentType<{ className?: string }> }> = [
@@ -681,14 +684,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
         </div>
       </div>
 
-      {capabilityMode === 'selfdev' && canSelfDev ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
-          <div className="mx-auto w-full max-w-[980px]">
-            <SelfDevStudio lang={isZh ? 'zh' : 'en'} />
-          </div>
-        </div>
-      ) : (
-      <>
       {/* Collapsible Long-Term Memory Panel */}
       {showMemoryDrawer && (
         <div className="mx-auto mb-2.5 w-full max-w-[820px] shrink-0 px-3 sm:px-6">
@@ -763,238 +758,249 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
         </div>
       )}
 
-      {/* Main Scrollable Conversation Stage */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6">
-        <div className="mx-auto flex w-full max-w-[780px] flex-col py-4 sm:py-6">
-          {messages.length === 0 ? (
-            <div className="my-auto flex flex-col items-center py-6 sm:py-12 text-center">
-              <h1 className="text-2xl sm:text-[32px] font-semibold tracking-tight text-[var(--color-one-text)] text-balance">
-                {isZh ? '有什么我可以帮你？' : 'How can ONE AI help today?'}
-              </h1>
-              <p className="mt-2 max-w-md text-sm text-[var(--color-one-text-muted)] leading-relaxed">
-                {isZh
-                  ? '统一智能核心，支持深度思考、多语言翻译、代码工程、识图与跨会话记忆。'
-                  : 'Unified intelligence for deep reasoning, translation, code, vision, and persistent memory.'}
-              </p>
+      {capabilityMode === 'self-dev' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+          <div className="mx-auto w-full max-w-[1060px]">
+            <SelfDevStudio
+              isZh={isZh}
+              initialGoal={initialSelfDevGoal}
+              onOpenAdminConsole={() => setShowAdminConsole(true)}
+            />
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Main Scrollable Conversation Stage */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6">
+            <div className="mx-auto flex w-full max-w-[780px] flex-col py-4 sm:py-6">
+              {messages.length === 0 ? (
+                <div className="my-auto flex flex-col items-center py-6 sm:py-12 text-center">
+                  <h1 className="text-2xl sm:text-[32px] font-semibold tracking-tight text-[var(--color-one-text)] text-balance">
+                    {isZh ? '有什么我可以帮你？' : 'How can ONE AI help today?'}
+                  </h1>
+                  <p className="mt-2 max-w-md text-sm text-[var(--color-one-text-muted)] leading-relaxed">
+                    {isZh
+                      ? '统一智能核心，支持深度思考、多语言翻译、代码工程、识图与跨会话记忆。'
+                      : 'Unified intelligence for deep reasoning, translation, code, vision, and persistent memory.'}
+                  </p>
 
-              <div className="mt-8 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 text-left">
-                {starters.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.title}
-                      type="button"
-                      onClick={() => {
-                        setCapabilityMode(item.mode);
-                        void handleSend(item.prompt, item.mode);
-                      }}
-                      className="group flex items-start gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 transition-all hover:border-[var(--color-one-accent)]/50 hover:shadow-xs cursor-pointer"
-                    >
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)] transition-colors">
-                          {item.title}
-                        </div>
-                        <div className="mt-0.5 text-xs text-[var(--color-one-text-muted)] leading-relaxed">
-                          {item.desc}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6 pb-4">
-              {messages.map((msg) => {
-                const isUser = msg.role === 'user';
-                const { thought, answer } = parseThoughtAndAnswer(msg.content, msg.mode);
-                const isThoughtOpen = expandedThoughts[msg.id] ?? false;
-
-                if (isUser) {
-                  return (
-                    <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[85%] sm:max-w-[75%] rounded-[22px] border border-sky-400/28 bg-gradient-to-br from-sky-600/90 to-cyan-600/85 dark:from-sky-500/30 dark:to-cyan-500/20 backdrop-blur-xl px-4 py-3 text-[15px] leading-relaxed text-white dark:text-sky-50 shadow-[0_8px_24px_rgba(3,12,28,0.22)]">
-                        {Array.isArray(msg.images) && msg.images.length > 0 && (
-                          <div className="mb-2 flex flex-wrap gap-2">
-                            {msg.images.map((src, i) => (
-                              <img key={i} src={src} alt="attachment" className="max-h-44 rounded-xl object-cover" />
-                            ))}
-                          </div>
-                        )}
-                        <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-                      </div>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div key={msg.id} className="space-y-2">
-                    <div className="flex items-center gap-2 text-xs text-[var(--color-one-text-dim)]">
-                      <span className="font-semibold text-[var(--color-one-accent)]">ONE AI</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{msg.timestamp}</span>
-                      {msg.recalledMemories && msg.recalledMemories.length > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{isZh ? `关联 ${msg.recalledMemories.length} 条记忆` : `${msg.recalledMemories.length} memories`}</span>
-                        </>
-                      )}
-                    </div>
-
-                    {thought && (
-                      <div className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/70">
+                  <div className="mt-8 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 text-left">
+                    {starters.map((item) => {
+                      const Icon = item.icon;
+                      return (
                         <button
+                          key={item.title}
                           type="button"
-                          onClick={() => setExpandedThoughts((prev) => ({ ...prev, [msg.id]: !isThoughtOpen }))}
-                          className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+                          onClick={() => {
+                            setCapabilityMode(item.mode);
+                            void handleSend(item.prompt, item.mode);
+                          }}
+                          className="group flex items-start gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 transition-all hover:border-[var(--color-one-accent)]/50 hover:shadow-xs cursor-pointer"
                         >
-                          <span>{isZh ? '思考过程' : 'Reasoning trace'}</span>
-                          {isThoughtOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]">
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)] transition-colors">
+                              {item.title}
+                            </div>
+                            <div className="mt-0.5 text-xs text-[var(--color-one-text-muted)] leading-relaxed">
+                              {item.desc}
+                            </div>
+                          </div>
                         </button>
-                        {isThoughtOpen && (
-                          <div className="max-h-56 overflow-y-auto border-t border-[var(--color-one-border)] px-3.5 py-2.5 font-mono text-xs leading-6 text-[var(--color-one-text-muted)] whitespace-pre-wrap">
-                            {thought}
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-6 pb-4">
+                  {messages.map((msg) => {
+                    const isUser = msg.role === 'user';
+                    const { thought, answer } = parseThoughtAndAnswer(msg.content, msg.mode);
+                    const isThoughtOpen = expandedThoughts[msg.id] ?? false;
+
+                    if (isUser) {
+                      return (
+                        <div key={msg.id} className="flex justify-end">
+                          <div className="max-w-[85%] sm:max-w-[75%] rounded-[22px] border border-sky-400/28 bg-gradient-to-br from-sky-600/90 to-cyan-600/85 dark:from-sky-500/30 dark:to-cyan-500/20 backdrop-blur-xl px-4 py-3 text-[15px] leading-relaxed text-white dark:text-sky-50 shadow-[0_8px_24px_rgba(3,12,28,0.22)]">
+                            {Array.isArray(msg.images) && msg.images.length > 0 && (
+                              <div className="mb-2 flex flex-wrap gap-2">
+                                {msg.images.map((src, i) => (
+                                  <img key={i} src={src} alt="attachment" className="max-h-44 rounded-xl object-cover" />
+                                ))}
+                              </div>
+                            )}
+                            <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div key={msg.id} className="space-y-2">
+                        <div className="flex items-center gap-2 text-xs text-[var(--color-one-text-dim)]">
+                          <span className="font-semibold text-[var(--color-one-accent)]">ONE AI</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{msg.timestamp}</span>
+                          {msg.recalledMemories && msg.recalledMemories.length > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{isZh ? `关联 ${msg.recalledMemories.length} 条记忆` : `${msg.recalledMemories.length} memories`}</span>
+                            </>
+                          )}
+                        </div>
+
+                        {thought && (
+                          <div className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/70">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedThoughts((prev) => ({ ...prev, [msg.id]: !isThoughtOpen }))}
+                              className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+                            >
+                              <span>{isZh ? '思考过程' : 'Reasoning trace'}</span>
+                              {isThoughtOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                            </button>
+                            {isThoughtOpen && (
+                              <div className="max-h-56 overflow-y-auto border-t border-[var(--color-one-border)] px-3.5 py-2.5 font-mono text-xs leading-6 text-[var(--color-one-text-muted)] whitespace-pre-wrap">
+                                {thought}
+                              </div>
+                            )}
                           </div>
                         )}
+
+                        <div className="text-[var(--color-one-text)]">
+                          <FormattedMessageContent text={answer} isZh={isZh} />
+                        </div>
+
+                        <div className="flex items-center gap-3 pt-1 text-xs text-[var(--color-one-text-dim)]">
+                          <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
+                            {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[var(--color-one-accent)]" /> : <Copy className="h-3.5 w-3.5" />}
+                            <span>{copiedId === msg.id ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
+                          </button>
+                          <button type="button" onClick={() => speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
+                            <Volume2 className="h-3.5 w-3.5" />
+                            <span>{isZh ? '朗读' : 'Speak'}</span>
+                          </button>
+                        </div>
                       </div>
-                    )}
+                    );
+                  })}
 
-                    <div className="text-[var(--color-one-text)]">
-                      <FormattedMessageContent text={answer} isZh={isZh} />
+                  {isLoading && !streamingMessageId && (
+                    <div className="flex items-center gap-2 text-sm text-[var(--color-one-text-muted)]">
+                      <Loader2 className="h-4 w-4 text-[var(--color-one-accent)] animate-spin" />
+                      <span>{isZh ? '正在思考…' : 'Thinking…'}</span>
                     </div>
-
-                    <div className="flex items-center gap-3 pt-1 text-xs text-[var(--color-one-text-dim)]">
-                      <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
-                        {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[var(--color-one-accent)]" /> : <Copy className="h-3.5 w-3.5" />}
-                        <span>{copiedId === msg.id ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
-                      </button>
-                      <button type="button" onClick={() => speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
-                        <Volume2 className="h-3.5 w-3.5" />
-                        <span>{isZh ? '朗读' : 'Speak'}</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {isLoading && !streamingMessageId && (
-                <div className="flex items-center gap-2 text-sm text-[var(--color-one-text-muted)]">
-                  <Loader2 className="h-4 w-4 text-[var(--color-one-accent)] animate-spin" />
-                  <span>{isZh ? '正在思考…' : 'Thinking…'}</span>
+                  )}
+                  <div ref={chatEndRef} />
                 </div>
               )}
-              <div ref={chatEndRef} />
             </div>
-          )}
-        </div>
-      </div>
+          </div>
 
-      {/* Clean Compact Composer Bar */}
-      <div className="mx-auto w-full max-w-[780px] shrink-0 px-3 pt-2 pb-1 sm:px-6">
-        {attachedImages.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-2">
-            {attachedImages.map((src, idx) => (
-              <div key={idx} className="relative">
-                <img src={src} alt="upload" className="h-12 w-12 rounded-xl border border-[var(--color-one-border)] object-cover" />
+          {/* Clean Compact Composer Bar */}
+          <div className="mx-auto w-full max-w-[780px] shrink-0 px-3 pt-2 pb-1 sm:px-6">
+            {attachedImages.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {attachedImages.map((src, idx) => (
+                  <div key={idx} className="relative">
+                    <img src={src} alt="upload" className="h-12 w-12 rounded-xl border border-[var(--color-one-border)] object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
+                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-white cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-end gap-1.5 rounded-[24px] border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-2.5 py-2 shadow-sm focus-within:border-[var(--color-one-accent)] transition-colors">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  void handleImageFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                title={isZh ? '上传图片' : 'Attach image'}
+              >
+                <ImagePlus className="h-4 w-4" />
+              </button>
+
+              <textarea
+                ref={inputRef}
+                rows={1}
+                value={promptInput}
+                onChange={(e) => {
+                  setPromptInput(e.target.value);
+                  const el = e.currentTarget;
+                  el.style.height = 'auto';
+                  el.style.height = `${Math.min(140, Math.max(36, el.scrollHeight))}px`;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder={
+                  capabilityMode === 'code'
+                    ? isZh ? '描述你需要编写、重构或排查的代码问题…' : 'Describe code to write, refactor, or debug…'
+                    : capabilityMode === 'translate'
+                    ? isZh ? '粘贴需要翻译、润色或深度解读的段落…' : 'Paste text to translate, polish, or analyze…'
+                    : isZh ? '向 ONE AI 提问…' : 'Message ONE AI…'
+                }
+                className="max-h-[140px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
+              />
+
+              <button
+                type="button"
+                onClick={toggleSpeechRecognition}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  isListening
+                    ? 'bg-sky-400/18 text-sky-600 dark:text-cyan-300'
+                    : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+                }`}
+                title={isZh ? '语音输入' : 'Voice input'}
+              >
+                {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+
+              {isLoading ? (
                 <button
                   type="button"
-                  onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
-                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-white cursor-pointer"
+                  onClick={handleAbort}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 cursor-pointer"
+                  title={isZh ? '停止生成' : 'Stop'}
                 >
-                  <X className="h-3 w-3" />
+                  <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
-              </div>
-            ))}
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSend()}
+                  disabled={!promptInput.trim() && attachedImages.length === 0}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 disabled:opacity-30 cursor-pointer transition-all shadow-[0_0_16px_rgba(56,189,248,0.3)]"
+                  title={isZh ? '发送' : 'Send'}
+                >
+                  <ArrowUp className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
-        )}
-
-        <div className="flex items-end gap-1.5 rounded-[24px] border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-2.5 py-2 shadow-sm focus-within:border-[var(--color-one-accent)] transition-colors">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              void handleImageFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
-            title={isZh ? '上传图片' : 'Attach image'}
-          >
-            <ImagePlus className="h-4 w-4" />
-          </button>
-
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={promptInput}
-            onChange={(e) => {
-              setPromptInput(e.target.value);
-              const el = e.currentTarget;
-              el.style.height = 'auto';
-              el.style.height = `${Math.min(140, Math.max(36, el.scrollHeight))}px`;
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder={
-              capabilityMode === 'code'
-                ? isZh ? '描述你需要编写、重构或排查的代码问题…' : 'Describe code to write, refactor, or debug…'
-                : capabilityMode === 'translate'
-                ? isZh ? '粘贴需要翻译、润色或深度解读的段落…' : 'Paste text to translate, polish, or analyze…'
-                : isZh ? '向 ONE AI 提问…' : 'Message ONE AI…'
-            }
-            className="max-h-[140px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
-          />
-
-          <button
-            type="button"
-            onClick={toggleSpeechRecognition}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-              isListening
-                ? 'bg-sky-400/18 text-sky-600 dark:text-cyan-300'
-                : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
-            }`}
-            title={isZh ? '语音输入' : 'Voice input'}
-          >
-            {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-          </button>
-
-          {isLoading ? (
-            <button
-              type="button"
-              onClick={handleAbort}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 cursor-pointer"
-              title={isZh ? '停止生成' : 'Stop'}
-            >
-              <Square className="h-3.5 w-3.5 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleSend()}
-              disabled={!promptInput.trim() && attachedImages.length === 0}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 disabled:opacity-30 cursor-pointer transition-all shadow-[0_0_16px_rgba(56,189,248,0.3)]"
-              title={isZh ? '发送' : 'Send'}
-            >
-              <ArrowUp className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      </>
+        </>
       )}
 
       {showAdminConsole && (

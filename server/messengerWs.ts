@@ -49,6 +49,24 @@ function safeSend(ws: WebSocket, data: any) {
   }
 }
 
+export function getOnlineWsUserIds(): string[] {
+  return Array.from(clientsByUser.keys());
+}
+
+function getConversationTargetUserIds(conv: any, excludeUserId?: string): string[] {
+  if (!conv) return [];
+  if (conv.type === 'global_channel' || conv.type === 'country_room') {
+    const out: string[] = [];
+    for (const uid of clientsByUser.keys()) {
+      if (excludeUserId && uid === excludeUserId) continue;
+      if (excludeUserId && store.isBlockedEither(uid, excludeUserId)) continue;
+      out.push(uid);
+    }
+    return out;
+  }
+  return (conv.participantIds || []).filter((id: string) => id && id !== excludeUserId);
+}
+
 export function broadcastToUsers(userIds: string[], data: any, exceptDevice?: string) {
   for (const uid of new Set(userIds)) {
     const set = clientsByUser.get(uid);
@@ -156,9 +174,9 @@ export function attachMessengerWs(wss: WebSocketServer) {
         const on = !!msg.on;
         const key = `${convId}:${user.id}`;
         const prev = typingTimers.get(key); if (prev) clearTimeout(prev);
-        if (on) typingTimers.set(key, setTimeout(() => { typingTimers.delete(key); broadcastToUsers(conv.participantIds||[], { type: 'typing', conversationId: convId, userId: user.id, on: false }); }, 4000));
+        if (on) typingTimers.set(key, setTimeout(() => { typingTimers.delete(key); broadcastToUsers(getConversationTargetUserIds(conv, user.id), { type: 'typing', conversationId: convId, userId: user.id, on: false }); }, 4000));
         else typingTimers.delete(key);
-        broadcastToUsers((conv.participantIds||[]).filter(id => id !== user.id), { type: 'typing', conversationId: convId, userId: user.id, on });
+        broadcastToUsers(getConversationTargetUserIds(conv, user.id), { type: 'typing', conversationId: convId, userId: user.id, on });
         return;
       }
 
@@ -236,7 +254,10 @@ export function attachMessengerWs(wss: WebSocketServer) {
             saved = store.sendMessage(convId, content.trim(), user, undefined, undefined, { attachments, replyToId: msg.replyToId, clientMsgId });
             senderMarkedNotifs = store.markConversationNotificationsRead(user.id, convId);
             const preview = (content.trim() || (attachments?.length ? '[attachment]' : '')).slice(0, 80);
-            for (const uid of (conv.participantIds || [])) {
+            const notifyTargets = (conv.type === 'global_channel' || conv.type === 'country_room')
+              ? getConversationTargetUserIds(conv, user.id)
+              : (conv.participantIds || []);
+            for (const uid of notifyTargets) {
               if (uid === user.id) continue;
               if (store.isBlockedEither(uid, user.id)) continue; // blocked: no notification from this actor
               if (isUserViewingConversation(uid, convId)) continue; // already open/chatting in this conversation
@@ -255,7 +276,13 @@ export function attachMessengerWs(wss: WebSocketServer) {
           }
           // ack to sender device and sync to sender's other devices
           broadcastToUsers([user.id], { type: 'send_ack', clientMsgId, ok: true, message: saved, fromDeviceId: deviceId });
-          broadcastToUsers((conv.participantIds||[]).filter(id => id !== user.id), { type: 'message', conversationId: convId, message: saved });
+          broadcastToUsers(getConversationTargetUserIds(conv, user.id), {
+            type: 'message',
+            conversationId: convId,
+            conversationName: conv.name,
+            conversationType: conv.type,
+            message: saved,
+          });
         } catch (e: any) {
           safeSend(ws, { type: 'send_ack', clientMsgId, ok: false, error: e?.message || 'failed' });
         }
@@ -299,7 +326,7 @@ export function attachMessengerWs(wss: WebSocketServer) {
           });
           const conv = store.conversations.find(c => c.id === convId);
           if (conv && updated) {
-            broadcastToUsers(conv.participantIds || [], {
+            broadcastToUsers(getConversationTargetUserIds(conv), {
               type: 'message_reaction',
               conversationId: convId,
               messageId: updated.id,
@@ -345,7 +372,10 @@ export function attachMessengerWs(wss: WebSocketServer) {
 export function wsBroadcastConversationEvent(conversationId: string, event: any) {
   const conv = store.conversations.find(c => c.id === conversationId);
   if (!conv) return;
-  const baseIds: string[] = (conv.participantIds || []);
+  const senderId = event?.message?.senderId ? String(event.message.senderId) : undefined;
+  const baseIds: string[] = (conv.type === 'global_channel' || conv.type === 'country_room')
+    ? Array.from(clientsByUser.keys()).filter((uid) => !senderId || !store.isBlockedEither(uid, senderId))
+    : (conv.participantIds || []);
   // Re-check membership at delivery time (permissions may change while sockets stay open)
   for (const uid of baseIds) {
     try {

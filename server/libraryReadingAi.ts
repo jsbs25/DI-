@@ -22,8 +22,8 @@ export type ReadingEvidenceResult =
   | { ok: true; evidence: ReadingEvidence }
   | { ok: false; status: number; code: string; error: string };
 
-const MAX_SELECTION_CHARS = 2500;
-const CONTEXT_CHARS = 700;
+const MAX_SELECTION_CHARS = 4000;
+const CONTEXT_CHARS = 1200;
 const SUPPORTED_REPLY_LANGUAGES: Record<string, string> = {
   zh: 'Chinese', en: 'English', ar: 'Arabic', es: 'Spanish', fr: 'French',
   ru: 'Russian', de: 'German', it: 'Italian', pt: 'Portuguese', ja: 'Japanese'
@@ -164,23 +164,21 @@ export function resolveReadingEvidence(book: Book, chapterId: unknown, selectedT
 
 export function buildReadingPrompt(evidence: ReadingEvidence, replyLanguageCode = 'zh'): { prompt: string; systemInstruction: string } {
   const replyLanguage = SUPPORTED_REPLY_LANGUAGES[replyLanguageCode] || 'Chinese';
-  const selected = evidence.selectedPassage.length > 1600
-    ? `${evidence.selectedPassage.slice(0, 1600)}\n…(节选已截断)`
-    : evidence.selectedPassage;
-  const context = evidence.context.length > 2200
-    ? `${evidence.context.slice(0, 2200)}\n…(上下文已截断)`
-    : evidence.context;
   const prompt = [
-    `用${replyLanguage}简洁解读所选段落。`,
-    '输出顺序：1) 直译/白话 2) 关键词 3) 句法/含义 4) 一句启发。不要编造页码、版本、引文或原文未出现的事实。',
-    `章节：${evidence.chapter.title}`,
-    `所选原文：\n${JSON.stringify(selected)}`,
-    `邻近上下文：\n${JSON.stringify(context)}`,
+    `请用${replyLanguage}解释用户从书中选出的段落。`,
+    '请给出：必要时的翻译、关键词/难点、句法或表达说明，以及仅由所给原文支持的段落含义。',
+    '如果所给内容不足以回答某个部分，请直接说明不足；不要补造页码、章节、版本、引文或事实。',
+    '所选原文（来自服务器保存的正文）：',
+    JSON.stringify(evidence.selectedPassage),
+    '服务器核验的邻近上下文（同一章节）：',
+    JSON.stringify(evidence.context),
+    `章节定位：${evidence.chapter.title}`
   ].join('\n');
   const systemInstruction = [
-    'You are a fast, evidence-grounded reading assistant.',
-    'Use only the supplied passage and adjacent context. Do not claim to have read the whole book.',
-    'Be concise, clear, and clean. No markdown symbols, no emojis, no filler.',
+    'You are an evidence-grounded reading assistant.',
+    'Use only the supplied source passage and its adjacent context as evidence for claims about this book.',
+    'Do not claim to have read the whole book. Do not infer missing text, page numbers, editions, or citations.',
+    'Clearly distinguish any optional general background from what the supplied text itself says; omit background if it cannot be stated reliably.',
     `Answer in ${replyLanguage}.`
   ].join(' ');
   return { prompt, systemInstruction };

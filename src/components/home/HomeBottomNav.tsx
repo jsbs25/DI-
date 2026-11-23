@@ -11,6 +11,7 @@ interface HomeBottomNavProps {
   lang: Language;
   currentTab: string;
   onSelectTab: (tab: string) => void;
+  unreadCommCount?: number;
 }
 
 interface NavItem {
@@ -34,6 +35,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   lang,
   currentTab,
   onSelectTab,
+  unreadCommCount = 0,
 }) => {
   const getLabel = (item: NavItem) => {
     if (lang === 'ar') return item.ar;
@@ -57,6 +59,8 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
               ? currentTab === 'aihub' || currentTab === 'globe'
               : currentTab === item.tab;
           const label = getLabel(item);
+          const showUnread = item.id === 'comm' && unreadCommCount > 0;
+          const badgeText = unreadCommCount > 99 ? '99+' : String(unreadCommCount);
 
           if (item.featured) {
             return (
@@ -101,11 +105,21 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
                   : 'text-slate-200/80 hover:text-white active:scale-[0.97]'
               }`}
             >
-              <Icon
-                className={`h-[20px] w-[20px] shrink-0 transition-transform duration-150 ${
-                  active ? 'scale-[1.06] drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]' : 'group-hover:-translate-y-[1px]'
-                }`}
-              />
+              <div className="relative flex items-center justify-center">
+                <Icon
+                  className={`h-[20px] w-[20px] shrink-0 transition-transform duration-150 ${
+                    active ? 'scale-[1.06] drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]' : 'group-hover:-translate-y-[1px]'
+                  }`}
+                />
+                {showUnread && (
+                  <span
+                    data-testid="bottom-nav-unread-badge"
+                    className="absolute -right-2.5 -top-1.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[0_2px_8px_rgba(244,63,94,0.65)] ring-2 ring-[#061020]"
+                  >
+                    {badgeText}
+                  </span>
+                )}
+              </div>
               <span className="max-w-full truncate whitespace-nowrap text-[11px] font-medium leading-none tracking-[0.02em]">
                 {label}
               </span>

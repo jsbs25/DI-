@@ -92,6 +92,10 @@ export interface CallCapabilitiesInfo {
     switchCamera: boolean;
     outputSelection: boolean;
     wsAudioRelayFallback: boolean;
+    hdVideo1080p?: boolean;
+    uhd2k?: boolean;
+    screenShareHd?: boolean;
+    deviceSelection?: boolean;
   };
   backgroundCapabilities: {
     web: { reliableInBackground: boolean; reason: string };

@@ -37,6 +37,7 @@ export interface AgentClientHandlers {
   onOpenAuth?: () => void;
   onOpenCommandPalette?: () => void;
   onReplayIntro?: () => void;
+  onOpenSelfDev?: (goal?: string) => void;
 }
 
 let registeredHandlers: AgentClientHandlers = {};
@@ -161,6 +162,9 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
             rescueExpanded: false,
           });
         }
+        break;
+      case 'open_self_dev':
+        registeredHandlers.onOpenSelfDev?.(typeof act.goal === 'string' ? act.goal : undefined);
         break;
       default:
         break;

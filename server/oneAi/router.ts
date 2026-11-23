@@ -31,7 +31,6 @@ export interface RouteExecuteParams {
   requiresStructuredOutput?: boolean;
   temperature?: number;
   maxTokens?: number;
-  speed?: 'fast' | 'deep';
   stream: boolean;
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;

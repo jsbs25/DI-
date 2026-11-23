@@ -13,8 +13,9 @@ export interface UnifiedAiRequest {
   attachments?: Array<{ imageUrl: string; mimeType?: string }>;
   maxTokens?: number;
   temperature?: number;
-  /** 'fast' optimizes for low latency; 'deep' allocates deeper reasoning */
-  speed?: 'fast' | 'deep';
+  /** 'fast' optimizes for low latency; 'deep' allocates deeper reasoning; 'autonomous' uses ThinkingLevel.HIGH for code & architecture */
+  speed?: 'fast' | 'deep' | 'autonomous';
+  responseMimeType?: 'application/json' | 'text/plain';
   mode?: string;
   subjectKey?: string;
   signal?: AbortSignal;
@@ -151,16 +152,30 @@ function buildModelConfig(
     config.abortSignal = abortSignal;
   }
 
+  if (req.responseMimeType === 'application/json') {
+    config.responseMimeType = 'application/json';
+  }
+
   if (isGemini4) {
     // Gemini 4 includes thinking tokens inside maxOutputTokens; omit maxOutputTokens & sampling params
     config.thinkingConfig = {
-      thinkingLevel: req.speed === 'deep' ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+      thinkingLevel:
+        req.speed === 'autonomous'
+          ? ThinkingLevel.HIGH
+          : req.speed === 'deep'
+            ? ThinkingLevel.MEDIUM
+            : ThinkingLevel.LOW,
     };
   } else {
     // gemini-3.1-flash-lite supports ThinkingLevel.MINIMAL for ultra-fast responses
-    config.maxOutputTokens = Math.min(4096, Math.max(256, maxOutputTokens));
+    config.maxOutputTokens = Math.min(8192, Math.max(256, maxOutputTokens));
     config.thinkingConfig = {
-      thinkingLevel: req.speed === 'deep' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
+      thinkingLevel:
+        req.speed === 'autonomous'
+          ? ThinkingLevel.MEDIUM
+          : req.speed === 'deep'
+            ? ThinkingLevel.LOW
+            : ThinkingLevel.MINIMAL,
     };
     if (typeof req.temperature === 'number') {
       config.temperature = req.temperature;
@@ -180,18 +195,23 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   const hasVisualInput = Boolean(
     req.imageBase64 || (Array.isArray(req.attachments) && req.attachments.length > 0)
   );
-  const maxOutputTokens = req.maxTokens ?? (req.speed === 'deep' ? 2000 : 1200);
+  const maxOutputTokens =
+    req.maxTokens ?? (req.speed === 'autonomous' ? 6144 : req.speed === 'deep' ? 2000 : 1200);
   // Idle/first-chunk timeout resets as chunks stream in; hard timeout caps total attempt duration
   const idleTimeoutMs = hasVisualInput
     ? 45_000
-    : req.speed === 'deep'
-      ? 42_000
-      : 30_000;
+    : req.speed === 'autonomous'
+      ? 75_000
+      : req.speed === 'deep'
+        ? 42_000
+        : 30_000;
   const hardTimeoutMs = hasVisualInput
     ? 90_000
-    : req.speed === 'deep'
-      ? 65_000
-      : 45_000;
+    : req.speed === 'autonomous'
+      ? 140_000
+      : req.speed === 'deep'
+        ? 65_000
+        : 45_000;
   let sawQuotaExhausted = false;
 
   if (gemini) {
@@ -365,3 +385,164 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       : 'ONE AI 核心暂忙，请稍后重试。',
   };
 }
+
+/**
+ * Extracts a JSON object from an LLM response (handling markdown fences or surrounding text).
+ */
+export function extractJsonObjectFromText<T = Record<string, any>>(raw: string): T | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+
+  const candidates: string[] = [trimmed];
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fencedMatch && fencedMatch[1]) {
+    candidates.unshift(fencedMatch[1].trim());
+  }
+
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const cand of candidates) {
+    try {
+      const parsed = JSON.parse(cand);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as T;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
+/**
+ * High-reasoning structured turn designed specifically for autonomous self-development,
+ * codebase diagnosis, multi-file patch synthesis, and compiler-guided repair.
+ */
+export async function runStructuredEngineeringTurn<T = Record<string, any>>(opts: {
+  prompt: string;
+  systemInstruction: string;
+  history?: AIConversationMessage[];
+  subjectKey?: string;
+  signal?: AbortSignal;
+}): Promise<{
+  success: boolean;
+  parsed?: T;
+  rawText: string;
+  tokens: number;
+  providerUsed: string;
+  errorMessage?: string;
+}> {
+  const gemini = getGeminiClient();
+  if (gemini && !isGeminiModelInCooldown(UNIFIED_PRIMARY_MODEL)) {
+    const res = await runUnifiedAiTurn({
+      prompt: opts.prompt,
+      systemInstruction: opts.systemInstruction,
+      history: opts.history,
+      speed: 'autonomous',
+      responseMimeType: 'application/json',
+      maxTokens: 6144,
+      mode: 'code',
+      subjectKey: opts.subjectKey || 'system:self-dev',
+      signal: opts.signal,
+    });
+    if (res.success && res.content.trim()) {
+      const parsed = extractJsonObjectFromText<T>(res.content);
+      if (parsed) {
+        return {
+          success: true,
+          parsed,
+          rawText: res.content,
+          tokens: res.tokens,
+          providerUsed: UNIFIED_PRIMARY_MODEL,
+        };
+      }
+    }
+  }
+
+  // Fallback via ONE AI Router (Task Type D: Coding & Architecture) with strict ZDR preference
+  if (oneAiRouter.hasAnyUsableEngine()) {
+    const messages = [
+      { role: 'system' as const, content: opts.systemInstruction },
+      ...(opts.history || []).slice(-10).filter((h) => h?.content).map((h) => ({ role: h.role, content: h.content })),
+      { role: 'user' as const, content: opts.prompt },
+    ];
+    const routed = await oneAiRouter.executeUnifiedTurn({
+      requestId: `sdev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      userId: null,
+      subjectKey: opts.subjectKey || 'admin:self-dev',
+      userTier: 'admin',
+      prompt: opts.prompt,
+      messages,
+      mode: 'code',
+      requiresStructuredOutput: true,
+      maxTokens: 4096,
+      stream: false,
+      signal: opts.signal,
+    });
+    if (routed.success && routed.content.trim()) {
+      const parsed = extractJsonObjectFromText<T>(routed.content);
+      if (parsed) {
+        return {
+          success: true,
+          parsed,
+          rawText: routed.content,
+          tokens: routed.totalTokens,
+          providerUsed: routed.selectedEndpointId || 'one-ai-router',
+        };
+      }
+    }
+  }
+
+  // Fallback via Direct Gateway (DeepSeek-R1 / DeepSeek-V3 / Local Ollama)
+  if (aiGateway.hasLiveEngine()) {
+    const gw = await aiGateway.generateContent(
+      'deepseek-r1-open',
+      opts.prompt,
+      opts.systemInstruction,
+      undefined,
+      opts.history,
+      4096,
+      { signal: opts.signal, mode: 'code' }
+    );
+    if (gw.success && gw.content.trim()) {
+      const parsed = extractJsonObjectFromText<T>(gw.content);
+      if (parsed) {
+        return {
+          success: true,
+          parsed,
+          rawText: gw.content,
+          tokens: gw.tokens || 0,
+          providerUsed: 'ai-gateway',
+        };
+      }
+      return {
+        success: false,
+        rawText: gw.content,
+        tokens: gw.tokens || 0,
+        providerUsed: 'ai-gateway',
+        errorMessage: '模型已返回输出，但未能解析为结构化 JSON 工程指令。',
+      };
+    }
+    return {
+      success: false,
+      rawText: '',
+      tokens: 0,
+      providerUsed: 'none',
+      errorMessage: gw.errorMessage || '工程模型调用失败。',
+    };
+  }
+
+  return {
+    success: false,
+    rawText: '',
+    tokens: 0,
+    providerUsed: 'none',
+    errorMessage:
+      '尚未检测到可用的代码推理模型密钥或本地 Ollama。请在管理后台配置 Gemini / DeepSeek / OpenRouter / Groq 密钥或激活 Kilo 免费节点。',
+  };
+}
+

@@ -87,9 +87,14 @@ async function main() {
     rec('Server boot (isolated)', 'PASS');
 
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2,6)}`;
-    const ra = await request('/api/auth/register', 'POST', { email: `ca_${suffix}@example.test`, password: 'Passw0rd!123', displayName: 'CallA', username: `ca_${suffix}` });
-    const rb = await request('/api/auth/register', 'POST', { email: `cb_${suffix}@example.test`, password: 'Passw0rd!123', displayName: 'CallB', username: `cb_${suffix}` });
-    const rc = await request('/api/auth/register', 'POST', { email: `cc_${suffix}@example.test`, password: 'Passw0rd!123', displayName: 'CallC', username: `cc_${suffix}` });
+    const bossClaim = await request('/api/auth/boss/claim', 'POST', { account: '3218884729@qq.com', password: 'BossPassw0rd!123', displayName: 'Boss' });
+    assert.equal(bossClaim.status, 200);
+    const mintRes = await request('/api/boss/keys', 'POST', { duration: '1m', note: 'CallsTest', count: 3 }, bossClaim.body.token);
+    assert.equal(mintRes.status, 200);
+    const kList = mintRes.body.keys || [];
+    const ra = await request('/api/auth/unlock', 'POST', { code: kList[0].code, displayName: `CallA_${suffix}` });
+    const rb = await request('/api/auth/unlock', 'POST', { code: kList[1].code, displayName: `CallB_${suffix}` });
+    const rc = await request('/api/auth/unlock', 'POST', { code: kList[2].code, displayName: `CallC_${suffix}` });
     assert.equal(ra.status,200); assert.equal(rb.status,200); assert.equal(rc.status,200);
     const a = { token: ra.body.token, id: ra.body.user.id }; const b = { token: rb.body.token, id: rb.body.user.id }; const c = { token: rc.body.token, id: rc.body.user.id };
 
@@ -120,11 +125,10 @@ async function main() {
       assert.equal(inv.status, 200); assert.equal(inv.body.success, true);
       callId = inv.body.call.id; assert.ok(callId);
       assert.equal(inv.body.call.status, 'ringing');
-      assert.equal(inv.body.media.ok, false); // no LiveKit configured
-      assert.equal(inv.body.media.blocked, true);
-      assert.equal(inv.body.media.reason, 'MEDIA_NOT_CONFIGURED');
+      assert.equal(inv.body.media.ok, true); // built-in HD WebRTC transport ready when LiveKit not configured
+      assert.equal(inv.body.media.provider, 'webrtc');
       await invEvt;
-      rec('Direct call invite creates record, delivers WS event, media token gated (no secrets/fake)', 'PASS');
+      rec('Direct call invite creates record, delivers WS event, provisions WebRTC HD session', 'PASS');
 
       // busy: b tries to invite while ringing -> target busy for a? and a busy
       const busyA = await request('/api/calls/invite', 'POST', { scope: 'direct', kind: 'audio', targetUserId: b.id }, a.token);
@@ -145,13 +149,13 @@ async function main() {
       assert.equal(st3.status, 200); assert.equal(st3.body.call.status, 'active');
       rec('Call state transitions (active/reconnecting) and device flags recorded', 'PASS');
 
-      // token endpoint gated, no secret exposure
+      // token endpoint returns WebRTC ICE config cleanly with auth+membership, no LiveKit secret exposure
       const tok = await request(`/api/calls/${callId}/token`, 'POST', {}, a.token);
-      assert.ok(tok.status === 503 || tok.status === 403, `expected 503/403 got ${tok.status}`);
-      assert.equal(tok.body.ok, false);
-      assert.ok(!tok.body.token, 'media token must not be issued without config');
-      assert.equal(tok.body.blocked, true);
-      rec('Short-lived media token endpoint enforces auth+membership and blocks without config', 'PASS');
+      assert.equal(tok.status, 200);
+      assert.equal(tok.body.ok, true);
+      assert.equal(tok.body.provider, 'webrtc');
+      assert.ok(!tok.body.token, 'LiveKit token must not be issued when LiveKit is unconfigured');
+      rec('Media token endpoint enforces auth+membership and provisions WebRTC ICE config cleanly', 'PASS');
 
       // end
       const endEvt = wsWait(wsB, d=>d.type==='call_end' && d.callId===callId);

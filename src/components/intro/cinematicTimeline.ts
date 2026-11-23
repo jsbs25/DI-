@@ -61,37 +61,35 @@ export interface CinematicEvaluation {
   activeCaption: string;
 }
 
-export const INTRO_TOTAL_DURATION_SEC = 7.2;
+export const INTRO_TOTAL_DURATION_SEC = 4.6;
 
 export const INTRO_PHASES: readonly CinematicPhaseMeta[] = [
   {
     id: 'awakening',
     startSec: 0.0,
-    endSec: 1.6,
+    endSec: 0.95,
     enLabel: 'World Awakening',
     zhLabel: '晨曦初醒',
   },
   {
     id: 'brandReveal',
-    startSec: 1.6,
-    endSec: 4.2,
+    startSec: 0.95,
+    endSec: 2.35,
     enLabel: 'ONE',
     zhLabel: '独一之境',
-    voAtSec: 1.65,
-    voLine: 'One sky. One living sanctuary.',
+    voAtSec: 0.65,
+    voLine: 'Welcome to ONE.',
   },
   {
     id: 'welcomeSequence',
-    startSec: 4.2,
-    endSec: 6.4,
+    startSec: 2.35,
+    endSec: 3.65,
     enLabel: 'Living Sanctuary',
     zhLabel: '万物共生',
-    voAtSec: 4.25,
-    voLine: 'Welcome to ONE. Where nature, thought, and humanity meet as one.',
   },
   {
     id: 'mainWorldTransition',
-    startSec: 6.4,
+    startSec: 3.65,
     endSec: INTRO_TOTAL_DURATION_SEC,
     enLabel: 'Entering ONE',
     zhLabel: '进入 ONE',
@@ -101,32 +99,32 @@ export const INTRO_PHASES: readonly CinematicPhaseMeta[] = [
 export function formatPersonalWelcomeVo(userName?: string | null): string {
   const clean = (userName || '').trim().replace(/[\r\n\t]+/g, ' ').slice(0, 32);
   if (clean && /^[A-Za-z0-9 ._-]+$/.test(clean)) {
-    return `Welcome to ONE, ${clean}. Where nature, thought, and humanity meet as one.`;
+    return `Welcome to ONE, ${clean}.`;
   }
-  return 'Welcome to ONE. Where nature, thought, and humanity meet as one.';
+  return 'Welcome to ONE.';
 }
 
 const CAMERA_PATH_POINTS: Array<[number, number, number]> = [
-  // 01: High above western mist ridge looking softly across sleepy lake
-  [-18.0, 14.5, -24.0],
-  // 02: Rising through drifting cherry blossom & ginkgo canopy mist
-  [-13.5, 11.4, -10.5],
-  // 03: Sweeping open crest toward shimmering sunrise water reflection
-  [-6.8, 7.6, 2.5],
-  // 04: Low graceful glide over emerald lake near arched bridge & pagoda lanterns
-  [0.5, 4.1, 10.8],
-  // 05: Ascending smoothly around south-west shoreline toward Overlook vista
-  [-2.6, 6.4, 18.6],
+  // 01: Quiet dawn mist crest overlooking sanctuary lake
+  [-11.8, 11.4, -12.5],
+  // 02: Sweeping past sunlit cherry blossom & ginkgo canopy
+  [-8.2, 8.6, -3.8],
+  // 03: Opening vista across shimmering golden-hour water
+  [-3.2, 5.8, 4.6],
+  // 04: Graceful glide near arched footbridge & stone lanterns
+  [0.2, 4.4, 12.0],
+  // 05: Rising silhouette curve settling toward Overlook vantage
+  [-2.6, 6.8, 19.2],
   // 06: Exact match to ParadiseWorld3D Overlook preset (-4.5, 8.2, 23.5)
   [-4.5, 8.2, 23.5],
 ];
 
 const LOOKAT_PATH_POINTS: Array<[number, number, number]> = [
-  [3.0, 3.2, -3.5],
-  [5.2, 2.5, -2.5],
-  [6.8, 2.2, -3.0],
-  [8.4, 2.0, -5.8],
-  [4.8, 1.85, -3.6],
+  [2.8, 2.8, -3.2],
+  [4.8, 2.3, -2.5],
+  [6.2, 2.1, -3.0],
+  [6.8, 1.95, -4.4],
+  [3.9, 1.85, -3.1],
   // Exact match to ParadiseWorld3D Overlook target (2.5, 1.8, -2.5)
   [2.5, 1.8, -2.5],
 ];
@@ -134,51 +132,51 @@ const LOOKAT_PATH_POINTS: Array<[number, number, number]> = [
 const ATMOSPHERE_TRACK: readonly TimelineTrackPoint[] = [
   {
     sec: 0.0,
-    timeOfDay: 0.224, // pre-dawn indigo with first peach horizon
-    fogDensity: 0.0128,
-    windStrength: 0.18,
+    timeOfDay: 0.222, // soft pre-dawn indigo breaking into rose-gold mist
+    fogDensity: 0.014,
+    windStrength: 0.16,
     godRayIntensity: 0.12,
     bloomStrength: 0.42,
-    mistOpacity: 0.82,
-    petalIntensity: 0.55,
-    lanternGlow: 0.95,
-    fov: 46,
+    mistOpacity: 0.88,
+    petalIntensity: 0.6,
+    lanternGlow: 0.96,
+    fov: 46.5,
   },
   {
-    sec: 1.6,
-    timeOfDay: 0.25, // golden horizon break
-    fogDensity: 0.0102,
-    windStrength: 0.32,
-    godRayIntensity: 0.32,
-    bloomStrength: 0.46,
-    mistOpacity: 0.68,
-    petalIntensity: 0.88,
-    lanternGlow: 0.72,
-    fov: 44.5,
-  },
-  {
-    sec: 4.2,
-    timeOfDay: 0.282, // radiant sunrise
-    fogDensity: 0.0072,
-    windStrength: 0.42,
-    godRayIntensity: 0.4,
-    bloomStrength: 0.4,
-    mistOpacity: 0.48,
-    petalIntensity: 1.0,
-    lanternGlow: 0.38,
-    fov: 43.0,
-  },
-  {
-    sec: 6.4,
-    timeOfDay: 0.318, // crisp morning bridge to overlook
-    fogDensity: 0.0052,
+    sec: 1.05,
+    timeOfDay: 0.248, // crisp golden peach horizon lift
+    fogDensity: 0.0112,
     windStrength: 0.3,
-    godRayIntensity: 0.24,
+    godRayIntensity: 0.3,
+    bloomStrength: 0.46,
+    mistOpacity: 0.76,
+    petalIntensity: 0.9,
+    lanternGlow: 0.82,
+    fov: 44.8,
+  },
+  {
+    sec: 2.3,
+    timeOfDay: 0.274, // radiant sunrise across sakura & ginkgo valley
+    fogDensity: 0.0078,
+    windStrength: 0.4,
+    godRayIntensity: 0.42,
+    bloomStrength: 0.42,
+    mistOpacity: 0.54,
+    petalIntensity: 1.0,
+    lanternGlow: 0.5,
+    fov: 43.2,
+  },
+  {
+    sec: 3.55,
+    timeOfDay: 0.312, // crystal morning clarity toward garden overlook
+    fogDensity: 0.0054,
+    windStrength: 0.3,
+    godRayIntensity: 0.26,
     bloomStrength: 0.3,
-    mistOpacity: 0.26,
-    petalIntensity: 0.72,
-    lanternGlow: 0.14,
-    fov: 42.2,
+    mistOpacity: 0.3,
+    petalIntensity: 0.76,
+    lanternGlow: 0.2,
+    fov: 42.3,
   },
   {
     sec: INTRO_TOTAL_DURATION_SEC,
@@ -272,8 +270,8 @@ export class SceneTimelineDirector {
     const elapsedSec = Math.max(0, Math.min(this.durationSec, rawElapsedSec));
     const progress = elapsedSec / this.durationSec;
 
-    // Cinematic camera curve easing: slow contemplative acceleration, silky decelerated overlook settle
-    const curveU = smoother01(progress * 0.94 + smooth01(progress) * 0.06);
+    // Graceful sweeping arc with silky decelerated Overlook handoff
+    const curveU = smoother01(progress * 0.92 + smooth01(progress) * 0.08);
     this.camCurve.getPointAt(curveU, this._posOut);
     this.lookCurve.getPointAt(curveU, this._lookOut);
 
@@ -283,17 +281,14 @@ export class SceneTimelineDirector {
 
     const atmo = sampleAtmosphereTrack(elapsedSec);
 
-    const brandOpacity = windowFade(elapsedSec, 1.35, 1.9, 3.75, 4.35);
-    const welcomeOpacity = windowFade(elapsedSec, 4.15, 4.55, 5.95, 6.55);
+    // Unified heirloom centerpiece reveals quickly and holds cleanly through middle act
+    const brandOpacity = windowFade(elapsedSec, 0.35, 1.0, 3.35, 4.1);
+    const welcomeOpacity = windowFade(elapsedSec, 0.72, 1.3, 3.45, 4.2);
     const fadeOutOverlay =
-      elapsedSec > 6.5 ? smooth01((elapsedSec - 6.5) / (this.durationSec - 6.5)) : 0;
+      elapsedSec > 3.95 ? smooth01((elapsedSec - 3.95) / (this.durationSec - 3.95)) : 0;
 
-    let activeCaption = '';
-    if (elapsedSec >= 1.55 && elapsedSec < 4.15) {
-      activeCaption = INTRO_PHASES[1].voLine || '';
-    } else if (elapsedSec >= 4.2 && elapsedSec < 6.45) {
-      activeCaption = formatPersonalWelcomeVo(userName);
-    }
+    const activeCaption =
+      elapsedSec >= 0.65 && elapsedSec < 3.6 ? formatPersonalWelcomeVo(userName) : '';
 
     return {
       elapsedSec,

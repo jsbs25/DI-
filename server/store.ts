@@ -42,7 +42,8 @@ import {
   FriendRequest,
   SecurityAuditEvent,
   AccessKeyDuration,
-  AccessKeyRecord
+  AccessKeyRecord,
+  AccountStatus
 } from '../src/types/index.ts';
 
 export const BOSS_ACCOUNT_ID = '3218884729';
@@ -609,6 +610,7 @@ class DataStore {
   blockedBy: Record<string, string[]> = {}; // userId -> blocked userIds
   securityAudit: SecurityAuditEvent[] = [];
   loginFailures: Record<string, { count: number; lockedUntil?: number; lastAt: number }> = {};
+  bossRecovery: { hash: string; salt: string; hint: string; updatedAt: string } | null = null;
 
   // Notifications & preferences
   notifications: any[] = [];
@@ -740,6 +742,7 @@ class DataStore {
       accounts: serializableAccounts,
       sessions: serializableSessions,
       accessKeys: this.accessKeys,
+      bossRecovery: this.bossRecovery,
       lastSavedAt: new Date().toISOString()
     };
 
@@ -849,6 +852,15 @@ class DataStore {
       }
 
       this.accessKeys = Array.isArray(data.accessKeys) ? data.accessKeys : [];
+      this.bossRecovery =
+        data.bossRecovery && typeof data.bossRecovery === 'object' && data.bossRecovery.hash && data.bossRecovery.salt
+          ? {
+              hash: String(data.bossRecovery.hash),
+              salt: String(data.bossRecovery.salt),
+              hint: String(data.bossRecovery.hint || '****'),
+              updatedAt: String(data.bossRecovery.updatedAt || new Date().toISOString()),
+            }
+          : null;
 
       const purged = this.purgeVirtualAndTestAccounts();
 
@@ -1933,6 +1945,80 @@ class DataStore {
     return boss;
   }
 
+  private clearBossLoginFailures(): void {
+    for (const k of Object.keys(this.loginFailures)) {
+      if (k.includes(`:boss:${BOSS_ACCOUNT_ID}`) || k.endsWith(BOSS_ACCOUNT_ID)) {
+        delete this.loginFailures[k];
+      }
+    }
+  }
+
+  getBossRecoveryStatus(): { configured: boolean; hint: string | null; updatedAt: string | null } {
+    const envRecovery = String(process.env.BOSS_RECOVERY_KEY || '').trim();
+    if (this.bossRecovery?.hash && this.bossRecovery?.salt) {
+      return {
+        configured: true,
+        hint: this.bossRecovery.hint || '****',
+        updatedAt: this.bossRecovery.updatedAt || null,
+      };
+    }
+    if (envRecovery) {
+      return { configured: true, hint: 'ENV', updatedAt: null };
+    }
+    return { configured: false, hint: null, updatedAt: null };
+  }
+
+  rotateBossRecoveryKey(): { recoveryKey: string; hint: string; updatedAt: string } {
+    const bytes = crypto.randomBytes(16);
+    const chars: string[] = [];
+    for (let i = 0; i < 16; i++) {
+      chars.push(ACCESS_KEY_ALPHABET[bytes[i] % ACCESS_KEY_ALPHABET.length]);
+    }
+    const recoveryKey = `BOSS-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}-${chars.slice(12, 16).join('')}`;
+    const normalized = normalizeKeyCode(recoveryKey);
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = this.hashPassword(normalized, salt);
+    const hint = `****-${chars.slice(12, 16).join('')}`;
+    const updatedAt = new Date().toISOString();
+    this.bossRecovery = { hash, salt, hint, updatedAt };
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const keyFile = path.join(DATA_DIR, 'boss_recovery_key.txt');
+      fs.writeFileSync(keyFile, `${recoveryKey}\n`, { encoding: 'utf-8', mode: 0o600 });
+    } catch {
+      // Ignore if disk dir isn't writable in constrained test envs
+    }
+    this.persist();
+    return { recoveryKey, hint, updatedAt };
+  }
+
+  verifyBossRecoveryKey(rawKey: string): boolean {
+    const cleanRaw = String(rawKey || '').trim();
+    if (!cleanRaw) return false;
+    const normalizedInput = normalizeKeyCode(cleanRaw);
+    if (this.bossRecovery?.hash && this.bossRecovery?.salt && normalizedInput.length >= 12) {
+      const candidateHash = this.hashPassword(normalizedInput, this.bossRecovery.salt);
+      const a = Buffer.from(candidateHash, 'utf8');
+      const b = Buffer.from(this.bossRecovery.hash, 'utf8');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        return true;
+      }
+    }
+    const envRecovery = String(process.env.BOSS_RECOVERY_KEY || '').trim();
+    if (envRecovery) {
+      const a = crypto.createHash('sha256').update(cleanRaw).digest();
+      const b = crypto.createHash('sha256').update(envRecovery).digest();
+      if (crypto.timingSafeEqual(a, b)) return true;
+    }
+    const envPwd = String(process.env.BOSS_PASSWORD || '').trim();
+    if (envPwd) {
+      const a = crypto.createHash('sha256').update(cleanRaw).digest();
+      const b = crypto.createHash('sha256').update(envPwd).digest();
+      if (crypto.timingSafeEqual(a, b)) return true;
+    }
+    return false;
+  }
+
   claimBossAccount(password: string, displayName?: string): { user: User; token: string } {
     if (this.isBossPasswordClaimed()) {
       throw new Error('BOSS_ALREADY_CLAIMED');
@@ -1956,13 +2042,87 @@ class DataStore {
     this.accounts.set(BOSS_EMAIL, acc);
     this.accounts.set(BOSS_ACCOUNT_ID, acc);
     this.sessions.set(token, boss.id);
+    this.clearBossLoginFailures();
+    if (!this.bossRecovery) {
+      this.rotateBossRecoveryKey();
+    }
     boss.isOnline = true;
     boss.lastActiveAt = new Date().toISOString();
     this.persist();
     return { user: boss, token };
   }
 
+  setBossPassword(password: string, displayName?: string): { user: User; acc: AuthAccount } {
+    if (typeof password !== 'string' || password.length < 6) {
+      throw new Error('请设置至少 6 位 Boss 专属密码。');
+    }
+    const boss = this.ensureBossUserRecord(displayName);
+    const existing =
+      this.accounts.get(boss.id) ||
+      this.accounts.get(BOSS_USER_ID) ||
+      this.accounts.get(BOSS_EMAIL) ||
+      this.accounts.get(BOSS_ACCOUNT_ID);
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = this.hashPassword(password, salt);
+    const acc: AuthAccount = {
+      userId: boss.id,
+      email: BOSS_EMAIL,
+      passwordHash,
+      salt,
+      token: existing?.token || crypto.randomBytes(32).toString('hex'),
+    };
+    this.accounts.set(boss.id, acc);
+    this.accounts.set(BOSS_USER_ID, acc);
+    this.accounts.set(BOSS_EMAIL, acc);
+    this.accounts.set(BOSS_ACCOUNT_ID, acc);
+    this.clearBossLoginFailures();
+    if (!this.bossRecovery) {
+      this.rotateBossRecoveryKey();
+    }
+    this.persist();
+    return { user: boss, acc };
+  }
+
+  resetBossPasswordAndCreateSession(newPassword: string): { user: User; token: string } {
+    const { user, acc } = this.setBossPassword(newPassword);
+    for (const [tok, uid] of Array.from(this.sessions.entries())) {
+      if (uid === user.id || uid === BOSS_USER_ID) {
+        this.sessions.delete(tok);
+      }
+    }
+    const token = crypto.randomBytes(32).toString('hex');
+    acc.token = token;
+    this.sessions.set(token, user.id);
+    user.isOnline = true;
+    user.lastActiveAt = new Date().toISOString();
+    this.clearBossLoginFailures();
+    this.persist();
+    return { user, token };
+  }
+
   loginBossWithPassword(password: string, envOverridePassword?: string): { user: User; token: string } {
+    const acc =
+      this.accounts.get(BOSS_USER_ID) ||
+      this.accounts.get(BOSS_EMAIL) ||
+      this.accounts.get(BOSS_ACCOUNT_ID);
+
+    if (acc && acc.passwordHash) {
+      if (!this.verifyPassword(password, acc)) {
+        throw new Error('Boss 密码不正确，请重试。');
+      }
+      if (!acc.passwordHash.startsWith('scrypt$')) {
+        acc.passwordHash = this.hashPassword(password, acc.salt);
+      }
+      const boss = this.ensureBossUserRecord();
+      const token = crypto.randomBytes(32).toString('hex');
+      acc.token = token;
+      this.sessions.set(token, boss.id);
+      boss.isOnline = true;
+      boss.lastActiveAt = new Date().toISOString();
+      this.persist();
+      return { user: boss, token };
+    }
+
     const cleanEnvPwd = String(envOverridePassword || '').trim();
     if (cleanEnvPwd) {
       const providedDigest = crypto.createHash('sha256').update(String(password || '')).digest();
@@ -1979,27 +2139,7 @@ class DataStore {
       return { user: boss, token };
     }
 
-    const acc =
-      this.accounts.get(BOSS_USER_ID) ||
-      this.accounts.get(BOSS_EMAIL) ||
-      this.accounts.get(BOSS_ACCOUNT_ID);
-    if (!acc || !acc.passwordHash) {
-      throw new Error('BOSS_NOT_CLAIMED');
-    }
-    if (!this.verifyPassword(password, acc)) {
-      throw new Error('Boss 密码不正确，请重试。');
-    }
-    if (!acc.passwordHash.startsWith('scrypt$')) {
-      acc.passwordHash = this.hashPassword(password, acc.salt);
-    }
-    const boss = this.ensureBossUserRecord();
-    const token = crypto.randomBytes(32).toString('hex');
-    acc.token = token;
-    this.sessions.set(token, boss.id);
-    boss.isOnline = true;
-    boss.lastActiveAt = new Date().toISOString();
-    this.persist();
-    return { user: boss, token };
+    throw new Error('BOSS_NOT_CLAIMED');
   }
 
   createAccessKey(bossUserId: string, duration: AccessKeyDuration, note?: string): AccessKeyRecord {
@@ -2062,6 +2202,174 @@ class DataStore {
     this.invalidateSessionsForUser(removed.boundUserId);
     this.persist();
     return true;
+  }
+
+  extendAccessKey(keyId: string, duration: AccessKeyDuration): AccessKeyRecord {
+    const spec = ACCESS_KEY_DURATIONS[duration];
+    if (!spec) {
+      throw new Error('无效的延期时长，仅支持 1 个月、2 个月、3 个月、1 年。');
+    }
+    const key = this.accessKeys.find(k => k.id === keyId);
+    if (!key) {
+      throw new Error('未找到该钥匙码。');
+    }
+    if (!key.activatedAt || !key.expiresAt) {
+      key.durationDays = (key.durationDays || 0) + spec.days;
+      key.durationLabel = `${key.durationDays} 天`;
+      key.revokedAt = undefined;
+    } else {
+      const baseMs = Math.max(Date.now(), new Date(key.expiresAt).getTime());
+      key.durationDays = (key.durationDays || 0) + spec.days;
+      key.revokedAt = undefined;
+      key.expiresAt = new Date(baseMs + spec.days * 24 * 60 * 60 * 1000).toISOString();
+      if (key.boundUserId) {
+        const boundUser = this.users.find(u => u.id === key.boundUserId);
+        if (boundUser) {
+          boundUser.accessExpiresAt = key.expiresAt;
+        }
+      }
+    }
+    this.persist();
+    return key;
+  }
+
+  listUsersForBoss() {
+    const sessionCounts = new Map<string, number>();
+    for (const uid of this.sessions.values()) {
+      sessionCounts.set(uid, (sessionCounts.get(uid) || 0) + 1);
+    }
+    return this.users.map(u => {
+      const key = u.accessKeyId ? this.accessKeys.find(k => k.id === u.accessKeyId) : undefined;
+      return {
+        id: u.id,
+        earthId: u.earthId,
+        username: u.username,
+        displayName: u.displayName,
+        email: u.email,
+        avatar: u.avatar,
+        isBoss: isBossUser(u),
+        role: isBossUser(u) ? 'boss' : (u.role || 'member'),
+        aiTier: (u as any).aiTier || (isBossUser(u) ? 'admin' : 'free'),
+        accountStatus: this.getAccountStatus(u),
+        isOnline: Boolean(u.isOnline) || (sessionCounts.get(u.id) || 0) > 0,
+        activeSessions: sessionCounts.get(u.id) || 0,
+        joinedAt: u.joinedAt,
+        lastActiveAt: u.lastActiveAt,
+        accessKeyId: u.accessKeyId,
+        accessKeyCode: key?.code,
+        accessKeyDuration: key?.duration || u.accessKeyDuration,
+        accessExpiresAt: key?.expiresAt || u.accessExpiresAt,
+        accessKeyRevoked: Boolean(key?.revokedAt),
+      };
+    });
+  }
+
+  updateUserGovernanceForBoss(
+    userId: string,
+    patch: { accountStatus?: AccountStatus; aiTier?: 'free' | 'pro'; displayName?: string }
+  ): User {
+    const target = this.users.find(u => u.id === userId);
+    if (!target) {
+      throw new Error('未找到目标用户。');
+    }
+    if (isBossUser(target) && patch.accountStatus && patch.accountStatus !== 'active') {
+      throw new Error('Boss 主账号受最高安全策略保护，禁止停用或删除。');
+    }
+    if (patch.accountStatus) {
+      if (!['active', 'restricted', 'suspended', 'deleted'].includes(patch.accountStatus)) {
+        throw new Error('无效的账号状态。');
+      }
+      target.accountStatus = patch.accountStatus;
+      if (patch.accountStatus === 'suspended' || patch.accountStatus === 'deleted') {
+        this.invalidateSessionsForUser(target.id);
+        target.isOnline = false;
+      }
+    }
+    if (patch.aiTier && !isBossUser(target)) {
+      (target as any).aiTier = patch.aiTier;
+    }
+    if (typeof patch.displayName === 'string' && patch.displayName.trim()) {
+      target.displayName = patch.displayName.trim().slice(0, 40);
+    }
+    this.persist();
+    return target;
+  }
+
+  terminateUserSessionsForBoss(userId: string): number {
+    const target = this.users.find(u => u.id === userId);
+    if (!target) throw new Error('未找到目标用户。');
+    if (isBossUser(target)) {
+      throw new Error('不支持强制下线当前 Boss 主账号。');
+    }
+    let count = 0;
+    for (const [tok, uid] of Array.from(this.sessions.entries())) {
+      if (uid === userId) {
+        this.sessions.delete(tok);
+        count += 1;
+      }
+    }
+    target.isOnline = false;
+    this.persist();
+    return count;
+  }
+
+  listAuditLogsForBoss(limit = 120) {
+    return [...this.securityAudit].slice(-Math.max(1, Math.min(300, limit))).reverse();
+  }
+
+  deleteBookForBoss(bookId: string): boolean {
+    const idx = this.books.findIndex(b => b.id === bookId);
+    if (idx === -1) return false;
+    this.books.splice(idx, 1);
+    this.bookShelf = this.bookShelf.filter(s => s.bookId !== bookId);
+    this.bookAnnotations = this.bookAnnotations.filter(a => a.bookId !== bookId);
+    this.persist();
+    return true;
+  }
+
+  deletePostForBoss(postId: string): boolean {
+    const idx = this.posts.findIndex(p => p.id === postId);
+    if (idx === -1) return false;
+    this.posts.splice(idx, 1);
+    this.persist();
+    return true;
+  }
+
+  getBossOverviewSnapshot() {
+    const now = Date.now();
+    let unusedKeys = 0;
+    let activeKeys = 0;
+    let expiredKeys = 0;
+    let revokedKeys = 0;
+    for (const k of this.accessKeys) {
+      if (k.revokedAt) revokedKeys += 1;
+      else if (!k.activatedAt || !k.expiresAt) unusedKeys += 1;
+      else if (now > new Date(k.expiresAt).getTime()) expiredKeys += 1;
+      else activeKeys += 1;
+    }
+    return {
+      usersTotal: this.users.length,
+      membersCount: this.users.filter(u => !isBossUser(u)).length,
+      activeSessionsCount: this.sessions.size,
+      accessKeys: {
+        total: this.accessKeys.length,
+        unused: unusedKeys,
+        active: activeKeys,
+        expired: expiredKeys,
+        revoked: revokedKeys,
+      },
+      comms: {
+        conversationsCount: this.conversations.length,
+        messagesCount: this.messages.length,
+        notificationsCount: this.notifications.length,
+      },
+      content: {
+        booksCount: this.books.length,
+        postsCount: this.posts.length,
+        annotationsCount: this.bookAnnotations.length,
+      },
+      auditCount: this.securityAudit.length,
+    };
   }
 
   unlockWithAccessKey(rawCode: string, displayName?: string): { user: User; token: string; key: AccessKeyRecord } {
@@ -2249,13 +2557,14 @@ class DataStore {
     return conv;
   }
 
-  getUnreadCountForUser(conversationId: string, userId: string): number {
+  getUnreadCountForUser(conversationId: string, userId: string, minCreatedAtMs?: number): number {
     return this.messages.filter(m =>
       m.conversationId === conversationId &&
       m.senderId !== userId &&
       !m.recalled &&
       !(m.deletedFor || []).includes(userId) &&
-      !(m.readBy || []).includes(userId)
+      !(m.readBy || []).includes(userId) &&
+      (!minCreatedAtMs || new Date(m.createdAt || 0).getTime() >= minCreatedAtMs)
     ).length;
   }
 
@@ -2295,6 +2604,10 @@ class DataStore {
   }
 
   getConversationsForUser(userId: string): Conversation[] {
+    const viewer = this.users.find(u => u.id === userId);
+    const joinedMs = viewer?.joinedAt ? new Date(viewer.joinedAt).getTime() : 0;
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const globalMinMs = Math.max(Number.isFinite(joinedMs) ? joinedMs : 0, sevenDaysAgoMs);
     return this.conversations
       .filter(c => c.type === 'global_channel' || c.type === 'country_room' || (Array.isArray(c.participantIds) && c.participantIds.includes(userId)))
       .map(c => {
@@ -2309,7 +2622,8 @@ class DataStore {
           const unread = this.getUnreadCountForUser(c.id, userId);
           return { ...c, unreadCount: unread };
         }
-        return c;
+        const unread = this.getUnreadCountForUser(c.id, userId, globalMinMs);
+        return { ...c, unreadCount: unread };
       })
       .sort((a, b) => new Date(b.lastMessageAt || b.updatedAt || 0).getTime() - new Date(a.lastMessageAt || a.updatedAt || 0).getTime());
   }

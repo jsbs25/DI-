@@ -8,10 +8,25 @@ import {
   Wifi, WifiOff, RefreshCw, Info, Crown, Shield, LogOut, UserMinus,
   Download, ChevronLeft, ChevronRight, FileText, AlertTriangle, Eye, Copy,
   Bell, CheckCheck, User as UserIcon, Settings, Volume2, Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Monitor, MonitorOff,
-  Minimize2, Maximize2, ShieldCheck, Play, Pause
+  Minimize2, Maximize2, ShieldCheck, Play, Pause, SlidersHorizontal, PictureInPicture2, Camera, ArrowLeftRight
 } from 'lucide-react';
 import { callApi } from '../../services/calls/api.ts';
-import { createCallMediaSession, type ICallMediaSession, type CallMediaState, type CallVideoQuality, friendlyMediaError, unlockCallAudioContext } from '../../services/calls/media.ts';
+import {
+  createCallMediaSession,
+  type ICallMediaSession,
+  type CallMediaState,
+  type CallVideoQuality,
+  type CallClarityMode,
+  VIDEO_QUALITY_PRESETS,
+  getPreferredVideoQuality,
+  setPreferredVideoQuality,
+  getPreferredCallFps,
+  setPreferredCallFps,
+  getPreferredClarityMode,
+  setPreferredClarityMode,
+  friendlyMediaError,
+  unlockCallAudioContext,
+} from '../../services/calls/media.ts';
 import { startIncomingRingtone, startOutgoingRingback, stopCallTones } from '../../services/calls/ringtone.ts';
 import { CallCenterPanel, type CallLogEntry, type CallCapabilitiesSummary } from './CallCenterPanel.tsx';
 import { startClearVoiceRecorder, type VoiceRecorderSession } from '../../utils/voiceMessageAudio.ts';
@@ -178,8 +193,15 @@ const CallTrackView: React.FC<{
   mirror?: boolean;
   playbackRetryTick?: number;
   onPlaybackBlocked?: (blocked: boolean) => void;
-}> = ({ track, kind, muted, sinkId, className, mirror, playbackRetryTick = 0, onPlaybackBlocked }) => {
+  onVideoRef?: (el: HTMLVideoElement | null) => void;
+}> = ({ track, kind, muted, sinkId, className, mirror, playbackRetryTick = 0, onPlaybackBlocked, onVideoRef }) => {
   const ref = React.useRef<HTMLVideoElement & HTMLAudioElement | null>(null);
+  React.useEffect(() => {
+    if (kind === 'video' && onVideoRef) {
+      onVideoRef(ref.current as HTMLVideoElement | null);
+      return () => onVideoRef(null);
+    }
+  }, [kind, onVideoRef, track]);
   React.useEffect(() => {
     const el = ref.current as any;
     if (!el || kind !== 'audio' || !sinkId) return;
@@ -237,6 +259,25 @@ const CallTrackView: React.FC<{
   return <video ref={ref as any} autoPlay playsInline muted={!!muted} className={className} style={mirror ? { transform: 'scaleX(-1)' } : undefined} />;
 };
 
+export interface IncomingMessengerAlert {
+  id: string;
+  conversationId: string;
+  senderId?: string;
+  senderName: string;
+  senderAvatar?: string;
+  conversationName: string;
+  preview: string;
+  createdAt: string;
+  kind: 'message' | 'notification' | 'call';
+}
+
+export interface MessengerUnreadSummary {
+  totalUnreadMessages: number;
+  notifUnread: number;
+  missedCalls: number;
+  totalBadge: number;
+}
+
 export interface MessengerQuickAction {
   seq: number;
   kind: 'audio' | 'video' | 'open_calls' | 'open_chat';
@@ -261,6 +302,8 @@ interface GlobalMessengerProps {
   quickAction?: MessengerQuickAction | null;
   onBackToHome?: () => void;
   onMobileChatChange?: (open: boolean) => void;
+  onIncomingAlert?: (alert: IncomingMessengerAlert) => void;
+  onUnreadSummaryChange?: (summary: MessengerUnreadSummary) => void;
 }
 
 type FriendUser = { id: string; earthId?: string; username: string; displayName: string; avatar: string; isOnline?: boolean; bio?: string; lastActiveAt?: string };
@@ -282,6 +325,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   quickAction = null,
   onBackToHome,
   onMobileChatChange,
+  onIncomingAlert,
+  onUnreadSummaryChange,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -292,8 +337,16 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
-  const [videoQuality, setVideoQuality] = useState<CallVideoQuality>('hd720');
+  const [videoQuality, setVideoQuality] = useState<CallVideoQuality>(() => getPreferredVideoQuality());
+  const [targetFps, setTargetFps] = useState<30 | 60>(() => getPreferredCallFps());
+  const [clarityMode, setClarityMode] = useState<CallClarityMode>(() => getPreferredClarityMode());
   const [videoFit, setVideoFit] = useState<'cover' | 'contain'>('cover');
+  const [swapStageView, setSwapStageView] = useState(false);
+  const [showHdMenu, setShowHdMenu] = useState(false);
+  const [localMirror, setLocalMirror] = useState(true);
+  const [isStageFullscreen, setIsStageFullscreen] = useState(false);
+  const callStageContainerRef = useRef<HTMLDivElement | null>(null);
+  const primaryVideoElRef = useRef<HTMLVideoElement | null>(null);
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [targetTranslateLang, setTargetTranslateLang] = useState('English');
   const [isSending, setIsSending] = useState(false);
@@ -330,25 +383,44 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   const notifAlertSeenRef = useRef<Map<string, number>>(new Map());
   const activeConvIdRef = useRef<string>(activeConversationId);
   const isVisibleRef = useRef<boolean>(isVisible);
+  const drawerModeRef = useRef<boolean>(drawerMode);
   const mobileShowChatRef = useRef<boolean>(mobileShowChat);
   const tabRef = useRef<string>(tab);
   const notifPrefsRef = useRef<any>(null);
+  const conversationsRef = useRef<Conversation[]>(conversations);
+  const onIncomingAlertRef = useRef(onIncomingAlert);
+  const onUnreadSummaryChangeRef = useRef(onUnreadSummaryChange);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const notifSoundRef = useRef<HTMLAudioElement | null>(null);
+  const recentIncomingAlertKeysRef = useRef<Map<string, number>>(new Map());
   useEffect(() => { activeConvIdRef.current = activeConversationId; }, [activeConversationId]);
   useEffect(() => { isVisibleRef.current = isVisible; }, [isVisible]);
+  useEffect(() => { drawerModeRef.current = drawerMode; }, [drawerMode]);
   useEffect(() => { mobileShowChatRef.current = mobileShowChat; }, [mobileShowChat]);
   useEffect(() => { tabRef.current = tab; }, [tab]);
   useEffect(() => { notifPrefsRef.current = notifPrefs; }, [notifPrefs]);
+  useEffect(() => { conversationsRef.current = conversations; }, [conversations]);
+  useEffect(() => { onIncomingAlertRef.current = onIncomingAlert; }, [onIncomingAlert]);
+  useEffect(() => { onUnreadSummaryChangeRef.current = onUnreadSummaryChange; }, [onUnreadSummaryChange]);
   const isDesktopViewport = () => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true);
   const getViewedConversationId = () => {
     if (!currentUser) return null;
     if (!isVisibleRef.current) return null;
+    if (tabRef.current !== 'chats') return null;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return null;
     const convId = activeConvIdRef.current;
     if (!convId) return null;
-    if (isDesktopViewport()) return convId;
+    if (isDesktopViewport() && !drawerModeRef.current) return convId;
     return mobileShowChatRef.current ? convId : null;
+  };
+  const dispatchIncomingBanner = (alert: IncomingMessengerAlert, dedupKey?: string) => {
+    const key = dedupKey || alert.id;
+    const now = Date.now();
+    const seen = recentIncomingAlertKeysRef.current;
+    if (seen.has(key)) return;
+    for (const [k, ts] of seen) if (now - ts > 120000) seen.delete(k);
+    seen.set(key, now);
+    onIncomingAlertRef.current?.(alert);
   };
   const clearConvNotifsLocal = (convId?: string | null) => {
     if (!convId) return;
@@ -599,11 +671,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     }
   };
 
-  const syncSince = async () => {
+  const syncSince = async (notifyDelta = true) => {
     if (!authed) return;
     try {
       let cursor = lastSyncCursorRef.current || { since: lastSyncRef.current };
       let guard = 0;
+      const viewed = getViewedConversationId();
       while (guard++ < 10) {
         const qs = new URLSearchParams({ limit: '100' });
         if (cursor.since) qs.set('since', cursor.since);
@@ -621,6 +694,29 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               if (ta !== tb) return ta - tb; return String(a.id).localeCompare(String(b.id));
             });
           });
+          if (notifyDelta) {
+            const convList = Array.isArray(data.conversations) ? data.conversations : conversationsRef.current;
+            for (const m of data.messages as ChatMessage[]) {
+              if (!m?.id || m.senderId === currentUser?.id || m.recalled) continue;
+              if (viewed && m.conversationId === viewed) continue;
+              const convMatch = convList.find((c: any) => c.id === m.conversationId);
+              const previewText = m.content?.trim() || (m.attachments?.length ? '[附件消息]' : '新消息');
+              dispatchIncomingBanner(
+                {
+                  id: m.id,
+                  conversationId: m.conversationId,
+                  senderId: m.senderId,
+                  senderName: m.senderName || convMatch?.name || '联系人',
+                  senderAvatar: m.senderAvatar || convMatch?.otherUser?.avatar || convMatch?.avatar,
+                  conversationName: convMatch?.name || m.senderName || '会话',
+                  preview: previewText.slice(0, 90),
+                  createdAt: m.createdAt || new Date().toISOString(),
+                  kind: 'message',
+                },
+                `msg:${m.id}`
+              );
+            }
+          }
         }
         if (data.cursor) { cursor = { since: data.cursor.since || cursor.since, sinceId: data.cursor.sinceId }; lastSyncCursorRef.current = cursor; if (data.cursor.since) lastSyncRef.current = data.cursor.since; }
         else if (data.serverTime) { lastSyncRef.current = data.serverTime; lastSyncCursorRef.current = { since: data.serverTime }; }
@@ -778,8 +874,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     for (const [k, ts] of seen) if (now - ts > 120000) seen.delete(k);
     seen.set(n.id, now);
     // avoid duplicate reminder when user is actively viewing current conversation
-    const viewedConvId = getViewedConversationId();
-    if (n.conversationId && viewedConvId && n.conversationId === viewedConvId) return;
+    if (n.conversationId && n.conversationId === activeConvIdRef.current && document?.hasFocus?.() && !document.hidden) return;
     if (desktopAllowed) {
       try {
         const bridge = (window as any).earthOneDesktop;
@@ -902,12 +997,29 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
   useEffect(() => { if (authed) { void onRefreshConversations?.(); void loadFriends(); void loadRequests(); void loadBlocked(); void loadRecent(); void loadNotifications(); void loadNotifPrefs(); void loadPrivacy(); void loadCallLogs(); void loadCallCapabilities(); } }, [authed, currentUser?.id]);
 
+  // Report combined live unread counters upward to Main Screen bottom nav & top navbar
+  useEffect(() => {
+    if (!authed) {
+      onUnreadSummaryChangeRef.current?.({ totalUnreadMessages: 0, notifUnread: 0, missedCalls: 0, totalBadge: 0 });
+      return;
+    }
+    const totalUnreadMessages = conversations.reduce((sum, c) => sum + Number((c as any).unreadCount || 0), 0);
+    const nonMessageNotifs = notifications.filter((n) => !n.read && n.type !== 'message_new' && n.type !== 'call_missed').length;
+    const totalBadge = Math.max(totalUnreadMessages + nonMessageNotifs, notifUnread) + missedUnreadCount;
+    onUnreadSummaryChangeRef.current?.({
+      totalUnreadMessages,
+      notifUnread,
+      missedCalls: missedUnreadCount,
+      totalBadge,
+    });
+  }, [authed, conversations, notifications, notifUnread, missedUnreadCount]);
+
   // Real-time WebSocket (/ws) + resilient fallback sync & call polling
   useEffect(() => {
     if (!authed) { setWsStatus('off'); return; }
     let stopped = false;
     let pingTimer: ReturnType<typeof setInterval> | null = null;
-    void syncSince();
+    void syncSince(false);
 
     const pollCalls = async () => {
       if (stopped) return;
@@ -1042,6 +1154,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         if (type === 'message' && msg.message) {
           const incomingMsg: ChatMessage = msg.message;
           const targetCid = msg.conversationId || incomingMsg.conversationId;
+          const viewed = getViewedConversationId();
           if (targetCid === activeConvIdRef.current) {
             setMessages(prev => {
               const map = new Map(prev.map(m => [m.id, m]));
@@ -1052,9 +1165,31 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 return String(a.id).localeCompare(String(b.id));
               });
             });
-            if (ws.readyState === 1 && incomingMsg.senderId !== currentUser?.id && getViewedConversationId() === targetCid) {
+            if (ws.readyState === 1 && incomingMsg.senderId !== currentUser?.id && viewed === targetCid) {
               clearConvNotifsLocal(targetCid);
               try { ws.send(JSON.stringify({ type: 'read', conversationId: targetCid })); } catch {}
+            }
+          }
+          if (incomingMsg.senderId !== currentUser?.id && viewed !== targetCid) {
+            const convMatch = conversationsRef.current.find(c => c.id === targetCid);
+            const previewText = incomingMsg.content?.trim() || (incomingMsg.attachments?.length ? '[附件消息]' : '新消息');
+            dispatchIncomingBanner(
+              {
+                id: incomingMsg.id,
+                conversationId: targetCid,
+                senderId: incomingMsg.senderId,
+                senderName: incomingMsg.senderName || convMatch?.name || '联系人',
+                senderAvatar: incomingMsg.senderAvatar || convMatch?.otherUser?.avatar || convMatch?.avatar,
+                conversationName: msg.conversationName || convMatch?.name || incomingMsg.senderName || '会话',
+                preview: previewText.slice(0, 90),
+                createdAt: incomingMsg.createdAt || new Date().toISOString(),
+                kind: 'message',
+              },
+              `msg:${incomingMsg.id}`
+            );
+            const prefs = notifPrefsRef.current;
+            if (prefs?.sound && !isDndActiveLocal(prefs)) {
+              void playNotifSound();
             }
           }
           void onRefreshConversations?.();
@@ -1081,8 +1216,9 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           }
           return;
         }
-        if (type === 'recall' && msg.messageId) {
-          setMessages(prev => prev.map(m => m.id === msg.messageId ? { ...m, recalled: true, content: '消息已撤回', translatedContent: undefined, attachments: [], reactions: undefined } : m));
+        if ((type === 'recall' || type === 'message_recalled') && (msg.messageId || msg.message?.id)) {
+          const mid = msg.messageId || msg.message?.id;
+          setMessages(prev => prev.map(m => m.id === mid ? { ...m, recalled: true, content: '消息已撤回', translatedContent: undefined, attachments: [], reactions: undefined } : m));
           void onRefreshConversations?.();
           return;
         }
@@ -1090,7 +1226,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           setMessages(prev => prev.map(m => m.id === msg.messageId ? { ...m, reactions: msg.reactions && Object.keys(msg.reactions).length ? msg.reactions : undefined } : m));
           return;
         }
-        if (type === 'conversation_updated') {
+        if (type === 'conversation_updated' || type === 'conversation_created') {
           void onRefreshConversations?.();
           void loadRecent();
           return;
@@ -1103,20 +1239,53 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         }
         if (type === 'notification' && msg.notification) {
           const viewed = getViewedConversationId();
-          if (msg.notification.type === 'message_new' && msg.notification.conversationId && msg.notification.conversationId === viewed) {
+          const n = msg.notification;
+          if (n.type === 'message_new' && n.conversationId && n.conversationId === viewed) {
             clearConvNotifsLocal(viewed);
             if (ws.readyState === 1) {
               try { ws.send(JSON.stringify({ type: 'read', conversationId: viewed })); } catch {}
             }
             return;
           }
-          setNotifications(prev => [msg.notification, ...prev.filter(n => n.id !== msg.notification.id)]);
+          setNotifications(prev => [n, ...prev.filter(x => x.id !== n.id)]);
           if (typeof msg.unreadCount === 'number') {
             setNotifUnread(msg.unreadCount);
             void updateAppBadge(msg.unreadCount);
           }
-          void onRefreshConversations?.();
-          maybeAlertNotification(msg.notification, msg.alert);
+          if (n.conversationId && n.type === 'message_new') {
+            const msgKey = n.data?.messageId ? `msg:${n.data.messageId}` : `ntf:${n.id}`;
+            dispatchIncomingBanner(
+              {
+                id: n.id,
+                conversationId: n.conversationId,
+                senderId: n.actorId,
+                senderName: n.actorName || n.title || '联系人',
+                senderAvatar: n.actorAvatar,
+                conversationName: n.title || '会话',
+                preview: (n.body || '发来了一条新消息').slice(0, 90),
+                createdAt: n.createdAt || new Date().toISOString(),
+                kind: 'message',
+              },
+              msgKey
+            );
+            void onRefreshConversations?.();
+          } else if (n.type !== 'call_invite') {
+            dispatchIncomingBanner(
+              {
+                id: n.id,
+                conversationId: n.conversationId || 'conv_global',
+                senderId: n.actorId,
+                senderName: n.actorName || n.title || 'EARTH ONE',
+                senderAvatar: n.actorAvatar,
+                conversationName: n.title || '系统通知',
+                preview: (n.body || '收到新通知').slice(0, 90),
+                createdAt: n.createdAt || new Date().toISOString(),
+                kind: 'notification',
+              },
+              `ntf:${n.id}`
+            );
+          }
+          maybeAlertNotification(n, msg.alert);
           return;
         }
         if (type === 'notification_sync') {
@@ -1210,7 +1379,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     const syncTimer = setInterval(() => {
       if (stopped) return;
       if (wsRef.current?.readyState !== 1) void syncSince();
-    }, 10000);
+    }, 4500);
+    const safetySyncTimer = setInterval(() => {
+      if (stopped) return;
+      void syncSince();
+      void loadNotifications();
+    }, 20000);
     const callTimer = setInterval(() => {
       if (stopped) return;
       if (wsRef.current?.readyState !== 1 || activeCallRef.current || incomingCallRef.current) {
@@ -1244,6 +1418,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       stopped = true;
       if (pingTimer) clearInterval(pingTimer);
       clearInterval(syncTimer);
+      clearInterval(safetySyncTimer);
       clearInterval(callTimer);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('pageshow', onPageShow);
@@ -1295,7 +1470,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     document.addEventListener('visibilitychange', onVis);
     return () => { document.removeEventListener('visibilitychange', onVis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authed, isVisible, activeConv?.id, mobileShowChat, tab]);
+  }, [authed, isVisible, drawerMode, activeConv?.id, mobileShowChat, tab]);
 
   useEffect(() => { if (activeConv?.id && authed) { setMessages([]); setHasMore(false); void fetchMessages(); } }, [activeConv?.id, authed]);
   const prevMsgLenRef = useRef(0);
@@ -2059,8 +2234,16 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     const initMic = deviceOverrides?.micEnabled !== undefined ? deviceOverrides.micEnabled : callDevices.micEnabled !== false;
     const initCam = call.kind === 'video'
       ? (deviceOverrides?.cameraEnabled !== undefined ? deviceOverrides.cameraEnabled : callDevices.cameraEnabled !== false)
-      : false;
-    setCallMediaNote(lang==='ar'?'جارٍ الاتصال بوسائط المكالمة…':lang==='en'?'Connecting to call media…':'正在连接音视频通道…');
+      : !!deviceOverrides?.cameraEnabled;
+    const preferredQuality = getPreferredVideoQuality();
+    const preferredFps = getPreferredCallFps();
+    const preferredClarity = getPreferredClarityMode();
+    setVideoQuality(preferredQuality);
+    setTargetFps(preferredFps);
+    setClarityMode(preferredClarity);
+    setSwapStageView(false);
+    setShowHdMenu(false);
+    setCallMediaNote(lang==='ar'?'جارٍ الاتصال بوسائط المكالمة…':lang==='en'?'Connecting to call media…':'正在建立超清音视频通道…');
     let lastReportedPhase: string | null = null;
     let lastActiveSyncAt = 0;
     try {
@@ -2076,6 +2259,9 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         kind: call.kind || 'audio',
         initialMicEnabled: initMic,
         initialCameraEnabled: initCam,
+        initialVideoQuality: preferredQuality,
+        initialTargetFps: preferredFps,
+        initialClarityMode: preferredClarity,
         reconnect,
         sendSignal: async (toUserId, signal) => {
           // Send once: prefer open WebSocket for low latency, fallback to HTTP signaling API
@@ -2171,7 +2357,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     } catch (e: any) { reportCallError(callErrorText(e)); }
     finally { setCallAction(null); }
   };
-  const acceptIncomingCall = async () => {
+  const acceptIncomingCall = async (voiceOnly = false) => {
     if (!incomingCall?.id || callAction) return;
     void unlockCallAudioContext();
     setCallAction('accept'); setCallMediaNote(null); setCallMinimized(false);
@@ -2180,12 +2366,15 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       if (d?.call) {
         const nextDevices = {
           micEnabled: d.call.self?.micEnabled ?? true,
-          cameraEnabled: d.call.self?.cameraEnabled ?? (d.call.kind === 'video'),
+          cameraEnabled: voiceOnly ? false : (d.call.self?.cameraEnabled ?? (d.call.kind === 'video')),
           screenSharing: !!d.call.self?.screenSharing,
         };
         setActiveCall(d.call); setIncomingCall(null);
         setCallDevices(nextDevices);
         await joinCallMedia(d.call, d.media, nextDevices);
+        if (voiceOnly && d.call.kind === 'video') {
+          void syncCallStateToServer(d.call.id, nextDevices);
+        }
       }
       if (d?.media?.blocked || d?.media?.ok === false) setCallMediaNote(lang==='ar'?'تم قبول المكالمة (إشارة). وسائط حقيقية غير متاحة.':lang==='en'?'Call accepted (signaling). Real media unavailable.':'已接听（信令），真实媒体不可用。');
     } catch (e: any) { reportCallError(callErrorText(e)); }
@@ -2238,17 +2427,110 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     const session = mediaSessionRef.current; if (!session) { setCallMediaNote(lang==='ar'?'لا يوجد اتصال وسائط نشط':lang==='en'?'No active media connection':'无活动媒体连接'); return; }
     try { await session.switchCamera(); } catch (e:any) { setCallMediaNote(friendlyMediaError(e)); }
   };
-  const cycleVideoQuality = async () => {
-    const order: CallVideoQuality[] = ['hd720', 'hd1080', 'sd480'];
-    const current = mediaState.videoQuality || videoQuality;
-    const next = order[(order.indexOf(current) + 1) % order.length];
+  const selectVideoQuality = async (next: CallVideoQuality) => {
     setVideoQuality(next);
-    const label = next === 'hd1080' ? '超清 1080p' : next === 'hd720' ? '高清 720p' : '流畅 480p';
+    setPreferredVideoQuality(next);
+    const label = VIDEO_QUALITY_PRESETS[next]?.label || next;
     try {
       await mediaSessionRef.current?.setVideoQuality?.(next);
       setCallMediaNote(`视频画质已切换至 ${label}`);
     } catch (e: any) {
       setCallMediaNote(friendlyMediaError(e));
+    }
+  };
+  const cycleVideoQuality = async () => {
+    const order: CallVideoQuality[] = ['hd1080', 'uhd2k', 'hd720', 'sd480'];
+    const current = mediaState.videoQuality || videoQuality;
+    const next = order[(order.indexOf(current) + 1) % order.length];
+    await selectVideoQuality(next);
+  };
+  const selectTargetFps = async (fps: 30 | 60) => {
+    setTargetFps(fps);
+    setPreferredCallFps(fps);
+    try {
+      await mediaSessionRef.current?.setTargetFps?.(fps);
+      setCallMediaNote(`视频帧率上限已切换至 ${fps} fps`);
+    } catch (e: any) {
+      setCallMediaNote(friendlyMediaError(e));
+    }
+  };
+  const selectClarityMode = async (mode: CallClarityMode) => {
+    setClarityMode(mode);
+    setPreferredClarityMode(mode);
+    try {
+      await mediaSessionRef.current?.setClarityMode?.(mode);
+      setCallMediaNote(mode === 'clarity' ? '已开启“画质优先”（保持高清分辨率）' : '已开启“流畅优先”（弱网平滑降码）');
+    } catch (e: any) {
+      setCallMediaNote(friendlyMediaError(e));
+    }
+  };
+  const selectVideoInput = async (deviceId: string) => {
+    try {
+      await mediaSessionRef.current?.setVideoInputDevice?.(deviceId);
+      setCallMediaNote('已切换摄像头设备');
+    } catch (e: any) {
+      setCallMediaNote(friendlyMediaError(e));
+    }
+  };
+  const selectAudioInput = async (deviceId: string) => {
+    try {
+      await mediaSessionRef.current?.setAudioInputDevice?.(deviceId);
+      setCallMediaNote('已切换麦克风设备');
+    } catch (e: any) {
+      setCallMediaNote(friendlyMediaError(e));
+    }
+  };
+  const triggerNativePiP = async () => {
+    const el = primaryVideoElRef.current as any;
+    if (!el) {
+      setCallMediaNote('当前暂无活动视频画面可悬浮');
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (typeof el.requestPictureInPicture === 'function') {
+        await el.requestPictureInPicture();
+      } else {
+        setCallMediaNote('当前浏览器暂不支持画中画浮窗');
+      }
+    } catch (e: any) {
+      setCallMediaNote(e?.message || '开启画中画失败');
+    }
+  };
+  const toggleStageFullscreen = async () => {
+    const el = callStageContainerRef.current as any;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsStageFullscreen(false);
+      } else if (typeof el.requestFullscreen === 'function') {
+        await el.requestFullscreen();
+        setIsStageFullscreen(true);
+      }
+    } catch {}
+  };
+  const captureCallSnapshot = () => {
+    const el = primaryVideoElRef.current;
+    if (!el || !el.videoWidth || !el.videoHeight) {
+      setCallMediaNote('暂无清晰视频帧可截图');
+      return;
+    }
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = el.videoWidth;
+      canvas.height = el.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `earthone-call-${canvas.width}x${canvas.height}-${Date.now()}.png`;
+      a.click();
+      setCallMediaNote(`已保存高清截图 (${canvas.width}×${canvas.height})`);
+    } catch {
+      setCallMediaNote('截图保存失败');
     }
   };
   const requestCallMediaToken = async () => {
@@ -3523,31 +3805,34 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           conversations.find(c => c.otherUser?.id === incomingCall.initiatorId)?.otherUser;
         const callerName = callerUser?.displayName || incomingCall.initiatorName || '好友来电';
         const callerAvatar = callerUser?.avatar || '/earth-one-icon.png';
+        const isVideoInvite = incomingCall.kind === 'video';
         return (
-          <div className="fixed inset-x-3 top-14 sm:top-20 sm:left-auto sm:right-6 sm:w-96 z-[85] rounded-2xl border border-cyan-400/30 bg-[#071020]/95 p-4 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl space-y-3">
+          <div className="fixed inset-x-3 top-14 sm:top-20 sm:left-auto sm:right-6 sm:w-[400px] z-[85] rounded-2xl border border-cyan-400/30 bg-[#071020]/95 p-4 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl space-y-3">
             <div className="flex items-center gap-3">
               <img src={callerAvatar} alt={callerName} className="w-12 h-12 rounded-full object-cover ring-2 ring-cyan-400/50 shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-white truncate">{callerName}</p>
                 <p className="text-xs text-cyan-200 flex items-center gap-1.5 mt-0.5">
-                  {incomingCall.kind === 'video' ? <Video className="w-3.5 h-3.5"/> : <Phone className="w-3.5 h-3.5"/>}
-                  <span>{incomingCall.kind === 'video' ? '邀请你视频通话…' : '邀请你语音通话…'}</span>
+                  {isVideoInvite ? <Video className="w-3.5 h-3.5"/> : <Phone className="w-3.5 h-3.5"/>}
+                  <span>{isVideoInvite ? '邀请你高清视频通话…' : '邀请你语音通话…'}</span>
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={()=>void rejectIncomingCall()} disabled={!!callAction} className="min-h-[46px] rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40"><PhoneOff className="w-4 h-4"/><span>拒绝</span></button>
-              <button type="button" onClick={()=>void acceptIncomingCall()} disabled={!!callAction} className="min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-40"><Phone className="w-4 h-4"/><span>接听</span></button>
+            <div className={`grid gap-2 ${isVideoInvite ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <button type="button" onClick={()=>void rejectIncomingCall()} disabled={!!callAction} className="min-h-[46px] rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"><PhoneOff className="w-4 h-4"/><span>拒绝</span></button>
+              {isVideoInvite && (
+                <button type="button" onClick={()=>void acceptIncomingCall(true)} disabled={!!callAction} className="min-h-[46px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-100 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"><Phone className="w-4 h-4"/><span>语音接听</span></button>
+              )}
+              <button type="button" onClick={()=>void acceptIncomingCall(false)} disabled={!!callAction} className="min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer">{isVideoInvite ? <Video className="w-4 h-4"/> : <Phone className="w-4 h-4"/>}<span>{isVideoInvite ? '视频接听' : '接听'}</span></button>
             </div>
           </div>
         );
       })()}
 
-      {/* Active Voice / Video Call Full-Screen Mobile-First Stage + Minimized Pill */}
+      {/* Active Voice / HD Video Call Stage + Minimized Bar */}
       {activeCall && (() => {
         const mediaPhase = mediaState.phase || 'idle';
         const mediaParticipants = Object.values(mediaState.participants || {});
-        const remoteAudioParticipants = mediaParticipants.filter((p: any) => !p.isLocal && (p.audioTrack || p.audioEnabled));
         const remoteTiles = mediaParticipants.filter((p: any) => !p.isLocal);
         const localP: any = mediaParticipants.find((p: any) => p.isLocal) || null;
         const participantUsers: any[] = Array.isArray(activeCall.users) ? activeCall.users : [];
@@ -3584,6 +3869,27 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               screenTrack: null,
             }));
 
+        const hasRemoteVideo = tilesToRender.some((p: any) => !!p.videoTrack || !!p.screenTrack);
+        const hasLocalVideo = !!(localP?.videoTrack || localP?.screenTrack || (callDevices.cameraEnabled && activeCall.kind === 'video') || callDevices.screenSharing);
+        const showVideoStage = activeCall.kind === 'video' || hasRemoteVideo || hasLocalVideo;
+        const curQuality = mediaState.videoQuality || videoQuality;
+        const curQualityMeta = VIDEO_QUALITY_PRESETS[curQuality] || VIDEO_QUALITY_PRESETS.hd1080;
+        const curFps = mediaState.targetFps || targetFps;
+        const curClarity = mediaState.clarityMode || clarityMode;
+        const canSwapStage = tilesToRender.length === 1 && !!(localP?.screenTrack || localP?.videoTrack);
+        const isSwapped = swapStageView && canSwapStage;
+        const activePrimaryTrack = isSwapped
+          ? (localP?.screenTrack || localP?.videoTrack)
+          : (tilesToRender[0]?.screenTrack || tilesToRender[0]?.videoTrack);
+        const resolutionText =
+          stats?.videoHeight && stats.videoHeight >= 1400
+            ? '2K'
+            : stats?.videoHeight && stats.videoHeight >= 1000
+              ? '1080p'
+              : stats?.videoHeight && stats.videoHeight >= 700
+                ? '720p'
+                : curQualityMeta.shortLabel;
+
         const persistentAudioRenderers = (
           <div className="fixed w-px h-px opacity-0 pointer-events-none overflow-hidden" aria-hidden="true">
             {tilesToRender.map((p: any) => p.audioTrack ? <CallTrackView key={`aud_${p.identity}`} track={p.audioTrack} kind="audio" sinkId={mediaState.selectedAudioOutputId} playbackRetryTick={playbackRetryTick} onPlaybackBlocked={setAudioPlaybackBlocked} /> : null)}
@@ -3602,7 +3908,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[var(--color-one-text)] truncate max-w-[108px]">{displayTitle}</p>
-                    <p className="text-[11px] text-[var(--color-one-accent)] tabular-nums">{callElapsedSec > 0 ? formatDuration(callElapsedSec) : callStatusLabel(activeCall.status)}</p>
+                    <p className="text-[11px] text-[var(--color-one-accent)] tabular-nums">
+                      {callElapsedSec > 0 ? formatDuration(callElapsedSec) : callStatusLabel(activeCall.status)}
+                      {showVideoStage && stats?.videoHeight ? ` · ${resolutionText}` : ''}
+                    </p>
                   </div>
                 </div>
                 {!isTerminal && (
@@ -3646,53 +3955,157 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         return (
           <>
           {persistentAudioRenderers}
-          <div onPointerDown={() => { void unlockCallAudioContext(); if (audioPlaybackBlocked || !mediaState.canPlaybackAudio) void startCallMediaPlayback(); }} className="fixed inset-0 md:inset-6 z-[85] bg-[#060a14]/96 backdrop-blur-2xl flex flex-col justify-between md:rounded-3xl md:border md:border-white/15 md:shadow-2xl overflow-hidden">
+          <div
+            ref={callStageContainerRef}
+            onPointerDown={() => { void unlockCallAudioContext(); if (audioPlaybackBlocked || !mediaState.canPlaybackAudio) void startCallMediaPlayback(); }}
+            className={`fixed inset-0 ${isStageFullscreen ? 'md:inset-0 md:rounded-none' : 'md:inset-5 md:rounded-3xl md:border md:border-white/15 md:shadow-2xl'} z-[85] bg-[#060a14]/97 backdrop-blur-2xl flex flex-col justify-between overflow-hidden`}
+          >
             {/* Top bar */}
-            <div className="flex items-center justify-between gap-3 px-4 pt-[max(0.9rem,env(safe-area-inset-top))] pb-3 border-b border-white/10 bg-black/25 shrink-0">
+            <div className="flex items-center justify-between gap-3 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 border-b border-white/10 bg-black/30 shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  {activeCall.kind === 'video' ? <Video className="w-4 h-4 text-cyan-300 shrink-0"/> : <Phone className="w-4 h-4 text-emerald-400 shrink-0"/>}
+                  {showVideoStage ? <Video className="w-4 h-4 text-cyan-300 shrink-0"/> : <Phone className="w-4 h-4 text-emerald-400 shrink-0"/>}
                   <span className="text-sm font-bold text-white truncate">{displayTitle}</span>
-                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-cyan-200 tabular-nums shrink-0">{callElapsedSec > 0 ? formatDuration(callElapsedSec) : callStatusLabel(activeCall.status)}</span>
+                  <span className="text-[11px] font-medium text-cyan-200 tabular-nums shrink-0">
+                    {callElapsedSec > 0 ? formatDuration(callElapsedSec) : callStatusLabel(activeCall.status)}
+                  </span>
+                  {showVideoStage && (
+                    <span className="text-[10px] font-semibold tracking-wide text-emerald-300 border-l border-white/20 pl-2 tabular-nums shrink-0">
+                      {resolutionText}{stats?.videoFps ? ` · ${stats.videoFps}fps` : ''}
+                    </span>
+                  )}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-0.5 truncate">{activeCall.kind === 'video' ? '视频通话' : '语音通话'} · {mediaPhaseLabel}{stats?.usingRelay ? '（语音中继）' : ''}</p>
+                <p className="text-[11px] text-slate-400 mt-0.5 truncate tabular-nums">
+                  {showVideoStage ? '高清视频通话' : '语音通话'} · {mediaPhaseLabel}
+                  {stats?.videoCodec ? ` · ${stats.videoCodec}` : ''}
+                  {stats?.usingRelay ? '（加密中继）' : ''}
+                </p>
               </div>
-              <button type="button" onClick={()=>setCallMinimized(true)} className="min-h-[40px] min-w-[40px] rounded-xl border border-white/15 bg-white/5 text-slate-200 inline-flex items-center justify-center" title="最小化"><Minimize2 className="w-4 h-4"/></button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {showVideoStage && activePrimaryTrack && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={captureCallSnapshot}
+                      className="min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 inline-flex items-center justify-center cursor-pointer"
+                      title="高清帧截图"
+                    >
+                      <Camera className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void triggerNativePiP()}
+                      className="hidden sm:inline-flex min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 items-center justify-center cursor-pointer"
+                      title="浏览器画中画悬浮"
+                    >
+                      <PictureInPicture2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleStageFullscreen()}
+                      className="hidden sm:inline-flex min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 items-center justify-center cursor-pointer"
+                      title={isStageFullscreen ? '退出全屏' : '全屏'}
+                    >
+                      {isStageFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                    </button>
+                  </>
+                )}
+                <button type="button" onClick={()=>setCallMinimized(true)} className="min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 inline-flex items-center justify-center cursor-pointer" title="最小化">
+                  <Minimize2 className="w-4 h-4"/>
+                </button>
+              </div>
             </div>
 
             {/* Stage */}
-            <div className="relative flex-1 min-h-0 flex items-center justify-center p-3 sm:p-5 overflow-hidden">
-              {activeCall.kind === 'video' ? (
+            <div className="relative flex-1 min-h-0 flex items-center justify-center p-2.5 sm:p-4 overflow-hidden">
+              {showVideoStage ? (
                 <div className={`w-full h-full grid gap-3 ${tilesToRender.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
-                  {tilesToRender.map((p: any) => (
-                    <div key={p.identity} className="relative w-full h-full min-h-[220px] rounded-2xl bg-black/35 border border-white/10 overflow-hidden flex items-center justify-center">
-                      {p.videoTrack ? (
-                        <CallTrackView track={p.videoTrack} kind="video" className={`w-full h-full ${videoFit === 'contain' ? 'object-contain bg-black' : 'object-cover'}`} />
-                      ) : p.screenTrack ? (
-                        <CallTrackView track={p.screenTrack} kind="video" className="w-full h-full object-contain bg-black" />
-                      ) : (
-                        <div className="flex flex-col items-center gap-3 text-center px-4">
-                          <img src={userInfoFor(p.identity)?.avatar || primaryPeerAvatar} alt={nameFor(p.identity)} className="w-24 h-24 rounded-full object-cover ring-2 ring-cyan-400/40" />
-                          <div>
-                            <p className="text-base font-semibold text-white">{nameFor(p.identity)}</p>
-                            <p className="text-xs text-slate-400 mt-1">{activeCall.status === 'ringing' ? '正在等待对方接听…' : '对方未开启摄像头'}</p>
-                          </div>
-                        </div>
-                      )}
-                      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-black/55 backdrop-blur-md text-xs text-white flex items-center gap-1.5">
-                        <span>{nameFor(p.identity)}</span>
-                        {!p.audioEnabled && <MicOff className="w-3.5 h-3.5 text-rose-400"/>}
+                  {isSwapped ? (
+                    <div className="relative w-full h-full min-h-[220px] rounded-2xl bg-black border border-white/10 overflow-hidden flex items-center justify-center">
+                      <CallTrackView
+                        track={localP.screenTrack || localP.videoTrack}
+                        kind="video"
+                        muted
+                        className={`w-full h-full ${localP?.screenTrack || videoFit === 'contain' ? 'object-contain bg-black' : 'object-cover'}`}
+                        mirror={!localP?.screenTrack && localMirror}
+                        onVideoRef={(el) => { primaryVideoElRef.current = el; }}
+                      />
+                      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-md text-xs text-white flex items-center gap-1.5">
+                        <span>{localP?.screenTrack ? '我的屏幕共享' : '我的高清画面'}</span>
                       </div>
                     </div>
-                  ))}
-                  {/* Local PiP preview */}
-                  <div className="absolute top-5 right-5 w-28 h-40 sm:w-44 sm:h-32 rounded-2xl border border-white/20 bg-[rgba(15,20,28,0.72)]/90 shadow-2xl overflow-hidden flex items-center justify-center">
-                    {localP?.videoTrack || localP?.screenTrack ? (
-                      <CallTrackView track={localP.screenTrack || localP.videoTrack} kind="video" muted className="w-full h-full object-cover" mirror={!localP?.screenTrack} />
+                  ) : (
+                    tilesToRender.map((p: any, tileIdx: number) => (
+                      <div key={p.identity} className="relative w-full h-full min-h-[220px] rounded-2xl bg-black/50 border border-white/10 overflow-hidden flex items-center justify-center">
+                        {p.screenTrack ? (
+                          <CallTrackView
+                            track={p.screenTrack}
+                            kind="video"
+                            className="w-full h-full object-contain bg-black"
+                            onVideoRef={tileIdx === 0 ? (el) => { primaryVideoElRef.current = el; } : undefined}
+                          />
+                        ) : p.videoTrack ? (
+                          <CallTrackView
+                            track={p.videoTrack}
+                            kind="video"
+                            className={`w-full h-full ${videoFit === 'contain' ? 'object-contain bg-black' : 'object-cover'}`}
+                            onVideoRef={tileIdx === 0 ? (el) => { primaryVideoElRef.current = el; } : undefined}
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center gap-3 text-center px-4">
+                            <img src={userInfoFor(p.identity)?.avatar || primaryPeerAvatar} alt={nameFor(p.identity)} className="w-24 h-24 rounded-full object-cover ring-2 ring-cyan-400/40" />
+                            <div>
+                              <p className="text-base font-semibold text-white">{nameFor(p.identity)}</p>
+                              <p className="text-xs text-slate-400 mt-1">{activeCall.status === 'ringing' ? '正在等待对方接听…' : '对方未开启摄像头'}</p>
+                            </div>
+                          </div>
+                        )}
+                        <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-md text-xs text-white flex items-center gap-1.5">
+                          <span>{nameFor(p.identity)}</span>
+                          {!p.audioEnabled && <MicOff className="w-3.5 h-3.5 text-rose-400"/>}
+                        </div>
+                      </div>
+                    ))
+                  )}
+
+                  {/* Interactive PiP preview (click to swap main & self view) */}
+                  <button
+                    type="button"
+                    onClick={() => { if (canSwapStage) setSwapStageView((v) => !v); }}
+                    disabled={!canSwapStage}
+                    className={`group absolute top-4 right-4 sm:top-5 sm:right-5 w-28 h-40 sm:w-48 sm:h-32 rounded-2xl border border-white/25 bg-[rgba(12,18,28,0.82)] shadow-2xl overflow-hidden flex items-center justify-center ${canSwapStage ? 'cursor-pointer hover:border-cyan-300/70' : 'cursor-default'}`}
+                    title={canSwapStage ? '点击切换主画面与小窗' : undefined}
+                  >
+                    {isSwapped ? (
+                      tilesToRender[0]?.screenTrack || tilesToRender[0]?.videoTrack ? (
+                        <CallTrackView
+                          track={tilesToRender[0]?.screenTrack || tilesToRender[0]?.videoTrack}
+                          kind="video"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <img src={primaryPeerAvatar} alt={displayTitle} className="w-12 h-12 rounded-full object-cover" />
+                      )
+                    ) : localP?.videoTrack || localP?.screenTrack ? (
+                      <CallTrackView
+                        track={localP.screenTrack || localP.videoTrack}
+                        kind="video"
+                        muted
+                        className={`w-full h-full ${localP?.screenTrack ? 'object-contain bg-black' : 'object-cover'}`}
+                        mirror={!localP?.screenTrack && localMirror}
+                      />
                     ) : (
-                      <div className="flex flex-col items-center gap-1 text-slate-400"><VideoOff className="w-5 h-5"/><span className="text-[10px]">本地未开启</span></div>
+                      <div className="flex flex-col items-center gap-1 text-slate-400">
+                        <VideoOff className="w-5 h-5"/>
+                        <span className="text-[10px]">本地未开启</span>
+                      </div>
                     )}
-                  </div>
+                    {canSwapStage && (
+                      <span className="absolute bottom-1.5 right-1.5 h-6 w-6 rounded-md bg-black/60 text-white/90 opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center justify-center">
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center text-center space-y-5 max-w-sm">
@@ -3707,12 +4120,177 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     <p className="text-xs text-slate-400">{mediaPhaseLabel}{stats?.usingRelay ? '（加密中继）' : ''}</p>
                   </div>
                   {stats && (
-                    <div className="px-3 py-1.5 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-2 tabular-nums">
+                    <div className="px-3 py-1.5 border-y border-white/10 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-2 tabular-nums">
                       <span className={`w-2 h-2 rounded-full ${stats.hasLocalAudio ? (stats.localLevel > 4 ? 'bg-emerald-400 animate-pulse' : 'bg-cyan-400') : 'bg-rose-400'}`} />
-                      <span>{stats.hasLocalAudio ? (callDevices.micEnabled ? `麦克风音量 ${stats.localLevel}%` : '已静音') : '未获取到麦克风'}</span>
-                      <span className="text-white/25">|</span>
-                      <span>{stats.usingRelay ? `中继收包 ${stats.remoteAudioFrames}` : `ICE: ${stats.iceCandidateType || stats.iceState}${stats.transportProtocol ? `/${stats.transportProtocol.toUpperCase()}` : ''}`}</span>
-                      {typeof stats.rttMs === 'number' && <><span className="text-white/25">|</span><span>{stats.rttMs} ms</span></>}
+                      <span>{stats.hasLocalAudio ? (callDevices.micEnabled ? `麦克风 ${stats.localLevel}%` : '已静音') : '无麦克风'}</span>
+                      <span className="text-white/25">·</span>
+                      <span>{stats.usingRelay ? `中继 ${stats.remoteAudioFrames}` : `${stats.iceCandidateType || stats.iceState}${stats.transportProtocol ? `/${stats.transportProtocol.toUpperCase()}` : ''}`}</span>
+                      {typeof stats.rttMs === 'number' && <><span className="text-white/25">·</span><span>{stats.rttMs} ms</span></>}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* HD Quality & Device Popover */}
+              {showHdMenu && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] rounded-2xl border border-white/15 bg-[#0b1324]/95 backdrop-blur-2xl p-4 shadow-2xl space-y-3.5 text-slate-100 z-20"
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                    <span className="text-xs font-semibold flex items-center gap-1.5">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300" />
+                      <span>高清画质与设备控制</span>
+                    </span>
+                    <button type="button" onClick={() => setShowHdMenu(false)} className="h-6 w-6 rounded-lg hover:bg-white/10 inline-flex items-center justify-center text-slate-400 hover:text-white cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Resolution preset */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>清晰度挡位</span>
+                      <span className="tabular-nums text-cyan-300">{curQualityMeta.width}×{curQualityMeta.height}</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(['uhd2k', 'hd1080', 'hd720', 'sd480'] as CallVideoQuality[]).map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => void selectVideoQuality(q)}
+                          className={`py-2 px-1.5 rounded-xl border text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                            curQuality === q
+                              ? 'border-cyan-400 bg-cyan-500/20 text-white'
+                              : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {VIDEO_QUALITY_PRESETS[q].shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Frame rate & Clarity mode */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-slate-400">目标帧率</span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {([30, 60] as const).map((fps) => (
+                          <button
+                            key={fps}
+                            type="button"
+                            onClick={() => void selectTargetFps(fps)}
+                            className={`py-1.5 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer ${
+                              curFps === fps
+                                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                                : 'border-white/10 bg-white/[0.04] text-slate-300'
+                            }`}
+                          >
+                            {fps} fps
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-slate-400">编码策略</span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {([
+                          { k: 'clarity' as const, label: '清晰优先' },
+                          { k: 'balanced' as const, label: '流畅优先' },
+                        ]).map((opt) => (
+                          <button
+                            key={opt.k}
+                            type="button"
+                            onClick={() => void selectClarityMode(opt.k)}
+                            className={`py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                              curClarity === opt.k
+                                ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                                : 'border-white/10 bg-white/[0.04] text-slate-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Display options */}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setVideoFit((f) => f === 'cover' ? 'contain' : 'cover')}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/10 text-[11px] text-slate-200 cursor-pointer"
+                    >
+                      画面裁切：{videoFit === 'cover' ? '充满屏幕' : '完整无裁切'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLocalMirror((m) => !m)}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/10 text-[11px] text-slate-200 cursor-pointer"
+                    >
+                      自拍镜像：{localMirror ? '开启' : '关闭'}
+                    </button>
+                  </div>
+
+                  {/* Camera / Mic / Output selectors when devices exist */}
+                  {((mediaState.videoInputDevices?.length || 0) > 1 || (mediaState.audioInputDevices?.length || 0) > 1 || (mediaState.audioOutputDevices?.length || 0) > 1) && (
+                    <div className="space-y-2 pt-1 border-t border-white/10">
+                      {(mediaState.videoInputDevices?.length || 0) > 1 && (
+                        <label className="block space-y-1">
+                          <span className="text-[11px] text-slate-400">摄像头</span>
+                          <select
+                            value={mediaState.selectedVideoInputId || ''}
+                            onChange={(e) => void selectVideoInput(e.target.value)}
+                            className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white"
+                          >
+                            {mediaState.videoInputDevices?.map((d) => (
+                              <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {(mediaState.audioInputDevices?.length || 0) > 1 && (
+                        <label className="block space-y-1">
+                          <span className="text-[11px] text-slate-400">麦克风</span>
+                          <select
+                            value={mediaState.selectedAudioInputId || ''}
+                            onChange={(e) => void selectAudioInput(e.target.value)}
+                            className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white"
+                          >
+                            {mediaState.audioInputDevices?.map((d) => (
+                              <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {(mediaState.audioOutputDevices?.length || 0) > 1 && mediaState.supportsOutputSelection && (
+                        <label className="block space-y-1">
+                          <span className="text-[11px] text-slate-400">音频输出</span>
+                          <select
+                            value={mediaState.selectedAudioOutputId || ''}
+                            onChange={(e) => void mediaSessionRef.current?.setAudioOutputDevice?.(e.target.value)}
+                            className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white"
+                          >
+                            {mediaState.audioOutputDevices?.map((d) => (
+                              <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Detailed link telemetry */}
+                  {stats && (
+                    <div className="pt-1.5 border-t border-white/10 text-[11px] text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
+                      <span>发送：{stats.videoSendWidth && stats.videoSendHeight ? `${stats.videoSendWidth}×${stats.videoSendHeight}${stats.videoSendFps ? ` @${stats.videoSendFps}` : ''}` : '—'}</span>
+                      <span>接收：{stats.videoRecvWidth && stats.videoRecvHeight ? `${stats.videoRecvWidth}×${stats.videoRecvHeight}${stats.videoRecvFps ? ` @${stats.videoRecvFps}` : ''}` : '—'}</span>
+                      <span>上行码率：{typeof stats.videoOutboundKbps === 'number' ? `${stats.videoOutboundKbps} kbps` : '—'}</span>
+                      <span>下行码率：{typeof stats.videoInboundKbps === 'number' ? `${stats.videoInboundKbps} kbps` : '—'}</span>
+                      <span>延迟 / 丢包：{typeof stats.rttMs === 'number' ? `${stats.rttMs} ms` : '—'} / {stats.packetLossPct ?? 0}%</span>
+                      <span>编码 / 限制：{stats.videoCodec || '自动'} / {stats.qualityLimitationReason || 'none'}</span>
                     </div>
                   )}
                 </div>
@@ -3720,15 +4298,24 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             </div>
 
             {/* Notices + Bottom Controls */}
-            <div className="px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-black/35 border-t border-white/10 space-y-3 shrink-0">
-              {activeCall.kind === 'video' && stats && (
-                <div className="mx-auto w-fit px-3 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-2 tabular-nums">
+            <div className="px-4 pt-2 pb-[max(1.2rem,env(safe-area-inset-bottom))] bg-black/40 border-t border-white/10 space-y-2.5 shrink-0">
+              {showVideoStage && stats && (
+                <div className="mx-auto w-fit px-3 py-1 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-2 tabular-nums">
                   <span className={`w-2 h-2 rounded-full ${stats.hasLocalAudio ? (stats.localLevel > 4 ? 'bg-emerald-400 animate-pulse' : 'bg-cyan-400') : 'bg-rose-400'}`} />
-                  <span>{stats.hasLocalAudio ? (callDevices.micEnabled ? `麦克风音量 ${stats.localLevel}%` : '已静音') : '未获取到麦克风'}</span>
-                  <span className="text-white/25">|</span>
-                  <span>{stats.usingRelay ? `中继收包 ${stats.remoteAudioFrames}` : `ICE: ${stats.iceCandidateType || stats.iceState}${stats.transportProtocol ? `/${stats.transportProtocol.toUpperCase()}` : ''}`}</span>
-                  {stats.videoWidth && stats.videoHeight && <><span className="text-white/25">|</span><span>{stats.videoWidth}×{stats.videoHeight}{typeof stats.videoFps === 'number' && stats.videoFps > 0 ? ` · ${Math.round(stats.videoFps)}fps` : ''}{typeof stats.videoBitrateKbps === 'number' ? ` · ${stats.videoBitrateKbps}kbps` : ''}</span></>}
-                  {typeof stats.rttMs === 'number' && <><span className="text-white/25">|</span><span>{stats.rttMs} ms</span></>}
+                  <span>{stats.hasLocalAudio ? (callDevices.micEnabled ? `麦克风 ${stats.localLevel}%` : '已静音') : '无麦克风'}</span>
+                  <span className="text-white/25">·</span>
+                  <span>{stats.usingRelay ? `中继 ${stats.remoteAudioFrames}` : `${stats.iceCandidateType || stats.iceState}${stats.transportProtocol ? `/${stats.transportProtocol.toUpperCase()}` : ''}`}</span>
+                  {stats.videoWidth && stats.videoHeight && (
+                    <>
+                      <span className="text-white/25">·</span>
+                      <span className="text-cyan-200 font-medium">
+                        {stats.videoWidth}×{stats.videoHeight}
+                        {typeof stats.videoFps === 'number' && stats.videoFps > 0 ? ` · ${stats.videoFps}fps` : ''}
+                        {typeof stats.videoBitrateKbps === 'number' ? ` · ${stats.videoBitrateKbps}kbps` : ''}
+                      </span>
+                    </>
+                  )}
+                  {typeof stats.rttMs === 'number' && <><span className="text-white/25">·</span><span>{stats.rttMs} ms</span></>}
                 </div>
               )}
               {(mediaPhase === 'reconnecting' || mediaState.weakNetwork || stats?.weakNetwork) && (
@@ -3737,7 +4324,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   <span>
                     {mediaPhase === 'reconnecting'
                       ? '网络波动或切换中，正在自动重连音视频通道…'
-                      : `当前网络较弱${typeof stats?.rttMs === 'number' ? ` (延迟 ${stats.rttMs}ms${stats.packetLossPct ? ` · 丢包 ${stats.packetLossPct}%` : ''})` : ''}，通话质量可能下降`}
+                      : `当前网络较弱${typeof stats?.rttMs === 'number' ? ` (延迟 ${stats.rttMs}ms${stats.packetLossPct ? ` · 丢包 ${stats.packetLossPct}%` : ''})` : ''}，已智能平滑调优`}
                   </span>
                 </div>
               )}
@@ -3747,47 +4334,43 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {(callMediaNote || mediaState.error) && (
                 <p className="text-center text-xs text-amber-200/90 px-2">{callMediaNote || mediaState.error}</p>
               )}
-              <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
                 {['ringing','connecting','active','reconnecting'].includes(activeCall.status) && (
                   <>
-                    <button type="button" onClick={()=>void toggleCallDevice('micEnabled')} className={`min-h-[52px] min-w-[64px] px-3.5 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${callDevices.micEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
+                    <button type="button" onClick={()=>void toggleCallDevice('micEnabled')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${callDevices.micEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
                       {callDevices.micEnabled ? <Mic className="w-5 h-5"/> : <MicOff className="w-5 h-5"/>}
                       <span>{callDevices.micEnabled ? '麦克风' : '已静音'}</span>
                     </button>
-                    <button type="button" onClick={()=>void toggleAudioOutput()} className={`min-h-[52px] min-w-[64px] px-3.5 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${speakerMode === 'speaker' ? 'border-cyan-400/35 bg-cyan-400/12 text-cyan-100' : 'border-white/15 bg-white/10 text-slate-200'}`}>
+                    <button type="button" onClick={()=>void toggleAudioOutput()} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${speakerMode === 'speaker' ? 'border-cyan-400/35 bg-cyan-400/12 text-cyan-100' : 'border-white/15 bg-white/10 text-slate-200'}`}>
                       <Volume2 className="w-5 h-5"/>
                       <span>{(mediaState.audioOutputDevices?.length || 0) > 1 && mediaState.supportsOutputSelection ? '切换输出' : (speakerMode === 'speaker' ? '扬声器' : '听筒模式')}</span>
                     </button>
-                    {activeCall.kind === 'video' && (
+                    <button type="button" onClick={()=>void toggleCallDevice('cameraEnabled')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${callDevices.cameraEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
+                      {callDevices.cameraEnabled ? <Video className="w-5 h-5"/> : <VideoOff className="w-5 h-5"/>}
+                      <span>{callDevices.cameraEnabled ? '摄像头' : (activeCall.kind === 'audio' ? '开视频' : '关画面')}</span>
+                    </button>
+                    {showVideoStage && (
                       <>
-                        <button type="button" onClick={()=>void toggleCallDevice('cameraEnabled')} className={`min-h-[52px] min-w-[64px] px-3.5 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${callDevices.cameraEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
-                          {callDevices.cameraEnabled ? <Video className="w-5 h-5"/> : <VideoOff className="w-5 h-5"/>}
-                          <span>{callDevices.cameraEnabled ? '摄像头' : '关画面'}</span>
-                        </button>
-                        <button type="button" onClick={()=>void switchCallCamera()} disabled={!callDevices.cameraEnabled || !mediaSessionRef.current} className="min-h-[52px] min-w-[64px] px-3.5 py-2 rounded-2xl border border-white/15 bg-white/10 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer">
+                        <button type="button" onClick={()=>void switchCallCamera()} disabled={!callDevices.cameraEnabled || !mediaSessionRef.current} className="min-h-[52px] min-w-[58px] px-3 py-2 rounded-2xl border border-white/15 bg-white/10 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer">
                           <RefreshCw className="w-5 h-5"/>
                           <span>翻转</span>
                         </button>
-                        <button type="button" onClick={()=>void cycleVideoQuality()} disabled={!mediaSessionRef.current} className="min-h-[52px] min-w-[68px] px-3 py-2 rounded-2xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-100 flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer" title="切换视频清晰度">
-                          <Sparkles className="w-4 h-4"/>
-                          <span>{(mediaState.videoQuality || videoQuality) === 'hd1080' ? '超清 1080p' : (mediaState.videoQuality || videoQuality) === 'sd480' ? '流畅 480p' : '高清 720p'}</span>
-                        </button>
-                        <button type="button" onClick={()=>setVideoFit(f => f === 'cover' ? 'contain' : 'cover')} className="min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border border-white/15 bg-white/10 text-slate-200 flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer" title="切换画面裁切模式">
-                          {videoFit === 'cover' ? <Minimize2 className="w-4 h-4"/> : <Maximize2 className="w-4 h-4"/>}
-                          <span>{videoFit === 'cover' ? '完整画面' : '充满屏幕'}</span>
+                        <button type="button" onClick={()=>setShowHdMenu((v) => !v)} className={`min-h-[52px] min-w-[68px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer tabular-nums ${showHdMenu ? 'border-cyan-400 bg-cyan-500/20 text-white' : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100'}`} title="画质与设备设置">
+                          <SlidersHorizontal className="w-4 h-4"/>
+                          <span>{curQualityMeta.shortLabel}</span>
                         </button>
                       </>
                     )}
-                    <button type="button" onClick={()=>void toggleCallDevice('screenSharing')} className={`hidden sm:flex min-h-[52px] min-w-[64px] px-3.5 py-2 rounded-2xl border flex-col items-center justify-center gap-1 text-[11px] font-medium ${!callDevices.screenSharing ? 'border-white/15 bg-white/10 text-white' : 'border-cyan-400/35 bg-cyan-400/12 text-cyan-200'}`}>
+                    <button type="button" onClick={()=>void toggleCallDevice('screenSharing')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${!callDevices.screenSharing ? 'border-white/15 bg-white/10 text-white' : 'border-cyan-400/35 bg-cyan-400/12 text-cyan-200'}`}>
                       {callDevices.screenSharing ? <MonitorOff className="w-5 h-5"/> : <Monitor className="w-5 h-5"/>}
                       <span>{callDevices.screenSharing ? '停止共享' : '共享屏幕'}</span>
                     </button>
-                    <button type="button" onClick={()=>void requestCallMediaToken()} disabled={!!callAction} className="min-h-[52px] min-w-[64px] px-3.5 py-2 rounded-2xl border border-white/15 bg-white/10 text-slate-200 flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40">
+                    <button type="button" onClick={()=>void requestCallMediaToken()} disabled={!!callAction} className="min-h-[52px] min-w-[58px] px-3 py-2 rounded-2xl border border-white/15 bg-white/10 text-slate-200 flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer">
                       <RefreshCw className="w-5 h-5"/>
                       <span>重连</span>
                     </button>
                     {callCapabilities?.turnConfigured && mediaSessionRef.current?.setIceTransportPolicy && (
-                      <button type="button" onClick={()=>void toggleForceTurnRelay()} className={`min-h-[52px] min-w-[64px] px-3.5 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${stats?.iceTransportPolicy === 'relay' ? 'border-amber-400/50 bg-amber-500/20 text-amber-200' : 'border-white/15 bg-white/10 text-slate-200'}`}>
+                      <button type="button" onClick={()=>void toggleForceTurnRelay()} className={`min-h-[52px] min-w-[62px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${stats?.iceTransportPolicy === 'relay' ? 'border-amber-400/50 bg-amber-500/20 text-amber-200' : 'border-white/15 bg-white/10 text-slate-200'}`}>
                         <ShieldCheck className="w-5 h-5"/>
                         <span>{stats?.iceTransportPolicy === 'relay' ? 'TURN中继中' : 'TURN中继'}</span>
                       </button>
@@ -3795,16 +4378,16 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   </>
                 )}
                 {activeCall.scope === 'group' && ['connecting','active','reconnecting'].includes(activeCall.status) && (
-                  <button type="button" onClick={()=>void leaveActiveGroupCall()} disabled={!!callAction} className="min-h-[52px] px-4 rounded-2xl border border-white/15 bg-white/10 text-[var(--one-text,#f4f3ee)] text-xs font-semibold disabled:opacity-40">离开通话</button>
+                  <button type="button" onClick={()=>void leaveActiveGroupCall()} disabled={!!callAction} className="min-h-[52px] px-4 rounded-2xl border border-white/15 bg-white/10 text-[var(--one-text,#f4f3ee)] text-xs font-semibold disabled:opacity-40 cursor-pointer">离开通话</button>
                 )}
                 {!isTerminal && (
-                  <button type="button" onClick={()=>void endOrCancelActiveCall()} disabled={!!callAction} className="h-[54px] px-7 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-500/30 disabled:opacity-40">
+                  <button type="button" onClick={()=>void endOrCancelActiveCall()} disabled={!!callAction} className="h-[54px] px-7 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-rose-500/30 disabled:opacity-40 cursor-pointer">
                     <PhoneOff className="w-5 h-5"/>
                     <span>{activeCall.status === 'ringing' && activeCall.initiatorId === currentUser?.id ? '取消' : '挂断'}</span>
                   </button>
                 )}
                 {isTerminal && (
-                  <button type="button" onClick={()=>{ void cleanupCallMedia('dismiss'); setActiveCall(null); setCallMediaNote(null); setCallMinimized(false); }} className="h-[50px] px-7 rounded-full bg-white/[0.06] hover:bg-slate-700 text-white text-sm font-semibold">关闭</button>
+                  <button type="button" onClick={()=>{ void cleanupCallMedia('dismiss'); setActiveCall(null); setCallMediaNote(null); setCallMinimized(false); }} className="h-[50px] px-7 rounded-full bg-white/[0.06] hover:bg-slate-700 text-white text-sm font-semibold cursor-pointer">关闭</button>
                 )}
               </div>
             </div>

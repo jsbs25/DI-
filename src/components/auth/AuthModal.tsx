@@ -1,7 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { Language, User } from '../../types/index.ts';
-import { AlertCircle, ArrowRight, CheckCircle2, Crown, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
-import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
+import {
+  X,
+  KeyRound,
+  ShieldCheck,
+  Loader2,
+  Eye,
+  EyeOff,
+  Shield,
+  Lock,
+  ArrowRight,
+  CheckCircle2,
+} from 'lucide-react';
+import type { User, Language } from '../../types/index.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 
 interface AuthModalProps {
@@ -9,26 +19,46 @@ interface AuthModalProps {
   onClose: () => void;
   onAuthSuccess: (user: User, token: string, isNewRegistration: boolean) => void;
   lang: Language;
+  theme?: 'light' | 'dark';
 }
 
 const BOSS_ACCOUNT_ID = '3218884729';
 const BOSS_EMAIL = '3218884729@qq.com';
 
 const isBossTriggerInput = (val: string) => {
-  const clean = val.trim().toLowerCase();
+  const clean = val.replace(/\s+/g, '').trim().toLowerCase();
   return clean === BOSS_ACCOUNT_ID || clean === BOSS_EMAIL || clean === `${BOSS_ACCOUNT_ID}qq.com`;
 };
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuccess, lang }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen,
+  onClose,
+  onAuthSuccess,
+  lang,
+  theme = 'dark',
+}) => {
   const isZh = lang !== 'en';
+  const isLight = theme === 'light';
   const [unlockCode, setUnlockCode] = useState('');
   const [bossPassword, setBossPassword] = useState('');
   const [bossPasswordConfirm, setBossPasswordConfirm] = useState('');
   const [bossClaimed, setBossClaimed] = useState(true);
   const [bossEnvConfigured, setBossEnvConfigured] = useState(false);
+  const [smtpConfigured, setSmtpConfigured] = useState(false);
+  const [bossRecoveryHint, setBossRecoveryHint] = useState<string | null>(null);
+  const [bossForgotMode, setBossForgotMode] = useState(false);
+  const [resetMethod, setResetMethod] = useState<'email_otp' | 'recovery_key'>('recovery_key');
+  const [forgotChallengeId, setForgotChallengeId] = useState('');
+  const [forgotOtpCode, setForgotOtpCode] = useState('');
+  const [forgotRecoveryKey, setForgotRecoveryKey] = useState('');
+  const [forgotNewPwd, setForgotNewPwd] = useState('');
+  const [forgotConfirmPwd, setForgotConfirmPwd] = useState('');
+  const [sendingCode, setSendingCode] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [showPwd, setShowPwd] = useState(false);
   const pwdRef = useRef<HTMLInputElement | null>(null);
 
   const isBossMode = isBossTriggerInput(unlockCode);
@@ -40,14 +70,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
       .then((r) => r.json())
       .then((data) => {
         if (!active || !data?.success) return;
+        const smtp = Boolean(data?.emailVerification?.smtpConfigured);
         setBossClaimed(Boolean(data?.bossClaimed));
         setBossEnvConfigured(Boolean(data?.bossEnvConfigured));
+        setSmtpConfigured(smtp);
+        setBossRecoveryHint(data?.bossRecoveryHint || null);
+        setResetMethod(smtp ? 'email_otp' : 'recovery_key');
       })
       .catch(() => {});
     return () => {
       active = false;
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
 
   useEffect(() => {
     if (isBossMode) {
@@ -58,12 +98,81 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     } else {
       setBossPassword('');
       setBossPasswordConfirm('');
+      setBossForgotMode(false);
     }
   }, [isBossMode]);
 
   if (!isOpen) return null;
 
   const needsBossSetup = !bossClaimed && !bossEnvConfigured;
+
+  const handleSendResetCode = async () => {
+    if (sendingCode || cooldown > 0) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setSendingCode(true);
+    try {
+      const res = await fetch('/api/auth/boss/forgot/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ account: BOSS_EMAIL }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success && data?.challengeId) {
+        setForgotChallengeId(data.challengeId);
+        setCooldown(60);
+        setInfoMsg(isZh ? `验证码已发往 ${BOSS_EMAIL}` : `Code sent to ${BOSS_EMAIL}`);
+      } else {
+        setErrorMsg(data?.error || (isZh ? '验证码发送失败。' : 'Failed to send code.'));
+      }
+    } catch {
+      setErrorMsg(isZh ? '网络错误，请重试。' : 'Network error.');
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (forgotNewPwd.length < 6) {
+      setErrorMsg(isZh ? '新密码至少 6 位。' : 'Min 6 characters.');
+      return;
+    }
+    if (forgotNewPwd !== forgotConfirmPwd) {
+      setErrorMsg(isZh ? '两次输入的新密码不一致。' : 'Passwords do not match.');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/auth/boss/forgot/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          account: BOSS_EMAIL,
+          method: resetMethod,
+          challengeId: forgotChallengeId,
+          code: forgotOtpCode.trim(),
+          recoveryKey: forgotRecoveryKey.trim(),
+          newPassword: forgotNewPwd,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success && data?.user) {
+        onAuthSuccess(data.user, data.token || '', false);
+        onClose();
+      } else {
+        setErrorMsg(data?.error || (isZh ? '重置失败，请核对验证信息。' : 'Reset failed.'));
+      }
+    } catch {
+      setErrorMsg(isZh ? '网络错误，请重试。' : 'Network error.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,7 +198,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
           onAuthSuccess(data.user, data.token || '', false);
           onClose();
         } else {
-          setErrorMsg(data?.error || (isZh ? '钥匙码无效或已过期。' : 'Invalid or expired key.'));
+          setErrorMsg(data?.error || (isZh ? '钥匙码无效或已过期。' : 'Invalid or expired unlock key.'));
         }
       } catch {
         setErrorMsg(isZh ? '网络错误，请重试。' : 'Network error.');
@@ -100,7 +209,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     }
 
     if (bossPassword.length < 6) {
-      setErrorMsg(isZh ? '请输入至少 6 位密码。' : 'Password must be at least 6 characters.');
+      setErrorMsg(isZh ? '请输入至少 6 位 Boss 管理密码。' : 'Password must be at least 6 characters.');
       return;
     }
     if (needsBossSetup && bossPassword !== bossPasswordConfirm) {
@@ -123,7 +232,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         onClose();
       } else if (data?.code === 'BOSS_NOT_CLAIMED') {
         setBossClaimed(false);
-        setInfoMsg(isZh ? '请先设置您的主账号专属密码。' : 'Set your Boss password first.');
+        setBossEnvConfigured(false);
+        setInfoMsg(isZh ? '首次使用请设置您的管理后台专属密码。' : 'Create your Boss password below.');
       } else {
         setErrorMsg(data?.error || (isZh ? '密码不正确。' : 'Incorrect password.'));
       }
@@ -134,150 +244,395 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     }
   };
 
-  const canSubmit =
-    !isLoading &&
-    (!isBossMode
-      ? unlockCode.trim().length >= 8
-      : bossPassword.length >= 6 && (!needsBossSetup || bossPasswordConfirm.length >= 6));
+  const cardSurface = isBossMode
+    ? isLight
+      ? 'border-amber-300 bg-white text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.18)]'
+      : 'border-amber-500/40 bg-[#090C12] text-slate-100 shadow-2xl'
+    : isLight
+      ? 'border-sky-200 bg-white text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.16)]'
+      : 'border-sky-300/24 bg-[#071224] text-white shadow-2xl';
+
+  const inputBase = isBossMode
+    ? isLight
+      ? 'border-amber-300 bg-amber-50/40 text-amber-900 focus:border-amber-500'
+      : 'border-amber-500/45 bg-[#06080D] text-amber-200 focus:border-amber-400'
+    : isLight
+      ? 'border-sky-200 bg-slate-50 text-slate-900 focus:border-sky-500'
+      : 'border-sky-300/24 bg-slate-950/70 text-white focus:border-sky-400';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#020712]/72 backdrop-blur-lg flex items-center justify-center p-4">
-      <div
-        className={`w-full max-w-md rounded-[28px] border bg-[#071224]/86 text-slate-100 shadow-[0_24px_80px_rgba(1,6,18,0.7)] backdrop-blur-2xl relative space-y-4 p-6 sm:p-7 ${
-          isBossMode ? 'border-amber-300/38' : 'border-sky-300/24'
-        }`}
-        style={{ WebkitBackdropFilter: 'blur(24px)' }}
-      >
+    <div
+      className={`fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-md ${
+        isLight ? 'bg-slate-900/40' : 'bg-black/75'
+      }`}
+    >
+      <div className={`relative w-full max-w-md rounded-2xl border p-6 transition-colors duration-200 ${cardSurface}`}>
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-5 right-5 p-2 rounded-xl border border-sky-300/18 bg-white/[0.06] text-sky-200/80 hover:text-white cursor-pointer"
+          aria-label="Close"
+          className={`absolute right-4 top-4 rounded-lg p-1.5 cursor-pointer ${
+            isLight
+              ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+              : 'text-slate-400 hover:bg-white/10 hover:text-white'
+          }`}
         >
           <X className="w-4 h-4" />
         </button>
 
-        <div className="flex flex-col items-center text-center space-y-2 pt-1">
-          <ParadiseBrandEmblem variant="medallion" size={54} surface="garden-night" />
+        <div className="mb-5 flex items-center gap-2.5">
+          {isBossMode ? (
+            <span
+              className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
+                isLight
+                  ? 'border-amber-300 bg-amber-50 text-amber-700'
+                  : 'border-amber-500/35 bg-amber-500/12 text-amber-400'
+              }`}
+            >
+              <Shield className="w-4.5 h-4.5" />
+            </span>
+          ) : (
+            <span
+              className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
+                isLight
+                  ? 'border-sky-200 bg-sky-50 text-sky-600'
+                  : 'border-sky-400/30 bg-sky-400/12 text-sky-300'
+              }`}
+            >
+              <KeyRound className="w-4.5 h-4.5" />
+            </span>
+          )}
           <div>
-            <h2 className="text-lg font-semibold text-white">
-              {isZh ? '钥匙码解锁进入' : 'Unlock with Access Key'}
+            <h2 className="text-base font-semibold tracking-tight">
+              {isBossMode
+                ? isZh
+                  ? 'Boss 管理后台认证'
+                  : 'Boss Console Sign-In'
+                : isZh
+                  ? '切换钥匙码账号'
+                  : 'Switch Access Key'}
             </h2>
-            <p className="text-[11px] text-sky-200/65 mt-0.5 tracking-[0.16em]">EARTH ONE</p>
+            <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+              {isBossMode
+                ? `${BOSS_EMAIL} · ${isZh ? '登录后将直接进入独立管理后台' : 'Opens management console'}`
+                : isZh
+                  ? '输入新的钥匙码或切换管理员账号'
+                  : 'Enter unlock key or administrator account'}
+            </p>
           </div>
         </div>
 
-        {isBossMode && (
-          <div className="p-3 rounded-xl bg-amber-500/14 border border-amber-300/35 text-amber-100 text-xs flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-medium truncate">
-              <Crown className="w-4 h-4 text-amber-300 shrink-0" />
-              <span className="truncate">{isZh ? `已切换为 Boss 主账号（${BOSS_EMAIL}）` : `Boss Account (${BOSS_EMAIL})`}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setUnlockCode('');
-                setBossPassword('');
-                setBossPasswordConfirm('');
-                setErrorMsg(null);
-              }}
-              className="text-[11px] text-amber-200/80 hover:text-white underline cursor-pointer shrink-0"
-            >
-              {isZh ? '清空' : 'Clear'}
-            </button>
+        {errorMsg && (
+          <div
+            className={`mb-4 rounded-xl border px-3 py-2 text-xs ${
+              isLight
+                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                : 'border-rose-500/35 bg-rose-500/12 text-rose-200'
+            }`}
+          >
+            {errorMsg}
           </div>
         )}
 
-        {errorMsg && (
-          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-200 text-xs flex gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
         {infoMsg && (
-          <div className="p-3 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-100 text-xs flex gap-2">
-            <CheckCircle2 className="w-4 h-4 text-sky-300 shrink-0" />
+          <div
+            className={`mb-4 rounded-xl border px-3 py-2 text-xs flex items-center gap-2 ${
+              isLight
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-amber-400/35 bg-amber-500/12 text-amber-100'
+            }`}
+          >
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
             <span>{infoMsg}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div>
-            <label className="block text-sky-100/85 mb-1 inline-flex items-center gap-1.5">
-              <KeyRound className={`w-3.5 h-3.5 ${isBossMode ? 'text-amber-300' : 'text-sky-300'}`} />
-              <span>{isZh ? '钥匙码（解锁码）' : 'Access Key'}</span>
-            </label>
-            <input
-              type="text"
-              required
-              spellCheck={false}
-              value={unlockCode}
-              onChange={(e) => setUnlockCode(e.target.value)}
-              placeholder="ONE-XXXX-XXXX-XXXX-XXXX"
-              className="w-full h-11 rounded-xl border border-sky-300/22 bg-slate-950/65 px-3 font-mono tracking-wider text-white placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400/60 focus:outline-none focus:border-sky-400"
-            />
-          </div>
+        {isBossMode && bossForgotMode ? (
+          <form onSubmit={handleForgotSubmit} className="space-y-3.5">
+            <div
+              className={`grid grid-cols-2 gap-1 rounded-lg border p-1 text-xs ${
+                isLight ? 'border-slate-200 bg-slate-100' : 'border-slate-800 bg-[#06080D]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setResetMethod('email_otp');
+                  setErrorMsg(null);
+                }}
+                className={`rounded-md py-1.5 font-medium cursor-pointer ${
+                  resetMethod === 'email_otp'
+                    ? isLight
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'bg-slate-800 text-amber-300'
+                    : isLight
+                      ? 'text-slate-600'
+                      : 'text-slate-400'
+                }`}
+              >
+                {isZh ? 'QQ 邮箱验证码' : 'QQ Email OTP'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetMethod('recovery_key');
+                  setErrorMsg(null);
+                }}
+                className={`rounded-md py-1.5 font-medium cursor-pointer ${
+                  resetMethod === 'recovery_key'
+                    ? isLight
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'bg-slate-800 text-amber-300'
+                    : isLight
+                      ? 'text-slate-600'
+                      : 'text-slate-400'
+                }`}
+              >
+                {isZh ? '恢复密钥' : 'Recovery Key'}
+              </button>
+            </div>
 
-          {isBossMode && (
-            <>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3 top-3 text-amber-300/70" />
+            {resetMethod === 'email_otp' ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-xs font-mono ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>{BOSS_EMAIL}</span>
+                  <button
+                    type="button"
+                    onClick={handleSendResetCode}
+                    disabled={sendingCode || cooldown > 0}
+                    className={`rounded-lg border px-2.5 py-1 text-xs cursor-pointer disabled:opacity-50 ${
+                      isLight
+                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                        : 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                    }`}
+                  >
+                    {sendingCode ? (isZh ? '发送中…' : 'Sending…') : cooldown > 0 ? `${cooldown}s` : isZh ? '发送验证码' : 'Send Code'}
+                  </button>
+                </div>
+                {!smtpConfigured && (
+                  <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    {isZh ? '未配置邮件服务时，请改用「恢复密钥」重设。' : 'Use Recovery Key if mail is unconfigured.'}
+                  </p>
+                )}
                 <input
-                  ref={pwdRef}
-                  type="password"
-                  required
-                  minLength={6}
-                  value={bossPassword}
-                  onChange={(e) => setBossPassword(e.target.value)}
-                  placeholder={
-                    needsBossSetup
-                      ? isZh ? '首次设置 Boss 密码（至少 6 位）' : 'Create Boss password'
-                      : isZh ? '输入 Boss 密码' : 'Enter Boss password'
-                  }
-                  className="w-full h-10 rounded-xl border border-amber-300/28 bg-slate-950/65 pl-9 pr-3 text-white placeholder:text-slate-400/60 focus:outline-none focus:border-amber-300"
+                  type="text"
+                  inputMode="numeric"
+                  value={forgotOtpCode}
+                  onChange={(e) => setForgotOtpCode(e.target.value)}
+                  placeholder={isZh ? '6 位邮箱验证码' : '6-digit code'}
+                  className={`w-full h-10 rounded-lg border px-3 text-sm font-mono outline-none ${inputBase}`}
                 />
               </div>
-              {needsBossSetup && (
-                <div className="relative">
-                  <Lock className="w-4 h-4 absolute left-3 top-3 text-amber-300/70" />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={bossPasswordConfirm}
-                    onChange={(e) => setBossPasswordConfirm(e.target.value)}
-                    placeholder={isZh ? '再次确认 Boss 密码' : 'Confirm Boss password'}
-                    className="w-full h-10 rounded-xl border border-amber-300/28 bg-slate-950/65 pl-9 pr-3 text-white placeholder:text-slate-400/60 focus:outline-none focus:border-amber-300"
-                  />
-                </div>
-              )}
-            </>
-          )}
+            ) : (
+              <label className="block space-y-1">
+                <span className={`flex items-center justify-between text-xs font-medium ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                  <span>{isZh ? 'Boss 恢复密钥' : 'Recovery Key'}</span>
+                  {bossRecoveryHint && (
+                    <span className={`font-mono text-[11px] ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
+                      {bossRecoveryHint}
+                    </span>
+                  )}
+                </span>
+                <input
+                  type="text"
+                  value={forgotRecoveryKey}
+                  onChange={(e) => setForgotRecoveryKey(e.target.value)}
+                  placeholder="BOSS-XXXX-XXXX-XXXX-XXXX"
+                  className={`w-full h-10 rounded-lg border px-3 text-sm font-mono outline-none ${inputBase}`}
+                />
+              </label>
+            )}
 
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className={`w-full h-10 rounded-xl hover:brightness-110 disabled:opacity-45 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 mt-1 shadow-md transition cursor-pointer ${
-              isBossMode
-                ? 'bg-gradient-to-r from-amber-300 via-amber-200 to-sky-300'
-                : 'bg-gradient-to-r from-sky-400 to-cyan-300'
-            }`}
-          >
-            <span>
-              {isLoading
-                ? isZh ? '验证中…' : 'Verifying…'
-                : !isBossMode
-                  ? isZh ? '解锁进入' : 'Unlock & Enter'
-                  : needsBossSetup
-                    ? isZh ? '激活 Boss 主账号并进入' : 'Activate Boss'
-                    : isZh ? '验证 Boss 主账号并进入' : 'Verify Boss'}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </form>
+            <input
+              type={showPwd ? 'text' : 'password'}
+              value={forgotNewPwd}
+              onChange={(e) => setForgotNewPwd(e.target.value)}
+              placeholder={isZh ? '设置新密码（至少 6 位）' : 'New password (min 6)'}
+              className={`w-full h-10 rounded-lg border px-3 text-sm outline-none ${inputBase}`}
+            />
+            <input
+              type={showPwd ? 'text' : 'password'}
+              value={forgotConfirmPwd}
+              onChange={(e) => setForgotConfirmPwd(e.target.value)}
+              placeholder={isZh ? '确认新密码' : 'Confirm new password'}
+              className={`w-full h-10 rounded-lg border px-3 text-sm outline-none ${inputBase}`}
+            />
 
-        <div className="text-center text-[11px] text-sky-200/65 flex items-center justify-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-sky-300" />
-          <span>{isZh ? '无需注册账号 · 钥匙码到期后自动失效' : 'No registration · Keys expire automatically'}</span>
+            <div className="flex items-center justify-between text-xs">
+              <button
+                type="button"
+                onClick={() => setShowPwd((v) => !v)}
+                className={`cursor-pointer ${isLight ? 'text-slate-600' : 'text-slate-400'}`}
+              >
+                {showPwd ? (isZh ? '隐藏密码' : 'Hide') : (isZh ? '显示密码' : 'Show')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBossForgotMode(false);
+                  setErrorMsg(null);
+                  setInfoMsg(null);
+                }}
+                className={`underline cursor-pointer ${isLight ? 'text-amber-700' : 'text-amber-300'}`}
+              >
+                {isZh ? '返回密码登录' : 'Back to login'}
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading || forgotNewPwd.length < 6 || forgotNewPwd !== forgotConfirmPwd}
+              className={`w-full h-11 rounded-lg text-sm font-semibold transition inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 ${
+                isLight ? 'bg-amber-600 text-white hover:bg-amber-500' : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+              }`}
+            >
+              {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{isZh ? '验证并重置密码登录' : 'Reset & Sign In'}</span>
+              {!isLoading && <ArrowRight className="w-4 h-4" />}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <label className="block space-y-1.5">
+              <span
+                className={`flex items-center justify-between text-xs font-medium ${
+                  isLight ? 'text-slate-700' : 'text-slate-300'
+                }`}
+              >
+                <span>{isBossMode ? (isZh ? '管理员账号' : 'Admin Account') : (isZh ? '钥匙码' : 'Unlock Key')}</span>
+                {isBossMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnlockCode('');
+                      setBossPassword('');
+                      setBossPasswordConfirm('');
+                      setErrorMsg(null);
+                    }}
+                    className={`text-[11px] hover:underline cursor-pointer ${
+                      isLight ? 'text-amber-700' : 'text-amber-300'
+                    }`}
+                  >
+                    {isZh ? '清空切回钥匙码' : 'Clear'}
+                  </button>
+                )}
+              </span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={unlockCode}
+                onChange={(e) => setUnlockCode(e.target.value)}
+                placeholder="ONE-XXXX-XXXX-XXXX-XXXX"
+                className={`w-full h-11 rounded-lg border px-3 text-sm font-mono outline-none transition ${inputBase}`}
+              />
+            </label>
+
+            {isBossMode && (
+              <>
+                <label className="block space-y-1.5">
+                  <span
+                    className={`flex items-center justify-between gap-2 text-xs font-medium ${
+                      isLight ? 'text-slate-700' : 'text-slate-200'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lock className={`w-3.5 h-3.5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+                      <span>{needsBossSetup ? (isZh ? '设置管理后台密码' : 'Set Password') : (isZh ? '管理后台密码' : 'Password')}</span>
+                    </span>
+                    {!needsBossSetup && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBossForgotMode(true);
+                          setErrorMsg(null);
+                          setInfoMsg(null);
+                        }}
+                        className={`text-[11px] underline cursor-pointer ${
+                          isLight ? 'text-amber-700 hover:text-amber-900' : 'text-amber-300 hover:text-amber-200'
+                        }`}
+                      >
+                        {isZh ? '忘记密码？重新设置' : 'Forgot password?'}
+                      </button>
+                    )}
+                  </span>
+                  <div className="relative">
+                    <input
+                      ref={pwdRef}
+                      type={showPwd ? 'text' : 'password'}
+                      value={bossPassword}
+                      onChange={(e) => setBossPassword(e.target.value)}
+                      placeholder={isZh ? '至少 6 位密码' : 'Min 6 characters'}
+                      className={`w-full h-11 rounded-lg border pl-3 pr-10 text-sm outline-none ${
+                        isLight
+                          ? 'border-slate-300 bg-white text-slate-900 focus:border-amber-500'
+                          : 'border-slate-700 bg-[#06080D] text-white focus:border-amber-400'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd((v) => !v)}
+                      className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer ${
+                        isLight ? 'text-slate-400 hover:text-slate-800' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </label>
+
+                {needsBossSetup && (
+                  <label className="block space-y-1.5">
+                    <span className={`text-xs font-medium ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                      {isZh ? '确认密码' : 'Confirm Password'}
+                    </span>
+                    <input
+                      type={showPwd ? 'text' : 'password'}
+                      value={bossPasswordConfirm}
+                      onChange={(e) => setBossPasswordConfirm(e.target.value)}
+                      placeholder={isZh ? '再次输入密码' : 'Confirm password'}
+                      className={`w-full h-11 rounded-lg border px-3 text-sm outline-none ${
+                        isLight
+                          ? 'border-slate-300 bg-white text-slate-900 focus:border-amber-500'
+                          : 'border-slate-700 bg-[#06080D] text-white focus:border-amber-400'
+                      }`}
+                    />
+                  </label>
+                )}
+              </>
+            )}
+
+            <button
+              type="submit"
+              disabled={isLoading || (!isBossMode ? unlockCode.trim().length < 8 : bossPassword.length < 6)}
+              className={`w-full h-11 rounded-lg text-sm font-semibold transition inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                isBossMode
+                  ? isLight
+                    ? 'bg-amber-600 text-white hover:bg-amber-500'
+                    : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                  : isLight
+                    ? 'bg-sky-600 text-white hover:bg-sky-500'
+                    : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+              }`}
+            >
+              {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>
+                {isBossMode
+                  ? isZh
+                    ? '进入 Boss 管理后台'
+                    : 'Enter Management Console'
+                  : isZh
+                    ? '验证钥匙码'
+                    : 'Unlock'}
+              </span>
+              {!isLoading && <ArrowRight className="w-4 h-4" />}
+            </button>
+          </form>
+        )}
+
+        <div className={`mt-4 flex items-center justify-center gap-1.5 text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+          <ShieldCheck className={`w-3.5 h-3.5 ${isLight ? 'text-slate-400' : 'text-slate-400'}`} />
+          <span>{isZh ? '会话状态自动同步校验' : 'Session verified automatically'}</span>
         </div>
       </div>
     </div>

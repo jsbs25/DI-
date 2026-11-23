@@ -104,7 +104,7 @@ export class CinematicAudioController {
 
       const master = ctx.createGain();
       master.gain.setValueAtTime(0.0001, ctx.currentTime);
-      master.gain.exponentialRampToValueAtTime(this.isMuted ? 0.0001 : 0.72, ctx.currentTime + 2.2);
+      master.gain.exponentialRampToValueAtTime(this.isMuted ? 0.0001 : 0.72, ctx.currentTime + 0.85);
       master.connect(ctx.destination);
       this.masterGain = master;
 
@@ -113,8 +113,8 @@ export class CinematicAudioController {
       padGain.gain.setValueAtTime(0.085, ctx.currentTime);
       const padFilter = ctx.createBiquadFilter();
       padFilter.type = 'lowpass';
-      padFilter.frequency.setValueAtTime(420, ctx.currentTime);
-      padFilter.frequency.exponentialRampToValueAtTime(1180, ctx.currentTime + 7.5);
+      padFilter.frequency.setValueAtTime(480, ctx.currentTime);
+      padFilter.frequency.exponentialRampToValueAtTime(1240, ctx.currentTime + 3.2);
       padFilter.Q.value = 0.7;
       padGain.connect(padFilter);
       padFilter.connect(master);
@@ -354,7 +354,7 @@ export class CinematicAudioController {
       try {
         if (this.masterGain) {
           this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, ctx.currentTime);
-          this.masterGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+          this.masterGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
         }
       } catch {}
       window.setTimeout(() => {
@@ -367,7 +367,7 @@ export class CinematicAudioController {
         this.noiseSource = null;
         this.lfoOsc = null;
         ctx.close().catch(() => {});
-      }, 400);
+      }, 260);
       this.ctx = null;
     }
   }

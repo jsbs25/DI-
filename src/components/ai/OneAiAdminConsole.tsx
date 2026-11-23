@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  Code2,
   Cpu,
   Database,
   FlaskConical,
@@ -12,21 +13,27 @@ import {
   RefreshCw,
   Shield,
   Sliders,
-  Wrench,
   X,
   XCircle,
 } from 'lucide-react';
-import { SelfDevStudio } from './SelfDevStudio';
+import { SelfDevStudio } from './SelfDevStudio.tsx';
 
 interface OneAiAdminConsoleProps {
   isZh: boolean;
-  onClose: () => void;
+  onClose?: () => void;
+  embedded?: boolean;
+  initialTab?: AdminTab;
 }
 
-type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'selfdev' | 'audit';
+type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev';
 
-export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onClose }) => {
-  const [tab, setTab] = useState<AdminTab>('overview');
+export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
+  isZh,
+  onClose,
+  embedded = false,
+  initialTab = 'overview',
+}) => {
+  const [tab, setTab] = useState<AdminTab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<string | null>(null);
@@ -308,46 +315,53 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onCl
     }));
   }, [endpoints, canonicalModels, catalogFilter]);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-md sm:p-6">
-      <div className="flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1322] text-slate-900 dark:text-slate-100 shadow-2xl">
-        {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-white/10 px-5 py-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-              <Shield className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-base font-semibold tracking-tight">
-                {isZh ? 'ONE AI 全球智能调度管理控制台' : 'ONE AI Global Control Plane'}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isZh
-                  ? '管理员专用 · AES-256-GCM 密钥库 / 跨平台去重目录 / 11步准入与零意外扣费锁'
-                  : 'Admin Only · Encrypted Vault / Canonical Catalog / Zero-Surprise Billing Lock'}
-              </p>
-            </div>
+  const innerContent = (
+    <div
+      className={
+        embedded
+          ? 'flex w-full flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0d121c] text-slate-100'
+          : 'flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1322] text-slate-900 dark:text-slate-100 shadow-2xl'
+      }
+    >
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-white/10 px-5 py-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+            <Shield className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-base font-semibold tracking-tight">
+              {isZh ? 'ONE AI 全球智能调度管理控制台' : 'ONE AI Global Control Plane'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {isZh
+                ? '管理员专用 · AES-256-GCM 密钥库 / 跨平台去重目录 / 11步准入与零意外扣费锁'
+                : 'Admin Only · Encrypted Vault / Canonical Catalog / Zero-Surprise Billing Lock'}
+            </p>
           </div>
+        </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-white/5"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              {isZh ? '刷新' : 'Refresh'}
-            </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {isZh ? '刷新' : 'Refresh'}
+          </button>
+          {!embedded && onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10"
+              className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
               aria-label="Close"
             >
               <X className="h-4 w-4" />
             </button>
-          </div>
+          )}
         </div>
+      </div>
 
         {/* Navigation Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-white/10 px-5 py-2 text-xs">
@@ -356,8 +370,8 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onCl
             { id: 'providers', label: isZh ? '服务商与预算锁' : 'Providers & Caps', icon: KeyRound },
             { id: 'catalog', label: isZh ? '全球模型发现与审批' : 'Discovery & Approval', icon: Layers },
             { id: 'policies', label: isZh ? '15类任务调度矩阵' : 'Task Policies (A-O)', icon: Sliders },
-            ...(false ? [{ id: 'selfdev', label: isZh ? 'AI 自我开发' : 'Self-Dev', icon: Wrench }] : []),
             { id: 'audit', label: isZh ? '账本与安全审计' : 'Ledger & Audit', icon: Database },
+            { id: 'selfdev', label: isZh ? '自我开发引擎' : 'Self-Dev Engine', icon: Code2 },
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -874,10 +888,6 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onCl
             </div>
           )}
 
-          {tab === 'selfdev' && (
-            <SelfDevStudio lang={isZh ? 'zh' : 'en'} />
-          )}
-
           {tab === 'audit' && (
             <div className="space-y-6">
               <div>
@@ -941,8 +951,18 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({ isZh, onCl
               </div>
             </div>
           )}
+
+          {tab === 'selfdev' && (
+            <SelfDevStudio isZh={isZh} />
+          )}
         </div>
       </div>
+  );
+
+  if (embedded) return innerContent;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-md sm:p-6">
+      {innerContent}
     </div>
   );
 };

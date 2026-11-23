@@ -16,6 +16,7 @@ export interface QuotaCheckResult {
 
 const DEFAULT_ADMIN_EMAILS = new Set(
   [
+    '3218884729@qq.com',
     'mfc521mfc@gmail.com',
     ...String(process.env.ONE_AI_ADMIN_EMAILS || '')
       .split(',')
@@ -25,10 +26,13 @@ const DEFAULT_ADMIN_EMAILS = new Set(
 );
 
 const DEFAULT_ADMIN_USER_IDS = new Set(
-  String(process.env.ONE_AI_ADMIN_USER_IDS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  [
+    'user_boss_3218884729',
+    ...String(process.env.ONE_AI_ADMIN_USER_IDS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  ]
 );
 
 let firstRegisteredAdminResolver: (() => string | null | undefined) | null = null;
@@ -42,6 +46,7 @@ const SELF_DEV_ALLOWED_IDS = new Set(
     '3218884729',
     '3218884729@qq.com',
     'user_boss_3218884729',
+    'mfc521mfc@gmail.com',
     ...String(process.env.ONE_AI_SELF_DEV_USER_IDS || '3218884729@qq.com')
       .split(',')
       .map((s) => s.trim().toLowerCase())
@@ -51,7 +56,7 @@ const SELF_DEV_ALLOWED_IDS = new Set(
 
 export function isSelfDevAllowed(user: User | undefined | null): boolean {
   if (!user) return false;
-  if (user.isBoss === true) return true;
+  if (user.isBoss === true || user.role === 'boss') return true;
   const candidates = [
     user.id,
     (user as any).username,
@@ -60,7 +65,9 @@ export function isSelfDevAllowed(user: User | undefined | null): boolean {
     (user as any).phone,
     (user as any).phoneNumber,
     (user as any).earthId,
-  ].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+  ]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
   return candidates.some((v) => SELF_DEV_ALLOWED_IDS.has(v));
 }
 

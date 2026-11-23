@@ -1,0 +1,1845 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { AccessKeyDuration, AccessKeyRecord, AccountStatus, Language, User } from '../../types/index.ts';
+import {
+  Activity,
+  BookOpen,
+  Check,
+  Copy,
+  Cpu,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Lock,
+  LogOut,
+  Megaphone,
+  Menu,
+  MessageSquare,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Shield,
+  ShieldAlert,
+  Sun,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { OneAiAdminConsole } from '../ai/OneAiAdminConsole.tsx';
+
+interface BossAdminPortalProps {
+  currentUser: User;
+  lang: Language;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
+  onSelectLang: (lang: Language) => void;
+  onLogout: () => void;
+}
+
+type BossSection = 'overview' | 'keys' | 'users' | 'ai' | 'comms' | 'content' | 'security';
+
+interface SerializedBossKey extends AccessKeyRecord {
+  status: 'unused' | 'active' | 'expired' | 'revoked';
+  remainingMs: number;
+  remainingDays: number;
+}
+
+const KEY_DURATION_OPTIONS: Array<{ id: AccessKeyDuration; labelZh: string; labelEn: string }> = [
+  { id: '1m', labelZh: '1 个月 (30天)', labelEn: '1 Month (30d)' },
+  { id: '2m', labelZh: '2 个月 (60天)', labelEn: '2 Months (60d)' },
+  { id: '3m', labelZh: '3 个月 (90天)', labelEn: '3 Months (90d)' },
+  { id: '1y', labelZh: '1 年 (365天)', labelEn: '1 Year (365d)' },
+];
+
+function formatDateTime(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
+  currentUser,
+  lang,
+  theme = 'dark',
+  onToggleTheme,
+  onSelectLang,
+  onLogout,
+}) => {
+  const isZh = lang !== 'en';
+  const L = useCallback((zh: string, en: string) => (isZh ? zh : en), [isZh]);
+
+  const [localTheme, setLocalTheme] = useState<'light' | 'dark'>(theme);
+  useEffect(() => {
+    setLocalTheme(theme);
+  }, [theme]);
+  const activeTheme = onToggleTheme ? theme : localTheme;
+  const isLight = activeTheme === 'light';
+
+  const handleToggleTheme = () => {
+    if (onToggleTheme) {
+      onToggleTheme();
+    } else {
+      setLocalTheme((prev) => {
+        const next = prev === 'dark' ? 'light' : 'dark';
+        document.documentElement.classList.toggle('dark', next === 'dark');
+        document.documentElement.style.colorScheme = next;
+        try {
+          localStorage.setItem('earth-one-theme', next);
+        } catch {}
+        return next;
+      });
+    }
+  };
+
+  // Semantic Day / Night Design Tokens
+  const t = useMemo(
+    () => ({
+      shell: isLight ? 'bg-[#F4F6F9] text-slate-900' : 'bg-[#07090E] text-slate-100',
+      rail: isLight ? 'bg-white text-slate-800' : 'bg-[#090C12] text-slate-200',
+      railBorder: isLight ? 'border-slate-200' : 'border-slate-800/90',
+      topbar: isLight ? 'border-slate-200 bg-white/95' : 'border-slate-800/90 bg-[#090C12]/95',
+      card: isLight
+        ? 'rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]'
+        : 'rounded-xl border border-slate-800 bg-[#0D111A]',
+      subCard: isLight
+        ? 'border-slate-200 bg-slate-50'
+        : 'border-slate-800 bg-[#090C12]',
+      thead: isLight
+        ? 'border-b border-slate-200 bg-slate-50 text-slate-600'
+        : 'border-b border-slate-800 bg-[#090C12] text-slate-400',
+      tbody: isLight ? 'divide-y divide-slate-200/80' : 'divide-y divide-slate-800/70',
+      rowHover: isLight ? 'hover:bg-slate-50' : 'hover:bg-slate-800/30',
+      sectionDivider: isLight ? 'border-b border-slate-200 pb-4' : 'border-b border-slate-800/80 pb-4',
+      heading: isLight ? 'text-slate-900' : 'text-white',
+      subtext: isLight ? 'text-slate-700' : 'text-slate-300',
+      muted: isLight ? 'text-slate-500' : 'text-slate-400',
+      input: isLight
+        ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+        : 'border-slate-700 bg-[#07090E] text-white placeholder:text-slate-500 focus:border-amber-400',
+      searchInput: isLight
+        ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+        : 'border-slate-800 bg-[#0D111A] text-white placeholder:text-slate-500 focus:border-amber-400',
+      selectCompact: isLight
+        ? 'border-slate-300 bg-white text-slate-900'
+        : 'border-slate-700 bg-[#07090E] text-slate-200',
+      filterGroup: isLight
+        ? 'border-slate-200 bg-slate-100'
+        : 'border-slate-800 bg-[#0D111A]',
+      filterActive: isLight
+        ? 'bg-white text-slate-900 shadow-xs'
+        : 'bg-slate-800 text-white',
+      filterIdle: isLight
+        ? 'text-slate-600 hover:text-slate-900'
+        : 'text-slate-400 hover:text-slate-200',
+      primaryBtn: isLight
+        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+        : 'bg-amber-400 hover:bg-amber-300 text-slate-950',
+      headerBtn: isLight
+        ? 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900'
+        : 'border-slate-800 bg-[#0D111A] text-slate-200 hover:border-slate-600 hover:text-white',
+      rowBtn: isLight
+        ? 'border-slate-300 bg-white text-slate-700 hover:border-amber-500 hover:text-amber-700'
+        : 'border-slate-700 text-slate-300 hover:border-amber-400/50 hover:text-amber-200',
+      dangerRowBtn: isLight
+        ? 'border-slate-300 bg-white text-slate-700 hover:border-rose-400 hover:text-rose-700'
+        : 'border-slate-700 text-slate-300 hover:border-rose-400/50 hover:text-rose-200',
+      accentText: isLight ? 'text-amber-700' : 'text-amber-300',
+      emeraldText: isLight ? 'text-emerald-700' : 'text-emerald-400',
+      roseText: isLight ? 'text-rose-700' : 'text-rose-400',
+    }),
+    [isLight]
+  );
+
+  const [section, setSection] = useState<BossSection>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Overview state
+  const [overview, setOverview] = useState<any>(null);
+
+  // Keys state
+  const [keys, setKeys] = useState<SerializedBossKey[]>([]);
+  const [keyFilter, setKeyFilter] = useState<'all' | 'unused' | 'active' | 'expired' | 'revoked'>('all');
+  const [keyDuration, setKeyDuration] = useState<AccessKeyDuration>('1m');
+  const [keyCount, setKeyCount] = useState<number>(1);
+  const [keyNote, setKeyNote] = useState('');
+  const [creatingKey, setCreatingKey] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
+
+  // Users state
+  const [users, setUsers] = useState<any[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [userFilter, setUserFilter] = useState<'all' | 'online' | 'restricted' | 'suspended'>('all');
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+
+  // Comms & Broadcast state
+  const [commsOverview, setCommsOverview] = useState<any>(null);
+  const [broadcastTitle, setBroadcastTitle] = useState('系统维护与更新通知');
+  const [broadcastBody, setBroadcastBody] = useState('');
+  const [broadcastGlobal, setBroadcastGlobal] = useState(true);
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
+
+  // Content & Library state
+  const [libraryData, setLibraryData] = useState<{ books: any[]; posts: any[]; stats: any } | null>(null);
+  const [contentTab, setContentTab] = useState<'books' | 'posts'>('books');
+  const [contentSearch, setContentSearch] = useState('');
+  const [confirmDeleteContent, setConfirmDeleteContent] = useState<string | null>(null);
+
+  // Audit logs & Boss password change state
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmNewPwd, setConfirmNewPwd] = useState('');
+  const [showPwdFields, setShowPwdFields] = useState(false);
+  const [changingPwd, setChangingPwd] = useState(false);
+  const [recoveryStatus, setRecoveryStatus] = useState<{ configured: boolean; hint: string | null; updatedAt: string | null } | null>(null);
+  const [issuedRecoveryKey, setIssuedRecoveryKey] = useState<string | null>(null);
+  const [rotatingRecoveryKey, setRotatingRecoveryKey] = useState(false);
+
+  const flashBanner = useCallback((type: 'ok' | 'err', text: string) => {
+    setBanner({ type, text });
+    window.setTimeout(() => {
+      setBanner((prev) => (prev?.text === text ? null : prev));
+    }, 4500);
+  }, []);
+
+  const loadSectionData = useCallback(
+    async (targetSection: BossSection = section) => {
+      setLoading(true);
+      try {
+        if (targetSection === 'overview') {
+          const res = await fetch('/api/boss/overview');
+          const data = await res.json();
+          if (res.ok && data?.success) setOverview(data);
+        } else if (targetSection === 'keys') {
+          const res = await fetch('/api/boss/keys');
+          const data = await res.json();
+          if (res.ok && data?.success) setKeys(data.keys || []);
+        } else if (targetSection === 'users') {
+          const res = await fetch('/api/boss/users');
+          const data = await res.json();
+          if (res.ok && data?.success) setUsers(data.users || []);
+        } else if (targetSection === 'comms') {
+          const res = await fetch('/api/boss/comms/overview');
+          const data = await res.json();
+          if (res.ok && data?.success) setCommsOverview(data);
+        } else if (targetSection === 'content') {
+          const res = await fetch('/api/boss/library/overview');
+          const data = await res.json();
+          if (res.ok && data?.success) {
+            setLibraryData({ books: data.books || [], posts: data.posts || [], stats: data.stats || {} });
+          }
+        } else if (targetSection === 'security') {
+          const [auditRes, recRes] = await Promise.all([
+            fetch('/api/boss/audit?limit=150'),
+            fetch('/api/boss/security/recovery-key'),
+          ]);
+          const data = await auditRes.json();
+          if (auditRes.ok && data?.success) setAuditLogs(data.logs || []);
+          const recData = await recRes.json().catch(() => ({}));
+          if (recRes.ok && recData?.success) {
+            setRecoveryStatus({
+              configured: Boolean(recData.configured),
+              hint: recData.hint || null,
+              updatedAt: recData.updatedAt || null,
+            });
+          }
+        }
+      } catch {
+        flashBanner('err', L('加载管理数据失败，请点击刷新重试。', 'Failed to load admin data.'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [section, flashBanner, L]
+  );
+
+  useEffect(() => {
+    if (section !== 'ai') {
+      void loadSectionData(section);
+    } else {
+      setLoading(false);
+    }
+  }, [section, loadSectionData]);
+
+  const copyText = async (text: string, labelId: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(labelId);
+      window.setTimeout(() => setCopiedId((prev) => (prev === labelId ? null : prev)), 2000);
+    } catch {
+      flashBanner('err', L('剪贴板复制失败，请手动选中复制。', 'Clipboard copy failed.'));
+    }
+  };
+
+  // --- Key handlers ---
+  const handleCreateKeys = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (creatingKey) return;
+    setCreatingKey(true);
+    try {
+      const res = await fetch('/api/boss/keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          duration: keyDuration,
+          count: keyCount,
+          note: keyNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('生成钥匙码失败。', 'Failed to mint key.'));
+      } else {
+        const created: SerializedBossKey[] = data.keys || (data.key ? [data.key] : []);
+        setKeyNote('');
+        await loadSectionData('keys');
+        if (created.length === 1) {
+          await copyText(created[0].code, created[0].id);
+          flashBanner('ok', L(`已生成钥匙码 ${created[0].code} 并复制到剪贴板`, `Minted & copied ${created[0].code}`));
+        } else {
+          flashBanner('ok', L(`已成功批量生成 ${created.length} 个钥匙码`, `Minted ${created.length} access keys`));
+        }
+      }
+    } catch {
+      flashBanner('err', L('生成请求异常。', 'Request failed.'));
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleRevokeKey = async (id: string) => {
+    try {
+      const res = await fetch(`/api/boss/keys/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('停用失败', 'Revoke failed'));
+      } else {
+        flashBanner('ok', L('钥匙码已即时停用并注销对应会话', 'Key revoked and sessions cleared'));
+        await loadSectionData('keys');
+      }
+    } catch {
+      flashBanner('err', L('操作失败', 'Operation failed'));
+    }
+  };
+
+  const handleExtendKey = async (id: string, dur: AccessKeyDuration) => {
+    try {
+      const res = await fetch(`/api/boss/keys/${encodeURIComponent(id)}/extend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ duration: dur }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('延期失败', 'Extend failed'));
+      } else {
+        flashBanner('ok', L(`已成功延期 (${dur})`, `Extended (+${dur})`));
+        await loadSectionData('keys');
+      }
+    } catch {
+      flashBanner('err', L('操作失败', 'Operation failed'));
+    }
+  };
+
+  const handleDeleteKey = async (id: string) => {
+    try {
+      const res = await fetch(`/api/boss/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('删除失败', 'Delete failed'));
+      } else {
+        setConfirmDeleteKeyId(null);
+        flashBanner('ok', L('已删除钥匙码记录', 'Access key deleted'));
+        await loadSectionData('keys');
+      }
+    } catch {
+      flashBanner('err', L('操作失败', 'Operation failed'));
+    }
+  };
+
+  // --- User governance handlers ---
+  const handleUpdateUser = async (userId: string, patch: { accountStatus?: AccountStatus; aiTier?: 'free' | 'pro' }) => {
+    setBusyUserId(userId);
+    try {
+      const res = await fetch(`/api/boss/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('更新用户失败', 'Failed to update user'));
+      } else {
+        flashBanner('ok', L('成员权限或状态已更新', 'Member updated'));
+        await loadSectionData('users');
+      }
+    } catch {
+      flashBanner('err', L('更新失败', 'Update failed'));
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleTerminateSessions = async (userId: string) => {
+    setBusyUserId(userId);
+    try {
+      const res = await fetch(`/api/boss/users/${encodeURIComponent(userId)}/terminate-sessions`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('下线失败', 'Terminate failed'));
+      } else {
+        flashBanner('ok', L(`已清理 ${data.terminatedCount || 0} 个活跃会话`, `Terminated ${data.terminatedCount || 0} session(s)`));
+        await loadSectionData('users');
+      }
+    } catch {
+      flashBanner('err', L('下线失败', 'Operation failed'));
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  // --- Comms broadcast ---
+  const handleSendBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!broadcastBody.trim() || sendingBroadcast) return;
+    setSendingBroadcast(true);
+    try {
+      const res = await fetch('/api/boss/comms/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: broadcastTitle.trim() || '系统公告',
+          body: broadcastBody.trim(),
+          alsoPostToGlobal: broadcastGlobal,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('公告发送失败', 'Broadcast failed'));
+      } else {
+        setBroadcastBody('');
+        flashBanner('ok', L(`已推送至 ${data.deliveredCount || 0} 位成员`, `Delivered to ${data.deliveredCount || 0} members`));
+        await loadSectionData('comms');
+      }
+    } catch {
+      flashBanner('err', L('公告发送失败', 'Request failed'));
+    } finally {
+      setSendingBroadcast(false);
+    }
+  };
+
+  // --- Content deletion ---
+  const handleDeleteContent = async (kind: 'book' | 'post', id: string) => {
+    const endpoint =
+      kind === 'book'
+        ? `/api/boss/library/books/${encodeURIComponent(id)}`
+        : `/api/boss/posts/${encodeURIComponent(id)}`;
+    try {
+      const res = await fetch(endpoint, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('删除失败', 'Delete failed'));
+      } else {
+        setConfirmDeleteContent(null);
+        flashBanner('ok', L('记录已删除', 'Record removed'));
+        await loadSectionData('content');
+      }
+    } catch {
+      flashBanner('err', L('操作失败', 'Operation failed'));
+    }
+  };
+
+  // --- Boss password update ---
+  const handleChangeBossPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (changingPwd) return;
+    if (!currentPwd) {
+      flashBanner('err', L('请输入当前管理密码。', 'Enter your current password.'));
+      return;
+    }
+    if (newPwd.length < 6) {
+      flashBanner('err', L('新密码至少需要 6 位字符。', 'New password must be at least 6 characters.'));
+      return;
+    }
+    if (newPwd !== confirmNewPwd) {
+      flashBanner('err', L('两次输入的新密码不一致。', 'New passwords do not match.'));
+      return;
+    }
+    setChangingPwd(true);
+    try {
+      const res = await fetch('/api/auth/password/change', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          currentPassword: currentPwd,
+          newPassword: newPwd,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        flashBanner('err', data?.error || L('密码修改失败，请核对当前密码。', 'Failed to update password.'));
+      } else {
+        setCurrentPwd('');
+        setNewPwd('');
+        setConfirmNewPwd('');
+        flashBanner('ok', L('Boss 管理密码已更新并立即生效', 'Boss password updated successfully'));
+        await loadSectionData('security');
+      }
+    } catch {
+      flashBanner('err', L('请求异常，请重试。', 'Request failed.'));
+    } finally {
+      setChangingPwd(false);
+    }
+  };
+
+  const handleRotateRecoveryKey = async () => {
+    if (rotatingRecoveryKey) return;
+    setRotatingRecoveryKey(true);
+    try {
+      const res = await fetch('/api/boss/security/recovery-key/rotate', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success && data?.recoveryKey) {
+        setIssuedRecoveryKey(data.recoveryKey);
+        setRecoveryStatus({
+          configured: true,
+          hint: data.hint || null,
+          updatedAt: data.updatedAt || null,
+        });
+        flashBanner('ok', L('已生成新的 Boss 恢复密钥，请复制妥善保存。', 'New Boss recovery key generated.'));
+        await loadSectionData('security');
+      } else {
+        flashBanner('err', data?.error || L('生成恢复密钥失败。', 'Failed to rotate recovery key.'));
+      }
+    } catch {
+      flashBanner('err', L('请求异常，请重试。', 'Request failed.'));
+    } finally {
+      setRotatingRecoveryKey(false);
+    }
+  };
+
+  const navItems: Array<{ id: BossSection; labelZh: string; labelEn: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'overview', labelZh: '系统总览', labelEn: 'Overview', icon: Activity },
+    { id: 'keys', labelZh: '钥匙码管理', labelEn: 'Access Keys', icon: KeyRound },
+    { id: 'users', labelZh: '成员与会话', labelEn: 'Users & Sessions', icon: Users },
+    { id: 'ai', labelZh: 'AI 与自进化', labelEn: 'AI & Self-Dev', icon: Cpu },
+    { id: 'comms', labelZh: '通讯与公告', labelEn: 'Comms & Alerts', icon: MessageSquare },
+    { id: 'content', labelZh: '内容与书库', labelEn: 'Content & Books', icon: BookOpen },
+    { id: 'security', labelZh: '密码与安全审计', labelEn: 'Security & Password', icon: ShieldAlert },
+  ];
+
+  const activeNavMeta = navItems.find((n) => n.id === section) || navItems[0];
+
+  const filteredKeys = useMemo(() => {
+    return keys.filter((k) => keyFilter === 'all' || k.status === keyFilter);
+  }, [keys, keyFilter]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (userFilter === 'online' && !u.isOnline) return false;
+      if (userFilter === 'restricted' && u.accountStatus !== 'restricted') return false;
+      if (userFilter === 'suspended' && u.accountStatus !== 'suspended') return false;
+      if (!q) return true;
+      return (
+        String(u.displayName || '').toLowerCase().includes(q) ||
+        String(u.username || '').toLowerCase().includes(q) ||
+        String(u.earthId || '').toLowerCase().includes(q) ||
+        String(u.email || '').toLowerCase().includes(q) ||
+        String(u.accessKeyCode || '').toLowerCase().includes(q)
+      );
+    });
+  }, [users, userSearch, userFilter]);
+
+  const filteredBooks = useMemo(() => {
+    const q = contentSearch.trim().toLowerCase();
+    return (libraryData?.books || []).filter((b) => {
+      if (!q) return true;
+      return (
+        String(b.title || '').toLowerCase().includes(q) ||
+        String(b.author || '').toLowerCase().includes(q) ||
+        String(b.category || '').toLowerCase().includes(q)
+      );
+    });
+  }, [libraryData, contentSearch]);
+
+  const filteredPosts = useMemo(() => {
+    const q = contentSearch.trim().toLowerCase();
+    return (libraryData?.posts || []).filter((p) => {
+      if (!q) return true;
+      return (
+        String(p.content || '').toLowerCase().includes(q) ||
+        String(p.authorName || p.userId || '').toLowerCase().includes(q)
+      );
+    });
+  }, [libraryData, contentSearch]);
+
+  const filteredAudit = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditLogs.filter((log) => {
+      if (!q) return true;
+      return (
+        String(log.action || '').toLowerCase().includes(q) ||
+        String(log.userId || '').toLowerCase().includes(q) ||
+        String(log.detail || '').toLowerCase().includes(q) ||
+        String(log.ip || '').toLowerCase().includes(q)
+      );
+    });
+  }, [auditLogs, auditSearch]);
+
+  const renderSidebarContent = () => (
+    <div className={`flex h-full flex-col justify-between transition-colors duration-200 ${t.rail}`}>
+      <div>
+        <div className={`flex items-center justify-between border-b px-5 py-4 ${t.railBorder}`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                isLight
+                  ? 'border-amber-300 bg-amber-50 text-amber-700'
+                  : 'border-amber-500/40 bg-amber-500/12 text-amber-400'
+              }`}
+            >
+              <Shield className="h-4 w-4" />
+            </span>
+            <span className={`truncate text-sm font-semibold tracking-tight ${t.heading}`}>
+              {L('EARTH ONE 管理后台', 'EARTH ONE Console')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close sidebar"
+            className={`rounded-lg p-1.5 lg:hidden cursor-pointer ${
+              isLight
+                ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <nav className="space-y-1 p-3" aria-label="Boss Console Sections">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSection(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? isLight
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-amber-400/14 text-amber-300 border-amber-400/30'
+                    : isLight
+                      ? 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border-transparent'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 border-transparent'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{isZh ? item.labelZh : item.labelEn}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className={`border-t p-4 space-y-3 ${t.railBorder}`}>
+        <div className={`rounded-lg border px-3 py-2.5 ${t.subCard}`}>
+          <div className={`text-[11px] ${t.muted}`}>{L('当前管理员', 'Signed In Administrator')}</div>
+          <div className={`mt-0.5 truncate font-mono text-xs font-medium tabular-nums ${t.accentText}`}>
+            {currentUser.email || '3218884729@qq.com'}
+          </div>
+          <div className={`mt-1 text-[11px] ${t.muted}`}>
+            {L('权限等级：Boss 总控全局治理', 'Role: Sovereign Boss')}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          className={`flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+            isLight
+              ? 'border-slate-300 bg-white text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
+              : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200'
+          }`}
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span>{L('退出管理后台', 'Sign Out')}</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      data-testid="boss-admin-portal"
+      data-theme={activeTheme}
+      className={`flex min-h-[100dvh] w-full transition-colors duration-200 ${t.shell}`}
+    >
+      {/* Desktop Left Sidebar (256px) */}
+      <aside className={`hidden w-64 shrink-0 border-r lg:block ${t.railBorder}`}>
+        <div className="sticky top-0 h-[100dvh]">{renderSidebarContent()}</div>
+      </aside>
+
+      {/* Mobile Drawer Sidebar */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className={`w-64 shrink-0 border-r ${t.railBorder} ${t.rail}`}>{renderSidebarContent()}</div>
+          <div className="flex-1 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
+        </div>
+      )}
+
+      {/* Main Content Workspace */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Clean 3-Zone Top Bar */}
+        <header className={`sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b px-4 backdrop-blur-md sm:px-6 ${t.topbar}`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className={`rounded-lg border p-2 lg:hidden cursor-pointer ${t.headerBtn}`}
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+              <span className={`${t.muted} whitespace-nowrap hidden sm:inline`}>
+                {L('管理后台', 'Admin Console')}
+              </span>
+              <span className={`${t.muted} hidden sm:inline`}>/</span>
+              <span className={`font-semibold truncate ${t.heading}`}>
+                {isZh ? activeNavMeta.labelZh : activeNavMeta.labelEn}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Day / Night Theme Switcher */}
+            <button
+              type="button"
+              data-testid="boss-theme-toggle"
+              onClick={handleToggleTheme}
+              title={isLight ? L('切换到夜间模式', 'Switch to Night Mode') : L('切换到白天模式', 'Switch to Day Mode')}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap transition ${t.headerBtn}`}
+            >
+              {isLight ? (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-slate-600" />
+                  <span>{L('夜间模式', 'Night')}</span>
+                </>
+              ) : (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-amber-300" />
+                  <span>{L('白天模式', 'Day')}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelectLang(isZh ? 'en' : 'zh')}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap transition ${t.headerBtn}`}
+            >
+              {isZh ? 'EN' : '中文'}
+            </button>
+
+            {section !== 'ai' && (
+              <button
+                type="button"
+                onClick={() => void loadSectionData(section)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap transition ${t.headerBtn}`}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">{L('刷新数据', 'Refresh')}</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Feedback Banner */}
+        {banner && (
+          <div className="mx-4 mt-4 sm:mx-6">
+            <div
+              className={`rounded-lg border px-4 py-2.5 text-xs font-medium ${
+                banner.type === 'ok'
+                  ? isLight
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                  : isLight
+                    ? 'border-rose-200 bg-rose-50 text-rose-800'
+                    : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+              }`}
+            >
+              {banner.text}
+            </div>
+          </div>
+        )}
+
+        {/* Section Body */}
+        <main className="flex-1 p-4 sm:p-6">
+          <div className="mx-auto max-w-[1280px] space-y-6">
+            {/* ============================================================ */}
+            {/* 1. OVERVIEW                                                  */}
+            {/* ============================================================ */}
+            {section === 'overview' && (
+              <div className="space-y-6">
+                <div className={`flex flex-wrap items-end justify-between gap-4 ${t.sectionDivider}`}>
+                  <div>
+                    <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
+                      {L('系统运行总览', 'Executive System Overview')}
+                    </h1>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L(
+                        '实时监控账号体量、钥匙码状态、WebSocket 通讯负载、AI 调用量与核心服务健康度。',
+                        'Real-time overview of accounts, access keys, WebSocket sessions, AI usage, and node health.'
+                      )}
+                    </p>
+                  </div>
+                  <div className={`text-xs font-mono tabular-nums ${t.muted}`}>
+                    {overview?.generatedAt ? `${L('更新于 ', 'Updated ')}${formatDateTime(overview.generatedAt)}` : ''}
+                  </div>
+                </div>
+
+                {/* Primary 4-Column Metric Row */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className={`${t.card} p-4`}>
+                    <div className={`text-xs ${t.muted}`}>{L('注册/持码账号总数', 'Accounts Total')}</div>
+                    <div className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${t.heading}`}>
+                      {overview?.snapshot?.usersTotal ?? '—'}
+                    </div>
+                    <div className={`mt-1 text-[11px] tabular-nums ${t.muted}`}>
+                      {L('活跃会话', 'Active Sessions')}: {overview?.snapshot?.activeSessionsCount ?? 0} ·{' '}
+                      {L('WS 在线', 'WS Online')}: {overview?.wsMetrics?.onlineUsersCount ?? 0}
+                    </div>
+                  </div>
+
+                  <div className={`${t.card} p-4`}>
+                    <div className={`text-xs ${t.muted}`}>{L('通行钥匙码状态', 'Access Keys')}</div>
+                    <div className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${t.accentText}`}>
+                      {overview?.snapshot?.accessKeys?.active ?? 0}
+                      <span className={`ml-1.5 text-sm font-normal ${t.muted}`}>
+                        / {overview?.snapshot?.accessKeys?.total ?? 0}
+                      </span>
+                    </div>
+                    <div className={`mt-1 text-[11px] tabular-nums ${t.muted}`}>
+                      {L('未激活', 'Unused')}: {overview?.snapshot?.accessKeys?.unused ?? 0} ·{' '}
+                      {L('已停用', 'Revoked')}: {overview?.snapshot?.accessKeys?.revoked ?? 0}
+                    </div>
+                  </div>
+
+                  <div className={`${t.card} p-4`}>
+                    <div className={`text-xs ${t.muted}`}>{L('通讯消息与会话', 'Messages & Threads')}</div>
+                    <div className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${t.heading}`}>
+                      {overview?.snapshot?.comms?.messagesCount ?? '—'}
+                    </div>
+                    <div className={`mt-1 text-[11px] tabular-nums ${t.muted}`}>
+                      {L('会话通道', 'Conversations')}: {overview?.snapshot?.comms?.conversationsCount ?? 0} ·{' '}
+                      {L('待阅通知', 'Notifications')}: {overview?.snapshot?.comms?.notificationsCount ?? 0}
+                    </div>
+                  </div>
+
+                  <div className={`${t.card} p-4`}>
+                    <div className={`text-xs ${t.muted}`}>{L('书库藏书与 AI 调用', 'Library & AI Calls')}</div>
+                    <div className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${t.heading}`}>
+                      {overview?.snapshot?.content?.booksCount ?? '—'}
+                    </div>
+                    <div className={`mt-1 text-[11px] tabular-nums ${t.muted}`}>
+                      {L('总请求', 'AI Requests')}: {overview?.aiMetrics?.totalRequests ?? 0} ·{' '}
+                      {L('广场动态', 'Posts')}: {overview?.snapshot?.content?.postsCount ?? 0}
+                    </div>
+                  </div>
+                </div>
+
+                {/* System Runtime & Quick Actions */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <section className={`${t.card} p-5`}>
+                    <h2 className={`text-sm font-semibold ${t.heading}`}>{L('运行节点健康度', 'Runtime Health')}</h2>
+                    <dl className={`mt-4 divide-y text-xs ${isLight ? 'divide-slate-200' : 'divide-slate-800/80'}`}>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className={t.muted}>{L('进程运行时长', 'Process Uptime')}</dt>
+                        <dd className={`font-mono tabular-nums ${t.heading}`}>
+                          {overview?.systemHealth?.uptimeSec != null ? `${Math.floor(overview.systemHealth.uptimeSec / 60)} min` : '—'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className={t.muted}>{L('RSS / Heap 内存', 'Memory (RSS / Heap)')}</dt>
+                        <dd className={`font-mono tabular-nums ${t.heading}`}>
+                          {overview?.systemHealth?.memoryMb
+                            ? `${overview.systemHealth.memoryMb.rss} MB / ${overview.systemHealth.memoryMb.heapUsed} MB`
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className={t.muted}>{L('Event Loop P95 延迟', 'Event Loop P95')}</dt>
+                        <dd className={`font-mono tabular-nums ${t.heading}`}>
+                          {overview?.systemHealth?.eventLoopLagMs?.p95 != null
+                            ? `${overview.systemHealth.eventLoopLagMs.p95.toFixed(1)} ms`
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className={t.muted}>{L('WebSocket 活跃连接', 'WS Connections')}</dt>
+                        <dd className={`font-mono tabular-nums ${t.heading}`}>
+                          {overview?.wsMetrics?.activeConnections ?? 0}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+
+                  <section className={`${t.card} p-5`}>
+                    <h2 className={`text-sm font-semibold ${t.heading}`}>{L('快捷治理入口', 'Quick Governance Actions')}</h2>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('直接跳转至常用管理作业面板。', 'Jump directly to common operational workflows.')}
+                    </p>
+                    <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => setSection('keys')}
+                        className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-left text-xs font-medium transition cursor-pointer ${t.subCard} ${t.subtext} hover:border-amber-500/50`}
+                      >
+                        <span>{L('批量签发钥匙码', 'Mint Access Keys')}</span>
+                        <KeyRound className={`h-4 w-4 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSection('users')}
+                        className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-left text-xs font-medium transition cursor-pointer ${t.subCard} ${t.subtext} hover:border-amber-500/50`}
+                      >
+                        <span>{L('管理成员与权限', 'Govern Members')}</span>
+                        <Users className={`h-4 w-4 ${isLight ? 'text-sky-600' : 'text-sky-400'}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSection('ai')}
+                        className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-left text-xs font-medium transition cursor-pointer ${t.subCard} ${t.subtext} hover:border-amber-500/50`}
+                      >
+                        <span>{L('AI 路由与自我进化', 'AI & Self-Dev')}</span>
+                        <Cpu className={`h-4 w-4 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSection('comms')}
+                        className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-left text-xs font-medium transition cursor-pointer ${t.subCard} ${t.subtext} hover:border-amber-500/50`}
+                      >
+                        <span>{L('发送全域系统公告', 'System Broadcast')}</span>
+                        <Megaphone className={`h-4 w-4 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================ */}
+            {/* 2. ACCESS KEYS LIFECYCLE                                     */}
+            {/* ============================================================ */}
+            {section === 'keys' && (
+              <div className="space-y-6">
+                <div className={t.sectionDivider}>
+                  <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
+                    {L('钥匙码全周期管理', 'Access Key Lifecycle')}
+                  </h1>
+                  <p className={`mt-1 text-xs ${t.muted}`}>
+                    {L('签发 1月 / 2月 / 3月 / 1年解锁钥匙码，支持批量生成、续期、吊销与绑定成员查看。', 'Mint, extend, revoke and track access keys bound to standard member accounts.')}
+                  </p>
+                </div>
+
+                {/* Batch Mint Form */}
+                <form
+                  onSubmit={handleCreateKeys}
+                  className={`grid grid-cols-1 gap-3 ${t.card} p-4 sm:grid-cols-12 sm:items-end`}
+                >
+                  <label className="block space-y-1.5 sm:col-span-3">
+                    <span className={`text-xs font-medium ${t.subtext}`}>{L('有效时长', 'Duration')}</span>
+                    <select
+                      value={keyDuration}
+                      onChange={(e) => setKeyDuration(e.target.value as AccessKeyDuration)}
+                      className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`}
+                    >
+                      {KEY_DURATION_OPTIONS.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {isZh ? d.labelZh : d.labelEn}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1.5 sm:col-span-2">
+                    <span className={`text-xs font-medium ${t.subtext}`}>{L('生成数量 (1-20)', 'Quantity')}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={keyCount}
+                      onChange={(e) => setKeyCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+                      className={`h-10 w-full rounded-lg border px-3 text-xs font-mono tabular-nums outline-none ${t.input}`}
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5 sm:col-span-4">
+                    <span className={`text-xs font-medium ${t.subtext}`}>{L('备注 / 使用人（选填）', 'Note / Recipient')}</span>
+                    <input
+                      type="text"
+                      maxLength={50}
+                      value={keyNote}
+                      onChange={(e) => setKeyNote(e.target.value)}
+                      placeholder={L('例如：内部成员 / 渠道批次 A', 'e.g. VIP Cohort A')}
+                      className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`}
+                    />
+                  </label>
+
+                  <div className="sm:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={creatingKey}
+                      className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition cursor-pointer disabled:opacity-50 whitespace-nowrap ${t.primaryBtn}`}
+                    >
+                      {creatingKey ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                      <span>{L('立即签发钥匙码', 'Mint Keys')}</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Status Filter Segmented Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className={`inline-flex items-center gap-1 rounded-lg border p-1 text-xs ${t.filterGroup}`}>
+                    {[
+                      { id: 'all', label: L('全部', 'All') },
+                      { id: 'unused', label: L('未激活', 'Unused') },
+                      { id: 'active', label: L('使用中', 'Active') },
+                      { id: 'expired', label: L('已到期', 'Expired') },
+                      { id: 'revoked', label: L('已停用', 'Revoked') },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setKeyFilter(f.id as any)}
+                        className={`rounded-md px-3 py-1.5 font-medium transition cursor-pointer whitespace-nowrap ${
+                          keyFilter === f.id ? t.filterActive : t.filterIdle
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className={`text-xs font-mono tabular-nums ${t.muted}`}>
+                    {L('显示', 'Showing')} {filteredKeys.length} / {keys.length}
+                  </div>
+                </div>
+
+                {/* High-Density Keys Table */}
+                <div className={`overflow-x-auto ${t.card}`}>
+                  <table className="w-full text-left text-xs">
+                    <thead className={t.thead}>
+                      <tr>
+                        <th className="px-4 py-3 font-medium">{L('钥匙码', 'Access Key')}</th>
+                        <th className="px-4 py-3 font-medium">{L('状态', 'Status')}</th>
+                        <th className="px-4 py-3 font-medium">{L('时长 / 备注', 'Duration / Note')}</th>
+                        <th className="px-4 py-3 font-medium">{L('绑定成员', 'Bound Member')}</th>
+                        <th className="px-4 py-3 font-medium">{L('到期时间', 'Expires At')}</th>
+                        <th className="px-4 py-3 text-right font-medium">{L('操作', 'Actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className={t.tbody}>
+                      {filteredKeys.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className={`px-4 py-10 text-center ${t.muted}`}>
+                            {L('当前筛选条件下暂无钥匙码记录。', 'No access keys match this filter.')}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredKeys.map((k) => {
+                          const statusLabel =
+                            k.status === 'active'
+                              ? L('使用中', 'Active')
+                              : k.status === 'unused'
+                                ? L('未激活', 'Unused')
+                                : k.status === 'expired'
+                                  ? L('已到期', 'Expired')
+                                  : L('已停用', 'Revoked');
+                          const statusColor =
+                            k.status === 'active'
+                              ? t.emeraldText
+                              : k.status === 'unused'
+                                ? t.accentText
+                                : k.status === 'expired'
+                                  ? t.muted
+                                  : t.roseText;
+
+                          return (
+                            <tr key={k.id} className={t.rowHover}>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-2">
+                                  <code className={`font-mono text-xs font-medium tabular-nums ${t.heading}`}>{k.code}</code>
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyText(k.code, k.id)}
+                                    title={L('复制钥匙码', 'Copy key')}
+                                    className={`rounded p-1 cursor-pointer ${
+                                      isLight
+                                        ? 'text-slate-400 hover:bg-slate-100 hover:text-slate-900'
+                                        : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                                    }`}
+                                  >
+                                    {copiedId === k.id ? <Check className={`h-3.5 w-3.5 ${t.emeraldText}`} /> : <Copy className="h-3.5 w-3.5" />}
+                                  </button>
+                                </div>
+                              </td>
+                              <td className={`px-4 py-3 font-medium whitespace-nowrap ${statusColor}`}>{statusLabel}</td>
+                              <td className={`px-4 py-3 ${t.subtext}`}>
+                                <span className="tabular-nums">{k.durationLabel}</span>
+                                {k.note && <span className={t.muted}> · {k.note}</span>}
+                              </td>
+                              <td className={`px-4 py-3 ${t.subtext}`}>
+                                {k.boundDisplayName || k.boundUserId || <span className={t.muted}>—</span>}
+                              </td>
+                              <td className={`px-4 py-3 font-mono tabular-nums whitespace-nowrap ${t.subtext}`}>
+                                {k.expiresAt ? formatDateTime(k.expiresAt) : L('首次解锁起算', 'On first unlock')}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleExtendKey(k.id, '1m')}
+                                    className={`rounded border px-2 py-1 text-[11px] cursor-pointer whitespace-nowrap transition ${t.rowBtn}`}
+                                  >
+                                    +1月
+                                  </button>
+                                  {k.status !== 'revoked' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleRevokeKey(k.id)}
+                                      className={`rounded border px-2 py-1 text-[11px] cursor-pointer whitespace-nowrap transition ${t.dangerRowBtn}`}
+                                    >
+                                      {L('停用', 'Revoke')}
+                                    </button>
+                                  )}
+                                  {confirmDeleteKeyId === k.id ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteKey(k.id)}
+                                      className={`rounded border px-2 py-1 text-[11px] cursor-pointer whitespace-nowrap ${
+                                        isLight
+                                          ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                          : 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                                      }`}
+                                    >
+                                      {L('确认删除', 'Confirm')}
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKeyId(k.id)}
+                                      aria-label="Delete key"
+                                      className={`rounded p-1 cursor-pointer ${
+                                        isLight
+                                          ? 'text-slate-400 hover:bg-rose-50 hover:text-rose-700'
+                                          : 'text-slate-400 hover:bg-rose-500/15 hover:text-rose-300'
+                                      }`}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================ */}
+            {/* 3. USERS & ACTIVE SESSIONS                                   */}
+            {/* ============================================================ */}
+            {section === 'users' && (
+              <div className="space-y-6">
+                <div className={t.sectionDivider}>
+                  <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
+                    {L('成员账号与会话治理', 'Users & Session Governance')}
+                  </h1>
+                  <p className={`mt-1 text-xs ${t.muted}`}>
+                    {L('管理全部普通成员与 Boss 主账号，支持即时限制/停用、配额升级及强退在线会话。', 'Inspect member accounts, toggle status, upgrade AI tiers, and terminate active sessions.')}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="relative w-full max-w-sm">
+                    <Search className={`pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${t.muted}`} />
+                    <input
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder={L('搜索昵称 / Earth ID / 钥匙码…', 'Search display name, Earth ID, key…')}
+                      className={`h-10 w-full rounded-lg border pl-9 pr-3 text-xs outline-none ${t.searchInput}`}
+                    />
+                  </div>
+
+                  <div className={`inline-flex items-center gap-1 rounded-lg border p-1 text-xs ${t.filterGroup}`}>
+                    {[
+                      { id: 'all', label: L('全部', 'All') },
+                      { id: 'online', label: L('在线', 'Online') },
+                      { id: 'restricted', label: L('受限', 'Restricted') },
+                      { id: 'suspended', label: L('已封禁', 'Suspended') },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setUserFilter(f.id as any)}
+                        className={`rounded-md px-3 py-1.5 font-medium cursor-pointer whitespace-nowrap ${
+                          userFilter === f.id ? t.filterActive : t.filterIdle
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className={`overflow-x-auto ${t.card}`}>
+                  <table className="w-full text-left text-xs">
+                    <thead className={t.thead}>
+                      <tr>
+                        <th className="px-4 py-3 font-medium">{L('成员信息', 'Member')}</th>
+                        <th className="px-4 py-3 font-medium">{L('身份 / 钥匙码', 'Role / Key')}</th>
+                        <th className="px-4 py-3 font-medium">{L('会话状态', 'Sessions')}</th>
+                        <th className="px-4 py-3 font-medium">{L('AI 配额等级', 'AI Tier')}</th>
+                        <th className="px-4 py-3 font-medium">{L('账号状态', 'Status')}</th>
+                        <th className="px-4 py-3 text-right font-medium">{L('操作', 'Controls')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className={t.tbody}>
+                      {filteredUsers.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className={`px-4 py-10 text-center ${t.muted}`}>
+                            {L('未找到匹配的成员账号。', 'No accounts match the current filter.')}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredUsers.map((u) => {
+                          const busy = busyUserId === u.id;
+                          return (
+                            <tr key={u.id} className={t.rowHover}>
+                              <td className="px-4 py-3">
+                                <div className={`font-medium ${t.heading}`}>{u.displayName || u.username}</div>
+                                <div className={`text-[11px] font-mono tabular-nums ${t.muted}`}>
+                                  {u.earthId || u.id}
+                                  {u.email ? ` · ${u.email}` : ''}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3">
+                                {u.isBoss ? (
+                                  <span className={`font-semibold ${t.accentText}`}>{L('Boss 主账号', 'Boss')}</span>
+                                ) : (
+                                  <div className={`font-mono text-[11px] tabular-nums ${t.subtext}`}>
+                                    {u.accessKeyCode || u.role || 'member'}
+                                  </div>
+                                )}
+                                {u.accessExpiresAt && (
+                                  <div className={`text-[11px] tabular-nums ${t.muted}`}>
+                                    {L('到期 ', 'Exp ')}{formatDateTime(u.accessExpiresAt)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 font-mono tabular-nums">
+                                <span className={u.isOnline ? t.emeraldText : t.muted}>
+                                  {u.isOnline ? L('在线', 'Online') : L('离线', 'Offline')}
+                                </span>
+                                <span className={t.muted}> · {u.activeSessions || 0}</span>
+                              </td>
+                              <td className="px-4 py-3">
+                                {u.isBoss ? (
+                                  <span className={`font-mono ${t.accentText}`}>admin</span>
+                                ) : (
+                                  <select
+                                    disabled={busy}
+                                    value={u.aiTier || 'free'}
+                                    onChange={(e) =>
+                                      void handleUpdateUser(u.id, { aiTier: e.target.value as 'free' | 'pro' })
+                                    }
+                                    className={`rounded border px-2 py-1 text-[11px] outline-none ${t.selectCompact}`}
+                                  >
+                                    <option value="free">free</option>
+                                    <option value="pro">pro</option>
+                                  </select>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                {u.isBoss ? (
+                                  <span className={`font-medium ${t.emeraldText}`}>{L('正常 (受保护)', 'Active (Protected)')}</span>
+                                ) : (
+                                  <select
+                                    disabled={busy}
+                                    value={u.accountStatus || 'active'}
+                                    onChange={(e) =>
+                                      void handleUpdateUser(u.id, {
+                                        accountStatus: e.target.value as AccountStatus,
+                                      })
+                                    }
+                                    className={`rounded border px-2 py-1 text-[11px] outline-none ${t.selectCompact}`}
+                                  >
+                                    <option value="active">{L('正常 (active)', 'active')}</option>
+                                    <option value="restricted">{L('受限 (restricted)', 'restricted')}</option>
+                                    <option value="suspended">{L('封禁 (suspended)', 'suspended')}</option>
+                                  </select>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                {!u.isBoss && (
+                                  <button
+                                    type="button"
+                                    disabled={busy || (u.activeSessions || 0) === 0}
+                                    onClick={() => void handleTerminateSessions(u.id)}
+                                    className={`rounded border px-2.5 py-1 text-[11px] disabled:opacity-40 cursor-pointer whitespace-nowrap transition ${t.dangerRowBtn}`}
+                                  >
+                                    {L('强退会话', 'Kick Sessions')}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================ */}
+            {/* 4. AI GOVERNANCE & SELF-EVOLUTION STUDIO                     */}
+            {/* ============================================================ */}
+            {section === 'ai' && (
+              <div className="space-y-4">
+                <div className={t.sectionDivider}>
+                  <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
+                    {L('ONE AI 智能调度与自我开发治理', 'ONE AI Control Plane & Self-Evolution')}
+                  </h1>
+                  <p className={`mt-1 text-xs ${t.muted}`}>
+                    {L('管理多模型密钥库、全局模型审批、15 类任务路由策略，以及 AI 自主代码进化引擎。', 'Manage provider keys, model approvals, routing policies, and AI self-development workspace.')}
+                  </p>
+                </div>
+                <OneAiAdminConsole isZh={isZh} embedded initialTab="overview" />
+              </div>
+            )}
+
+            {/* ============================================================ */}
+            {/* 5. COMMUNICATIONS & SYSTEM BROADCAST                         */}
+            {/* ============================================================ */}
+            {section === 'comms' && (
+              <div className="space-y-6">
+                <div className={t.sectionDivider}>
+                  <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
+                    {L('通讯监测与全域系统广播', 'Communications & System Broadcast')}
+                  </h1>
+                  <p className={`mt-1 text-xs ${t.muted}`}>
+                    {L('实时查看 WebSocket 消息总线、音视频通道能力，并向全体活跃成员下发系统通知。', 'Inspect real-time WebSocket metrics, call capabilities, and broadcast system announcements.')}
+                  </p>
+                </div>
+
+                {/* Live WS & Call Summary */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className={`${t.card} p-4`}>
+                    <div className={`text-xs ${t.muted}`}>{L('在线 Socket / 用户', 'Online WS Clients')}</div>
+                    <div className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${t.heading}`}>
+                      {commsOverview?.onlineUserIds?.length ?? 0}
+                    </div>
+                  </div>
+                  <div className={`${t.card} p-4`}>
+                    <div className={`text-xs ${t.muted}`}>{L('累计消息数 / 会话数', 'Messages / Conversations')}</div>
+                    <div className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${t.heading}`}>
+                      {commsOverview?.totalMessages ?? 0}
+                      <span className={`ml-2 text-sm font-normal ${t.muted}`}>
+                        / {commsOverview?.totalConversations ?? 0}
+                      </span>
+                    </div>
+                  </div>
+                  <div className={`${t.card} p-4`}>
+                    <div className={`text-xs ${t.muted}`}>{L('HD 通话媒体引擎', 'Call Media Engine')}</div>
+                    <div className={`mt-2 font-mono text-sm font-medium ${t.emeraldText}`}>
+                      {commsOverview?.callCapabilities?.provider || 'webrtc-mesh / livekit'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Global Broadcast Form */}
+                <form
+                  onSubmit={handleSendBroadcast}
+                  className={`space-y-4 ${t.card} p-5`}
+                >
+                  <h2 className={`text-sm font-semibold ${t.heading}`}>{L('发布全域系统广播', 'Send Global System Broadcast')}</h2>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('公告标题', 'Announcement Title')}</span>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={broadcastTitle}
+                        onChange={(e) => setBroadcastTitle(e.target.value)}
+                        className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`}
+                      />
+                    </label>
+                    <label className={`flex items-center gap-2.5 pt-6 text-xs cursor-pointer ${t.subtext}`}>
+                      <input
+                        type="checkbox"
+                        checked={broadcastGlobal}
+                        onChange={(e) => setBroadcastGlobal(e.target.checked)}
+                        className="h-4 w-4 rounded accent-amber-500"
+                      />
+                      <span>{L('同时实时推送消息至 Global Lounge 公共频道', 'Also post in Global Lounge real-time channel')}</span>
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1.5">
+                    <span className={`text-xs font-medium ${t.subtext}`}>{L('公告正文', 'Message Content')}</span>
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={broadcastBody}
+                      onChange={(e) => setBroadcastBody(e.target.value)}
+                      placeholder={L('输入将要推送到全体成员端内通知栏与通讯中心的正文内容…', 'Enter announcement message to broadcast…')}
+                      className={`w-full rounded-lg border p-3 text-xs outline-none ${t.input}`}
+                    />
+                  </label>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={sendingBroadcast || !broadcastBody.trim()}
+                      className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-xs font-semibold transition cursor-pointer disabled:opacity-45 ${t.primaryBtn}`}
+                    >
+                      {sendingBroadcast ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                      <span>{L('立即推送广播', 'Send Broadcast')}</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Conversation Channels Directory */}
+                <div className={`overflow-x-auto ${t.card}`}>
+                  <table className="w-full text-left text-xs">
+                    <thead className={t.thead}>
+                      <tr>
+                        <th className="px-4 py-3 font-medium">{L('会话名称', 'Conversation')}</th>
+                        <th className="px-4 py-3 font-medium">{L('类型', 'Type')}</th>
+                        <th className="px-4 py-3 font-medium text-right">{L('参与人数', 'Participants')}</th>
+                        <th className="px-4 py-3 font-medium text-right">{L('消息数', 'Messages')}</th>
+                        <th className="px-4 py-3 font-medium text-right">{L('最近活跃', 'Last Activity')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className={t.tbody}>
+                      {(commsOverview?.conversations || []).map((c: any) => (
+                        <tr key={c.id} className={t.rowHover}>
+                          <td className={`px-4 py-3 font-medium ${t.heading}`}>{c.name || c.id}</td>
+                          <td className={`px-4 py-3 font-mono ${t.muted}`}>{c.type}</td>
+                          <td className={`px-4 py-3 text-right font-mono tabular-nums ${t.subtext}`}>{c.participantsCount}</td>
+                          <td className={`px-4 py-3 text-right font-mono tabular-nums ${t.subtext}`}>{c.messagesCount}</td>
+                          <td className={`px-4 py-3 text-right font-mono tabular-nums ${t.muted}`}>{formatDateTime(c.lastMessageAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================ */}
+            {/* 6. CONTENT & LIBRARY GOVERNANCE                              */}
+            {/* ============================================================ */}
+            {section === 'content' && (
+              <div className="space-y-6">
+                <div className={t.sectionDivider}>
+                  <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
+                    {L('书库藏书与广场内容治理', 'Library & Community Moderation')}
+                  </h1>
+                  <p className={`mt-1 text-xs ${t.muted}`}>
+                    {L('检索、审核并清理用户导入的书籍文档及广场发布内容。', 'Inspect and moderate uploaded books, catalog entries, and community posts.')}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className={`inline-flex items-center gap-1 rounded-lg border p-1 text-xs ${t.filterGroup}`}>
+                    <button
+                      type="button"
+                      onClick={() => setContentTab('books')}
+                      className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+                        contentTab === 'books' ? t.filterActive : t.filterIdle
+                      }`}
+                    >
+                      {L(`图书馆藏书 (${libraryData?.books.length ?? 0})`, `Books (${libraryData?.books.length ?? 0})`)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setContentTab('posts')}
+                      className={`rounded-md px-3 py-1.5 font-medium cursor-pointer ${
+                        contentTab === 'posts' ? t.filterActive : t.filterIdle
+                      }`}
+                    >
+                      {L(`动态内容 (${libraryData?.posts.length ?? 0})`, `Posts (${libraryData?.posts.length ?? 0})`)}
+                    </button>
+                  </div>
+
+                  <div className="relative w-full max-w-xs">
+                    <Search className={`pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${t.muted}`} />
+                    <input
+                      type="text"
+                      value={contentSearch}
+                      onChange={(e) => setContentSearch(e.target.value)}
+                      placeholder={L('过滤书名、作者或关键词…', 'Filter title, author, or text…')}
+                      className={`h-9 w-full rounded-lg border pl-9 pr-3 text-xs outline-none ${t.searchInput}`}
+                    />
+                  </div>
+                </div>
+
+                {contentTab === 'books' ? (
+                  <div className={`overflow-x-auto ${t.card}`}>
+                    <table className="w-full text-left text-xs">
+                      <thead className={t.thead}>
+                        <tr>
+                          <th className="px-4 py-3 font-medium">{L('书名 / 分类', 'Book Title')}</th>
+                          <th className="px-4 py-3 font-medium">{L('作者', 'Author')}</th>
+                          <th className="px-4 py-3 font-medium">{L('格式 / 来源', 'Format / Source')}</th>
+                          <th className="px-4 py-3 font-medium text-right">{L('操作', 'Action')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className={t.tbody}>
+                        {filteredBooks.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className={`px-4 py-10 text-center ${t.muted}`}>
+                              {L('暂无匹配图书记录。', 'No matching books.')}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredBooks.map((b) => (
+                            <tr key={b.id} className={t.rowHover}>
+                              <td className="px-4 py-3">
+                                <div className={`font-medium ${t.heading}`}>{b.title}</div>
+                                <div className={`text-[11px] ${t.muted}`}>{b.category} · {b.language}</div>
+                              </td>
+                              <td className={`px-4 py-3 ${t.subtext}`}>{b.author}</td>
+                              <td className={`px-4 py-3 font-mono text-[11px] ${t.muted}`}>
+                                {b.formatType || 'text'} · {b.source || 'catalog'}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                {confirmDeleteContent === `book:${b.id}` ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteContent('book', b.id)}
+                                    className={`rounded border px-2.5 py-1 text-[11px] cursor-pointer ${
+                                      isLight
+                                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                        : 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                                    }`}
+                                  >
+                                    {L('确认移除', 'Confirm Remove')}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteContent(`book:${b.id}`)}
+                                    className={`rounded border px-2.5 py-1 text-[11px] cursor-pointer transition ${t.dangerRowBtn}`}
+                                  >
+                                    {L('移除', 'Remove')}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className={`overflow-x-auto ${t.card}`}>
+                    <table className="w-full text-left text-xs">
+                      <thead className={t.thead}>
+                        <tr>
+                          <th className="px-4 py-3 font-medium">{L('发布者', 'Author')}</th>
+                          <th className="px-4 py-3 font-medium">{L('内容摘要', 'Excerpt')}</th>
+                          <th className="px-4 py-3 font-medium">{L('发布时间', 'Created')}</th>
+                          <th className="px-4 py-3 font-medium text-right">{L('操作', 'Action')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className={t.tbody}>
+                        {filteredPosts.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className={`px-4 py-10 text-center ${t.muted}`}>
+                              {L('暂无匹配动态记录。', 'No matching posts.')}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredPosts.map((p) => (
+                            <tr key={p.id} className={t.rowHover}>
+                              <td className={`px-4 py-3 font-medium whitespace-nowrap ${t.heading}`}>
+                                {p.authorName || p.userId}
+                              </td>
+                              <td className={`px-4 py-3 max-w-md truncate ${t.subtext}`}>{p.content}</td>
+                              <td className={`px-4 py-3 font-mono tabular-nums whitespace-nowrap ${t.muted}`}>
+                                {formatDateTime(p.createdAt)}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                {confirmDeleteContent === `post:${p.id}` ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteContent('post', p.id)}
+                                    className={`rounded border px-2.5 py-1 text-[11px] cursor-pointer ${
+                                      isLight
+                                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                        : 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                                    }`}
+                                  >
+                                    {L('确认删除', 'Confirm')}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteContent(`post:${p.id}`)}
+                                    className={`rounded border px-2.5 py-1 text-[11px] cursor-pointer transition ${t.dangerRowBtn}`}
+                                  >
+                                    {L('删除', 'Delete')}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ============================================================ */}
+            {/* 7. SECURITY AUDIT LOGS & BOSS PASSWORD SETTINGS              */}
+            {/* ============================================================ */}
+            {section === 'security' && (
+              <div className="space-y-6">
+                <div className={`flex flex-wrap items-end justify-between gap-4 ${t.sectionDivider}`}>
+                  <div>
+                    <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
+                      {L('密码设置与安全审计', 'Password & Security Audit')}
+                    </h1>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('修改 Boss 主账号登录密码，并查看认证、制码与高危操作审计链路。', 'Update Boss console password and review security audit events.')}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Boss Password Change Form */}
+                <form
+                  onSubmit={handleChangeBossPassword}
+                  className={`${t.card} p-5 space-y-4`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Lock className={`h-4 w-4 ${t.accentText}`} />
+                      <h2 className={`text-sm font-semibold ${t.heading}`}>
+                        {L('重设 Boss 管理密码', 'Update Boss Console Password')}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPwdFields((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition ${t.rowBtn}`}
+                    >
+                      {showPwdFields ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      <span>{showPwdFields ? L('隐藏密码', 'Hide') : L('显示密码', 'Show')}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                    <label className="block space-y-1.5 sm:col-span-3">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('当前密码', 'Current Password')}</span>
+                      <input
+                        type={showPwdFields ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        value={currentPwd}
+                        onChange={(e) => setCurrentPwd(e.target.value)}
+                        placeholder={L('输入当前管理密码', 'Current password')}
+                        className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`}
+                      />
+                    </label>
+                    <label className="block space-y-1.5 sm:col-span-3">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('新密码（至少 6 位）', 'New Password (min 6)')}</span>
+                      <input
+                        type={showPwdFields ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={newPwd}
+                        onChange={(e) => setNewPwd(e.target.value)}
+                        placeholder={L('输入新密码', 'New password')}
+                        className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`}
+                      />
+                    </label>
+                    <label className="block space-y-1.5 sm:col-span-3">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('确认新密码', 'Confirm Password')}</span>
+                      <input
+                        type={showPwdFields ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={confirmNewPwd}
+                        onChange={(e) => setConfirmNewPwd(e.target.value)}
+                        placeholder={L('再次输入新密码', 'Confirm new password')}
+                        className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`}
+                      />
+                    </label>
+                    <div className="sm:col-span-3">
+                      <button
+                        type="submit"
+                        disabled={changingPwd || !currentPwd || newPwd.length < 6 || newPwd !== confirmNewPwd}
+                        className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition cursor-pointer disabled:opacity-45 whitespace-nowrap ${t.primaryBtn}`}
+                      >
+                        {changingPwd && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>{L('保存新密码', 'Save Password')}</span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+
+                {/* Boss Recovery Key Card (for login-screen forgot password reset) */}
+                <section className={`${t.card} p-5 space-y-3`}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <KeyRound className={`h-4 w-4 ${t.accentText}`} />
+                        <h2 className={`text-sm font-semibold ${t.heading}`}>
+                          {L('Boss 恢复密钥（登录页「忘记密码」专用）', 'Boss Recovery Key (For Login Reset)')}
+                        </h2>
+                      </div>
+                      <p className={`mt-1 text-xs ${t.muted}`}>
+                        {L(
+                          '若遗忘密码且暂未配置邮件发信，可在登录页点击「忘记密码？重新设置」并输入此恢复密钥直接重设新密码。',
+                          'Use this key on the login screen under "Forgot password?" to verify ownership and set a new Boss password.'
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRotateRecoveryKey()}
+                      disabled={rotatingRecoveryKey}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition cursor-pointer disabled:opacity-50 ${t.rowBtn}`}
+                    >
+                      {rotatingRecoveryKey ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                      <span>{recoveryStatus?.configured ? L('重新生成恢复密钥', 'Regenerate Recovery Key') : L('生成恢复密钥', 'Generate Recovery Key')}</span>
+                    </button>
+                  </div>
+
+                  {issuedRecoveryKey ? (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 ${
+                        isLight ? 'border-amber-300 bg-amber-50' : 'border-amber-500/40 bg-amber-500/10'
+                      }`}
+                    >
+                      <div>
+                        <div className={`text-[11px] font-medium ${t.accentText}`}>
+                          {L('请立即复制并妥善保存此恢复密钥（关闭或刷新页面后将仅显示尾号）：', 'Copy and store safely (shown once):')}
+                        </div>
+                        <code className={`mt-1 block font-mono text-sm font-semibold select-all ${t.heading}`}>
+                          {issuedRecoveryKey}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(issuedRecoveryKey, 'boss-recovery')}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${t.primaryBtn}`}
+                      >
+                        {copiedId === 'boss-recovery' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedId === 'boss-recovery' ? L('已复制', 'Copied') : L('复制密钥', 'Copy Key')}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className={`text-xs ${t.subtext}`}>
+                      {recoveryStatus?.configured
+                        ? `${L('当前恢复密钥状态：已激活', 'Status: Active')} (${L('尾号', 'Hint')}: ${recoveryStatus.hint || '****'}${
+                            recoveryStatus.updatedAt ? ` · ${formatDateTime(recoveryStatus.updatedAt)}` : ''
+                          })`
+                        : L('尚未生成恢复密钥，点击右上角即可生成。', 'No recovery key generated yet.')}
+                    </div>
+                  )}
+                </section>
+
+                {/* Audit Filter Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className={`text-sm font-semibold ${t.heading}`}>{L('安全审计轨迹', 'Audit Event Log')}</h2>
+                  <div className="relative w-full max-w-xs">
+                    <Search className={`pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${t.muted}`} />
+                    <input
+                      type="text"
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                      placeholder={L('过滤事件类型、操作者或 IP…', 'Filter event, actor, or IP…')}
+                      className={`h-9 w-full rounded-lg border pl-9 pr-3 text-xs outline-none ${t.searchInput}`}
+                    />
+                  </div>
+                </div>
+
+                <div className={`overflow-x-auto ${t.card}`}>
+                  <table className="w-full text-left text-xs">
+                    <thead className={t.thead}>
+                      <tr>
+                        <th className="px-4 py-3 font-medium">{L('时间', 'Timestamp')}</th>
+                        <th className="px-4 py-3 font-medium">{L('操作事件', 'Event Action')}</th>
+                        <th className="px-4 py-3 font-medium">{L('操作账号', 'Actor')}</th>
+                        <th className="px-4 py-3 font-medium">{L('详情', 'Detail')}</th>
+                        <th className="px-4 py-3 font-medium">{L('来源 IP', 'IP')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className={t.tbody}>
+                      {filteredAudit.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className={`px-4 py-10 text-center ${t.muted}`}>
+                            {L('暂无审计事件记录。', 'No audit logs found.')}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredAudit.map((log) => (
+                          <tr key={log.id} className={t.rowHover}>
+                            <td className={`px-4 py-3 font-mono tabular-nums whitespace-nowrap ${t.muted}`}>
+                              {formatDateTime(log.createdAt)}
+                            </td>
+                            <td className={`px-4 py-3 font-mono font-medium ${t.accentText}`}>{log.action}</td>
+                            <td className={`px-4 py-3 font-mono ${t.subtext}`}>{log.userId || 'anonymous'}</td>
+                            <td className={`px-4 py-3 ${t.subtext}`}>{log.detail || '—'}</td>
+                            <td className={`px-4 py-3 font-mono tabular-nums ${t.muted}`}>{log.ip || '—'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+};
+
+export default BossAdminPortal;

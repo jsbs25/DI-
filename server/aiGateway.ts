@@ -144,7 +144,7 @@ class AIGateway {
     // 每 10 秒主动探测本地 Ollama，在完全离线或延迟启动时自愈
     setInterval(() => {
       this.detectLocalOllama().catch(() => {});
-    }, 10000);
+    }, 10000).unref();
   }
 
   private isUsableKey(key: string | undefined): boolean {

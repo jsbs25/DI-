@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Language, User } from '../../types/index.ts';
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Crown,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
   Lock,
+  Moon,
+  Shield,
   ShieldCheck,
-  Sparkles,
+  Sun,
 } from 'lucide-react';
 import { PWAInstallButton } from '../layout/PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
@@ -28,12 +30,36 @@ const BOSS_ACCOUNT_ID = '3218884729';
 const BOSS_EMAIL = '3218884729@qq.com';
 
 const isBossTriggerInput = (val: string) => {
-  const clean = val.trim().toLowerCase();
+  const clean = val.replace(/\s+/g, '').trim().toLowerCase();
   return clean === BOSS_ACCOUNT_ID || clean === BOSS_EMAIL || clean === `${BOSS_ACCOUNT_ID}qq.com`;
 };
 
-export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpenBrand }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({
+  lang,
+  onAuthSuccess,
+  onOpenBrand,
+  theme = 'dark',
+  onToggleTheme,
+}) => {
   const L = (zh: string, en: string, ar?: string) => (lang === 'ar' ? (ar || en) : lang === 'en' ? en : zh);
+  const [localTheme, setLocalTheme] = useState<'light' | 'dark'>(theme);
+  useEffect(() => {
+    setLocalTheme(theme);
+  }, [theme]);
+  const activeTheme = onToggleTheme ? theme : localTheme;
+  const isLight = activeTheme === 'light';
+  const handleToggleTheme = () => {
+    if (onToggleTheme) {
+      onToggleTheme();
+    } else {
+      setLocalTheme((prev) => {
+        const next = prev === 'dark' ? 'light' : 'dark';
+        document.documentElement.classList.toggle('dark', next === 'dark');
+        return next;
+      });
+    }
+  };
+
   const [unlockCode, setUnlockCode] = useState('');
   const [memberName, setMemberName] = useState('');
   const [bossPassword, setBossPassword] = useState('');
@@ -47,10 +73,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
     loaded: boolean;
     bossClaimed: boolean;
     bossEnvConfigured: boolean;
-  }>({ loaded: false, bossClaimed: true, bossEnvConfigured: false });
+    smtpConfigured: boolean;
+    bossRecoveryHint: string | null;
+  }>({ loaded: false, bossClaimed: true, bossEnvConfigured: false, smtpConfigured: false, bossRecoveryHint: null });
+
+  // Boss forgot password / re-register state
+  const [bossForgotMode, setBossForgotMode] = useState(false);
+  const [resetMethod, setResetMethod] = useState<'email_otp' | 'recovery_key'>('recovery_key');
+  const [forgotChallengeId, setForgotChallengeId] = useState('');
+  const [forgotOtpCode, setForgotOtpCode] = useState('');
+  const [forgotRecoveryKey, setForgotRecoveryKey] = useState('');
+  const [forgotNewPwd, setForgotNewPwd] = useState('');
+  const [forgotConfirmPwd, setForgotConfirmPwd] = useState('');
+  const [sendingResetCode, setSendingResetCode] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
+
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const bossPwdInputRef = useRef<HTMLInputElement | null>(null);
-
   const isBossMode = isBossTriggerInput(unlockCode);
 
   useEffect(() => {
@@ -59,11 +98,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       .then((r) => r.json())
       .then((data) => {
         if (!active || !data?.success) return;
+        const smtp = Boolean(data?.emailVerification?.smtpConfigured);
         setStatus({
           loaded: true,
           bossClaimed: Boolean(data?.bossClaimed),
           bossEnvConfigured: Boolean(data?.bossEnvConfigured),
+          smtpConfigured: smtp,
+          bossRecoveryHint: data?.bossRecoveryHint || null,
         });
+        setResetMethod(smtp ? 'email_otp' : 'recovery_key');
       })
       .catch(() => {
         if (active) setStatus((s) => ({ ...s, loaded: true }));
@@ -73,7 +116,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
     };
   }, []);
 
-  // Auto-focus password input when Boss trigger code is entered
+  useEffect(() => {
+    if (resetCooldown <= 0) return;
+    const timer = window.setTimeout(() => setResetCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resetCooldown]);
+
   useEffect(() => {
     if (isBossMode) {
       setErrorMsg(null);
@@ -85,10 +133,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
     } else {
       setBossPassword('');
       setBossPasswordConfirm('');
+      setBossForgotMode(false);
+      setForgotChallengeId('');
+      setForgotOtpCode('');
+      setForgotRecoveryKey('');
+      setForgotNewPwd('');
+      setForgotConfirmPwd('');
     }
   }, [isBossMode]);
 
-  // Subtle cool glass light-particles backdrop
+  // Dual canvas backdrop: Consumer Arctic Constellation vs Boss Sovereign Architectural Grid
   useEffect(() => {
     const canvas = bgCanvasRef.current;
     if (!canvas || typeof window === 'undefined') return;
@@ -107,12 +161,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
     resize();
     window.addEventListener('resize', resize);
 
-    const nodes = Array.from({ length: 38 }, () => ({
+    const nodes = Array.from({ length: 36 }, () => ({
       x: Math.random() * window.innerWidth,
       y: Math.random() * window.innerHeight,
-      vx: (Math.random() - 0.5) * 0.32,
-      vy: (Math.random() - 0.5) * 0.28,
-      r: 1.4 + Math.random() * 2.1,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: (Math.random() - 0.5) * 0.25,
+      r: 1.4 + Math.random() * 2,
       phase: Math.random() * Math.PI * 2,
     }));
 
@@ -124,33 +178,63 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       const h = window.innerHeight;
       ctx.clearRect(0, 0, w, h);
 
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i];
-        n.x += n.vx;
-        n.y += n.vy;
-        if (n.x < -10) n.x = w + 10;
-        if (n.x > w + 10) n.x = -10;
-        if (n.y < -10) n.y = h + 10;
-        if (n.y > h + 10) n.y = -10;
-
-        for (let j = i + 1; j < nodes.length; j++) {
-          const m = nodes[j];
-          const dist = Math.hypot(n.x - m.x, n.y - m.y);
-          if (dist < 135) {
-            ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - dist / 135) * 0.14})`;
-            ctx.lineWidth = 0.8;
-            ctx.beginPath();
-            ctx.moveTo(n.x, n.y);
-            ctx.lineTo(m.x, m.y);
-            ctx.stroke();
-          }
+      if (isBossMode) {
+        // Boss Command Architectural Lattice Grid (Day Alabaster Draft vs Night Obsidian Vault)
+        const spacing = 56;
+        ctx.strokeStyle = isLight ? 'rgba(180, 83, 9, 0.085)' : 'rgba(245, 158, 11, 0.075)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= w; x += spacing) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
         }
-
-        const glow = 0.45 + 0.55 * Math.sin(t * 2 + n.phase);
-        ctx.fillStyle = `rgba(125, 211, 252, ${0.42 * glow})`;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        ctx.fill();
+        for (let y = 0; y <= h; y += spacing) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+        // Subtle sweeping coordinate beam
+        const sweepY = ((t * 42) % (h + 160)) - 80;
+        const grad = ctx.createLinearGradient(0, sweepY - 60, 0, sweepY + 60);
+        grad.addColorStop(0, 'rgba(245, 158, 11, 0)');
+        grad.addColorStop(0.5, isLight ? 'rgba(217, 119, 6, 0.10)' : 'rgba(245, 158, 11, 0.09)');
+        grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, sweepY - 60, w, 120);
+      } else {
+        // Regular Arctic Sky Constellation
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          n.x += n.vx;
+          n.y += n.vy;
+          if (n.x < -10) n.x = w + 10;
+          if (n.x > w + 10) n.x = -10;
+          if (n.y < -10) n.y = h + 10;
+          if (n.y > h + 10) n.y = -10;
+          for (let j = i + 1; j < nodes.length; j++) {
+            const m = nodes[j];
+            const dist = Math.hypot(n.x - m.x, n.y - m.y);
+            if (dist < 135) {
+              ctx.strokeStyle = isLight
+                ? `rgba(14, 116, 144, ${(1 - dist / 135) * 0.14})`
+                : `rgba(56, 189, 248, ${(1 - dist / 135) * 0.14})`;
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.moveTo(n.x, n.y);
+              ctx.lineTo(m.x, m.y);
+              ctx.stroke();
+            }
+          }
+          const glow = 0.45 + 0.55 * Math.sin(t * 2 + n.phase);
+          ctx.fillStyle = isLight
+            ? `rgba(2, 132, 199, ${0.28 * glow})`
+            : `rgba(125, 211, 252, ${0.42 * glow})`;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       raf = requestAnimationFrame(draw);
     };
@@ -161,7 +245,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
     };
-  }, []);
+  }, [isBossMode, isLight]);
 
   const parseJsonSafe = async (res: Response) => {
     try {
@@ -175,13 +259,103 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
     unlockSteadyVoiceAudio();
     setIsTransitioning(true);
     const delay =
-      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 60 : 380;
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 60 : 320;
     window.setTimeout(() => {
       onAuthSuccess(user, token, false);
     }, delay);
   };
 
   const needsBossFirstSetup = status.loaded && !status.bossClaimed && !status.bossEnvConfigured;
+
+  const resetToStandardUnlock = () => {
+    setUnlockCode('');
+    setBossPassword('');
+    setBossPasswordConfirm('');
+    setBossForgotMode(false);
+    setErrorMsg(null);
+    setInfoMsg(null);
+  };
+
+  const handleSendBossResetCode = async () => {
+    if (sendingResetCode || resetCooldown > 0) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setSendingResetCode(true);
+    try {
+      const res = await fetch('/api/auth/boss/forgot/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ account: BOSS_EMAIL }),
+      });
+      const data = await parseJsonSafe(res);
+      if (res.ok && data?.success && data?.challengeId) {
+        setForgotChallengeId(data.challengeId);
+        setResetCooldown(60);
+        setInfoMsg(L(`验证码已发送至 ${BOSS_EMAIL}，请查收。`, `Verification code sent to ${BOSS_EMAIL}.`));
+      } else {
+        setErrorMsg(data?.error || L('验证码发送失败。', 'Failed to send verification code.'));
+      }
+    } catch {
+      setErrorMsg(L('网络异常，请重试。', 'Network error.'));
+    } finally {
+      setSendingResetCode(false);
+    }
+  };
+
+  const handleBossForgotReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading || isTransitioning) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    if (resetMethod === 'email_otp') {
+      if (!forgotChallengeId || forgotOtpCode.trim().length < 4) {
+        setErrorMsg(L('请先发送并填写 QQ 邮箱验证码。', 'Send and enter the email verification code first.'));
+        return;
+      }
+    } else if (forgotRecoveryKey.trim().length < 6) {
+      setErrorMsg(L('请输入有效的 Boss 恢复密钥。', 'Enter a valid Boss recovery key.'));
+      return;
+    }
+
+    if (forgotNewPwd.length < 6) {
+      setErrorMsg(L('新密码至少需要 6 位字符。', 'New password must be at least 6 characters.'));
+      return;
+    }
+    if (forgotNewPwd !== forgotConfirmPwd) {
+      setErrorMsg(L('两次输入的新密码不一致，请核对。', 'Passwords do not match.'));
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/boss/forgot/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          account: BOSS_EMAIL,
+          method: resetMethod,
+          challengeId: forgotChallengeId,
+          code: forgotOtpCode.trim(),
+          recoveryKey: forgotRecoveryKey.trim(),
+          newPassword: forgotNewPwd,
+        }),
+      });
+      const data = await parseJsonSafe(res);
+      if (res.ok && data?.success && data?.user) {
+        setStatus((s) => ({ ...s, bossClaimed: true }));
+        completeWithTransition(data.user, data.token || '');
+      } else {
+        setErrorMsg(data?.error || L('密码重设失败，请核对验证信息。', 'Password reset failed.'));
+      }
+    } catch {
+      setErrorMsg(L('网络连接失败，请稍后重试。', 'Network error. Please try again.'));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,9 +395,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       return;
     }
 
-    // Automatically switched to Boss master account via 3218884729
     if (bossPassword.length < 6) {
-      setErrorMsg(L('请输入至少 6 位主账号专属密码。', 'Password must be at least 6 characters.'));
+      setErrorMsg(L('请输入至少 6 位 Boss 管理密码。', 'Password must be at least 6 characters.'));
       return;
     }
 
@@ -242,10 +415,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
         });
         const data = await parseJsonSafe(res);
         if (res.ok && data?.success && data?.user) {
-          setStatus({ loaded: true, bossClaimed: true, bossEnvConfigured: false });
+          setStatus((s) => ({ ...s, loaded: true, bossClaimed: true, bossEnvConfigured: false }));
           completeWithTransition(data.user, data.token || '');
         } else {
-          setErrorMsg(data?.error || L('主账号激活失败，请重试。', 'Failed to initialize Boss password.'));
+          setErrorMsg(data?.error || L('管理后台初始化失败，请重试。', 'Failed to initialize Boss password.'));
         }
       } catch {
         setErrorMsg(L('网络连接失败，请稍后重试。', 'Network error. Please try again.'));
@@ -267,10 +440,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       if (res.ok && data?.success && data?.user) {
         completeWithTransition(data.user, data.token || '');
       } else if (data?.code === 'BOSS_NOT_CLAIMED') {
-        setStatus({ loaded: true, bossClaimed: false, bossEnvConfigured: false });
-        setInfoMsg(L('首次使用请设置您的主账号专属密码。', 'Create your Boss password below.'));
+        setStatus((s) => ({ ...s, loaded: true, bossClaimed: false, bossEnvConfigured: false }));
+        setInfoMsg(L('首次使用请设置管理后台主密码。', 'Create your Boss Console password below.'));
       } else {
-        setErrorMsg(data?.error || L('密码不正确，请重试。', 'Incorrect password.'));
+        setErrorMsg(data?.error || L('管理密码不正确，请重试。', 'Incorrect password.'));
       }
     } catch {
       setErrorMsg(L('网络连接失败，请稍后重试。', 'Network error. Please try again.'));
@@ -286,112 +459,679 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
       ? unlockCode.trim().length >= 8
       : bossPassword.length >= 6 && (!needsBossFirstSetup || bossPasswordConfirm.length >= 6));
 
+  // =========================================================================
+  // TRANSFORMED BOSS MANAGEMENT BACKEND AUTHENTICATION INTERFACE
+  // =========================================================================
+  if (isBossMode) {
+    return (
+      <div
+        data-testid="boss-login-view"
+        data-theme={activeTheme}
+        className={`relative min-h-[100dvh] w-full overflow-x-clip flex flex-col justify-between transition-colors duration-300 ${
+          isLight ? 'bg-[#F4F6F9] text-slate-900' : 'bg-[#06070B] text-slate-100'
+        } ${isTransitioning ? 'opacity-0 scale-[1.01]' : 'opacity-100'}`}
+      >
+        <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
+        <div
+          className="pointer-events-none fixed inset-0"
+          style={{
+            background: isLight
+              ? 'radial-gradient(ellipse 68% 48% at 50% 0%, rgba(217,119,6,0.08) 0%, rgba(244,246,249,0) 70%)'
+              : 'radial-gradient(ellipse 68% 48% at 50% 0%, rgba(245,158,11,0.09) 0%, rgba(6,7,11,0) 70%)',
+          }}
+        />
+
+        {/* Minimal Sovereign Console Top Header */}
+        <header
+          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 py-4 backdrop-blur-md sm:px-6 ${
+            isLight
+              ? 'border-slate-200 bg-white/88'
+              : 'border-slate-800/80 bg-[#06070B]/85'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                isLight
+                  ? 'border-amber-300 bg-amber-50 text-amber-700'
+                  : 'border-amber-500/40 bg-amber-500/12 text-amber-400'
+              }`}
+            >
+              <Shield className="h-4 w-4" />
+            </span>
+            <span
+              className={`truncate text-sm font-semibold tracking-tight ${
+                isLight ? 'text-slate-900' : 'text-slate-100'
+              }`}
+            >
+              {L('EARTH ONE 系统管理后台', 'EARTH ONE Management Console')}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="login-theme-toggle"
+              onClick={handleToggleTheme}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                isLight
+                  ? 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                  : 'border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 hover:text-white'
+              }`}
+            >
+              {isLight ? <Moon className="h-3.5 w-3.5 text-slate-600" /> : <Sun className="h-3.5 w-3.5 text-amber-300" />}
+              <span>{isLight ? L('夜间模式', 'Night') : L('白天模式', 'Day')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={resetToStandardUnlock}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                isLight
+                  ? 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900'
+                  : 'border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 hover:text-white'
+              }`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{L('返回普通钥匙码解锁', 'Back to Standard Unlock')}</span>
+              <span className="sm:hidden">{L('返回', 'Back')}</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Authoritative Two-Column Management Access Stage */}
+        <main className="relative z-10 mx-auto flex w-full max-w-[920px] flex-1 items-center px-4 py-10 sm:px-6">
+          <div
+            className={`grid w-full overflow-hidden rounded-2xl border md:grid-cols-12 ${
+              isLight
+                ? 'border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.08)]'
+                : 'border-amber-500/30 bg-[#0B0E15]/95 shadow-[0_28px_80px_rgba(0,0,0,0.85)]'
+            }`}
+          >
+            {/* Left Identity & Governance Architecture Summary */}
+            <div
+              className={`flex flex-col justify-between border-b p-7 sm:p-8 md:col-span-5 md:border-b-0 md:border-r ${
+                isLight
+                  ? 'border-slate-200 bg-[#F8FAFC]'
+                  : 'border-slate-800/90 bg-[#080A10]'
+              }`}
+            >
+              <div>
+                <div
+                  className={`flex items-center gap-2.5 text-xs font-medium ${
+                    isLight ? 'text-amber-700' : 'text-amber-400'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  <span>{L('Boss 专属控制平面', 'Boss Master Control Plane')}</span>
+                </div>
+                <h1
+                  className={`mt-4 text-2xl font-semibold tracking-tight text-balance ${
+                    isLight ? 'text-slate-900' : 'text-white'
+                  }`}
+                >
+                  {L('总控管理后台认证', 'Management Console Sign-In')}
+                </h1>
+                <p className={`mt-2 text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                  {L(
+                    '已识别主管理账号，当前页面已切换为纯管理后台认证通道。验证成功后将直接进入系统治理与运维中心，不加载普通前台页面。',
+                    'Master administrator account detected. Signing in opens the dedicated management console directly without consumer views.'
+                  )}
+                </p>
+
+                <div
+                  className={`mt-6 rounded-xl border p-3.5 ${
+                    isLight
+                      ? 'border-amber-200 bg-amber-50/70'
+                      : 'border-slate-800 bg-[#0D111A]'
+                  }`}
+                >
+                  <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                    {L('已锁定管理员账号', 'Locked Administrator Account')}
+                  </div>
+                  <div
+                    className={`mt-1 font-mono text-sm font-semibold tabular-nums ${
+                      isLight ? 'text-amber-800' : 'text-amber-300'
+                    }`}
+                  >
+                    {BOSS_EMAIL}
+                  </div>
+                </div>
+
+                <dl
+                  className={`mt-6 space-y-3 border-t pt-5 text-xs ${
+                    isLight ? 'border-slate-200 text-slate-600' : 'border-slate-800/80 text-slate-300'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-sm ${isLight ? 'bg-amber-600' : 'bg-amber-400'}`} />
+                    <div>
+                      <dt className={`font-medium ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
+                        {L('钥匙码签发与生命周期管控', 'Access Key Lifecycle')}
+                      </dt>
+                      <dd className={isLight ? 'text-slate-500' : 'text-slate-400'}>
+                        {L('批量生成 1月 / 2月 / 3月 / 1年解锁码、延期与即时吊销', 'Batch mint, extend, revoke & audit member keys')}
+                      </dd>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-sm ${isLight ? 'bg-amber-600' : 'bg-amber-400'}`} />
+                    <div>
+                      <dt className={`font-medium ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
+                        {L('成员会话、通讯与内容治理', 'Users, Comms & Content Governance')}
+                      </dt>
+                      <dd className={isLight ? 'text-slate-500' : 'text-slate-400'}>
+                        {L('账号状态管理、强退在线会话、系统公告广播与书库审核', 'Account moderation, session control & announcements')}
+                      </dd>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-sm ${isLight ? 'bg-amber-600' : 'bg-amber-400'}`} />
+                    <div>
+                      <dt className={`font-medium ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
+                        {L('ONE AI 调度与自我开发引擎', 'ONE AI Control & Self-Evolution')}
+                      </dt>
+                      <dd className={isLight ? 'text-slate-500' : 'text-slate-400'}>
+                        {L('模型路由策略、密钥库管理与 AI 自动代码进化验证', 'Routing policies, encrypted vault & self-dev studio')}
+                      </dd>
+                    </div>
+                  </div>
+                </dl>
+              </div>
+
+              <p className={`mt-6 text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-500'}`}>
+                {L('普通成员请在常规界面使用钥匙码解锁进入应用。', 'Standard users authenticate with an access unlock key.')}
+              </p>
+            </div>
+
+            {/* Right Authentication Form */}
+            <div className="flex flex-col justify-center p-7 sm:p-8 md:col-span-7">
+              <div className="mb-5">
+                <h2 className={`text-base font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  {bossForgotMode
+                    ? L('忘记密码 · 重新设置 Boss 密码', 'Reset & Re-Register Boss Password')
+                    : needsBossFirstSetup
+                      ? L('首次设置 Boss 后台密码', 'Initialize Boss Console Password')
+                      : L('验证 Boss 主账号密码', 'Authenticate Boss Account')}
+                </h2>
+                <p className={`mt-1 text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {bossForgotMode
+                    ? L('通过 QQ 邮箱验证码或 Boss 恢复密钥验证身份后，可直接重新设置并启用新密码。', 'Verify via QQ Mail OTP or Boss Recovery Key to set a new password and sign in.')
+                    : needsBossFirstSetup
+                      ? L('请创建不少于 6 位的管理后台专属密码，完成后立即生效。', 'Set a secure password (min 6 characters) to activate management access.')
+                      : L('请输入您的专属密码以解锁总控后台。', 'Enter your master password to open the management console.')}
+                </p>
+              </div>
+
+              {errorMsg && (
+                <div
+                  className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                    isLight
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-rose-500/40 bg-rose-500/12 text-rose-200'
+                  }`}
+                >
+                  {errorMsg}
+                </div>
+              )}
+
+              {infoMsg && (
+                <div
+                  className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2 ${
+                    isLight
+                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                      : 'border-amber-400/40 bg-amber-500/12 text-amber-100'
+                  }`}
+                >
+                  <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
+                  <span>{infoMsg}</span>
+                </div>
+              )}
+
+              {bossForgotMode ? (
+                <form onSubmit={handleBossForgotReset} className="space-y-4">
+                  <div
+                    className={`grid grid-cols-2 gap-1 rounded-lg border p-1 text-xs ${
+                      isLight ? 'border-slate-200 bg-slate-100' : 'border-slate-800 bg-[#07090E]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetMethod('email_otp');
+                        setErrorMsg(null);
+                      }}
+                      className={`rounded-md py-1.5 font-medium transition cursor-pointer ${
+                        resetMethod === 'email_otp'
+                          ? isLight
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'bg-slate-800 text-amber-300'
+                          : isLight
+                            ? 'text-slate-600 hover:text-slate-900'
+                            : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {L('QQ 邮箱验证码', 'QQ Email OTP')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetMethod('recovery_key');
+                        setErrorMsg(null);
+                      }}
+                      className={`rounded-md py-1.5 font-medium transition cursor-pointer ${
+                        resetMethod === 'recovery_key'
+                          ? isLight
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'bg-slate-800 text-amber-300'
+                          : isLight
+                            ? 'text-slate-600 hover:text-slate-900'
+                            : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {L('恢复密钥验证', 'Recovery Key')}
+                    </button>
+                  </div>
+
+                  {resetMethod === 'email_otp' ? (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs font-mono ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                          {BOSS_EMAIL}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleSendBossResetCode}
+                          disabled={sendingResetCode || resetCooldown > 0}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer disabled:opacity-50 ${
+                            isLight
+                              ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                              : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          }`}
+                        >
+                          {sendingResetCode
+                            ? L('发送中…', 'Sending…')
+                            : resetCooldown > 0
+                              ? `${resetCooldown}s`
+                              : L('发送验证码', 'Send Code')}
+                        </button>
+                      </div>
+                      {!status.smtpConfigured && (
+                        <p className={`text-[11px] leading-relaxed ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                          {L('若未配置邮件服务，可切换右侧「恢复密钥验证」直接重设密码。', 'If mail delivery is not configured, switch to Recovery Key.')}
+                        </p>
+                      )}
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={8}
+                        value={forgotOtpCode}
+                        onChange={(e) => setForgotOtpCode(e.target.value)}
+                        placeholder={L('输入 6 位邮箱验证码', '6-digit verification code')}
+                        className={`w-full h-11 rounded-lg border px-3.5 text-sm font-mono tracking-widest outline-none transition ${
+                          isLight
+                            ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+                            : 'border-slate-700 bg-[#06080D] text-white placeholder:text-slate-500 focus:border-amber-400'
+                        }`}
+                      />
+                    </div>
+                  ) : (
+                    <label className="block space-y-1.5">
+                      <span className={`flex items-center justify-between text-xs font-medium ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                        <span>{L('Boss 恢复密钥', 'Boss Recovery Key')}</span>
+                        {status.bossRecoveryHint && (
+                          <span className={`font-mono text-[11px] ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
+                            {L('当前尾号', 'Hint')}: {status.bossRecoveryHint}
+                          </span>
+                        )}
+                      </span>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={forgotRecoveryKey}
+                        onChange={(e) => setForgotRecoveryKey(e.target.value)}
+                        placeholder="BOSS-XXXX-XXXX-XXXX-XXXX"
+                        className={`w-full h-11 rounded-lg border px-3.5 text-sm font-mono outline-none transition ${
+                          isLight
+                            ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+                            : 'border-slate-700 bg-[#06080D] text-white placeholder:text-slate-500 focus:border-amber-400'
+                        }`}
+                      />
+                    </label>
+                  )}
+
+                  <label className="block space-y-1.5">
+                    <span className={`text-xs font-medium ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                      {L('设置新管理密码（至少 6 位）', 'New Password (min 6 chars)')}
+                    </span>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={forgotNewPwd}
+                      onChange={(e) => setForgotNewPwd(e.target.value)}
+                      placeholder={L('输入新的 Boss 密码', 'New password')}
+                      className={`w-full h-11 rounded-lg border px-3.5 text-sm outline-none transition ${
+                        isLight
+                          ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+                          : 'border-slate-700 bg-[#06080D] text-white placeholder:text-slate-500 focus:border-amber-400'
+                      }`}
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className={`text-xs font-medium ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                      {L('确认新管理密码', 'Confirm New Password')}
+                    </span>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={forgotConfirmPwd}
+                      onChange={(e) => setForgotConfirmPwd(e.target.value)}
+                      placeholder={L('再次输入新密码', 'Confirm new password')}
+                      className={`w-full h-11 rounded-lg border px-3.5 text-sm outline-none transition ${
+                        isLight
+                          ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+                          : 'border-slate-700 bg-[#06080D] text-white placeholder:text-slate-500 focus:border-amber-400'
+                      }`}
+                    />
+                  </label>
+
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className={`cursor-pointer ${isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      {showPassword ? L('隐藏密码明文', 'Hide password') : L('显示密码明文', 'Show password')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBossForgotMode(false);
+                        setErrorMsg(null);
+                        setInfoMsg(null);
+                      }}
+                      className={`font-medium underline underline-offset-2 cursor-pointer ${
+                        isLight ? 'text-amber-700 hover:text-amber-900' : 'text-amber-300 hover:text-amber-200'
+                      }`}
+                    >
+                      {L('返回密码登录', 'Back to Password Login')}
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || isTransitioning || forgotNewPwd.length < 6 || forgotNewPwd !== forgotConfirmPwd}
+                    className={`w-full h-11 rounded-lg text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+                      isLight
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                    }`}
+                  >
+                    {(loading || isTransitioning) && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>{L('验证并启用新密码登录', 'Verify, Reset & Sign In')}</span>
+                    {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <label className="block space-y-1.5">
+                    <span
+                      className={`flex items-center justify-between text-xs font-medium ${
+                        isLight ? 'text-slate-700' : 'text-slate-300'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <KeyRound className={`w-3.5 h-3.5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+                        <span>{L('账号识别码', 'Account Identifier')}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={resetToStandardUnlock}
+                        className={`text-[11px] cursor-pointer underline underline-offset-2 ${
+                          isLight ? 'text-amber-700 hover:text-amber-900' : 'text-amber-300 hover:text-amber-200'
+                        }`}
+                      >
+                        {L('切换回普通解锁', 'Switch to key unlock')}
+                      </button>
+                    </span>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={unlockCode}
+                      onChange={(e) => setUnlockCode(e.target.value)}
+                      disabled={loading}
+                      className={`w-full h-11 rounded-lg border px-3.5 text-sm font-mono outline-none transition disabled:opacity-50 ${
+                        isLight
+                          ? 'border-amber-300 bg-amber-50/40 text-amber-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15'
+                          : 'border-amber-500/40 bg-[#06080D] text-amber-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20'
+                      }`}
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span
+                      className={`flex items-center justify-between gap-2 text-xs font-medium ${
+                        isLight ? 'text-slate-700' : 'text-slate-200'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Lock className={`w-3.5 h-3.5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+                        <span>
+                          {needsBossFirstSetup
+                            ? L('设置管理后台密码（至少 6 位）', 'Create Console Password (min 6 chars)')
+                            : L('管理后台密码', 'Console Password')}
+                        </span>
+                      </span>
+                      {!needsBossFirstSetup && (
+                        <button
+                          type="button"
+                          data-testid="boss-forgot-password-btn"
+                          onClick={() => {
+                            setBossForgotMode(true);
+                            setErrorMsg(null);
+                            setInfoMsg(null);
+                          }}
+                          className={`text-[11px] cursor-pointer underline underline-offset-2 ${
+                            isLight ? 'text-amber-700 hover:text-amber-900' : 'text-amber-300 hover:text-amber-200'
+                          }`}
+                        >
+                          {L('忘记密码？重新设置', 'Forgot password?')}
+                        </button>
+                      )}
+                    </span>
+                    <div className="relative">
+                      <input
+                        ref={bossPwdInputRef}
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={needsBossFirstSetup ? 'new-password' : 'current-password'}
+                        value={bossPassword}
+                        onChange={(e) => setBossPassword(e.target.value)}
+                        disabled={loading}
+                        placeholder={
+                          needsBossFirstSetup
+                            ? L('设置 Boss 专属密码', 'Set your Boss password')
+                            : L('输入 Boss 专属密码', 'Enter Boss password')
+                        }
+                        className={`w-full h-11 rounded-lg border pl-3.5 pr-10 text-sm outline-none transition disabled:opacity-50 ${
+                          isLight
+                            ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15'
+                            : 'border-slate-700 bg-[#06080D] text-white placeholder:text-slate-500 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? L('隐藏密码', 'Hide password') : L('显示密码', 'Show password')}
+                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 cursor-pointer ${
+                          isLight ? 'text-slate-400 hover:text-slate-900' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </label>
+
+                  {needsBossFirstSetup && (
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
+                        {L('确认管理后台密码', 'Confirm Console Password')}
+                      </span>
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={bossPasswordConfirm}
+                        onChange={(e) => setBossPasswordConfirm(e.target.value)}
+                        disabled={loading}
+                        placeholder={L('再次输入密码确认', 'Re-enter password')}
+                        className={`w-full h-11 rounded-lg border px-3.5 text-sm outline-none transition disabled:opacity-50 ${
+                          isLight
+                            ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15'
+                            : 'border-slate-700 bg-[#06080D] text-white placeholder:text-slate-500 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20'
+                        }`}
+                      />
+                    </label>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={!canSubmit}
+                    className={`w-full h-11 mt-2 rounded-lg text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+                      isLight
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                    }`}
+                  >
+                    {(loading || isTransitioning) && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {isTransitioning
+                        ? L('正在进入管理后台…', 'Opening Management Console…')
+                        : loading
+                          ? L('正在验证身份…', 'Authenticating…')
+                          : needsBossFirstSetup
+                            ? L('激活主密码并进入管理后台', 'Initialize & Open Console')
+                            : L('进入 Boss 管理后台', 'Enter Management Console')}
+                    </span>
+                    {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        </main>
+
+        <footer
+          className={`relative z-10 border-t px-6 py-3 text-center text-[11px] ${
+            isLight
+              ? 'border-slate-200 text-slate-500 bg-white/75'
+              : 'border-slate-800/70 text-slate-500'
+          }`}
+        >
+          {L('EARTH ONE Sovereign Governance · 仅限授权管理员访问', 'EARTH ONE Sovereign Governance · Authorized Administrator Access Only')}
+        </footer>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STANDARD REGULAR USER ACCESS KEY UNLOCK PORTAL
+  // =========================================================================
   return (
     <div
-      className={`relative min-h-[100dvh] overflow-hidden flex items-center justify-center px-4 py-8 bg-[#040914] text-[#eef6ff] transition-all duration-500 ease-out ${
-        isTransitioning ? 'opacity-0 scale-[1.015] pointer-events-none' : 'opacity-100 scale-100'
-      }`}
-      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      data-testid="standard-login-view"
+      data-theme={activeTheme}
+      className={`relative min-h-[100dvh] w-full overflow-x-clip flex items-center justify-center p-4 sm:p-6 transition-colors duration-300 ${
+        isLight ? 'bg-[#EEF6FD] text-slate-900' : 'bg-[#040b18] text-slate-100'
+      } ${isTransitioning ? 'opacity-0 scale-[1.02]' : 'opacity-100'}`}
     >
-      {/* Cool High-Tech Atmospheric Glass Glows */}
+      <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none fixed inset-0"
         style={{
-          background:
-            'radial-gradient(ellipse 65% 50% at 22% 10%, rgba(56,189,248,0.22), transparent 60%), radial-gradient(ellipse 62% 52% at 82% 20%, rgba(99,102,241,0.2), transparent 58%), radial-gradient(ellipse 60% 48% at 50% 95%, rgba(6,182,212,0.16), transparent 62%)',
+          background: isLight
+            ? 'radial-gradient(ellipse 75% 58% at 50% 18%, rgba(56,189,248,0.18) 0%, rgba(224,242,254,0.45) 52%, rgba(238,246,253,0.92) 100%)'
+            : 'radial-gradient(ellipse 75% 58% at 50% 18%, rgba(56,189,248,0.16) 0%, rgba(14,32,64,0.42) 48%, rgba(4,11,24,0.92) 100%)',
         }}
       />
 
-      <canvas ref={bgCanvasRef} aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full z-0" />
-
-      <div className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-20 flex items-center gap-2">
-        <PWAInstallButton lang={lang} compact={false} />
+      <div className="fixed top-4 right-4 z-30 flex items-center gap-2">
+        <button
+          type="button"
+          data-testid="login-theme-toggle"
+          onClick={handleToggleTheme}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition cursor-pointer ${
+            isLight
+              ? 'border-sky-200 bg-white/85 text-slate-700 hover:bg-white shadow-xs'
+              : 'border-sky-300/20 bg-slate-950/60 text-sky-100 hover:bg-slate-900'
+          }`}
+        >
+          {isLight ? <Moon className="h-3.5 w-3.5 text-slate-600" /> : <Sun className="h-3.5 w-3.5 text-amber-300" />}
+          <span>{isLight ? L('夜间', 'Night') : L('白天', 'Day')}</span>
+        </button>
+        <PWAInstallButton lang={lang} />
       </div>
 
-      <div className="relative z-10 w-full max-w-[440px]">
+      <div className="relative z-10 w-full max-w-[420px]">
         <div className="mb-6 flex flex-col items-center text-center">
           <ParadiseBrandEmblem
-            surface="garden-night"
+            surface={isLight ? 'garden-day' : 'garden-night'}
             variant="crest"
             size={70}
             subtitle="EARTH ONE · ACCESS KEY"
           />
-          <h1 className="mt-5 text-[24px] leading-tight font-semibold tracking-tight text-white text-balance">
+          <h1 className={`mt-5 text-[24px] leading-tight font-semibold tracking-tight text-balance ${isLight ? 'text-slate-900' : 'text-white'}`}>
             {L('钥匙码解锁 EARTH ONE', 'Unlock EARTH ONE with Access Key', 'افتح EARTH ONE بمفتاح الدخول')}
           </h1>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-sky-200/72">
+          <p className={`mt-1.5 text-[13px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
             {L('无需注册账号，输入有效钥匙码即可直接进入。', 'No account setup required. Enter your access key to continue.')}
           </p>
         </div>
 
-        {/* Clean Single-Purpose Unlock Card */}
         <div
-          className={`rounded-[28px] border bg-[#081326]/68 p-6 sm:p-7 shadow-[0_24px_70px_rgba(1,6,18,0.68),inset_0_1px_0_rgba(186,230,253,0.18)] backdrop-blur-2xl transition-colors duration-300 ${
-            isBossMode ? 'border-amber-300/38' : 'border-sky-300/22'
+          className={`rounded-[28px] border p-6 sm:p-7 backdrop-blur-2xl ${
+            isLight
+              ? 'border-sky-200/90 bg-white/88 shadow-[0_24px_60px_rgba(14,116,144,0.12)]'
+              : 'border-sky-300/22 bg-[#081326]/68 shadow-[0_24px_70px_rgba(1,6,18,0.68),inset_0_1px_0_rgba(186,230,253,0.18)]'
           }`}
           style={{ WebkitBackdropFilter: 'blur(24px)' }}
         >
           {errorMsg && (
-            <div className="mb-4 rounded-xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs text-rose-200 leading-relaxed">
+            <div
+              className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                isLight
+                  ? 'border-rose-200 bg-rose-50 text-rose-700'
+                  : 'border-rose-400/35 bg-rose-500/14 text-rose-200'
+              }`}
+            >
               {errorMsg}
             </div>
           )}
+
           {infoMsg && (
-            <div className="mb-4 rounded-xl border border-sky-400/35 bg-sky-500/14 px-3.5 py-2.5 text-xs text-sky-100 leading-relaxed flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+            <div
+              className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2 ${
+                isLight
+                  ? 'border-sky-200 bg-sky-50 text-sky-800'
+                  : 'border-sky-400/35 bg-sky-500/14 text-sky-100'
+              }`}
+            >
+              <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
               <span>{infoMsg}</span>
-            </div>
-          )}
-
-          {isBossMode && (
-            <div className="mb-4 rounded-xl border border-amber-300/35 bg-amber-500/12 px-3.5 py-2.5 text-xs text-amber-100 leading-relaxed flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Crown className="w-4 h-4 text-amber-300 shrink-0" />
-                <span className="truncate font-medium">
-                  {L(`已自动切换为 Boss 主账号 · ${BOSS_EMAIL}`, `Boss Master Account · ${BOSS_EMAIL}`)}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setUnlockCode('');
-                  setBossPassword('');
-                  setBossPasswordConfirm('');
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                }}
-                className="text-[11px] text-amber-200/80 hover:text-white shrink-0 underline underline-offset-2 cursor-pointer"
-              >
-                {L('清空', 'Clear')}
-              </button>
-            </div>
-          )}
-
-          {isBossMode && needsBossFirstSetup && (
-            <div className="mb-4 rounded-xl border border-amber-300/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100 leading-relaxed flex items-start gap-2">
-              <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-              <span>
-                {L(
-                  '首次激活主账号：请直接设置您的专属密码，设置完成后即可随时登录并签发钥匙码。',
-                  'First-time setup: create your private master password below.'
-                )}
-              </span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-sky-100/90 flex items-center justify-between">
+              <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-slate-700' : 'text-sky-100/90'}`}>
                 <span className="inline-flex items-center gap-1.5">
-                  <KeyRound className={`w-3.5 h-3.5 ${isBossMode ? 'text-amber-300' : 'text-sky-300'}`} />
+                  <KeyRound className={`w-3.5 h-3.5 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
                   <span>{L('钥匙码（解锁码）', 'Access Unlock Key')}</span>
                 </span>
-                {!isBossMode && (
-                  <span className="text-[11px] font-normal text-sky-300/80">
-                    {L('支持 1月 / 2月 / 3月 / 1年', '1m / 2m / 3m / 1y')}
-                  </span>
-                )}
+                <span className={`text-[11px] font-normal ${isLight ? 'text-sky-700' : 'text-sky-300/80'}`}>
+                  {L('支持 1月 / 2月 / 3月 / 1年', '1m / 2m / 3m / 1y')}
+                </span>
               </span>
               <input
                 type="text"
@@ -401,92 +1141,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
                 onChange={(e) => setUnlockCode(e.target.value)}
                 disabled={loading}
                 placeholder="ONE-XXXX-XXXX-XXXX-XXXX"
-                className={`w-full h-12 rounded-xl border bg-slate-950/70 px-3.5 text-sm font-mono tracking-wider text-white placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400/60 outline-none transition disabled:opacity-50 ${
-                  isBossMode
-                    ? 'border-amber-300/45 focus:border-amber-300 focus:ring-2 focus:ring-amber-300/20'
-                    : 'border-sky-300/24 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/25'
+                className={`w-full h-12 rounded-xl border px-3.5 text-sm font-mono tracking-wider placeholder:tracking-normal placeholder:font-sans outline-none transition disabled:opacity-50 ${
+                  isLight
+                    ? 'border-sky-200 bg-slate-50/90 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15'
+                    : 'border-sky-300/24 bg-slate-950/70 text-white placeholder:text-slate-400/60 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/25'
                 }`}
               />
             </label>
 
-            {!isBossMode ? (
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-sky-200/75">
-                  {L('你的称呼（选填）', 'Display Name (optional)')}
-                </span>
-                <input
-                  type="text"
-                  maxLength={40}
-                  value={memberName}
-                  onChange={(e) => setMemberName(e.target.value)}
-                  disabled={loading}
-                  placeholder={L('可留空，自动显示为通行成员', 'Optional name')}
-                  className="w-full h-10 rounded-xl border border-sky-300/16 bg-slate-950/50 px-3.5 text-xs text-white placeholder:text-slate-400/55 outline-none transition focus:border-sky-400/70 disabled:opacity-50"
-                />
-              </label>
-            ) : (
-              <>
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-amber-100/90 flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-amber-300" />
-                    <span>
-                      {needsBossFirstSetup
-                        ? L('设置 Boss 专属密码（至少 6 位）', 'Create Boss Password (min 6 chars)')
-                        : L('Boss 专属密码', 'Boss Password')}
-                    </span>
-                  </span>
-                  <div className="relative">
-                    <input
-                      ref={bossPwdInputRef}
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete={needsBossFirstSetup ? 'new-password' : 'current-password'}
-                      value={bossPassword}
-                      onChange={(e) => setBossPassword(e.target.value)}
-                      disabled={loading}
-                      placeholder={
-                        needsBossFirstSetup
-                          ? L('输入您自己的专属密码', 'Set your Boss password')
-                          : L('输入您的 Boss 密码', 'Enter Boss password')
-                      }
-                      className="w-full h-11 rounded-xl border border-amber-300/28 bg-slate-950/70 pl-3.5 pr-10 text-sm text-white placeholder:text-slate-400/65 outline-none transition focus:border-amber-300 focus:ring-2 focus:ring-amber-300/20 disabled:opacity-50"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? L('隐藏密码', 'Hide password') : L('显示密码', 'Show password')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-sky-200/65 hover:text-white cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </label>
-
-                {needsBossFirstSetup && (
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-amber-100/90">
-                      {L('确认 Boss 专属密码', 'Confirm Boss Password')}
-                    </span>
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={bossPasswordConfirm}
-                      onChange={(e) => setBossPasswordConfirm(e.target.value)}
-                      disabled={loading}
-                      placeholder={L('再次输入密码确认', 'Re-enter Boss password')}
-                      className="w-full h-11 rounded-xl border border-amber-300/28 bg-slate-950/70 px-3.5 text-sm text-white placeholder:text-slate-400/65 outline-none transition focus:border-amber-300 focus:ring-2 focus:ring-amber-300/20 disabled:opacity-50"
-                    />
-                  </label>
-                )}
-              </>
-            )}
+            <label className="block space-y-1.5">
+              <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-slate-700' : 'text-sky-100/80'}`}>
+                <span>{L('您的称呼（选填）', 'Display Name (optional)')}</span>
+                <span className={`text-[11px] font-normal ${isLight ? 'text-slate-500' : 'text-sky-200/55'}`}>{L('可随时修改', 'Editable anytime')}</span>
+              </span>
+              <input
+                type="text"
+                maxLength={40}
+                value={memberName}
+                onChange={(e) => setMemberName(e.target.value)}
+                disabled={loading}
+                placeholder={L('例如：小陈、Alex（留空自动生成）', 'e.g. Alex (auto if empty)')}
+                className={`w-full h-11 rounded-xl border px-3.5 text-sm outline-none transition disabled:opacity-50 ${
+                  isLight
+                    ? 'border-sky-200 bg-slate-50/90 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15'
+                    : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20'
+                }`}
+              />
+            </label>
 
             <button
               type="submit"
               disabled={!canSubmit}
-              className={`w-full h-11 mt-1 rounded-xl text-slate-950 text-sm font-semibold transition hover:brightness-110 active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
-                isBossMode
-                  ? 'bg-gradient-to-r from-amber-300 via-amber-200 to-sky-300 shadow-[0_8px_28px_rgba(251,191,36,0.28)]'
-                  : 'bg-gradient-to-r from-sky-400 to-cyan-300 shadow-[0_8px_28px_rgba(56,189,248,0.34)]'
+              className={`w-full h-11 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+                isLight
+                  ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-[0_8px_24px_rgba(2,132,199,0.28)]'
+                  : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-[0_8px_28px_rgba(56,189,248,0.34)] hover:brightness-110'
               }`}
             >
               {(loading || isTransitioning) && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -495,18 +1184,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
                   ? L('正在开启 EARTH ONE…', 'Entering EARTH ONE…')
                   : loading
                     ? L('正在验证…', 'Verifying…')
-                    : !isBossMode
-                      ? L('解锁进入 EARTH ONE', 'Unlock & Enter EARTH ONE')
-                      : needsBossFirstSetup
-                        ? L('激活 Boss 主账号并进入', 'Activate Boss & Enter')
-                        : L('验证 Boss 主账号并进入', 'Verify & Enter as Boss')}
+                    : L('解锁进入 EARTH ONE', 'Unlock & Enter EARTH ONE')}
               </span>
               {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
 
-          <div className="mt-5 pt-4 border-t border-sky-300/12 flex items-center justify-center gap-1.5 text-[11px] text-sky-200/65 text-center">
-            <ShieldCheck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+          <div className={`mt-5 pt-4 border-t flex items-center justify-center gap-1.5 text-[11px] text-center ${
+            isLight ? 'border-slate-200 text-slate-500' : 'border-sky-300/12 text-sky-200/65'
+          }`}>
+            <ShieldCheck className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
             <span>
               {L('无需注册账号 · 钥匙码到期后自动失效', 'No registration required · Keys expire automatically')}
             </span>
@@ -518,9 +1205,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
             <button
               type="button"
               onClick={onOpenBrand}
-              className="inline-flex items-center gap-2 text-xs text-sky-200/70 hover:text-white transition-colors cursor-pointer"
+              className={`inline-flex items-center gap-2 text-xs transition-colors cursor-pointer ${
+                isLight ? 'text-slate-600 hover:text-slate-900' : 'text-sky-200/70 hover:text-white'
+              }`}
             >
-              <ParadiseBrandEmblem surface="garden-night" variant="medallion" size={20} />
+              <ParadiseBrandEmblem surface={isLight ? 'garden-day' : 'garden-night'} variant="medallion" size={20} />
               <span>{L('探索「独一 EARTH ONE」品牌视觉系统', 'Explore EARTH ONE Brand System')}</span>
             </button>
           </div>
@@ -529,3 +1218,5 @@ export const LoginPage: React.FC<LoginPageProps> = ({ lang, onAuthSuccess, onOpe
     </div>
   );
 };
+
+export default LoginPage;

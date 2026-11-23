@@ -388,7 +388,15 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
       return;
     }
 
-    const ai = new GoogleGenAI({ apiKey: creds.apiKey, apiVersion: 'v1beta' });
+    const ai = new GoogleGenAI({
+      apiKey: creds.apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
     const systemParts: string[] = [];
     const contents: any[] = [];
 
@@ -416,14 +424,23 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
       }
     }
 
+    const isGemini4 = /^gemini-4-/i.test(req.upstreamModelId) || /hydrogen|argon|carbon|neon/i.test(req.upstreamModelId);
     const config: any = {
-      temperature: req.temperature ?? 0.7,
-      ...(req.maxTokens ? { maxOutputTokens: req.maxTokens } : {}),
       ...(systemParts.length ? { systemInstruction: systemParts.join('\n\n') } : {}),
     };
 
-    if (/hydrogen|argon|carbon|neon/i.test(req.upstreamModelId)) {
-      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+    if (isGemini4) {
+      // Gemini 4 models do not support temperature/topP/topK and share thinking tokens inside output limits
+      const level =
+        req.maxTokens && req.maxTokens >= 2400
+          ? ThinkingLevel.HIGH
+          : req.maxTokens && req.maxTokens >= 1000
+            ? ThinkingLevel.MEDIUM
+            : ThinkingLevel.LOW;
+      config.thinkingConfig = { thinkingLevel: level };
+    } else {
+      config.temperature = req.temperature ?? 0.7;
+      if (req.maxTokens) config.maxOutputTokens = req.maxTokens;
     }
 
     if (req.responseFormat?.type === 'json_object') {

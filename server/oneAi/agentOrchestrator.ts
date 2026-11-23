@@ -4,7 +4,8 @@ import type { User } from '../../src/types/index.ts';
 import type { AiTaskType, UnifiedContentPart, UnifiedMessage } from './types.ts';
 import { oneAiDb } from './db.ts';
 import { oneAiRouter } from './router.ts';
-import { checkUserQuota } from './quotaAndSecurity.ts';
+import { checkUserQuota, isOneAiAdmin } from './quotaAndSecurity.ts';
+import { hasAnyCodingModelReady, scanRepository } from './selfDevEngine.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import { parseInstantAgentAction } from '../../src/utils/oneAgentController.ts';
 import { isConversationalFramingNotCommand } from '../ai/intentAnalyzer.ts';
@@ -594,6 +595,61 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
           clientActions: [],
         });
       }
+    }
+
+    // ------------------------------------------------------------------
+    // 2B. Autonomous Self-Development / Codebase Diagnosis (Admin-Only)
+    // ------------------------------------------------------------------
+    const wantsSelfDev =
+      !isHypothetical &&
+      /(?:自我开发|自我升级|自我演进|自我演化|自我重构|自我修复|自我诊断|检查.*(?:代码|仓库|源码)|打开自我开发|self[\s-]?dev(?:elop)?|self[\s-]?audit|self[\s-]?evolve)/i.test(
+        cleanPrompt
+      );
+    if (wantsSelfDev) {
+      if (!authUser || !isOneAiAdmin(authUser)) {
+        return res.json({
+          success: true,
+          sessionId,
+          module: 'aihub',
+          model: 'ONE AI',
+          reply: isZh
+            ? '自我开发与源码读写沙盒仅对管理员账号开放，请先使用管理员账号登录后再调用。'
+            : 'Self-development and codebase mutation require an authenticated administrator account.',
+          steps,
+          clientActions: !authUser ? [{ type: 'open_auth' }] : [],
+        });
+      }
+      const repoMap = scanRepository();
+      const ready = hasAnyCodingModelReady();
+      clientActions.push({ type: 'open_self_dev', goal: cleanPrompt });
+      steps.push({
+        id: 'step_self_dev_bridge',
+        label: isZh ? '已进入自主自我开发控制台并完成仓库索引' : 'Opened Self-Development Studio',
+        status: 'completed',
+        detail: `${repoMap.totalFiles} 文件 / ${repoMap.totalLines} 行`,
+        timestamp: nowIso(),
+      });
+      oneAiDb.upsertAgentSession({
+        sessionId,
+        userId: subjectId,
+        status: 'completed',
+        intentSummary: cleanPrompt.slice(0, 80),
+        module: 'aihub',
+        steps,
+        result: { totalFiles: repoMap.totalFiles, totalLines: repoMap.totalLines, codingModelReady: ready },
+      });
+      return res.json({
+        success: true,
+        sessionId,
+        module: 'aihub',
+        model: 'ONE AI',
+        emotion: 'focused',
+        reply: isZh
+          ? `已为你打开 AI 中心「自我开发引擎」。当前已实时索引 ${repoMap.totalFiles} 个源码文件、${repoMap.totalLines} 行代码与 ${repoMap.apiRoutes.length} 个后端接口。${ready ? '代码推理引擎已就绪，可以直接启动自主改码与验证闭环。' : '当前可立即执行代码体检与 TypeScript/Build 验证，在控制台填入任意推理密钥即可启动全自动改码闭环。'}`
+          : `Opened Self-Development Studio. Indexed ${repoMap.totalFiles} files (${repoMap.totalLines} lines, ${repoMap.apiRoutes.length} API routes).`,
+        steps,
+        clientActions,
+      });
     }
 
     // ------------------------------------------------------------------

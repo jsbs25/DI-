@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MessageCircle, Phone, Users, X, ArrowUpRight } from 'lucide-react';
+import { MessageCircle, Phone, Video, Users, X, ArrowUpRight } from 'lucide-react';
 import type { Conversation, Language, User } from '../../types/index.ts';
 
 interface FloatingCommWidgetProps {
@@ -10,6 +10,7 @@ interface FloatingCommWidgetProps {
   onOpenDrawerChat: (conversationId?: string) => void;
   onOpenFullCenter: () => void;
   onStartVoiceCall: (target: { targetUserId?: string; conversationId?: string }) => void;
+  onStartVideoCall?: (target: { targetUserId?: string; conversationId?: string }) => void;
 }
 
 interface ContactEntry {
@@ -31,6 +32,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
   onOpenDrawerChat,
   onOpenFullCenter,
   onStartVoiceCall,
+  onStartVideoCall,
 }) => {
   const [open, setOpen] = useState(false);
   const [friends, setFriends] = useState<Array<{
@@ -223,20 +225,38 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
                     </div>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      onStartVoiceCall({
-                        targetUserId: c.targetUserId,
-                        conversationId: c.conversationId,
-                      });
-                    }}
-                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] text-[var(--color-one-accent)] transition hover:bg-[var(--color-one-accent)] hover:text-white"
-                    title={isZh ? '不退出当前页发起语音通话' : 'Voice call in-place'}
-                  >
-                    <Phone className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        onStartVoiceCall({
+                          targetUserId: c.targetUserId,
+                          conversationId: c.conversationId,
+                        });
+                      }}
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] text-[var(--color-one-accent)] transition hover:bg-[var(--color-one-accent)] hover:text-white"
+                      title={isZh ? '语音通话' : 'Voice call'}
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                    </button>
+                    {onStartVideoCall && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          onStartVideoCall({
+                            targetUserId: c.targetUserId,
+                            conversationId: c.conversationId,
+                          });
+                        }}
+                        className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] text-sky-600 dark:text-sky-300 transition hover:bg-sky-500 hover:text-white"
+                        title={isZh ? '高清视频通话' : 'HD Video call'}
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))
             )}

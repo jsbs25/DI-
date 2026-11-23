@@ -31,14 +31,20 @@ type Props = {
   onOpenCallCenter?: () => void;
   immersive?: boolean;
   onImmersiveChange?: (v: boolean) => void;
+  unreadCommCount?: number;
 };
 
 export const OneHome: React.FC<Props> = ({
   lang,
+  conversations,
   onSelectTab,
   immersive = false,
   onImmersiveChange,
+  unreadCommCount,
 }) => {
+  const convUnread = conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0);
+  const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
+
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden bg-[#0a1320]">
       <div className="absolute inset-0 h-full w-full overflow-hidden">
@@ -54,6 +60,7 @@ export const OneHome: React.FC<Props> = ({
           lang={lang}
           currentTab="globe"
           onSelectTab={onSelectTab}
+          unreadCommCount={badgeCount}
         />
       )}
     </main>

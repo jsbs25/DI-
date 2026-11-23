@@ -12,6 +12,7 @@ import {
   stripBookContent,
   BOSS_ACCOUNT_ID,
   BOSS_EMAIL,
+  BOSS_USER_ID,
   ACCESS_KEY_DURATIONS,
   isBossIdentifier,
   isBossUser,
@@ -27,7 +28,6 @@ import { handleEnvironmentWeatherRoute } from './server/environmentWeather.ts';
 import { handleReaderFontAssetRoute, handleReaderFontsCssRoute } from './server/chinaFontProxy.ts';
 import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
-import { startSelfDevAutoTrainingLoop } from './server/oneAi/selfDevEngine.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
 import {
   acquireStreamLock,
@@ -119,7 +119,7 @@ import {
   sendWebPushToUser,
   validatePushSubscriptionInput,
 } from './server/pushNotificationService.ts';
-import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, broadcastToUsers, isUserViewingConversation, getWsHealthMetrics } from './server/messengerWs.ts';
+import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, broadcastToUsers, isUserViewingConversation, getWsHealthMetrics, getOnlineWsUserIds } from './server/messengerWs.ts';
 import { getSystemHealthSnapshot, startEventLoopMonitor } from './server/systemHealth.ts';
 import { gzipSync } from 'node:zlib';
 import { attachAiLiveWs } from './server/aiLiveWs.ts';
@@ -575,6 +575,118 @@ app.post('/api/auth/boss/login', async (req, res) => {
   }
 });
 
+app.post('/api/auth/boss/forgot/send-code', async (req, res) => {
+  const rawAccount = typeof req.body?.account === 'string' ? req.body.account : '';
+  if (!isBossIdentifier(rawAccount)) {
+    return res.status(403).json({
+      success: false,
+      error: `仅允许唯一 Boss 账号（${BOSS_EMAIL}）申请密码重置验证码。`,
+    });
+  }
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAuthRateLimit(`boss-forgot-send:${clientKey}`, 8, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '操作过于频繁，请稍后再试。' });
+  }
+  const cooldown = canSendTo(`boss:${BOSS_EMAIL}`, 60 * 1000, 1, 6);
+  if (!cooldown.ok) {
+    return res.status(429).json({
+      success: false,
+      error: '发送冷却中，请稍后再试。',
+      retryAfterMs: cooldown.retryAfterMs,
+    });
+  }
+  const { challenge, code } = createChallenge('password_reset', BOSS_EMAIL, {
+    ttlMs: 15 * 60 * 1000,
+    maxAttempts: 5,
+    userId: BOSS_USER_ID,
+  });
+  const plain = [
+    'EARTH ONE · Boss 管理后台密码重置验证码',
+    '',
+    `您的验证码：${code}（15 分钟内有效）`,
+    '',
+    '如果这不是您本人发起的 Boss 密码重置操作，请立即忽略此邮件并检查后台审计日志。',
+  ].join('\n');
+  const mail = await sendMailOrBlock(
+    BOSS_EMAIL,
+    'EARTH ONE Boss 管理后台密码重置验证码',
+    plain
+  );
+  if (!mail.ok) {
+    deleteChallenge(challenge.id);
+    releaseSendSlot(`boss:${BOSS_EMAIL}`);
+    return res.status(503).json({
+      success: false,
+      blocked: Boolean(mail.blocked),
+      code: mail.blocked ? 'MAIL_NOT_CONFIGURED' : 'MAIL_SEND_FAILED',
+      provider: mail.provider,
+      error: mail.error || '当前服务器尚未配置邮件发送通道，请改用「恢复密钥验证」重设密码。',
+    });
+  }
+  store.addAudit(BOSS_USER_ID, 'boss_forgot_code_sent', BOSS_EMAIL, req.ip);
+  return res.json({
+    success: true,
+    challengeId: challenge.id,
+    expiresAt: challenge.expiresAt,
+    maskedEmail: '321***729@qq.com',
+    message: `验证码已发送至 ${BOSS_EMAIL}`,
+  });
+});
+
+app.post('/api/auth/boss/forgot/reset', async (req, res) => {
+  const rawAccount = typeof req.body?.account === 'string' ? req.body.account : '';
+  if (!isBossIdentifier(rawAccount)) {
+    return res.status(403).json({
+      success: false,
+      error: `仅允许唯一 Boss 账号（${BOSS_EMAIL}）重置密码。`,
+    });
+  }
+  const method = req.body?.method === 'email_otp' ? 'email_otp' : 'recovery_key';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: '请设置至少 6 位新密码。' });
+  }
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAuthRateLimit(`boss-forgot-reset:${clientKey}`, 10, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '尝试次数过多，请 15 分钟后再试。' });
+  }
+
+  if (method === 'email_otp') {
+    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!challengeId || !code) {
+      return res.status(400).json({ success: false, error: '请输入完整的邮箱验证码。' });
+    }
+    const v = verifyChallenge(challengeId, code);
+    if (!v.ok || !v.challenge || v.challenge.purpose !== 'password_reset' || v.challenge.target !== BOSS_EMAIL) {
+      store.addAudit(BOSS_USER_ID, 'boss_forgot_otp_failed', v.error || 'invalid_code', req.ip);
+      return res.status(401).json({ success: false, error: v.error || '邮箱验证码不正确或已过期。' });
+    }
+  } else {
+    const recoveryKey = typeof req.body?.recoveryKey === 'string' ? req.body.recoveryKey.trim() : '';
+    if (!recoveryKey || !store.verifyBossRecoveryKey(recoveryKey)) {
+      store.addAudit(BOSS_USER_ID, 'boss_forgot_recovery_failed', undefined, req.ip);
+      return res.status(401).json({
+        success: false,
+        error: '恢复密钥不正确，请核对后重试（可在 Boss 后台「密码与安全审计」或服务端 boss_recovery_key.txt 查看）。',
+      });
+    }
+  }
+
+  let result!: { user: any; token: string };
+  await store.mutate(async () => {
+    result = store.resetBossPasswordAndCreateSession(newPassword);
+    store.addAudit(result.user.id, 'boss_password_reset_login', `method=${method}`, req.ip);
+  });
+  setSessionCookie(req, res, result.token);
+  return res.json({
+    success: true,
+    user: result.user,
+    token: result.token,
+    message: 'Boss 管理密码已重设并自动登录。',
+  });
+});
+
 app.post('/api/auth/unlock', async (req, res) => {
   const { code, key, unlockCode, displayName } = req.body || {};
   const rawCode =
@@ -634,6 +746,8 @@ app.post('/api/boss/keys', async (req, res) => {
   if (!boss) return;
   const duration = String(req.body?.duration || '') as AccessKeyDuration;
   const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+  const rawCount = Number(req.body?.count || 1);
+  const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(20, Math.floor(rawCount))) : 1;
   if (!Object.prototype.hasOwnProperty.call(ACCESS_KEY_DURATIONS, duration)) {
     return res.status(400).json({
       success: false,
@@ -641,14 +755,20 @@ app.post('/api/boss/keys', async (req, res) => {
     });
   }
   try {
-    let created!: AccessKeyRecord;
+    const createdList: AccessKeyRecord[] = [];
     await store.mutate(async () => {
-      created = store.createAccessKey(boss.id, duration, note);
-      store.addAudit(boss.id, 'boss_key_created', `key=${created.id} duration=${duration}`, req.ip);
+      for (let i = 0; i < count; i++) {
+        const suffix = count > 1 && note ? `${note.trim()} #${i + 1}` : note;
+        const created = store.createAccessKey(boss.id, duration, suffix);
+        createdList.push(created);
+      }
+      store.addAudit(boss.id, 'boss_key_created', `count=${count} duration=${duration}`, req.ip);
     });
+    const serialized = createdList.map(serializeAccessKeyForBoss);
     return res.json({
       success: true,
-      key: serializeAccessKeyForBoss(created),
+      key: serialized[0],
+      keys: serialized,
     });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || '生成钥匙码失败。' });
@@ -688,6 +808,282 @@ app.delete('/api/boss/keys/:id', async (req, res) => {
     return res.status(404).json({ success: false, error: '未找到该钥匙码。' });
   }
   return res.json({ success: true });
+});
+
+app.post('/api/boss/keys/:id/extend', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const keyId = String(req.params.id || '').trim();
+  const duration = String(req.body?.duration || '1m').trim() as AccessKeyDuration;
+  if (!keyId) return res.status(400).json({ success: false, error: '缺少钥匙码 ID。' });
+  if (!['1m', '2m', '3m', '1y'].includes(duration)) {
+    return res.status(400).json({ success: false, error: '延期时长仅支持 1m / 2m / 3m / 1y。' });
+  }
+  try {
+    let updated!: AccessKeyRecord;
+    await store.mutate(async () => {
+      updated = store.extendAccessKey(keyId, duration);
+      store.addAudit(boss.id, 'boss_key_extended', `key=${keyId} +${duration}`, req.ip);
+    });
+    return res.json({ success: true, key: serializeAccessKeyForBoss(updated) });
+  } catch (err: any) {
+    return res.status(404).json({ success: false, error: err?.message || '延期失败。' });
+  }
+});
+
+// -------------------------------------------------------------
+// 1B. BOSS MANAGEMENT BACKEND ROUTES (strictly Boss 3218884729 only)
+// -------------------------------------------------------------
+app.get('/api/boss/overview', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const snapshot = store.getBossOverviewSnapshot();
+  const wsMetrics = getWsHealthMetrics();
+  const st = getAuthRuntimeStatus();
+  const mail = mailStatus();
+  const systemHealth = getSystemHealthSnapshot({
+    wsMetrics,
+    storeCounts: {
+      users: Array.isArray((store as any).users) ? (store as any).users.length : 0,
+      conversations: Array.isArray((store as any).conversations) ? (store as any).conversations.length : 0,
+      books: Array.isArray((store as any).books) ? (store as any).books.length : 0,
+      posts: Array.isArray((store as any).posts) ? (store as any).posts.length : 0,
+    },
+    security: {
+      mailConfigured: mail.configured,
+      mailProvider: mail.provider,
+      googleOAuthConfigured: st.google.configured,
+    },
+    ai: {
+      liveEngineOnline: hasUnifiedLiveEngine(),
+    },
+  });
+  const aiMetrics = oneAiDb.getOverviewMetrics();
+  const callCapabilities = getCommunicationCapabilities();
+  const onlineWsUserIds = getOnlineWsUserIds();
+  return res.json({
+    success: true,
+    boss: toPublicUser(boss, { privacy: store.getPrivacySettings(boss.id) }),
+    snapshot,
+    wsMetrics: {
+      ...wsMetrics,
+      onlineUsersCount: onlineWsUserIds.length,
+    },
+    systemHealth,
+    aiMetrics,
+    callCapabilities,
+    mailStatus: mailStatus(),
+    smsStatus: smsStatus(),
+    generatedAt: new Date().toISOString(),
+  });
+});
+
+app.get('/api/boss/users', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const users = store.listUsersForBoss();
+  return res.json({ success: true, users });
+});
+
+app.patch('/api/boss/users/:userId', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const userId = String(req.params.userId || '').trim();
+  const { accountStatus, aiTier, displayName } = req.body || {};
+  try {
+    let updated: any;
+    await store.mutate(async () => {
+      updated = store.updateUserGovernanceForBoss(userId, {
+        accountStatus,
+        aiTier,
+        displayName,
+      });
+      store.addAudit(
+        boss.id,
+        'boss_user_updated',
+        `target=${userId} status=${accountStatus || '-'} tier=${aiTier || '-'}`,
+        req.ip
+      );
+    });
+    return res.json({ success: true, user: updated });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '更新用户信息失败。' });
+  }
+});
+
+app.post('/api/boss/users/:userId/terminate-sessions', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const userId = String(req.params.userId || '').trim();
+  try {
+    let terminatedCount = 0;
+    await store.mutate(async () => {
+      terminatedCount = store.terminateUserSessionsForBoss(userId);
+      store.addAudit(boss.id, 'boss_sessions_terminated', `target=${userId} count=${terminatedCount}`, req.ip);
+    });
+    try {
+      wsBroadcastToUser(userId, { type: 'session_terminated', reason: '管理员已终止当前会话。' });
+    } catch {}
+    return res.json({ success: true, terminatedCount });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '下线操作失败。' });
+  }
+});
+
+app.get('/api/boss/comms/overview', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const wsMetrics = getWsHealthMetrics();
+  const onlineUserIds = getOnlineWsUserIds();
+  const conversations = store.conversations.slice(0, 60).map((c) => {
+    const msgs = store.messages.filter((m) => m.conversationId === c.id && !m.recalled);
+    return {
+      id: c.id,
+      type: c.type,
+      name: c.name,
+      participantsCount: Array.isArray(c.participantIds) ? c.participantIds.length : 0,
+      messagesCount: msgs.length,
+      lastMessageAt: c.lastMessageAt || c.updatedAt,
+    };
+  });
+  return res.json({
+    success: true,
+    wsMetrics,
+    onlineUserIds,
+    totalMessages: store.messages.length,
+    totalConversations: store.conversations.length,
+    totalNotifications: store.notifications.length,
+    callCapabilities: getCommunicationCapabilities(),
+    conversations,
+  });
+});
+
+app.post('/api/boss/comms/broadcast', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const title = typeof req.body?.title === 'string' && req.body.title.trim()
+    ? req.body.title.trim().slice(0, 80)
+    : '系统公告';
+  const body = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 500) : '';
+  const alsoPostToGlobal = Boolean(req.body?.alsoPostToGlobal);
+  if (!body) {
+    return res.status(400).json({ success: false, error: '请输入要广播的系统公告内容。' });
+  }
+  const memberIds = store.users.filter((u) => !isBossUser(u)).map((u) => u.id);
+  let deliveredCount = 0;
+  let globalMessage: any = null;
+  await store.mutate(async () => {
+    for (const uid of memberIds) {
+      emitNotification(uid, {
+        type: 'system_broadcast',
+        title,
+        body,
+        actorId: boss.id,
+        actorName: boss.displayName || 'EARTH ONE 管理后台',
+        actorAvatar: boss.avatar,
+        conversationId: alsoPostToGlobal ? 'conv_global' : undefined,
+      });
+      deliveredCount += 1;
+    }
+    if (alsoPostToGlobal) {
+      const globalConv = store.conversations.find((c) => c.id === 'conv_global');
+      if (globalConv) {
+        globalMessage = store.sendMessage('conv_global', `【${title}】${body}`, boss);
+      }
+    }
+    store.addAudit(boss.id, 'boss_system_broadcast', `targets=${deliveredCount} global=${alsoPostToGlobal}`, req.ip);
+    store.persist();
+  });
+  if (globalMessage) {
+    try {
+      wsBroadcastConversationEvent('conv_global', {
+        type: 'message',
+        conversationId: 'conv_global',
+        conversationName: 'Global Lounge',
+        conversationType: 'global_channel',
+        message: globalMessage,
+      });
+    } catch {}
+  }
+  return res.json({ success: true, deliveredCount, globalMessage });
+});
+
+app.get('/api/boss/library/overview', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const books = store.books.map((b) => stripBookContent(b));
+  const posts = [...store.posts]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 80);
+  return res.json({
+    success: true,
+    books,
+    posts,
+    stats: {
+      booksCount: store.books.length,
+      postsCount: store.posts.length,
+      annotationsCount: store.bookAnnotations.length,
+      bookshelfCount: store.bookShelf.length,
+    },
+  });
+});
+
+app.delete('/api/boss/library/books/:bookId', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const bookId = String(req.params.bookId || '').trim();
+  let deleted = false;
+  await store.mutate(async () => {
+    deleted = store.deleteBookForBoss(bookId);
+    if (deleted) store.addAudit(boss.id, 'boss_book_deleted', `book=${bookId}`, req.ip);
+  });
+  if (!deleted) return res.status(404).json({ success: false, error: '未找到指定图书记录。' });
+  return res.json({ success: true });
+});
+
+app.delete('/api/boss/posts/:postId', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const postId = String(req.params.postId || '').trim();
+  let deleted = false;
+  await store.mutate(async () => {
+    deleted = store.deletePostForBoss(postId);
+    if (deleted) store.addAudit(boss.id, 'boss_post_deleted', `post=${postId}`, req.ip);
+  });
+  if (!deleted) return res.status(404).json({ success: false, error: '未找到指定动态。' });
+  return res.json({ success: true });
+});
+
+app.get('/api/boss/audit', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const limit = Math.max(10, Math.min(300, Number(req.query.limit) || 120));
+  const logs = store.listAuditLogsForBoss(limit);
+  return res.json({ success: true, logs });
+});
+
+app.get('/api/boss/security/recovery-key', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const status = store.getBossRecoveryStatus();
+  return res.json({ success: true, ...status });
+});
+
+app.post('/api/boss/security/recovery-key/rotate', async (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  let issued!: { recoveryKey: string; hint: string; updatedAt: string };
+  await store.mutate(async () => {
+    issued = store.rotateBossRecoveryKey();
+    store.addAudit(boss.id, 'boss_recovery_key_rotated', `hint=${issued.hint}`, req.ip);
+  });
+  return res.json({ success: true, ...issued });
 });
 
 // Legacy public self-registration / OTP endpoints locked down in Access Key mode
@@ -769,6 +1165,7 @@ app.get('/api/auth/status', (_req, res) => {
   const mail = mailStatus();
   const bossEnvConfigured = Boolean(String(process.env.BOSS_PASSWORD || '').trim());
   const bossClaimed = bossEnvConfigured || store.isBossPasswordClaimed();
+  const bossRecovery = store.getBossRecoveryStatus();
   res.json({
     success: true,
     env: st.env,
@@ -777,6 +1174,8 @@ app.get('/api/auth/status', (_req, res) => {
     bossEmail: BOSS_EMAIL,
     bossClaimed,
     bossEnvConfigured,
+    bossRecoveryConfigured: bossRecovery.configured,
+    bossRecoveryHint: bossRecovery.hint,
     durations: Object.entries(ACCESS_KEY_DURATIONS).map(([id, meta]) => ({
       id,
       days: meta.days,
@@ -1083,16 +1482,28 @@ app.post('/api/auth/password/change', async (req, res) => {
   if (!isBossUser(user)) {
     return res.status(403).json({ success: false, error: '钥匙码通行成员无需设置或修改密码。' });
   }
-  if (String(process.env.BOSS_PASSWORD || '').trim()) {
-    return res.status(400).json({ success: false, error: '当前 Boss 密码由环境变量 BOSS_PASSWORD 托管，请在服务器环境变量中修改。' });
-  }
   const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-  if (newPassword.length < 6) return res.status(400).json({ success:false, error:'新密码至少需要 6 位。' });
+  if (newPassword.length < 6) return res.status(400).json({ success: false, error: '新密码至少需要 6 位。' });
   const acc = (store as any).accounts.get(user.id);
-  if (!acc || !store.verifyPassword(currentPassword, acc)) { store.addAudit(user.id,'password_change_failed',undefined,req.ip); return res.status(401).json({ success:false, error:'当前密码不正确。' }); }
-  await store.mutate(async () => { store.setPasswordForUser(user.id, newPassword); store.addAudit(user.id,'password_changed',undefined,req.ip); });
-  res.json({ success:true });
+  const envBossPwd = String(process.env.BOSS_PASSWORD || '').trim();
+  let currentValid = false;
+  if (acc && acc.passwordHash) {
+    currentValid = store.verifyPassword(currentPassword, acc);
+  } else if (envBossPwd) {
+    const providedDigest = createHash('sha256').update(currentPassword).digest();
+    const expectedDigest = createHash('sha256').update(envBossPwd).digest();
+    currentValid = providedDigest.length === expectedDigest.length && Boolean(Buffer.compare(providedDigest, expectedDigest) === 0);
+  }
+  if (!currentValid) {
+    store.addAudit(user.id, 'password_change_failed', undefined, req.ip);
+    return res.status(401).json({ success: false, error: '当前密码不正确。' });
+  }
+  await store.mutate(async () => {
+    store.setBossPassword(newPassword);
+    store.addAudit(user.id, 'password_changed', undefined, req.ip);
+  });
+  res.json({ success: true });
 });
 
 app.post('/api/auth/bind/email/request', async (req, res) => {
@@ -3058,6 +3469,8 @@ app.post('/api/conversations/direct', async (req, res) => {
     let conv: any;
     await store.mutate(async () => { conv = store.getOrCreateDirectConversation(user.id, targetUserId); });
     if (!conv) return res.status(404).json({ success: false, error: 'Target user not found' });
+    // Notify target user in real time so new direct threads arrive immediately without opening Chat first
+    wsBroadcastConversationEvent(conv.id, { type: 'conversation_created', conversation: conv });
     // return masked view consistent with list
     const convs = store.getConversationsForUser(user.id);
     const masked = convs.find(c => c.id === conv.id) || conv;
@@ -3301,7 +3714,10 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
       senderMarkedNotifs = store.markConversationNotificationsRead(authUser.id, id);
       const convNow = store.conversations.find(c => c.id === id);
       const preview = (text || (atts?.length ? '[attachment]' : '')).slice(0, 80);
-      for (const uid of (convNow?.participantIds || [])) {
+      const notifyTargets = (convNow?.type === 'global_channel' || convNow?.type === 'country_room')
+        ? getOnlineWsUserIds()
+        : (convNow?.participantIds || []);
+      for (const uid of notifyTargets) {
         if (uid === authUser.id) continue;
         if (store.isBlockedEither(uid, authUser.id)) continue;
         if (isUserViewingConversation(uid, id)) continue;
@@ -3312,7 +3728,7 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
     if (senderMarkedNotifs > 0) {
       try { wsBroadcastToUser(authUser.id, { type: 'notification_sync', unreadCount: store.getUnreadNotificationCount(authUser.id), conversationId: id }); } catch {}
     }
-    wsBroadcastConversationEvent(id, { type: 'message', conversationId: id, message: msg, clientMsgId });
+    wsBroadcastConversationEvent(id, { type: 'message', conversationId: id, conversationName: conv.name, conversationType: conv.type, message: msg, clientMsgId });
     res.json({ success: true, message: msg, conversation: store.conversations.find(c => c.id === id) });
   } catch (e:any) {
     res.status(500).json({ success: false, error: e?.message || 'Failed to send message' });
@@ -6084,8 +6500,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
         { role: 'user', content: prompt },
       ],
       mode: 'library-reading',
-      speed: 'fast',
-      maxTokens: 520,
+      maxTokens: 768,
       stream: false,
     });
     if (routed.success && routed.content.trim()) {
@@ -7084,10 +7499,6 @@ app.get('/api/search/global', (req, res) => {
 // 9. VITE SPA MIDDLEWARE / PRODUCTION STATIC SERVING
 // -------------------------------------------------------------
 async function startServer() {
-  configureFirstRegisteredAdminResolver(() => {
-    try { return store.getFirstRegisteredUserId(); } catch { return null; }
-  });
-  startSelfDevAutoTrainingLoop();
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);

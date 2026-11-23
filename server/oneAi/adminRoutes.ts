@@ -7,7 +7,7 @@ import { isOneAiAdmin, requireAdminMiddleware } from './quotaAndSecurity.ts';
 import { autoActivateReadyEndpoints, probeAndVerifyEndpoint, runGlobalModelDiscovery } from './discovery.ts';
 import { runObjectiveBenchmark } from './evaluator.ts';
 import { oneAiRouter } from './router.ts';
-import { createOneAiSelfDevRouter } from './selfDevRoutes.ts';
+import { createSelfDevRouter } from './selfDevRoutes.ts';
 
 export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request) => User | undefined) {
   const router = express.Router();
@@ -355,7 +355,7 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
     });
   });
 
-  router.use('/self-dev', createOneAiSelfDevRouter(resolveSessionUser));
+  router.use('/self-dev', createSelfDevRouter());
 
   return router;
 }

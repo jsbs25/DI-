@@ -22,6 +22,7 @@ import {
   KeyRound,
   Crown,
   Film,
+  MessageCircle,
 } from 'lucide-react';
 import { CORE_PILLAR_NAV } from '../globe/globeNav.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
@@ -55,6 +56,9 @@ interface NavbarProps {
   onOpenKnowledge?: (nodeId: string) => void;
   onReplayIntro?: () => void;
   onOpenCommand?: () => void;
+  onOpenPromoFilm?: () => void;
+  unreadCommCount?: number;
+  onOpenCommCenter?: () => void;
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
@@ -94,6 +98,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOnboarding,
   onToggleLocationPrivacy,
   onReplayIntro,
+  onOpenPromoFilm,
+  unreadCommCount = 0,
+  onOpenCommCenter,
 }) => {
   const isGardenHome = currentTab === 'globe';
   const agentSnap = useAgentUiState();
@@ -347,6 +354,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
+            {onOpenPromoFilm && (
+              <button
+                type="button"
+                onClick={onOpenPromoFilm}
+                title={lang === 'en' ? 'Watch Official Promo Film' : '观看官方高清宣传片'}
+                className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors active:scale-[0.97] cursor-pointer shrink-0 ${subtleBorderBtn}`}
+              >
+                <Film className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-300" />
+                <span className="whitespace-nowrap">
+                  {lang === 'en' ? 'Film' : '宣传片'}
+                </span>
+              </button>
+            )}
+
             {currentUser?.isBoss && onOpenBossKeys && (
               <button
                 type="button"
@@ -356,6 +377,34 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <KeyRound className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
                 <span className="whitespace-nowrap">{lang === 'en' ? 'Keys' : '钥匙码'}</span>
+              </button>
+            )}
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => (onOpenCommCenter ? onOpenCommCenter() : onSelectTab('chat'))}
+                title={
+                  unreadCommCount > 0
+                    ? lang === 'zh'
+                      ? `通讯中心（${unreadCommCount} 条未读消息）`
+                      : `Messages (${unreadCommCount} unread)`
+                    : lang === 'zh'
+                      ? '打开通讯中心'
+                      : 'Open Messages'
+                }
+                aria-label={unreadCommCount > 0 ? `Messages (${unreadCommCount} unread)` : 'Open Messages'}
+                className={`relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
+              >
+                <MessageCircle className={`h-4 w-4 ${unreadCommCount > 0 ? 'text-sky-400' : ''}`} />
+                {unreadCommCount > 0 && (
+                  <span
+                    data-testid="navbar-unread-badge"
+                    className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[0_2px_6px_rgba(244,63,94,0.6)]"
+                  >
+                    {unreadCommCount > 99 ? '99+' : unreadCommCount}
+                  </span>
+                )}
               </button>
             )}
 

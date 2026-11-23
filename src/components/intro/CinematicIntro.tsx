@@ -467,14 +467,14 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
   const finishCeremony = useCallback(() => {
     if (isDoneRef.current) return;
     isDoneRef.current = true;
-    speedBoostRef.current = 3.2;
+    speedBoostRef.current = 3.8;
     setIsFadingOut(true);
     audioRef.current?.playArrivalChime();
 
     window.setTimeout(() => {
       audioRef.current?.dispose();
       onComplete();
-    }, 560);
+    }, 380);
   }, [onComplete]);
 
   useEffect(() => {
@@ -495,7 +495,9 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
   // -------------------------------------------------------------------------
   useEffect(() => {
     if (!webglReady) {
-      const t = window.setTimeout(finishCeremony, 2200);
+      setBrandOpacity(1);
+      setWelcomeOpacity(1);
+      const t = window.setTimeout(finishCeremony, 1150);
       return () => window.clearTimeout(t);
     }
 
@@ -505,8 +507,9 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
     const reducedMotion = prefersReducedMotion();
     if (reducedMotion) {
       setBrandOpacity(1);
+      setWelcomeOpacity(1);
       setActivePhaseId('brandReveal');
-      const timer = window.setTimeout(finishCeremony, 2400);
+      const timer = window.setTimeout(finishCeremony, 1300);
       return () => window.clearTimeout(timer);
     }
 
@@ -524,7 +527,9 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
         powerPreference: 'high-performance',
       });
     } catch {
-      const t = window.setTimeout(finishCeremony, 1800);
+      setBrandOpacity(1);
+      setWelcomeOpacity(1);
+      const t = window.setTimeout(finishCeremony, 1150);
       return () => window.clearTimeout(t);
     }
 
@@ -1009,11 +1014,9 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
       camera.updateProjectionMatrix();
       camera.lookAt(ev.lookAt);
 
-      // Update ambient audio & English Voice Over triggers cleanly
+      // Update ambient audio & concise welcome Voice Over cue
       audioRef.current?.updateAtmosphere(ev.windStrength, ev.timeOfDay);
-      if (timelineSec >= 1.65 && timelineSec < 4.0) {
-        audioRef.current?.speakCueOnce('phase_brand', INTRO_PHASES[1].voLine || '');
-      } else if (timelineSec >= 4.25 && timelineSec < 6.3) {
+      if (timelineSec >= 0.68 && timelineSec < 3.35) {
         audioRef.current?.speakCueOnce('phase_welcome', formatPersonalWelcomeVo(userNameRef.current));
       }
 
@@ -1100,11 +1103,11 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
   }, [finishCeremony, webglReady]);
 
   const userDisplay = currentUser?.displayName || currentUser?.username;
-  const activePhaseMeta = INTRO_PHASES.find((p) => p.id === activePhaseId) || INTRO_PHASES[0];
+  void activePhaseId;
 
   return (
     <div
-      className={`fixed inset-0 z-[250] overflow-hidden select-none transition-opacity duration-700 ease-out bg-gradient-to-b from-[#0b162a] via-[#1b2e4d] to-[#e49a73] ${
+      className={`fixed inset-0 z-[250] overflow-hidden select-none transition-opacity duration-[380ms] ease-out bg-gradient-to-b from-[#0b162a] via-[#1b2e4d] to-[#e49a73] ${
         isFadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
       aria-label={isZh ? 'ONE 入场欢迎仪式' : 'ONE Opening Ceremony'}
@@ -1115,104 +1118,118 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
       )}
 
       {/* Subtle Cinema Vignette Scrims (solid alpha gradients only — no backdrop-blur over WebGL) */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/55" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#070f1d]/42 via-transparent to-[#070f1d]/52" />
 
-      {/* Top Precision Timeline Progress Bar */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[2px] bg-white/15">
+      {/* Top Precision Sunrise Hairline Bar (compositor scaleX) */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[1.5px] bg-white/10">
         <div
-          className="h-full bg-gradient-to-r from-[#C4A876] via-[#f7e7c4] to-[#ffffff] transition-[width] duration-100 ease-linear"
-          style={{ width: `${Math.round(progressRatio * 1000) / 10}%` }}
+          className="h-full origin-left bg-gradient-to-r from-[#C4A876] via-[#f7e7c4] to-[#ffffff] transition-transform duration-100 ease-linear"
+          style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressRatio))})` }}
         />
       </div>
 
-      {/* Subtle Unboxed Chapter Indicator */}
-      <div className="pointer-events-none fixed left-6 top-6 z-20 flex items-center gap-2.5 text-xs font-medium tracking-[0.14em] text-white/80">
-        <span>{isZh ? activePhaseMeta.zhLabel : activePhaseMeta.enLabel}</span>
-        <span aria-hidden="true">·</span>
-        <span className="font-mono tabular-nums text-white/60">
-          {Math.round(progressRatio * 100)}%
-        </span>
-      </div>
-
-      {/* Phase 2: Harmonized Paradise Brand Crest Reveal (User Logo + ONE ORIGIN Ring) */}
+      {/* Unified Centered Heirloom Optical Focal Composition */}
       <div
-        className="pointer-events-none fixed inset-0 z-10 flex flex-col items-center justify-center px-6 text-center transition-transform duration-700 ease-out"
+        className="pointer-events-none fixed inset-0 z-10 flex flex-col items-center justify-center px-6 text-center transition-[transform,opacity] duration-500 ease-out"
         style={{
           opacity: brandOpacity,
-          transform: `translate3d(0, ${(1 - brandOpacity) * 14}px, 0)`,
+          transform: `translate3d(0, ${(1 - brandOpacity) * 10}px, 0) scale(${0.968 + 0.032 * brandOpacity})`,
         }}
       >
-        <div className="mb-5 drop-shadow-[0_14px_38px_rgba(0,0,0,0.45)]">
-          <ParadiseBrandEmblem
-            surface="garden-night"
-            variant="medallion"
-            size={88}
+        <div className="relative mb-5 flex items-center justify-center">
+          {/* Soft Radiant Dawn Halo Behind Medallion */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute h-32 w-32 rounded-full"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(246,225,180,0.28) 0%, rgba(196,168,118,0.09) 52%, rgba(0,0,0,0) 76%)',
+            }}
           />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute h-[98px] w-[98px] rounded-full border border-[#E6CE9E]/30 transition-transform duration-700 ease-out"
+            style={{ transform: `scale(${0.88 + 0.12 * brandOpacity})` }}
+          />
+          <div className="relative drop-shadow-[0_14px_38px_rgba(0,0,0,0.48)]">
+            <ParadiseBrandEmblem
+              surface="garden-night"
+              variant="medallion"
+              size={76}
+            />
+          </div>
         </div>
-        <h1 className="text-[clamp(2.25rem,5vw,3.75rem)] font-semibold tracking-[0.28em] text-[#F7F5F0] drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)]">
+
+        <h1 className="text-[clamp(2rem,4.4vw,3.35rem)] font-semibold tracking-[0.3em] text-[#F7F5F0] drop-shadow-[0_4px_24px_rgba(0,0,0,0.58)] pl-[0.3em]">
           EARTH ONE
         </h1>
-        <p className="mt-3 max-w-xl text-balance text-sm sm:text-base font-normal tracking-[0.14em] text-[#EAE4D7] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]">
+
+        <div
+          aria-hidden="true"
+          className="mt-3.5 mb-3 h-px w-20 bg-gradient-to-r from-transparent via-[#E6CE9E]/80 to-transparent"
+          style={{
+            transform: `scaleX(${0.35 + 0.65 * brandOpacity})`,
+          }}
+        />
+
+        <p className="max-w-md text-balance text-xs sm:text-sm font-normal tracking-[0.2em] text-[#EAE4D7]/92 drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]">
           {isZh ? '同一个世界，无限可能' : 'One World, Infinite Possibilities'}
         </p>
+
+        {/* Staggered Personalized Greeting Seamlessly Locked Beneath */}
+        <div
+          className="mt-4 transition-[transform,opacity] duration-500 ease-out"
+          style={{
+            opacity: welcomeOpacity,
+            transform: `translate3d(0, ${(1 - welcomeOpacity) * 6}px, 0)`,
+          }}
+        >
+          <p className="text-sm sm:text-base font-medium tracking-[0.08em] text-[#FBF5E8] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
+            {userDisplay
+              ? isZh
+                ? `欢迎来到 ONE，${userDisplay}`
+                : `Welcome to ONE, ${userDisplay}`
+              : isZh
+                ? '欢迎来到 ONE'
+                : 'Welcome to ONE'}
+          </p>
+        </div>
       </div>
 
-      {/* Phase 3: Living Sanctuary Personalized Welcome */}
-      <div
-        className="pointer-events-none fixed inset-x-0 top-[18%] z-10 flex flex-col items-center px-6 text-center transition-transform duration-700 ease-out"
-        style={{
-          opacity: welcomeOpacity,
-          transform: `translate3d(0, ${(1 - welcomeOpacity) * 12}px, 0)`,
-        }}
-      >
-        <p className="text-xs font-medium tracking-[0.22em] text-[#E6CE9E] drop-shadow-[0_2px_10px_rgba(0,0,0,0.7)]">
-          {isZh ? '欢迎来到 ONE' : 'WELCOME TO ONE'}
-        </p>
-        <h2 className="mt-2 max-w-2xl text-balance text-[clamp(1.75rem,3.6vw,2.75rem)] font-medium tracking-wide text-[#faf7f0] drop-shadow-[0_6px_28px_rgba(0,0,0,0.6)]">
-          {userDisplay
-            ? isZh
-              ? `欢迎来到 ONE，${userDisplay}`
-              : `Welcome to ONE, ${userDisplay}`
-            : isZh
-              ? '欢迎来到 ONE'
-              : 'Welcome to ONE'}
-        </h2>
-      </div>
-
-      {/* Synchronized Voice Over Subtitle Line */}
-      {activeCaption && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 flex justify-center px-5">
-          <p className="max-w-xl text-balance rounded-2xl border border-white/14 bg-[#111b26]/78 px-4 py-2 text-center text-xs sm:text-sm leading-relaxed text-[#f7f4ec] shadow-lg">
+      {/* Synchronized Voice Over Subtitle (shown unobtrusively only when audio is active) */}
+      {soundEnabled && activeCaption && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-20 flex justify-center px-6">
+          <p className="max-w-lg text-balance text-center text-xs sm:text-sm font-normal tracking-wide text-[#f7f4ec]/88 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
             {activeCaption}
           </p>
         </div>
       )}
 
-      {/* Clean Single-Row Bottom Action Controls matching Paradise World organic shell */}
+      {/* Refined Single-Row Bottom Action Controls */}
       <div className="fixed inset-x-0 bottom-5 z-30 flex items-center justify-between px-5 sm:px-8 pointer-events-none">
         <button
           type="button"
           onClick={toggleSound}
-          className={`pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`pointer-events-auto inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             soundEnabled
-              ? 'border-[#C4A876]/65 bg-[#121c28]/82 text-[#f7f4ec] hover:bg-[#1a2838]'
-              : 'border-white/20 bg-[#121c28]/72 text-[#e8e2d5]/85 hover:bg-[#1a2838] hover:text-white'
+              ? 'border-[#C4A876]/60 bg-[#101a26]/78 text-[#f7f4ec] hover:bg-[#192838]'
+              : 'border-white/18 bg-[#101a26]/68 text-[#e8e2d5]/82 hover:bg-[#192838] hover:text-white'
           }`}
           aria-label={soundEnabled ? 'Mute sound' : 'Enable sound and voice over'}
         >
           {soundEnabled ? (
-            <Volume2 className="h-4 w-4 text-[#d6b77f]" />
+            <Volume2 className="h-3.5 w-3.5 text-[#d6b77f]" />
           ) : (
-            <VolumeX className="h-4 w-4" />
+            <VolumeX className="h-3.5 w-3.5" />
           )}
           <span>
             {soundEnabled
               ? isZh
-                ? '语音与花园声景开启'
+                ? '声景已开启'
                 : 'Audio On'
               : isZh
-                ? '开启声景与旁白 (M)'
-                : 'Enable Audio (M)'}
+                ? '开启声景 (M)'
+                : 'Audio (M)'}
           </span>
         </button>
 
@@ -1222,10 +1239,10 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
             e.stopPropagation();
             finishCeremony();
           }}
-          className="pointer-events-auto inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#d6b77f]/55 bg-[#f7f3eb]/90 px-5 text-xs sm:text-sm font-semibold text-[#1e2d26] hover:bg-[#ffffff] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_24px_rgba(4,10,16,0.35)]"
+          className="pointer-events-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d6b77f]/55 bg-[#f7f3eb]/92 px-4.5 text-xs sm:text-sm font-semibold text-[#1e2d26] hover:bg-[#ffffff] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_24px_rgba(4,10,16,0.35)]"
         >
           <span>{isZh ? '进入 ONE' : 'Enter ONE'}</span>
-          <ArrowRight className="h-4 w-4" />
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>

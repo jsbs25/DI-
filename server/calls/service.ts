@@ -281,6 +281,7 @@ export function getWebRtcIceServers(): RTCIceServer[] {
     { urls: 'stun:stun.miwifi.com:3478' },
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
   ];
   const turnUrlsRaw = [process.env.TURN_URLS || '', process.env.TURN_URL || '']
     .join(',')
@@ -371,6 +372,10 @@ export async function getCommunicationCapabilities(): Promise<CallCapabilitiesIn
       switchCamera: true,
       outputSelection: true,
       wsAudioRelayFallback: true,
+      hdVideo1080p: true,
+      uhd2k: true,
+      screenShareHd: true,
+      deviceSelection: true,
     },
     backgroundCapabilities: {
       web: {

@@ -1,0 +1,68 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const BASE_URL = String(process.env.DEPLOY_HEALTHCHECK_URL || 'https://www.xn--dqry4os3s3gb.com')
+  .trim()
+  .replace(/\/+$/, '');
+
+const MAX_ATTEMPTS = Number(process.env.HEALTHCHECK_ATTEMPTS || 24);
+const INTERVAL_MS = Number(process.env.HEALTHCHECK_INTERVAL_MS || 4000);
+
+async function checkOnce() {
+  const [homeRes, healthRes, authRes] = await Promise.all([
+    fetch(`${BASE_URL}/`, { signal: AbortSignal.timeout(10000) }),
+    fetch(`${BASE_URL}/api/system/health`, { signal: AbortSignal.timeout(10000) }),
+    fetch(`${BASE_URL}/api/auth/status`, { signal: AbortSignal.timeout(10000) }),
+  ]);
+
+  if (!homeRes.ok) {
+    throw new Error(`GET / returned HTTP ${homeRes.status}`);
+  }
+  const html = await homeRes.text();
+  if (!html.includes('<div id="root"') && !html.toLowerCase().includes('earth one')) {
+    throw new Error('GET / response did not contain expected EARTH ONE HTML shell');
+  }
+
+  if (!healthRes.ok) {
+    throw new Error(`GET /api/system/health returned HTTP ${healthRes.status}`);
+  }
+  const healthJson = await healthRes.json();
+  if (!healthJson?.success || healthJson?.health?.status !== 'healthy') {
+    throw new Error(`Unexpected /api/system/health payload: ${JSON.stringify(healthJson).slice(0, 200)}`);
+  }
+
+  if (!authRes.ok) {
+    throw new Error(`GET /api/auth/status returned HTTP ${authRes.status}`);
+  }
+  const authJson = await authRes.json();
+  if (!authJson?.success) {
+    throw new Error(`Unexpected /api/auth/status payload: ${JSON.stringify(authJson).slice(0, 200)}`);
+  }
+
+  return {
+    uptimeSec: healthJson.health.uptimeSec,
+    nodeVersion: healthJson.health.nodeVersion,
+    env: authJson.env,
+    bossClaimed: authJson.bossClaimed,
+    usersCount: healthJson.health.store?.users,
+  };
+}
+
+async function main() {
+  console.log(`Checking production health at ${BASE_URL}...`);
+  let lastErr = null;
+  for (let i = 1; i <= MAX_ATTEMPTS; i++) {
+    try {
+      const info = await checkOnce();
+      console.log(`[HEALTH OK] Attempt ${i}/${MAX_ATTEMPTS}:`, JSON.stringify(info));
+      return;
+    } catch (err) {
+      lastErr = err;
+      console.log(`[WAIT ${i}/${MAX_ATTEMPTS}] ${err?.message || err}`);
+      if (i < MAX_ATTEMPTS) await sleep(INTERVAL_MS);
+    }
+  }
+  console.error('[HEALTHCHECK FAILED]', lastErr);
+  process.exit(1);
+}
+
+main();

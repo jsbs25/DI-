@@ -5,20 +5,22 @@ import { Navbar } from './components/layout/Navbar.tsx';
 import { CommandPalette } from './components/layout/CommandPalette.tsx';
 import { AppDock } from './components/layout/AppDock.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
-import { GlobalMessenger, type MessengerQuickAction } from './components/chat/GlobalMessenger.tsx';
+import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
 import { UserProfileModal } from './components/profile/UserProfileModal.tsx';
 import { LuxuryAdBanner } from './components/commercial/LuxuryAdBanner.tsx';
 import { AuthModal } from './components/auth/AuthModal.tsx';
 import { OnboardingModal } from './components/auth/OnboardingModal.tsx';
 import { AccountSecurityModal } from './components/auth/AccountSecurityModal.tsx';
-import { BossKeyManagerModal } from './components/auth/BossKeyManagerModal.tsx';
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
-import { ShieldCheck, Sparkles, Loader2 } from 'lucide-react';
+import { ShieldCheck, Sparkles, Loader2, MessageCircle, X } from 'lucide-react';
+import { CinematicIntro } from './components/intro/CinematicIntro.tsx';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
+import { PromoFilmModal } from './components/brand/PromoFilmModal.tsx';
 import { PlayerProvider } from './music/PlayerContext.tsx';
+import { GlobalMiniPlayer } from './music/GlobalMiniPlayer.tsx';
 import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifications.ts';
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
 import { uiStateManager, useAgentUiState } from './agent/uiStateManager.ts';
@@ -48,6 +50,7 @@ const CommunityList = lazy(() => import('./components/community/CommunityList.ts
 const CrawlerDashboard = lazy(() => import('./components/crawler/CrawlerDashboard.tsx').then(m => ({ default: m.CrawlerDashboard })));
 const OneNetworkCenter = lazy(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazy(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
+const BossAdminPortal = lazy(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
 
 const WorkspaceFallback: React.FC = () => (
   <div className="flex min-h-[60dvh] w-full items-center justify-center bg-[var(--color-one-bg)] text-[var(--color-one-text-muted)]">
@@ -56,8 +59,15 @@ const WorkspaceFallback: React.FC = () => (
 );
 
 export default function App() {
-  const [showIntro] = useState(false);
-  const [introGestureUnlocked] = useState(false);
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('nointro') === '1') return false;
+      if (params.get('intro') === '1') return true;
+      return !localStorage.getItem('earth-one-intro-seen');
+    } catch { return false; }
+  });
+  const [introGestureUnlocked, setIntroGestureUnlocked] = useState(false);
   const [lang, setLang] = useState<Language>('zh');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -89,6 +99,18 @@ export default function App() {
     return 'globe';
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const [isPromoFilmOpen, setIsPromoFilmOpen] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('promo') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const onOpenPromo = () => setIsPromoFilmOpen(true);
+    window.addEventListener('one-open-promo-film', onOpenPromo);
+    return () => window.removeEventListener('one-open-promo-film', onOpenPromo);
+  }, []);
   const [browserInitialQuery, setBrowserInitialQuery] = useState<string | null>(() =>
     window.location.pathname === '/jupiter/search' ? new URLSearchParams(window.location.search).get('q') : null
   );
@@ -110,7 +132,6 @@ export default function App() {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
-  const [isBossKeyModalOpen, setIsBossKeyModalOpen] = useState(false);
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState(false);
   const [activeCountry, setActiveCountry] = useState<string | null>(null);
   const [profileModalUser, setProfileModalUser] = useState<User | null>(null);
@@ -143,6 +164,16 @@ export default function App() {
   const [libraryQuickAction, setLibraryQuickAction] = useState<LibraryAgentAction | null>(null);
   const [learningQuickAction, setLearningQuickAction] = useState<LearningAgentAction | null>(null);
   const [browserQuickSearch, setBrowserQuickSearch] = useState<{ seq: number; query: string } | null>(null);
+  const [aiHubSelfDevGoal, setAiHubSelfDevGoal] = useState<string>('');
+  const [aiHubSelfDevSeq, setAiHubSelfDevSeq] = useState<number>(0);
+  const [unreadSummary, setUnreadSummary] = useState<MessengerUnreadSummary>({
+    totalUnreadMessages: 0,
+    notifUnread: 0,
+    missedCalls: 0,
+    totalBadge: 0,
+  });
+  const [incomingBanners, setIncomingBanners] = useState<IncomingMessengerAlert[]>([]);
+  const bannerTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const agentSnap = useAgentUiState();
 
   const tabHistoryRef = useRef<string[]>([currentTab]);
@@ -297,7 +328,7 @@ export default function App() {
     if (!currentUser) return;
     void syncPushSubscriptionToServer(false);
     void updateAppBadge(0);
-    if (currentUser.isBoss) return;
+    if (currentUser.isBoss || currentUser.role === 'boss') return;
     const verifyAccessKeySession = () => {
       if (document.visibilityState !== 'visible') return;
       fetch('/api/auth/me')
@@ -314,7 +345,7 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', verifyAccessKeySession);
     return () => document.removeEventListener('visibilitychange', verifyAccessKeySession);
-  }, [currentUser?.id, currentUser?.isBoss, lang]);
+  }, [currentUser?.id, currentUser?.isBoss, currentUser?.role, lang]);
 
   useEffect(() => {
     const openFromNotificationPayload = (data: { conversationId?: string | null; callId?: string | null; url?: string | null }) => {
@@ -368,7 +399,7 @@ export default function App() {
   const handleToggleJoinCommunity = async (commId: string) => { try { const res = await fetch(`/api/communities/${commId}/join`, { method: 'POST' }); const data = await res.json(); if (data.success) setCommunities(prev => prev.map(c => c.id === commId ? { ...c, isJoined: data.isJoined, membersCount: data.membersCount } : c)); } catch {} };
   const handleToggleLocationPrivacy = async () => { try { const res = await fetch('/api/auth/toggle-location', { method: 'POST' }); const data = await res.json(); if (data.success && data.user) { setCurrentUser(data.user); const nodesRes = await fetch('/api/globe/nodes'); const nodesData = await nodesRes.json(); if (nodesData.success) setNodes(nodesData.nodes); } } catch {} };
   const handleUpdateProfile = async (userData: Partial<User>) => { try { const res = await fetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(userData) }); const data = await res.json(); if (data.success && data.user) setCurrentUser(data.user); } catch {} };
-  const handleAuthSuccess = (user: User, token: string, isNewRegistration: boolean) => { try { if (token) localStorage.setItem('earth_one_token', token); } catch {} setCurrentUser(user); void refreshConversations(); void refreshIntegrations(); let hasExplicitModule = false; try { const url = new URL(window.location.href); const m = url.searchParams.get('module'); if (m === 'brand') { url.searchParams.delete('module'); window.history.replaceState({}, '', url.pathname + url.search); navigateToTab('globe'); } else if (m || url.searchParams.get('conv')) { hasExplicitModule = true; } } catch {} if (isNewRegistration || user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); else { setWelcomeToast(`Welcome back, ${user.displayName}!`); setTimeout(() => setWelcomeToast(null), 4000); if (!hasExplicitModule && user.location?.isPublic) { navigateToTab('globe'); setFocusCoordinates({ lat: user.location.lat, lng: user.location.lng, timestamp: Date.now() }); } } };
+  const handleAuthSuccess = (user: User, token: string, isNewRegistration: boolean) => { try { if (token) localStorage.setItem('earth_one_token', token); } catch {} setIntroGestureUnlocked(true); setCurrentUser(user); void refreshConversations(); void refreshIntegrations(); let hasExplicitModule = false; try { const url = new URL(window.location.href); const m = url.searchParams.get('module'); if (m === 'brand') { url.searchParams.delete('module'); window.history.replaceState({}, '', url.pathname + url.search); navigateToTab('globe'); } else if (m || url.searchParams.get('conv')) { hasExplicitModule = true; } } catch {} if (isNewRegistration || user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); else { setWelcomeToast(`Welcome back, ${user.displayName}!`); setTimeout(() => setWelcomeToast(null), 4000); if (!hasExplicitModule && user.location?.isPublic) { navigateToTab('globe'); setFocusCoordinates({ lat: user.location.lat, lng: user.location.lng, timestamp: Date.now() }); } } };
   const handleOnboardingComplete = async (updatedUser: User) => { setCurrentUser(updatedUser); setIsOnboardingModalOpen(false); const nodesRes = await fetch('/api/globe/nodes'); const nodesData = await nodesRes.json(); if (nodesData.success) setNodes(nodesData.nodes); setWelcomeToast(`Beacon active in ${updatedUser.location?.cityName || ''}`); setTimeout(() => setWelcomeToast(null), 5000); navigateToTab('globe'); setFocusCoordinates({ lat: updatedUser.location.lat, lng: updatedUser.location.lng, timestamp: Date.now() }); };
   const handleLogout = async () => { window.dispatchEvent(new Event('one-music-force-stop')); try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {} try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(null); setConversations([]); setIntegrations([]); setActiveConversationId('conv_global'); setWelcomeToast('Logged out.'); setTimeout(() => setWelcomeToast(null), 3000); };
   const handleSelectGlobeUser = (node: GlobeUserNode) => { const fullUser: User = { id: node.userId, username: node.userId, displayName: node.displayName, avatar: node.avatar, bio: node.latestThought || '', location: { countryCode: node.countryCode, countryName: node.countryName, cityName: node.cityName, lat: node.lat, lng: node.lng, isPublic: true }, interests: [], followersCount: 0, followingCount: 0, tipsReceived: 0, isOnline: node.isOnline, verified: true, joinedAt: '' } as any; setProfileModalUser(fullUser); };
@@ -395,6 +426,30 @@ export default function App() {
     setMessengerQuickAction({ seq: Date.now(), kind: 'open_calls' });
     navigateToTab('chat');
   };
+  const dismissIncomingBanner = useCallback((id: string) => {
+    const t = bannerTimersRef.current.get(id);
+    if (t) {
+      clearTimeout(t);
+      bannerTimersRef.current.delete(id);
+    }
+    setIncomingBanners((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+  const handleIncomingAlert = useCallback((alert: IncomingMessengerAlert) => {
+    setIncomingBanners((prev) => [alert, ...prev.filter((b) => b.id !== alert.id)].slice(0, 2));
+    const oldTimer = bannerTimersRef.current.get(alert.id);
+    if (oldTimer) clearTimeout(oldTimer);
+    const t = setTimeout(() => {
+      bannerTimersRef.current.delete(alert.id);
+      setIncomingBanners((prev) => prev.filter((b) => b.id !== alert.id));
+    }, 7000);
+    bannerTimersRef.current.set(alert.id, t);
+  }, []);
+  useEffect(() => {
+    return () => {
+      for (const t of bannerTimersRef.current.values()) clearTimeout(t);
+      bannerTimersRef.current.clear();
+    };
+  }, []);
 
   // Register unified ONE AI Agent frontend handlers & pause SQLite session on Communication Drawer open
   useEffect(() => {
@@ -467,7 +522,13 @@ export default function App() {
       onOpenAuth: () => setIsAuthModalOpen(true),
       onOpenCommandPalette: () => setCommandOpen(true),
       onReplayIntro: () => {
-        // intro disabled
+        setIntroGestureUnlocked(true);
+        setShowIntro(true);
+      },
+      onOpenSelfDev: (goal) => {
+        setAiHubSelfDevGoal(goal || '');
+        setAiHubSelfDevSeq(Date.now());
+        navigateToTab('aihub');
       },
     });
   }, [navigateToTab]);
@@ -613,6 +674,54 @@ export default function App() {
             } catch {}
           }}
         />
+        <HolographicAICompanion
+          lang={lang}
+          theme={theme}
+          isAuthenticated={false}
+          currentTab={currentTab}
+          placement="corner"
+          onSetTheme={setTheme}
+          onSetLang={setLang}
+          onNavigateTab={(tab) => {
+            if (tab === 'brand') {
+              setCurrentTab('brand');
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('module', 'brand');
+                window.history.replaceState({}, '', url.pathname + url.search);
+              } catch {}
+            } else {
+              setIsAuthModalOpen(true);
+            }
+          }}
+          onOpenAuth={() => setIsAuthModalOpen(true)}
+        />
+      </>
+    );
+  }
+
+  const isBossSession = Boolean(
+    currentUser &&
+    (currentUser.isBoss === true ||
+      currentUser.role === 'boss' ||
+      String(currentUser.email || '').trim().toLowerCase() === '3218884729@qq.com')
+  );
+
+  // Boss account enters dedicated pure Management Backend — no consumer features or world views
+  if (isBossSession && currentUser) {
+    return (
+      <>
+        <Suspense fallback={<WorkspaceFallback />}>
+          <BossAdminPortal
+            currentUser={currentUser}
+            lang={lang}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onSelectLang={setLang}
+            onLogout={handleLogout}
+          />
+        </Suspense>
+        <OfflineIndicator lang={lang} />
       </>
     );
   }
@@ -620,6 +729,18 @@ export default function App() {
   return (
     <PlayerProvider>
     <div className="min-h-[100dvh] w-full max-w-full bg-[var(--color-one-bg)] text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+      {showIntro && (
+        <CinematicIntro
+          lang={lang}
+          gestureUnlocked={introGestureUnlocked}
+          onComplete={() => {
+            setShowIntro(false);
+            try { localStorage.setItem('earth-one-intro-seen', '1'); } catch {}
+          }}
+          onAuthSuccess={handleAuthSuccess}
+          currentUser={currentUser}
+        />
+      )}
       {welcomeToast && <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
 
       <Navbar
@@ -634,7 +755,6 @@ export default function App() {
         onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenSecurity={() => setIsSecurityModalOpen(true)}
-        onOpenBossKeys={currentUser?.isBoss ? () => setIsBossKeyModalOpen(true) : undefined}
         onLogout={handleLogout}
         onOpenOnboarding={() => setIsOnboardingModalOpen(true)}
         onToggleLocationPrivacy={handleToggleLocationPrivacy}
@@ -642,9 +762,85 @@ export default function App() {
         onSearchChange={setSearchQuery}
         onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }}
         onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }}
-        onReplayIntro={() => { /* intro disabled */ }}
+        onReplayIntro={() => { setIntroGestureUnlocked(true); setShowIntro(true); }}
         onOpenCommand={() => setCommandOpen(true)}
+        onOpenPromoFilm={() => setIsPromoFilmOpen(true)}
+        unreadCommCount={Math.max(
+          conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+          unreadSummary.totalBadge
+        )}
+        onOpenCommCenter={() => {
+          if (currentTab === 'globe') {
+            uiStateManager.setCommDrawerOpen(!agentSnap.commDrawerOpen);
+          } else {
+            navigateToTab('chat');
+          }
+        }}
       />
+
+      {incomingBanners.length > 0 && currentTab !== 'chat' && (
+        <div
+          aria-live="polite"
+          className="fixed top-[calc(3.65rem+env(safe-area-inset-top))] right-3 sm:right-5 z-[86] flex w-[calc(100vw-1.5rem)] max-w-[356px] flex-col gap-2 pointer-events-none"
+        >
+          {incomingBanners.map((b) => (
+            <div
+              key={b.id}
+              className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 shadow-[0_14px_38px_rgba(2,10,24,0.58)] backdrop-blur-2xl transition-transform duration-200"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  dismissIncomingBanner(b.id);
+                  handleOpenConversationFromHome(b.conversationId);
+                }}
+                className="flex flex-1 min-w-0 items-start gap-2.5 text-left cursor-pointer"
+              >
+                {b.senderAvatar ? (
+                  <img
+                    src={b.senderAvatar}
+                    alt={b.senderName}
+                    className="h-9 w-9 rounded-full object-cover shrink-0 border border-sky-300/30"
+                  />
+                ) : (
+                  <div className="h-9 w-9 rounded-full bg-sky-500/20 border border-sky-300/35 flex items-center justify-center shrink-0 text-sky-300">
+                    <MessageCircle className="h-4 w-4" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-white">
+                      {b.senderName}
+                    </span>
+                    <span className="shrink-0 text-[10px] font-medium text-sky-300">
+                      {lang === 'zh' ? '点击回复' : 'Reply'}
+                    </span>
+                  </div>
+                  {b.conversationName && b.conversationName !== b.senderName && (
+                    <p className="truncate text-[10.5px] text-sky-200/75">
+                      {b.conversationName}
+                    </p>
+                  )}
+                  <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-slate-200">
+                    {b.preview}
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissIncomingBanner(b.id);
+                }}
+                aria-label="Dismiss incoming message alert"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} />
 
@@ -673,6 +869,10 @@ export default function App() {
             onOpenCallCenter={handleOpenCallCenterFromHome}
             immersive={immersive}
             onImmersiveChange={setImmersive}
+            unreadCommCount={Math.max(
+              conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+              unreadSummary.totalBadge
+            )}
           />
         )}
 
@@ -713,9 +913,11 @@ export default function App() {
             }
           }}
           onMobileChatChange={handleMobileChatChange}
+          onIncomingAlert={handleIncomingAlert}
+          onUnreadSummaryChange={setUnreadSummary}
         />
-        {currentTab === 'aihub' && <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><AIHub lang={lang} /></div>}
-        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}><div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><DigitalLibrary lang={lang} currentUser={currentUser} focusBookId={libraryFocusBookId} focusBookSeq={libraryFocusSeq} focusBookAutoRead={libraryFocusAutoRead} quickAction={libraryQuickAction} /></div></div>
+        {currentTab === 'aihub' && <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><AIHub lang={lang} initialSelfDevGoal={aiHubSelfDevGoal} selfDevSeq={aiHubSelfDevSeq} /></div>}
+        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}><div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><DigitalLibrary lang={lang} currentUser={currentUser} focusBookId={libraryFocusBookId} focusBookSeq={libraryFocusSeq} focusBookAutoRead={libraryFocusAutoRead} quickAction={libraryQuickAction} onOpenPromoFilm={() => setIsPromoFilmOpen(true)} /></div></div>
         {currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
           <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]">
@@ -786,10 +988,7 @@ export default function App() {
       {!isSpaceExperience && <div className="pb-[env(safe-area-inset-bottom)] md:pb-0"><LuxuryAdBanner lang={lang} /></div>}
 
       {profileModalUser && <UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} lang={lang} />}
-      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} />
-      {currentUser?.isBoss && (
-        <BossKeyManagerModal isOpen={isBossKeyModalOpen} onClose={() => setIsBossKeyModalOpen(false)} lang={lang} />
-      )}
+      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} />
       {currentUser && <AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} />}
       {currentUser && <OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} />}
 
@@ -845,7 +1044,7 @@ export default function App() {
         onSetLang={setLang}
         onSetImmersive={setImmersive}
         onOpenCommandPalette={() => setCommandOpen(true)}
-        onReplayIntro={() => { /* intro disabled */ }}
+        onReplayIntro={() => { setIntroGestureUnlocked(true); setShowIntro(true); }}
         onCreatePost={handleCreatePost}
         onCreateArticle={handleCreateArticle}
         onFilterCountry={setActiveCountry}
@@ -886,6 +1085,17 @@ export default function App() {
           </div>
         </footer>
       )}
+      <PromoFilmModal
+        isOpen={isPromoFilmOpen}
+        onClose={() => setIsPromoFilmOpen(false)}
+        lang={lang}
+        onJumpToFeature={(tab: string) => navigateToTab(tab)}
+      />
+      <GlobalMiniPlayer
+        currentTab={currentTab}
+        lang={lang}
+        onOpenMusic={() => navigateToTab('venus')}
+      />
       <FloatingCommWidget
         lang={lang}
         currentUser={currentUser}
@@ -910,6 +1120,16 @@ export default function App() {
             targetUserId: target.targetUserId,
             conversationId: target.conversationId,
             startMinimized: true,
+          });
+        }}
+        onStartVideoCall={(target) => {
+          if (target.conversationId) setActiveConversationId(target.conversationId);
+          setMessengerQuickAction({
+            seq: Date.now(),
+            kind: 'video',
+            targetUserId: target.targetUserId,
+            conversationId: target.conversationId,
+            startMinimized: false,
           });
         }}
       />
