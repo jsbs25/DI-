@@ -294,6 +294,57 @@ interface PaginatedPage {
   paragraphs: string[];
 }
 
+function splitContentPreservingCodeBlocks(content: string): string[] {
+  const lines = (content || '').replace(/\r\n/g, '\n').split('\n');
+  const blocks: string[] = [];
+  let current: string[] = [];
+  let inFence = false;
+
+  const flush = () => {
+    const joined = current.join('\n').trim();
+    if (joined) blocks.push(joined);
+    current = [];
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('```')) {
+      if (!inFence) {
+        flush();
+        inFence = true;
+        current.push(line);
+      } else {
+        current.push(line);
+        flush();
+        inFence = false;
+      }
+      continue;
+    }
+
+    if (inFence) {
+      current.push(line);
+      continue;
+    }
+
+    if (!trimmed) {
+      flush();
+      continue;
+    }
+
+    // Separate markdown headings onto their own clean block so they render neatly
+    if (/^#{1,4}\s+/.test(trimmed)) {
+      flush();
+      blocks.push(trimmed);
+      continue;
+    }
+
+    current.push(line);
+  }
+
+  flush();
+  return blocks;
+}
+
 function paginateChapter(
   content: string,
   fontSize: number,
@@ -301,10 +352,7 @@ function paginateChapter(
   compact: boolean,
   viewportHeight = 760
 ): PaginatedPage[] {
-  const rawParagraphs = content
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const rawParagraphs = splitContentPreservingCodeBlocks(content);
 
   if (rawParagraphs.length === 0) {
     return [{ index: 0, isChapterStart: true, paragraphs: [''] }];
@@ -317,21 +365,61 @@ function paginateChapter(
   const maxUnits = Math.max(165, Math.round(baseCapacity * sizeScale));
 
   const measureUnits = (para: string): number => {
-    // CJK chars count ~1.35 units, Latin chars ~0.7 units, plus paragraph gap cost
-    let units = 28;
+    // CJK chars count ~1.35 units, Latin chars ~0.7 units, plus line/block gap cost
+    let units = para.startsWith('```') ? 48 : 28;
+    const newlines = (para.match(/\n/g) || []).length;
+    units += newlines * 14;
     for (let i = 0; i < para.length; i++) {
       units += para.charCodeAt(i) > 255 ? 1.35 : 0.68;
     }
     return units;
   };
 
-  // Split overly long single paragraphs at sentence boundaries so no single page ever overflows or gets stuck at 1 page
+  // Split overly long blocks cleanly (preserving fenced code syntax and list lines)
   const normalizedParagraphs: string[] = [];
   for (const para of rawParagraphs) {
     if (measureUnits(para) <= maxUnits * 0.92) {
       normalizedParagraphs.push(para);
       continue;
     }
+
+    if (para.startsWith('```')) {
+      const codeLines = para.split('\n');
+      const openFence = codeLines[0] || '```';
+      const innerLines = codeLines[codeLines.length - 1]?.trim().startsWith('```')
+        ? codeLines.slice(1, -1)
+        : codeLines.slice(1);
+      let chunk: string[] = [];
+      for (const cl of innerLines) {
+        chunk.push(cl);
+        if (measureUnits(`${openFence}\n${chunk.join('\n')}\n\`\`\``) > maxUnits * 0.84) {
+          normalizedParagraphs.push(`${openFence}\n${chunk.join('\n')}\n\`\`\``);
+          chunk = [];
+        }
+      }
+      if (chunk.length > 0) {
+        normalizedParagraphs.push(`${openFence}\n${chunk.join('\n')}\n\`\`\``);
+      }
+      continue;
+    }
+
+    const rawLines = para.split('\n').map((l) => l.trim()).filter(Boolean);
+    const isListBlock = rawLines.length > 1 && rawLines.every((l) => /^(?:[-*•]|(?:\d{1,3}[.、)）]))\s+/.test(l));
+    if (isListBlock) {
+      let bufLines: string[] = [];
+      for (const l of rawLines) {
+        const cand = [...bufLines, l].join('\n');
+        if (bufLines.length > 0 && measureUnits(cand) > maxUnits * 0.85) {
+          normalizedParagraphs.push(bufLines.join('\n'));
+          bufLines = [l];
+        } else {
+          bufLines.push(l);
+        }
+      }
+      if (bufLines.length > 0) normalizedParagraphs.push(bufLines.join('\n'));
+      continue;
+    }
+
     const sentences = para
       .split(/(?<=[。！？.!؟؛\n])\s*/)
       .map((s) => s.trim())
@@ -655,11 +743,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     const outlineList: BookChapterOutline[] = [];
     rawChapters.forEach((ch, cIdx) => {
       const startSegmentIndex = items.length;
-      const paras = (ch.content || '')
-        .replace(/\r\n/g, '\n')
-        .split(/\n{2,}/)
-        .map((p) => p.trim())
-        .filter(Boolean);
+      const paras = splitContentPreservingCodeBlocks(ch.content || '');
       const list = paras.length > 0 ? paras : [''];
       list.forEach((pText, pIdx) => {
         const idx = items.length;
@@ -867,6 +951,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
   // Load fresh annotations from backend when book opens
   useEffect(() => {
+    if (book.id.startsWith('local_')) return;
     let cancelled = false;
     fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`)
       .then((r) => r.json())
@@ -1557,21 +1642,42 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     setAiAnswer(null);
     setAiCitation(null);
     try {
-      const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
+      if (!book.id.startsWith('local_')) {
+        const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chapterId: activeChapter.id,
+            selectedText: passage,
+            mode: 'explain',
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success && data.answer) {
+            setAiAnswer(data.answer);
+            setAiCitation(data.citation || null);
+            return;
+          }
+        }
+      }
+
+      // Direct stateless fallback (works instantaneously on local files, code, docs, and archives)
+      const fallbackRes = await fetch('/api/library/ai/deep-explain', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          chapterId: activeChapter.id,
-          selectedText: passage,
-          mode: 'explain',
+          title: `${book.title} · ${activeChapter.title}`,
+          passage,
+          pageNumber: spreadLeftIdx + 1,
+          lang: isZh ? 'zh' : 'en',
         }),
       });
-      const data = await res.json();
-      if (data?.success && data.answer) {
-        setAiAnswer(data.answer);
-        setAiCitation(data.citation || null);
+      const fallbackData = await fallbackRes.json();
+      if (fallbackData?.success && fallbackData.explanation) {
+        setAiAnswer(fallbackData.explanation);
       } else {
-        setAiAnswer(data?.error || (isZh ? '暂时未能生成 AI 伴读解析，请稍后再试。' : 'Could not generate AI insight right now.'));
+        setAiAnswer(fallbackData?.error || (isZh ? '暂时未能生成 AI 伴读解析，请稍后再试。' : 'Could not generate AI insight right now.'));
       }
     } catch {
       setAiAnswer(isZh ? '网络暂时波动，请稍后重试。' : 'Network error, please retry.');
@@ -1931,6 +2037,158 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     return hits.slice(0, 12);
   }, [searchTerm, chapters]);
 
+  const renderEditorialBlock = (
+    rawPara: string,
+    blockKey: string,
+    chapterAnnotations: BookAnnotation[]
+  ) => {
+    const trimmed = rawPara.trim();
+    if (!trimmed) return null;
+
+    // 1. Fenced Code / Tabular / Config Block
+    if (trimmed.startsWith('```')) {
+      const lines = trimmed.split('\n');
+      const langTag = lines[0].replace(/^```/, '').trim();
+      const bodyLines = lines[lines.length - 1]?.trim().startsWith('```')
+        ? lines.slice(1, -1)
+        : lines.slice(1);
+      const codeBody = bodyLines.join('\n');
+      return (
+        <div
+          key={blockKey}
+          dir="ltr"
+          className="my-1 overflow-hidden rounded-xl border text-left font-sans"
+          style={{
+            borderColor: theme.border,
+            backgroundColor: theme.isDark ? 'rgba(2, 6, 23, 0.52)' : 'rgba(15, 23, 42, 0.04)',
+          }}
+        >
+          {langTag && (
+            <div
+              className="flex items-center justify-between border-b px-3.5 py-1.5 text-[10px] font-mono uppercase tracking-[0.14em]"
+              style={{ borderColor: theme.border, color: theme.muted }}
+            >
+              <span>{langTag}</span>
+            </div>
+          )}
+          <pre
+            className="overflow-x-auto px-4 py-3 font-mono text-[12.5px] leading-[1.68] whitespace-pre"
+            style={{ color: theme.ink }}
+          >
+            <code>{codeBody}</code>
+          </pre>
+        </div>
+      );
+    }
+
+    const normalized = rtl || containsArabic(trimmed) ? normalizeArabicProse(trimmed) : trimmed;
+    const paraIsArabic = rtl || isArabicHeavyText(normalized);
+
+    // 2. Editorial Subheading (# / ## / ### / ####)
+    const headingMatch = normalized.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch && !normalized.includes('\n')) {
+      const level = headingMatch[1].length;
+      const headingText = headingMatch[2].trim();
+      return (
+        <h2
+          key={blockKey}
+          dir={paraIsArabic ? 'rtl' : 'ltr'}
+          className={`font-semibold tracking-tight ${
+            level <= 2 ? 'mt-3 text-[1.16em] leading-snug' : 'mt-2 text-[1.04em] leading-snug'
+          } ${paraIsArabic ? 'text-right' : 'text-left'}`}
+          style={{ color: theme.ink }}
+        >
+          {headingText}
+        </h2>
+      );
+    }
+
+    // 3. Blockquote (> ...)
+    if (normalized.startsWith('> ')) {
+      const quoteBody = normalized
+        .split('\n')
+        .map((l) => l.replace(/^\s*>\s?/, ''))
+        .join(' ')
+        .trim();
+      return (
+        <blockquote
+          key={blockKey}
+          dir={paraIsArabic ? 'rtl' : 'ltr'}
+          className={`py-1 italic ${paraIsArabic ? 'pr-4 text-right' : 'pl-4 text-left'}`}
+          style={{
+            borderLeft: paraIsArabic ? undefined : `1px solid ${theme.accent}`,
+            borderRight: paraIsArabic ? `1px solid ${theme.accent}` : undefined,
+            color: theme.muted,
+          }}
+        >
+          {renderParagraphWithHighlights(quoteBody, chapterAnnotations, theme.isDark)}
+        </blockquote>
+      );
+    }
+
+    // 4. Structured List Block (- / * / • / 1.)
+    const lines = normalized.split('\n').map((l) => l.trim()).filter(Boolean);
+    const listItemRe = /^(?:[-*•·]|(\d{1,3})[.、)）])\s+(.+)$/;
+    if (lines.length > 0 && lines.every((l) => listItemRe.test(l))) {
+      return (
+        <ul
+          key={blockKey}
+          dir={paraIsArabic ? 'rtl' : 'ltr'}
+          className="space-y-1.5 text-left"
+        >
+          {lines.map((line, lIdx) => {
+            const m = line.match(listItemRe);
+            const numMarker = m?.[1];
+            const itemText = m?.[2] || line;
+            return (
+              <li
+                key={`${blockKey}_li_${lIdx}`}
+                className={`flex items-start gap-2.5 ${paraIsArabic ? 'text-right' : 'text-left'}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 font-mono text-[0.78em] tabular-nums select-none"
+                  style={{ color: theme.accent, marginTop: '0.28em' }}
+                >
+                  {numMarker ? `${numMarker}.` : '—'}
+                </span>
+                <span className="min-w-0 flex-1 break-words">
+                  {renderParagraphWithHighlights(itemText, chapterAnnotations, theme.isDark)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      );
+    }
+
+    // 5. Standard Editorial Book Prose
+    const hasMarkdownInlineBreak = lines.length > 1;
+    const isCodeOrAsciiLead = /^([A-Za-z0-9_./\\<\[{("-]|【)/.test(normalized);
+    return (
+      <p
+        key={blockKey}
+        dir={paraIsArabic ? 'rtl' : 'ltr'}
+        lang={paraIsArabic ? 'ar' : undefined}
+        className={`${
+          prefs.textAlign === 'justify' && !hasMarkdownInlineBreak
+            ? 'text-justify'
+            : paraIsArabic
+              ? 'text-right'
+              : 'text-left'
+        } ${paraIsArabic ? '' : 'tracking-[0.01em]'} ${hasMarkdownInlineBreak ? 'whitespace-pre-line' : ''} break-words`}
+        style={{
+          textIndent: !paraIsArabic && !isCodeOrAsciiLead && !hasMarkdownInlineBreak ? '2em' : undefined,
+          unicodeBidi: paraIsArabic ? 'plaintext' : undefined,
+          fontFeatureSettings: paraIsArabic ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
+        }}
+      >
+        {renderParagraphWithHighlights(normalized, chapterAnnotations, theme.isDark)}
+      </p>
+    );
+  };
+
+
   const renderPageColumn = (page: PaginatedPage, pageNumLabel: number, runningHeader: string) => (
     <div
       className={`flex h-full flex-col justify-between px-6 py-7 sm:px-11 sm:py-9 lg:px-12 lg:py-10 ${rtl ? 'notranslate' : ''}`}
@@ -1992,34 +2250,9 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: `${prefs.paragraphSpacing}px` }}>
-          {page.paragraphs.map((rawPara, idx) => {
-            const para = rtl || containsArabic(rawPara) ? normalizeArabicProse(rawPara) : rawPara;
-            const paraIsArabic = rtl || isArabicHeavyText(para);
-            return (
-              <p
-                key={`${activeChapter.id}_${page.index}_${idx}`}
-                dir={paraIsArabic ? 'rtl' : 'ltr'}
-                lang={paraIsArabic ? 'ar' : undefined}
-                className={`${
-                  prefs.textAlign === 'justify'
-                    ? 'text-justify'
-                    : paraIsArabic
-                      ? 'text-right'
-                      : 'text-left'
-                } ${paraIsArabic ? '' : 'tracking-[0.01em]'} break-words`}
-                style={{
-                  textIndent:
-                    !paraIsArabic && !para.startsWith('"') && !para.startsWith('【') && !/^[A-Za-z]/.test(para)
-                      ? '2em'
-                      : undefined,
-                  unicodeBidi: paraIsArabic ? 'plaintext' : undefined,
-                  fontFeatureSettings: paraIsArabic ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
-                }}
-              >
-                {renderParagraphWithHighlights(para, currentChapterAnnotations, theme.isDark)}
-              </p>
-            );
-          })}
+          {page.paragraphs.map((rawPara, idx) =>
+            renderEditorialBlock(rawPara, `${activeChapter.id}_${page.index}_${idx}`, currentChapterAnnotations)
+          )}
         </div>
 
         {/* End-of-book return banner in single-page mode on final page of final chapter */}
@@ -2170,11 +2403,12 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 void handleExplainCurrentPage();
               }
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-3 text-xs font-semibold text-slate-950 shadow-sm shadow-sky-500/20 transition hover:brightness-110 cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-3 text-xs font-semibold text-slate-950 shadow-sm shadow-sky-500/20 transition hover:brightness-110 cursor-pointer"
             title={isZh ? 'AI 分析本页大意与讲解思路' : 'AI explain current page'}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>{isZh ? 'AI 讲解本页' : 'AI Explain'}</span>
+            <span className="hidden sm:inline">{isZh ? 'ONE AI 讲解' : 'AI Explain'}</span>
+            <span className="sm:hidden">AI</span>
           </button>
 
           {effectiveLayout === 'scroll' && (
@@ -3081,29 +3315,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                             </h1>
                           </header>
                         )}
-                        {para ? (
-                          <p
-                            dir={paraIsArabic ? 'rtl' : 'ltr'}
-                            lang={paraIsArabic ? 'ar' : undefined}
-                            className={`${
-                              prefs.textAlign === 'justify'
-                                ? 'text-justify'
-                                : paraIsArabic
-                                  ? 'text-right'
-                                  : 'text-left'
-                            } break-words`}
-                            style={{
-                              textIndent:
-                                !paraIsArabic && !para.startsWith('"') && !para.startsWith('【') && !/^[A-Za-z]/.test(para)
-                                  ? '2em'
-                                  : undefined,
-                              unicodeBidi: paraIsArabic ? 'plaintext' : undefined,
-                              fontFeatureSettings: paraIsArabic ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
-                            }}
-                          >
-                            {renderParagraphWithHighlights(para, segChapterAnnotations, theme.isDark)}
-                          </p>
-                        ) : null}
+                        {rawPara ? renderEditorialBlock(rawPara, `${seg.id}_blk`, segChapterAnnotations) : null}
                       </div>
                     );
                   }
@@ -3446,7 +3658,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   {aiLoading ? (
                     <div className="py-2 opacity-75">{isZh ? '正在精读解析这段文字…' : 'Analyzing passage…'}</div>
                   ) : (
-                    <div className="whitespace-pre-line">{aiAnswer}</div>
+                    <CleanReadingProse text={aiAnswer} compact mutedColor={theme.muted} accentColor={theme.accent} />
                   )}
                   {aiCitation?.sourceUrl && (
                     <a

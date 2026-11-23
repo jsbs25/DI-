@@ -1603,26 +1603,30 @@ export function registerNoorIslamicLibraryRoutes(
       coverImageBase64,
       pageCount,
       cleanPages,
+      description: incomingDescription,
     } = req.body || {};
 
-    if (typeof fileBase64 !== 'string' || fileBase64.length < 16) {
-      return res.status(400).json({ success: false, error: '请选择有效的 PDF、Markdown 或 TXT 书籍文件。' });
+    const hasIncomingChapters = Array.isArray(incomingChapters) && incomingChapters.some((c: any) => c && typeof c.content === 'string' && c.content.trim().length > 0);
+    if ((typeof fileBase64 !== 'string' || fileBase64.length < 4) && !hasIncomingChapters) {
+      return res.status(400).json({ success: false, error: '请选择有效的书籍或文档文件。' });
     }
     try {
       fs.mkdirSync(PDF_VAULT_DIR, { recursive: true });
       const lowerName = String(originalFilename || '').toLowerCase();
       const isTextOrMd = lowerName.endsWith('.md') || lowerName.endsWith('.markdown') || lowerName.endsWith('.txt');
-      const cleanB64 = fileBase64.replace(/^data:[^;]+;base64,/, '').trim();
-      const buf = Buffer.from(cleanB64, 'base64');
+      const cleanB64 = typeof fileBase64 === 'string' ? fileBase64.replace(/^data:[^;]+;base64,/, '').trim() : '';
+      const buf = cleanB64
+        ? Buffer.from(cleanB64, 'base64')
+        : Buffer.from(JSON.stringify(incomingChapters || []), 'utf8');
 
-      if (buf.byteLength > 45 * 1024 * 1024) {
-        return res.status(413).json({ success: false, error: '单个文件不能超过 45MB。' });
+      if (buf.byteLength > 48 * 1024 * 1024) {
+        return res.status(413).json({ success: false, error: '单个文件不能超过 48MB。' });
       }
 
       const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12);
       const derivedTitle =
         String(title || '').trim() ||
-        String(originalFilename || '导入电子书').replace(/\.(pdf|md|markdown|txt)$/i, '').trim();
+        String(originalFilename || '导入文档').replace(/\.[a-z0-9]{1,12}$/i, '').trim();
       const cleanLang =
         language === 'zh' || language === 'en' || language === 'ar'
           ? language
@@ -1653,6 +1657,58 @@ export function registerNoorIslamicLibraryRoutes(
         } catch {
           // Keep default cover gracefully
         }
+      }
+
+      const isPdfBinary = buf.byteLength >= 8 && buf.subarray(0, 8).toString('ascii').includes('%PDF');
+      const isZipBinary = buf.byteLength >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+      const isEpub =
+        !isPdfBinary &&
+        (lowerName.endsWith('.epub') || String((req.body || {}).mimeType || '').toLowerCase().includes('epub')) &&
+        isZipBinary;
+
+      // Universal pre-structured non-PDF / non-EPUB files (DOCX, ODT, HTML, FB2, RTF, CSV, Code, ZIP/APK, Binary, etc.)
+      if (!isPdfBinary && !isEpub && hasIncomingChapters) {
+        const cleanUniversalChapters = (incomingChapters as any[])
+          .filter((c) => c && typeof c.content === 'string' && c.content.trim().length > 0)
+          .slice(0, 300)
+          .map((c, idx) => ({
+            id: typeof c.id === 'string' && c.id.trim() ? c.id.trim().slice(0, 64) : `ch_${idx + 1}`,
+            title: sanitizeImportedChapterTitle(typeof c.title === 'string' ? c.title.slice(0, 140) : '', `第 ${idx + 1} 节`),
+            content: String(c.content).replace(/\u0000/g, '').replace(/\r\n/g, '\n').trim(),
+          }))
+          .filter((c) => c.content.length > 0);
+
+        const newBook: Book = {
+          id: `book_upload_doc_${hash}`,
+          title: sanitizeImportedChapterTitle(derivedTitle, derivedTitle).slice(0, 180),
+          author: String(author || '本地导入').trim().slice(0, 120),
+          category: resolvedCategory,
+          language: cleanLang,
+          year: new Date().getFullYear().toString(),
+          source: 'Open Access',
+          formatType: 'text',
+          textAvailability: 'full_text',
+          coverImage: coverUrl,
+          description:
+            typeof incomingDescription === 'string' && incomingDescription.trim()
+              ? incomingDescription.trim().slice(0, 260)
+              : `已整本精排（共 ${cleanUniversalChapters.length} 节），支持排版阅读与 ONE AI 智能伴读。`,
+          readProgress: 0,
+          chapters: cleanUniversalChapters,
+        };
+
+        const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
+        if (existingIdx !== -1) store.books[existingIdx] = newBook;
+        else store.books.unshift(newBook);
+        const shelfItem = store.addToBookShelf(userId, newBook.id, 'reading');
+        store.saveToDisk();
+
+        return res.json({
+          success: true,
+          book: newBook,
+          shelfItem,
+          isTextBook: true,
+        });
       }
 
       if (isTextOrMd) {
@@ -1739,13 +1795,8 @@ export function registerNoorIslamicLibraryRoutes(
         });
       }
 
-      const isEpub =
-        lowerName.endsWith('.epub') ||
-        String((req.body || {}).mimeType || '').toLowerCase().includes('epub') ||
-        (buf.byteLength > 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04);
-
       if (isEpub) {
-        if (buf.byteLength < 64 || !(buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04)) {
+        if (buf.byteLength < 64 || !isZipBinary) {
           return res.status(400).json({ success: false, error: '上传的文件不是有效的 EPUB（ZIP）格式。' });
         }
         fs.mkdirSync(EPUB_VAULT_DIR, { recursive: true });
@@ -1761,7 +1812,6 @@ export function registerNoorIslamicLibraryRoutes(
           language: cleanLang,
           year: new Date().getFullYear().toString(),
           source: 'Open Access',
-          rightsNote: '用户本地导入的个人 EPUB 电子书',
           externalReadUrl: localUrl,
           epubUrl: localUrl,
           formatType: 'epub',
@@ -1788,8 +1838,8 @@ export function registerNoorIslamicLibraryRoutes(
         });
       }
 
-      if (buf.byteLength < 512 || !buf.subarray(0, 8).toString('ascii').includes('%PDF')) {
-        return res.status(400).json({ success: false, error: '上传的文件不是标准 PDF、Markdown、TXT 或 EPUB 格式。' });
+      if (buf.byteLength < 64 || !isPdfBinary) {
+        return res.status(400).json({ success: false, error: '上传的文件内容无法识别为可存储格式。' });
       }
 
       const storedFilename = `upload_${hash}.pdf`;

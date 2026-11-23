@@ -19,7 +19,7 @@ import { CinematicIntro } from './components/intro/CinematicIntro.tsx';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
-import { PromoFilmModal } from './components/promo/PromoFilmModal.tsx';
+import { PromoFilmModal } from './components/brand/PromoFilmModal.tsx';
 import { PlayerProvider } from './music/PlayerContext.tsx';
 import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifications.ts';
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
@@ -925,7 +925,7 @@ export default function App() {
         isOpen={isPromoFilmOpen}
         onClose={() => setIsPromoFilmOpen(false)}
         lang={lang}
-        onJumpToFeature={(tab) => navigateToTab(tab)}
+        onJumpToFeature={(tab: string) => navigateToTab(tab)}
       />
       <FloatingCommWidget
         lang={lang}

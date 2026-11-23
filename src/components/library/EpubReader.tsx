@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Copy,
   Highlighter,
+  Languages,
   List,
   Loader2,
   Maximize,
@@ -16,12 +17,15 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Send,
   SlidersHorizontal,
+  Sparkles,
   StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
 import { Book, Language } from '../../types/index.ts';
+import { CleanReadingProse } from './CleanReadingProse.tsx';
 import {
   DEFAULT_READER_PREFS,
   READER_BG_PRESETS,
@@ -272,7 +276,16 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     editingNote: boolean;
   } | null>(null);
   const [copiedNotice, setCopiedNotice] = useState(false);
-  const [aiPopup, setAiPopup] = useState<{ text: string; answer: string; loading: boolean; error: string } | null>(null);
+  // ONE AI Reading Companion for EPUB
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiTab, setAiTab] = useState<'explain' | 'qa' | 'summary'>('explain');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiExplainText, setAiExplainText] = useState('');
+  const [aiQuestionInput, setAiQuestionInput] = useState('');
+  const [aiQaHistory, setAiQaHistory] = useState<Array<{ q: string; a: string }>>([]);
+  const [aiSummaryText, setAiSummaryText] = useState('');
+  const [selectionTranslation, setSelectionTranslation] = useState<{ loading: boolean; text: string } | null>(null);
 
   // Keep refs of dynamic values for epub.js event handlers without recreating rendition
   const prefsRef = useRef(prefs);
@@ -367,6 +380,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
   // Load server annotations (bookmarks & highlights) when available
   useEffect(() => {
+    if (book.id.startsWith('local_')) return;
     let cancelled = false;
     fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`)
       .then((r) => (r.ok ? r.json() : null))
@@ -597,7 +611,9 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
       }
       // Rights/connector metadata may be incomplete for legitimate open EPUBs.
       // The server-side proxy enforces approved hosts, size limits, and ZIP validation.
-      const isLocalVault = /^\/api\/library\/local-epubs\/[a-zA-Z0-9_-]+\.epub$/.test(book.epubUrl || '');
+      const isLocalVault =
+        (book.epubUrl || '').startsWith('blob:') ||
+        /^\/api\/library\/local-epubs\/[a-zA-Z0-9_-]+\.epub$/.test(book.epubUrl || '');
       if (!isLocalVault) {
         try {
           const u = new URL(book.epubUrl);
@@ -617,17 +633,25 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
       try {
         const ePub = (await import('epubjs')).default;
+        const isBlobUrl = (book.epubUrl || '').startsWith('blob:');
         const proxyUrl = `/api/library/epub-proxy?bookId=${encodeURIComponent(book.id)}`;
 
-        // Fast path: fetch EPUB bytes directly so first render isn't blocked by epub.js internal loader behavior.
+        // Fast path: fetch EPUB bytes directly (including local blob URLs) so first render is never blocked.
         let bookObj: any;
-        try {
-          const resp = await fetch(proxyUrl, { credentials: 'include' });
-          if (!resp.ok) throw new Error(`EPUB proxy ${resp.status}`);
+        if (isBlobUrl) {
+          const resp = await fetch(book.epubUrl);
+          if (!resp.ok) throw new Error(`Blob EPUB ${resp.status}`);
           const buf = await resp.arrayBuffer();
           bookObj = ePub(buf);
-        } catch {
-          bookObj = ePub(proxyUrl);
+        } else {
+          try {
+            const resp = await fetch(proxyUrl, { credentials: 'include' });
+            if (!resp.ok) throw new Error(`EPUB proxy ${resp.status}`);
+            const buf = await resp.arrayBuffer();
+            bookObj = ePub(buf);
+          } catch {
+            bookObj = ePub(proxyUrl);
+          }
         }
         localBook = bookObj;
 
@@ -927,11 +951,13 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         return;
       }
       if (event.key === 'Escape') {
-        if (selectionPopup || settingsOpen || searchOpen || sidebarOpen) {
+        if (selectionPopup || settingsOpen || searchOpen || sidebarOpen || aiDrawerOpen) {
           setSelectionPopup(null);
+          setSelectionTranslation(null);
           setSettingsOpen(false);
           setSearchOpen(false);
           setSidebarOpen(false);
+          setAiDrawerOpen(false);
           return;
         }
         event.preventDefault();
@@ -956,7 +982,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         if (returnFocusRef.current?.isConnected) returnFocusRef.current.focus();
       });
     };
-  }, [closeReader, effectiveFlow, handleLeftEdgeAction, handleRightEdgeAction, selectionPopup, settingsOpen, searchOpen, sidebarOpen]);
+  }, [closeReader, effectiveFlow, handleLeftEdgeAction, handleRightEdgeAction, selectionPopup, settingsOpen, searchOpen, sidebarOpen, aiDrawerOpen]);
 
   // Bookmark toggle for current CFI
   const isCurrentBookmarked = useMemo(
@@ -984,7 +1010,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         bookmarks: nextList,
         updatedAt: new Date().toISOString(),
       });
-      if (!existing.id.startsWith('bm_')) {
+      if (!existing.id.startsWith('bm_') && !book.id.startsWith('local_')) {
         void fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations/${encodeURIComponent(existing.id)}`, {
           method: 'DELETE',
         }).catch(() => {});
@@ -1016,6 +1042,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
       bookmarks: nextList,
       updatedAt: new Date().toISOString(),
     });
+    if (book.id.startsWith('local_')) return;
     void fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1068,6 +1095,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         // ignore
       }
 
+      if (book.id.startsWith('local_')) return;
       void fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1094,30 +1122,6 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     },
     [selectionPopup, currentChapterTitle, highlights, book.id, renderHighlightsOnRendition]
   );
-
-  const explainSelectionWithAi = useCallback(async (selectedText: string) => {
-    const text = selectedText.trim();
-    if (!text) return;
-    setAiPopup({ text, answer: '', loading: true, error: '' });
-    try {
-      const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chapterId: currentChapterTitle || 'epub_selection',
-          selectedText: text,
-          replyLanguage: isZh ? 'zh' : lang || 'en',
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || (isZh ? 'AI 解读暂时不可用。' : 'AI explanation unavailable.'));
-      }
-      setAiPopup({ text, answer: String(data?.message?.content || ''), loading: false, error: '' });
-    } catch (err: any) {
-      setAiPopup({ text, answer: '', loading: false, error: err?.message || (isZh ? 'AI 解读失败。' : 'AI explanation failed.') });
-    }
-  }, [book.id, currentChapterTitle, isZh, lang]);
 
   const deleteHighlight = useCallback(
     (item: EpubHighlightItem) => {
@@ -1215,7 +1219,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     }
   }, [locationsReady]);
 
-  const anyOverlayOpen = sidebarOpen || settingsOpen || searchOpen || Boolean(selectionPopup);
+  const anyOverlayOpen = sidebarOpen || settingsOpen || searchOpen || aiDrawerOpen || Boolean(selectionPopup);
   const showChrome = chromeVisible || anyOverlayOpen || loading || Boolean(error);
 
   return (
@@ -1326,6 +1330,24 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Aa</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAiDrawerOpen((v) => !v);
+              setSettingsOpen(false);
+              setSearchOpen(false);
+            }}
+            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition hover:opacity-85 cursor-pointer"
+            style={{
+              background: aiDrawerOpen ? 'linear-gradient(135deg, #0284c7, #06b6d4)' : palette.surface,
+              color: aiDrawerOpen ? '#ffffff' : palette.ink,
+            }}
+            title={isZh ? 'ONE AI 智能伴读与翻译' : 'ONE AI Reading'}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#0284c7]" style={aiDrawerOpen ? { color: '#ffffff' } : undefined} />
+            <span>ONE AI</span>
           </button>
 
           <button
@@ -1976,6 +1998,66 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  onClick={() => {
+                    const txt = selectionPopup.text.trim();
+                    if (!txt) return;
+                    setSelectionTranslation({ loading: true, text: '' });
+                    void fetch('/api/library/ai/translate', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        text: txt.slice(0, 3600),
+                        targetLang: isZh ? 'zh' : 'en',
+                        bookTitle: book.title,
+                      }),
+                    })
+                      .then((r) => r.json())
+                      .then((d) => {
+                        setSelectionTranslation({
+                          loading: false,
+                          text: d?.success && d.translation ? d.translation : d?.error || '翻译失败，请重试。',
+                        });
+                      })
+                      .catch(() => setSelectionTranslation({ loading: false, text: '网络波动，请稍后重试。' }));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <Languages className="h-3.5 w-3.5" />
+                  <span>{isZh ? '翻译' : 'Translate'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const txt = selectionPopup.text.trim();
+                    if (!txt) return;
+                    setAiDrawerOpen(true);
+                    setAiTab('explain');
+                    setAiLoading(true);
+                    setAiError('');
+                    void fetch('/api/library/ai/deep-explain', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
+                        passage: txt.slice(0, 4200),
+                        lang: isZh ? 'zh' : 'en',
+                      }),
+                    })
+                      .then((r) => r.json())
+                      .then((d) => {
+                        if (d?.success && d.explanation) setAiExplainText(d.explanation);
+                        else setAiError(d?.error || 'AI 精讲暂时不可用。');
+                      })
+                      .catch(() => setAiError('网络波动，请稍后重试。'))
+                      .finally(() => setAiLoading(false));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0284c7] px-2 py-1 text-xs font-semibold text-white cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{isZh ? 'AI 精讲' : 'AI Explain'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     setSelectionPopup((prev) => (prev ? { ...prev, editingNote: !prev.editingNote } : null))
                   }
@@ -1993,6 +2075,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                     setCopiedNotice(true);
                     window.setTimeout(() => setCopiedNotice(false), 1400);
                     setSelectionPopup(null);
+                    setSelectionTranslation(null);
                   }}
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                 >
@@ -2001,13 +2084,30 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectionPopup(null)}
+                  onClick={() => {
+                    setSelectionPopup(null);
+                    setSelectionTranslation(null);
+                  }}
                   className="p-1 opacity-60 hover:opacity-100 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
+
+            {selectionTranslation && (
+              <div className="rounded-xl border p-2.5 text-xs leading-relaxed" style={{ borderColor: palette.border, backgroundColor: palette.surface }}>
+                <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#0284c7]">
+                  <span>{isZh ? 'AI 段落译文' : 'AI Translation'}</span>
+                  <button type="button" onClick={() => setSelectionTranslation(null)} className="cursor-pointer opacity-70 hover:opacity-100"><X className="h-3 w-3" /></button>
+                </div>
+                {selectionTranslation.loading ? (
+                  <div className="flex items-center gap-1.5 py-1 opacity-75"><Loader2 className="h-3.5 w-3.5 animate-spin" /><span>{isZh ? '正在翻译…' : 'Translating…'}</span></div>
+                ) : (
+                  <CleanReadingProse compact text={selectionTranslation.text} mutedColor={palette.muted} accentColor="#0284c7" />
+                )}
+              </div>
+            )}
 
             {selectionPopup.editingNote && (
               <div className="flex items-center gap-1.5">
@@ -2032,38 +2132,281 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        )}
 
-            <div className="flex justify-end">
+        {/* Right-Side Unified ONE AI Side Sheet for EPUB */}
+        {aiDrawerOpen && (
+          <aside
+            className="absolute inset-y-0 right-0 z-40 flex w-[min(94vw,390px)] flex-col border-l shadow-2xl lg:static lg:shadow-none"
+            style={{
+              backgroundColor: palette.bg,
+              borderColor: palette.border,
+              color: palette.ink,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: palette.border }}>
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#0284c7]" />
+                <span className="text-xs font-semibold">ONE AI 智能阅读</span>
+              </div>
               <button
                 type="button"
-                onClick={() => { const text = selectionPopup.text; setSelectionPopup(null); void explainSelectionWithAi(text); }}
-                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 px-3 py-1.5 text-xs font-semibold text-slate-950 cursor-pointer"
+                onClick={() => setAiDrawerOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg cursor-pointer opacity-70 hover:opacity-100"
               >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>{isZh ? 'AI 解读' : 'AI Explain'}</span>
+                <X className="h-4 w-4" />
               </button>
             </div>
-          </div>
+
+            <div className="grid grid-cols-3 gap-1 border-b px-3 py-2" style={{ borderColor: palette.border }}>
+              {[
+                { id: 'explain' as const, label: isZh ? 'AI 精讲' : 'Explain' },
+                { id: 'qa' as const, label: isZh ? '全书问答' : 'Q&A' },
+                { id: 'summary' as const, label: isZh ? 'AI 总结' : 'Summary' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setAiTab(t.id)}
+                  className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium transition"
+                  style={{
+                    backgroundColor: aiTab === t.id ? '#0284c7' : 'transparent',
+                    color: aiTab === t.id ? '#ffffff' : palette.muted,
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-4 py-3.5 text-xs leading-relaxed">
+              {(() => {
+                const extractCurrentChapterText = (): string => {
+                  try {
+                    const contents = renditionRef.current?.getContents?.() || [];
+                    const joined = contents
+                      .map((c: any) => String(c?.document?.body?.innerText || c?.document?.body?.textContent || '').trim())
+                      .filter(Boolean)
+                      .join('\n\n');
+                    return joined.slice(0, 5200) || currentChapterTitle || book.title;
+                  } catch {
+                    return currentChapterTitle || book.title;
+                  }
+                };
+
+                const runExplain = async (customQ?: string) => {
+                  const passage = selectionPopup?.text?.trim() || extractCurrentChapterText();
+                  setAiLoading(true);
+                  setAiError('');
+                  try {
+                    const res = await fetch('/api/library/ai/deep-explain', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
+                        passage,
+                        question: customQ || undefined,
+                        lang: isZh ? 'zh' : 'en',
+                      }),
+                    });
+                    const d = await res.json();
+                    if (d?.success && d.explanation) {
+                      setAiExplainText(d.explanation);
+                      if (customQ) setAiQuestionInput('');
+                    } else {
+                      setAiError(d?.error || 'AI 精讲暂时不可用。');
+                    }
+                  } catch {
+                    setAiError('网络波动，请稍后重试。');
+                  } finally {
+                    setAiLoading(false);
+                  }
+                };
+
+                const runSummary = async () => {
+                  const content = extractCurrentChapterText();
+                  setAiLoading(true);
+                  setAiError('');
+                  try {
+                    const res = await fetch('/api/library/ai/summarize', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
+                        scope: 'chapter',
+                        content,
+                        lang: isZh ? 'zh' : 'en',
+                      }),
+                    });
+                    const d = await res.json();
+                    if (d?.success && d.summary) setAiSummaryText(d.summary);
+                    else setAiError(d?.error || '总结生成失败。');
+                  } catch {
+                    setAiError('网络波动，请稍后重试。');
+                  } finally {
+                    setAiLoading(false);
+                  }
+                };
+
+                return (
+                  <>
+                    {aiTab === 'explain' && (
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <span className="truncate text-[11px]" style={{ color: palette.muted }}>
+                          {currentChapterTitle || book.title}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => void runExplain()}
+                          className="shrink-0 cursor-pointer rounded-lg bg-[#0284c7] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-40"
+                        >
+                          {aiLoading ? (isZh ? '精讲中…' : 'Analyzing…') : isZh ? '精讲当前章' : 'Explain Section'}
+                        </button>
+                      </div>
+                    )}
+                    {aiTab === 'summary' && (
+                      <div className="mb-3 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => void runSummary()}
+                          className="cursor-pointer rounded-lg bg-[#0284c7] px-3 py-1.5 text-[11px] font-medium text-white disabled:opacity-40"
+                        >
+                          {aiLoading ? (isZh ? '提炼中…' : 'Summarizing…') : isZh ? '生成本章核心提要' : 'Summarize Chapter'}
+                        </button>
+                      </div>
+                    )}
+                    {aiLoading ? (
+                      <div className="flex flex-col items-center justify-center gap-2.5 py-10 text-center" style={{ color: palette.muted }}>
+                        <Loader2 className="h-5 w-5 animate-spin text-[#0284c7]" />
+                        <span>{isZh ? 'ONE AI 正在研读章节上下文…' : 'Analyzing chapter context…'}</span>
+                      </div>
+                    ) : aiError ? (
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-500">{aiError}</div>
+                    ) : aiTab === 'explain' ? (
+                      aiExplainText ? (
+                        <CleanReadingProse text={aiExplainText} mutedColor={palette.muted} accentColor="#0284c7" />
+                      ) : (
+                        <p style={{ color: palette.muted }}>
+                          {isZh
+                            ? '点击上方「精讲当前章」，或在正文中划选任意段落点击「AI 精讲」，即可获取结构化背景解析、重点词汇与深层脉络。'
+                            : 'Click Explain Section or select any text to ask ONE AI.'}
+                        </p>
+                      )
+                    ) : aiTab === 'qa' ? (
+                      <div className="space-y-3">
+                        {aiQaHistory.length === 0 && (
+                          <p style={{ color: palette.muted }}>
+                            {isZh ? '围绕正在阅读的 EPUB 章节内容向 ONE AI 提问。' : 'Ask anything about the chapter you are reading.'}
+                          </p>
+                        )}
+                        {aiQaHistory.map((turn, idx) => (
+                          <div key={idx} className="space-y-1.5">
+                            <div className="rounded-xl px-3 py-2 font-medium" style={{ backgroundColor: palette.surface }}>
+                              问：{turn.q}
+                            </div>
+                            <CleanReadingProse text={turn.a} mutedColor={palette.muted} accentColor="#0284c7" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : aiSummaryText ? (
+                      <CleanReadingProse text={aiSummaryText} mutedColor={palette.muted} accentColor="#0284c7" />
+                    ) : (
+                      <p style={{ color: palette.muted }}>
+                        {isZh ? '点击「生成本章核心提要」快速提炼当前章节精华。' : 'Generate a structured summary of this chapter.'}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+
+            {aiTab !== 'summary' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = aiQuestionInput.trim();
+                  if (!q || aiLoading) return;
+                  const contents = renditionRef.current?.getContents?.() || [];
+                  const ctxText = contents
+                    .map((c: any) => String(c?.document?.body?.innerText || c?.document?.body?.textContent || '').trim())
+                    .filter(Boolean)
+                    .join('\n\n')
+                    .slice(0, 5200) || currentChapterTitle || book.title;
+                  setAiLoading(true);
+                  setAiError('');
+                  if (aiTab === 'qa') {
+                    void fetch('/api/library/ai/book-qa', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        title: book.title,
+                        question: q,
+                        currentPageText: ctxText,
+                        bookChunks: [{ page: 1, text: ctxText }],
+                        lang: isZh ? 'zh' : 'en',
+                      }),
+                    })
+                      .then((r) => r.json())
+                      .then((d) => {
+                        if (d?.success && d.answer) {
+                          setAiQaHistory((prev) => [...prev, { q, a: d.answer }]);
+                          setAiQuestionInput('');
+                        } else {
+                          setAiError(d?.error || '问答暂时不可用。');
+                        }
+                      })
+                      .catch(() => setAiError('网络波动，请稍后重试。'))
+                      .finally(() => setAiLoading(false));
+                  } else {
+                    void fetch('/api/library/ai/deep-explain', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
+                        passage: ctxText,
+                        question: q,
+                        lang: isZh ? 'zh' : 'en',
+                      }),
+                    })
+                      .then((r) => r.json())
+                      .then((d) => {
+                        if (d?.success && d.explanation) {
+                          setAiExplainText(d.explanation);
+                          setAiQuestionInput('');
+                        } else {
+                          setAiError(d?.error || 'AI 精讲暂时不可用。');
+                        }
+                      })
+                      .catch(() => setAiError('网络波动，请稍后重试。'))
+                      .finally(() => setAiLoading(false));
+                  }
+                }}
+                className="flex items-center gap-1.5 border-t p-3"
+                style={{ borderColor: palette.border }}
+              >
+                <input
+                  type="text"
+                  value={aiQuestionInput}
+                  onChange={(e) => setAiQuestionInput(e.target.value)}
+                  placeholder={aiTab === 'qa' ? (isZh ? '结合当前章节提问…' : 'Ask about this chapter…') : isZh ? '针对当前页追问…' : 'Ask follow-up…'}
+                  className="h-9 flex-1 rounded-xl border bg-transparent px-3 text-xs outline-none"
+                  style={{ borderColor: palette.border, color: palette.ink }}
+                />
+                <button
+                  type="submit"
+                  disabled={aiLoading || !aiQuestionInput.trim()}
+                  className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#0284c7] text-white disabled:opacity-40"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            )}
+          </aside>
         )}
       </div>
-
-      {/* Slim Bottom Progress Scrubber & RTL-Aware Navigation Bar */}
-        {aiPopup && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.35)' }} onClick={() => !aiPopup.loading && setAiPopup(null)}>
-            <div className="w-full max-w-2xl max-h-[75vh] overflow-hidden rounded-2xl border shadow-2xl" style={{ backgroundColor: palette.paper, borderColor: palette.border, color: palette.ink }} onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.border }}>
-                <div className="text-sm font-semibold">{isZh ? 'AI 解读' : 'AI Explanation'}</div>
-                <button type="button" onClick={() => !aiPopup.loading && setAiPopup(null)} className="p-1 opacity-60 hover:opacity-100 cursor-pointer"><X className="h-4 w-4" /></button>
-              </div>
-              <div className="p-4 overflow-y-auto max-h-[calc(75vh-56px)] space-y-3 text-sm leading-relaxed">
-                <div className="text-xs opacity-70 line-clamp-3">{aiPopup.text}</div>
-                {aiPopup.loading && <div className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{isZh ? 'AI 正在解读…' : 'Explaining…'}</div>}
-                {aiPopup.error && <div className="text-red-500 text-xs">{aiPopup.error}</div>}
-                {aiPopup.answer && <div className="whitespace-pre-wrap">{aiPopup.answer}</div>}
-              </div>
-            </div>
-          </div>
-        )}
 
       <footer
         className={`shrink-0 z-30 flex items-center justify-between gap-3 px-4 min-h-[46px] border-t text-xs select-none transition-all duration-200 ${
