@@ -14,8 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      NODE_ENV: production
-      EARTH_ONE_SERVE_DIST: 'true'
       SITE_URL: ${{ vars.SITE_URL || 'https://www.xn--dqry4os3s3gb.com' }}
 
     steps:
@@ -48,7 +46,7 @@ jobs:
           [ "$missing" -eq 0 ]
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --include=dev
 
       - name: TypeScript check
         run: npx tsc --noEmit
