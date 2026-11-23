@@ -1,0 +1,12 @@
+{$SITE_DOMAIN::80} {
+	encode zstd gzip
+
+	# Reverse proxy HTTP + WebSocket + large EPUB/PDF uploads to EARTH ONE Node server
+	reverse_proxy earthone:10000 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		flush_interval -1
+	}
+}

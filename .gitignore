@@ -18,7 +18,9 @@ tmp/
 dev-dist/
 .aistudio/
 data/pdfs/
+data/epubs/
 data/vocabulary_bank.json
 public/assets/aistudio/
+var_data/
 
 

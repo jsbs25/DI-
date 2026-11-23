@@ -1761,6 +1761,7 @@ export function registerNoorIslamicLibraryRoutes(
           language: cleanLang,
           year: new Date().getFullYear().toString(),
           source: 'Open Access',
+          rightsNote: '用户本地导入的个人 EPUB 电子书',
           externalReadUrl: localUrl,
           epubUrl: localUrl,
           formatType: 'epub',
@@ -1934,8 +1935,9 @@ export function registerNoorIslamicLibraryRoutes(
     if (!/^[a-zA-Z0-9_-]+\.epub$/.test(rawName)) {
       return res.status(400).json({ success: false, error: 'Invalid filename' });
     }
-    const filePath = path.join(EPUB_VAULT_DIR, rawName);
-    if (!fs.existsSync(filePath)) {
+    const vaultRoot = path.resolve(EPUB_VAULT_DIR);
+    const filePath = path.resolve(vaultRoot, rawName);
+    if (!filePath.startsWith(vaultRoot + path.sep) || !fs.existsSync(filePath)) {
       return res.status(404).json({ success: false, error: 'EPUB file not found' });
     }
     const wantsDownload = req.query.download === '1' || req.query.download === 'true';

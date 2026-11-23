@@ -1,0 +1,56 @@
+# EARTH ONE — Mainland China / Hong Kong Direct-Access Docker Compose
+# Usage:
+#   1. Copy .env.example to .env and fill SITE_DOMAIN, APP_URL, DEEPSEEK_API_KEY, SMTP_USER, SMTP_PASS
+#   2. Mainland China server build:
+#        NPM_REGISTRY=https://registry.npmmirror.com docker compose -f docker-compose.china.yml up -d --build
+#   3. Hong Kong / Singapore server build:
+#        docker compose -f docker-compose.china.yml up -d --build
+
+services:
+  earthone:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_BASE: /
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    container_name: earthone-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      EARTH_ONE_SERVE_DIST: "true"
+      TRUST_PROXY: "1"
+      PORT: "10000"
+      EARTH_ONE_DATA_DIR: /var/data/server_data
+      EARTH_ONE_DATA_FILE: /var/data/server_data.json
+      EARTH_ONE_DISCOVERY_DB_FILE: /var/data/server_data/discovery.db
+    volumes:
+      - ./var_data:/var/data
+      - ./var_data/epubs:/app/data/epubs
+      - ./var_data/pdfs:/app/data/pdfs
+    expose:
+      - "10000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:10000/api/auth/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: earthone-caddy
+    restart: unless-stopped
+    depends_on:
+      - earthone
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-:80}
+    volumes:
+      - ./deploy/china/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./var_data/caddy_data:/data
+      - ./var_data/caddy_config:/config

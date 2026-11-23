@@ -342,8 +342,9 @@ function resolveSmtpConfig(): ResolvedSmtpConfig | null {
   const portEnv = String(process.env.SMTP_PORT || '').trim();
   const portPinned = Boolean(portEnv && /^\d+$/.test(portEnv) && Number(portEnv) > 0 && Number(portEnv) <= 65535);
   let port = portPinned ? Number(portEnv) : 0;
-  const secureEnv = String(process.env.SMTP_SECURE || '').trim().toLowerCase();
-  let secure = secureEnv === 'true' || secureEnv === '1';
+  const rawSecureEnv = String(process.env.SMTP_SECURE || '').trim().toLowerCase();
+  const hasExplicitSecure = rawSecureEnv === 'true' || rawSecureEnv === '1' || rawSecureEnv === 'false' || rawSecureEnv === '0';
+  let secure = rawSecureEnv === 'true' || rawSecureEnv === '1';
 
   // Auto-detect QQ Mail / Gmail / 163 / Outlook SMTP hosts when user/pass are supplied
   if (!host && user) {
@@ -351,19 +352,19 @@ function resolveSmtpConfig(): ResolvedSmtpConfig | null {
     if (lowerUser.endsWith('@qq.com') || lowerUser.endsWith('@foxmail.com') || lowerUser.endsWith('@vip.qq.com')) {
       host = 'smtp.qq.com';
       if (!port) port = 465;
-      if (!secureEnv) secure = true;
+      if (!hasExplicitSecure) secure = true;
     } else if (lowerUser.endsWith('@gmail.com') || lowerUser.endsWith('@googlemail.com')) {
       host = 'smtp.gmail.com';
       if (!port) port = 465;
-      if (!secureEnv) secure = true;
+      if (!hasExplicitSecure) secure = true;
     } else if (lowerUser.endsWith('@163.com') || lowerUser.endsWith('@126.com')) {
       host = lowerUser.endsWith('@126.com') ? 'smtp.126.com' : 'smtp.163.com';
       if (!port) port = 465;
-      if (!secureEnv) secure = true;
+      if (!hasExplicitSecure) secure = true;
     } else if (lowerUser.endsWith('@outlook.com') || lowerUser.endsWith('@hotmail.com') || lowerUser.endsWith('@live.com')) {
       host = 'smtp-mail.outlook.com';
       if (!port) port = 587;
-      if (!secureEnv) secure = false;
+      if (!hasExplicitSecure) secure = false;
     }
   }
 
@@ -380,7 +381,7 @@ function resolveSmtpConfig(): ResolvedSmtpConfig | null {
   const pass = isGmailHost ? rawPass.replace(/\s+/g, '') : rawPass;
 
   if (!port) port = secure ? 465 : 587;
-  if (!secureEnv && port === 465) secure = true;
+  if (!hasExplicitSecure && port === 465) secure = true;
 
   const rawFromEnv = sanitizeHeaderValue(process.env.MAIL_FROM || '');
   const rawFrom = (!isPlaceholderSecret(rawFromEnv) && rawFromEnv.includes('@')) ? rawFromEnv : user;
