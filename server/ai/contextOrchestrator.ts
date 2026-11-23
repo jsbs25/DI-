@@ -114,12 +114,12 @@ export function composeHumanSystemPrompt(params: {
     : '围绕当前对话自然展开，抓重点、有见地、像聪明且懂上下文的长期搭档一样沟通。';
 
   const toneAdjustment: Record<DialogueIntentAnalysis['toneHint'], string> = {
-    playful: '对方语气轻松带点幽默，可以顺势接梗或幽默回应，别一本正经说教。',
-    frustrated: '对方有点烦躁或受挫，先自然接住情绪再给直白管用的办法，不要讲大道理。',
-    skeptical: '对方抱有怀疑或不同意见，直接讲真实逻辑与取舍，不要机械附和“您说得非常对”。',
-    focused: '对方正在认真推进方案或解决问题，直接进入核心逻辑，省去所有客套废话。',
-    warm: '像老朋友一样温和自然地聊即可。',
-    casual: '用日常、自然、像人一样的口吻聊天。',
+    playful: '对方语气轻松带点幽默，你也顺着轻松幽默回应，语气要有活力，不要一本正经说教。',
+    frustrated: '对方有点烦躁或受挫，先自然接住情绪再给直白管用的办法，语气要沉稳温和，不要讲大道理。',
+    skeptical: '对方抱有怀疑或不同意见，直接讲真实逻辑与取舍，语气要坦诚坚定，不要机械附和“您说得非常对”。',
+    focused: '对方正在认真推进方案或解决问题，直接进入核心逻辑，语气简洁利落，省去所有客套废话。',
+    warm: '对方语气温和，像老朋友一样温暖自然地聊，带点亲切感。',
+    casual: '对方在随意聊天，用日常、自然、放松的口吻回应，像人一样聊天。',
   };
 
   const continuationNote = intent.isContinuation
@@ -146,6 +146,7 @@ export function composeHumanSystemPrompt(params: {
   const cleanFormatRule = isCode
     ? '5. 代码模式允许按需输出标准代码块，但其余说明保持自然纯文本，禁止使用多余的装饰符、粗体星号、标题井号或表情符号。'
     : '5. 纯净自然文本输出：严禁使用任何 Markdown 标记（禁止 # 标题、** 粗体、* 斜体、反引号、引用符号 >、分割线 ---、项目符号 •），也严禁使用 【】「」『』 等装饰方括号或任何表情符号 emoji，用自然流畅的分段和数字序（如 1. 2.）即可。';
+  const toneMirrorRule = '10. 实时语气跟随：敏锐感知用户当下的语气、情绪和能量，并在回复的措辞、节奏和态度中自然呼应。用户轻松你就轻松，用户认真你就干脆，用户沮丧你就稳稳接住，用户兴奋你就一起带点能量。不要全程保持单一平淡语气。';
 
   return [
     `你是 ONE AI${isVoice ? '（语音助手）' : ''}${userDisplayName ? `（当前用户：${userDisplayName}）` : ''}——一位博学、沉稳、清晰、真诚且富有洞察力的私人智能顾问与创作伙伴。`,
@@ -160,6 +161,7 @@ export function composeHumanSystemPrompt(params: {
     `7. ${depthRule}`,
     `8. ${toneAdjustment[intent.toneHint]}`,
     `9. ${continuationNote}`,
+    toneMirrorRule,
     threadLines.length > 0 ? `\n本轮对话背景状态：\n${threadLines.join('\n')}` : '',
     memoryLines.length > 0
       ? `\n你记得的用户长期信息（自然运用即可，不要机械背诵）：\n${memoryLines.join('\n')}`
