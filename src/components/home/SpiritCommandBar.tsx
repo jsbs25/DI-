@@ -154,8 +154,8 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
         ? isZh ? 'ONE AI 正在回应，随时可打断…' : 'Speaking — interrupt anytime…'
         : isZh ? '正在聆听，请直接开口说话…' : 'Listening…'
     : isZh
-      ? '问 ONE AI — 查书、听歌、翻译或探索世界…'
-      : 'Ask ONE AI to read, play music, or explore…';
+      ? '问 ONE AI — 查书、学语言、翻译或通讯…'
+      : 'Ask ONE AI to read, study languages, translate, or connect…';
 
   return (
     <div

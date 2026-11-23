@@ -421,6 +421,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   // Personal Vocabulary Bank
   const [vocabItems, setVocabItems] = useState<SavedVocabItem[]>([]);
   const [vocabLoading, setVocabLoading] = useState(false);
+  const [editingPageInline, setEditingPageInline] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
@@ -1581,6 +1582,22 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       style={{ backgroundColor: palette.bg, color: palette.ink }}
       data-testid="pdf-ebook-reader"
     >
+      {/* Ultra-Thin Continuous Reading Progress Ribbon (visible even in immersive mode) */}
+      <div
+        className="pointer-events-none fixed inset-x-0 top-0 z-[80] h-[2px] bg-transparent"
+        aria-hidden="true"
+      >
+        <div
+          className="h-full transition-[width] duration-300 ease-out"
+          style={{
+            width: `${Math.max(1, Math.min(100, progressPct))}%`,
+            background: palette.isDark
+              ? 'linear-gradient(90deg, #0284c7, #38bdf8)'
+              : 'linear-gradient(90deg, #0284c7, #0ea5e9)',
+          }}
+        />
+      </div>
+
       {/* Minimal Apple Books-Grade Top Navigation Bar (auto-hides on tap in immersive reading) */}
       <header
         className={`shrink-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b transition-all duration-200 ${
@@ -3009,6 +3026,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           {!error && pdfProxy && viewMode === 'original' && (
             <PdfOriginalStage
               pdf={pdfProxy}
+              bookKey={bookKey}
               pageCount={pageCount}
               pageNumber={pageNumber}
               layout={normalizedLayout}
@@ -3486,38 +3504,66 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         )}
       </div>
 
-      {/* Subtle Bottom Progress & Page Navigation Bar (auto-hides in immersive reading) */}
+      {/* Precision Bottom Progress, Scrubber, Layout & Theme Bar (auto-hides in immersive reading) */}
       <footer
-        className={`shrink-0 z-30 flex items-center justify-between gap-3 px-4 min-h-[46px] border-t text-xs select-none transition-all duration-200 ${
+        className={`shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 min-h-[50px] border-t text-xs select-none transition-all duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
         }`}
         style={{
-          backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.72)' : 'rgba(244, 250, 255, 0.76)',
+          backgroundColor: palette.isDark ? 'rgba(7, 17, 34, 0.78)' : 'rgba(248, 251, 255, 0.84)',
           borderColor: palette.isDark ? 'rgba(125, 211, 252, 0.2)' : 'rgba(14, 165, 233, 0.2)',
-          paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))',
+          paddingBottom: 'max(0.3rem, env(safe-area-inset-bottom))',
           backdropFilter: 'blur(22px)',
           WebkitBackdropFilter: 'blur(22px)',
         }}
       >
-        <button
-          type="button"
-          disabled={isRtlReading ? pageNumber >= pageCount : pageNumber <= 1}
-          onClick={() =>
-            jumpToPage(
-              isRtlReading
-                ? Math.min(pageCount, pageNumber + (normalizedLayout === 'spread' ? 2 : 1))
-                : Math.max(1, pageNumber - (normalizedLayout === 'spread' ? 2 : 1))
-            )
-          }
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition disabled:opacity-35 cursor-pointer"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">
-            {isRtlReading ? (isZh ? '下一页' : 'Next') : isZh ? '上一页' : 'Prev'}
-          </span>
-        </button>
+        {/* Left: Prev Page + Quick Layout Mode Switcher (desktop) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            disabled={isRtlReading ? pageNumber >= pageCount : pageNumber <= 1}
+            onClick={() =>
+              jumpToPage(
+                isRtlReading
+                  ? Math.min(pageCount, pageNumber + (normalizedLayout === 'spread' ? 2 : 1))
+                  : Math.max(1, pageNumber - (normalizedLayout === 'spread' ? 2 : 1))
+              )
+            }
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 transition hover:bg-sky-500/10 disabled:opacity-35 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline whitespace-nowrap">
+              {isRtlReading ? (isZh ? '下一页' : 'Next') : isZh ? '上一页' : 'Prev'}
+            </span>
+          </button>
 
-        <div className="flex flex-1 max-w-md items-center gap-3">
+          <div
+            className="hidden lg:inline-flex items-center rounded-lg border p-0.5 text-[11px]"
+            style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+          >
+            {([
+              { id: 'single' as const, label: isZh ? '单页' : '1P' },
+              { id: 'spread' as const, label: isZh ? '双页' : '2P' },
+              { id: 'scroll' as const, label: isZh ? '滚动' : 'Scroll' },
+            ]).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => updatePrefs({ layoutMode: m.id })}
+                className="rounded-md px-2 py-0.5 font-medium transition cursor-pointer whitespace-nowrap"
+                style={{
+                  backgroundColor: normalizedLayout === m.id ? (palette.isDark ? 'rgba(56,189,248,0.22)' : '#0284c7') : 'transparent',
+                  color: normalizedLayout === m.id ? (palette.isDark ? '#7dd3fc' : '#ffffff') : palette.muted,
+                }}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Center: Smooth Page Scrubber + Click-to-Jump Page Counter + Remaining Time */}
+        <div className="flex flex-1 max-w-lg items-center gap-2.5 min-w-0">
           <input
             type="range"
             min={1}
@@ -3525,30 +3571,108 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             value={pageNumber}
             dir={isRtlReading ? 'rtl' : 'ltr'}
             onChange={(e) => jumpToPage(Number(e.target.value))}
-            className="flex-1 accent-[#0284c7] cursor-pointer"
+            aria-label={isZh ? '拖动切换页码' : 'Scrub page'}
+            className="flex-1 min-w-[70px] accent-[#0284c7] cursor-pointer"
           />
-          <span className="tabular-nums text-[11px] shrink-0" style={{ color: palette.muted }}>
-            {pageNumber} / {pageCount || 1} · {progressPct}%
-          </span>
+
+          {editingPageInline ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = parseInt(pageJumpInput, 10);
+                if (Number.isFinite(parsed)) {
+                  jumpToPage(parsed);
+                }
+                setEditingPageInline(false);
+              }}
+              className="flex items-center gap-1 shrink-0"
+            >
+              <input
+                type="number"
+                min={1}
+                max={Math.max(1, pageCount)}
+                value={pageJumpInput}
+                onChange={(e) => setPageJumpInput(e.target.value)}
+                onBlur={() => setEditingPageInline(false)}
+                autoFocus
+                className="w-14 rounded-md border px-1.5 py-0.5 text-center text-[11px] tabular-nums bg-transparent outline-none"
+                style={{ borderColor: '#0284c7', color: palette.ink }}
+              />
+              <span className="text-[11px] tabular-nums" style={{ color: palette.muted }}>
+                / {pageCount || 1}
+              </span>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setPageJumpInput(String(pageNumber));
+                setEditingPageInline(true);
+              }}
+              title={isZh ? '点击直接输入页码跳转' : 'Click to jump to a page'}
+              className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums transition hover:bg-sky-500/10 cursor-pointer shrink-0 whitespace-nowrap"
+              style={{ color: palette.muted }}
+            >
+              <span className="font-medium" style={{ color: palette.ink }}>
+                {pageNumber} / {pageCount || 1}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{progressPct}%</span>
+              {pageCount > pageNumber && (
+                <span className="hidden md:inline">
+                  · {isZh ? `约余 ${Math.max(1, Math.round((pageCount - pageNumber) * 1.4))} 分钟` : `~${Math.max(1, Math.round((pageCount - pageNumber) * 1.4))}m left`}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
-        <button
-          type="button"
-          disabled={isRtlReading ? pageNumber <= 1 : pageNumber >= pageCount}
-          onClick={() =>
-            jumpToPage(
-              isRtlReading
-                ? Math.max(1, pageNumber - (normalizedLayout === 'spread' ? 2 : 1))
-                : Math.min(pageCount, pageNumber + (normalizedLayout === 'spread' ? 2 : 1))
-            )
-          }
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition disabled:opacity-35 cursor-pointer"
-        >
-          <span className="hidden sm:inline">
-            {isRtlReading ? (isZh ? '上一页' : 'Prev') : isZh ? '下一页' : 'Next'}
-          </span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+        {/* Right: Quick Theme Dots + Next Page */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden md:flex items-center gap-1.5" role="group" aria-label={isZh ? '快捷主题' : 'Quick theme'}>
+            {([
+              { id: 'white' as const, color: '#FFFFFF', label: isZh ? '白纸' : 'White' },
+              { id: 'warm' as const, color: '#F5EFE2', label: isZh ? '羊皮纸' : 'Warm' },
+              { id: 'dark' as const, color: '#111827', label: isZh ? '暗夜' : 'Dark' },
+            ]).map((th) => {
+              const active = normalizeBgPreset(prefs.bgPreset) === th.id;
+              return (
+                <button
+                  key={th.id}
+                  type="button"
+                  onClick={() => updatePrefs({ bgPreset: th.id })}
+                  title={th.label}
+                  aria-label={th.label}
+                  className={`h-4 w-4 rounded-full border transition-transform cursor-pointer ${
+                    active ? 'scale-115 ring-2 ring-sky-400/80' : 'opacity-70 hover:opacity-100'
+                  }`}
+                  style={{
+                    backgroundColor: th.color,
+                    borderColor: th.id === 'dark' ? 'rgba(148,163,184,0.55)' : 'rgba(15,23,42,0.25)',
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={isRtlReading ? pageNumber <= 1 : pageNumber >= pageCount}
+            onClick={() =>
+              jumpToPage(
+                isRtlReading
+                  ? Math.max(1, pageNumber - (normalizedLayout === 'spread' ? 2 : 1))
+                  : Math.min(pageCount, pageNumber + (normalizedLayout === 'spread' ? 2 : 1))
+              )
+            }
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 transition hover:bg-sky-500/10 disabled:opacity-35 cursor-pointer"
+          >
+            <span className="hidden sm:inline whitespace-nowrap">
+              {isRtlReading ? (isZh ? '上一页' : 'Prev') : isZh ? '下一页' : 'Next'}
+            </span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </footer>
     </div>
   );

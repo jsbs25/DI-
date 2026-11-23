@@ -1,0 +1,892 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Layers,
+  Loader2,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
+import type { Language } from '../../types/index.ts';
+
+export type FlashcardLang = 'en' | 'ar' | 'es' | 'fr';
+
+export interface SrsFlashcard {
+  id: string;
+  front: string;
+  phonetic?: string;
+  back: string;
+  example?: string;
+  lang: FlashcardLang;
+  source: 'starter' | 'library' | 'custom';
+  bookTitle?: string;
+  // SM-2 state
+  repetitions: number;
+  intervalDays: number;
+  easeFactor: number;
+  dueAt: number;
+  lastReviewedAt?: number;
+}
+
+type SrsRating = 'again' | 'hard' | 'good' | 'easy';
+
+const SRS_STORAGE_KEY = 'earth_one_srs_flashcards_v1';
+const SRS_DAILY_STATS_KEY = 'earth_one_srs_daily_v1';
+
+const STARTER_CARDS: Array<Omit<SrsFlashcard, 'repetitions' | 'intervalDays' | 'easeFactor' | 'dueAt'>> = [
+  {
+    id: 'starter_en_1',
+    front: 'articulate',
+    phonetic: '/ɑːrˈtɪk.jə.lət/',
+    back: 'v. 清晰地表达；adj. 善于表达的，口齿伶俐的',
+    example: 'She was able to articulate her vision with remarkable clarity.',
+    lang: 'en',
+    source: 'starter',
+  },
+  {
+    id: 'starter_en_2',
+    front: 'resilient',
+    phonetic: '/rɪˈzɪl.jənt/',
+    back: 'adj. 有韧性的，能迅速复原的',
+    example: 'Small teams often prove remarkably resilient under pressure.',
+    lang: 'en',
+    source: 'starter',
+  },
+  {
+    id: 'starter_en_3',
+    front: 'nuance',
+    phonetic: '/ˈnjuː.ɑːns/',
+    back: 'n. 细微差别，微妙的语义或情感层次',
+    example: 'A skilled translator preserves the cultural nuance of the original text.',
+    lang: 'en',
+    source: 'starter',
+  },
+  {
+    id: 'starter_en_4',
+    front: 'ubiquitous',
+    phonetic: '/juːˈbɪk.wɪ.təs/',
+    back: 'adj. 无处不在的，随处可见的',
+    example: 'Smartphones have become ubiquitous in modern daily life.',
+    lang: 'en',
+    source: 'starter',
+  },
+  {
+    id: 'starter_en_5',
+    front: 'pragmatic',
+    phonetic: '/præɡˈmæt.ɪk/',
+    back: 'adj. 务实的，注重实效的',
+    example: 'We need a pragmatic approach that works within our current timeline.',
+    lang: 'en',
+    source: 'starter',
+  },
+  {
+    id: 'starter_ar_1',
+    front: 'السَّلَامُ عَلَيْكُمْ',
+    phonetic: 'as-salāmu ʿalaykum',
+    back: '愿和平降临于你（阿拉伯语最通用的礼貌问候）',
+    example: 'السَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللهِ وَبَرَكَاتُهُ',
+    lang: 'ar',
+    source: 'starter',
+  },
+  {
+    id: 'starter_ar_2',
+    front: 'المَعْرِفَةُ',
+    phonetic: 'al-maʿrifa',
+    back: 'n. 知识，学识，认知',
+    example: 'المَعْرِفَةُ نُورٌ يُضِيءُ الطَّرِيقَ — 知识是照亮前路的光芒。',
+    lang: 'ar',
+    source: 'starter',
+  },
+  {
+    id: 'starter_ar_3',
+    front: 'تَعَلَّمَ',
+    phonetic: 'taʿallama',
+    back: 'v. 学习，研习（第五式动词，词根 ع-ل-م）',
+    example: 'أُحِبُّ أَنْ أَتَعَلَّمَ لُغَاتٍ جَدِيدَةً — 我喜欢学习新语言。',
+    lang: 'ar',
+    source: 'starter',
+  },
+  {
+    id: 'starter_ar_4',
+    front: 'بِالتَّأْكِيدِ',
+    phonetic: 'bi-t-taʾkīd',
+    back: 'adv. 当然，毫无疑问',
+    example: 'هَلْ يُمْكِنُكَ مُسَاعَدَتِي؟ — بِالتَّأْكِيدِ!',
+    lang: 'ar',
+    source: 'starter',
+  },
+];
+
+function detectLang(text: string): FlashcardLang {
+  if (/[\u0600-\u06FF]/.test(text)) return 'ar';
+  return 'en';
+}
+
+function scheduleSm2(card: SrsFlashcard, rating: SrsRating, now: number): SrsFlashcard {
+  const dayMs = 24 * 60 * 60 * 1000;
+  let { repetitions, intervalDays, easeFactor } = card;
+
+  if (rating === 'again') {
+    repetitions = 0;
+    intervalDays = 0;
+    easeFactor = Math.max(1.3, easeFactor - 0.2);
+    return {
+      ...card,
+      repetitions,
+      intervalDays,
+      easeFactor,
+      dueAt: now + 10 * 60 * 1000, // 10 minutes
+      lastReviewedAt: now,
+    };
+  }
+
+  if (rating === 'hard') {
+    repetitions = Math.max(1, repetitions);
+    intervalDays = intervalDays <= 0 ? 1 : Math.max(1, Math.round(intervalDays * 1.2));
+    easeFactor = Math.max(1.3, easeFactor - 0.15);
+  } else if (rating === 'good') {
+    repetitions += 1;
+    if (repetitions === 1) intervalDays = 1;
+    else if (repetitions === 2) intervalDays = 4;
+    else intervalDays = Math.max(2, Math.round(intervalDays * easeFactor));
+  } else {
+    // easy
+    repetitions += 1;
+    if (repetitions === 1) intervalDays = 4;
+    else intervalDays = Math.max(4, Math.round(intervalDays * easeFactor * 1.3));
+    easeFactor = Math.min(2.8, easeFactor + 0.15);
+  }
+
+  return {
+    ...card,
+    repetitions,
+    intervalDays,
+    easeFactor,
+    dueAt: now + intervalDays * dayMs,
+    lastReviewedAt: now,
+  };
+}
+
+function previewIntervalLabel(card: SrsFlashcard, rating: SrsRating, isZh: boolean): string {
+  const next = scheduleSm2(card, rating, 0);
+  if (next.intervalDays === 0) return isZh ? '10 分钟' : '10m';
+  if (next.intervalDays === 1) return isZh ? '1 天' : '1d';
+  return isZh ? `${next.intervalDays} 天` : `${next.intervalDays}d`;
+}
+
+function loadCards(): SrsFlashcard[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SRS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {}
+  const now = Date.now();
+  return STARTER_CARDS.map((c) => ({
+    ...c,
+    repetitions: 0,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    dueAt: now,
+  }));
+}
+
+function recordTodayReview(): number {
+  if (typeof window === 'undefined') return 0;
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    const raw = window.localStorage.getItem(SRS_DAILY_STATS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const nextCount = parsed?.day === day ? Number(parsed.count || 0) + 1 : 1;
+    window.localStorage.setItem(SRS_DAILY_STATS_KEY, JSON.stringify({ day, count: nextCount }));
+    window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
+    return nextCount;
+  } catch {
+    return 1;
+  }
+}
+
+export function getTodaySrsStats(): { reviewedToday: number; dueCount: number; masteredCount: number; totalCount: number } {
+  if (typeof window === 'undefined') {
+    return { reviewedToday: 0, dueCount: 0, masteredCount: 0, totalCount: 0 };
+  }
+  const cards = loadCards();
+  const now = Date.now();
+  const day = new Date().toISOString().slice(0, 10);
+  let reviewedToday = 0;
+  try {
+    const raw = window.localStorage.getItem(SRS_DAILY_STATS_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed?.day === day) reviewedToday = Number(parsed.count || 0);
+  } catch {}
+  return {
+    reviewedToday,
+    dueCount: cards.filter((c) => c.dueAt <= now).length,
+    masteredCount: cards.filter((c) => c.repetitions >= 2).length,
+    totalCount: cards.length,
+  };
+}
+
+export function addCardToGlobalSrsDeck(input: {
+  front: string;
+  phonetic?: string;
+  back: string;
+  example?: string;
+  lang?: FlashcardLang;
+  source?: 'library' | 'custom';
+  bookTitle?: string;
+}): boolean {
+  if (typeof window === 'undefined' || !input.front.trim() || !input.back.trim()) return false;
+  const existing = loadCards();
+  const norm = input.front.trim().toLowerCase();
+  if (existing.some((c) => c.front.trim().toLowerCase() === norm)) return false;
+  const card: SrsFlashcard = {
+    id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    front: input.front.trim(),
+    phonetic: input.phonetic?.trim() || undefined,
+    back: input.back.trim(),
+    example: input.example?.trim() || undefined,
+    lang: input.lang || detectLang(input.front),
+    source: input.source || 'custom',
+    bookTitle: input.bookTitle,
+    repetitions: 0,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    dueAt: Date.now(),
+  };
+  try {
+    window.localStorage.setItem(SRS_STORAGE_KEY, JSON.stringify([card, ...existing]));
+    window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
+  const isZh = lang === 'zh';
+  const [cards, setCards] = useState<SrsFlashcard[]>(loadCards);
+  const [deckFilter, setDeckFilter] = useState<'all' | 'due' | 'library' | 'en' | 'ar'>('all');
+  const [mode, setMode] = useState<'review' | 'browse'>('review');
+  const [flipped, setFlipped] = useState(false);
+  const [syncingLibrary, setSyncingLibrary] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newFront, setNewFront] = useState('');
+  const [newPhonetic, setNewPhonetic] = useState('');
+  const [newBack, setNewBack] = useState('');
+  const [newExample, setNewExample] = useState('');
+  const [newLang, setNewLang] = useState<FlashcardLang>('en');
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SRS_STORAGE_KEY, JSON.stringify(cards));
+      window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
+    } catch {}
+  }, [cards]);
+
+  useEffect(() => {
+    const onExternalUpdate = () => {
+      setCards(loadCards());
+    };
+    window.addEventListener('earthone-srs-updated', onExternalUpdate);
+    return () => window.removeEventListener('earthone-srs-updated', onExternalUpdate);
+  }, []);
+
+  const syncFromLibraryVocab = useCallback(async () => {
+    setSyncingLibrary(true);
+    setSyncNotice('');
+    try {
+      const res = await fetch('/api/library/vocabulary');
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.items)) {
+        let added = 0;
+        const now = Date.now();
+        setCards((prev) => {
+          const existingSet = new Set(prev.map((c) => c.front.trim().toLowerCase()));
+          const incoming: SrsFlashcard[] = [];
+          for (const item of data.items) {
+            const word = String(item.word || '').trim();
+            const meaning = String(item.meaning || '').trim();
+            if (!word || !meaning || existingSet.has(word.toLowerCase())) continue;
+            existingSet.add(word.toLowerCase());
+            added += 1;
+            incoming.push({
+              id: `lib_${item.id || Math.random().toString(36).slice(2, 8)}`,
+              front: word,
+              phonetic: item.reading ? String(item.reading) : undefined,
+              back: meaning,
+              example: item.example ? String(item.example) : undefined,
+              lang: detectLang(word),
+              source: 'library',
+              bookTitle: item.bookTitle ? String(item.bookTitle) : undefined,
+              repetitions: 0,
+              intervalDays: 0,
+              easeFactor: 2.5,
+              dueAt: now,
+            });
+          }
+          return incoming.length > 0 ? [...incoming, ...prev] : prev;
+        });
+        setSyncNotice(
+          added > 0
+            ? isZh
+              ? `已从图书馆生词本同步 ${added} 个新词卡`
+              : `Synced ${added} new words from Library`
+            : isZh
+              ? '图书馆生词已全部同步至记忆卡组'
+              : 'Library vocabulary is already up to date'
+        );
+      } else {
+        setSyncNotice(isZh ? '图书馆暂无可同步生词，阅读查词后点击保存即可自动加入' : 'No saved Library words yet');
+      }
+    } catch {
+      setSyncNotice(isZh ? '暂无法连接生词本接口，本地卡组可正常复习' : 'Offline — local cards ready');
+    } finally {
+      setSyncingLibrary(false);
+    }
+  }, [isZh]);
+
+  const now = Date.now();
+  const filteredCards = useMemo(() => {
+    return cards.filter((c) => {
+      if (deckFilter === 'due') return c.dueAt <= now;
+      if (deckFilter === 'library') return c.source === 'library';
+      if (deckFilter === 'en') return c.lang === 'en';
+      if (deckFilter === 'ar') return c.lang === 'ar';
+      return true;
+    });
+  }, [cards, deckFilter, now]);
+
+  const dueQueue = useMemo(() => {
+    const base = filteredCards.filter((c) => c.dueAt <= Date.now());
+    return base.sort((a, b) => a.dueAt - b.dueAt);
+  }, [filteredCards]);
+
+  const activeCard = dueQueue[0] || null;
+  const masteredCount = useMemo(() => cards.filter((c) => c.repetitions >= 2).length, [cards]);
+  const totalDue = useMemo(() => cards.filter((c) => c.dueAt <= Date.now()).length, [cards]);
+
+  const speakCard = useCallback((card: SrsFlashcard) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(card.front);
+      u.lang =
+        card.lang === 'ar'
+          ? 'ar-SA'
+          : card.lang === 'es'
+            ? 'es-ES'
+            : card.lang === 'fr'
+              ? 'fr-FR'
+              : 'en-US';
+      u.rate = 0.94;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }, []);
+
+  const handleRate = useCallback(
+    (rating: SrsRating) => {
+      if (!activeCard) return;
+      const updated = scheduleSm2(activeCard, rating, Date.now());
+      setCards((prev) => prev.map((c) => (c.id === activeCard.id ? updated : c)));
+      recordTodayReview();
+      setFlipped(false);
+    },
+    [activeCard]
+  );
+
+  // Keyboard shortcuts: Space to flip, 1-4 to rate, A to listen
+  useEffect(() => {
+    if (mode !== 'review' || showAddForm) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!activeCard) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setFlipped((v) => !v);
+      } else if (e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        speakCard(activeCard);
+      } else if (flipped) {
+        if (e.key === '1') handleRate('again');
+        else if (e.key === '2') handleRate('hard');
+        else if (e.key === '3') handleRate('good');
+        else if (e.key === '4') handleRate('easy');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mode, showAddForm, activeCard, flipped, handleRate, speakCard]);
+
+  const handleCreateCard = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFront.trim() || !newBack.trim()) return;
+    const card: SrsFlashcard = {
+      id: `custom_${Date.now()}`,
+      front: newFront.trim(),
+      phonetic: newPhonetic.trim() || undefined,
+      back: newBack.trim(),
+      example: newExample.trim() || undefined,
+      lang: newLang,
+      source: 'custom',
+      repetitions: 0,
+      intervalDays: 0,
+      easeFactor: 2.5,
+      dueAt: Date.now(),
+    };
+    setCards((prev) => [card, ...prev]);
+    setNewFront('');
+    setNewPhonetic('');
+    setNewBack('');
+    setNewExample('');
+    setShowAddForm(false);
+  };
+
+  const resetAllDueForPractice = () => {
+    const ts = Date.now();
+    setCards((prev) => prev.map((c) => ({ ...c, dueAt: ts })));
+    setFlipped(false);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Studio Control Bar */}
+      <div className="flex flex-col gap-4 border-b border-[var(--color-one-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
+            <span>{isZh ? 'SM-2 科学间隔记忆引擎' : 'SM-2 Spaced Repetition'}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">
+              {isZh ? `待复习 ${totalDue} · 已掌握 ${masteredCount} / ${cards.length}` : `${totalDue} due · ${masteredCount}/${cards.length} mastered`}
+            </span>
+          </div>
+          <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+            {isZh ? '智能记忆卡片与生词本' : 'Smart SRS Flashcards & Vocabulary Deck'}
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void syncFromLibraryVocab()}
+            disabled={syncingLibrary}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 text-xs font-medium text-[color:var(--color-one-text)] transition hover:border-sky-400/60 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          >
+            {syncingLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" /> : <RefreshCw className="h-3.5 w-3.5 text-sky-500" />}
+            <span>{isZh ? '同步图书馆生词' : 'Sync Library Vocab'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 text-xs font-medium text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{isZh ? '新建词卡' : 'Add Card'}</span>
+          </button>
+        </div>
+      </div>
+
+      {syncNotice && (
+        <div className="flex items-center justify-between rounded-xl border border-sky-400/30 bg-sky-500/8 px-3.5 py-2 text-xs text-sky-700 dark:text-sky-300">
+          <span>{syncNotice}</span>
+          <button type="button" onClick={() => setSyncNotice('')} className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Create New Flashcard Drawer */}
+      {showAddForm && (
+        <form
+          onSubmit={handleCreateCard}
+          className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+              {isZh ? '添加自定义记忆卡片' : 'Create Custom Flashcard'}
+            </h3>
+            <button type="button" onClick={() => setShowAddForm(false)} className="p-1 opacity-60 hover:opacity-100 cursor-pointer">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <input
+              value={newFront}
+              onChange={(e) => {
+                setNewFront(e.target.value);
+                setNewLang(detectLang(e.target.value));
+              }}
+              placeholder={isZh ? '正面：单词 / 短语 / 阿语词条 *' : 'Front: word or phrase *'}
+              dir="auto"
+              required
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+            />
+            <input
+              value={newPhonetic}
+              onChange={(e) => setNewPhonetic(e.target.value)}
+              placeholder={isZh ? '音标 / 罗马音注音（可选）' : 'IPA / Phonetic (optional)'}
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+            />
+            <select
+              value={newLang}
+              onChange={(e) => setNewLang(e.target.value as FlashcardLang)}
+              className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none"
+            >
+              <option value="en">English 英语</option>
+              <option value="ar">العربية 阿拉伯语</option>
+              <option value="es">Español 西班牙语</option>
+              <option value="fr">Français 法语</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <input
+              value={newBack}
+              onChange={(e) => setNewBack(e.target.value)}
+              placeholder={isZh ? '背面：精准释义 *' : 'Back: definition *'}
+              required
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+            />
+            <input
+              value={newExample}
+              onChange={(e) => setNewExample(e.target.value)}
+              placeholder={isZh ? '地道例句（可选）' : 'Example sentence (optional)'}
+              dir="auto"
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAddForm(false)}
+              className="rounded-xl border border-[var(--color-one-border)] px-4 py-2 text-xs font-medium text-[color:var(--color-one-text-muted)] cursor-pointer"
+            >
+              {isZh ? '取消' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>{isZh ? '加入复习队列' : 'Save to Deck'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filter & Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4 overflow-x-auto text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {([
+            { id: 'all' as const, label: isZh ? `全部 (${cards.length})` : `All (${cards.length})` },
+            { id: 'due' as const, label: isZh ? `今日到期 (${totalDue})` : `Due (${totalDue})` },
+            { id: 'library' as const, label: isZh ? '图书馆同步' : 'Library' },
+            { id: 'en' as const, label: 'English' },
+            { id: 'ar' as const, label: 'العربية' },
+          ]).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setDeckFilter(tab.id);
+                setFlipped(false);
+              }}
+              className={`pb-1 font-medium whitespace-nowrap transition-colors cursor-pointer border-b-2 ${
+                deckFilter === tab.id
+                  ? 'border-sky-500 text-[color:var(--color-one-text)]'
+                  : 'border-transparent text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="inline-flex items-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setMode('review')}
+            className={`rounded-lg px-3 py-1.5 font-medium transition cursor-pointer whitespace-nowrap ${
+              mode === 'review' ? 'bg-sky-600 text-white' : 'text-[color:var(--color-one-text-muted)]'
+            }`}
+          >
+            {isZh ? '卡片复习' : 'Study Mode'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('browse')}
+            className={`rounded-lg px-3 py-1.5 font-medium transition cursor-pointer whitespace-nowrap ${
+              mode === 'browse' ? 'bg-sky-600 text-white' : 'text-[color:var(--color-one-text-muted)]'
+            }`}
+          >
+            {isZh ? '词库总览' : 'All Cards'}
+          </button>
+        </div>
+      </div>
+
+      {/* MODE 1: ACTIVE SPACED REPETITION STUDY STAGE */}
+      {mode === 'review' && (
+        <div className="mx-auto max-w-2xl">
+          {!activeCard ? (
+            <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-6 py-12 text-center space-y-4">
+              <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-500" />
+              <div>
+                <h3 className="text-lg font-semibold text-[color:var(--color-one-text)]">
+                  {isZh ? '本组记忆卡片已全部完成' : 'All due cards reviewed'}
+                </h3>
+                <p className="mt-1 text-sm text-[color:var(--color-one-text-muted)]">
+                  {isZh
+                    ? '艾宾浩斯间隔算法已安排好下次最佳复习时间。你也可以重刷全组或去图书馆阅读积累新词。'
+                    : 'Your next review intervals are scheduled. You can replay this deck or add more words.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={resetAllDueForPractice}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-4 text-xs font-medium text-[color:var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{isZh ? '重新巩固全部词卡' : 'Practice All Again'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('browse')}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-xs font-medium text-white hover:bg-sky-500 cursor-pointer"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>{isZh ? '浏览全部词库' : 'Browse Deck'}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Progress Indicator */}
+              <div className="flex items-center justify-between text-xs text-[color:var(--color-one-text-dim)]">
+                <span className="tabular-nums">
+                  {isZh ? `当前剩余 ${dueQueue.length} 张待复习` : `${dueQueue.length} cards remaining`}
+                </span>
+                <span className="hidden sm:inline">
+                  {isZh ? '快捷键：Space 翻转 · A 发音 · 1–4 评分' : 'Shortcuts: Space flip · A audio · 1–4 rate'}
+                </span>
+              </div>
+
+              {/* Flashcard Surface */}
+              <div
+                onClick={() => setFlipped((v) => !v)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setFlipped((v) => !v);
+                }}
+                className="relative min-h-[300px] rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 flex flex-col justify-between transition hover:border-sky-400/50 cursor-pointer select-none shadow-sm"
+              >
+                <div className="flex items-center justify-between text-xs text-[color:var(--color-one-text-dim)]">
+                  <span>
+                    {activeCard.lang.toUpperCase()}
+                    {activeCard.bookTitle ? ` · 《${activeCard.bookTitle}》` : activeCard.source === 'library' ? ' · 图书馆' : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      speakCard(activeCard);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-3 text-xs font-medium text-[color:var(--color-one-text)] hover:border-sky-400/60 cursor-pointer"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-sky-500" />
+                    <span>{isZh ? '听发音' : 'Listen'}</span>
+                  </button>
+                </div>
+
+                {/* Front Word */}
+                <div className="my-6 text-center space-y-2">
+                  <div
+                    dir={activeCard.lang === 'ar' ? 'rtl' : 'ltr'}
+                    lang={activeCard.lang}
+                    style={
+                      activeCard.lang === 'ar'
+                        ? { fontFamily: '"Amiri", "Scheherazade New", "Noto Naskh Arabic", serif' }
+                        : undefined
+                    }
+                    className={`font-semibold tracking-tight text-[color:var(--color-one-text)] ${
+                      activeCard.lang === 'ar' ? 'text-4xl sm:text-5xl leading-relaxed' : 'text-3xl sm:text-4xl'
+                    }`}
+                  >
+                    {activeCard.front}
+                  </div>
+                  {activeCard.phonetic && (
+                    <div className="font-mono text-sm text-sky-600 dark:text-sky-400">
+                      {activeCard.phonetic}
+                    </div>
+                  )}
+                </div>
+
+                {/* Back Answer Reveal */}
+                {flipped ? (
+                  <div className="border-t border-[var(--color-one-border)] pt-5 space-y-3 text-center">
+                    <p className="text-base font-medium leading-relaxed text-[color:var(--color-one-text)]">
+                      {activeCard.back}
+                    </p>
+                    {activeCard.example && (
+                      <p
+                        dir="auto"
+                        className="mx-auto max-w-xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]"
+                      >
+                        {activeCard.example}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="pt-4 text-center text-xs text-[color:var(--color-one-text-dim)]">
+                    {isZh ? '轻点卡片或按空格键查看释义与例句' : 'Tap card or press Space to reveal meaning'}
+                  </div>
+                )}
+              </div>
+
+              {/* Action Footer */}
+              {!flipped ? (
+                <button
+                  type="button"
+                  onClick={() => setFlipped(true)}
+                  className="w-full min-h-[46px] rounded-xl bg-sky-600 text-sm font-semibold text-white transition hover:bg-sky-500 cursor-pointer"
+                >
+                  {isZh ? '显示答案 (Space)' : 'Reveal Answer (Space)'}
+                </button>
+              ) : (
+                <div className="grid grid-cols-4 gap-2">
+                  {([
+                    {
+                      id: 'again' as const,
+                      keyHint: '1',
+                      label: isZh ? '忘记' : 'Again',
+                      cls: 'border-rose-400/40 bg-rose-500/8 text-rose-700 dark:text-rose-300 hover:bg-rose-500/15',
+                    },
+                    {
+                      id: 'hard' as const,
+                      keyHint: '2',
+                      label: isZh ? '模糊' : 'Hard',
+                      cls: 'border-amber-400/40 bg-amber-500/8 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15',
+                    },
+                    {
+                      id: 'good' as const,
+                      keyHint: '3',
+                      label: isZh ? '记住' : 'Good',
+                      cls: 'border-sky-400/45 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/18',
+                    },
+                    {
+                      id: 'easy' as const,
+                      keyHint: '4',
+                      label: isZh ? '熟练' : 'Easy',
+                      cls: 'border-emerald-400/40 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15',
+                    },
+                  ]).map((btn) => (
+                    <button
+                      key={btn.id}
+                      type="button"
+                      onClick={() => handleRate(btn.id)}
+                      className={`flex min-h-[54px] flex-col items-center justify-center rounded-xl border px-2 py-2 transition cursor-pointer ${btn.cls}`}
+                    >
+                      <span className="text-xs font-semibold">
+                        {btn.label} <span className="opacity-55 font-mono text-[10px]">({btn.keyHint})</span>
+                      </span>
+                      <span className="mt-0.5 text-[10.5px] opacity-80 tabular-nums">
+                        {previewIntervalLabel(activeCard, btn.id, isZh)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MODE 2: BROWSE ALL VOCABULARY DECK */}
+      {mode === 'browse' && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredCards.map((card) => {
+            const isDue = card.dueAt <= now;
+            return (
+              <div
+                key={card.id}
+                className="flex flex-col justify-between rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div
+                      dir={card.lang === 'ar' ? 'rtl' : 'ltr'}
+                      lang={card.lang}
+                      className="text-base font-semibold text-[color:var(--color-one-text)] break-words"
+                    >
+                      {card.front}
+                    </div>
+                    {card.phonetic && (
+                      <div className="mt-0.5 font-mono text-[11px] text-sky-600 dark:text-sky-400">
+                        {card.phonetic}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => speakCard(card)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--color-one-surface-soft)] text-[color:var(--color-one-text-muted)] cursor-pointer"
+                      title={isZh ? '朗读发音' : 'Listen'}
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCards((prev) => prev.filter((c) => c.id !== card.id))}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-rose-500/10 text-[color:var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                      title={isZh ? '删除词卡' : 'Delete card'}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">{card.back}</p>
+
+                {card.example && (
+                  <p dir="auto" className="text-[11px] leading-relaxed text-[color:var(--color-one-text-dim)] line-clamp-2">
+                    {card.example}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between pt-2 border-t border-[var(--color-one-border)] text-[11px] text-[color:var(--color-one-text-dim)] tabular-nums">
+                  <span>
+                    {card.lang.toUpperCase()}
+                    {card.bookTitle ? ` · ${card.bookTitle}` : ''}
+                  </span>
+                  <span className={isDue ? 'text-sky-600 dark:text-sky-400 font-medium' : ''}>
+                    {isDue
+                      ? isZh
+                        ? '待复习'
+                        : 'Due now'
+                      : isZh
+                        ? `间隔 ${card.intervalDays} 天`
+                        : `${card.intervalDays}d interval`}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default SmartSrsFlashcards;

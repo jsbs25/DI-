@@ -1281,12 +1281,12 @@ export function createParadiseArchitecture(
     capKnob.position.y = 2.78;
     cg.add(capKnob);
 
-    // 4 slim wooden directional arrow arms pointing cleanly toward each garden zone
+    // 4 slim wooden directional arrow arms pointing cleanly toward the 4 core pillars
     const armDefs: Array<{ label: string; y: number; targetX: number; targetZ: number }> = [
       { label: 'AI 中心', y: 2.34, targetX: 0.0, targetZ: -10.8 },
-      { label: '音乐馆', y: 2.02, targetX: 9.8, targetZ: -6.2 },
+      { label: '通讯中心', y: 2.02, targetX: -7.2, targetZ: 8.6 },
       { label: '语言中心', y: 1.7, targetX: 8.2, targetZ: 6.8 },
-      { label: '图书馆 · 通讯', y: 1.38, targetX: -9.8, targetZ: 1.6 },
+      { label: '图书馆', y: 1.38, targetX: -9.8, targetZ: -0.8 },
     ];
 
     for (const arm of armDefs) {
@@ -2215,6 +2215,9 @@ export function createParadiseArchitecture(
   phonePortalGroup.add(phoneBoothGroup, phoneSign.group);
   group.add(phonePortalGroup);
 
+  // Keep the scenic pavilion quiet without a music signpost on the main screen
+  musicSign.group.visible = false;
+
   const portals: ArchitecturePortal[] = [
     {
       id: 'library',
@@ -2224,15 +2227,6 @@ export function createParadiseArchitecture(
       group: libraryPortalGroup,
       signMat: librarySign.faceMat,
       worldPos: REST_HOUSE_WORLD_POS.clone(),
-    },
-    {
-      id: 'venus',
-      labelZh: '音乐馆',
-      labelEn: 'Music Hall',
-      labelAr: 'قاعة الموسيقى',
-      group: musicPortalGroup,
-      signMat: musicSign.faceMat,
-      worldPos: PAVILION_WORLD_POS.clone(),
     },
     {
       id: 'arabic-learning',

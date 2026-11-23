@@ -7,7 +7,8 @@ import {
   Flame,
   GraduationCap,
   Headphones,
-  Languages,
+  Layers,
+  Mic,
   RotateCcw,
   Sparkles,
   Volume2,
@@ -29,6 +30,8 @@ import { AuthoritativeDictionaryStudio } from './AuthoritativeDictionaryStudio.t
 import { EnglishLearningSection } from './EnglishLearningSection.tsx';
 import { DuolingoImmersionPlatform } from './DuolingoImmersionPlatform.tsx';
 import { LiveLanguageStudio } from './LiveLanguageStudio.tsx';
+import { SmartSrsFlashcards, getTodaySrsStats } from './SmartSrsFlashcards.tsx';
+import { ShadowingImmersionLab } from './ShadowingImmersionLab.tsx';
 import type { LearningAgentAction } from '../../agent/agentClient.ts';
 
 const STORAGE_KEY = 'earth_one_arabic_learning_v1';
@@ -312,7 +315,14 @@ interface ArabicLearningHubProps {
   quickAction?: LearningAgentAction | null;
 }
 
-type MainTab = 'dictionary' | 'live_studio' | 'english_engine' | 'duolingo_platform' | 'letters';
+type MainTab =
+  | 'dictionary'
+  | 'flashcards'
+  | 'shadowing'
+  | 'live_studio'
+  | 'english_engine'
+  | 'duolingo_platform'
+  | 'letters';
 type View = 'home' | 'alphabet' | 'practice';
 
 function readSavedProgress(): ArabicStudyState {
@@ -330,6 +340,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
   const [mainTab, setMainTab] = useState<MainTab>('dictionary');
   const [study, setStudy] = useState<ArabicStudyState>(readSavedProgress);
+  const [srsStats, setSrsStats] = useState(() => getTodaySrsStats());
   const [view, setView] = useState<View>('home');
   const [selectedLetterId, setSelectedLetterId] = useState<string>(ARABIC_LETTERS[0].id);
   const [queue, setQueue] = useState<string[]>([]);
@@ -337,6 +348,12 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   const [revealed, setRevealed] = useState(false);
   const [sessionDone, setSessionDone] = useState(false);
   const [voiceMessage, setVoiceMessage] = useState('');
+
+  useEffect(() => {
+    const syncSrs = () => setSrsStats(getTodaySrsStats());
+    window.addEventListener('earthone-srs-updated', syncSrs);
+    return () => window.removeEventListener('earthone-srs-updated', syncSrs);
+  }, []);
 
   useEffect(() => {
     try {
@@ -465,9 +482,9 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
       style={{ background: 'transparent' }}
     >
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-6">
-        {/* Serene Editorial Masthead — Zero Box Clutter, Hairline Divider */}
+        {/* Serene Editorial Masthead — Zero Box Clutter, Hairline Divider, Live Study Companion Metrics */}
         <header className="flex flex-col gap-4 border-b border-[var(--color-one-border)] pb-5">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
                 <span>{lang === 'zh' ? '语言中心' : 'Language Studio'}</span>
@@ -481,18 +498,63 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 {t.subtitle}
               </p>
             </div>
+
+            {/* Unified Study Progress Strip (Zero-pill, hairline dividers, tabular-nums) */}
+            <div className="flex flex-wrap items-center gap-4 border-t border-[var(--color-one-border)] pt-3 lg:border-t-0 lg:pt-0">
+              <div className="flex items-center gap-5 text-xs">
+                <div>
+                  <div className="text-[color:var(--color-one-text-dim)]">{lang === 'zh' ? '待复习词卡' : 'Due Cards'}</div>
+                  <div className="mt-0.5 text-base font-semibold tabular-nums text-[color:var(--color-one-text)]">
+                    {srsStats.dueCount}
+                  </div>
+                </div>
+                <div className="h-7 w-px bg-[var(--color-one-border)]" aria-hidden="true" />
+                <div>
+                  <div className="text-[color:var(--color-one-text-dim)]">{lang === 'zh' ? '今日完成' : 'Today'}</div>
+                  <div className="mt-0.5 text-base font-semibold tabular-nums text-[color:var(--color-one-text)]">
+                    {srsStats.reviewedToday + practicedToday}
+                  </div>
+                </div>
+                <div className="h-7 w-px bg-[var(--color-one-border)]" aria-hidden="true" />
+                <div>
+                  <div className="text-[color:var(--color-one-text-dim)]">{lang === 'zh' ? '已掌握' : 'Mastered'}</div>
+                  <div className="mt-0.5 text-base font-semibold tabular-nums text-[color:var(--color-one-text)]">
+                    {srsStats.masteredCount + masteredCount}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMainTab('flashcards')}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 text-xs font-medium text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>{lang === 'zh' ? '开始今日复习' : 'Start Review'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Clean Underline Navigation Tabs */}
           <nav
             aria-label={t.title}
-            className="-mb-5 flex items-center gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="-mb-5 flex items-center gap-5 sm:gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {[
               {
                 id: 'dictionary' as const,
                 label: lang === 'zh' ? '权威词典' : 'Dictionary',
                 icon: BookMarked,
+              },
+              {
+                id: 'flashcards' as const,
+                label: lang === 'zh' ? '记忆卡片' : 'Flashcards',
+                icon: Layers,
+              },
+              {
+                id: 'shadowing' as const,
+                label: lang === 'zh' ? '精听跟读' : 'Shadowing',
+                icon: Mic,
               },
               {
                 id: 'live_studio' as const,
@@ -542,15 +604,21 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
         {/* TAB 0: AUTHORITATIVE CAMBRIDGE / OXFORD BILINGUAL DICTIONARY */}
         {mainTab === 'dictionary' && <AuthoritativeDictionaryStudio lang={lang} />}
 
-        {/* TAB 1: AI LIVE SPOKEN ROLEPLAY & QUIZ STUDIO */}
+        {/* TAB 1: SM-2 SPACED REPETITION FLASHCARDS + LIBRARY VOCABULARY SYNC */}
+        {mainTab === 'flashcards' && <SmartSrsFlashcards lang={lang} />}
+
+        {/* TAB 2: SHADOWING, VARIABLE-SPEED LISTENING & CLOZE DICTATION LAB */}
+        {mainTab === 'shadowing' && <ShadowingImmersionLab lang={lang} />}
+
+        {/* TAB 3: AI LIVE SPOKEN ROLEPLAY & QUIZ STUDIO */}
         {mainTab === 'live_studio' && (
           <LiveLanguageStudio lang={lang} variant="embedded" initialTargetLang="en" initialMode="roleplay" />
         )}
 
-        {/* TAB 2: ENGLISH LEARNING ENGINE */}
+        {/* TAB 4: ENGLISH LEARNING ENGINE */}
         {mainTab === 'english_engine' && <EnglishLearningSection lang={lang} />}
 
-        {/* TAB 3: MULTI-LANGUAGE IMMERSION PLATFORM */}
+        {/* TAB 5: MULTI-LANGUAGE IMMERSION PLATFORM */}
         {mainTab === 'duolingo_platform' && (
           <DuolingoImmersionPlatform
             lang={lang}

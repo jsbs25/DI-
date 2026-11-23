@@ -37,7 +37,7 @@ import { createParadiseCat } from './paradiseCat.ts';
 import { triggerImageDownload } from './SpiritSpeechBubble.tsx';
 import { LiveLanguageStudio } from '../learning/LiveLanguageStudio.tsx';
 
-type CameraPresetId = 'overlook' | 'waterfall' | 'bridge' | 'library' | 'pavilion' | 'aihub' | 'language';
+type CameraPresetId = 'overlook' | 'waterfall' | 'bridge' | 'library' | 'pavilion' | 'aihub' | 'language' | 'chat';
 
 interface CameraPreset {
   id: CameraPresetId;
@@ -59,8 +59,8 @@ const CAMERA_PRESETS: CameraPreset[] = [
   },
   { id: 'library', zh: '图书馆', en: 'Library', pos: [-4.6, 4.2, 8.8], target: [-10.0, 2.3, -0.8] },
   { id: 'language', zh: '语言中心', en: 'Language', pos: [2.8, 4.0, 16.8], target: [7.2, 2.2, 8.6] },
-  { id: 'pavilion', zh: '音乐馆', en: 'Music Hall', pos: [4.4, 4.6, 5.4], target: [10.0, 2.7, -4.8] },
   { id: 'aihub', zh: 'AI 中心', en: 'AI Center', pos: [0.0, 4.8, -0.4], target: [0.0, 2.8, -11.4] },
+  { id: 'chat', zh: '通讯中心', en: 'Connect', pos: [-2.8, 4.0, 16.8], target: [-7.2, 2.2, 8.6] },
 ];
 
 interface SpatialAnchorDef {
@@ -82,15 +82,6 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
     world: [-10.0, 5.3, -0.8],
     camPos: [-4.6, 4.2, 8.8],
     camTarget: [-10.0, 2.3, -0.8],
-  },
-  {
-    id: 'venus',
-    zh: '音乐馆',
-    en: 'Music Hall',
-    ar: 'الموسيقى',
-    world: [10.0, 5.7, -4.8],
-    camPos: [4.4, 4.6, 5.4],
-    camTarget: [10.0, 2.7, -4.8],
   },
   {
     id: 'arabic-learning',
@@ -765,8 +756,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           badge: lang === 'zh' ? '花径伴侣' : 'Garden Companion',
           text:
             lang === 'zh'
-              ? `我在呢！点击花园里的图书馆、音乐馆、语言中心、AI 中心或红色电话亭都可以直接进入，也可以直接和我聊天。`
-              : `I'm right here! Click any labeled building or the red Phone Booth to enter, or chat directly with ${aiName}.`,
+              ? `我在呢！点击花园里的 AI 中心、通讯中心、语言中心或图书馆都可以直接进入，也可以直接和我对话。`
+              : `I'm right here! Click AI Center, Connect, Language Center, or Library to enter, or chat directly with ${aiName}.`,
         });
         weatherFX.emitPetalBurst(spirit.spiritPos);
         fauna.spawnInteractionButterflies(spirit.spiritPos, 2);
