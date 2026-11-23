@@ -1,0 +1,120 @@
+name: Deploy FR-One
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: fr-one-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: production
+      EARTH_ONE_SERVE_DIST: 'true'
+      SITE_URL: ${{ vars.SITE_URL || 'https://www.xn--dqry4os3s3gb.com' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+          cache: 'npm'
+
+      - name: Validate required secrets
+        env:
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_PORT: ${{ secrets.SFTP_PORT }}
+          SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
+          SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+          SFTP_PRIVATE_KEY: ${{ secrets.SFTP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for v in SFTP_HOST SFTP_PORT SFTP_USERNAME; do
+            if [ -z "${!v:-}" ]; then echo "::error::Missing required secret: $v"; missing=1; fi
+          done
+          if [ -z "${SFTP_PASSWORD:-}" ] && [ -z "${SFTP_PRIVATE_KEY:-}" ]; then
+            echo "::error::Missing SFTP_PASSWORD or SFTP_PRIVATE_KEY"
+            missing=1
+          fi
+          [ "$missing" -eq 0 ]
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          npm run build
+          test -f dist/index.html
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          test -d dist/assets
+
+      - name: Prepare safe deploy package
+        run: |
+          set -euo pipefail
+          rm -rf .deploy-pkg
+          mkdir -p .deploy-pkg
+          # Frontend build output
+          cp -a dist .deploy-pkg/dist
+          # Backend/runtime files required by index.js -> tsx server.ts
+          cp -a server .deploy-pkg/server
+          cp -a src .deploy-pkg/src
+          cp -a public .deploy-pkg/public
+          for f in server.ts index.js package.json package-lock.json tsconfig.json vite.config.ts; do
+            if [ -f "$f" ]; then cp -a "$f" ".deploy-pkg/$f"; else echo "::warning::Missing optional/expected file: $f"; fi
+          done
+          # Never package sensitive/runtime data or VCS/build caches
+          rm -rf .deploy-pkg/.env .deploy-pkg/.env.* .deploy-pkg/server_data .deploy-pkg/server_data.json \
+                 .deploy-pkg/uploads .deploy-pkg/data .deploy-pkg/backups .deploy-pkg/.git \
+                 .deploy-pkg/node_modules .deploy-pkg/.electron-runtime
+          echo "Deploy package top-level:"
+          find .deploy-pkg -maxdepth 2 | sort
+
+      - name: Deploy package via SFTP
+        uses: wlixcc/SFTP-Deploy-Action@v1.2.6
+        with:
+          server: ${{ secrets.SFTP_HOST }}
+          port: ${{ secrets.SFTP_PORT }}
+          username: ${{ secrets.SFTP_USERNAME }}
+          password: ${{ secrets.SFTP_PASSWORD }}
+          ssh_private_key: ${{ secrets.SFTP_PRIVATE_KEY }}
+          local_path: './.deploy-pkg/*'
+          remote_path: '/'
+          sftp_only: true
+          delete_remote_files: false
+
+      # Enzonic panel restart is intentionally not automated here.
+      # Do not add panel restart API calls without Enzonic-official verified endpoint/credentials.
+      # After upload, Enzonic may restart/reinstall deps based on panel configuration.
+
+      - name: Verify website
+        run: |
+          set -euo pipefail
+          code="000"
+          for i in $(seq 1 30); do
+            code=$(curl -sS -o /tmp/site.html -w '%{http_code}' "$SITE_URL/" || true)
+            if [ "$code" = "200" ]; then break; fi
+            echo "Waiting for site... attempt $i status=$code"
+            sleep 10
+          done
+          [ "$code" = "200" ] || { echo "::error::Site returned $code"; exit 1; }
+          echo "Site assets:"
+          grep -o 'assets/index-[^"]*\.\(js\|css\)' /tmp/site.html | head -n 5 || true
+          api_code=$(curl -sS -o /tmp/auth.json -w '%{http_code}' "$SITE_URL/api/auth/me" || true)
+          echo "api/auth/me status=$api_code"
+          head -c 300 /tmp/auth.json || true
+          echo
