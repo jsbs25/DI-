@@ -6084,7 +6084,8 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
         { role: 'user', content: prompt },
       ],
       mode: 'library-reading',
-      maxTokens: 768,
+      speed: 'fast',
+      maxTokens: 520,
       stream: false,
     });
     if (routed.success && routed.content.trim()) {
