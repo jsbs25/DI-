@@ -19,6 +19,8 @@ import {
   BatteryLow,
   Bell,
   BellRing,
+  KeyRound,
+  Crown,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
@@ -41,6 +43,7 @@ interface NavbarProps {
   onOpenProfile: () => void;
   onOpenAuth: () => void;
   onOpenSecurity?: () => void;
+  onOpenBossKeys?: () => void;
   onLogout: () => void;
   onOpenOnboarding: () => void;
   onToggleLocationPrivacy: () => void;
@@ -84,6 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenProfile,
   onOpenAuth,
   onOpenSecurity,
+  onOpenBossKeys,
   onLogout,
   onOpenOnboarding,
   onToggleLocationPrivacy,
@@ -312,6 +316,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
+            {currentUser?.isBoss && onOpenBossKeys && (
+              <button
+                type="button"
+                onClick={onOpenBossKeys}
+                title={lang === 'zh' ? 'Boss 钥匙码管理（生成 1月/2月/3月/1年解锁码）' : 'Boss Unlock Key Manager'}
+                className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/16 px-2.5 text-[11.5px] font-semibold text-amber-200 transition hover:bg-amber-400/26 active:scale-[0.97] cursor-pointer shrink-0"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                <span className="whitespace-nowrap">{lang === 'en' ? 'Keys' : '钥匙码'}</span>
+              </button>
+            )}
+
             {currentUser && (
               <button
                 type="button"
@@ -399,10 +415,34 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <div className="mb-1 flex items-center gap-2.5 border-b border-sky-900/10 dark:border-sky-300/14 px-3.5 py-2.5">
                       <img src={currentUser.avatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0 ring-1 ring-sky-300/35" />
                       <div className="min-w-0">
-                        <span className="block font-semibold text-[#0b192c] dark:text-white truncate">{currentUser.displayName}</span>
-                        <span className="block text-[11px] text-[#3d5675] dark:text-sky-200/70 truncate">@{currentUser.username}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="block font-semibold text-[#0b192c] dark:text-white truncate">{currentUser.displayName}</span>
+                          {currentUser.isBoss && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 shrink-0">
+                              <Crown className="w-2.5 h-2.5" />
+                              BOSS
+                            </span>
+                          )}
+                        </div>
+                        <span className="block text-[11px] text-[#3d5675] dark:text-sky-200/70 truncate">
+                          {currentUser.isBoss
+                            ? '3218884729 · 主控账号'
+                            : currentUser.accessExpiresAt
+                              ? `${lang === 'en' ? 'Valid until' : '钥匙有效期至'} ${new Date(currentUser.accessExpiresAt).toLocaleDateString()}`
+                              : `@${currentUser.username}`}
+                        </span>
                       </div>
                     </div>
+                    {currentUser.isBoss && onOpenBossKeys && (
+                      <button
+                        type="button"
+                        onClick={() => { setUserDropdownOpen(false); onOpenBossKeys(); }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-amber-500 dark:text-amber-300 font-semibold hover:bg-amber-400/10 cursor-pointer"
+                      >
+                        <KeyRound className="h-4 w-4" />
+                        <span>{lang === 'en' ? 'Boss Unlock Key Manager' : 'Boss 钥匙码管理（生成解锁码）'}</span>
+                      </button>
+                    )}
                     <PWAInstallButton lang={lang} variant="menu-item" onActionDone={() => setUserDropdownOpen(false)} />
                     <button type="button" onClick={() => { setUserDropdownOpen(false); void handleEnablePush(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <BellRing className="h-4 w-4 text-sky-500 dark:text-sky-300" />

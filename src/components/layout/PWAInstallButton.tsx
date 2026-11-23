@@ -70,12 +70,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   };
 
   const buttonLabel = isInstallable
-    ? L('添加到主屏幕', 'Install App', 'تثبيت التطبيق')
-    : isIOS || isAndroid || isMobile
-      ? L('添加到主屏幕', 'Add to Home', 'إضافة للشاشة')
-      : isMac || isMacSafari
-        ? L('安装应用', 'Mac App', 'تطبيق Mac')
-        : L('安装应用', 'Install App', 'تثبيت التطبيق');
+    ? L('安装安卓/手机版', 'Install App', 'تثبيت التطبيق')
+    : isAndroid
+      ? L('安卓安装版', 'Android Install', 'تثبيت أندرويد')
+      : isIOS || isMobile
+        ? L('安装手机版', 'Add to Home', 'إضافة للشاشة')
+        : isMac || isMacSafari
+          ? L('安装桌面版', 'Mac App', 'تطبيق Mac')
+          : L('安装应用 / 安卓版', 'Install App', 'تثبيت التطبيق');
 
   const IconComp = isIOS || isAndroid || isMobile ? Smartphone : MonitorDown;
 
@@ -232,17 +234,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleClick()}
-                      className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 py-2.5 text-xs font-semibold text-slate-950 hover:brightness-110"
+                      className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 py-2.5 text-xs font-semibold text-slate-950 hover:brightness-110 cursor-pointer"
                     >
-                      {L('立即一键添加到主屏幕', 'Install Now')}
+                      {L('一键安装到安卓桌面（独立全屏）', 'Install Now')}
                     </button>
                   )}
                   <div className="flex items-start gap-2.5">
                     <MoreVertical className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
                     <span>
                       {L(
-                        '1. 打开浏览器菜单：点击 Chrome / Edge 右上角「⋮」按钮（或华为/小米/系统浏览器底部「≡」菜单）。',
-                        '1. Tap the browser menu button (⋮ in Chrome/Edge or ≡ in system browser).'
+                        '1. 推荐使用国内可直接下载的 Microsoft Edge、夸克或手机自带浏览器（华为/小米/OPPO/vivo）打开本页。',
+                        '1. Open this page in Edge, Chrome, or your Android system browser.'
                       )}
                     </span>
                   </div>
@@ -250,8 +252,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
                     <span>
                       {L(
-                        '2. 选择「安装应用」或「添加到主屏幕」→ 确认添加（如手机拦截桌面快捷方式，请在系统设置中允许该浏览器“创建桌面快捷方式”权限）。',
-                        '2. Select "Install app" or "Add to Home screen" and confirm.'
+                        '2. 点击菜单「⋮」或「≡」→ 选择「安装应用」或「添加到主屏幕」，即可生成独立图标全屏运行，无需每次输入网址。',
+                        '2. Tap the menu and choose "Install app" or "Add to Home screen" for a full-screen standalone icon.'
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+                    <span>
+                      {L(
+                        '3. 若华为/小米/OPPO 手机拦截桌面图标，请在系统设置 → 权限管理中允许该浏览器「创建桌面快捷方式」。需要独立 .apk 安装包时，可用仓库内置 GitHub Actions 一键生成。',
+                        '3. Allow "Home screen shortcuts" permission if prompted by your Android system. Standalone APK builds are also supported via the repository workflow.'
                       )}
                     </span>
                   </div>

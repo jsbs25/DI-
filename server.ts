@@ -7,7 +7,16 @@ import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import dotenv from 'dotenv';
 import { createHash, randomBytes } from 'node:crypto';
-import { store, stripBookContent } from './server/store.ts';
+import {
+  store,
+  stripBookContent,
+  BOSS_ACCOUNT_ID,
+  BOSS_EMAIL,
+  ACCESS_KEY_DURATIONS,
+  isBossIdentifier,
+  isBossUser,
+} from './server/store.ts';
+import type { AccessKeyDuration, AccessKeyRecord } from './src/types/index.ts';
 import { toPublicUser } from './server/privacy.ts';
 import { canViewProfileByPolicy, canSearchByField } from './server/privacyPolicy.ts';
 import { Modality, ThinkingLevel } from '@google/genai';
@@ -260,7 +269,10 @@ function getSessionUser(req: express.Request) {
 }
 
 function getAuthUser(req: express.Request) {
-  return getSessionUser(req) || store.currentUser;
+  const sessionUser = getSessionUser(req);
+  if (sessionUser) return sessionUser;
+  const fallback = store.currentUser;
+  return fallback && !isBossUser(fallback) ? fallback : undefined;
 }
 
 function isPlaceholderAppUrl(value: string | undefined | null): boolean {
@@ -318,13 +330,13 @@ function isSecureRequest(req: express.Request): boolean {
 function setSessionCookie(req: express.Request, res: express.Response, token: string) {
   if (!token) return;
   const secure = isSecureRequest(req);
-  const sameSite = secure ? 'None; Secure' : 'Lax';
+  const sameSite = secure ? 'None; Secure; Partitioned' : 'Lax';
   res.append('Set-Cookie', `earth_one_session=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=2592000; SameSite=${sameSite}`);
 }
 
 function clearSessionCookie(req: express.Request, res: express.Response) {
   const secure = isSecureRequest(req);
-  const sameSite = secure ? 'None; Secure' : 'Lax';
+  const sameSite = secure ? 'None; Secure; Partitioned' : 'Lax';
   res.append('Set-Cookie', `earth_one_session=; HttpOnly; Path=/; Max-Age=0; SameSite=${sameSite}`);
 }
 
@@ -408,6 +420,51 @@ function requireSessionUser(req: express.Request, res: express.Response) {
   return user;
 }
 
+function verifyMutationOrigin(req: express.Request, res: express.Response): boolean {
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (authHeader.startsWith('Bearer ') && authHeader.length > 12) return true;
+  if (String(req.headers['x-requested-with'] || '').trim()) return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = String(
+      (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
+    ).toLowerCase();
+    if (expectedHost && originHost === expectedHost) return true;
+  } catch {}
+  res.status(403).json({ success: false, error: 'Invalid request origin.' });
+  return false;
+}
+
+function requireBossUser(req: express.Request, res: express.Response) {
+  const user = requireSessionUser(req, res);
+  if (!user) return null;
+  if (!isBossUser(user)) {
+    res.status(403).json({ success: false, error: '仅 Boss 账号（3218884729）拥有钥匙码管理权限。' });
+    return null;
+  }
+  return user;
+}
+
+function serializeAccessKeyForBoss(key: AccessKeyRecord) {
+  const now = Date.now();
+  const expiresMs = key.expiresAt ? new Date(key.expiresAt).getTime() : null;
+  let status: 'unused' | 'active' | 'expired' | 'revoked' = 'unused';
+  if (key.revokedAt) {
+    status = 'revoked';
+  } else if (key.activatedAt && expiresMs !== null) {
+    status = now > expiresMs ? 'expired' : 'active';
+  }
+  const remainingMs = status === 'active' && expiresMs !== null ? Math.max(0, expiresMs - now) : 0;
+  return {
+    ...key,
+    status,
+    remainingMs,
+    remainingDays: status === 'active' ? Math.ceil(remainingMs / (24 * 60 * 60 * 1000)) : 0,
+  };
+}
+
 
 // -------------------------------------------------------------
 // CHANNEL INTEGRATIONS (official only; no personal account takeover)
@@ -424,205 +481,272 @@ app.get('/api/integrations', (req, res) => {
 });
 
 // -------------------------------------------------------------
-// 1. AUTH & USER PROFILE ENDPOINTS
+// 1. BOSS ACCOUNT (3218884729) & TIMED UNLOCK KEY ENDPOINTS
 // -------------------------------------------------------------
-app.post('/api/auth/register', async (req, res) => {
-  const {
-    email,
-    provider,
-    password,
-    displayName,
-    username,
-    emailVerificationChallengeId,
-    emailVerificationCode,
-  } = req.body || {};
-  const expectedProvider = provider === 'google' || provider === 'qq' ? provider : undefined;
-  const acctCheck = normalizeGoogleOrQQAccount(typeof email === 'string' ? email : '', expectedProvider);
-  if (!acctCheck.ok) {
-    return res.status(400).json({ success: false, error: acctCheck.error || '仅支持 Google 账号或 QQ 账号注册。' });
+app.post('/api/auth/boss/claim', async (req, res) => {
+  const envBossPwd = String(process.env.BOSS_PASSWORD || '').trim();
+  if (envBossPwd || store.isBossPasswordClaimed()) {
+    return res.status(409).json({
+      success: false,
+      error: 'Boss 账号已完成初始化，请直接输入密码登录。',
+    });
   }
-  const cleanEmail = acctCheck.email;
-  if (!password || String(password).length < 6) {
-    return res.status(400).json({ success: false, error: '请设置至少 6 位密码。' });
+  const { account, password, displayName } = req.body || {};
+  if (!isBossIdentifier(typeof account === 'string' ? account : '')) {
+    return res.status(403).json({
+      success: false,
+      error: `仅允许唯一 Boss 账号（${BOSS_ACCOUNT_ID}）进行初始化。`,
+    });
+  }
+  if (typeof password !== 'string' || password.length < 6) {
+    return res.status(400).json({ success: false, error: '请设置至少 6 位 Boss 专属密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  if (!checkAuthRateLimit(`register:${clientKey}`, 20)) {
-    return res.status(429).json({ success: false, error: '注册尝试过于频繁，请稍后再试。' });
+  if (!checkAuthRateLimit(`boss-claim:${clientKey}`, 10, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '操作过于频繁，请稍后再试。' });
   }
-
-  const domainCheck = await verifyEmailDomainReal(cleanEmail);
-  if (!domainCheck.ok) {
-    store.addAudit(undefined, 'register_blocked_email_domain', `email=${cleanEmail}`, req.ip);
-    return res.status(400).json({ success: false, error: domainCheck.error || '请输入有效的 Google 或 QQ 邮箱。' });
-  }
-
-  const cid = typeof emailVerificationChallengeId === 'string' ? emailVerificationChallengeId.trim() : '';
-  const code = typeof emailVerificationCode === 'string' ? emailVerificationCode.trim() : '';
-  let otpVerified = false;
-  if (cid || code) {
-    if (!cid || !code) {
-      return res.status(400).json({ success: false, error: '请输入完整的 6 位邮箱验证码。' });
-    }
-    const v = verifyChallenge(cid, code);
-    if (!v.ok || !v.challenge || (v.challenge.purpose !== 'email_verify' && v.challenge.purpose !== 'auth_otp_login') || v.challenge.target !== cleanEmail) {
-      return res.status(400).json({ success: false, error: v.error || '邮箱验证码无效或已过期，请重新获取。' });
-    }
-    otpVerified = true;
-  }
-
   try {
-    const { user, token } = store.registerUser(cleanEmail, password, displayName, username);
-    (user as any).emailVerified = otpVerified;
-    (user as any).authProvider = acctCheck.provider;
-    store.upsertLinkedIdentity(user as any, {
-      provider: (acctCheck.provider === 'google' ? 'google' : 'email') as any,
-      providerUserId: cleanEmail,
-      email: cleanEmail,
-      linkedAt: new Date().toISOString(),
-    });
-    store.persist();
-    store.addAudit(user.id, 'register_success', `provider=${acctCheck.providerLabel} otp=${otpVerified}`, req.ip);
-    setSessionCookie(req, res, token);
-    res.json({
-      success: true,
-      user,
-      token,
-      emailProvider: acctCheck.providerLabel,
-      emailVerified: otpVerified,
-      message: 'Welcome to Earth One! Please complete your citizen profile.',
-    });
-  } catch (err: any) {
-    res.status(400).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/auth/otp/login', async (req, res) => {
-  const { account, email, provider, challengeId, code, displayName } = req.body || {};
-  const rawAccount = typeof account === 'string' ? account : (typeof email === 'string' ? email : '');
-  const expectedProvider = provider === 'google' || provider === 'qq' ? provider : undefined;
-  const acctCheck = normalizeGoogleOrQQAccount(rawAccount, expectedProvider);
-  if (!acctCheck.ok) {
-    return res.status(400).json({ success: false, error: acctCheck.error || '仅支持 Google 账号或 QQ 账号登录。' });
-  }
-  const cleanEmail = acctCheck.email;
-  const cid = typeof challengeId === 'string' ? challengeId.trim() : '';
-  const cleanCode = typeof code === 'string' ? code.trim() : '';
-  if (!cid || !cleanCode) {
-    return res.status(400).json({ success: false, error: '请先获取并输入 6 位邮箱验证码。' });
-  }
-
-  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  if (!checkAuthRateLimit(`otp-login:${clientKey}:${cleanEmail}`, 12, 15 * 60 * 1000)) {
-    return res.status(429).json({ success: false, error: '验证尝试过于频繁，请稍后再试。' });
-  }
-
-  const v = verifyChallenge(cid, cleanCode);
-  if (!v.ok || !v.challenge || (v.challenge.purpose !== 'auth_otp_login' && v.challenge.purpose !== 'email_verify') || v.challenge.target !== cleanEmail) {
-    store.addAudit(undefined, 'otp_login_failed', `email=${cleanEmail}`, req.ip);
-    return res.status(400).json({ success: false, error: v.error || '验证码无效或已过期，请重新发送。' });
-  }
-
-  try {
-    let isNewRegistration = false;
-    let user = store.findUserByEmail(cleanEmail);
-    let token = '';
-
-    if (!user) {
-      isNewRegistration = true;
-      const localPart = cleanEmail.split('@')[0] || 'citizen';
-      const baseHandle = localPart.replace(/[^a-z0-9_]/gi, '_').slice(0, 24) || (acctCheck.provider === 'qq' ? 'qq_user' : 'google_user');
-      let candidateUsername = baseHandle;
-      let idx = 1;
-      while ((store as any).accounts?.has?.(candidateUsername) || store.users.some((u: any) => String(u.username || '').toLowerCase() === candidateUsername.toLowerCase())) {
-        candidateUsername = `${baseHandle}_${idx++}`;
+    let result!: { user: any; token: string };
+    await store.mutate(async () => {
+      if (store.isBossPasswordClaimed()) {
+        throw new Error('BOSS_ALREADY_CLAIMED');
       }
-      const cleanName = typeof displayName === 'string' && displayName.trim()
-        ? displayName.trim().slice(0, 40)
-        : (acctCheck.provider === 'qq' ? `QQ用户 ${localPart.slice(-4)}` : localPart);
-      const randomPwd = randomBytes(24).toString('hex');
-      const reg = store.registerUser(cleanEmail, randomPwd, cleanName, candidateUsername);
-      user = reg.user;
-      token = reg.token;
-    } else {
-      token = randomBytes(32).toString('hex');
-      (store as any).sessions.set(token, user.id);
-      user.isOnline = true;
-      (user as any).lastActiveAt = new Date().toISOString();
-      (store as any).currentUser = user;
-    }
-
-    (user as any).emailVerified = true;
-    (user as any).authProvider = acctCheck.provider;
-    store.upsertLinkedIdentity(user as any, {
-      provider: (acctCheck.provider === 'google' ? 'google' : 'email') as any,
-      providerUserId: cleanEmail,
-      email: cleanEmail,
-      linkedAt: new Date().toISOString(),
+      result = store.claimBossAccount(password, typeof displayName === 'string' ? displayName : undefined);
+      store.addAudit(result.user.id, 'boss_account_claimed', BOSS_ACCOUNT_ID, req.ip);
     });
-    store.addAudit(user.id, 'otp_login_success', `provider=${acctCheck.providerLabel}`, req.ip);
-    store.persist();
-    setSessionCookie(req, res, token);
+    setSessionCookie(req, res, result.token);
     return res.json({
       success: true,
-      user,
-      token,
-      isNewRegistration,
-      provider: acctCheck.provider,
-      emailProvider: acctCheck.providerLabel,
-      emailVerified: true,
+      user: result.user,
+      token: result.token,
+      message: 'Boss 账号已激活并登录成功。',
     });
   } catch (err: any) {
-    return res.status(400).json({ success: false, error: err?.message || '验证码登录失败，请稍后重试。' });
+    if (err?.message === 'BOSS_ALREADY_CLAIMED') {
+      return res.status(409).json({ success: false, error: 'Boss 账号已完成初始化，请直接登录。' });
+    }
+    return res.status(400).json({ success: false, error: err?.message || '初始化失败，请重试。' });
   }
 });
 
-app.post('/api/auth/login', (req, res) => {
-  const { identifier, account, email, password, emailVerificationChallengeId, emailVerificationCode, provider } = req.body || {};
-  const rawIdentifier = typeof identifier === 'string' ? identifier : (typeof account === 'string' ? account : (typeof email === 'string' ? email : ''));
-  const expectedProvider = provider === 'google' || provider === 'qq' ? provider : undefined;
-  const acctCheck = normalizeGoogleOrQQAccount(rawIdentifier, expectedProvider);
-  if (!acctCheck.ok) {
-    return res.status(400).json({ success: false, error: acctCheck.error || '仅支持 Google 账号或 QQ 账号登录。' });
+app.post('/api/auth/boss/login', async (req, res) => {
+  const { account, identifier, password } = req.body || {};
+  const rawAccount = typeof account === 'string' ? account : (typeof identifier === 'string' ? identifier : '');
+  if (!isBossIdentifier(rawAccount)) {
+    return res.status(403).json({
+      success: false,
+      error: `仅唯一 Boss 账号（${BOSS_ACCOUNT_ID}）支持密码登录，其他成员请使用钥匙码进入。`,
+    });
   }
   if (typeof password !== 'string' || password.length === 0) {
-    return res.status(400).json({ success: false, error: '请输入登录密码。' });
-  }
-  const cid = typeof emailVerificationChallengeId === 'string' ? emailVerificationChallengeId.trim() : '';
-  const code = typeof emailVerificationCode === 'string' ? emailVerificationCode.trim() : '';
-  let otpVerified = false;
-  if (cid || code) {
-    if (!cid || !code) {
-      return res.status(400).json({ success: false, error: '请输入完整的 6 位邮箱验证码。' });
-    }
-    const v = verifyChallenge(cid, code);
-    if (!v.ok || !v.challenge || (v.challenge.purpose !== 'auth_otp_login' && v.challenge.purpose !== 'email_verify') || v.challenge.target !== acctCheck.email) {
-      return res.status(400).json({ success: false, error: v.error || '邮箱验证码无效或已过期。' });
-    }
-    otpVerified = true;
+    return res.status(400).json({ success: false, error: '请输入 Boss 登录密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  const lockKey = `${clientKey}:${acctCheck.email}`;
+  const lockKey = `${clientKey}:boss:${BOSS_ACCOUNT_ID}`;
   const locked = store.isLoginLocked(lockKey);
   if (locked.locked) {
-    return res.status(429).json({ success: false, error: '登录失败次数过多，请稍后再试。', retryAfterMs: locked.retryAfterMs });
+    return res.status(429).json({ success: false, error: '密码错误次数过多，请稍后再试。', retryAfterMs: locked.retryAfterMs });
   }
-  if (!checkAuthRateLimit(`login:${clientKey}`)) {
+  if (!checkAuthRateLimit(`boss-login:${clientKey}`, 12, 15 * 60 * 1000)) {
     return res.status(429).json({ success: false, error: '登录请求过于频繁，请稍后再试。' });
   }
+
+  const envBossPwd = String(process.env.BOSS_PASSWORD || '').trim();
   try {
-    const { user, token } = store.loginUser(acctCheck.email, password);
-    if (otpVerified) {
-      (user as any).emailVerified = true;
-    }
-    store.clearLoginFailures(lockKey);
-    store.addAudit(user.id, 'login_success', acctCheck.email, req.ip);
-    store.persist();
-    setSessionCookie(req, res, token);
-    res.json({ success: true, user, token });
+    let result!: { user: any; token: string };
+    await store.mutate(async () => {
+      result = store.loginBossWithPassword(password, envBossPwd || undefined);
+      store.clearLoginFailures(lockKey);
+      store.addAudit(result.user.id, 'boss_login_success', BOSS_ACCOUNT_ID, req.ip);
+    });
+    setSessionCookie(req, res, result.token);
+    return res.json({ success: true, user: result.user, token: result.token });
   } catch (err: any) {
+    if (err?.message === 'BOSS_NOT_CLAIMED') {
+      return res.status(409).json({
+        success: false,
+        code: 'BOSS_NOT_CLAIMED',
+        error: 'Boss 账号尚未设置密码，请先完成首次密码设置。',
+      });
+    }
     store.recordLoginFailure(lockKey);
-    store.addAudit(undefined, 'login_failed', acctCheck.email, req.ip);
-    res.status(401).json({ success: false, error: '邮箱或密码不正确，请核对后重试（如尚未注册请先切换「密码注册」）。' });
+    store.addAudit(undefined, 'boss_login_failed', BOSS_ACCOUNT_ID, req.ip);
+    return res.status(401).json({ success: false, error: err?.message || 'Boss 密码不正确，请重试。' });
+  }
+});
+
+app.post('/api/auth/unlock', async (req, res) => {
+  const { code, key, unlockCode, displayName } = req.body || {};
+  const rawCode =
+    typeof code === 'string'
+      ? code
+      : typeof key === 'string'
+        ? key
+        : typeof unlockCode === 'string'
+          ? unlockCode
+          : '';
+  if (!rawCode.trim()) {
+    return res.status(400).json({ success: false, error: '请输入钥匙码（解锁码）。' });
+  }
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAuthRateLimit(`unlock-key:${clientKey}`, 18, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '解锁尝试过于频繁，请稍后再试。' });
+  }
+  try {
+    let result!: { user: any; token: string; key: AccessKeyRecord };
+    await store.mutate(async () => {
+      result = store.unlockWithAccessKey(rawCode, typeof displayName === 'string' ? displayName : undefined);
+      store.addAudit(result.user.id, 'access_key_unlock', `key=${result.key.id} duration=${result.key.duration}`, req.ip);
+    });
+    setSessionCookie(req, res, result.token);
+    return res.json({
+      success: true,
+      user: result.user,
+      token: result.token,
+      accessKey: serializeAccessKeyForBoss(result.key),
+    });
+  } catch (err: any) {
+    store.addAudit(undefined, 'access_key_unlock_failed', `len=${rawCode.trim().length}`, req.ip);
+    return res.status(401).json({ success: false, error: err?.message || '钥匙码无效或已过期。' });
+  }
+});
+
+// Boss Key Management Endpoints (strictly restricted to Boss account 3218884729)
+app.get('/api/boss/keys', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const keys = store.listAccessKeys().map(serializeAccessKeyForBoss);
+  res.json({
+    success: true,
+    keys,
+    durations: Object.entries(ACCESS_KEY_DURATIONS).map(([id, meta]) => ({
+      id,
+      days: meta.days,
+      label: meta.label,
+      labelEn: meta.labelEn,
+    })),
+  });
+});
+
+app.post('/api/boss/keys', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const duration = String(req.body?.duration || '') as AccessKeyDuration;
+  const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+  if (!Object.prototype.hasOwnProperty.call(ACCESS_KEY_DURATIONS, duration)) {
+    return res.status(400).json({
+      success: false,
+      error: '请选择有效的时长：1 个月（1m）、2 个月（2m）、3 个月（3m）或 1 年（1y）。',
+    });
+  }
+  try {
+    let created!: AccessKeyRecord;
+    await store.mutate(async () => {
+      created = store.createAccessKey(boss.id, duration, note);
+      store.addAudit(boss.id, 'boss_key_created', `key=${created.id} duration=${duration}`, req.ip);
+    });
+    return res.json({
+      success: true,
+      key: serializeAccessKeyForBoss(created),
+    });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '生成钥匙码失败。' });
+  }
+});
+
+app.post('/api/boss/keys/:id/revoke', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const keyId = String(req.params.id || '').trim();
+  if (!keyId) return res.status(400).json({ success: false, error: '缺少钥匙码 ID。' });
+  try {
+    let updated!: AccessKeyRecord;
+    await store.mutate(async () => {
+      updated = store.revokeAccessKey(keyId);
+      store.addAudit(boss.id, 'boss_key_revoked', `key=${keyId}`, req.ip);
+    });
+    return res.json({ success: true, key: serializeAccessKeyForBoss(updated) });
+  } catch (err: any) {
+    return res.status(404).json({ success: false, error: err?.message || '停用失败。' });
+  }
+});
+
+app.delete('/api/boss/keys/:id', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const keyId = String(req.params.id || '').trim();
+  if (!keyId) return res.status(400).json({ success: false, error: '缺少钥匙码 ID。' });
+  let deleted = false;
+  await store.mutate(async () => {
+    deleted = store.deleteAccessKey(keyId);
+    if (deleted) store.addAudit(boss.id, 'boss_key_deleted', `key=${keyId}`, req.ip);
+  });
+  if (!deleted) {
+    return res.status(404).json({ success: false, error: '未找到该钥匙码。' });
+  }
+  return res.json({ success: true });
+});
+
+// Legacy public self-registration / OTP endpoints locked down in Access Key mode
+app.post('/api/auth/register', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    error: '当前系统无需注册账号，请输入 Boss 生成的钥匙码（解锁码）直接进入。',
+  });
+});
+
+app.post('/api/auth/otp/login', (_req, res) => {
+  return res.status(403).json({
+    success: false,
+    error: '当前系统已切换为钥匙码准入模式，请输入 Boss 生成的钥匙码进入。',
+  });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const { identifier, account, email, password } = req.body || {};
+  const rawIdentifier = typeof identifier === 'string' ? identifier : (typeof account === 'string' ? account : (typeof email === 'string' ? email : ''));
+  if (!isBossIdentifier(rawIdentifier)) {
+    return res.status(403).json({
+      success: false,
+      error: `仅 Boss 账号（${BOSS_ACCOUNT_ID}）支持密码登录，其他成员请使用钥匙码进入。`,
+    });
+  }
+  if (typeof password !== 'string' || password.length === 0) {
+    return res.status(400).json({ success: false, error: '请输入 Boss 登录密码。' });
+  }
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  const lockKey = `${clientKey}:boss:${BOSS_ACCOUNT_ID}`;
+  const locked = store.isLoginLocked(lockKey);
+  if (locked.locked) {
+    return res.status(429).json({ success: false, error: '密码错误次数过多，请稍后再试。', retryAfterMs: locked.retryAfterMs });
+  }
+  if (!checkAuthRateLimit(`boss-login:${clientKey}`, 12, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '登录请求过于频繁，请稍后再试。' });
+  }
+  const envBossPwd = String(process.env.BOSS_PASSWORD || '').trim();
+  try {
+    let result!: { user: any; token: string };
+    await store.mutate(async () => {
+      result = store.loginBossWithPassword(password, envBossPwd || undefined);
+      store.clearLoginFailures(lockKey);
+      store.addAudit(result.user.id, 'boss_login_success', BOSS_ACCOUNT_ID, req.ip);
+    });
+    setSessionCookie(req, res, result.token);
+    return res.json({ success: true, user: result.user, token: result.token });
+  } catch (err: any) {
+    if (err?.message === 'BOSS_NOT_CLAIMED') {
+      return res.status(409).json({
+        success: false,
+        code: 'BOSS_NOT_CLAIMED',
+        error: 'Boss 账号尚未设置密码，请先完成首次密码设置。',
+      });
+    }
+    store.recordLoginFailure(lockKey);
+    store.addAudit(undefined, 'boss_login_failed', BOSS_ACCOUNT_ID, req.ip);
+    return res.status(401).json({ success: false, error: err?.message || 'Boss 密码不正确，请重试。' });
   }
 });
 
@@ -640,33 +764,46 @@ app.get('/api/auth/me', (req, res) => {
   res.json({ success: true, user: user || null });
 });
 
-app.get('/api/auth/status', (req, res) => {
+app.get('/api/auth/status', (_req, res) => {
   const st = getAuthRuntimeStatus();
   const mail = mailStatus();
+  const bossEnvConfigured = Boolean(String(process.env.BOSS_PASSWORD || '').trim());
+  const bossClaimed = bossEnvConfigured || store.isBossPasswordClaimed();
   res.json({
     success: true,
     env: st.env,
-    allowedProviders: ['google', 'qq'],
+    accessMode: 'unlock_key',
+    bossAccountId: BOSS_ACCOUNT_ID,
+    bossEmail: BOSS_EMAIL,
+    bossClaimed,
+    bossEnvConfigured,
+    durations: Object.entries(ACCESS_KEY_DURATIONS).map(([id, meta]) => ({
+      id,
+      days: meta.days,
+      label: meta.label,
+      labelEn: meta.labelEn,
+    })),
+    allowedProviders: ['unlock_key', 'boss'],
     passwordAuthAvailable: true,
     devQuickLogin: {
       enabled: false,
       available: false,
-      reason: '仅支持 Google 账号（Gmail）与 QQ 账号（QQ 号 / QQ 邮箱）登录。',
+      reason: `当前入口仅支持钥匙码解锁或唯一 Boss 主账号（${BOSS_EMAIL}）专属登录。`,
       demoUser: null,
     },
     wechat: {
       configured: false,
       appUrlIsPlaceholder: st.wechat.appUrlIsPlaceholder,
-      message: '当前入口仅支持 Google 账号与 QQ 账号登录。',
+      message: '当前入口仅支持钥匙码解锁或 Boss 专属登录。',
     },
-    google: { configured: st.google.configured },
+    google: { configured: false },
     emailVerification: {
       smtpConfigured: mail.configured,
       mailProvider: mail.provider,
       smtpHostHint: mail.smtpHostHint,
       domainMxCheckEnabled: true,
-      requireVerification: mail.configured,
-      supportedProviders: ['gmail.com', 'googlemail.com', 'qq.com', 'vip.qq.com', 'foxmail.com'],
+      requireVerification: false,
+      supportedProviders: [],
     },
   });
 });
@@ -730,65 +867,8 @@ app.post('/api/auth/phone/send-code', async (req, res) => {
   res.json({ success: true, challengeId: challenge.id, expiresAt: challenge.expiresAt, provider: result.provider, message: 'Verification code sent.' });
 });
 
-app.post('/api/auth/phone/verify', async (req, res) => {
-  const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId : '';
-  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-  const phoneRaw = typeof req.body?.phone === 'string' ? req.body.phone : '';
-  const phone = normalizePhone(phoneRaw);
-  if (!challengeId || !code || !isValidE164(phone)) return res.status(400).json({ success: false, error: 'Phone, challengeId, and code are required.' });
-  const clientKey = `${req.ip || 'ip'}:${phone}`;
-  if (!checkAuthRateLimit(`sms-verify:${clientKey}`, 10, 15 * 60 * 1000)) {
-    return res.status(429).json({ success: false, error: 'Too many attempts. Please try again later.' });
-  }
-  const v = verifyChallenge(challengeId, code);
-  if (!v.ok || !v.challenge) return res.status(400).json({ success: false, error: v.error || 'Verification failed.' });
-  if (v.challenge.purpose !== 'phone_login' || v.challenge.target !== phone) {
-    return res.status(400).json({ success: false, error: 'Verification does not match this phone number.' });
-  }
-  try {
-    await store.mutate(async () => {
-      let user = store.findUserByPhone(phone);
-      if (!user) {
-        // create or attach unique phone account
-        const base = `user_${phone.replace(/[^0-9]/g,'').slice(-8) || Date.now()}`;
-        let username = base; let n=1;
-        while ((store as any).accounts?.has?.(username) || store.users.some(u=>u.username===username)) username = `${base}_${n++}`;
-        const userId = `user_phone_${Date.now()}_${Math.random().toString(36).slice(2,6)}`;
-        const newUser: any = {
-          id: userId, username, displayName: `Citizen ${phone.slice(-4)}`,
-          phone, phoneVerified: true,
-          avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-          bio: 'Citizen exploring Earth One.',
-          location: { countryCode: 'UN', countryName: 'Global', cityName: 'Earth', lat: 0, lng: 0, isPublic: true },
-          interests: ['Global Dialogue'],
-          followersCount: 1, followingCount: 1, tipsReceived: 0,
-          isOnline: true, verified: false, joinedAt: new Date().toISOString(), hasCompletedOnboarding: false,
-          linkedIdentities: []
-        };
-        store.upsertLinkedIdentity(newUser, { provider: 'phone', providerUserId: phone, phone, linkedAt: new Date().toISOString() });
-        store.users.unshift(newUser);
-        const salt = (await import('node:crypto')).randomBytes(16).toString('hex');
-        const acc = { userId, email: `${username}@earthone.local`, passwordHash: store.hashPassword((await import('node:crypto')).randomBytes(24).toString('hex'), salt), salt };
-        (store as any).accounts.set(userId, acc);
-        (store as any).accounts.set(acc.email, acc);
-        (store as any).accounts.set(username, acc);
-        user = newUser;
-      } else {
-        user.phone = phone; user.phoneVerified = true;
-        store.upsertLinkedIdentity(user, { provider: 'phone', providerUserId: phone, phone, linkedAt: new Date().toISOString() });
-      }
-      const token = (await import('node:crypto')).randomBytes(32).toString('hex');
-      (store as any).sessions.set(token, user!.id);
-      user!.isOnline = true; user!.lastActiveAt = new Date().toISOString();
-      (store as any).currentUser = user;
-      store.addAudit(user!.id, 'phone_login_success', `phone=${phone}`, req.ip);
-      store.persist();
-      setSessionCookie(req, res, token);
-      res.json({ success: true, user, token });
-    });
-  } catch (err: any) {
-    res.status(400).json({ success: false, error: err?.message || 'Phone login failed.' });
-  }
+app.post('/api/auth/phone/verify', async (_req, res) => {
+  return res.status(403).json({ success: false, error: '当前系统已切换为钥匙码准入模式，请输入 Boss 生成的钥匙码进入。' });
 });
 
 // ---------------- WeChat Open Platform OAuth (official; config-gated) ----------------
@@ -797,6 +877,9 @@ function pruneWechatStates() { const now=Date.now(); for (const [k,exp] of wecha
 setInterval(pruneWechatStates, 5*60*1000).unref?.();
 
 app.get('/api/auth/wechat/start', (req, res) => {
+  if (!getSessionUser(req)) {
+    return res.status(403).json({ success: false, error: '当前系统已切换为钥匙码准入模式，请先输入钥匙码或使用 Boss 账号登录。' });
+  }
   const appId = process.env.WECHAT_APP_ID;
   const appSecret = process.env.WECHAT_APP_SECRET;
   const appUrl = resolveAppUrl(req);
@@ -997,11 +1080,17 @@ app.get('/api/auth/security', (req, res) => {
 app.post('/api/auth/password/change', async (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
+  if (!isBossUser(user)) {
+    return res.status(403).json({ success: false, error: '钥匙码通行成员无需设置或修改密码。' });
+  }
+  if (String(process.env.BOSS_PASSWORD || '').trim()) {
+    return res.status(400).json({ success: false, error: '当前 Boss 密码由环境变量 BOSS_PASSWORD 托管，请在服务器环境变量中修改。' });
+  }
   const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-  if (newPassword.length < 6) return res.status(400).json({ success:false, error:'New password must be at least 6 characters.' });
+  if (newPassword.length < 6) return res.status(400).json({ success:false, error:'新密码至少需要 6 位。' });
   const acc = (store as any).accounts.get(user.id);
-  if (!acc || !store.verifyPassword(currentPassword, acc)) { store.addAudit(user.id,'password_change_failed',undefined,req.ip); return res.status(401).json({ success:false, error:'Current password incorrect.' }); }
+  if (!acc || !store.verifyPassword(currentPassword, acc)) { store.addAudit(user.id,'password_change_failed',undefined,req.ip); return res.status(401).json({ success:false, error:'当前密码不正确。' }); }
   await store.mutate(async () => { store.setPasswordForUser(user.id, newPassword); store.addAudit(user.id,'password_changed',undefined,req.ip); });
   res.json({ success:true });
 });
@@ -1093,6 +1182,9 @@ app.post('/api/auth/unlink', async (req, res) => {
 
 // Google OAuth 2.0 (official) - sign in / bind account
 app.get('/api/auth/google/start', (req, res) => {
+  if (!getSessionUser(req)) {
+    return res.status(403).json({ success: false, error: '当前系统已切换为钥匙码准入模式，请先输入钥匙码或使用 Boss 账号登录。' });
+  }
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const appUrl = resolveAppUrl(req);
   if (!clientId) return res.status(501).json({ success: false, error: 'Google login not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.' });
@@ -2354,7 +2446,7 @@ app.delete('/api/messenger/profile/avatar', async (req, res) => {
   try {
     await store.mutate(async () => {
       store.clearCustomAvatarFiles(user.id);
-      store.updateProfile({ avatar: (store.constructor as any).DEFAULT_AVATAR || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80' }, user.id);
+      store.updateProfile({ avatar: (store.constructor as any).DEFAULT_AVATAR || '/earth-one-icon.png' }, user.id);
       store.addAudit(user.id, 'avatar_reset', undefined, req.ip);
       store.persist();
     });
@@ -3382,7 +3474,7 @@ app.post('/api/articles', (req, res) => {
     title,
     summary: summary || title,
     content,
-    coverUrl: coverUrl || 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1000&auto=format&fit=crop&q=80',
+    coverUrl: coverUrl || '/earth-one-cover.jpg',
     category: category || 'General',
     readTime: `${Math.max(1, Math.round(content.length / 400))} min read`,
     clapsCount: 1,
@@ -7054,10 +7146,59 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: disableHmr ? false : { server: httpServer },
-        ws: { server: httpServer },
+        ws: disableHmr ? false : undefined,
+        forwardConsole: false,
       },
       appType: 'spa',
     });
+    if (disableHmr) {
+      // Serve a WebSocket-free /@vite/client shim when HMR is disabled so Vite 8
+      // never opens broken HMR sockets or throws in ws.send() / forwardConsole.
+      const noHmrViteClient = `
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url) { return url; }
+export class ErrorOverlay extends HTMLElement {}
+`;
+      app.get('/@vite/client', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(noHmrViteClient);
+      });
+    }
     app.use(vite.middlewares);
   }
 

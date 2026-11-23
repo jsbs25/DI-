@@ -344,13 +344,16 @@ export class SelfDevDatabase {
     return Number(row?.c || 0);
   }
 
-  getAutoTrainSettings(): SelfDevAutoTrainSettings {
+  private static readonly DEFAULT_AUTO_TRAIN_SETTINGS: SelfDevAutoTrainSettings = {
+    enabled: true,
+    intervalMinutes: 30,
+    maxStepsPerDay: 24,
+  };
+
+  private readAutoTrainSettingsRow(): SelfDevAutoTrainSettings | null {
     const row = this.db.prepare(`SELECT value_json FROM self_dev_settings WHERE key='self_dev_auto_train'`).get() as any;
-    const defaults: SelfDevAutoTrainSettings = { enabled: true, intervalMinutes: 30, maxStepsPerDay: 24 };
-    if (!row?.value_json) {
-      this.setAutoTrainSettings(defaults);
-      return defaults;
-    }
+    if (!row?.value_json) return null;
+    const defaults = SelfDevDatabase.DEFAULT_AUTO_TRAIN_SETTINGS;
     try {
       const v = JSON.parse(String(row.value_json));
       return {
@@ -358,11 +361,23 @@ export class SelfDevDatabase {
         intervalMinutes: Math.max(10, Math.min(24 * 60, Number(v.intervalMinutes) || defaults.intervalMinutes)),
         maxStepsPerDay: Math.max(1, Math.min(96, Number(v.maxStepsPerDay) || defaults.maxStepsPerDay)),
       };
-    } catch { return defaults; }
+    } catch {
+      return { ...defaults };
+    }
+  }
+
+  getAutoTrainSettings(): SelfDevAutoTrainSettings {
+    const existing = this.readAutoTrainSettingsRow();
+    if (existing) return existing;
+    const defaults = { ...SelfDevDatabase.DEFAULT_AUTO_TRAIN_SETTINGS };
+    this.db.prepare(`INSERT INTO self_dev_settings (key,value_json,updated_at) VALUES ('self_dev_auto_train',?,?)
+      ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at`)
+      .run(JSON.stringify(defaults), nowIso());
+    return defaults;
   }
 
   setAutoTrainSettings(patch: Partial<SelfDevAutoTrainSettings>): SelfDevAutoTrainSettings {
-    const cur = this.getAutoTrainSettings();
+    const cur = this.readAutoTrainSettingsRow() || SelfDevDatabase.DEFAULT_AUTO_TRAIN_SETTINGS;
     const next: SelfDevAutoTrainSettings = {
       enabled: patch.enabled ?? cur.enabled,
       intervalMinutes: Math.max(30, Math.min(24 * 60, Number(patch.intervalMinutes ?? cur.intervalMinutes))),

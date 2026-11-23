@@ -1,0 +1,17 @@
+{
+  "appId": "com.earthone.app",
+  "appName": "EARTH ONE",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://REPLACE_WITH_YOUR_CHINA_DOMAIN",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#05070b",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

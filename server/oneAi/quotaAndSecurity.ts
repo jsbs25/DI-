@@ -38,14 +38,20 @@ export function configureFirstRegisteredAdminResolver(resolver: (() => string | 
 }
 
 const SELF_DEV_ALLOWED_IDS = new Set(
-  String(process.env.ONE_AI_SELF_DEV_USER_IDS || '3218884729@qq.com')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean)
+  [
+    '3218884729',
+    '3218884729@qq.com',
+    'user_boss_3218884729',
+    ...String(process.env.ONE_AI_SELF_DEV_USER_IDS || '3218884729@qq.com')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  ]
 );
 
 export function isSelfDevAllowed(user: User | undefined | null): boolean {
   if (!user) return false;
+  if (user.isBoss === true) return true;
   const candidates = [
     user.id,
     (user as any).username,
@@ -60,6 +66,7 @@ export function isSelfDevAllowed(user: User | undefined | null): boolean {
 
 export function isOneAiAdmin(user: User | undefined | null): boolean {
   if (!user) return false;
+  if (user.isBoss === true || user.role === 'boss') return true;
   if (isSelfDevAllowed(user)) return true;
   if ((user as any).role === 'admin') return true;
   if (user.email && DEFAULT_ADMIN_EMAILS.has(user.email.toLowerCase())) return true;

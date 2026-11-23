@@ -23,6 +23,26 @@ export interface LinkedIdentity {
 
 export type AccountStatus = 'active' | 'suspended' | 'restricted' | 'deleted';
 
+export type AccessKeyDuration = '1m' | '2m' | '3m' | '1y';
+
+export interface AccessKeyRecord {
+  id: string;
+  code: string;
+  duration: AccessKeyDuration;
+  durationDays: number;
+  durationLabel: string;
+  note?: string;
+  createdAt: string;
+  createdBy: string;
+  activatedAt?: string;
+  expiresAt?: string;
+  revokedAt?: string;
+  boundUserId?: string;
+  boundDisplayName?: string;
+  lastUsedAt?: string;
+  usageCount: number;
+}
+
 export interface User {
   /** Internal user ID (legacy-compatible). Keep for existing data references. */
   id: string;
@@ -52,6 +72,13 @@ export interface User {
   blockedUserIds?: string[];
   /** Server-authoritative account state. Defaults to active for legacy accounts. */
   accountStatus?: AccountStatus;
+  /** Server-authoritative Boss privilege flag (exclusively account 3218884729). */
+  isBoss?: boolean;
+  role?: 'boss' | 'admin' | 'member';
+  /** Present for members unlocked via a Boss-issued access key. */
+  accessKeyId?: string;
+  accessKeyDuration?: AccessKeyDuration;
+  accessExpiresAt?: string;
 }
 
 export interface PostComment {

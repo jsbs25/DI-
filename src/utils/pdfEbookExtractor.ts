@@ -253,8 +253,15 @@ export async function extractStructuredPdfPage(
     // For RTL, sort by right edge descending so spans flow right-to-left naturally
     line.items.sort((a, b) => (isRtl ? (b.x + b.width) - (a.x + a.width) : a.x - b.x));
     line.avgFontSize = line.items.reduce((acc, i) => acc + i.fontSize, 0) / line.items.length;
-    line.minX = Math.min(...line.items.map((i) => i.x));
-    line.maxX = Math.max(...line.items.map((i) => i.x + i.width));
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const item of line.items) {
+      if (item.x < minX) minX = item.x;
+      const right = item.x + item.width;
+      if (right > maxX) maxX = right;
+    }
+    line.minX = Number.isFinite(minX) ? minX : 0;
+    line.maxX = Number.isFinite(maxX) ? maxX : 0;
     line.rawText = joinVisualLineItems(line.items, isRtl, line.avgFontSize);
   }
 
@@ -678,7 +685,9 @@ export async function convertPdfDocumentToEbook(
   const remainingOcrPages: number[] = [];
   if (scannedOrGarbledPages.length > 0 && maxAutoOcrPages > 0 && !options?.signal?.aborted) {
     const pagesToOcrNow = scannedOrGarbledPages.slice(0, maxAutoOcrPages);
-    remainingOcrPages.push(...scannedOrGarbledPages.slice(maxAutoOcrPages));
+    for (let k = maxAutoOcrPages; k < scannedOrGarbledPages.length; k++) {
+      remainingOcrPages.push(scannedOrGarbledPages[k]);
+    }
 
     const languageHint =
       arCharTotal > zhCharTotal && arCharTotal > enCharTotal
@@ -736,7 +745,9 @@ export async function convertPdfDocumentToEbook(
       }
 
       if (consecutiveErrors >= 2) {
-        remainingOcrPages.push(...pagesToOcrNow.slice(i + 1));
+        for (let k = i + 1; k < pagesToOcrNow.length; k++) {
+          remainingOcrPages.push(pagesToOcrNow[k]);
+        }
         break;
       }
 
@@ -746,7 +757,9 @@ export async function convertPdfDocumentToEbook(
       }
     }
   } else if (scannedOrGarbledPages.length > 0) {
-    remainingOcrPages.push(...scannedOrGarbledPages);
+    for (let k = 0; k < scannedOrGarbledPages.length; k++) {
+      remainingOcrPages.push(scannedOrGarbledPages[k]);
+    }
   }
 
   onProgress?.({

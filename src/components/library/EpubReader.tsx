@@ -92,18 +92,26 @@ function getSafeSourceUrl(value?: string): string | null {
   return null;
 }
 
-function flattenTocItems(items: any[], depth = 0): FlatTocItem[] {
-  const out: FlatTocItem[] = [];
-  for (const it of items || []) {
-    if (!it) continue;
+function flattenTocItems(
+  items: any[],
+  depth = 0,
+  visited: WeakSet<object> = new WeakSet(),
+  out: FlatTocItem[] = []
+): FlatTocItem[] {
+  if (!Array.isArray(items) || depth > 12 || out.length >= 2000) return out;
+  for (const it of items) {
+    if (!it || typeof it !== 'object') continue;
+    if (visited.has(it)) continue;
+    visited.add(it);
     out.push({
       id: String(it.id || `${depth}_${out.length}_${it.href || ''}`),
       href: String(it.href || ''),
       label: String(it.label || '').trim() || 'Untitled',
       depth,
     });
+    if (out.length >= 2000) break;
     if (Array.isArray(it.subitems) && it.subitems.length > 0) {
-      out.push(...flattenTocItems(it.subitems, depth + 1));
+      flattenTocItems(it.subitems, depth + 1, visited, out);
     }
   }
   return out;

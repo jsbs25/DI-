@@ -40,8 +40,50 @@ import {
   SavedArticle,
   LinkedIdentity,
   FriendRequest,
-  SecurityAuditEvent
+  SecurityAuditEvent,
+  AccessKeyDuration,
+  AccessKeyRecord
 } from '../src/types/index.ts';
+
+export const BOSS_ACCOUNT_ID = '3218884729';
+export const BOSS_EMAIL = '3218884729@qq.com';
+export const BOSS_USER_ID = 'user_boss_3218884729';
+
+export const ACCESS_KEY_DURATIONS: Record<AccessKeyDuration, { days: number; label: string; labelEn: string }> = {
+  '1m': { days: 30, label: '1 个月', labelEn: '1 Month' },
+  '2m': { days: 60, label: '2 个月', labelEn: '2 Months' },
+  '3m': { days: 90, label: '3 个月', labelEn: '3 Months' },
+  '1y': { days: 365, label: '1 年', labelEn: '1 Year' },
+};
+
+const ACCESS_KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function isBossIdentifier(raw: string | undefined | null): boolean {
+  const clean = String(raw || '').trim().toLowerCase();
+  return clean === BOSS_ACCOUNT_ID || clean === BOSS_EMAIL || clean === `${BOSS_ACCOUNT_ID}qq.com`;
+}
+
+export function isBossUser(user: User | undefined | null): boolean {
+  if (!user) return false;
+  if (user.id === BOSS_USER_ID) return true;
+  const email = String(user.email || '').trim().toLowerCase();
+  if (email === BOSS_EMAIL || email === `${BOSS_ACCOUNT_ID}qq.com`) return true;
+  if (String(user.username || '').trim().toLowerCase() === BOSS_ACCOUNT_ID) return true;
+  return false;
+}
+
+function normalizeKeyCode(raw: string): string {
+  return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function generateSecureAccessCode(): string {
+  const bytes = crypto.randomBytes(16);
+  const chars: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    chars.push(ACCESS_KEY_ALPHABET[bytes[i] % ACCESS_KEY_ALPHABET.length]);
+  }
+  return `ONE-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}-${chars.slice(12, 16).join('')}`;
+}
 import { resolveCoordinates } from '../src/utils/geoData.ts';
 import { normalizePrivacySettings, DEFAULT_PRIVACY_SETTINGS, canViewProfileByPolicy, canSearchByField } from './privacyPolicy.ts';
 import { SEED_BOOKS, SEED_CRAWLER_TASKS, SEED_CRAWLED_PAGES } from './seedKnowledge.ts';
@@ -551,6 +593,7 @@ class DataStore {
   currentUser: User | undefined = undefined;
   accounts: Map<string, AuthAccount> = new Map(); // keyed by email, username, and userId
   sessions: Map<string, string> = new Map(); // token -> userId
+  accessKeys: AccessKeyRecord[] = [];
 
   // Digital Library & Ingestion collections
   books: Book[] = [];
@@ -696,6 +739,7 @@ class DataStore {
       currentUser: this.currentUser,
       accounts: serializableAccounts,
       sessions: serializableSessions,
+      accessKeys: this.accessKeys,
       lastSavedAt: new Date().toISOString()
     };
 
@@ -788,7 +832,7 @@ class DataStore {
       (this as any).networkPeers = Array.isArray(data.networkPeers) ? data.networkPeers : [];
       this.nextEarthSequence = Number.isFinite(data.nextEarthSequence) ? Math.max(100001, Math.floor(data.nextEarthSequence)) : 100001;
       this.earthIdMap = data.earthIdMap && typeof data.earthIdMap === 'object' ? data.earthIdMap : {};
-      this.currentUser = data.currentUser || this.users[0] || undefined;
+      this.currentUser = undefined;
 
       this.accounts.clear();
       if (data.accounts) {
@@ -803,6 +847,8 @@ class DataStore {
           this.sessions.set(token, userId as string);
         });
       }
+
+      this.accessKeys = Array.isArray(data.accessKeys) ? data.accessKeys : [];
 
       const purged = this.purgeVirtualAndTestAccounts();
 
@@ -843,41 +889,108 @@ class DataStore {
   }
 
   private purgeVirtualAndTestAccounts(): boolean {
+    const validKeyIds = new Set(this.accessKeys.map(k => k.id));
     const removedIds = new Set<string>();
     const keptUsers: User[] = [];
-    for (const u of this.users) {
-      if (this.isVirtualOrTestAccount(u)) {
-        if (u?.id) removedIds.add(u.id);
-      } else {
-        keptUsers.push(u);
-      }
-    }
-    const keptIds = new Set(keptUsers.map(u => u.id));
-    let changed = keptUsers.length !== this.users.length;
-    this.users = keptUsers;
+    let bossKept = false;
+    let changed = false;
 
-    for (const [k, acc] of Array.from(this.accounts.entries())) {
-      if (!acc || removedIds.has(acc.userId) || !keptIds.has(acc.userId)) {
-        this.accounts.delete(k);
+    for (const u of this.users) {
+      if (!u || typeof u !== 'object') {
+        changed = true;
+        continue;
+      }
+      if (isBossUser(u)) {
+        if (bossKept) {
+          if (u.id) removedIds.add(u.id);
+          changed = true;
+          continue;
+        }
+        bossKept = true;
+        if (u.id !== BOSS_USER_ID) {
+          removedIds.add(u.id);
+          u.id = BOSS_USER_ID;
+          changed = true;
+        }
+        if (u.email !== BOSS_EMAIL) {
+          u.email = BOSS_EMAIL;
+          changed = true;
+        }
+        if (u.username !== BOSS_ACCOUNT_ID) {
+          u.username = BOSS_ACCOUNT_ID;
+          changed = true;
+        }
+        if (!u.isBoss || u.role !== 'boss') {
+          u.isBoss = true;
+          u.role = 'boss';
+          changed = true;
+        }
+        if (!u.avatar || u.avatar.includes('unsplash.com')) {
+          u.avatar = '/earth-one-icon.png';
+          changed = true;
+        }
+        if (!u.banner || u.banner.includes('unsplash.com')) {
+          u.banner = '/earth-one-cover.jpg';
+          changed = true;
+        }
+        keptUsers.push(u);
+      } else if (u.accessKeyId && validKeyIds.has(u.accessKeyId)) {
+        if (!u.avatar || u.avatar.includes('unsplash.com')) {
+          u.avatar = '/earth-one-icon.png';
+          changed = true;
+        }
+        if (!u.banner || u.banner.includes('unsplash.com')) {
+          u.banner = '/earth-one-cover.jpg';
+          changed = true;
+        }
+        keptUsers.push(u);
+      } else {
+        // Purge all previous/legacy/seed/test accounts so ONLY Boss (3218884729@qq.com)
+        // and valid access-key members exist.
+        if (u.id) removedIds.add(u.id);
         changed = true;
       }
     }
+
+    const keptIds = new Set(keptUsers.map(u => u.id));
+    if (keptUsers.length !== this.users.length) changed = true;
+    this.users = keptUsers;
+
+    // Only Boss account retains password credentials in this.accounts
+    for (const [k, acc] of Array.from(this.accounts.entries())) {
+      const belongsToBoss =
+        acc &&
+        (acc.userId === BOSS_USER_ID ||
+          isBossIdentifier(acc.email) ||
+          isBossIdentifier(k));
+      if (!belongsToBoss || !keptIds.has(BOSS_USER_ID)) {
+        this.accounts.delete(k);
+        changed = true;
+      } else if (acc.userId !== BOSS_USER_ID || acc.email !== BOSS_EMAIL) {
+        acc.userId = BOSS_USER_ID;
+        acc.email = BOSS_EMAIL;
+        changed = true;
+      }
+    }
+
     for (const [tok, uid] of Array.from(this.sessions.entries())) {
       if (removedIds.has(uid) || !keptIds.has(uid)) {
         this.sessions.delete(tok);
         changed = true;
       }
     }
-    // Re-ensure username/lowercase keys exist for remaining real accounts
-    for (const u of this.users) {
-      const acc = this.accounts.get(u.id);
-      if (acc) {
-        const uname = String(u.username || '').trim();
-        if (uname) {
-          this.accounts.set(uname, acc);
-          this.accounts.set(uname.toLowerCase(), acc);
-        }
-        if (u.email) this.accounts.set(String(u.email).trim().toLowerCase(), acc);
+
+    // Re-ensure Boss lookup keys exist when Boss account is present
+    const bossUser = this.users.find(u => u.id === BOSS_USER_ID);
+    if (bossUser) {
+      const bossAcc =
+        this.accounts.get(BOSS_USER_ID) ||
+        this.accounts.get(BOSS_EMAIL) ||
+        this.accounts.get(BOSS_ACCOUNT_ID);
+      if (bossAcc) {
+        this.accounts.set(BOSS_USER_ID, bossAcc);
+        this.accounts.set(BOSS_EMAIL, bossAcc);
+        this.accounts.set(BOSS_ACCOUNT_ID, bossAcc);
       }
     }
 
@@ -940,8 +1053,8 @@ class DataStore {
       changed = true;
     }
 
-    if (!this.currentUser || !keptIds.has(this.currentUser.id)) {
-      this.currentUser = this.users[0] || undefined;
+    if (this.currentUser !== undefined) {
+      this.currentUser = undefined;
       changed = true;
     }
     return changed;
@@ -1133,7 +1246,7 @@ class DataStore {
     return msg;
   }
 
-  static DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80';
+  static DEFAULT_AVATAR = '/earth-one-icon.png';
 
   validateUsername(raw: string): { ok: true; username: string } | { ok: false; error: string } {
     const username = String(raw || '')
@@ -1639,8 +1752,8 @@ class DataStore {
       email: cleanEmail,
       username: cleanUsername,
       displayName: (displayName || '').trim() || cleanUsername,
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-      banner: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&auto=format&fit=crop&q=80',
+      avatar: '/earth-one-icon.png',
+      banner: '/earth-one-cover.jpg',
       bio: 'Citizen exploring Earth One.',
       location: {
         countryCode: 'CN',
@@ -1725,7 +1838,7 @@ class DataStore {
     return { user, token };
   }
 
-  // Get user by session token
+  // Get user by session token (enforces server-side expiration & revocation for access-key users)
   getUserByToken(token: string): User | null {
     const userId = this.sessions.get(token);
     if (!userId) return null;
@@ -1733,7 +1846,312 @@ class DataStore {
     if (!u) return null;
     const st = this.getAccountStatus(u);
     if (st === 'suspended' || st === 'deleted') return null;
+
+    if (isBossUser(u)) {
+      u.isBoss = true;
+      u.role = 'boss';
+      return u;
+    }
+
+    u.isBoss = false;
+    if (u.accessKeyId) {
+      const key = this.accessKeys.find(k => k.id === u.accessKeyId);
+      if (!key || key.revokedAt) {
+        this.sessions.delete(token);
+        return null;
+      }
+      if (key.expiresAt && Date.now() > new Date(key.expiresAt).getTime()) {
+        this.sessions.delete(token);
+        return null;
+      }
+      u.accessExpiresAt = key.expiresAt;
+      u.accessKeyDuration = key.duration;
+    }
     return u;
+  }
+
+  // ---- Boss Exclusive Account (3218884729) & Timed Access Keys ----
+  isBossPasswordClaimed(): boolean {
+    const acc =
+      this.accounts.get(BOSS_USER_ID) ||
+      this.accounts.get(BOSS_EMAIL) ||
+      this.accounts.get(BOSS_ACCOUNT_ID);
+    return Boolean(acc && acc.passwordHash);
+  }
+
+  private ensureBossUserRecord(displayName?: string): User {
+    let boss = this.users.find(
+      u =>
+        u.id === BOSS_USER_ID ||
+        String(u.email || '').trim().toLowerCase() === BOSS_EMAIL ||
+        String(u.username || '').trim().toLowerCase() === BOSS_ACCOUNT_ID
+    );
+    if (!boss) {
+      const earthId = this.allocateEarthId();
+      boss = {
+        id: BOSS_USER_ID,
+        earthId,
+        accountStatus: 'active',
+        email: BOSS_EMAIL,
+        username: BOSS_ACCOUNT_ID,
+        displayName: (displayName || '').trim() || `Boss · ${BOSS_ACCOUNT_ID}`,
+        avatar: '/earth-one-icon.png',
+        banner: '/earth-one-cover.jpg',
+        bio: 'EARTH ONE Boss Administrator',
+        location: {
+          countryCode: 'CN',
+          countryName: 'China',
+          cityName: 'Beijing',
+          lat: 39.9042,
+          lng: 116.4074,
+          isPublic: true,
+        },
+        interests: ['EARTH ONE', 'Management', 'Knowledge'],
+        followersCount: 1,
+        followingCount: 1,
+        tipsReceived: 0,
+        isOnline: true,
+        verified: true,
+        joinedAt: new Date().toISOString(),
+        hasCompletedOnboarding: true,
+        isBoss: true,
+        role: 'boss',
+      };
+      this.users.unshift(boss);
+      if (boss.earthId) this.earthIdMap[boss.id] = boss.earthId;
+    } else {
+      boss.isBoss = true;
+      boss.role = 'boss';
+      boss.verified = true;
+      boss.email = BOSS_EMAIL;
+      boss.username = BOSS_ACCOUNT_ID;
+      boss.hasCompletedOnboarding = true;
+      if (displayName && displayName.trim()) {
+        boss.displayName = displayName.trim().slice(0, 40);
+      }
+    }
+    return boss;
+  }
+
+  claimBossAccount(password: string, displayName?: string): { user: User; token: string } {
+    if (this.isBossPasswordClaimed()) {
+      throw new Error('BOSS_ALREADY_CLAIMED');
+    }
+    if (typeof password !== 'string' || password.length < 6) {
+      throw new Error('请设置至少 6 位 Boss 专属密码。');
+    }
+    const boss = this.ensureBossUserRecord(displayName);
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = this.hashPassword(password, salt);
+    const token = crypto.randomBytes(32).toString('hex');
+    const acc: AuthAccount = {
+      userId: boss.id,
+      email: BOSS_EMAIL,
+      passwordHash,
+      salt,
+      token,
+    };
+    this.accounts.set(boss.id, acc);
+    this.accounts.set(BOSS_USER_ID, acc);
+    this.accounts.set(BOSS_EMAIL, acc);
+    this.accounts.set(BOSS_ACCOUNT_ID, acc);
+    this.sessions.set(token, boss.id);
+    boss.isOnline = true;
+    boss.lastActiveAt = new Date().toISOString();
+    this.persist();
+    return { user: boss, token };
+  }
+
+  loginBossWithPassword(password: string, envOverridePassword?: string): { user: User; token: string } {
+    const cleanEnvPwd = String(envOverridePassword || '').trim();
+    if (cleanEnvPwd) {
+      const providedDigest = crypto.createHash('sha256').update(String(password || '')).digest();
+      const expectedDigest = crypto.createHash('sha256').update(cleanEnvPwd).digest();
+      if (!crypto.timingSafeEqual(providedDigest, expectedDigest)) {
+        throw new Error('Boss 密码不正确，请重试。');
+      }
+      const boss = this.ensureBossUserRecord();
+      const token = crypto.randomBytes(32).toString('hex');
+      this.sessions.set(token, boss.id);
+      boss.isOnline = true;
+      boss.lastActiveAt = new Date().toISOString();
+      this.persist();
+      return { user: boss, token };
+    }
+
+    const acc =
+      this.accounts.get(BOSS_USER_ID) ||
+      this.accounts.get(BOSS_EMAIL) ||
+      this.accounts.get(BOSS_ACCOUNT_ID);
+    if (!acc || !acc.passwordHash) {
+      throw new Error('BOSS_NOT_CLAIMED');
+    }
+    if (!this.verifyPassword(password, acc)) {
+      throw new Error('Boss 密码不正确，请重试。');
+    }
+    if (!acc.passwordHash.startsWith('scrypt$')) {
+      acc.passwordHash = this.hashPassword(password, acc.salt);
+    }
+    const boss = this.ensureBossUserRecord();
+    const token = crypto.randomBytes(32).toString('hex');
+    acc.token = token;
+    this.sessions.set(token, boss.id);
+    boss.isOnline = true;
+    boss.lastActiveAt = new Date().toISOString();
+    this.persist();
+    return { user: boss, token };
+  }
+
+  createAccessKey(bossUserId: string, duration: AccessKeyDuration, note?: string): AccessKeyRecord {
+    const spec = ACCESS_KEY_DURATIONS[duration];
+    if (!spec) {
+      throw new Error('无效的有效期类型，仅支持 1 个月、2 个月、3 个月、1 年。');
+    }
+    let code = generateSecureAccessCode();
+    let guard = 0;
+    while (this.accessKeys.some(k => normalizeKeyCode(k.code) === normalizeKeyCode(code)) && guard < 10) {
+      code = generateSecureAccessCode();
+      guard += 1;
+    }
+    const record: AccessKeyRecord = {
+      id: `key_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      code,
+      duration,
+      durationDays: spec.days,
+      durationLabel: spec.label,
+      note: typeof note === 'string' && note.trim() ? note.trim().slice(0, 60) : undefined,
+      createdAt: new Date().toISOString(),
+      createdBy: bossUserId,
+      usageCount: 0,
+    };
+    this.accessKeys.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  listAccessKeys(): AccessKeyRecord[] {
+    return [...this.accessKeys];
+  }
+
+  private invalidateSessionsForUser(userId?: string): void {
+    if (!userId) return;
+    for (const [tok, uid] of Array.from(this.sessions.entries())) {
+      if (uid === userId) {
+        this.sessions.delete(tok);
+      }
+    }
+  }
+
+  revokeAccessKey(keyId: string): AccessKeyRecord {
+    const key = this.accessKeys.find(k => k.id === keyId);
+    if (!key) {
+      throw new Error('未找到该钥匙码。');
+    }
+    if (!key.revokedAt) {
+      key.revokedAt = new Date().toISOString();
+    }
+    this.invalidateSessionsForUser(key.boundUserId);
+    this.persist();
+    return key;
+  }
+
+  deleteAccessKey(keyId: string): boolean {
+    const idx = this.accessKeys.findIndex(k => k.id === keyId);
+    if (idx === -1) return false;
+    const [removed] = this.accessKeys.splice(idx, 1);
+    this.invalidateSessionsForUser(removed.boundUserId);
+    this.persist();
+    return true;
+  }
+
+  unlockWithAccessKey(rawCode: string, displayName?: string): { user: User; token: string; key: AccessKeyRecord } {
+    const normalizedInput = normalizeKeyCode(rawCode);
+    if (normalizedInput.length < 8) {
+      throw new Error('请输入完整的钥匙码（例如 ONE-XXXX-XXXX-XXXX-XXXX）。');
+    }
+    const key = this.accessKeys.find(k => normalizeKeyCode(k.code) === normalizedInput);
+    if (!key) {
+      throw new Error('钥匙码无效，请核对后重试或联系 Boss 获取。');
+    }
+    if (key.revokedAt) {
+      throw new Error('该钥匙码已被 Boss 停用，请联系 Boss 获取新钥匙码。');
+    }
+
+    const nowMs = Date.now();
+    if (key.activatedAt && key.expiresAt) {
+      if (nowMs > new Date(key.expiresAt).getTime()) {
+        throw new Error('该钥匙码已过期，请联系 Boss 获取新的解锁码。');
+      }
+    } else {
+      const nowIso = new Date(nowMs).toISOString();
+      const expIso = new Date(nowMs + key.durationDays * 24 * 60 * 60 * 1000).toISOString();
+      key.activatedAt = nowIso;
+      key.expiresAt = expIso;
+    }
+
+    const cleanName = typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 40) : '';
+    let user = key.boundUserId ? this.users.find(u => u.id === key.boundUserId) : undefined;
+    if (!user) {
+      const shortTag = normalizeKeyCode(key.code).slice(-4);
+      const userId = `user_key_${key.id}`;
+      const earthId = this.allocateEarthId();
+      const resolvedName = cleanName || key.note?.trim() || `通行成员 · ${shortTag}`;
+      user = {
+        id: userId,
+        earthId,
+        accountStatus: 'active',
+        username: `key_${shortTag.toLowerCase()}_${key.id.slice(-4)}`,
+        displayName: resolvedName,
+        avatar: '/earth-one-icon.png',
+        banner: '/earth-one-cover.jpg',
+        bio: `通过 EARTH ONE 钥匙码进入（${key.durationLabel}）`,
+        location: {
+          countryCode: 'CN',
+          countryName: 'China',
+          cityName: 'Beijing',
+          lat: 39.9042,
+          lng: 116.4074,
+          isPublic: false,
+        },
+        interests: ['EARTH ONE'],
+        followersCount: 0,
+        followingCount: 0,
+        tipsReceived: 0,
+        isOnline: true,
+        verified: true,
+        joinedAt: new Date(nowMs).toISOString(),
+        hasCompletedOnboarding: true,
+        isBoss: false,
+        role: 'member',
+        accessKeyId: key.id,
+        accessKeyDuration: key.duration,
+        accessExpiresAt: key.expiresAt,
+      };
+      this.users.unshift(user);
+      if (user.earthId) this.earthIdMap[user.id] = user.earthId;
+    } else {
+      if (cleanName) {
+        user.displayName = cleanName;
+      }
+      user.isBoss = false;
+      user.role = 'member';
+      user.accessKeyId = key.id;
+      user.accessKeyDuration = key.duration;
+      user.accessExpiresAt = key.expiresAt;
+      user.hasCompletedOnboarding = true;
+      user.isOnline = true;
+      user.lastActiveAt = new Date(nowMs).toISOString();
+    }
+
+    key.boundUserId = user.id;
+    key.boundDisplayName = user.displayName;
+    key.lastUsedAt = new Date(nowMs).toISOString();
+    key.usageCount = (key.usageCount || 0) + 1;
+
+    const token = crypto.randomBytes(32).toString('hex');
+    this.sessions.set(token, user.id);
+    this.persist();
+    return { user, token, key };
   }
 
   // Complete profile onboarding wizard
@@ -1949,7 +2367,7 @@ class DataStore {
         username,
         displayName: displayName || username,
         email,
-        avatar: avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
+        avatar: avatar || '/earth-one-icon.png',
         bio: 'Citizen exploring Earth One.',
         location: { countryCode: 'UN', countryName: 'Global', cityName: 'Earth', lat: 0, lng: 0, isPublic: true },
         interests: ['Global Dialogue', 'Culture'],
@@ -2720,7 +3138,7 @@ class DataStore {
       category: 'science',
       language: 'en',
       source: 'Open Access',
-      coverImage: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600&auto=format&fit=crop&q=80',
+      coverImage: '/earth-one-cover.jpg',
       description: `Ingested from ${page.url} via EARTH ONE Ingestion Core.`,
       readProgress: 0,
       chapters: [

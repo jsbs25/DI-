@@ -1,0 +1,121 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: '国内可访问的 EARTH ONE 网址（例如 https://你的域名.com）'
+        required: true
+        type: string
+      app_name:
+        description: '安卓桌面显示名称'
+        required: false
+        default: 'EARTH ONE'
+        type: string
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate server_url
+        shell: bash
+        env:
+          SERVER_URL: ${{ inputs.server_url }}
+        run: |
+          if [[ ! "$SERVER_URL" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?(/.*)?$ ]]; then
+            echo "Invalid server_url: must start with http:// or https://"
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Capacitor Android wrapper
+        shell: bash
+        env:
+          SERVER_URL: ${{ inputs.server_url }}
+          APP_NAME: ${{ inputs.app_name }}
+        run: |
+          mkdir -p /tmp/earth-one-apk/www
+          cp public/earth-one-icon.png /tmp/earth-one-apk/www/icon.png || true
+          cat > /tmp/earth-one-apk/www/index.html <<'HTML'
+          <!doctype html>
+          <html lang="zh-CN">
+          <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EARTH ONE</title></head>
+          <body style="margin:0;background:#05070b;color:#eef6ff;display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;">
+            <p>正在连接 EARTH ONE…</p>
+          </body>
+          </html>
+          HTML
+
+          cd /tmp/earth-one-apk
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+          node -e '
+            const fs = require("fs");
+            const serverUrl = process.env.SERVER_URL.trim().replace(/\/+$/, "");
+            const isHttp = serverUrl.startsWith("http://");
+            const cfg = {
+              appId: "com.earthone.app",
+              appName: (process.env.APP_NAME || "EARTH ONE").trim(),
+              webDir: "www",
+              server: {
+                url: serverUrl,
+                androidScheme: isHttp ? "http" : "https",
+                cleartext: isHttp,
+              },
+              android: {
+                backgroundColor: "#05070b",
+                allowMixedContent: false,
+                captureInput: true,
+                webContentsDebuggingEnabled: false,
+              },
+            };
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2));
+          '
+
+          npx cap add android
+          npx cap sync android
+
+          # Apply EARTH ONE launcher icon if present
+          ICON_SRC="$GITHUB_WORKSPACE/public/pwa-512x512.png"
+          if [ -f "$ICON_SRC" ]; then
+            for dir in android/app/src/main/res/mipmap-*; do
+              if [ -d "$dir" ]; then
+                cp "$ICON_SRC" "$dir/ic_launcher.png" || true
+                cp "$ICON_SRC" "$dir/ic_launcher_round.png" || true
+                cp "$ICON_SRC" "$dir/ic_launcher_foreground.png" || true
+              fi
+            done
+          fi
+
+      - name: Build Android APK
+        shell: bash
+        run: |
+          cd /tmp/earth-one-apk/android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/apk-output/earth-one-android.apk"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: earth-one-android-apk
+          path: apk-output/earth-one-android.apk
+          retention-days: 30

@@ -12,6 +12,7 @@ import { LuxuryAdBanner } from './components/commercial/LuxuryAdBanner.tsx';
 import { AuthModal } from './components/auth/AuthModal.tsx';
 import { OnboardingModal } from './components/auth/OnboardingModal.tsx';
 import { AccountSecurityModal } from './components/auth/AccountSecurityModal.tsx';
+import { BossKeyManagerModal } from './components/auth/BossKeyManagerModal.tsx';
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
 import { ShieldCheck, Sparkles, Loader2 } from 'lucide-react';
 import { CinematicIntro } from './components/intro/CinematicIntro.tsx';
@@ -118,6 +119,7 @@ export default function App() {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
+  const [isBossKeyModalOpen, setIsBossKeyModalOpen] = useState(false);
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState(false);
   const [activeCountry, setActiveCountry] = useState<string | null>(null);
   const [profileModalUser, setProfileModalUser] = useState<User | null>(null);
@@ -299,12 +301,29 @@ export default function App() {
     fetch('/api/communities').then(r => r.json()).then(d => { if (d.success) setCommunities(d.communities); }).catch(() => {});
   }, []);
 
-  // Keep Web Push subscription synced across sessions once user logs in, and listen for background notification clicks
+  // Keep Web Push subscription synced across sessions once user logs in, and re-check access-key validity on focus
   useEffect(() => {
     if (!currentUser) return;
     void syncPushSubscriptionToServer(false);
     void updateAppBadge(0);
-  }, [currentUser?.id]);
+    if (currentUser.isBoss) return;
+    const verifyAccessKeySession = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetch('/api/auth/me')
+        .then((r) => r.json().catch(() => ({})))
+        .then((d) => {
+          if (!d?.success || !d?.user) {
+            try { localStorage.removeItem('earth_one_token'); } catch {}
+            setCurrentUser(null);
+            setWelcomeToast(lang === 'en' ? 'Your access key has expired or been revoked.' : '您的钥匙码已过期或已被停用，请联系 Boss 获取新钥匙码。');
+            setTimeout(() => setWelcomeToast(null), 6000);
+          }
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', verifyAccessKeySession);
+    return () => document.removeEventListener('visibilitychange', verifyAccessKeySession);
+  }, [currentUser?.id, currentUser?.isBoss, lang]);
 
   useEffect(() => {
     const openFromNotificationPayload = (data: { conversationId?: string | null; callId?: string | null; url?: string | null }) => {
@@ -604,28 +623,6 @@ export default function App() {
             } catch {}
           }}
         />
-        <HolographicAICompanion
-          lang={lang}
-          theme={theme}
-          isAuthenticated={false}
-          currentTab={currentTab}
-          placement="corner"
-          onSetTheme={setTheme}
-          onSetLang={setLang}
-          onNavigateTab={(tab) => {
-            if (tab === 'brand') {
-              setCurrentTab('brand');
-              try {
-                const url = new URL(window.location.href);
-                url.searchParams.set('module', 'brand');
-                window.history.replaceState({}, '', url.pathname + url.search);
-              } catch {}
-            } else {
-              setIsAuthModalOpen(true);
-            }
-          }}
-          onOpenAuth={() => setIsAuthModalOpen(true)}
-        />
       </>
     );
   }
@@ -659,6 +656,7 @@ export default function App() {
         onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenSecurity={() => setIsSecurityModalOpen(true)}
+        onOpenBossKeys={currentUser?.isBoss ? () => setIsBossKeyModalOpen(true) : undefined}
         onLogout={handleLogout}
         onOpenOnboarding={() => setIsOnboardingModalOpen(true)}
         onToggleLocationPrivacy={handleToggleLocationPrivacy}
@@ -811,6 +809,9 @@ export default function App() {
 
       {profileModalUser && <UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} lang={lang} />}
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} />
+      {currentUser?.isBoss && (
+        <BossKeyManagerModal isOpen={isBossKeyModalOpen} onClose={() => setIsBossKeyModalOpen(false)} lang={lang} />
+      )}
       {currentUser && <AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} />}
       {currentUser && <OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} />}
 
