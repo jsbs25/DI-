@@ -52,7 +52,14 @@ import { getBookEmbedUrl, getBookPdfUrl, isRtlLanguage } from './bookEmbedUrl.ts
 import { AdminLibrary } from './AdminLibrary.tsx';
 import { filterLibrarySearchResults, getLibrarySearchFilterOptions, LIBRARY_RIGHTS_FILTER_LABELS } from './searchFilters.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
-import { streamLibraryAi, type LibraryAiRecommendedBook } from '../../utils/libraryAiStream.ts';
+import { streamLibraryAi, type LibraryAiGlobalBook, type LibraryAiRecommendedBook } from '../../utils/libraryAiStream.ts';
+import {
+  loadLocalSessionSummaries,
+  mergeSessionSummaryLists,
+  saveLocalSessionSummaries,
+  type ReadingSessionExitPayload,
+  type ReadingSessionSummaryRecord,
+} from '../../utils/readingSessionSummary.ts';
 import {
   buildRisRecord,
   formatBookCitation,
@@ -152,8 +159,8 @@ const CATEGORIES: { id: string; label: string; description: string }[] = [
   { id: 'history', label: '历史与文明', description: '人类文明史与历史研究' },
   { id: 'philosophy', label: '哲学与思想', description: '东西方哲学思想典籍' },
   { id: 'science', label: '科学与技术', description: '自然科学与技术进步' },
-  { id: 'religion', label: '宗教与文化', description: '宗教典籍与文化研究' },
-  { id: 'islamic_studies', label: '阿拉伯语文献', description: '阿拉伯语与伊斯兰文明' },
+  { id: 'religion', label: '古代典籍与人文', description: '古代经典与文化比较研究' },
+  { id: 'islamic_studies', label: '阿拉伯语古典文献', description: '阿拉伯语与丝路古典文献' },
   { id: 'education', label: '教育与语言', description: '教育与语言学习' },
   { id: 'computer_science', label: '计算与 AI', description: '计算机科学与人工智能' }
 ];
@@ -213,6 +220,33 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     if (view === 'vocab') void loadVocabulary();
     if (view === 'home' || view === 'shelf') refreshRecentHistory();
   }, [view]);
+
+  // ---- Daily Reading Session Auto-Summaries (今日阅读退出自动总结呈现在主界面) ----
+  const [sessionSummaries, setSessionSummaries] = useState<ReadingSessionSummaryRecord[]>(() =>
+    loadLocalSessionSummaries()
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/library/session-summaries')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success || !Array.isArray(data.items)) return;
+        const remote: ReadingSessionSummaryRecord[] = data.items.map((it: any) => ({
+          ...it,
+          status: 'ready' as const,
+        }));
+        setSessionSummaries((prev) => {
+          const merged = mergeSessionSummaryLists(remote, prev);
+          saveLocalSessionSummaries(merged);
+          return merged;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // ---- Data (instant stale-while-revalidate cache so Library opens in <10ms) ----
   const [books, setBooks] = useState<Book[]>(() => {
@@ -418,7 +452,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     if (/^__noor_library__$|مكتبة\s*ال?نور|noor[\s-]?book|努尔图书馆|伊斯兰(?:书籍|书库|电子书|图书|PDF)/i.test(q)) {
       const cleanedQ = q
         .replace(/__noor_library__|مكتبة\s*ال?نور|noor[\s-]?book|努尔图书馆|伊斯兰(?:书籍|书库|电子书|图书|PDF)/gi, '')
-        .trim() || 'صحيح البخاري';
+        .trim() || 'مقدمة ابن خلدون';
       setView('home');
       void handleUnifiedSearch(cleanedQ);
       return;
@@ -1835,13 +1869,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [researchCopied, setResearchCopied] = useState(false);
   const researchAbortRef = useRef<AbortController | null>(null);
 
-  // Cross-Book ONE AI Librarian Desk (跨书研读与智能荐书)
+  // Cross-Book ONE AI Librarian Desk (跨书研读与全球书籍智能检索)
   const [librarianOpen, setLibrarianOpen] = useState(false);
   const [librarianInput, setLibrarianInput] = useState('');
   const [librarianLoading, setLibrarianLoading] = useState(false);
   const [librarianError, setLibrarianError] = useState<string | null>(null);
   const [librarianTurns, setLibrarianTurns] = useState<
-    Array<{ q: string; a: string; recommendedBooks?: LibraryAiRecommendedBook[] }>
+    Array<{
+      q: string;
+      a: string;
+      recommendedBooks?: LibraryAiRecommendedBook[];
+      globalBooks?: LibraryAiGlobalBook[];
+    }>
   >([]);
   const librarianAbortRef = useRef<AbortController | null>(null);
 
@@ -2214,7 +2253,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             if (!mountedRef.current) return;
             setLibrarianTurns((prev) =>
               prev.map((item, idx) =>
-                idx === turnIdx ? { ...item, a: res.text, recommendedBooks: res.recommendedBooks } : item
+                idx === turnIdx
+                  ? {
+                      ...item,
+                      a: res.text,
+                      recommendedBooks: res.recommendedBooks,
+                      globalBooks: res.globalBooks,
+                    }
+                  : item
               )
             );
           },
@@ -2233,6 +2279,92 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     },
     [librarianInput, librarianTurns, lang]
   );
+
+  const handleReadingSessionExit = useCallback(
+    async (payload: ReadingSessionExitPayload) => {
+      if (!payload || !payload.bookTitle) return;
+      const pendingId = `rss_pending_${Date.now().toString(36)}`;
+      const nowIso = new Date().toISOString();
+      const pendingRecord: ReadingSessionSummaryRecord = {
+        id: pendingId,
+        bookId: payload.bookId,
+        bookTitle: payload.bookTitle,
+        author: payload.author,
+        coverImage: payload.coverImage,
+        formatType: payload.formatType,
+        startPage: payload.startPage,
+        endPage: payload.endPage,
+        pagesRead: payload.pagesRead,
+        totalPages: payload.totalPages,
+        progressPct: payload.progressPct,
+        summary: '',
+        status: 'generating',
+        createdAt: nowIso,
+      };
+      setSessionSummaries((prev) => {
+        const next = [pendingRecord, ...prev.filter((p) => p.bookTitle !== payload.bookTitle || p.createdAt.slice(0, 10) !== nowIso.slice(0, 10))].slice(0, 12);
+        saveLocalSessionSummaries(next);
+        return next;
+      });
+
+      try {
+        const res = await fetch('/api/library/ai/session-summary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, lang }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!mountedRef.current) return;
+        if (res.ok && data?.success && data.item) {
+          const finalRecord: ReadingSessionSummaryRecord = {
+            ...data.item,
+            status: 'ready',
+          };
+          setSessionSummaries((prev) => {
+            const next = mergeSessionSummaryLists(
+              [finalRecord],
+              prev.filter((item) => item.id !== pendingId)
+            );
+            saveLocalSessionSummaries(next);
+            return next;
+          });
+        } else {
+          const rangeLabel =
+            payload.startPage === payload.endPage
+              ? `第 ${payload.startPage} 页`
+              : `第 ${payload.startPage}–${payload.endPage} 页（共 ${payload.pagesRead} 页）`;
+          setSessionSummaries((prev) => {
+            const next = prev.map((item) =>
+              item.id === pendingId
+                ? {
+                    ...item,
+                    status: 'error' as const,
+                    summary: `今日已记录阅读《${payload.bookTitle}》${rangeLabel}，AI 总结服务暂时繁忙，您可以稍后重试或继续阅读。`,
+                  }
+                : item
+            );
+            saveLocalSessionSummaries(next);
+            return next;
+          });
+        }
+      } catch {
+        if (!mountedRef.current) return;
+        setSessionSummaries((prev) => prev.filter((item) => item.id !== pendingId));
+      }
+    },
+    [lang]
+  );
+
+  const handleRemoveSessionSummary = useCallback((id: string) => {
+    setSessionSummaries((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      saveLocalSessionSummaries(next);
+      return next;
+    });
+    if (!id.startsWith('rss_pending_')) {
+      void fetch(`/api/library/session-summaries/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+    }
+  }, []);
 
   const hasSearchResults =
     islamicResults.length > 0 ||
@@ -2606,7 +2738,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleUnifiedSearch()}
-                  placeholder="搜索馆藏书名、作者、全球公开典籍（如 صحيح البخاري、道德经、The Time Machine）或 ISBN…"
+                  placeholder="搜索馆藏书名、作者、全球公开典籍（如 道德经、مقدمة ابن خلدون、The Time Machine）或 ISBN…"
                   className="w-full bg-transparent py-3.5 pl-3 pr-3 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:outline-none"
                 />
                 {!searchQuery && (
@@ -2646,8 +2778,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <span className="text-[var(--color-one-text-dim)]">直通全球典籍：</span>
                   {[
-                    { label: 'صحيح البخاري', q: 'صحيح البخاري' },
-                    { label: 'تفسير ابن كثير', q: 'تفسير ابن كثير' },
+                    { label: 'مقدمة ابن خلدون', q: 'مقدمة ابن خلدون' },
+                    { label: 'ألف ليلة وليلة', q: 'ألف ليلة وليلة' },
                     { label: '道德经', q: '道德经' },
                     { label: 'The Time Machine', q: 'The Time Machine' },
                     { label: '论语', q: '论语' },
@@ -2678,22 +2810,22 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     }`}
                   >
                     <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                    <span>{librarianOpen ? '收起 AI 馆长' : 'ONE AI 馆长 · 跨书研读'}</span>
+                    <span>{librarianOpen ? '收起 AI 馆长' : 'ONE AI 首席馆长 · 搜全世界书籍'}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Collapsible Cross-Book ONE AI Librarian Desk */}
+              {/* Collapsible Cross-Book & Global Search ONE AI Librarian Desk */}
               {librarianOpen && (
                 <div className={`mt-3 overflow-hidden rounded-2xl p-4 sm:p-5 ${glassSurface}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-one-border)] pb-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-one-text)]">
                         <Sparkles className="h-4 w-4 shrink-0 text-[var(--color-one-accent)]" />
-                        <span className="font-serif">ONE AI 首席馆长 · 跨书研读与荐书</span>
+                        <span className="font-serif">ONE AI 首席馆长 · 全世界书籍检索与跨书研读</span>
                       </div>
                       <p className="mt-0.5 text-xs text-[var(--color-one-text-muted)]">
-                        通览全馆 {books.length} 部馆藏典籍，支持按心境荐书、跨书思想对比与专题阅读路线规划。
+                        直连全馆 {books.length} 部典籍与世界公开图书馆（Open Library · Internet Archive · Crossref · arXiv · Gutenberg），想搜全世界的任何书都可以直接问馆长。
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -2725,10 +2857,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   {/* Curator Quick Prompts */}
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--color-one-accent)]">
                     {[
+                      { label: '搜全世界名著与当代代表作', q: '帮我从全世界的书籍中搜索《三体》《百年孤独》《人类简史》的核心思想与阅读指南。' },
                       { label: '今晚适合读什么书', q: '今晚想静心读半小时，请从馆藏中推荐 3 部最合适的典籍，并告诉我各自适合什么心境。' },
                       { label: '对比《道德经》与《沉思录》', q: '请跨书对比馆藏中的《道德经》与《沉思录》，东西方古典哲学在安顿人心与面对动荡时有何异同？' },
-                      { label: '科学与计算经典路线', q: '请用馆藏中的科学史、宇宙学与人工智能书籍，为我设计一条循序渐进的跨学科阅读路线。' },
-                      { label: '东方古典智慧书单', q: '请串联馆藏里的东方哲学、兵法与唐诗典籍，推荐一份有层次感的精读顺序。' },
+                      { label: '科学与计算经典路线', q: '请用馆藏及全网检索中的科学史、宇宙学与人工智能书籍，为我设计一条循序渐进的阅读路线。' },
                     ].map((preset, idx) => (
                       <React.Fragment key={preset.label}>
                         {idx > 0 && <span aria-hidden="true" className="text-[var(--color-one-border-strong)]">·</span>}
@@ -2781,7 +2913,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           ) : (
                             <div className="flex items-center gap-2 px-1 py-2 text-xs text-[var(--color-one-text-muted)]">
                               <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-one-accent)]" />
-                              <span>ONE AI 馆长正在翻阅馆藏总目…</span>
+                              <span>ONE AI 首席馆长正在实时检索全球书库与馆藏总目…</span>
                             </div>
                           )}
 
@@ -2834,6 +2966,89 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                               })}
                             </div>
                           )}
+
+                          {/* Live Worldwide Federated Search Hits Returned by Chief Librarian */}
+                          {turn.globalBooks && turn.globalBooks.length > 0 && (
+                            <div className="mt-2.5 space-y-1.5">
+                              <div className="text-[11px] font-medium text-[var(--color-one-text-dim)]">
+                                全球开放书库实时匹配（可直接阅读或检索全网版本）
+                              </div>
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {turn.globalBooks.map((gb) => {
+                                  const matchedLocal = gb.savedBookId ? books.find((b) => b.id === gb.savedBookId) : undefined;
+                                  return (
+                                    <div
+                                      key={gb.id}
+                                      className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-2.5"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="truncate text-[10px] font-mono text-[var(--color-one-accent)]">
+                                          {gb.sourceName || '全球书库'} {gb.year ? `· ${gb.year}` : ''}
+                                        </div>
+                                        <div className="mt-0.5 line-clamp-1 font-serif text-xs font-semibold text-[var(--color-one-text)]">
+                                          {gb.title}
+                                        </div>
+                                        {gb.author && (
+                                          <div className="truncate text-[11px] text-[var(--color-one-text-muted)]">
+                                            {gb.author}
+                                          </div>
+                                        )}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-one-border)] pt-1.5 text-[11px]">
+                                        {matchedLocal ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => void openShelfBook(matchedLocal)}
+                                            className="cursor-pointer font-medium text-[var(--color-one-accent)] hover:underline whitespace-nowrap"
+                                          >
+                                            立即开读
+                                          </button>
+                                        ) : gb.pdfUrl ? (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setPdfReader({ url: gb.pdfUrl!, title: gb.title, sourceUrl: gb.sourcePageUrl })
+                                            }
+                                            className="cursor-pointer font-medium text-[var(--color-one-accent)] hover:underline whitespace-nowrap"
+                                          >
+                                            立即阅读 PDF
+                                          </button>
+                                        ) : gb.textUrl ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(gb.textUrl!)}&filename=${encodeURIComponent(gb.title)}&ext=txt`;
+                                              setPdfReader({ url: proxied, title: gb.title, sourceUrl: gb.sourcePageUrl || gb.textUrl });
+                                            }}
+                                            className="cursor-pointer font-medium text-[var(--color-one-accent)] hover:underline whitespace-nowrap"
+                                          >
+                                            即时阅读文本
+                                          </button>
+                                        ) : null}
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleUnifiedSearch(gb.title)}
+                                          className="cursor-pointer text-[var(--color-one-text-muted)] hover:text-[var(--color-one-accent)] whitespace-nowrap"
+                                        >
+                                          全网搜版本
+                                        </button>
+                                        {gb.sourcePageUrl && (
+                                          <a
+                                            href={gb.sourcePageUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="ml-auto inline-flex items-center gap-0.5 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)] whitespace-nowrap"
+                                          >
+                                            <ExternalLink className="h-3 w-3" />
+                                          </a>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -2855,7 +3070,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       type="text"
                       value={librarianInput}
                       onChange={(e) => setLibrarianInput(e.target.value)}
-                      placeholder="向 ONE AI 馆长描述想读的主题、心情，或让馆长对比两部馆藏经典…"
+                      placeholder="想搜全世界的任何书籍？输入书名、作者或学科主题（如《百年孤独》、量子力学、阿拉伯文学）…"
                       className="h-10 flex-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/60 px-3.5 text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none"
                     />
                     <button
@@ -2864,12 +3079,140 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                     >
                       {librarianLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                      <span>请教馆长</span>
+                      <span>搜书 / 请教馆长</span>
                     </button>
                   </form>
                 </div>
               )}
             </section>
+
+            {/* Today's Automatic Reading Session Summaries (今日所看页数自动总结 · 呈现在主界面) */}
+            {!hasSearchResults && sessionSummaries.length > 0 && (
+              <section aria-label="今日阅读自动总结" className="space-y-3">
+                <div className="flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-[var(--color-one-accent)]" />
+                    <h2 className="font-serif text-base font-semibold text-[var(--color-one-text)]">
+                      今日阅读自动总结
+                    </h2>
+                  </div>
+                  <span className="text-[11px] text-[var(--color-one-text-dim)]">
+                    退出阅读后自动提炼所读页数精华
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  {sessionSummaries.slice(0, 4).map((item) => {
+                    const matchedBook = item.bookId ? books.find((b) => b.id === item.bookId) : undefined;
+                    const rangeText =
+                      item.startPage === item.endPage
+                        ? `第 ${item.startPage} 页`
+                        : `第 ${item.startPage}–${item.endPage} 页 · 共读 ${item.pagesRead} 页`;
+                    return (
+                      <article
+                        key={item.id}
+                        className={`flex flex-col justify-between gap-3 rounded-2xl p-4 sm:p-5 ${glassSurface}`}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <BookCoverThumb
+                                src={item.coverImage || matchedBook?.coverImage}
+                                title={item.bookTitle}
+                                author={item.author || matchedBook?.author}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-[var(--color-one-accent)]">
+                                  <span>{rangeText}</span>
+                                  {typeof item.progressPct === 'number' && item.progressPct > 0 && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="tabular-nums text-[var(--color-one-text-dim)]">
+                                        进度 {item.progressPct}%
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                                <h3
+                                  dir={/[\u0600-\u06FF]/.test(item.bookTitle) ? 'rtl' : 'auto'}
+                                  className="mt-1 line-clamp-1 font-serif text-sm font-semibold text-[var(--color-one-text)]"
+                                >
+                                  {item.bookTitle}
+                                </h3>
+                                {(item.author || matchedBook?.author) && (
+                                  <p className="truncate text-[11px] text-[var(--color-one-text-dim)]">
+                                    {item.author || matchedBook?.author}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSessionSummary(item.id)}
+                              aria-label="移除总结"
+                              className="cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] transition hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="mt-3 border-t border-[var(--color-one-border)] pt-3">
+                            {item.status === 'generating' ? (
+                              <div className="flex items-center gap-2 py-2 text-xs text-[var(--color-one-text-muted)]">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-one-accent)]" />
+                                <span>ONE AI 正在快速总结您刚才阅读的 {item.pagesRead} 页内容…</span>
+                              </div>
+                            ) : (
+                              <CleanReadingProse text={item.summary} compact />
+                            )}
+                          </div>
+                        </div>
+
+                        {item.status !== 'generating' && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-one-border)] pt-2.5 text-xs">
+                            <div className="flex items-center gap-3">
+                              {matchedBook && (
+                                <button
+                                  type="button"
+                                  onClick={() => void openShelfBook(matchedBook)}
+                                  className="inline-flex cursor-pointer items-center gap-1 font-medium text-[var(--color-one-accent)] hover:underline whitespace-nowrap"
+                                >
+                                  <BookOpen className="h-3.5 w-3.5" />
+                                  <span>继续阅读</span>
+                                </button>
+                              )}
+                              {item.summary && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleToggleExpressiveRead(
+                                      stripReadingSymbols(item.summary).slice(0, 600),
+                                      `session_sum_${item.id}`,
+                                      lang
+                                    )
+                                  }
+                                  className="inline-flex cursor-pointer items-center gap-1 text-[var(--color-one-text-muted)] hover:text-[var(--color-one-accent)] whitespace-nowrap"
+                                >
+                                  {vocabSpeakingId === `session_sum_${item.id}` ? (
+                                    <VolumeX className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Volume2 className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>{vocabSpeakingId === `session_sum_${item.id}` ? '停止朗读' : '朗读今日总结'}</span>
+                                </button>
+                              )}
+                            </div>
+                            <span className="font-mono text-[10px] tabular-nums text-[var(--color-one-text-dim)]">
+                              {new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Apple Books-Inspired "Reading Now / Curated Spotlight" Hero Card (hidden while searching) */}
             {!hasSearchResults && spotlightEntry && (
@@ -3070,7 +3413,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     },
                     {
                       title: '阿拉伯语与丝路古典写本特展',
-                      subtitle: '直连 Shamela · Waqfeya · IslamHouse 原版文献',
+                      subtitle: '直连 Shamela · Waqfeya · 世界多语种文献总库',
                       image: manuscriptExhibitionImg,
                       actionLabel: '探索阿语文献',
                       onClick: () => setHomeCategoryTab('islamic_studies'),
@@ -4291,11 +4634,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     url: `https://read.nlc.cn/allSearch/searchList?searchType=10024&showType=1&pageNo=1&searchWord=${enc}`,
                   },
                   {
-                    name: '阿拉伯古典联邦 · Shamela / Waqfeya',
+                    name: '阿拉伯古典文献联邦 · Shamela / Waqfeya',
                     badge: '站内直连阿语库',
-                    desc: '伊斯兰文明、哲学、法学与古典阿拉伯语万卷数字总库。',
+                    desc: '人类历史、哲学、文学、法理与古典阿拉伯语万卷数字总库。',
                     url: `https://shamela.ws/search?q=${enc}`,
-                    inAppQuery: searchQuery.trim() || 'صحيح البخاري',
+                    inAppQuery: searchQuery.trim() || 'مقدمة ابن خلدون',
                   },
                 ];
                 return archives.map((lib) => (
@@ -4553,6 +4896,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               : (offset, limit) => fetchBookSegmentsChunk(readingBook.id, offset, limit)
           }
           initialAnnotations={annotations}
+          onSessionExitSummary={(payload) => {
+            void handleReadingSessionExit(payload);
+          }}
           onClose={() => {
             closeReader();
             refreshRecentHistory();
@@ -4592,6 +4938,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             initialCfi={resolvedInitialCfi}
             onProgress={(progress, cfi, bookId, ownerId, keepalive) => {
               void saveEpubProgress(bookId, progress, cfi, ownerId, keepalive);
+            }}
+            onSessionExitSummary={(payload) => {
+              void handleReadingSessionExit(payload);
             }}
             onClose={() => {
               setReadingEpub(null);
@@ -4695,6 +5044,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               setPdfReader(null);
               revokeActiveBlobUrl();
               void openReader(convertedBook);
+            }}
+            onSessionExitSummary={(payload) => {
+              void handleReadingSessionExit(payload);
             }}
             onClose={() => {
               setPdfReader(null);

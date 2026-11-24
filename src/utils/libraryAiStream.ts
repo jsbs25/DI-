@@ -9,6 +9,21 @@ export interface LibraryAiRecommendedBook {
   chapterCount: number;
 }
 
+export interface LibraryAiGlobalBook {
+  id: string;
+  title: string;
+  author?: string;
+  description?: string;
+  language?: string;
+  source?: string;
+  sourceName?: string;
+  pdfUrl?: string;
+  textUrl?: string;
+  sourcePageUrl?: string;
+  year?: string;
+  savedBookId?: string;
+}
+
 export interface LibraryAiStreamPayload {
   action: 'explain' | 'qa' | 'summarize' | 'quotes' | 'quiz' | 'translate' | 'librarian';
   bookId?: string;
@@ -38,6 +53,7 @@ export interface LibraryAiStreamCallbacks {
     citedSections: string[];
     chunkCount: number;
     recommendedBooks: LibraryAiRecommendedBook[];
+    globalBooks?: LibraryAiGlobalBook[];
     modelLabel?: string;
   }) => void;
   onError?: (errorMessage: string) => void;
@@ -85,6 +101,7 @@ export async function streamLibraryAi(
           citedSections: Array.isArray(data?.citedSections) ? data.citedSections : [],
           chunkCount: Number(data?.chunkCount || 0),
           recommendedBooks: Array.isArray(data?.recommendedBooks) ? data.recommendedBooks : [],
+          globalBooks: Array.isArray(data?.globalBooks) ? data.globalBooks : [],
         });
         return txt;
       }
@@ -136,6 +153,7 @@ export async function streamLibraryAi(
           citedSections: Array.isArray(parsed?.citedSections) ? parsed.citedSections : [],
           chunkCount: typeof parsed?.chunkCount === 'number' ? parsed.chunkCount : 0,
           recommendedBooks: Array.isArray(parsed?.recommendedBooks) ? parsed.recommendedBooks : [],
+          globalBooks: Array.isArray(parsed?.globalBooks) ? parsed.globalBooks : [],
           modelLabel: typeof parsed?.modelLabel === 'string' ? parsed.modelLabel : undefined,
         });
       } else if (eventName === 'error') {

@@ -58,6 +58,19 @@ interface EpubReaderProps {
   ownerId?: string;
   lang?: Language;
   onProgress?: (progress: number, cfi: string, bookId: string, ownerId?: string, keepalive?: boolean) => void;
+  onSessionExitSummary?: (payload: {
+    bookId?: string;
+    bookTitle: string;
+    author?: string;
+    coverImage?: string;
+    formatType: 'pdf' | 'epub' | 'ebook';
+    startPage: number;
+    endPage: number;
+    pagesRead: number;
+    totalPages?: number;
+    progressPct?: number;
+    excerpt: string;
+  }) => void;
 }
 
 interface FlatTocItem {
@@ -229,6 +242,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
   ownerId,
   lang = 'zh',
   onProgress,
+  onSessionExitSummary,
 }) => {
   const isZh = lang === 'zh';
   const officialSourceUrl = getSafeSourceUrl(book.externalReadUrl) || getSafeSourceUrl(book.sourceUrl);
@@ -436,10 +450,39 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     };
   }, [flushProgress]);
 
+  const sessionStartPctRef = useRef<number | null>(null);
+  const visitedEpubStepsRef = useRef<number>(0);
+  const visitedEpubTextsRef = useRef<Map<string, string>>(new Map());
+  const onSessionExitSummaryRef = useRef(onSessionExitSummary);
+  onSessionExitSummaryRef.current = onSessionExitSummary;
+
   const closeReader = useCallback(() => {
     flushProgress(false);
+    if (onSessionExitSummaryRef.current && visitedEpubStepsRef.current >= 2) {
+      const startPage = Math.max(1, sessionStartPctRef.current ?? 1);
+      const endPage = Math.max(startPage, progressRef.current || startPage);
+      const pagesRead = Math.max(visitedEpubStepsRef.current, Math.abs(endPage - startPage) + 1);
+      const excerpt = Array.from(visitedEpubTextsRef.current.entries())
+        .slice(-6)
+        .map(([label, txt]) => `【${label}】\n${txt}`)
+        .join('\n\n')
+        .slice(0, 8000);
+      onSessionExitSummaryRef.current({
+        bookId: bookIdRef.current,
+        bookTitle: book.title,
+        author: book.author,
+        coverImage: book.coverImage,
+        formatType: 'epub',
+        startPage,
+        endPage,
+        pagesRead,
+        totalPages: 100,
+        progressPct: progressRef.current,
+        excerpt,
+      });
+    }
     onClose();
-  }, [flushProgress, onClose]);
+  }, [flushProgress, onClose, book.title, book.author, book.coverImage]);
 
   // Responsive viewport width tracking
   useEffect(() => {
@@ -1080,6 +1123,30 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
           if (cfi) {
             queueProgress(clampedPct, cfi, chTitle);
+          }
+
+          if (sessionStartPctRef.current === null) {
+            sessionStartPctRef.current = Math.max(1, clampedPct);
+          }
+          visitedEpubStepsRef.current += 1;
+          try {
+            const contentsList = rend.getContents?.() || [];
+            const activeText = contentsList
+              .map((c: any) => String(c?.document?.body?.innerText || '').trim())
+              .filter(Boolean)
+              .join('\n')
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (activeText.length >= 25) {
+              const keyLabel = chTitle || `进度 ${clampedPct}%`;
+              if (visitedEpubTextsRef.current.size >= 16 && !visitedEpubTextsRef.current.has(keyLabel)) {
+                const firstK = visitedEpubTextsRef.current.keys().next().value;
+                if (firstK) visitedEpubTextsRef.current.delete(firstK);
+              }
+              visitedEpubTextsRef.current.set(keyLabel, activeText.slice(0, 1400));
+            }
+          } catch {
+            // ignore iframe text read errors
           }
 
           // Chapter Preloading: silently warm up the next spine item so turning across chapters is instant

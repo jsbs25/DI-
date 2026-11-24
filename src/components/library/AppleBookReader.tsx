@@ -575,6 +575,19 @@ export interface AppleBookReaderProps {
     limit: number
   ) => Promise<{ segments: BookSegmentItem[]; totalSegments: number; hasMore: boolean } | null>;
   onClose: () => void;
+  onSessionExitSummary?: (payload: {
+    bookId?: string;
+    bookTitle: string;
+    author?: string;
+    coverImage?: string;
+    formatType: 'pdf' | 'epub' | 'ebook';
+    startPage: number;
+    endPage: number;
+    pagesRead: number;
+    totalPages?: number;
+    progressPct?: number;
+    excerpt: string;
+  }) => void;
   onSaveProgress: (
     progressPercent: number,
     chapterId?: string,
@@ -597,6 +610,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   totalSegments: totalSegmentsProp,
   onLoadSegments,
   onClose,
+  onSessionExitSummary,
   onSaveProgress,
   onAnnotationsChange,
 }) => {
@@ -1326,6 +1340,28 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     activeSegmentIndex,
   ]);
 
+  const sessionStartPageRef = useRef<number | null>(null);
+  const visitedExcerptsRef = useRef<Map<number, { title: string; text: string }>>(new Map());
+
+  useEffect(() => {
+    const p = latestProgressPayloadRef.current;
+    if (sessionStartPageRef.current === null && p.pageNumber >= 1) {
+      sessionStartPageRef.current = p.pageNumber;
+    }
+    const ch = chapters[chapterIndex];
+    const chContent = String(ch?.content || '').trim();
+    if (p.pageNumber >= 1 && chContent.length >= 20) {
+      if (visitedExcerptsRef.current.size >= 40 && !visitedExcerptsRef.current.has(p.pageNumber)) {
+        const firstKey = visitedExcerptsRef.current.keys().next().value;
+        if (firstKey !== undefined) visitedExcerptsRef.current.delete(firstKey);
+      }
+      visitedExcerptsRef.current.set(p.pageNumber, {
+        title: ch?.title || `第 ${p.pageNumber} 页`,
+        text: chContent.slice(0, 1400),
+      });
+    }
+  }, [chapterIndex, globalPageIndex, activeSegmentIndex, chapters]);
+
   const flushProgressToServer = useCallback(
     (keepalive = false) => {
       const p = latestProgressPayloadRef.current;
@@ -1350,6 +1386,37 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     },
     [onSaveProgress, book.id, book.title]
   );
+
+  const handleCloseWithSummary = useCallback(() => {
+    flushProgressToServer(true);
+    stopSpiritSpeech();
+    if (onSessionExitSummary) {
+      const p = latestProgressPayloadRef.current;
+      const startPage = Math.max(1, sessionStartPageRef.current ?? p.pageNumber);
+      const endPage = Math.max(startPage, p.pageNumber);
+      const pagesRead = Math.max(visitedExcerptsRef.current.size, endPage - startPage + 1);
+      if (pagesRead >= 2 || endPage !== startPage) {
+        const entries = Array.from(visitedExcerptsRef.current.entries())
+          .sort((a, b) => a[0] - b[0])
+          .slice(0, 7)
+          .map(([pg, v]) => `【${v.title} · 第 ${pg} 节/页】\n${v.text}`);
+        onSessionExitSummary({
+          bookId: book.id,
+          bookTitle: book.title,
+          author: book.author,
+          coverImage: book.coverImage,
+          formatType: 'ebook',
+          startPage,
+          endPage,
+          pagesRead,
+          totalPages: p.totalPages,
+          progressPct: p.progressPercent,
+          excerpt: entries.join('\n\n').slice(0, 8000),
+        });
+      }
+    }
+    onClose();
+  }, [flushProgressToServer, onSessionExitSummary, onClose, book.id, book.title, book.author, book.coverImage]);
 
   // Debounced automatic progress persistence to server + local history
   useEffect(() => {
@@ -1514,8 +1581,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           setSelectedText('');
           setShowNoteComposer(false);
         } else {
-          stopSpiritSpeech();
-          onClose();
+          handleCloseWithSummary();
         }
       } else if (effectiveLayout !== 'scroll') {
         if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
@@ -2483,8 +2549,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             <button
               type="button"
               onClick={() => {
-                stopSpiritSpeech();
-                onClose();
+                handleCloseWithSummary();
               }}
               className="mt-3 inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white cursor-pointer"
               style={{ backgroundColor: theme.accent }}
@@ -2561,8 +2626,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           <button
             type="button"
             onClick={() => {
-              stopSpiritSpeech();
-              onClose();
+              handleCloseWithSummary();
             }}
             className="inline-flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-semibold transition-opacity hover:opacity-80 cursor-pointer"
             style={{
@@ -3570,9 +3634,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    flushProgressToServer(true);
-                    stopSpiritSpeech();
-                    onClose();
+                    handleCloseWithSummary();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full px-5 py-2 font-semibold text-white cursor-pointer"
                   style={{ backgroundColor: theme.accent }}
@@ -3682,8 +3744,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                stopSpiritSpeech();
-                                onClose();
+                                handleCloseWithSummary();
                               }}
                               className="mt-4 inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold cursor-pointer"
                               style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
@@ -4625,9 +4686,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  flushProgressToServer(true);
-                  stopSpiritSpeech();
-                  onClose();
+                  handleCloseWithSummary();
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 px-3 py-1 text-[11px] font-semibold text-slate-950 cursor-pointer shrink-0 hover:brightness-110"
               >

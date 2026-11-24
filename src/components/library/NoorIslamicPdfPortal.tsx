@@ -68,12 +68,12 @@ const LANG_TABS: Array<{ id: 'ar' | 'zh' | 'en' | 'all'; label: string }> = [
 ];
 
 const QUICK_BOOK_TOPICS: Array<{ label: string; q: string; lang: 'ar' | 'zh' | 'en' | 'all' }> = [
-  { label: 'حصن المسلم', q: 'حصن المسلم', lang: 'ar' },
-  { label: 'تفسير القرآن', q: 'تفسير', lang: 'ar' },
-  { label: 'السيرة النبوية', q: 'السيرة', lang: 'ar' },
-  { label: 'صحيح البخاري', q: 'البخاري', lang: 'ar' },
-  { label: '穆斯林的堡垒', q: '穆斯林', lang: 'zh' },
-  { label: '古兰经', q: '古兰经', lang: 'zh' },
+  { label: 'مقدمة ابن خلدون', q: 'مقدمة ابن خلدون', lang: 'ar' },
+  { label: 'ألف ليلة وليلة', q: 'ألف ليلة وليلة', lang: 'ar' },
+  { label: 'كليلة ودمنة', q: 'كليلة ودمنة', lang: 'ar' },
+  { label: 'البيان والتبيين', q: 'البيان والتبيين', lang: 'ar' },
+  { label: '道德经', q: '道德经', lang: 'zh' },
+  { label: '论语', q: '论语', lang: 'zh' },
   { label: 'Philosophy', q: 'Philosophy', lang: 'en' },
 ];
 
@@ -248,7 +248,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: derivedTitle,
-          author: 'مكتبة النور · 本地导入',
+          author: '世界数字图书馆 · 本地导入',
           language: containsArabic(derivedTitle) ? 'ar' : /[\u4e00-\u9fff]/.test(derivedTitle) ? 'zh' : 'en',
           filename: file.name,
           fileBase64: base64,
@@ -325,21 +325,21 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
 
               <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
                 <h2 dir="rtl" lang="ar" className="font-arabic-book text-3xl font-bold leading-[1.5] text-slate-900 dark:text-sky-50 sm:text-4xl lg:text-5xl">
-                  المكتبة الإسلامية
+                  المكتبة العالمية
                 </h2>
                 <span className="pb-1 text-base font-semibold tracking-wide text-slate-600 dark:text-sky-200/80 sm:text-lg">
-                  伊斯兰原版图书馆
+                  世界多语种原版文献馆
                 </span>
               </div>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-300/85 sm:text-[15px]">
-                面向手机与平板优化的阅读入口。优先检索阿拉伯语伊斯兰原版书，支持 PDF 原页阅读、AI 识字转排版、下载到书架与离线继续阅读。
+                面向手机与平板优化的多语种经典阅读入口。支持阿拉伯语、中文及英语原版图书检索，提供 PDF 原页阅读、极速 AI 识字转排版、下载到书架与离线继续阅读。
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2 sm:w-auto sm:grid-cols-3 lg:w-[320px]">
               <div className="rounded-2xl border border-sky-400/18 bg-white/55 px-3 py-3 backdrop-blur-xl dark:border-sky-300/16 dark:bg-white/6">
                 <div className="text-[11px] text-slate-500 dark:text-sky-200/70">当前来源</div>
-                <div className="mt-1 text-sm font-semibold">IslamHouse / Archive</div>
+                <div className="mt-1 text-sm font-semibold">全球开放文献联合库</div>
               </div>
               <div className="rounded-2xl border border-sky-400/18 bg-white/55 px-3 py-3 backdrop-blur-xl dark:border-sky-300/16 dark:bg-white/6">
                 <div className="text-[11px] text-slate-500 dark:text-sky-200/70">阅读模式</div>
@@ -360,7 +360,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 dir={containsArabic(searchInput) ? 'rtl' : 'auto'}
-                placeholder="搜索阿语书名、作者、主题… 如: تفسير ابن كثير"
+                placeholder="搜索全球书名、作者、主题… 如: مقدمة ابن خلدون、道德经"
                 className={`min-h-12 w-full rounded-2xl border border-sky-400/22 bg-white/80 py-3 pl-11 pr-4 text-[15px] text-slate-900 placeholder:text-slate-400 shadow-inner backdrop-blur-xl focus:border-cyan-400 focus:outline-none dark:border-sky-300/20 dark:bg-[#050d1c]/70 dark:text-slate-100 dark:placeholder:text-slate-400 ${containsArabic(searchInput) ? 'font-arabic-ui' : ''}`}
               />
             </div>

@@ -857,7 +857,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       clientActions.push({ type: 'open_book', query: '__noor_library__' });
       steps.push({
         id: 'step_noor_library_open',
-        label: isZh ? '已直达 مكتبة النور · 伊斯兰 PDF 书库' : 'Opening Noor Islamic PDF Library',
+        label: isZh ? '已直达世界多语种文献 PDF 书库' : 'Opening World Multilingual PDF Library',
         status: 'completed',
         timestamp: nowIso(),
       });
@@ -877,8 +877,8 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         model: 'ONE AI',
         emotion: 'cheerful',
         reply: isZh
-          ? '已为你打开「مكتبة النور · 伊斯兰 PDF 书库」！这里直连 5,099+ 阿语、中文及英文伊斯兰官方 PDF，点击即可在站内直接翻页阅读或一键下载，也支持把你从 noor-book.com 下载的 PDF 导入书库。'
-          : 'Opened the Noor Islamic PDF Library with 5,099+ Arabic, Chinese, and English PDFs ready to read and download directly.',
+          ? '已为你打开「世界多语种文献书库」！这里收录 5,099+ 阿拉伯语、中文及英文原版文献 PDF，点击即可在站内直接翻页阅读或下载，也支持把你本地的 PDF 导入书库。'
+          : 'Opened the World Multilingual PDF Library with 5,099+ Arabic, Chinese, and English archival PDFs ready to read and download directly.',
         steps,
         clientActions,
       });

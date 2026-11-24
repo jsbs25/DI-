@@ -12,6 +12,7 @@ import {
   stripBookContent,
   BOSS_ACCOUNT_ID,
   BOSS_EMAIL,
+  BOSS_USER_ID,
   ACCESS_KEY_DURATIONS,
   isBossIdentifier,
   isBossUser,
@@ -27,8 +28,16 @@ import { handleEnvironmentWeatherRoute } from './server/environmentWeather.ts';
 import { handleReaderFontAssetRoute, handleReaderFontsCssRoute } from './server/chinaFontProxy.ts';
 import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
-import { startSelfDevAutoTrainingLoop } from './server/oneAi/selfDevEngine.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
+import {
+  ALLOWED_EXPRESSIVE_VOICES,
+  buildExpressiveTtsStyle,
+  getBossAiModulesConfig,
+  getBossAiModulesSnapshot,
+  recordBossModuleAiEvent,
+  updateBossAiModulesConfig,
+  type ExpressiveVoiceName,
+} from './server/oneAi/moduleAiConfig.ts';
 import {
   acquireStreamLock,
   checkIdempotency,
@@ -119,7 +128,7 @@ import {
   sendWebPushToUser,
   validatePushSubscriptionInput,
 } from './server/pushNotificationService.ts';
-import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, broadcastToUsers, isUserViewingConversation, getWsHealthMetrics } from './server/messengerWs.ts';
+import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, broadcastToUsers, isUserViewingConversation, getWsHealthMetrics, getOnlineWsUserIds } from './server/messengerWs.ts';
 import { getSystemHealthSnapshot, startEventLoopMonitor } from './server/systemHealth.ts';
 import { gzipSync } from 'node:zlib';
 import { attachAiLiveWs } from './server/aiLiveWs.ts';
@@ -441,7 +450,7 @@ function requireBossUser(req: express.Request, res: express.Response) {
   const user = requireSessionUser(req, res);
   if (!user) return null;
   if (!isBossUser(user)) {
-    res.status(403).json({ success: false, error: '仅 Boss 账号（3218884729）拥有钥匙码管理权限。' });
+    res.status(403).json({ success: false, error: '仅主控管理员拥有此权限。' });
     return null;
   }
   return user;
@@ -462,6 +471,7 @@ function serializeAccessKeyForBoss(key: AccessKeyRecord) {
     status,
     remainingMs,
     remainingDays: status === 'active' ? Math.ceil(remainingMs / (24 * 60 * 60 * 1000)) : 0,
+    deviceSwitchCount: key.deviceSwitchCount || 0,
   };
 }
 
@@ -495,11 +505,11 @@ app.post('/api/auth/boss/claim', async (req, res) => {
   if (!isBossIdentifier(typeof account === 'string' ? account : '')) {
     return res.status(403).json({
       success: false,
-      error: `仅允许唯一 Boss 账号（${BOSS_ACCOUNT_ID}）进行初始化。`,
+      error: '仅主控管理员支持此初始化操作。',
     });
   }
   if (typeof password !== 'string' || password.length < 6) {
-    return res.status(400).json({ success: false, error: '请设置至少 6 位 Boss 专属密码。' });
+    return res.status(400).json({ success: false, error: '请设置至少 6 位主控专属密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
   if (!checkAuthRateLimit(`boss-claim:${clientKey}`, 10, 15 * 60 * 1000)) {
@@ -512,7 +522,7 @@ app.post('/api/auth/boss/claim', async (req, res) => {
         throw new Error('BOSS_ALREADY_CLAIMED');
       }
       result = store.claimBossAccount(password, typeof displayName === 'string' ? displayName : undefined);
-      store.addAudit(result.user.id, 'boss_account_claimed', BOSS_ACCOUNT_ID, req.ip);
+      store.addAudit(result.user.id, 'boss_account_claimed', '00001', req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({
@@ -535,14 +545,14 @@ app.post('/api/auth/boss/login', async (req, res) => {
   if (!isBossIdentifier(rawAccount)) {
     return res.status(403).json({
       success: false,
-      error: `仅唯一 Boss 账号（${BOSS_ACCOUNT_ID}）支持密码登录，其他成员请使用钥匙码进入。`,
+      error: '仅主控管理员支持密码登录，其他成员请使用钥匙码进入。',
     });
   }
   if (typeof password !== 'string' || password.length === 0) {
-    return res.status(400).json({ success: false, error: '请输入 Boss 登录密码。' });
+    return res.status(400).json({ success: false, error: '请输入主控登录密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  const lockKey = `${clientKey}:boss:${BOSS_ACCOUNT_ID}`;
+  const lockKey = `${clientKey}:boss:00001`;
   const locked = store.isLoginLocked(lockKey);
   if (locked.locked) {
     return res.status(429).json({ success: false, error: '密码错误次数过多，请稍后再试。', retryAfterMs: locked.retryAfterMs });
@@ -557,7 +567,7 @@ app.post('/api/auth/boss/login', async (req, res) => {
     await store.mutate(async () => {
       result = store.loginBossWithPassword(password, envBossPwd || undefined);
       store.clearLoginFailures(lockKey);
-      store.addAudit(result.user.id, 'boss_login_success', BOSS_ACCOUNT_ID, req.ip);
+      store.addAudit(result.user.id, 'boss_login_success', '00001', req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({ success: true, user: result.user, token: result.token });
@@ -566,17 +576,129 @@ app.post('/api/auth/boss/login', async (req, res) => {
       return res.status(409).json({
         success: false,
         code: 'BOSS_NOT_CLAIMED',
-        error: 'Boss 账号尚未设置密码，请先完成首次密码设置。',
+        error: '主控账号尚未设置密码，请先完成首次密码设置。',
       });
     }
     store.recordLoginFailure(lockKey);
-    store.addAudit(undefined, 'boss_login_failed', BOSS_ACCOUNT_ID, req.ip);
-    return res.status(401).json({ success: false, error: err?.message || 'Boss 密码不正确，请重试。' });
+    store.addAudit(undefined, 'boss_login_failed', '00001', req.ip);
+    return res.status(401).json({ success: false, error: err?.message || '密码不正确，请重试。' });
   }
 });
 
+app.post('/api/auth/boss/forgot/send-code', async (req, res) => {
+  const rawAccount = typeof req.body?.account === 'string' ? req.body.account : '';
+  if (!isBossIdentifier(rawAccount)) {
+    return res.status(403).json({
+      success: false,
+      error: '仅主控管理员支持申请密码重置验证码。',
+    });
+  }
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAuthRateLimit(`boss-forgot-send:${clientKey}`, 8, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '操作过于频繁，请稍后再试。' });
+  }
+  const cooldown = canSendTo(`boss:${BOSS_EMAIL}`, 60 * 1000, 1, 6);
+  if (!cooldown.ok) {
+    return res.status(429).json({
+      success: false,
+      error: '发送冷却中，请稍后再试。',
+      retryAfterMs: cooldown.retryAfterMs,
+    });
+  }
+  const { challenge, code } = createChallenge('password_reset', BOSS_EMAIL, {
+    ttlMs: 15 * 60 * 1000,
+    maxAttempts: 5,
+    userId: BOSS_USER_ID,
+  });
+  const plain = [
+    'EARTH ONE · Boss 管理后台密码重置验证码',
+    '',
+    `您的验证码：${code}（15 分钟内有效）`,
+    '',
+    '如果这不是您本人发起的 Boss 密码重置操作，请立即忽略此邮件并检查后台审计日志。',
+  ].join('\n');
+  const mail = await sendMailOrBlock(
+    BOSS_EMAIL,
+    'EARTH ONE Boss 管理后台密码重置验证码',
+    plain
+  );
+  if (!mail.ok) {
+    deleteChallenge(challenge.id);
+    releaseSendSlot(`boss:${BOSS_EMAIL}`);
+    return res.status(503).json({
+      success: false,
+      blocked: Boolean(mail.blocked),
+      code: mail.blocked ? 'MAIL_NOT_CONFIGURED' : 'MAIL_SEND_FAILED',
+      provider: mail.provider,
+      error: mail.error || '当前服务器尚未配置邮件发送通道，请改用「恢复密钥验证」重设密码。',
+    });
+  }
+  store.addAudit(BOSS_USER_ID, 'boss_forgot_code_sent', '00001', req.ip);
+  return res.json({
+    success: true,
+    challengeId: challenge.id,
+    expiresAt: challenge.expiresAt,
+    maskedEmail: '已绑定的主控安全邮箱',
+    message: '验证码已发送至主控安全邮箱',
+  });
+});
+
+app.post('/api/auth/boss/forgot/reset', async (req, res) => {
+  const rawAccount = typeof req.body?.account === 'string' ? req.body.account : '';
+  if (!isBossIdentifier(rawAccount)) {
+    return res.status(403).json({
+      success: false,
+      error: '仅主控管理员支持重置密码。',
+    });
+  }
+  const method = req.body?.method === 'email_otp' ? 'email_otp' : 'recovery_key';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: '请设置至少 6 位新密码。' });
+  }
+  const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!checkAuthRateLimit(`boss-forgot-reset:${clientKey}`, 10, 15 * 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '尝试次数过多，请 15 分钟后再试。' });
+  }
+
+  if (method === 'email_otp') {
+    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!challengeId || !code) {
+      return res.status(400).json({ success: false, error: '请输入完整的邮箱验证码。' });
+    }
+    const v = verifyChallenge(challengeId, code);
+    if (!v.ok || !v.challenge || v.challenge.purpose !== 'password_reset' || v.challenge.target !== BOSS_EMAIL) {
+      store.addAudit(BOSS_USER_ID, 'boss_forgot_otp_failed', v.error || 'invalid_code', req.ip);
+      return res.status(401).json({ success: false, error: v.error || '邮箱验证码不正确或已过期。' });
+    }
+  } else {
+    const recoveryKey = typeof req.body?.recoveryKey === 'string' ? req.body.recoveryKey.trim() : '';
+    if (!recoveryKey || !store.verifyBossRecoveryKey(recoveryKey)) {
+      store.addAudit(BOSS_USER_ID, 'boss_forgot_recovery_failed', undefined, req.ip);
+      return res.status(401).json({
+        success: false,
+        error: '恢复密钥不正确，请核对后重试（可在 Boss 后台「密码与安全审计」或服务端 boss_recovery_key.txt 查看）。',
+      });
+    }
+  }
+
+  let result!: { user: any; token: string };
+  await store.mutate(async () => {
+    result = store.resetBossPasswordAndCreateSession(newPassword);
+    store.addAudit(result.user.id, 'boss_password_reset_login', `method=${method}`, req.ip);
+  });
+  setSessionCookie(req, res, result.token);
+  return res.json({
+    success: true,
+    user: result.user,
+    token: result.token,
+    message: 'Boss 管理密码已重设并自动登录。',
+  });
+});
+
 app.post('/api/auth/unlock', async (req, res) => {
-  const { code, key, unlockCode, displayName } = req.body || {};
+  const { code, key, unlockCode, displayName, deviceId } = req.body || {};
   const rawCode =
     typeof code === 'string'
       ? code
@@ -593,10 +715,10 @@ app.post('/api/auth/unlock', async (req, res) => {
     return res.status(429).json({ success: false, error: '解锁尝试过于频繁，请稍后再试。' });
   }
   try {
-    let result!: { user: any; token: string; key: AccessKeyRecord };
+    let result!: { user: any; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string };
     await store.mutate(async () => {
-      result = store.unlockWithAccessKey(rawCode, typeof displayName === 'string' ? displayName : undefined);
-      store.addAudit(result.user.id, 'access_key_unlock', `key=${result.key.id} duration=${result.key.duration}`, req.ip);
+      result = store.unlockWithAccessKey(rawCode, typeof displayName === 'string' ? displayName : undefined, typeof deviceId === 'string' ? deviceId : undefined);
+      store.addAudit(result.user.id, 'access_key_unlock', `key=${result.key.id} duration=${result.key.duration} kicked=${result.kickedOtherDevice ? 1 : 0} switches=${result.key.deviceSwitchCount || 0}`, req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({
@@ -604,6 +726,8 @@ app.post('/api/auth/unlock', async (req, res) => {
       user: result.user,
       token: result.token,
       accessKey: serializeAccessKeyForBoss(result.key),
+      kickedOtherDevice: result.kickedOtherDevice,
+      deviceWarning: result.deviceWarning,
     });
   } catch (err: any) {
     store.addAudit(undefined, 'access_key_unlock_failed', `len=${rawCode.trim().length}`, req.ip);
@@ -634,6 +758,8 @@ app.post('/api/boss/keys', async (req, res) => {
   if (!boss) return;
   const duration = String(req.body?.duration || '') as AccessKeyDuration;
   const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+  const rawCount = Number(req.body?.count || 1);
+  const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(20, Math.floor(rawCount))) : 1;
   if (!Object.prototype.hasOwnProperty.call(ACCESS_KEY_DURATIONS, duration)) {
     return res.status(400).json({
       success: false,
@@ -641,14 +767,20 @@ app.post('/api/boss/keys', async (req, res) => {
     });
   }
   try {
-    let created!: AccessKeyRecord;
+    const createdList: AccessKeyRecord[] = [];
     await store.mutate(async () => {
-      created = store.createAccessKey(boss.id, duration, note);
-      store.addAudit(boss.id, 'boss_key_created', `key=${created.id} duration=${duration}`, req.ip);
+      for (let i = 0; i < count; i++) {
+        const suffix = count > 1 && note ? `${note.trim()} #${i + 1}` : note;
+        const created = store.createAccessKey(boss.id, duration, suffix);
+        createdList.push(created);
+      }
+      store.addAudit(boss.id, 'boss_key_created', `count=${count} duration=${duration}`, req.ip);
     });
+    const serialized = createdList.map(serializeAccessKeyForBoss);
     return res.json({
       success: true,
-      key: serializeAccessKeyForBoss(created),
+      key: serialized[0],
+      keys: serialized,
     });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || '生成钥匙码失败。' });
@@ -690,6 +822,430 @@ app.delete('/api/boss/keys/:id', async (req, res) => {
   return res.json({ success: true });
 });
 
+app.post('/api/boss/keys/:id/extend', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const keyId = String(req.params.id || '').trim();
+  const duration = String(req.body?.duration || '1m').trim() as AccessKeyDuration;
+  if (!keyId) return res.status(400).json({ success: false, error: '缺少钥匙码 ID。' });
+  if (!['1m', '2m', '3m', '1y'].includes(duration)) {
+    return res.status(400).json({ success: false, error: '延期时长仅支持 1m / 2m / 3m / 1y。' });
+  }
+  try {
+    let updated!: AccessKeyRecord;
+    await store.mutate(async () => {
+      updated = store.extendAccessKey(keyId, duration);
+      store.addAudit(boss.id, 'boss_key_extended', `key=${keyId} +${duration}`, req.ip);
+    });
+    return res.json({ success: true, key: serializeAccessKeyForBoss(updated) });
+  } catch (err: any) {
+    return res.status(404).json({ success: false, error: err?.message || '延期失败。' });
+  }
+});
+
+// -------------------------------------------------------------
+// 1B. BOSS MANAGEMENT BACKEND ROUTES (strictly Boss 3218884729 only)
+// -------------------------------------------------------------
+app.get('/api/boss/overview', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const snapshot = store.getBossOverviewSnapshot();
+  const wsMetrics = getWsHealthMetrics();
+  const st = getAuthRuntimeStatus();
+  const mail = mailStatus();
+  const systemHealth = getSystemHealthSnapshot({
+    wsMetrics,
+    storeCounts: {
+      users: Array.isArray((store as any).users) ? (store as any).users.length : 0,
+      conversations: Array.isArray((store as any).conversations) ? (store as any).conversations.length : 0,
+      books: Array.isArray((store as any).books) ? (store as any).books.length : 0,
+      posts: Array.isArray((store as any).posts) ? (store as any).posts.length : 0,
+    },
+    security: {
+      mailConfigured: mail.configured,
+      mailProvider: mail.provider,
+      googleOAuthConfigured: st.google.configured,
+    },
+    ai: {
+      liveEngineOnline: hasUnifiedLiveEngine(),
+    },
+  });
+  const aiMetrics = oneAiDb.getOverviewMetrics();
+  const callCapabilities = getCommunicationCapabilities();
+  const onlineWsUserIds = getOnlineWsUserIds();
+  return res.json({
+    success: true,
+    boss: toPublicUser(boss, { privacy: store.getPrivacySettings(boss.id) }),
+    snapshot,
+    wsMetrics: {
+      ...wsMetrics,
+      onlineUsersCount: onlineWsUserIds.length,
+    },
+    systemHealth,
+    aiMetrics,
+    callCapabilities,
+    mailStatus: mailStatus(),
+    smsStatus: smsStatus(),
+    generatedAt: new Date().toISOString(),
+  });
+});
+
+app.get('/api/boss/users', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const users = store.listUsersForBoss();
+  return res.json({ success: true, users });
+});
+
+// Boss AI Module Control Plane (Library AI, Language Center AI, Floating AI, Expressive Voice Engine)
+app.get('/api/boss/ai/modules', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const snapshot = getBossAiModulesSnapshot();
+  return res.json({
+    success: true,
+    ...snapshot,
+    geminiReady: Boolean(getGeminiClient()),
+    routerReady: oneAiRouter.hasAnyUsableEngine(),
+  });
+});
+
+app.patch('/api/boss/ai/modules', (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const body = req.body || {};
+  const updated = updateBossAiModulesConfig({
+    library: body.library,
+    language: body.language,
+    floating: body.floating,
+    voice: body.voice,
+  });
+  store.addAudit(boss.id, 'boss_ai_modules_updated', `modules=${Object.keys(body).join(',') || 'all'}`, req.ip);
+  return res.json({
+    success: true,
+    ...getBossAiModulesSnapshot(),
+    config: updated,
+  });
+});
+
+app.post('/api/boss/ai/modules/test', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const moduleId = String(req.body?.module || 'library') as 'library' | 'language' | 'floating' | 'voice';
+  const startedAt = Date.now();
+  try {
+    if (moduleId === 'voice') {
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(503).json({ success: false, error: 'GEMINI_API_KEY 未配置，无法试听情感人声。' });
+      }
+      const cfg = getBossAiModulesConfig();
+      const sampleText =
+        typeof req.body?.text === 'string' && req.body.text.trim()
+          ? req.body.text.trim().slice(0, 200)
+          : '你好呀，很高兴陪你一起读书和练习语言！今天想先聊点什么呢？';
+      const voiceSpec = buildExpressiveTtsStyle({
+        module: String(req.body?.targetModule || 'language'),
+        emotion: typeof req.body?.emotion === 'string' ? req.body.emotion : cfg.voice.defaultEmotion,
+        lang: 'zh',
+      });
+      const chosenVoice = ALLOWED_EXPRESSIVE_VOICES.has(req.body?.voiceName as ExpressiveVoiceName)
+        ? (req.body.voiceName as ExpressiveVoiceName)
+        : voiceSpec.voiceName;
+      let lastErr: any = null;
+      for (const ttsModel of voiceSpec.ttsModels) {
+        try {
+          const ttsRes = await ai.models.generateContent({
+            model: ttsModel,
+            contents: sampleText,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: chosenVoice },
+                },
+                speechMetadata: {
+                  style: voiceSpec.styleInstruction,
+                },
+              } as any,
+            },
+          });
+          const data = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (!data) continue;
+          const wavBuffer = normalizeTtsAudioToSteadyWav(Buffer.from(data, 'base64'), 24000, 1);
+          const latencyMs = Date.now() - startedAt;
+          recordBossModuleAiEvent('voice', {
+            provider: 'Gemini 3.8 Expressive TTS',
+            model: ttsModel,
+            voice: chosenVoice,
+            latencyMs,
+            status: 'ok',
+          });
+          return res.json({
+            success: true,
+            module: 'voice',
+            model: ttsModel,
+            voice: chosenVoice,
+            latencyMs,
+            mimeType: 'audio/wav',
+            audioBase64: wavBuffer.toString('base64'),
+          });
+        } catch (err: any) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('语音引擎暂不可用');
+    }
+
+    const modeMap: Record<'library' | 'language' | 'floating', { mode: string; prompt: string; sys: string }> = {
+      library: {
+        mode: 'library-reading',
+        sys: 'You are EARTH ONE World Library AI. Reply in concise warm Chinese (1-2 sentences).',
+        prompt: '请用一句话证明图书馆全书 AI 引擎在线，并说明你可以帮助精讲 PDF 与任意藏书。',
+      },
+      language: {
+        mode: 'language-tutor',
+        sys: 'You are EARTH ONE Language Center AI Tutor. Reply warmly in Chinese + one encouraging English phrase (1-2 sentences).',
+        prompt: '请用温暖鼓励的语气打个招呼，证明语言中心 AI 与情感口语引擎在线。',
+      },
+      floating: {
+        mode: 'voice-agent',
+        sys: 'You are EARTH ONE Floating Living Companion AI. Speak with genuine warmth like a close friend (1-2 sentences).',
+        prompt: '请像老朋友一样简短问候一声，确认悬浮伴侣 AI 实时通道在线。',
+      },
+    };
+    const spec = modeMap[moduleId] || modeMap.library;
+    const result = await runUnifiedAiTurn({
+      prompt: spec.prompt,
+      systemInstruction: spec.sys,
+      mode: spec.mode,
+      speed: 'fast',
+      maxTokens: 200,
+      subjectKey: `boss:${boss.id}`,
+    });
+    const latencyMs = Date.now() - startedAt;
+    return res.json({
+      success: result.success,
+      module: moduleId,
+      model: result.modelLabel,
+      latencyMs,
+      reply: result.content,
+      error: result.errorMessage,
+      stats: getBossAiModulesSnapshot().stats,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      module: moduleId,
+      latencyMs: Date.now() - startedAt,
+      error: err?.message || '模块测试失败',
+    });
+  }
+});
+
+app.patch('/api/boss/users/:userId', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const userId = String(req.params.userId || '').trim();
+  const { accountStatus, aiTier, displayName } = req.body || {};
+  try {
+    let updated: any;
+    await store.mutate(async () => {
+      updated = store.updateUserGovernanceForBoss(userId, {
+        accountStatus,
+        aiTier,
+        displayName,
+      });
+      store.addAudit(
+        boss.id,
+        'boss_user_updated',
+        `target=${userId} status=${accountStatus || '-'} tier=${aiTier || '-'}`,
+        req.ip
+      );
+    });
+    return res.json({ success: true, user: updated });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '更新用户信息失败。' });
+  }
+});
+
+app.post('/api/boss/users/:userId/terminate-sessions', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const userId = String(req.params.userId || '').trim();
+  try {
+    let terminatedCount = 0;
+    await store.mutate(async () => {
+      terminatedCount = store.terminateUserSessionsForBoss(userId);
+      store.addAudit(boss.id, 'boss_sessions_terminated', `target=${userId} count=${terminatedCount}`, req.ip);
+    });
+    try {
+      wsBroadcastToUser(userId, { type: 'session_terminated', reason: '管理员已终止当前会话。' });
+    } catch {}
+    return res.json({ success: true, terminatedCount });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '下线操作失败。' });
+  }
+});
+
+app.get('/api/boss/comms/overview', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const wsMetrics = getWsHealthMetrics();
+  const onlineUserIds = getOnlineWsUserIds();
+  const conversations = store.conversations.slice(0, 60).map((c) => {
+    const msgs = store.messages.filter((m) => m.conversationId === c.id && !m.recalled);
+    return {
+      id: c.id,
+      type: c.type,
+      name: c.name,
+      participantsCount: Array.isArray(c.participantIds) ? c.participantIds.length : 0,
+      messagesCount: msgs.length,
+      lastMessageAt: c.lastMessageAt || c.updatedAt,
+    };
+  });
+  return res.json({
+    success: true,
+    wsMetrics,
+    onlineUserIds,
+    totalMessages: store.messages.length,
+    totalConversations: store.conversations.length,
+    totalNotifications: store.notifications.length,
+    callCapabilities: getCommunicationCapabilities(),
+    conversations,
+  });
+});
+
+app.post('/api/boss/comms/broadcast', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const title = typeof req.body?.title === 'string' && req.body.title.trim()
+    ? req.body.title.trim().slice(0, 80)
+    : '系统公告';
+  const body = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 500) : '';
+  const alsoPostToGlobal = Boolean(req.body?.alsoPostToGlobal);
+  if (!body) {
+    return res.status(400).json({ success: false, error: '请输入要广播的系统公告内容。' });
+  }
+  const memberIds = store.users.filter((u) => !isBossUser(u)).map((u) => u.id);
+  let deliveredCount = 0;
+  let globalMessage: any = null;
+  await store.mutate(async () => {
+    for (const uid of memberIds) {
+      emitNotification(uid, {
+        type: 'system_broadcast',
+        title,
+        body,
+        actorId: boss.id,
+        actorName: boss.displayName || 'EARTH ONE 管理后台',
+        actorAvatar: boss.avatar,
+        conversationId: alsoPostToGlobal ? 'conv_global' : undefined,
+      });
+      deliveredCount += 1;
+    }
+    if (alsoPostToGlobal) {
+      const globalConv = store.conversations.find((c) => c.id === 'conv_global');
+      if (globalConv) {
+        globalMessage = store.sendMessage('conv_global', `【${title}】${body}`, boss);
+      }
+    }
+    store.addAudit(boss.id, 'boss_system_broadcast', `targets=${deliveredCount} global=${alsoPostToGlobal}`, req.ip);
+    store.persist();
+  });
+  if (globalMessage) {
+    try {
+      wsBroadcastConversationEvent('conv_global', {
+        type: 'message',
+        conversationId: 'conv_global',
+        conversationName: 'Global Lounge',
+        conversationType: 'global_channel',
+        message: globalMessage,
+      });
+    } catch {}
+  }
+  return res.json({ success: true, deliveredCount, globalMessage });
+});
+
+app.get('/api/boss/library/overview', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const books = store.books.map((b) => stripBookContent(b));
+  const posts = [...store.posts]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 80);
+  return res.json({
+    success: true,
+    books,
+    posts,
+    stats: {
+      booksCount: store.books.length,
+      postsCount: store.posts.length,
+      annotationsCount: store.bookAnnotations.length,
+      bookshelfCount: store.bookShelf.length,
+    },
+  });
+});
+
+app.delete('/api/boss/library/books/:bookId', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const bookId = String(req.params.bookId || '').trim();
+  let deleted = false;
+  await store.mutate(async () => {
+    deleted = store.deleteBookForBoss(bookId);
+    if (deleted) store.addAudit(boss.id, 'boss_book_deleted', `book=${bookId}`, req.ip);
+  });
+  if (!deleted) return res.status(404).json({ success: false, error: '未找到指定图书记录。' });
+  return res.json({ success: true });
+});
+
+app.delete('/api/boss/posts/:postId', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const postId = String(req.params.postId || '').trim();
+  let deleted = false;
+  await store.mutate(async () => {
+    deleted = store.deletePostForBoss(postId);
+    if (deleted) store.addAudit(boss.id, 'boss_post_deleted', `post=${postId}`, req.ip);
+  });
+  if (!deleted) return res.status(404).json({ success: false, error: '未找到指定动态。' });
+  return res.json({ success: true });
+});
+
+app.get('/api/boss/audit', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const limit = Math.max(10, Math.min(300, Number(req.query.limit) || 120));
+  const logs = store.listAuditLogsForBoss(limit);
+  return res.json({ success: true, logs });
+});
+
+app.get('/api/boss/security/recovery-key', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const status = store.getBossRecoveryStatus();
+  return res.json({ success: true, ...status });
+});
+
+app.post('/api/boss/security/recovery-key/rotate', async (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  let issued!: { recoveryKey: string; hint: string; updatedAt: string };
+  await store.mutate(async () => {
+    issued = store.rotateBossRecoveryKey();
+    store.addAudit(boss.id, 'boss_recovery_key_rotated', `hint=${issued.hint}`, req.ip);
+  });
+  return res.json({ success: true, ...issued });
+});
+
 // Legacy public self-registration / OTP endpoints locked down in Access Key mode
 app.post('/api/auth/register', (_req, res) => {
   return res.status(403).json({
@@ -711,14 +1267,14 @@ app.post('/api/auth/login', async (req, res) => {
   if (!isBossIdentifier(rawIdentifier)) {
     return res.status(403).json({
       success: false,
-      error: `仅 Boss 账号（${BOSS_ACCOUNT_ID}）支持密码登录，其他成员请使用钥匙码进入。`,
+      error: '仅主控管理员支持密码登录，其他成员请使用钥匙码进入。',
     });
   }
   if (typeof password !== 'string' || password.length === 0) {
-    return res.status(400).json({ success: false, error: '请输入 Boss 登录密码。' });
+    return res.status(400).json({ success: false, error: '请输入主控登录密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  const lockKey = `${clientKey}:boss:${BOSS_ACCOUNT_ID}`;
+  const lockKey = `${clientKey}:boss:00001`;
   const locked = store.isLoginLocked(lockKey);
   if (locked.locked) {
     return res.status(429).json({ success: false, error: '密码错误次数过多，请稍后再试。', retryAfterMs: locked.retryAfterMs });
@@ -732,7 +1288,7 @@ app.post('/api/auth/login', async (req, res) => {
     await store.mutate(async () => {
       result = store.loginBossWithPassword(password, envBossPwd || undefined);
       store.clearLoginFailures(lockKey);
-      store.addAudit(result.user.id, 'boss_login_success', BOSS_ACCOUNT_ID, req.ip);
+      store.addAudit(result.user.id, 'boss_login_success', '00001', req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({ success: true, user: result.user, token: result.token });
@@ -741,12 +1297,12 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(409).json({
         success: false,
         code: 'BOSS_NOT_CLAIMED',
-        error: 'Boss 账号尚未设置密码，请先完成首次密码设置。',
+        error: '主控账号尚未设置密码，请先完成首次密码设置。',
       });
     }
     store.recordLoginFailure(lockKey);
-    store.addAudit(undefined, 'boss_login_failed', BOSS_ACCOUNT_ID, req.ip);
-    return res.status(401).json({ success: false, error: err?.message || 'Boss 密码不正确，请重试。' });
+    store.addAudit(undefined, 'boss_login_failed', '00001', req.ip);
+    return res.status(401).json({ success: false, error: err?.message || '密码不正确，请重试。' });
   }
 });
 
@@ -769,14 +1325,16 @@ app.get('/api/auth/status', (_req, res) => {
   const mail = mailStatus();
   const bossEnvConfigured = Boolean(String(process.env.BOSS_PASSWORD || '').trim());
   const bossClaimed = bossEnvConfigured || store.isBossPasswordClaimed();
+  const bossRecovery = store.getBossRecoveryStatus();
   res.json({
     success: true,
     env: st.env,
     accessMode: 'unlock_key',
-    bossAccountId: BOSS_ACCOUNT_ID,
-    bossEmail: BOSS_EMAIL,
+    bossPublicNumber: '00001',
     bossClaimed,
     bossEnvConfigured,
+    bossRecoveryConfigured: bossRecovery.configured,
+    bossRecoveryHint: bossRecovery.hint,
     durations: Object.entries(ACCESS_KEY_DURATIONS).map(([id, meta]) => ({
       id,
       days: meta.days,
@@ -788,7 +1346,7 @@ app.get('/api/auth/status', (_req, res) => {
     devQuickLogin: {
       enabled: false,
       available: false,
-      reason: `当前入口仅支持钥匙码解锁或唯一 Boss 主账号（${BOSS_EMAIL}）专属登录。`,
+      reason: '当前入口仅支持钥匙码解锁或主控管理员专属登录。',
       demoUser: null,
     },
     wechat: {
@@ -1083,16 +1641,28 @@ app.post('/api/auth/password/change', async (req, res) => {
   if (!isBossUser(user)) {
     return res.status(403).json({ success: false, error: '钥匙码通行成员无需设置或修改密码。' });
   }
-  if (String(process.env.BOSS_PASSWORD || '').trim()) {
-    return res.status(400).json({ success: false, error: '当前 Boss 密码由环境变量 BOSS_PASSWORD 托管，请在服务器环境变量中修改。' });
-  }
   const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-  if (newPassword.length < 6) return res.status(400).json({ success:false, error:'新密码至少需要 6 位。' });
+  if (newPassword.length < 6) return res.status(400).json({ success: false, error: '新密码至少需要 6 位。' });
   const acc = (store as any).accounts.get(user.id);
-  if (!acc || !store.verifyPassword(currentPassword, acc)) { store.addAudit(user.id,'password_change_failed',undefined,req.ip); return res.status(401).json({ success:false, error:'当前密码不正确。' }); }
-  await store.mutate(async () => { store.setPasswordForUser(user.id, newPassword); store.addAudit(user.id,'password_changed',undefined,req.ip); });
-  res.json({ success:true });
+  const envBossPwd = String(process.env.BOSS_PASSWORD || '').trim();
+  let currentValid = false;
+  if (acc && acc.passwordHash) {
+    currentValid = store.verifyPassword(currentPassword, acc);
+  } else if (envBossPwd) {
+    const providedDigest = createHash('sha256').update(currentPassword).digest();
+    const expectedDigest = createHash('sha256').update(envBossPwd).digest();
+    currentValid = providedDigest.length === expectedDigest.length && Boolean(Buffer.compare(providedDigest, expectedDigest) === 0);
+  }
+  if (!currentValid) {
+    store.addAudit(user.id, 'password_change_failed', undefined, req.ip);
+    return res.status(401).json({ success: false, error: '当前密码不正确。' });
+  }
+  await store.mutate(async () => {
+    store.setBossPassword(newPassword);
+    store.addAudit(user.id, 'password_changed', undefined, req.ip);
+  });
+  res.json({ success: true });
 });
 
 app.post('/api/auth/bind/email/request', async (req, res) => {
@@ -1420,9 +1990,15 @@ app.get('/api/users', (req, res) => {
     if (!canViewProfileByPolicy(false, isFriend, blockedEither, priv)) return false;
     if (country && String(u.location?.countryCode || '').toLowerCase() !== String(country).toLowerCase()) return false;
     if (q) {
-      const byField = canSearchByField(q, { id: u.id, username: u.username, displayName: u.displayName }, priv) || String((u as any).earthId || '').toLowerCase().includes(q);
+      // Never allow discovering Boss via private login number 3218884729
+      if (q.includes(BOSS_ACCOUNT_ID)) return false;
+      const bossFlag = isBossUser(u);
+      const safeName = bossFlag ? String(u.displayName || '').replace(/3218884729/g, '') : u.displayName;
+      const safeUser = bossFlag ? '00001' : u.username;
+      const byField =
+        canSearchByField(q, { id: u.id, username: safeUser, displayName: safeName }, priv) ||
+        String((u as any).memberNumber || (u as any).earthId || '').toLowerCase().includes(q);
       const labelMatch = String(u.location?.countryName || '').toLowerCase().includes(q) || String(u.location?.cityName || '').toLowerCase().includes(q);
-      // location labels are part of public directory context when profile is visible; searchable-field toggles still govern identity fields
       if (!byField && !labelMatch) return false;
     }
     return true;
@@ -3058,6 +3634,8 @@ app.post('/api/conversations/direct', async (req, res) => {
     let conv: any;
     await store.mutate(async () => { conv = store.getOrCreateDirectConversation(user.id, targetUserId); });
     if (!conv) return res.status(404).json({ success: false, error: 'Target user not found' });
+    // Notify target user in real time so new direct threads arrive immediately without opening Chat first
+    wsBroadcastConversationEvent(conv.id, { type: 'conversation_created', conversation: conv });
     // return masked view consistent with list
     const convs = store.getConversationsForUser(user.id);
     const masked = convs.find(c => c.id === conv.id) || conv;
@@ -3301,7 +3879,10 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
       senderMarkedNotifs = store.markConversationNotificationsRead(authUser.id, id);
       const convNow = store.conversations.find(c => c.id === id);
       const preview = (text || (atts?.length ? '[attachment]' : '')).slice(0, 80);
-      for (const uid of (convNow?.participantIds || [])) {
+      const notifyTargets = (convNow?.type === 'global_channel' || convNow?.type === 'country_room')
+        ? getOnlineWsUserIds()
+        : (convNow?.participantIds || []);
+      for (const uid of notifyTargets) {
         if (uid === authUser.id) continue;
         if (store.isBlockedEither(uid, authUser.id)) continue;
         if (isUserViewingConversation(uid, id)) continue;
@@ -3312,7 +3893,7 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
     if (senderMarkedNotifs > 0) {
       try { wsBroadcastToUser(authUser.id, { type: 'notification_sync', unreadCount: store.getUnreadNotificationCount(authUser.id), conversationId: id }); } catch {}
     }
-    wsBroadcastConversationEvent(id, { type: 'message', conversationId: id, message: msg, clientMsgId });
+    wsBroadcastConversationEvent(id, { type: 'message', conversationId: id, conversationName: conv.name, conversationType: conv.type, message: msg, clientMsgId });
     res.json({ success: true, message: msg, conversation: store.conversations.find(c => c.id === id) });
   } catch (e:any) {
     res.status(500).json({ success: false, error: e?.message || 'Failed to send message' });
@@ -4907,60 +5488,119 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     isHypotheticalOrDiscussion
   );
 
-  // 3. Optional Gemini function-calling path when GEMINI_API_KEY is configured
-  if (ai && ctx.intent.kind !== 'disagreement_or_correction') {
+  // Only attach heavy UI action tool schemas when the prompt actually hints at app control/memory/navigation;
+  // pure Q&A runs ~2-3x faster and avoids empty tool-only responses.
+  const promptNeedsActionTools =
+    !isHypotheticalOrDiscussion &&
+    (detTools.length > 0 ||
+      /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
+        cleanPrompt
+      ));
+
+  const actionToolDeclarations = AI_COMPANION_TOOLS.filter((t) => t.name !== 'set_companion_emotion');
+
+  // 3. Fast & accurate Gemini path when GEMINI_API_KEY is configured (also handles user corrections accurately)
+  if (ai) {
     try {
       const contents = [
-        ...ctx.mergedHistory.map((h) => ({
+        ...ctx.mergedHistory.slice(-10).map((h) => ({
           role: h.role === 'assistant' ? 'model' : 'user',
           parts: [{ text: h.content }],
         })),
         { role: 'user', parts: [{ text: cleanPrompt }] },
       ];
 
-      const callModel = (modelName: string) => {
+      const callModel = async (modelName: string) => {
         const isGemini4 = modelName.startsWith('gemini-4-');
-        const cfg: Record<string, any> = {
-          systemInstruction: buildCompanionSystemInstruction(
-            lang,
-            (pageContext && typeof pageContext === 'object' ? pageContext : null) as LivePageContextSummary | null,
-            ctx.recalledMemories
-          ),
-          thinkingConfig: {
-            thinkingLevel: isGemini4 ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
-          },
-          tools: [{ functionDeclarations: AI_COMPANION_TOOLS }],
-          maxOutputTokens: 512,
-        };
-        if (!isGemini4) {
-          cfg.temperature = ctx.intent.complexity === 'deep' ? 0.68 : 0.75;
-        }
-        return Promise.race([
-          ai.models.generateContent({
+        const supportsThinkingLevel = isGemini4 || modelName.startsWith('gemini-3.1-');
+        const needsDeeperThinking =
+          ctx.intent.complexity === 'deep' ||
+          /(?:证明|推导|算法|代码|bug|架构|比较|对比|为什么|原理|计算|方程|分析|翻译并解释|explain why|prove|debug|compare|analyze)/i.test(
+            cleanPrompt
+          );
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8500);
+        try {
+          const cfg: Record<string, any> = {
+            systemInstruction: buildCompanionSystemInstruction(
+              lang,
+              (pageContext && typeof pageContext === 'object' ? pageContext : null) as LivePageContextSummary | null,
+              ctx.recalledMemories
+            ),
+            abortSignal: controller.signal,
+          };
+          if (supportsThinkingLevel) {
+            cfg.thinkingConfig = {
+              thinkingLevel: isGemini4
+                ? needsDeeperThinking
+                  ? ThinkingLevel.MEDIUM
+                  : ThinkingLevel.LOW
+                : ThinkingLevel.MINIMAL,
+            };
+          }
+          if (promptNeedsActionTools && actionToolDeclarations.length > 0) {
+            cfg.tools = [{ functionDeclarations: actionToolDeclarations }];
+          }
+          if (!isGemini4) {
+            cfg.temperature = ctx.intent.complexity === 'deep' ? 0.35 : 0.55;
+            cfg.maxOutputTokens = 768;
+          }
+          return await ai.models.generateContent({
             model: modelName,
             contents,
             config: cfg,
-          }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error(`${modelName} timeout`)), 7500)
-          ),
-        ]);
+          });
+        } finally {
+          clearTimeout(timer);
+        }
       };
 
-      const companionCandidates = isGeminiModelInCooldown(UNIFIED_PRIMARY_MODEL)
-        ? [UNIFIED_LITE_MODEL]
-        : [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL];
-      let activeModel = companionCandidates[0];
+      const floatingStartedAt = Date.now();
+      const floatingCfg = getBossAiModulesConfig().floating;
+      const configuredPrimary =
+        floatingCfg.textModel && floatingCfg.textModel !== 'one-ai-router'
+          ? floatingCfg.textModel
+          : UNIFIED_PRIMARY_MODEL;
+      const configuredFallback =
+        floatingCfg.fallbackModel && floatingCfg.fallbackModel !== 'one-ai-router'
+          ? floatingCfg.fallbackModel
+          : UNIFIED_LITE_MODEL;
+      const rawCandidates = Array.from(
+        new Set([
+          configuredPrimary,
+          configuredFallback,
+          UNIFIED_LITE_MODEL,
+          'gemini-3.5-flash-lite',
+          'gemini-3.5-flash',
+          'gemini-3-flash-preview',
+          UNIFIED_PRIMARY_MODEL,
+        ])
+      );
+      const companionCandidates = rawCandidates.filter((m) => !isGeminiModelInCooldown(m));
+      const finalCandidates =
+        companionCandidates.length > 0
+          ? companionCandidates
+          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview'];
+      let activeModel = finalCandidates[0];
       let response: any = null;
       let lastCompanionErr: any = null;
-      for (const candidate of companionCandidates) {
-        try {
-          activeModel = candidate;
-          response = await callModel(candidate);
-          break;
-        } catch (err: any) {
-          recordGeminiModelFailure(candidate, err);
-          lastCompanionErr = err;
+      if (floatingCfg.textProvider !== 'one-ai-router' && floatingCfg.textModel !== 'one-ai-router') {
+        for (const candidate of finalCandidates) {
+          try {
+            activeModel = candidate;
+            response = await callModel(candidate);
+            recordBossModuleAiEvent('floating', {
+              provider: 'Gemini',
+              model: candidate,
+              voice: floatingCfg.voiceName,
+              latencyMs: Date.now() - floatingStartedAt,
+              status: candidate === finalCandidates[0] ? 'ok' : 'fallback',
+            });
+            break;
+          } catch (err: any) {
+            recordGeminiModelFailure(candidate, err);
+            lastCompanionErr = err;
+          }
         }
       }
       if (!response) {
@@ -5049,52 +5689,74 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     let extractedEmotion: string | null = null;
     let extractedTools: Array<{ name: string; args: Record<string, unknown> }> = [];
 
+    let routerAttempted = false;
     if (detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion) {
       replyText = instantReply;
       activeModel = 'one-instant-companion';
     } else if (oneAiRouter.hasAnyUsableEngine()) {
+      routerAttempted = true;
       const unifiedMessages: UnifiedMessage[] = [];
       if (ctx.systemPrompt) unifiedMessages.push({ role: 'system', content: ctx.systemPrompt });
-      for (const h of ctx.mergedHistory) {
+      for (const h of ctx.mergedHistory.slice(-10)) {
         if (h?.content) unifiedMessages.push({ role: h.role, content: h.content });
       }
       unifiedMessages.push({ role: 'user', content: cleanPrompt });
-      const routed = await oneAiRouter.executeUnifiedTurn({
-        requestId: `comp_${Date.now().toString(36)}`,
-        userId: authUser?.id || null,
-        subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
-        userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
-        prompt: cleanPrompt,
-        messages: unifiedMessages,
-        mode: 'voice-agent',
-        hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
-        maxTokens: ctx.resolvedMaxTokens,
-        stream: false,
-      });
-      if (routed.success && routed.content.trim()) {
-        const sanitized = sanitizeCompanionReply(routed.content);
-        replyText = sanitized.cleanReply;
-        extractedEmotion = sanitized.extractedEmotion;
-        extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
-        activeModel = 'ONE AI';
+      const routerController = new AbortController();
+      const routerTimer = setTimeout(() => routerController.abort(), 9000);
+      try {
+        const routed = await oneAiRouter.executeUnifiedTurn({
+          requestId: `comp_${Date.now().toString(36)}`,
+          userId: authUser?.id || null,
+          subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
+          userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
+          prompt: cleanPrompt,
+          messages: unifiedMessages,
+          mode: 'voice-agent',
+          hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
+          maxTokens: ctx.resolvedMaxTokens,
+          stream: false,
+          signal: routerController.signal,
+          excludeProviders: ai ? ['gemini'] : undefined,
+        });
+        if (routed.success && routed.content.trim()) {
+          const sanitized = sanitizeCompanionReply(routed.content);
+          replyText = sanitized.cleanReply;
+          extractedEmotion = sanitized.extractedEmotion;
+          extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
+          activeModel = 'ONE AI';
+        }
+      } catch (routerErr: any) {
+        console.warn('[companion-turn] router timeout/error:', routerErr?.message || routerErr);
+      } finally {
+        clearTimeout(routerTimer);
       }
     }
 
-    if (!replyText && aiGateway.hasLiveEngine()) {
+    // Only call aiGateway if oneAiRouter was not already attempted (aiGateway internally delegates to oneAiRouter)
+    if (!replyText && !routerAttempted && aiGateway.hasLiveEngine()) {
       activeModel = aiGateway.getChatModelId();
-      const gwRes = await aiGateway.generateContent(
-        activeModel,
-        cleanPrompt,
-        ctx.systemPrompt,
-        undefined,
-        ctx.mergedHistory,
-        ctx.resolvedMaxTokens
-      );
-      if (gwRes.success && gwRes.content) {
-        const sanitized = sanitizeCompanionReply(gwRes.content);
-        replyText = sanitized.cleanReply;
-        extractedEmotion = sanitized.extractedEmotion;
-        extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
+      const gwController = new AbortController();
+      const gwTimer = setTimeout(() => gwController.abort(), 7500);
+      try {
+        const gwRes = await aiGateway.generateContent(
+          activeModel,
+          cleanPrompt,
+          ctx.systemPrompt,
+          undefined,
+          ctx.mergedHistory.slice(-10),
+          ctx.resolvedMaxTokens,
+          gwController.signal
+        );
+        if (gwRes.success && gwRes.content) {
+          const sanitized = sanitizeCompanionReply(gwRes.content);
+          replyText = sanitized.cleanReply;
+          extractedEmotion = sanitized.extractedEmotion;
+          extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
+        }
+      } catch {
+        // fall through to context-aware fallback
+      } finally {
+        clearTimeout(gwTimer);
       }
     }
 
@@ -5153,9 +5815,471 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   }
 });
 
-const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string }>();
+// High-speed, high-accuracy SSE streaming companion endpoint for Floating ONE AI
+app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'], async (req, res) => {
+  const {
+    prompt,
+    lang = 'zh',
+    pageContext,
+    history,
+    sessionId: requestedSessionId,
+    profileKey: rawProfileKey,
+  } = req.body || {};
+
+  const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : '';
+  if (!cleanPrompt) {
+    return res.status(400).json({ success: false, error: 'Prompt is required' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof (res as any).flushHeaders === 'function') {
+    (res as any).flushHeaders();
+  }
+
+  let closed = false;
+  const reqAbortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      closed = true;
+      reqAbortController.abort();
+    }
+  });
+
+  const sendEvent = (payload: Record<string, unknown>) => {
+    if (closed || res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    } catch {
+      closed = true;
+    }
+  };
+
+  const authUser = getAuthUser(req);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined);
+  const histArray = normalizeConversationHistory(history);
+  const formattedPageContext = pageContext
+    ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
+    : undefined;
+
+  const ctx = prepareDialogueContext({
+    userId,
+    userDisplayName: authUser?.displayName || authUser?.username,
+    sessionId: typeof requestedSessionId === 'string' ? requestedSessionId : undefined,
+    channel: 'voice',
+    prompt: cleanPrompt,
+    mode: 'voice-agent',
+    clientHistory: histArray,
+    pageContext: formattedPageContext,
+  });
+
+  const isZh = lang === 'zh' || ctx.intent.isZh;
+  const isHypotheticalOrDiscussion = isConversationalFramingNotCommand(cleanPrompt, ctx.mergedHistory);
+
+  const finalizeStream = (payload: {
+    model: string;
+    reply: string;
+    emotion: string;
+    emotionIntensity: number;
+    emotionReason: string;
+    toolCalls: Array<{ name: string; args: Record<string, unknown> }>;
+    alreadyStreamed?: boolean;
+  }) => {
+    const cleanReply = sanitizeCompanionReply(payload.reply).cleanReply || payload.reply.trim();
+    if (!payload.alreadyStreamed && cleanReply) {
+      sendEvent({ type: 'delta', text: cleanReply });
+    }
+    const savedMemories = persistTurnAndExtractMemories({
+      ctx,
+      rawUserInput: cleanPrompt,
+      assistantReply: cleanReply,
+      modelLabel: payload.model,
+    });
+    sendEvent({
+      type: 'done',
+      success: true,
+      model: payload.model,
+      reply: cleanReply,
+      emotion: payload.emotion,
+      emotionIntensity: payload.emotionIntensity,
+      emotionReason: payload.emotionReason,
+      toolCalls: payload.toolCalls,
+      sessionId: ctx.session.id,
+      savedMemories,
+    });
+    if (!res.writableEnded) res.end();
+  };
+
+  try {
+    // 1. Instant deterministic precision solver (<1ms)
+    if (!cleanPrompt.includes('\n')) {
+      const exact = solvePrecisionQuery(ctx.intent.normalizedInput, isZh);
+      if (exact) {
+        return finalizeStream({
+          model: 'one-precision-solver',
+          reply: exact.answer,
+          emotion: 'focused',
+          emotionIntensity: 0.72,
+          emotionReason: isZh ? '精确计算' : 'Exact calculation',
+          toolCalls: [],
+        });
+      }
+    }
+
+    // 2. Explicit memory command / recall
+    if (ctx.intent.kind === 'memory_management') {
+      const memAns = await generateContextAwareFallbackReply(ctx, 'voice-agent');
+      return finalizeStream({
+        model: `one-${memAns.source}`,
+        reply: memAns.text,
+        emotion: 'happy',
+        emotionIntensity: 0.78,
+        emotionReason: getCompanionEmotionReason('happy', isZh),
+        toolCalls: [],
+      });
+    }
+
+    const { tools: detTools, instantReply } = extractDeterministicFallbackTools(
+      cleanPrompt,
+      ctx.intent.normalizedInput,
+      ctx.mergedHistory,
+      isZh,
+      isHypotheticalOrDiscussion
+    );
+
+    // 3. Instant crisp single UI action fast-path (<2ms)
+    if (detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion && cleanPrompt.length <= 24) {
+      return finalizeStream({
+        model: 'one-instant-companion',
+        reply: instantReply,
+        emotion: 'focused',
+        emotionIntensity: 0.76,
+        emotionReason: getCompanionEmotionReason('focused', isZh),
+        toolCalls: detTools,
+      });
+    }
+
+    const ai = getGeminiClient();
+    const promptNeedsActionTools =
+      !isHypotheticalOrDiscussion &&
+      (detTools.length > 0 ||
+        /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
+          cleanPrompt
+        ));
+    const actionToolDeclarations = AI_COMPANION_TOOLS.filter((t) => t.name !== 'set_companion_emotion');
+
+    // 4. Primary low-latency Gemini streaming path with strict per-attempt AbortController timeouts
+    if (ai) {
+      const floatingStartedAt = Date.now();
+      const floatingCfg = getBossAiModulesConfig().floating;
+      const configuredPrimary =
+        floatingCfg.textModel && floatingCfg.textModel !== 'one-ai-router'
+          ? floatingCfg.textModel
+          : UNIFIED_PRIMARY_MODEL;
+      const configuredFallback =
+        floatingCfg.fallbackModel && floatingCfg.fallbackModel !== 'one-ai-router'
+          ? floatingCfg.fallbackModel
+          : UNIFIED_LITE_MODEL;
+      const rawCandidates = Array.from(
+        new Set([
+          configuredPrimary,
+          configuredFallback,
+          UNIFIED_LITE_MODEL,
+          'gemini-3.5-flash-lite',
+          'gemini-3.5-flash',
+          'gemini-3-flash-preview',
+          UNIFIED_PRIMARY_MODEL,
+        ])
+      );
+      const companionCandidates = rawCandidates.filter((m) => !isGeminiModelInCooldown(m));
+      const finalCandidates =
+        companionCandidates.length > 0
+          ? companionCandidates
+          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview'];
+
+      const contents = [
+        ...ctx.mergedHistory.slice(-10).map((h) => ({
+          role: h.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: h.content }],
+        })),
+        { role: 'user', parts: [{ text: cleanPrompt }] },
+      ];
+
+      const needsDeeperThinking =
+        ctx.intent.complexity === 'deep' ||
+        /(?:证明|推导|算法|代码|bug|架构|比较|对比|为什么|原理|计算|方程|分析|翻译并解释|explain why|prove|debug|compare|analyze)/i.test(
+          cleanPrompt
+        );
+
+      if (floatingCfg.textProvider !== 'one-ai-router' && floatingCfg.textModel !== 'one-ai-router') {
+        for (const candidate of finalCandidates) {
+          if (closed) return;
+          const attemptController = new AbortController();
+          const onReqAbort = () => attemptController.abort();
+          reqAbortController.signal.addEventListener('abort', onReqAbort, { once: true });
+          let idleTimer: ReturnType<typeof setTimeout> | null = null;
+          let timedOutMsg = '';
+          const resetIdleTimer = (ms: number, label: string) => {
+            if (idleTimer) clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => {
+              timedOutMsg = `${candidate} ${label} timeout (${ms}ms)`;
+              attemptController.abort();
+            }, ms);
+          };
+          const hardTimer = setTimeout(() => {
+            timedOutMsg = `${candidate} total timeout (14000ms)`;
+            attemptController.abort();
+          }, 14_000);
+          resetIdleTimer(6000, 'first-token');
+
+          try {
+            const isGemini4 = candidate.startsWith('gemini-4-');
+            const supportsThinkingLevel = isGemini4 || candidate.startsWith('gemini-3.1-');
+            const cfg: Record<string, any> = {
+              systemInstruction: buildCompanionSystemInstruction(
+                lang,
+                (pageContext && typeof pageContext === 'object' ? pageContext : null) as LivePageContextSummary | null,
+                ctx.recalledMemories
+              ),
+              abortSignal: attemptController.signal,
+            };
+            if (supportsThinkingLevel) {
+              cfg.thinkingConfig = {
+                thinkingLevel: isGemini4
+                  ? needsDeeperThinking
+                    ? ThinkingLevel.MEDIUM
+                    : ThinkingLevel.LOW
+                  : ThinkingLevel.MINIMAL,
+              };
+            }
+            if (promptNeedsActionTools && actionToolDeclarations.length > 0) {
+              cfg.tools = [{ functionDeclarations: actionToolDeclarations }];
+            }
+            if (!isGemini4) {
+              cfg.temperature = ctx.intent.complexity === 'deep' ? 0.35 : 0.55;
+              cfg.maxOutputTokens = 768;
+            }
+
+            const stream = await ai.models.generateContentStream({
+              model: candidate,
+              contents,
+              config: cfg,
+            });
+
+            let streamedRaw = '';
+            let streamedCleanLen = 0;
+            const collectedCalls: Array<{ name?: string; args?: Record<string, unknown> }> = [];
+
+            for await (const chunk of stream) {
+              if (closed) return;
+              if (attemptController.signal.aborted) {
+                throw new Error(timedOutMsg || `${candidate} timeout`);
+              }
+              resetIdleTimer(6000, 'idle');
+              if (Array.isArray(chunk.functionCalls) && chunk.functionCalls.length > 0) {
+                collectedCalls.push(...chunk.functionCalls);
+              }
+              const piece = typeof chunk.text === 'string' ? chunk.text : '';
+              if (piece) {
+                streamedRaw += piece;
+                const cleanSoFar = sanitizeCompanionReply(streamedRaw).cleanReply;
+                if (cleanSoFar.length > streamedCleanLen) {
+                  const delta = cleanSoFar.slice(streamedCleanLen);
+                  streamedCleanLen = cleanSoFar.length;
+                  sendEvent({ type: 'delta', text: delta });
+                }
+              }
+            }
+
+            const clientToolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+            const serverResolvedFacts: string[] = [];
+            for (const c of collectedCalls) {
+              const name = c.name || '';
+              const args = (c.args || {}) as Record<string, unknown>;
+              if (name === 'recall_or_save_memory') {
+                const act = String(args.action || 'recall');
+                const queryOrContent = String(args.queryOrContent || '').trim();
+                if (act === 'save' && queryOrContent) {
+                  aiMemoryStore.upsertMemory({
+                    userId,
+                    category: 'fact',
+                    canonicalKey: `companion:${queryOrContent.slice(0, 16)}`,
+                    summary: queryOrContent,
+                    keywords: queryOrContent,
+                    confidence: 0.96,
+                    importance: 9,
+                    sourceSessionId: ctx.session.id,
+                    sourceQuote: cleanPrompt,
+                    replacesConflictingKey: true,
+                  });
+                }
+              } else if (name === 'lookup_live_knowledge') {
+                const q = String(args.query || '').trim();
+                const exact = q ? solvePrecisionQuery(q, isZh) : null;
+                if (exact) serverResolvedFacts.push(exact.answer);
+              } else if (name && name !== 'set_companion_emotion') {
+                if (
+                  isHypotheticalOrDiscussion &&
+                  (name === 'navigate_to_space' ||
+                    name === 'control_music_player' ||
+                    name === 'watch_cinema_video' ||
+                    name === 'open_book_action')
+                ) {
+                  continue;
+                }
+                clientToolCalls.push({ name, args });
+              }
+            }
+
+            const sanitizedFinal = sanitizeCompanionReply(streamedRaw || serverResolvedFacts[0] || '');
+            const mergedTools = isHypotheticalOrDiscussion
+              ? clientToolCalls
+              : mergeCompanionToolCalls(clientToolCalls, sanitizedFinal.extractedToolCalls);
+            const finalText =
+              sanitizedFinal.cleanReply ||
+              (mergedTools.length > 0 ? (isZh ? '好的，已经为你处理好。' : 'Done for you.') : '');
+
+            if (finalText) {
+              recordBossModuleAiEvent('floating', {
+                provider: 'Gemini',
+                model: candidate,
+                voice: floatingCfg.voiceName,
+                latencyMs: Date.now() - floatingStartedAt,
+                status: candidate === finalCandidates[0] ? 'ok' : 'fallback',
+              });
+              const resolvedEmotion =
+                sanitizedFinal.extractedEmotion || (mergedTools.length > 0 ? 'focused' : 'calm');
+              return finalizeStream({
+                model: candidate,
+                reply: finalText,
+                emotion: resolvedEmotion,
+                emotionIntensity: mergedTools.length > 0 ? 0.78 : 0.72,
+                emotionReason: getCompanionEmotionReason(resolvedEmotion, isZh),
+                toolCalls: mergedTools,
+                alreadyStreamed: streamedCleanLen > 0,
+              });
+            }
+          } catch (err: any) {
+            const effectiveErr = attemptController.signal.aborted && timedOutMsg ? new Error(timedOutMsg) : err;
+            recordGeminiModelFailure(candidate, effectiveErr);
+            console.warn('[companion-turn-stream] model fallback:', candidate, effectiveErr?.message || effectiveErr);
+          } finally {
+            if (idleTimer) clearTimeout(idleTimer);
+            clearTimeout(hardTimer);
+            reqAbortController.signal.removeEventListener('abort', onReqAbort);
+          }
+        }
+      }
+    }
+
+    // 5. Fallback router (live streaming + strict timeout, never duplicated through aiGateway)
+    let replyText = '';
+    let activeModel = 'ONE AI';
+    let routerStreamedLen = 0;
+    let routerAttempted = false;
+
+    if (oneAiRouter.hasAnyUsableEngine()) {
+      routerAttempted = true;
+      const unifiedMessages: UnifiedMessage[] = [];
+      if (ctx.systemPrompt) unifiedMessages.push({ role: 'system', content: ctx.systemPrompt });
+      for (const h of ctx.mergedHistory.slice(-10)) {
+        if (h?.content) unifiedMessages.push({ role: h.role, content: h.content });
+      }
+      unifiedMessages.push({ role: 'user', content: cleanPrompt });
+
+      const routerController = new AbortController();
+      const onReqAbort = () => routerController.abort();
+      reqAbortController.signal.addEventListener('abort', onReqAbort, { once: true });
+      const routerTimer = setTimeout(() => routerController.abort(), 11_000);
+      let routerRaw = '';
+
+      try {
+        const routed = await oneAiRouter.executeUnifiedTurn({
+          requestId: `comp_s_${Date.now().toString(36)}`,
+          userId: authUser?.id || null,
+          subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
+          userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
+          prompt: cleanPrompt,
+          messages: unifiedMessages,
+          mode: 'voice-agent',
+          hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
+          maxTokens: ctx.resolvedMaxTokens,
+          stream: true,
+          signal: routerController.signal,
+          excludeProviders: ai ? ['gemini'] : undefined,
+          onDelta: (piece: string) => {
+            if (closed || !piece) return;
+            routerRaw += piece;
+            const cleanSoFar = sanitizeCompanionReply(routerRaw).cleanReply;
+            if (cleanSoFar.length > routerStreamedLen) {
+              const delta = cleanSoFar.slice(routerStreamedLen);
+              routerStreamedLen = cleanSoFar.length;
+              sendEvent({ type: 'delta', text: delta });
+            }
+          },
+        });
+        if (routed.success && routed.content.trim()) {
+          replyText = sanitizeCompanionReply(routed.content).cleanReply;
+        }
+      } catch (routerErr: any) {
+        console.warn('[companion-turn-stream] router fallback timeout/error:', routerErr?.message || routerErr);
+      } finally {
+        clearTimeout(routerTimer);
+        reqAbortController.signal.removeEventListener('abort', onReqAbort);
+      }
+    }
+
+    if (!replyText && !routerAttempted && aiGateway.hasLiveEngine()) {
+      activeModel = aiGateway.getChatModelId();
+      const gwController = new AbortController();
+      const gwTimer = setTimeout(() => gwController.abort(), 8000);
+      try {
+        const gwRes = await aiGateway.generateContent(
+          activeModel,
+          cleanPrompt,
+          ctx.systemPrompt,
+          undefined,
+          ctx.mergedHistory.slice(-10),
+          ctx.resolvedMaxTokens,
+          gwController.signal
+        );
+        if (gwRes.success && gwRes.content) {
+          replyText = sanitizeCompanionReply(gwRes.content).cleanReply;
+        }
+      } catch {
+        // fall through to local context fallback
+      } finally {
+        clearTimeout(gwTimer);
+      }
+    }
+
+    if (!replyText) {
+      const fallback = await generateContextAwareFallbackReply(ctx, 'voice-agent');
+      replyText = sanitizeCompanionReply(fallback.text).cleanReply || instantReply || fallback.text;
+      activeModel = `one-${fallback.source}`;
+    }
+
+    return finalizeStream({
+      model: activeModel,
+      reply: replyText || (isZh ? '好的，我已收到。' : 'Got it.'),
+      emotion: detTools.length > 0 ? 'focused' : 'calm',
+      emotionIntensity: 0.72,
+      emotionReason: getCompanionEmotionReason(detTools.length > 0 ? 'focused' : 'calm', isZh),
+      toolCalls: isHypotheticalOrDiscussion ? [] : detTools,
+      alreadyStreamed: routerStreamedLen > 0,
+    });
+  } catch (err: any) {
+    sendEvent({ type: 'error', error: err?.message || 'Companion stream failed' });
+  } finally {
+    if (!res.writableEnded) res.end();
+  }
+});
+
+const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string; voice: string }>();
 app.post('/api/ai/tts', async (req, res) => {
-  const { text, voiceName = 'Zephyr' } = req.body || {};
+  const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh' } = req.body || {};
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
@@ -5165,39 +6289,67 @@ app.post('/api/ai/tts', async (req, res) => {
     return res.status(503).json({ success: false, error: 'GEMINI_API_KEY not configured' });
   }
 
-  const allowedVoices = new Set(['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']);
-  const safeVoice = allowedVoices.has(String(voiceName)) ? String(voiceName) : 'Zephyr';
+  const ttsStartedAt = Date.now();
+  const expressiveSpec = buildExpressiveTtsStyle({
+    module: typeof speechModule === 'string' ? speechModule : 'general',
+    emotion: typeof emotion === 'string' ? emotion : undefined,
+    lang: typeof lang === 'string' ? lang : 'zh',
+  });
+  const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
+    ? (String(voiceName) as ExpressiveVoiceName)
+    : expressiveSpec.voiceName;
 
-  const cacheKey = `${safeVoice}:${cleanText}`;
+  const cacheKey = `${safeVoice}:${String(speechModule)}:${String(emotion || 'auto')}:${String(lang)}:${cleanText}`;
   const cached = geminiTtsWavCache.get(cacheKey);
   if (cached) {
     return res.json({
       success: true,
       mimeType: 'audio/wav',
       model: cached.model,
+      voiceName: cached.voice,
       audioBase64: cached.audioBase64,
       cached: true,
     });
   }
 
-  // Keep a steady, natural, warm human delivery instruction so volume never swings wildly between whispers and shouts
-  const ttsModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
   let lastErr: any = null;
 
-  for (const ttsModel of ttsModels) {
+  for (let i = 0; i < expressiveSpec.ttsModels.length; i++) {
+    const ttsModel = expressiveSpec.ttsModels[i];
     try {
-      const response = await ai.models.generateContent({
-        model: ttsModel,
-        contents: `Read aloud naturally in a warm, clear human voice at a steady, even conversational volume and pace:\n${cleanText}`,
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: safeVoice },
+      let response: any;
+      try {
+        // Prefer Gemini 3.8 native speechMetadata.style for genuine heartfelt human intonation
+        response = await ai.models.generateContent({
+          model: ttsModel,
+          contents: cleanText,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: safeVoice },
+              },
+              speechMetadata: {
+                style: expressiveSpec.styleInstruction,
+              },
+            } as any,
+          },
+        });
+      } catch (metaErr: any) {
+        // Fallback smoothly with expressive director cue in prompt if speechMetadata field is rejected
+        response = await ai.models.generateContent({
+          model: ttsModel,
+          contents: `[Delivery direction — ${expressiveSpec.styleInstruction}]\n${cleanText}`,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: safeVoice },
+              },
             },
           },
-        },
-      });
+        });
+      }
       const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
       const data = inlineData?.data;
       if (!data) continue;
@@ -5205,22 +6357,40 @@ app.post('/api/ai/tts', async (req, res) => {
       const wavBuffer = normalizeTtsAudioToSteadyWav(rawBuf, 24000, 1);
       const audioBase64 = wavBuffer.toString('base64');
 
-      if (geminiTtsWavCache.size >= 80) {
+      if (geminiTtsWavCache.size >= 96) {
         const oldest = geminiTtsWavCache.keys().next().value;
         if (oldest) geminiTtsWavCache.delete(oldest);
       }
-      geminiTtsWavCache.set(cacheKey, { audioBase64, model: ttsModel });
+      geminiTtsWavCache.set(cacheKey, { audioBase64, model: ttsModel, voice: safeVoice });
+
+      recordBossModuleAiEvent('voice', {
+        provider: 'Gemini 3.8 Expressive TTS',
+        model: ttsModel,
+        voice: safeVoice,
+        latencyMs: Date.now() - ttsStartedAt,
+        status: i === 0 ? 'ok' : 'fallback',
+      });
 
       return res.json({
         success: true,
         mimeType: 'audio/wav',
         model: ttsModel,
+        voiceName: safeVoice,
         audioBase64,
       });
     } catch (err: any) {
       lastErr = err;
     }
   }
+
+  recordBossModuleAiEvent('voice', {
+    provider: 'Gemini 3.8 Expressive TTS',
+    model: expressiveSpec.ttsModels[0],
+    voice: safeVoice,
+    latencyMs: Date.now() - ttsStartedAt,
+    status: 'error',
+    error: lastErr?.message || 'TTS generation failed',
+  });
   return res.status(502).json({ success: false, error: lastErr?.message || 'TTS generation failed' });
 });
 
@@ -7083,10 +8253,6 @@ app.get('/api/search/global', (req, res) => {
 // 9. VITE SPA MIDDLEWARE / PRODUCTION STATIC SERVING
 // -------------------------------------------------------------
 async function startServer() {
-  configureFirstRegisteredAdminResolver(() => {
-    try { return store.getFirstRegisteredUserId(); } catch { return null; }
-  });
-  startSelfDevAutoTrainingLoop();
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);

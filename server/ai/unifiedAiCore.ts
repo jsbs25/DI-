@@ -230,17 +230,24 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
 
   if (gemini && !forceRouterFirst) {
     const contents = buildGeminiContents(req);
+    const isUltraFastLibraryTask =
+      req.mode === 'library-ocr' ||
+      req.mode === 'library-fast' ||
+      (bossModuleId === 'library' && req.speed === 'fast' && hasVisualInput);
+
     // Respect Boss per-module model choice when configured, then fall back cleanly.
-    // Library reading prioritizes gemini-4-hydrogen for superior literary, bilingual & analytical depth.
-    const defaultOrder =
-      bossModuleId === 'library'
+    // Visual OCR, tap-word dictionary, and quick session summaries route LITE model first for ~1s latency.
+    const defaultOrder = isUltraFastLibraryTask
+      ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
+      : bossModuleId === 'library'
         ? [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL]
         : req.speed === 'fast' || hasVisualInput
           ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
           : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
 
-    const configuredPrimary =
-      bossModuleId === 'library'
+    const configuredPrimary = isUltraFastLibraryTask
+      ? UNIFIED_LITE_MODEL
+      : bossModuleId === 'library'
         ? req.speed === 'deep'
           ? bossCfg.library.deepModel
           : bossCfg.library.primaryModel
@@ -249,8 +256,9 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           : bossModuleId === 'floating'
             ? bossCfg.floating.textModel
             : undefined;
-    const configuredFallback =
-      bossModuleId === 'library'
+    const configuredFallback = isUltraFastLibraryTask
+      ? UNIFIED_PRIMARY_MODEL
+      : bossModuleId === 'library'
         ? bossCfg.library.fallbackModel
         : bossModuleId === 'language'
           ? bossCfg.language.fallbackModel

@@ -41,7 +41,7 @@ export function seedIslamicLibraryToDiscovery(): void {
         primaryPlanet: 'moon' as PlanetId,
         planets: ['moon' as PlanetId, 'neptune' as PlanetId],
         category: `islamic_${b.category}`,
-        tags: ['阿拉伯语学习', '伊斯兰图书馆', b.categoryLabelZh, b.librarySourceNameZh, ...b.tags],
+        tags: ['阿拉伯语学习', '世界文献馆', b.categoryLabelZh, b.librarySourceNameZh, ...b.tags],
         language: 'ar',
         icon: b.coverImage,
         source: 'open_library',
@@ -108,8 +108,8 @@ async function crawlInternetArchiveIslamic(query: string, limit = 8): Promise<Is
         categoryLabelZh: '典籍与文论',
         categoryLabelEn: 'Manuscripts & Heritage',
         librarySource: 'internet_archive',
-        librarySourceNameAr: 'أرشيف الإنترنت الإسلامي',
-        librarySourceNameZh: '档案局伊斯兰文献库',
+        librarySourceNameAr: 'أرشيف الإنترنت للمخطوطات',
+        librarySourceNameZh: 'Internet Archive 阿拉伯语文献库',
         description: desc.slice(0, 240),
         descriptionAr: desc.slice(0, 240),
         sourceUrl: `https://archive.org/details/${id}`,
@@ -118,7 +118,7 @@ async function crawlInternetArchiveIslamic(query: string, limit = 8): Promise<Is
         coverImage: `https://archive.org/services/img/${id}`,
         year: doc.year ? String(doc.year) : undefined,
         qualityScore: 91,
-        tags: ['Internet Archive', '阿拉伯语', 'Islamic Library', 'Manuscript']
+        tags: ['Internet Archive', '阿拉伯语', 'World Archive', 'Manuscript']
       };
     });
   } catch (err: any) {
@@ -218,7 +218,7 @@ export async function crawlIslamicLibraries(
           primaryPlanet: 'moon' as PlanetId,
           planets: ['moon' as PlanetId, 'neptune' as PlanetId],
           category: `islamic_${b.category}`,
-          tags: ['阿拉伯语', '伊斯兰图书馆', b.librarySourceNameZh, ...b.tags],
+          tags: ['阿拉伯语', '世界数字馆藏', b.librarySourceNameZh, ...b.tags],
           language: 'ar',
           icon: b.coverImage,
           source: 'open_library',

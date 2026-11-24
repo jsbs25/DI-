@@ -511,11 +511,11 @@ export async function extractPdfToc(pdf: PDFDocumentProxy): Promise<PdfTocItem[]
 export async function renderPdfPageToJpegDataUrl(
   pdf: PDFDocumentProxy,
   pageNumber: number,
-  scale = 1.65
+  scale = 1.25
 ): Promise<string> {
   const page = await pdf.getPage(pageNumber);
   const baseVp = page.getViewport({ scale: 1 });
-  const maxEdge = 1536;
+  const maxEdge = 1120;
   const longestBase = Math.max(1, baseVp.width, baseVp.height);
   const clampedScale = Math.min(scale, maxEdge / longestBase);
   const viewport = page.getViewport({ scale: Math.max(0.35, clampedScale) });
@@ -527,7 +527,7 @@ export async function renderPdfPageToJpegDataUrl(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
   canvas.width = 0;
   canvas.height = 0;
   return dataUrl;
@@ -698,60 +698,78 @@ export async function convertPdfDocumentToEbook(
             ? 'zh'
             : 'auto';
 
-    let consecutiveErrors = 0;
-    for (let i = 0; i < pagesToOcrNow.length; i++) {
+    let consecutiveFailures = 0;
+    const OCR_CONCURRENCY = 3;
+    for (let i = 0; i < pagesToOcrNow.length; i += OCR_CONCURRENCY) {
       if (options?.signal?.aborted) break;
-      const pNum = pagesToOcrNow[i];
+      const chunk = pagesToOcrNow.slice(i, i + OCR_CONCURRENCY);
       onProgress?.({
         stage: 'ocr',
-        currentPage: i + 1,
+        currentPage: Math.min(pagesToOcrNow.length, i + chunk.length),
         totalPages: pagesToOcrNow.length,
         cleanPages,
         ocrPages,
-        message: `检测到扫描/特殊字体页，正在自动 AI 识字转电子版（第 ${pNum} 页 · ${i + 1}/${pagesToOcrNow.length}）…`,
+        message: `检测到扫描/特殊字体页，正在并行 AI 极速识字（第 ${chunk[0]}–${chunk[chunk.length - 1]} 页 · ${Math.min(pagesToOcrNow.length, i + chunk.length)}/${pagesToOcrNow.length}）…`,
       });
-      try {
-        const jpeg = await renderPdfPageToJpegDataUrl(pdf, pNum, 1.35);
-        const res = await fetch('/api/library/ai/ocr-page', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            pageImageBase64: jpeg,
-            pageNumber: pNum,
-            bookTitle,
-            language: languageHint,
-          }),
-          signal: options?.signal,
-        });
-        const data = await res.json();
-        if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim().length > 12) {
-          const blocks = parseOcrMarkdownToBlocks(data.text, pNum);
-          const cleanBody = blocks.map((b) => b.text).filter(Boolean).join('\n\n').trim();
-          if (cleanBody && !detectGarbledOrNumericPdfText(cleanBody)) {
-            pageTexts.set(pNum, cleanBody);
-            ocrPages += 1;
-            consecutiveErrors = 0;
-            arCharTotal += (cleanBody.match(/[\u0600-\u06FF]/g) || []).length;
-            zhCharTotal += (cleanBody.match(/[\u4E00-\u9FFF]/g) || []).length;
-            enCharTotal += (cleanBody.match(/[A-Za-z]/g) || []).length;
+
+      const batchOutcome = await Promise.all(
+        chunk.map(async (pNum) => {
+          try {
+            const jpeg = await renderPdfPageToJpegDataUrl(pdf, pNum, 1.15);
+            const res = await fetch('/api/library/ai/ocr-page', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                pageImageBase64: jpeg,
+                pageNumber: pNum,
+                bookTitle,
+                language: languageHint,
+              }),
+              signal: options?.signal,
+            });
+            const data = await res.json();
+            if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim().length > 12) {
+              const blocks = parseOcrMarkdownToBlocks(data.text, pNum);
+              const cleanBody = blocks.map((b) => b.text).filter(Boolean).join('\n\n').trim();
+              if (cleanBody && !detectGarbledOrNumericPdfText(cleanBody)) {
+                return { pNum, ok: true as const, cleanBody };
+              }
+            }
+          } catch {
+            // handled below
           }
+          return { pNum, ok: false as const, cleanBody: '' };
+        })
+      );
+
+      let chunkHadSuccess = false;
+      for (const item of batchOutcome) {
+        if (item.ok) {
+          pageTexts.set(item.pNum, item.cleanBody);
+          ocrPages += 1;
+          chunkHadSuccess = true;
+          arCharTotal += (item.cleanBody.match(/[\u0600-\u06FF]/g) || []).length;
+          zhCharTotal += (item.cleanBody.match(/[\u4E00-\u9FFF]/g) || []).length;
+          enCharTotal += (item.cleanBody.match(/[A-Za-z]/g) || []).length;
         } else {
-          consecutiveErrors += 1;
-          remainingOcrPages.push(pNum);
+          remainingOcrPages.push(item.pNum);
         }
-      } catch {
-        consecutiveErrors += 1;
-        remainingOcrPages.push(pNum);
       }
 
-      if (consecutiveErrors >= 2) {
-        for (let k = i + 1; k < pagesToOcrNow.length; k++) {
+      if (chunkHadSuccess) {
+        consecutiveFailures = 0;
+      } else {
+        consecutiveFailures += 1;
+      }
+
+      if (consecutiveFailures >= 2) {
+        for (let k = i + OCR_CONCURRENCY; k < pagesToOcrNow.length; k++) {
           remainingOcrPages.push(pagesToOcrNow[k]);
         }
         break;
       }
 
-      if (ocrPages > 0 && ocrPages % 4 === 0 && options?.onBatchReady) {
+      if (ocrPages > 0 && options?.onBatchReady) {
         const partialChapters = assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle);
         options.onBatchReady(partialChapters, cleanPages + ocrPages, totalPages);
       }

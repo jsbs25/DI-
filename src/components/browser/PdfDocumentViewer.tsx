@@ -75,6 +75,7 @@ import {
   type PdfTocItem,
   type WholePdfConversionProgress,
 } from '../../utils/pdfEbookExtractor.ts';
+import type { ReadingSessionExitPayload } from '../../utils/readingSessionSummary.ts';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -129,6 +130,8 @@ export interface PdfDocumentViewerProps {
   }) => void;
   /** Optional callback when the entire PDF has been converted into a structured electronic book. */
   onConvertedToEbook?: (book: Book) => void;
+  /** Optional callback invoked when closing after reading so the home view shows an automatic AI session summary. */
+  onSessionExitSummary?: (payload: ReadingSessionExitPayload) => void;
   /** Callback to return to Bookshelf / Library. */
   onClose?: () => void;
 }
@@ -320,6 +323,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   originPageUrl,
   onServerSaveProgress,
   onConvertedToEbook,
+  onSessionExitSummary,
   onClose,
 }) => {
   const isZh = lang === 'zh';
@@ -346,6 +350,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const ocrInFlightRef = useRef<Set<number>>(new Set());
   const ocrAttemptedRef = useRef<Set<number>>(new Set());
   const extractedPagesRef = useRef<Record<number, ExtractedEbookPage>>({});
+  const sessionStartPageRef = useRef<number>(1);
+  const visitedPagesRef = useRef<Set<number>>(new Set([1]));
   useEffect(() => {
     extractedPagesRef.current = extractedPages;
   }, [extractedPages]);
@@ -475,6 +481,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           ? saved.pageNumber
           : 1;
     setPageNumber(preferredPage);
+    sessionStartPageRef.current = preferredPage;
+    visitedPagesRef.current = new Set([preferredPage]);
     setScrollWindowEnd(Math.max(3, preferredPage + 2));
     setBookmarks(Array.isArray(saved?.bookmarks) ? saved.bookmarks : []);
     restoredPdfScrollRef.current = false;
@@ -483,6 +491,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   // Persist reading progress to localStorage + server (debounced) whenever page or bookmarks change
   useEffect(() => {
     if (pageCount <= 0) return;
+    visitedPagesRef.current.add(pageNumber);
     setPageJumpInput(String(pageNumber));
     const scrollRatio = pageNumber / Math.max(1, pageCount);
     const progressPct = Math.min(100, Math.max(1, Math.round(scrollRatio * 100)));
@@ -821,7 +830,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         });
         setOcrLoadingPage(targetPage);
         try {
-          const jpeg = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 1.5);
+          const jpeg = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 1.2);
           const res = await fetch('/api/library/ai/ocr-page', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -882,15 +891,21 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       const end = Math.min(pdfProxy.numPages, pageNumber + 1);
       for (let p = start; p <= end; p++) primaryPages.push(p);
     }
-    const lookaheadPage = pageNumber + 1 <= pdfProxy.numPages && !primaryPages.includes(pageNumber + 1) ? pageNumber + 1 : null;
+    const lookaheadPages: number[] = [];
+    if (pageNumber + 1 <= pdfProxy.numPages && !primaryPages.includes(pageNumber + 1)) {
+      lookaheadPages.push(pageNumber + 1);
+    }
+    if (pageNumber + 2 <= pdfProxy.numPages && !primaryPages.includes(pageNumber + 2)) {
+      lookaheadPages.push(pageNumber + 2);
+    }
 
     (async () => {
       for (const p of primaryPages) {
         if (cancelled) break;
         await ensurePageExtracted(p, true, false);
       }
-      if (!cancelled && lookaheadPage) {
-        await ensurePageExtracted(lookaheadPage, true, false);
+      if (!cancelled && lookaheadPages.length > 0) {
+        await Promise.allSettled(lookaheadPages.map((lp) => ensurePageExtracted(lp, true, false)));
       }
     })();
 
@@ -898,6 +913,84 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       cancelled = true;
     };
   }, [pdfProxy, pageNumber, normalizedLayout, viewMode, ensurePageExtracted]);
+
+  const handleCloseWithSummary = useCallback(() => {
+    stopExpressiveSpeech();
+    if (onSessionExitSummary && pageCount > 0) {
+      const visited = Array.from(visitedPagesRef.current)
+        .filter((p) => p >= 1 && p <= pageCount)
+        .sort((a, b) => a - b);
+      const startPage = visited[0] ?? sessionStartPageRef.current ?? 1;
+      const endPage = Math.max(pageNumber, visited[visited.length - 1] ?? pageNumber);
+      const spanRead = Math.max(visited.length, endPage - startPage + 1);
+      if (spanRead >= 2 || endPage !== startPage) {
+        const samplePages: number[] = [];
+        const sourceList =
+          visited.length >= 2
+            ? visited
+            : Array.from({ length: Math.min(8, endPage - startPage + 1) }, (_, idx) =>
+                Math.min(endPage, startPage + Math.round((idx * (endPage - startPage)) / Math.max(1, Math.min(7, endPage - startPage))))
+              );
+        const step = Math.max(1, Math.floor(sourceList.length / 8));
+        for (let i = 0; i < sourceList.length && samplePages.length < 8; i += step) {
+          if (!samplePages.includes(sourceList[i])) samplePages.push(sourceList[i]);
+        }
+        if (!samplePages.includes(endPage)) samplePages.push(endPage);
+
+        const cachedParts = samplePages
+          .map((p) => {
+            const ep = extractedPagesRef.current[p];
+            if (!ep?.plainText?.trim()) return '';
+            return `【第 ${p} 页】\n${ep.plainText.trim().slice(0, 950)}`;
+          })
+          .filter(Boolean);
+
+        const basePayload = {
+          bookId,
+          bookTitle: title,
+          formatType: 'pdf' as const,
+          startPage,
+          endPage,
+          pagesRead: spanRead,
+          totalPages: pageCount,
+          progressPct: Math.min(100, Math.max(1, Math.round((endPage / Math.max(1, pageCount)) * 100))),
+        };
+
+        if (cachedParts.length >= 1 || !pdfProxy) {
+          onSessionExitSummary({
+            ...basePayload,
+            excerpt: cachedParts.join('\n\n').slice(0, 8000),
+          });
+        } else {
+          const proxySnapshot = pdfProxy;
+          void (async () => {
+            const harvested: string[] = [];
+            for (const p of samplePages.slice(0, 5)) {
+              try {
+                const pg = await proxySnapshot.getPage(p);
+                const tc = await pg.getTextContent({ includeMarkedContent: false });
+                const txt = (tc.items as any[])
+                  .map((it) => (typeof it?.str === 'string' ? it.str : ''))
+                  .join(' ')
+                  .replace(/\s+/g, ' ')
+                  .trim();
+                if (txt.length >= 20) {
+                  harvested.push(`【第 ${p} 页】\n${txt.slice(0, 1000)}`);
+                }
+              } catch {
+                // ignore unparsed page
+              }
+            }
+            onSessionExitSummary({
+              ...basePayload,
+              excerpt: harvested.join('\n\n').slice(0, 8000),
+            });
+          })();
+        }
+      }
+    }
+    onClose?.();
+  }, [onSessionExitSummary, onClose, pageCount, pageNumber, bookId, title, pdfProxy]);
 
   // Auto-sync AI-recognized reflowable pages back to library server in the background
   useEffect(() => {
@@ -1811,7 +1904,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           {onClose && (
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseWithSummary}
               className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition hover:opacity-75 cursor-pointer shrink-0"
               style={{ backgroundColor: palette.surface, color: palette.ink }}
             >
@@ -3241,7 +3334,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={onClose}
+                      onClick={handleCloseWithSummary}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284c7] px-4 py-2 text-xs font-medium text-white cursor-pointer"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />

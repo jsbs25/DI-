@@ -7,8 +7,8 @@ const LOC_CLASS_MAP: Record<string, string> = {
   history: 'D-F · 世界历史',
   philosophy: 'B-BD · 哲学典籍',
   science: 'Q · 自然科学',
-  religion: 'BL-BX · 宗教文献',
-  islamic_studies: 'BP · 伊斯兰与阿语典籍',
+  religion: 'B-BL · 古代典籍与人文',
+  islamic_studies: 'PJ · 阿拉伯语古典文献',
   education: 'L · 教育与语言',
   computer_science: 'QA76 · 计算与人工智能',
 };

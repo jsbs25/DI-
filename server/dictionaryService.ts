@@ -95,7 +95,7 @@ interface FreeDictPayload {
 async function fetchFreeDictionaryEn(word: string): Promise<FreeDictPayload | null> {
   try {
     const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`, {
-      signal: AbortSignal.timeout(4200),
+      signal: AbortSignal.timeout(1500),
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -170,7 +170,7 @@ async function fetchFreeDictionaryEn(word: string): Promise<FreeDictPayload | nu
 async function fetchDatamuseRelated(word: string): Promise<string[]> {
   try {
     const res = await fetch(`https://api.datamuse.com/words?ml=${encodeURIComponent(word)}&max=10`, {
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(1400),
     });
     if (!res.ok) return [];
     const json = await res.json();
@@ -251,8 +251,9 @@ async function fetchAiCambridgeEnrichment(
       systemInstruction,
       prompt,
       speed: 'fast',
-      maxTokens: 950,
-      temperature: 0.25,
+      mode: 'library-fast',
+      maxTokens: 700,
+      temperature: 0.2,
     });
     const raw = (result.content || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
     const match = raw.match(/\{[\s\S]*\}/);
