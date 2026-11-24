@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   Check,
   CheckCircle2,
@@ -208,9 +209,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
   const stopAudio = useCallback(() => {
     setPlayingAll(false);
     setSpeakingIdx(null);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopExpressiveSpeech();
   }, []);
 
   useEffect(() => {
@@ -224,43 +223,38 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
 
   const speakSentenceAt = useCallback(
     (index: number, continueSequence: boolean) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
       const target = passage.sentences[index];
       if (!target) {
         setPlayingAll(false);
         setSpeakingIdx(null);
         return;
       }
-      window.speechSynthesis.cancel();
       setActiveSentenceIdx(index);
       setSpeakingIdx(index);
 
-      const u = new SpeechSynthesisUtterance(target.text);
-      u.lang = passage.langCode;
-      u.rate = playbackRate;
-      const voices = window.speechSynthesis.getVoices();
-      const matchedVoice = voices.find((v) =>
-        v.lang.toLowerCase().startsWith(passage.langShort)
-      );
-      if (matchedVoice) u.voice = matchedVoice;
-
-      u.onend = () => {
-        if (loopRef.current && !continueSequence) {
-          window.setTimeout(() => speakSentenceAt(index, false), 550);
-          return;
-        }
-        if (continueSequence && index + 1 < passage.sentences.length) {
-          window.setTimeout(() => speakSentenceAt(index + 1, true), 450);
-          return;
-        }
-        setPlayingAll(false);
-        setSpeakingIdx(null);
-      };
-      u.onerror = () => {
-        setPlayingAll(false);
-        setSpeakingIdx(null);
-      };
-      window.speechSynthesis.speak(u);
+      void speakExpressively({
+        text: target.text,
+        lang: passage.langShort || passage.langCode,
+        module: 'language',
+        emotion: 'warm_tutor',
+        rate: playbackRate,
+        onEnd: () => {
+          if (loopRef.current && !continueSequence) {
+            window.setTimeout(() => speakSentenceAt(index, false), 550);
+            return;
+          }
+          if (continueSequence && index + 1 < passage.sentences.length) {
+            window.setTimeout(() => speakSentenceAt(index + 1, true), 450);
+            return;
+          }
+          setPlayingAll(false);
+          setSpeakingIdx(null);
+        },
+        onError: () => {
+          setPlayingAll(false);
+          setSpeakingIdx(null);
+        },
+      });
     },
     [passage, playbackRate]
   );

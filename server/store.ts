@@ -48,7 +48,28 @@ import {
 
 export const BOSS_ACCOUNT_ID = '3218884729';
 export const BOSS_EMAIL = '3218884729@qq.com';
-export const BOSS_USER_ID = 'user_boss_3218884729';
+export const BOSS_PUBLIC_NUMBER = '00001';
+export const BOSS_USER_ID = 'user_boss_00001';
+const LEGACY_BOSS_USER_ID = 'user_boss_3218884729';
+
+export function formatMemberNumber(seq: number): string {
+  const safe = Math.max(1, Math.floor(seq));
+  return String(safe).padStart(5, '0');
+}
+
+function scrubBossSecret(raw: string | undefined | null, fallback = ''): string {
+  const s = String(raw || '').trim();
+  if (!s) return fallback;
+  if (s.includes(BOSS_ACCOUNT_ID)) {
+    const cleaned = s
+      .replace(/3218884729@qq\.com/gi, '')
+      .replace(/3218884729/g, '')
+      .replace(/^[·\-\s|]+|[·\-\s|]+$/g, '')
+      .trim();
+    return cleaned || fallback;
+  }
+  return s;
+}
 
 export const ACCESS_KEY_DURATIONS: Record<AccessKeyDuration, { days: number; label: string; labelEn: string }> = {
   '1m': { days: 30, label: '1 个月', labelEn: '1 Month' },
@@ -66,7 +87,8 @@ export function isBossIdentifier(raw: string | undefined | null): boolean {
 
 export function isBossUser(user: User | undefined | null): boolean {
   if (!user) return false;
-  if (user.id === BOSS_USER_ID) return true;
+  if (user.isBoss === true || user.role === 'boss') return true;
+  if (user.id === BOSS_USER_ID || user.id === LEGACY_BOSS_USER_ID) return true;
   const email = String(user.email || '').trim().toLowerCase();
   if (email === BOSS_EMAIL || email === `${BOSS_ACCOUNT_ID}qq.com`) return true;
   if (String(user.username || '').trim().toLowerCase() === BOSS_ACCOUNT_ID) return true;
@@ -619,7 +641,7 @@ class DataStore {
   calls: any[] = [];
 
   // EARTH ONE native identity (permanent public ID). Sequence is monotonic and never reused.
-  nextEarthSequence: number = 100001;
+  nextEarthSequence: number = 2;
   /** Historical internal id -> permanent earthId mapping (compatibility). */
   earthIdMap: Record<string, string> = {};
 
@@ -833,7 +855,10 @@ class DataStore {
       this.privacySettings = data.privacySettings && typeof data.privacySettings === 'object' ? data.privacySettings : {};
       (this as any).calls = Array.isArray(data.calls) ? data.calls : [];
       (this as any).networkPeers = Array.isArray(data.networkPeers) ? data.networkPeers : [];
-      this.nextEarthSequence = Number.isFinite(data.nextEarthSequence) ? Math.max(100001, Math.floor(data.nextEarthSequence)) : 100001;
+      this.nextEarthSequence =
+        Number.isFinite(data.nextEarthSequence) && data.nextEarthSequence >= 2 && data.nextEarthSequence < 100000
+          ? Math.floor(data.nextEarthSequence)
+          : 2;
       this.earthIdMap = data.earthIdMap && typeof data.earthIdMap === 'object' ? data.earthIdMap : {};
       this.currentUser = undefined;
 
@@ -907,6 +932,59 @@ class DataStore {
     let bossKept = false;
     let changed = false;
 
+    // Remap legacy user_boss_3218884729 references to opaque BOSS_USER_ID (user_boss_00001)
+    // so 3218884729 never leaks in IDs, chats, posts, or sessions.
+    for (const [tok, uid] of Array.from(this.sessions.entries())) {
+      if (uid === LEGACY_BOSS_USER_ID) {
+        this.sessions.set(tok, BOSS_USER_ID);
+        changed = true;
+      }
+    }
+    for (const c of this.conversations) {
+      if (Array.isArray(c.participantIds) && c.participantIds.includes(LEGACY_BOSS_USER_ID)) {
+        c.participantIds = c.participantIds.map(pid => (pid === LEGACY_BOSS_USER_ID ? BOSS_USER_ID : pid));
+        changed = true;
+      }
+    }
+    for (const m of this.messages) {
+      if (m.senderId === LEGACY_BOSS_USER_ID) {
+        m.senderId = BOSS_USER_ID;
+        changed = true;
+      }
+    }
+    for (const p of this.posts) {
+      if (p.userId === LEGACY_BOSS_USER_ID) {
+        p.userId = BOSS_USER_ID;
+        changed = true;
+      }
+      if (p.author && (p.author.id === LEGACY_BOSS_USER_ID || String(p.author.username || '').includes(BOSS_ACCOUNT_ID) || String(p.author.displayName || '').includes(BOSS_ACCOUNT_ID))) {
+        p.author.id = BOSS_USER_ID;
+        p.author.username = BOSS_PUBLIC_NUMBER;
+        p.author.displayName = scrubBossSecret(p.author.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`);
+        changed = true;
+      }
+    }
+    for (const k of this.accessKeys) {
+      if (k.createdBy === LEGACY_BOSS_USER_ID) {
+        k.createdBy = BOSS_USER_ID;
+        changed = true;
+      }
+    }
+    for (const fr of this.friendRequests) {
+      if (fr.fromUserId === LEGACY_BOSS_USER_ID) { fr.fromUserId = BOSS_USER_ID; changed = true; }
+      if (fr.toUserId === LEGACY_BOSS_USER_ID) { fr.toUserId = BOSS_USER_ID; changed = true; }
+    }
+    if (this.blockedBy[LEGACY_BOSS_USER_ID]) {
+      this.blockedBy[BOSS_USER_ID] = Array.from(new Set([...(this.blockedBy[BOSS_USER_ID] || []), ...this.blockedBy[LEGACY_BOSS_USER_ID]]));
+      delete this.blockedBy[LEGACY_BOSS_USER_ID];
+      changed = true;
+    }
+    if (this.privacySettings[LEGACY_BOSS_USER_ID]) {
+      this.privacySettings[BOSS_USER_ID] = this.privacySettings[BOSS_USER_ID] || this.privacySettings[LEGACY_BOSS_USER_ID];
+      delete this.privacySettings[LEGACY_BOSS_USER_ID];
+      changed = true;
+    }
+
     for (const u of this.users) {
       if (!u || typeof u !== 'object') {
         changed = true;
@@ -920,7 +998,7 @@ class DataStore {
         }
         bossKept = true;
         if (u.id !== BOSS_USER_ID) {
-          removedIds.add(u.id);
+          if (u.id !== LEGACY_BOSS_USER_ID) removedIds.add(u.id);
           u.id = BOSS_USER_ID;
           changed = true;
         }
@@ -928,8 +1006,18 @@ class DataStore {
           u.email = BOSS_EMAIL;
           changed = true;
         }
-        if (u.username !== BOSS_ACCOUNT_ID) {
-          u.username = BOSS_ACCOUNT_ID;
+        // Public username and displayName MUST NEVER expose 3218884729
+        if (!u.username || u.username.includes(BOSS_ACCOUNT_ID)) {
+          u.username = BOSS_PUBLIC_NUMBER;
+          changed = true;
+        }
+        if (!u.displayName || u.displayName.includes(BOSS_ACCOUNT_ID) || u.displayName === 'Boss') {
+          u.displayName = `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`;
+          changed = true;
+        }
+        if ((u as any).memberNumber !== BOSS_PUBLIC_NUMBER || (u as any).earthId !== BOSS_PUBLIC_NUMBER) {
+          (u as any).memberNumber = BOSS_PUBLIC_NUMBER;
+          (u as any).earthId = BOSS_PUBLIC_NUMBER;
           changed = true;
         }
         if (!u.isBoss || u.role !== 'boss') {
@@ -957,7 +1045,7 @@ class DataStore {
         }
         keptUsers.push(u);
       } else {
-        // Purge all previous/legacy/seed/test accounts so ONLY Boss (3218884729@qq.com)
+        // Purge all previous/legacy/seed/test accounts so ONLY Boss
         // and valid access-key members exist.
         if (u.id) removedIds.add(u.id);
         changed = true;
@@ -973,6 +1061,7 @@ class DataStore {
       const belongsToBoss =
         acc &&
         (acc.userId === BOSS_USER_ID ||
+          acc.userId === LEGACY_BOSS_USER_ID ||
           isBossIdentifier(acc.email) ||
           isBossIdentifier(k));
       if (!belongsToBoss || !keptIds.has(BOSS_USER_ID)) {
@@ -997,12 +1086,16 @@ class DataStore {
     if (bossUser) {
       const bossAcc =
         this.accounts.get(BOSS_USER_ID) ||
+        this.accounts.get(LEGACY_BOSS_USER_ID) ||
         this.accounts.get(BOSS_EMAIL) ||
         this.accounts.get(BOSS_ACCOUNT_ID);
       if (bossAcc) {
+        bossAcc.userId = BOSS_USER_ID;
+        bossAcc.email = BOSS_EMAIL;
         this.accounts.set(BOSS_USER_ID, bossAcc);
         this.accounts.set(BOSS_EMAIL, bossAcc);
         this.accounts.set(BOSS_ACCOUNT_ID, bossAcc);
+        this.accounts.delete(LEGACY_BOSS_USER_ID);
       }
     }
 
@@ -1392,26 +1485,29 @@ class DataStore {
 
 
   // -------------------------------------------------------------------------
-  // EARTH ONE native identity (permanent public ID) & account status
+  // EARTH ONE native sequential identity (00001 for Boss, 00002, 00003...) & account status
   // -------------------------------------------------------------------------
   private normalizeEarthId(value: any): string | null {
     if (typeof value !== 'string') return null;
-    const v = value.trim().toLowerCase();
-    if (!/^earth_\d+$/.test(v)) return null;
-    return v;
+    const v = value.trim();
+    if (/^\d{5,}$/.test(v)) {
+      const n = parseInt(v, 10);
+      if (Number.isFinite(n) && n >= 1) return formatMemberNumber(n);
+    }
+    return null;
   }
 
   private earthSequenceFromId(earthId: string): number | null {
-    const m = /^earth_(\d+)$/.exec(earthId);
+    const m = /^(\d{5,})$/.exec(String(earthId || '').trim());
     if (!m) return null;
     const n = parseInt(m[1], 10);
-    return Number.isFinite(n) ? n : null;
+    return Number.isFinite(n) && n >= 1 ? n : null;
   }
 
   getAccountStatus(user: any): 'active' | 'suspended' | 'restricted' | 'deleted' {
     const s = user?.accountStatus;
     if (s === 'active' || s === 'suspended' || s === 'restricted' || s === 'deleted') return s;
-    return 'active'; // legacy/default safety: do not lock out existing accounts
+    return 'active';
   }
 
   isAccountUsable(user: any): boolean {
@@ -1423,33 +1519,45 @@ class DataStore {
   }
 
   private rebuildEarthIdIndex() {
-    let maxSeq = 100000;
-    const used = new Set<string>();
+    // 00001 is permanently reserved for Boss; members start at 00002.
+    let maxSeq = 1;
+    const used = new Set<string>([BOSS_PUBLIC_NUMBER]);
     for (const u of this.users) {
-      const eid = this.normalizeEarthId((u as any).earthId);
-      if (eid) {
+      if (isBossUser(u)) {
+        (u as any).earthId = BOSS_PUBLIC_NUMBER;
+        (u as any).memberNumber = BOSS_PUBLIC_NUMBER;
+        if (u.id) this.earthIdMap[u.id] = BOSS_PUBLIC_NUMBER;
+        continue;
+      }
+      const eid = this.normalizeEarthId((u as any).memberNumber || (u as any).earthId);
+      if (eid && eid !== BOSS_PUBLIC_NUMBER && !used.has(eid)) {
         (u as any).earthId = eid;
+        (u as any).memberNumber = eid;
         const seq = this.earthSequenceFromId(eid);
         if (seq != null && seq > maxSeq) maxSeq = seq;
         used.add(eid);
         if (u.id) this.earthIdMap[u.id] = eid;
+      } else {
+        (u as any).earthId = undefined;
+        (u as any).memberNumber = undefined;
       }
     }
-    // also honor explicit map entries if consistent
     if (this.earthIdMap && typeof this.earthIdMap === 'object') {
       for (const [uid, val] of Object.entries(this.earthIdMap)) {
         const eid = this.normalizeEarthId(val);
-        if (!eid || used.has(eid)) continue;
+        if (!eid || eid === BOSS_PUBLIC_NUMBER || used.has(eid)) continue;
         const u = this.users.find(x => x.id === uid);
-        if (u && !(u as any).earthId) {
+        if (u && !isBossUser(u) && !(u as any).earthId) {
           (u as any).earthId = eid;
+          (u as any).memberNumber = eid;
           used.add(eid);
           const seq = this.earthSequenceFromId(eid);
           if (seq != null && seq > maxSeq) maxSeq = seq;
         }
       }
     }
-    this.nextEarthSequence = Math.max(this.nextEarthSequence || 100001, maxSeq + 1, 100001);
+    const baseNext = Number.isFinite(this.nextEarthSequence) && this.nextEarthSequence < 100000 ? this.nextEarthSequence : 2;
+    this.nextEarthSequence = Math.max(baseNext, maxSeq + 1, 2);
   }
 
   getFirstRegisteredUserId(): string | null {
@@ -1465,41 +1573,54 @@ class DataStore {
     return sorted[0]?.id || null;
   }
 
-  /** Deterministic, idempotent assignment for users missing earthId. Never reuses IDs. */
+  /** Deterministic, idempotent sequential assignment: Boss = 00001, members = 00002, 00003... */
   ensureEarthIdsForAll(opts?: { persist?: boolean; backupPath?: string }) {
     const persist = !!opts?.persist;
     const backupPath = opts?.backupPath;
-    const before = JSON.stringify({ map: this.earthIdMap, next: this.nextEarthSequence, ids: this.users.map(u => ({ id: u.id, earthId: (u as any).earthId })) });
+    const before = JSON.stringify({ map: this.earthIdMap, next: this.nextEarthSequence, ids: this.users.map(u => ({ id: u.id, earthId: (u as any).earthId, memberNumber: (u as any).memberNumber })) });
     this.rebuildEarthIdIndex();
-    const used = new Set<string>(this.users.map(u => this.normalizeEarthId((u as any).earthId)).filter(Boolean) as string[]);
-    const missing = this.users.filter(u => !this.normalizeEarthId((u as any).earthId));
-    // deterministic: by joinedAt, then createdAt-like in id, then internal id
-    missing.sort((a,b) => {
+    const used = new Set<string>([
+      BOSS_PUBLIC_NUMBER,
+      ...(this.users.map(u => this.normalizeEarthId((u as any).memberNumber || (u as any).earthId)).filter(Boolean) as string[]),
+    ]);
+    const missing = this.users.filter(u => !isBossUser(u) && !this.normalizeEarthId((u as any).memberNumber || (u as any).earthId));
+    missing.sort((a, b) => {
       const ta = new Date((a as any).joinedAt || 0).getTime();
       const tb = new Date((b as any).joinedAt || 0).getTime();
       if (ta !== tb) return ta - tb;
       return String(a.id).localeCompare(String(b.id));
     });
-    let seq = Math.max(this.nextEarthSequence || 100001, 100001);
+    let seq = Math.max(2, this.nextEarthSequence < 100000 ? this.nextEarthSequence : 2);
     const assigned: Array<{ id: string; earthId: string }> = [];
     for (const u of missing) {
-      let eid = `earth_${seq++}`;
-      while (used.has(eid)) eid = `earth_${seq++}`;
+      let eid = formatMemberNumber(seq++);
+      while (used.has(eid)) eid = formatMemberNumber(seq++);
       (u as any).earthId = eid;
+      (u as any).memberNumber = eid;
       used.add(eid);
       this.earthIdMap[u.id] = eid;
       assigned.push({ id: u.id, earthId: eid });
     }
-    this.nextEarthSequence = Math.max(this.nextEarthSequence || 100001, seq);
-    // ensure map complete
+    this.nextEarthSequence = Math.max(2, seq);
     for (const u of this.users) {
-      const eid = this.normalizeEarthId((u as any).earthId);
-      if (eid) this.earthIdMap[u.id] = eid;
+      const eid = isBossUser(u) ? BOSS_PUBLIC_NUMBER : this.normalizeEarthId((u as any).memberNumber || (u as any).earthId);
+      if (eid) {
+        (u as any).earthId = eid;
+        (u as any).memberNumber = eid;
+        this.earthIdMap[u.id] = eid;
+      }
     }
-    const after = JSON.stringify({ map: this.earthIdMap, next: this.nextEarthSequence, ids: this.users.map(u => ({ id: u.id, earthId: (u as any).earthId })) });
+    for (const k of this.accessKeys) {
+      if (k.boundUserId) {
+        const bu = this.users.find(u => u.id === k.boundUserId);
+        if (bu && (bu as any).memberNumber) {
+          k.boundMemberNumber = (bu as any).memberNumber;
+        }
+      }
+    }
+    const after = JSON.stringify({ map: this.earthIdMap, next: this.nextEarthSequence, ids: this.users.map(u => ({ id: u.id, earthId: (u as any).earthId, memberNumber: (u as any).memberNumber })) });
     const changed = before !== after;
     if (changed && persist) {
-      // optional backup before mutating real data file
       if (backupPath) {
         try {
           const dir = path.dirname(backupPath);
@@ -1514,7 +1635,7 @@ class DataStore {
     return { changed, assignedCount: assigned.length, assigned, nextEarthSequence: this.nextEarthSequence };
   }
 
-  /** Ensure defaults; earthId assignment can be done in-memory only unless persist requested. */
+  /** Ensure defaults; sequential memberNumber/earthId assignment. */
   ensureAccountIdentityDefaults(opts?: { persist?: boolean; assignMissingEarthIds?: boolean; backupPath?: string }) {
     const persist = !!opts?.persist;
     const assignMissingEarthIds = opts?.assignMissingEarthIds !== false;
@@ -1529,11 +1650,17 @@ class DataStore {
       migration = this.ensureEarthIdsForAll({ persist: false });
       if (migration.changed) changed = true;
     }
-    // keep currentUser in sync
     if (this.currentUser?.id) {
       const cuId = this.currentUser.id;
       const cu = this.users.find(u => u.id === cuId);
-      if (cu) this.currentUser = { ...this.currentUser, earthId: (cu as any).earthId, accountStatus: this.getAccountStatus(cu) } as any;
+      if (cu) {
+        this.currentUser = {
+          ...this.currentUser,
+          earthId: (cu as any).earthId,
+          memberNumber: (cu as any).memberNumber,
+          accountStatus: this.getAccountStatus(cu),
+        } as any;
+      }
     }
     if (changed && persist) this.saveToDisk();
     return { changed, migration };
@@ -1541,10 +1668,13 @@ class DataStore {
 
   allocateEarthId(): string {
     this.rebuildEarthIdIndex();
-    const used = new Set<string>(this.users.map(u => this.normalizeEarthId((u as any).earthId)).filter(Boolean) as string[]);
-    let seq = Math.max(this.nextEarthSequence || 100001, 100001);
-    let eid = `earth_${seq++}`;
-    while (used.has(eid)) eid = `earth_${seq++}`;
+    const used = new Set<string>([
+      BOSS_PUBLIC_NUMBER,
+      ...(this.users.map(u => this.normalizeEarthId((u as any).memberNumber || (u as any).earthId)).filter(Boolean) as string[]),
+    ]);
+    let seq = Math.max(2, this.nextEarthSequence < 100000 ? this.nextEarthSequence : 2);
+    let eid = formatMemberNumber(seq++);
+    while (used.has(eid)) eid = formatMemberNumber(seq++);
     this.nextEarthSequence = seq;
     return eid;
   }
@@ -1552,37 +1682,51 @@ class DataStore {
   findUserByEarthId(earthId: string): User | null {
     const eid = this.normalizeEarthId(earthId);
     if (!eid) return null;
-    return this.users.find(u => this.normalizeEarthId((u as any).earthId) === eid) || null;
+    return this.users.find(u => this.normalizeEarthId((u as any).memberNumber || (u as any).earthId) === eid) || null;
   }
 
   getPublicEarthProfile(userId: string) {
     const u = this.users.find(x => x.id === userId);
     if (!u) return null;
-    return { id: u.id, earthId: (u as any).earthId, username: u.username, displayName: u.displayName, avatar: u.avatar, accountStatus: this.getAccountStatus(u), joinedAt: u.joinedAt, verified: !!u.verified };
+    const boss = isBossUser(u);
+    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
+    return {
+      id: boss ? BOSS_USER_ID : u.id,
+      memberNumber: num,
+      earthId: num,
+      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : scrubBossSecret(u.username, num || 'member'),
+      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : scrubBossSecret(u.displayName, u.username),
+      avatar: u.avatar,
+      accountStatus: this.getAccountStatus(u),
+      joinedAt: u.joinedAt,
+      verified: !!u.verified,
+    };
   }
 
   getAccountMe(userId: string) {
     const u = this.users.find(x => x.id === userId);
     if (!u) return null;
+    const boss = isBossUser(u);
+    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
     const linked = Array.isArray(u.linkedIdentities) ? u.linkedIdentities.map(i => ({
       provider: i.provider,
       linked: !!i.providerUserId,
       displayName: i.displayName,
-      // safe summary only; do not expose raw external provider IDs/tokens
-      email: i.provider === 'email' ? i.email : undefined,
+      email: i.provider === 'email' ? (boss ? undefined : i.email) : undefined,
       phone: i.provider === 'phone' ? i.phone : undefined,
       linkedAt: i.linkedAt,
     })) : [];
     return {
       id: u.id,
-      earthId: (u as any).earthId,
-      username: u.username,
-      displayName: u.displayName,
+      memberNumber: num,
+      earthId: num,
+      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username,
+      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName,
       avatar: u.avatar,
       accountStatus: this.getAccountStatus(u),
       createdAt: u.joinedAt,
       joinedAt: u.joinedAt,
-      email: u.email,
+      email: boss ? undefined : u.email,
       phone: (u as any).phone,
       verified: !!u.verified,
       linkedIdentities: linked,
@@ -1593,23 +1737,26 @@ class DataStore {
   getSelfProfileView(userId: string) {
     const u = this.users.find(x => x.id === userId);
     if (!u) return null;
+    const boss = isBossUser(u);
+    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
     const acc = this.accounts.get(userId);
     const linked = Array.isArray(u.linkedIdentities) ? u.linkedIdentities.map(i => ({
       provider: i.provider,
       linked: !!i.providerUserId,
       displayName: i.displayName,
-      email: i.provider === 'email' ? i.email : undefined,
+      email: i.provider === 'email' ? (boss ? undefined : i.email) : undefined,
       phone: i.provider === 'phone' ? i.phone : undefined,
       linkedAt: i.linkedAt,
     })) : [];
     return {
       id: u.id,
-      earthId: (u as any).earthId,
-      username: u.username,
-      displayName: u.displayName,
+      memberNumber: num,
+      earthId: num,
+      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username,
+      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName,
       avatar: u.avatar,
       banner: u.banner,
-      bio: u.bio,
+      bio: scrubBossSecret(u.bio, ''),
       location: u.location,
       interests: u.interests || [],
       followersCount: u.followersCount,
@@ -1621,14 +1768,14 @@ class DataStore {
       joinedAt: u.joinedAt,
       createdAt: u.joinedAt,
       accountStatus: this.getAccountStatus(u),
-      email: u.email,
+      email: boss ? undefined : u.email,
       phone: (u as any).phone,
       emailVerified: !!(u as any).emailVerified,
       phoneVerified: !!(u as any).phoneVerified,
       linkedIdentities: linked,
       hasPassword: !!acc,
       bindingStatus: {
-        email: { bound: !!u.email, verified: !!(u as any).emailVerified, value: u.email || null },
+        email: { bound: !!u.email, verified: !!(u as any).emailVerified, value: boss ? null : (u.email || null) },
         phone: { bound: !!(u as any).phone, verified: !!(u as any).phoneVerified, value: (u as any).phone || null },
         google: { bound: linked.some(i => i.provider === 'google') },
         wechat: { bound: linked.some(i => i.provider === 'wechat') },
@@ -1640,18 +1787,23 @@ class DataStore {
     if (!u) return null;
     const isSelf = viewerId === targetId;
     if (isSelf) return this.getSelfProfileView(targetId);
+    const boss = isBossUser(u);
+    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
+    const safeUsername = boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : scrubBossSecret(u.username, num || 'member');
+    const safeDisplayName = boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : scrubBossSecret(u.displayName, safeUsername);
     const isFriend = this.getFriendIds(viewerId).includes(targetId);
     const blockedEither = (this.blockedBy[viewerId]||[]).includes(targetId) || (this.blockedBy[targetId]||[]).includes(viewerId);
     const priv = this.getPrivacySettings(targetId);
     const canView = canViewProfileByPolicy(false, isFriend, blockedEither, priv);
     const pending = this.friendRequests.find(r => r.status==='pending' && ((r.fromUserId===viewerId && r.toUserId===targetId) || (r.fromUserId===targetId && r.toUserId===viewerId))) || null;
     if (!canView) {
-      // minimal shell for existing friends/chat contexts handled elsewhere; do not leak hidden profile fields
       return {
         user: {
-          id: u.id,
-          username: u.username,
-          displayName: u.displayName,
+          id: boss ? BOSS_USER_ID : u.id,
+          memberNumber: num,
+          earthId: num,
+          username: safeUsername,
+          displayName: safeDisplayName,
           avatar: u.avatar,
           bio: '',
           isOnline: false,
@@ -1672,13 +1824,14 @@ class DataStore {
     } : null;
     return {
       user: {
-        id: u.id,
-        earthId: (u as any).earthId,
-        username: u.username,
-        displayName: u.displayName,
+        id: boss ? BOSS_USER_ID : u.id,
+        memberNumber: num,
+        earthId: num,
+        username: safeUsername,
+        displayName: safeDisplayName,
         avatar: u.avatar,
         banner: u.banner,
-        bio: u.bio,
+        bio: scrubBossSecret(u.bio, ''),
         location: loc,
         interests: u.interests || [],
         followersCount: u.followersCount,
@@ -1895,21 +2048,23 @@ class DataStore {
     let boss = this.users.find(
       u =>
         u.id === BOSS_USER_ID ||
+        u.id === LEGACY_BOSS_USER_ID ||
         String(u.email || '').trim().toLowerCase() === BOSS_EMAIL ||
         String(u.username || '').trim().toLowerCase() === BOSS_ACCOUNT_ID
     );
+    const safeCustomName = scrubBossSecret(displayName, '');
     if (!boss) {
-      const earthId = this.allocateEarthId();
       boss = {
         id: BOSS_USER_ID,
-        earthId,
+        memberNumber: BOSS_PUBLIC_NUMBER,
+        earthId: BOSS_PUBLIC_NUMBER,
         accountStatus: 'active',
         email: BOSS_EMAIL,
-        username: BOSS_ACCOUNT_ID,
-        displayName: (displayName || '').trim() || `Boss · ${BOSS_ACCOUNT_ID}`,
+        username: BOSS_PUBLIC_NUMBER,
+        displayName: safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`,
         avatar: '/earth-one-icon.png',
         banner: '/earth-one-cover.jpg',
-        bio: 'EARTH ONE Boss Administrator',
+        bio: 'EARTH ONE Founder',
         location: {
           countryCode: 'CN',
           countryName: 'China',
@@ -1930,17 +2085,25 @@ class DataStore {
         role: 'boss',
       };
       this.users.unshift(boss);
-      if (boss.earthId) this.earthIdMap[boss.id] = boss.earthId;
+      this.earthIdMap[boss.id] = BOSS_PUBLIC_NUMBER;
     } else {
+      boss.id = BOSS_USER_ID;
+      boss.memberNumber = BOSS_PUBLIC_NUMBER;
+      boss.earthId = BOSS_PUBLIC_NUMBER;
       boss.isBoss = true;
       boss.role = 'boss';
       boss.verified = true;
       boss.email = BOSS_EMAIL;
-      boss.username = BOSS_ACCOUNT_ID;
-      boss.hasCompletedOnboarding = true;
-      if (displayName && displayName.trim()) {
-        boss.displayName = displayName.trim().slice(0, 40);
+      if (!boss.username || boss.username.includes(BOSS_ACCOUNT_ID)) {
+        boss.username = BOSS_PUBLIC_NUMBER;
       }
+      if (!boss.displayName || boss.displayName.includes(BOSS_ACCOUNT_ID)) {
+        boss.displayName = safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`;
+      } else if (safeCustomName) {
+        boss.displayName = safeCustomName.slice(0, 40);
+      }
+      boss.hasCompletedOnboarding = true;
+      this.earthIdMap[boss.id] = BOSS_PUBLIC_NUMBER;
     }
     return boss;
   }
@@ -2171,7 +2334,13 @@ class DataStore {
   }
 
   listAccessKeys(): AccessKeyRecord[] {
-    return [...this.accessKeys];
+    return this.accessKeys.map(k => {
+      const boundUser = k.boundUserId ? this.users.find(u => u.id === k.boundUserId) : undefined;
+      return {
+        ...k,
+        boundMemberNumber: boundUser ? ((boundUser as any).memberNumber || boundUser.earthId) : k.boundMemberNumber,
+      };
+    });
   }
 
   private invalidateSessionsForUser(userId?: string): void {
@@ -2245,16 +2414,19 @@ class DataStore {
     }
     return this.users.map(u => {
       const key = u.accessKeyId ? this.accessKeys.find(k => k.id === u.accessKeyId) : undefined;
+      const boss = isBossUser(u);
+      const memberNumber = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || u.earthId);
       return {
         id: u.id,
-        earthId: u.earthId,
-        username: u.username,
-        displayName: u.displayName,
-        email: u.email,
+        memberNumber,
+        earthId: memberNumber,
+        username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username,
+        displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName,
+        email: boss ? undefined : u.email,
         avatar: u.avatar,
-        isBoss: isBossUser(u),
-        role: isBossUser(u) ? 'boss' : (u.role || 'member'),
-        aiTier: (u as any).aiTier || (isBossUser(u) ? 'admin' : 'free'),
+        isBoss: boss,
+        role: boss ? 'boss' : (u.role || 'member'),
+        aiTier: (u as any).aiTier || (boss ? 'admin' : 'free'),
         accountStatus: this.getAccountStatus(u),
         isOnline: Boolean(u.isOnline) || (sessionCounts.get(u.id) || 0) > 0,
         activeSessions: sessionCounts.get(u.id) || 0,
@@ -2436,19 +2608,19 @@ class DataStore {
     const cleanName = typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 40) : '';
     let user = key.boundUserId ? this.users.find(u => u.id === key.boundUserId) : undefined;
     if (!user) {
-      const shortTag = normalizeKeyCode(key.code).slice(-4);
       const userId = `user_key_${key.id}`;
-      const earthId = this.allocateEarthId();
-      const resolvedName = cleanName || key.note?.trim() || `通行成员 · ${shortTag}`;
+      const memberNumber = this.allocateEarthId();
+      const resolvedName = cleanName || key.note?.trim() || `成员 · ${memberNumber}`;
       user = {
         id: userId,
-        earthId,
+        memberNumber,
+        earthId: memberNumber,
         accountStatus: 'active',
-        username: `key_${shortTag.toLowerCase()}_${key.id.slice(-4)}`,
+        username: `u_${memberNumber}`,
         displayName: resolvedName,
         avatar: '/earth-one-icon.png',
         banner: '/earth-one-cover.jpg',
-        bio: `通过 EARTH ONE 钥匙码进入（${key.durationLabel}）`,
+        bio: `EARTH ONE 成员 NO.${memberNumber}（${key.durationLabel}）`,
         location: {
           countryCode: 'CN',
           countryName: 'China',
@@ -2472,10 +2644,16 @@ class DataStore {
         accessExpiresAt: key.expiresAt,
       };
       this.users.unshift(user);
-      if (user.earthId) this.earthIdMap[user.id] = user.earthId;
+      this.earthIdMap[user.id] = memberNumber;
     } else {
       if (cleanName) {
         user.displayName = cleanName;
+      }
+      if (!user.memberNumber || !this.normalizeEarthId(user.memberNumber)) {
+        const allocated = this.normalizeEarthId(user.earthId) || this.allocateEarthId();
+        user.memberNumber = allocated;
+        user.earthId = allocated;
+        this.earthIdMap[user.id] = allocated;
       }
       user.isBoss = false;
       user.role = 'member';
@@ -2489,6 +2667,7 @@ class DataStore {
 
     key.boundUserId = user.id;
     key.boundDisplayName = user.displayName;
+    key.boundMemberNumber = user.memberNumber || user.earthId;
     key.lastUsedAt = new Date(nowMs).toISOString();
     key.usageCount = (key.usageCount || 0) + 1;
 
@@ -2766,6 +2945,8 @@ class DataStore {
   searchUsers(query: string, viewerId?: string, limit = 30): User[] {
     const q = query.trim().toLowerCase();
     if (!q) return [];
+    // Never allow discovering Boss via private login number 3218884729
+    if (q.includes(BOSS_ACCOUNT_ID)) return [];
     const cleanQ = q.replace(/^@+/, '');
     const digitsOnly = q.replace(/\D/g, '');
     const blocked = viewerId ? (this.blockedBy[viewerId] || []) : [];
@@ -2776,14 +2957,17 @@ class DataStore {
       if (viewerId && theirs.includes(viewerId)) return false;
       const st = this.getAccountStatus(u);
       if (st === 'deleted') return false;
+      const boss = isBossUser(u);
       const priv = this.getPrivacySettings(u.id);
-      const earthId = String((u as any).earthId || '').toLowerCase();
-      const email = String((u as any).email || '').toLowerCase();
-      const phone = String((u as any).phone || '').replace(/\D/g, '');
-      const byField = canSearchByField(q, { id: u.id, username: u.username, displayName: u.displayName }, priv);
-      const byEarthId = !!earthId && !!cleanQ && earthId.includes(cleanQ);
-      const byEmail = q.includes('@') && !q.startsWith('@') && !!email && email === q;
-      const byPhone = digitsOnly.length >= 6 && !!phone && phone.endsWith(digitsOnly);
+      const memberNum = String(boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId || '')).toLowerCase();
+      const email = boss ? '' : String((u as any).email || '').toLowerCase();
+      const phone = boss ? '' : String((u as any).phone || '').replace(/\D/g, '');
+      const safeUsername = boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username;
+      const safeDisplayName = boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName;
+      const byField = canSearchByField(q, { id: u.id, username: safeUsername, displayName: safeDisplayName }, priv);
+      const byEarthId = !!memberNum && !!cleanQ && (memberNum === cleanQ || memberNum.includes(cleanQ));
+      const byEmail = !boss && q.includes('@') && !q.startsWith('@') && !!email && email === q;
+      const byPhone = !boss && digitsOnly.length >= 6 && !!phone && phone.endsWith(digitsOnly);
       if (!byField && !byEarthId && !byEmail && !byPhone) return false;
       const isFriend = viewerId ? this.getFriendIds(viewerId).includes(u.id) : false;
       if (!canViewProfileByPolicy(false, isFriend, false, priv)) return false;

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import {
   BookOpen,
   Check,
@@ -376,21 +377,13 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
   const totalDue = useMemo(() => cards.filter((c) => c.dueAt <= Date.now()).length, [cards]);
 
   const speakCard = useCallback((card: SrsFlashcard) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(card.front);
-      u.lang =
-        card.lang === 'ar'
-          ? 'ar-SA'
-          : card.lang === 'es'
-            ? 'es-ES'
-            : card.lang === 'fr'
-              ? 'fr-FR'
-              : 'en-US';
-      u.rate = 0.94;
-      window.speechSynthesis.speak(u);
-    } catch {}
+    void speakExpressively({
+      text: card.front,
+      lang: card.lang || 'en',
+      module: 'language',
+      emotion: 'warm_tutor',
+      rate: 0.96,
+    });
   }, []);
 
   const handleRate = useCallback(

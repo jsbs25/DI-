@@ -3,6 +3,11 @@ import { getGeminiApiKey, getGeminiClient } from '../geminiClient.ts';
 import { oneAiRouter } from '../oneAi/router.ts';
 import { aiGateway } from '../aiGateway.ts';
 import type { AIConversationMessage } from '../aiConversation.ts';
+import {
+  getBossAiModulesConfig,
+  recordBossModuleAiEvent,
+  resolveModuleFromMode,
+} from '../oneAi/moduleAiConfig.ts';
 
 export interface UnifiedAiRequest {
   prompt: string;
@@ -215,14 +220,50 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         : 45_000;
   let sawQuotaExhausted = false;
 
-  if (gemini) {
+  const startedAt = Date.now();
+  const bossModuleId = resolveModuleFromMode(req.mode);
+  const bossCfg = getBossAiModulesConfig();
+  const forceRouterFirst =
+    (bossModuleId === 'library' && (bossCfg.library.provider === 'one-ai-router' || bossCfg.library.primaryModel === 'one-ai-router')) ||
+    (bossModuleId === 'language' && (bossCfg.language.provider === 'one-ai-router' || bossCfg.language.primaryModel === 'one-ai-router')) ||
+    (bossModuleId === 'floating' && (bossCfg.floating.textProvider === 'one-ai-router' || bossCfg.floating.textModel === 'one-ai-router'));
+
+  if (gemini && !forceRouterFirst) {
     const contents = buildGeminiContents(req);
-    // Prefer gemini-3.1-flash-lite first for fast interactive/vision requests (lowest latency),
-    // and use gemini-4-hydrogen first for deep/general reasoning tasks.
-    const preferredOrder =
+    // Respect Boss per-module model choice when configured, then fall back cleanly.
+    const defaultOrder =
       req.speed === 'fast' || hasVisualInput
         ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
         : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
+
+    const configuredPrimary =
+      bossModuleId === 'library'
+        ? req.speed === 'deep'
+          ? bossCfg.library.deepModel
+          : bossCfg.library.primaryModel
+        : bossModuleId === 'language'
+          ? bossCfg.language.primaryModel
+          : bossModuleId === 'floating'
+            ? bossCfg.floating.textModel
+            : undefined;
+    const configuredFallback =
+      bossModuleId === 'library'
+        ? bossCfg.library.fallbackModel
+        : bossModuleId === 'language'
+          ? bossCfg.language.fallbackModel
+          : bossModuleId === 'floating'
+            ? bossCfg.floating.fallbackModel
+            : undefined;
+
+    const preferredOrder = Array.from(
+      new Set(
+        [
+          configuredPrimary && configuredPrimary !== 'one-ai-router' ? configuredPrimary : null,
+          configuredFallback && configuredFallback !== 'one-ai-router' ? configuredFallback : null,
+          ...defaultOrder,
+        ].filter(Boolean) as string[]
+      )
+    );
 
     const preferredAvailable = preferredOrder.filter((m) => !isGeminiModelInCooldown(m));
     const fallbackAvailable = UNIFIED_FALLBACK_MODELS.filter(
@@ -288,13 +329,21 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           }
         }
         if (fullText.trim()) {
+          if (bossModuleId) {
+            recordBossModuleAiEvent(bossModuleId, {
+              provider: 'Gemini',
+              model,
+              latencyMs: Date.now() - startedAt,
+              status: model === modelsToTry[0] ? 'ok' : 'fallback',
+            });
+          }
           return {
             success: true,
             content: fullText.trim(),
             tokens:
               totalTokens ||
               Math.max(1, Math.ceil((req.prompt.length + fullText.length) / 2.8)),
-            modelLabel: 'ONE AI',
+            modelLabel: model,
           };
         }
       } catch (err: any) {

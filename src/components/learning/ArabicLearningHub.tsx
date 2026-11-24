@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   ArrowLeft,
   BookOpen,
@@ -363,7 +364,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
   useEffect(
     () => () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+      stopExpressiveSpeech();
     },
     []
   );
@@ -428,21 +429,13 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
   const speak = (text: string) => {
     setVoiceMessage('');
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-      setVoiceMessage(t.voiceUnavailable);
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'ar-SA';
-      const arabicVoice = window.speechSynthesis.getVoices().find((voice) => /^ar([_-]|$)/i.test(voice.lang));
-      if (arabicVoice) utterance.voice = arabicVoice;
-      utterance.onerror = () => setVoiceMessage(t.voiceUnavailable);
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      setVoiceMessage(t.voiceUnavailable);
-    }
+    void speakExpressively({
+      text,
+      lang: 'ar',
+      module: 'language',
+      emotion: 'warm_tutor',
+      onError: () => setVoiceMessage(t.voiceUnavailable),
+    });
   };
 
   const rateCurrentCard = (rating: ReviewRating) => {

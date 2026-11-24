@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { OneAiAdminConsole } from '../ai/OneAiAdminConsole.tsx';
+import { BossAiModulesPanel } from './BossAiModulesPanel.tsx';
 
 interface BossAdminPortalProps {
   currentUser: User;
@@ -672,11 +673,11 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       <div className={`border-t p-4 space-y-3 ${t.railBorder}`}>
         <div className={`rounded-lg border px-3 py-2.5 ${t.subCard}`}>
           <div className={`text-[11px] ${t.muted}`}>{L('当前管理员', 'Signed In Administrator')}</div>
-          <div className={`mt-0.5 truncate font-mono text-xs font-medium tabular-nums ${t.accentText}`}>
-            {currentUser.email || '3218884729@qq.com'}
+          <div className={`mt-0.5 truncate font-mono text-xs font-semibold tabular-nums ${t.accentText}`}>
+            NO. {currentUser.memberNumber || currentUser.earthId || '00001'}
           </div>
           <div className={`mt-1 text-[11px] ${t.muted}`}>
-            {L('权限等级：Boss 总控全局治理', 'Role: Sovereign Boss')}
+            {L('权限等级：Boss 总控全局治理（账号隐私保护）', 'Role: Sovereign Boss (Protected ID)')}
           </div>
         </div>
 
@@ -1124,8 +1125,15 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                                 {k.note && <span className={t.muted}> · {k.note}</span>}
                               </td>
                               <td className={`px-4 py-3 ${t.subtext}`}>
-                                <div>{k.boundDisplayName || k.boundUserId || <span className={t.muted}>—</span>}</div>
-                                {k.boundDeviceId && <div className={`text-[10px] font-mono ${t.muted}`}>{k.boundDeviceId.slice(0, 12)}…</div>}
+                                <div className="flex items-center gap-1.5">
+                                  {k.boundMemberNumber && (
+                                    <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${isLight ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-amber-400/30 bg-amber-500/15 text-amber-200'}`}>
+                                      {k.boundMemberNumber}
+                                    </span>
+                                  )}
+                                  <span>{k.boundDisplayName || k.boundUserId || <span className={t.muted}>—</span>}</span>
+                                </div>
+                                {k.boundDeviceId && <div className={`mt-0.5 text-[10px] font-mono ${t.muted}`}>{k.boundDeviceId.slice(0, 12)}…</div>}
                               </td>
                               <td className={`px-4 py-3 font-mono tabular-nums whitespace-nowrap ${t.subtext}`}>
                                 {k.expiresAt ? formatDateTime(k.expiresAt) : L('首次解锁起算', 'On first unlock')}
@@ -1258,10 +1266,15 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                           return (
                             <tr key={u.id} className={t.rowHover}>
                               <td className="px-4 py-3">
-                                <div className={`font-medium ${t.heading}`}>{u.displayName || u.username}</div>
-                                <div className={`text-[11px] font-mono tabular-nums ${t.muted}`}>
-                                  {u.earthId || u.id}
-                                  {u.email ? ` · ${u.email}` : ''}
+                                <div className="flex items-center gap-2">
+                                  <span className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${u.isBoss ? (isLight ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-amber-400/40 bg-amber-500/15 text-amber-200') : (isLight ? 'border-slate-200 bg-slate-100 text-slate-700' : 'border-slate-700 bg-slate-800 text-slate-200')}`}>
+                                    {u.memberNumber || u.earthId || (u.isBoss ? '00001' : '—')}
+                                  </span>
+                                  <span className={`font-medium ${t.heading}`}>{u.displayName || u.username}</span>
+                                </div>
+                                <div className={`mt-0.5 text-[11px] font-mono tabular-nums ${t.muted}`}>
+                                  NO. {u.memberNumber || u.earthId || u.id}
+                                  {!u.isBoss && u.email ? ` · ${u.email}` : ''}
                                 </div>
                               </td>
                               <td className="px-4 py-3">
@@ -1347,15 +1360,20 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
             {/* 4. AI GOVERNANCE & SELF-EVOLUTION STUDIO                     */}
             {/* ============================================================ */}
             {section === 'ai' && (
-              <div className="space-y-4">
+              <div className="space-y-6">
                 <div className={t.sectionDivider}>
                   <h1 className={`text-xl font-semibold tracking-tight ${t.heading}`}>
-                    {L('ONE AI 智能调度与自我开发治理', 'ONE AI Control Plane & Self-Evolution')}
+                    {L('Boss AI 全域中控与自我进化', 'Boss AI Control Plane & Self-Evolution')}
                   </h1>
                   <p className={`mt-1 text-xs ${t.muted}`}>
-                    {L('管理多模型密钥库、全局模型审批、15 类任务路由策略，以及 AI 自主代码进化引擎。', 'Manage provider keys, model approvals, routing policies, and AI self-development workspace.')}
+                    {L('精准掌控图书馆 AI、语言中心 AI、悬浮 AI 与全域真情实感语音引擎，以及多模型路由密钥库与 AI 自主代码进化。', 'Control Library AI, Language Center AI, Floating Companion AI, Expressive Human Voice, routing policies, and self-development.')}
                   </p>
                 </div>
+                <BossAiModulesPanel
+                  isZh={isZh}
+                  isLight={isLight}
+                  onNotice={(kind, text) => flashBanner(kind, text)}
+                />
                 <OneAiAdminConsole isZh={isZh} embedded initialTab="overview" />
               </div>
             )}

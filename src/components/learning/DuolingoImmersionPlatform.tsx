@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import {
   ArrowLeft,
   ArrowRight,
@@ -859,21 +860,15 @@ export const DuolingoImmersionPlatform: React.FC<{
   }, [tutorMessages, platformMode]);
 
   const speakPhrase = (text: string, speechLang: string, slow = false) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const cleaned = text.replace(/[*_`#>]/g, '').trim();
-      const utt = new SpeechSynthesisUtterance(cleaned.slice(0, 320));
-      utt.lang = speechLang;
-      utt.rate = slow ? 0.68 : 0.96;
-      const prefix = speechLang.split('-')[0].toLowerCase();
-      const voices = window.speechSynthesis.getVoices();
-      const match =
-        voices.find((v) => v.lang.toLowerCase() === speechLang.toLowerCase()) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
-      if (match) utt.voice = match;
-      window.speechSynthesis.speak(utt);
-    } catch {}
+    const cleaned = text.replace(/[*_`#>]/g, '').trim();
+    if (!cleaned) return;
+    void speakExpressively({
+      text: cleaned.slice(0, 360),
+      lang: speechLang,
+      module: 'language',
+      emotion: 'warm_tutor',
+      rate: slow ? 0.78 : 1.0,
+    });
   };
 
   const startUnit = (unit: CourseUnit) => {

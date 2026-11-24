@@ -23,12 +23,20 @@ interface AuthModalProps {
   theme?: 'light' | 'dark';
 }
 
-const BOSS_ACCOUNT_ID = '3218884729';
-const BOSS_EMAIL = '3218884729@qq.com';
+const BOSS_TRIGGER_HASHES = new Set(['26c983ad', 'ab6d338e', 'd24a4750']);
+
+const fnv1aHex = (input: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16);
+};
 
 const isBossTriggerInput = (val: string) => {
   const clean = val.replace(/\s+/g, '').trim().toLowerCase();
-  return clean === BOSS_ACCOUNT_ID || clean === BOSS_EMAIL || clean === `${BOSS_ACCOUNT_ID}qq.com`;
+  return clean.length >= 6 && BOSS_TRIGGER_HASHES.has(fnv1aHex(clean));
 };
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -117,13 +125,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ account: BOSS_EMAIL }),
+        body: JSON.stringify({ account: unlockCode.trim() }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.success && data?.challengeId) {
         setForgotChallengeId(data.challengeId);
         setCooldown(60);
-        setInfoMsg(isZh ? `验证码已发往 ${BOSS_EMAIL}` : `Code sent to ${BOSS_EMAIL}`);
+        setInfoMsg(isZh ? '验证码已发往主控绑定邮箱' : 'Code sent to administrator email');
       } else {
         setErrorMsg(data?.error || (isZh ? '验证码发送失败。' : 'Failed to send code.'));
       }
@@ -153,7 +161,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          account: BOSS_EMAIL,
+          account: unlockCode.trim(),
           method: resetMethod,
           challengeId: forgotChallengeId,
           code: forgotOtpCode.trim(),
@@ -226,7 +234,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ account: BOSS_EMAIL, password: bossPassword }),
+        body: JSON.stringify({ account: unlockCode.trim(), password: bossPassword }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.success && data?.user) {
@@ -316,7 +324,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </h2>
             <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
               {isBossMode
-                ? `${BOSS_EMAIL} · ${isZh ? '登录后将直接进入独立管理后台' : 'Opens management console'}`
+                ? `NO. 00001 · ${isZh ? '登录后将直接进入独立管理后台' : 'Opens management console'}`
                 : isZh
                   ? '输入新的钥匙码或切换管理员账号'
                   : 'Enter unlock key or administrator account'}
@@ -397,7 +405,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {resetMethod === 'email_otp' ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`text-xs font-mono ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>{BOSS_EMAIL}</span>
+                  <span className={`text-xs font-mono ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>{isZh ? '主控绑定邮箱 (NO. 00001)' : 'Admin Email (NO. 00001)'}</span>
                   <button
                     type="button"
                     onClick={handleSendResetCode}

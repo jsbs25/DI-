@@ -1,6 +1,7 @@
 import { ThinkingLevel, Type } from '@google/genai';
 import { getGeminiClient } from './geminiClient.ts';
 import { oneAiRouter } from './oneAi/router.ts';
+import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 
 export type SupportedStudyLang = 'en' | 'ar' | 'ja' | 'fr' | 'es' | 'ko';
 export type StudyLevel = 'beginner' | 'intermediate' | 'advanced';
@@ -683,21 +684,84 @@ async function generateStructuredJson<T>(opts: {
       16_000
     );
 
-  if (ai) {
-    // Prefer fast lite, then primary, then stable preview fallback before router.
-    const lite = await callGemini('gemini-3.1-flash-lite');
-    if (lite) return lite;
-    const primary = await callGemini('gemini-4-hydrogen');
-    if (primary) return primary;
-    const preview = await callGemini('gemini-3-flash-preview');
-    if (preview) return preview;
+  const startedAt = Date.now();
+  const langCfg = getBossAiModulesConfig().language;
+  const preferRouterFirst =
+    langCfg.provider === 'one-ai-router' || langCfg.primaryModel === 'one-ai-router';
+
+  if (preferRouterFirst) {
     const routed = await routerRunner();
-    if (routed) return routed;
-  } else {
-    const routed = await routerRunner();
-    if (routed) return routed;
+    if (routed) {
+      recordBossModuleAiEvent('language', {
+        provider: 'ONE AI Router',
+        model: 'one-ai-router',
+        voice: langCfg.voiceName,
+        latencyMs: Date.now() - startedAt,
+        status: 'ok',
+      });
+      return routed;
+    }
   }
 
+  if (ai) {
+    const geminiCandidates = Array.from(
+      new Set(
+        [
+          langCfg.primaryModel !== 'one-ai-router' ? langCfg.primaryModel : null,
+          langCfg.fallbackModel !== 'one-ai-router' ? langCfg.fallbackModel : null,
+          'gemini-3.1-flash-lite',
+          'gemini-4-hydrogen',
+          'gemini-3-flash-preview',
+        ].filter(Boolean) as string[]
+      )
+    );
+    for (let i = 0; i < geminiCandidates.length; i++) {
+      const m = geminiCandidates[i];
+      const result = await callGemini(m);
+      if (result) {
+        recordBossModuleAiEvent('language', {
+          provider: 'Gemini',
+          model: m,
+          voice: langCfg.voiceName,
+          latencyMs: Date.now() - startedAt,
+          status: i === 0 ? 'ok' : 'fallback',
+        });
+        return result;
+      }
+    }
+    const routed = await routerRunner();
+    if (routed) {
+      recordBossModuleAiEvent('language', {
+        provider: 'ONE AI Router',
+        model: 'one-ai-router',
+        voice: langCfg.voiceName,
+        latencyMs: Date.now() - startedAt,
+        status: 'fallback',
+      });
+      return routed;
+    }
+  } else {
+    const routed = await routerRunner();
+    if (routed) {
+      recordBossModuleAiEvent('language', {
+        provider: 'ONE AI Router',
+        model: 'one-ai-router',
+        voice: langCfg.voiceName,
+        latencyMs: Date.now() - startedAt,
+        status: 'ok',
+      });
+      return routed;
+    }
+  }
+
+  recordBossModuleAiEvent('language', {
+    provider: 'Gemini / ONE AI',
+    model: langCfg.primaryModel,
+    voice: langCfg.voiceName,
+    latencyMs: Date.now() - startedAt,
+    status: 'error',
+    error: 'All language coach models unavailable',
+  });
   throw new Error('语言教练响应繁忙，请再试一次。');
 }
 

@@ -225,7 +225,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
                 {L('Boss 钥匙码管理中心', 'Boss Unlock Key Console')}
               </h2>
               <p className="text-[11px] text-sky-200/70 truncate">
-                {L('专属主账号 3218884729 · 生成并分发 1 个月 / 2 个月 / 3 个月 / 1 年解锁码', 'Boss 3218884729 · Issue 1m / 2m / 3m / 1y access keys')}
+                {L('专属主控编号 NO. 00001 · 生成并分发 1 个月 / 2 个月 / 3 个月 / 1 年解锁码（每位成员独立编号 00002 起递增）', 'Sovereign NO. 00001 · Issue 1m / 2m / 3m / 1y access keys')}
               </p>
             </div>
           </div>

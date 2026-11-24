@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import {
   BookOpen,
   BookmarkPlus,
@@ -150,19 +151,13 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
         return;
       } catch {}
     }
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = accent;
-      utt.rate = 0.94;
-      const voices = window.speechSynthesis.getVoices();
-      const matched =
-        voices.find((v) => v.lang.toLowerCase() === accent.toLowerCase()) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(accent.slice(0, 2).toLowerCase()));
-      if (matched) utt.voice = matched;
-      window.speechSynthesis.speak(utt);
-    } catch {}
+    void speakExpressively({
+      text,
+      lang: accent.startsWith('ar') ? 'ar' : 'en',
+      module: 'language',
+      emotion: 'warm_tutor',
+      rate: 0.96,
+    });
   };
 
   const saveToVocabBank = async () => {

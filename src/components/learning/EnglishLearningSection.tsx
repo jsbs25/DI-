@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import {
   BookOpen,
   Check,
@@ -124,19 +125,13 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
         return;
       } catch {}
     }
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = accent;
-      utt.rate = 0.96;
-      const voices = window.speechSynthesis.getVoices();
-      const match =
-        voices.find((v) => v.lang.toLowerCase() === accent.toLowerCase()) ||
-        voices.find((v) => /^en([_-]|$)/i.test(v.lang));
-      if (match) utt.voice = match;
-      window.speechSynthesis.speak(utt);
-    } catch {}
+    void speakExpressively({
+      text,
+      lang: 'en',
+      module: 'language',
+      emotion: 'warm_tutor',
+      rate: 0.98,
+    });
   };
 
   const runWordLookup = async (rawTerm?: string) => {

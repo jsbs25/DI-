@@ -27,6 +27,7 @@ const DEFAULT_ADMIN_EMAILS = new Set(
 
 const DEFAULT_ADMIN_USER_IDS = new Set(
   [
+    'user_boss_00001',
     'user_boss_3218884729',
     ...String(process.env.ONE_AI_ADMIN_USER_IDS || '')
       .split(',')
@@ -43,6 +44,7 @@ export function configureFirstRegisteredAdminResolver(resolver: (() => string | 
 
 const SELF_DEV_ALLOWED_IDS = new Set(
   [
+    'user_boss_00001',
     '3218884729',
     '3218884729@qq.com',
     'user_boss_3218884729',

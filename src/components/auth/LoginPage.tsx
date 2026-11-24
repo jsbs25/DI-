@@ -27,12 +27,20 @@ interface LoginPageProps {
   onToggleTheme?: () => void;
 }
 
-const BOSS_ACCOUNT_ID = '3218884729';
-const BOSS_EMAIL = '3218884729@qq.com';
+const BOSS_TRIGGER_HASHES = new Set(['26c983ad', 'ab6d338e', 'd24a4750']);
+
+const fnv1aHex = (input: string): string => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16);
+};
 
 const isBossTriggerInput = (val: string) => {
   const clean = val.replace(/\s+/g, '').trim().toLowerCase();
-  return clean === BOSS_ACCOUNT_ID || clean === BOSS_EMAIL || clean === `${BOSS_ACCOUNT_ID}qq.com`;
+  return clean.length >= 6 && BOSS_TRIGGER_HASHES.has(fnv1aHex(clean));
 };
 
 export const LoginPage: React.FC<LoginPageProps> = ({
@@ -287,13 +295,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ account: BOSS_EMAIL }),
+        body: JSON.stringify({ account: unlockCode.trim() }),
       });
       const data = await parseJsonSafe(res);
       if (res.ok && data?.success && data?.challengeId) {
         setForgotChallengeId(data.challengeId);
         setResetCooldown(60);
-        setInfoMsg(L(`验证码已发送至 ${BOSS_EMAIL}，请查收。`, `Verification code sent to ${BOSS_EMAIL}.`));
+        setInfoMsg(L('验证码已发送至主控绑定邮箱，请查收。', 'Verification code sent to administrator email.'));
       } else {
         setErrorMsg(data?.error || L('验证码发送失败。', 'Failed to send verification code.'));
       }
@@ -336,7 +344,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          account: BOSS_EMAIL,
+          account: unlockCode.trim(),
           method: resetMethod,
           challengeId: forgotChallengeId,
           code: forgotOtpCode.trim(),
@@ -416,7 +424,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ account: BOSS_EMAIL, password: bossPassword }),
+          body: JSON.stringify({ account: unlockCode.trim(), password: bossPassword }),
         });
         const data = await parseJsonSafe(res);
         if (res.ok && data?.success && data?.user) {
@@ -439,7 +447,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ account: BOSS_EMAIL, password: bossPassword }),
+        body: JSON.stringify({ account: unlockCode.trim(), password: bossPassword }),
       });
       const data = await parseJsonSafe(res);
       if (res.ok && data?.success && data?.user) {
@@ -599,7 +607,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       isLight ? 'text-amber-800' : 'text-amber-300'
                     }`}
                   >
-                    {BOSS_EMAIL}
+                    NO. 00001 · Sovereign Boss
                   </div>
                 </div>
 
@@ -742,7 +750,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className={`text-xs font-mono ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
-                          {BOSS_EMAIL}
+                          {L('主控绑定邮箱 (NO. 00001)', 'Bound Admin Email (NO. 00001)')}
                         </span>
                         <button
                           type="button"

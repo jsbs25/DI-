@@ -39,6 +39,8 @@ export interface AccessKeyRecord {
   revokedAt?: string;
   boundUserId?: string;
   boundDisplayName?: string;
+  /** Independent 5-digit sequential member number (e.g. 00002, 00003). */
+  boundMemberNumber?: string;
   lastUsedAt?: string;
   usageCount: number;
   /** Single-device binding: first device that activated/used the key. */
@@ -53,7 +55,9 @@ export interface AccessKeyRecord {
 export interface User {
   /** Internal user ID (legacy-compatible). Keep for existing data references. */
   id: string;
-  /** Permanent EARTH ONE public identity. Assigned once, never reused. */
+  /** Permanent EARTH ONE sequential 5-digit account number (00001, 00002, 00003...). */
+  memberNumber?: string;
+  /** Permanent EARTH ONE public identity (synced to 00001, 00002, 00003...). */
   earthId?: string;
   username: string;
   displayName: string;
@@ -79,7 +83,7 @@ export interface User {
   blockedUserIds?: string[];
   /** Server-authoritative account state. Defaults to active for legacy accounts. */
   accountStatus?: AccountStatus;
-  /** Server-authoritative Boss privilege flag (exclusively account 3218884729). */
+  /** Server-authoritative Boss privilege flag. */
   isBoss?: boolean;
   role?: 'boss' | 'admin' | 'member';
   /** Present for members unlocked via a Boss-issued access key. */

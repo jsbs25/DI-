@@ -35,6 +35,7 @@ import {
 import { answerWithLiveKnowledge } from './liveKnowledge.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
+import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -389,7 +390,14 @@ export function attachAiLiveWs(
         return null;
       }
 
-      const resolvedVoice = ALLOWED_VOICES.has(voiceName) ? voiceName : 'Zephyr';
+      const floatingCfg = getBossAiModulesConfig().floating;
+      const resolvedVoice = ALLOWED_VOICES.has(voiceName)
+        ? voiceName
+        : ALLOWED_VOICES.has(floatingCfg.voiceName)
+          ? floatingCfg.voiceName
+          : 'Zephyr';
+      const liveModel = floatingCfg.liveVoiceModel || 'gemini-3.8-live';
+      const liveConnectStartedAt = Date.now();
       const uid = resolveMemoryUserId();
       const recalledMemories = aiMemoryStore.recallMemories(uid, '', {
         limit: 8,
@@ -400,7 +408,7 @@ export function attachAiLiveWs(
       connectingPromise = (async () => {
         try {
           const liveSession = await ai.live.connect({
-            model: 'gemini-3.8-live',
+            model: liveModel,
             config: {
               responseModalities: [Modality.AUDIO],
               speechConfig: {
@@ -427,10 +435,17 @@ export function attachAiLiveWs(
             },
             callbacks: {
               onopen: () => {
+                recordBossModuleAiEvent('floating', {
+                  provider: 'Gemini Live',
+                  model: liveModel,
+                  voice: resolvedVoice,
+                  latencyMs: Date.now() - liveConnectStartedAt,
+                  status: 'ok',
+                });
                 if (!isClosing) {
                   safeSend(clientWs, {
                     type: 'ready',
-                    engine: 'gemini-3.8-live',
+                    engine: liveModel,
                     voiceName: resolvedVoice,
                     recalledMemoriesCount: recalledMemories.length,
                   });

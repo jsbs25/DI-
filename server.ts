@@ -30,6 +30,15 @@ import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
 import {
+  ALLOWED_EXPRESSIVE_VOICES,
+  buildExpressiveTtsStyle,
+  getBossAiModulesConfig,
+  getBossAiModulesSnapshot,
+  recordBossModuleAiEvent,
+  updateBossAiModulesConfig,
+  type ExpressiveVoiceName,
+} from './server/oneAi/moduleAiConfig.ts';
+import {
   acquireStreamLock,
   checkIdempotency,
   checkUserQuota,
@@ -441,7 +450,7 @@ function requireBossUser(req: express.Request, res: express.Response) {
   const user = requireSessionUser(req, res);
   if (!user) return null;
   if (!isBossUser(user)) {
-    res.status(403).json({ success: false, error: '仅 Boss 账号（3218884729）拥有钥匙码管理权限。' });
+    res.status(403).json({ success: false, error: '仅主控管理员拥有此权限。' });
     return null;
   }
   return user;
@@ -496,11 +505,11 @@ app.post('/api/auth/boss/claim', async (req, res) => {
   if (!isBossIdentifier(typeof account === 'string' ? account : '')) {
     return res.status(403).json({
       success: false,
-      error: `仅允许唯一 Boss 账号（${BOSS_ACCOUNT_ID}）进行初始化。`,
+      error: '仅主控管理员支持此初始化操作。',
     });
   }
   if (typeof password !== 'string' || password.length < 6) {
-    return res.status(400).json({ success: false, error: '请设置至少 6 位 Boss 专属密码。' });
+    return res.status(400).json({ success: false, error: '请设置至少 6 位主控专属密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
   if (!checkAuthRateLimit(`boss-claim:${clientKey}`, 10, 15 * 60 * 1000)) {
@@ -513,7 +522,7 @@ app.post('/api/auth/boss/claim', async (req, res) => {
         throw new Error('BOSS_ALREADY_CLAIMED');
       }
       result = store.claimBossAccount(password, typeof displayName === 'string' ? displayName : undefined);
-      store.addAudit(result.user.id, 'boss_account_claimed', BOSS_ACCOUNT_ID, req.ip);
+      store.addAudit(result.user.id, 'boss_account_claimed', '00001', req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({
@@ -536,14 +545,14 @@ app.post('/api/auth/boss/login', async (req, res) => {
   if (!isBossIdentifier(rawAccount)) {
     return res.status(403).json({
       success: false,
-      error: `仅唯一 Boss 账号（${BOSS_ACCOUNT_ID}）支持密码登录，其他成员请使用钥匙码进入。`,
+      error: '仅主控管理员支持密码登录，其他成员请使用钥匙码进入。',
     });
   }
   if (typeof password !== 'string' || password.length === 0) {
-    return res.status(400).json({ success: false, error: '请输入 Boss 登录密码。' });
+    return res.status(400).json({ success: false, error: '请输入主控登录密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  const lockKey = `${clientKey}:boss:${BOSS_ACCOUNT_ID}`;
+  const lockKey = `${clientKey}:boss:00001`;
   const locked = store.isLoginLocked(lockKey);
   if (locked.locked) {
     return res.status(429).json({ success: false, error: '密码错误次数过多，请稍后再试。', retryAfterMs: locked.retryAfterMs });
@@ -558,7 +567,7 @@ app.post('/api/auth/boss/login', async (req, res) => {
     await store.mutate(async () => {
       result = store.loginBossWithPassword(password, envBossPwd || undefined);
       store.clearLoginFailures(lockKey);
-      store.addAudit(result.user.id, 'boss_login_success', BOSS_ACCOUNT_ID, req.ip);
+      store.addAudit(result.user.id, 'boss_login_success', '00001', req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({ success: true, user: result.user, token: result.token });
@@ -567,12 +576,12 @@ app.post('/api/auth/boss/login', async (req, res) => {
       return res.status(409).json({
         success: false,
         code: 'BOSS_NOT_CLAIMED',
-        error: 'Boss 账号尚未设置密码，请先完成首次密码设置。',
+        error: '主控账号尚未设置密码，请先完成首次密码设置。',
       });
     }
     store.recordLoginFailure(lockKey);
-    store.addAudit(undefined, 'boss_login_failed', BOSS_ACCOUNT_ID, req.ip);
-    return res.status(401).json({ success: false, error: err?.message || 'Boss 密码不正确，请重试。' });
+    store.addAudit(undefined, 'boss_login_failed', '00001', req.ip);
+    return res.status(401).json({ success: false, error: err?.message || '密码不正确，请重试。' });
   }
 });
 
@@ -581,7 +590,7 @@ app.post('/api/auth/boss/forgot/send-code', async (req, res) => {
   if (!isBossIdentifier(rawAccount)) {
     return res.status(403).json({
       success: false,
-      error: `仅允许唯一 Boss 账号（${BOSS_EMAIL}）申请密码重置验证码。`,
+      error: '仅主控管理员支持申请密码重置验证码。',
     });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
@@ -624,13 +633,13 @@ app.post('/api/auth/boss/forgot/send-code', async (req, res) => {
       error: mail.error || '当前服务器尚未配置邮件发送通道，请改用「恢复密钥验证」重设密码。',
     });
   }
-  store.addAudit(BOSS_USER_ID, 'boss_forgot_code_sent', BOSS_EMAIL, req.ip);
+  store.addAudit(BOSS_USER_ID, 'boss_forgot_code_sent', '00001', req.ip);
   return res.json({
     success: true,
     challengeId: challenge.id,
     expiresAt: challenge.expiresAt,
-    maskedEmail: '321***729@qq.com',
-    message: `验证码已发送至 ${BOSS_EMAIL}`,
+    maskedEmail: '已绑定的主控安全邮箱',
+    message: '验证码已发送至主控安全邮箱',
   });
 });
 
@@ -639,7 +648,7 @@ app.post('/api/auth/boss/forgot/reset', async (req, res) => {
   if (!isBossIdentifier(rawAccount)) {
     return res.status(403).json({
       success: false,
-      error: `仅允许唯一 Boss 账号（${BOSS_EMAIL}）重置密码。`,
+      error: '仅主控管理员支持重置密码。',
     });
   }
   const method = req.body?.method === 'email_otp' ? 'email_otp' : 'recovery_key';
@@ -889,6 +898,154 @@ app.get('/api/boss/users', (req, res) => {
   return res.json({ success: true, users });
 });
 
+// Boss AI Module Control Plane (Library AI, Language Center AI, Floating AI, Expressive Voice Engine)
+app.get('/api/boss/ai/modules', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const snapshot = getBossAiModulesSnapshot();
+  return res.json({
+    success: true,
+    ...snapshot,
+    geminiReady: Boolean(getGeminiClient()),
+    routerReady: oneAiRouter.hasAnyUsableEngine(),
+  });
+});
+
+app.patch('/api/boss/ai/modules', (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const body = req.body || {};
+  const updated = updateBossAiModulesConfig({
+    library: body.library,
+    language: body.language,
+    floating: body.floating,
+    voice: body.voice,
+  });
+  store.addAudit(boss.id, 'boss_ai_modules_updated', `modules=${Object.keys(body).join(',') || 'all'}`, req.ip);
+  return res.json({
+    success: true,
+    ...getBossAiModulesSnapshot(),
+    config: updated,
+  });
+});
+
+app.post('/api/boss/ai/modules/test', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const moduleId = String(req.body?.module || 'library') as 'library' | 'language' | 'floating' | 'voice';
+  const startedAt = Date.now();
+  try {
+    if (moduleId === 'voice') {
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(503).json({ success: false, error: 'GEMINI_API_KEY 未配置，无法试听情感人声。' });
+      }
+      const cfg = getBossAiModulesConfig();
+      const sampleText =
+        typeof req.body?.text === 'string' && req.body.text.trim()
+          ? req.body.text.trim().slice(0, 200)
+          : '你好呀，很高兴陪你一起读书和练习语言！今天想先聊点什么呢？';
+      const voiceSpec = buildExpressiveTtsStyle({
+        module: String(req.body?.targetModule || 'language'),
+        emotion: typeof req.body?.emotion === 'string' ? req.body.emotion : cfg.voice.defaultEmotion,
+        lang: 'zh',
+      });
+      const chosenVoice = ALLOWED_EXPRESSIVE_VOICES.has(req.body?.voiceName as ExpressiveVoiceName)
+        ? (req.body.voiceName as ExpressiveVoiceName)
+        : voiceSpec.voiceName;
+      let lastErr: any = null;
+      for (const ttsModel of voiceSpec.ttsModels) {
+        try {
+          const ttsRes = await ai.models.generateContent({
+            model: ttsModel,
+            contents: sampleText,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: chosenVoice },
+                },
+                speechMetadata: {
+                  style: voiceSpec.styleInstruction,
+                },
+              } as any,
+            },
+          });
+          const data = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (!data) continue;
+          const wavBuffer = normalizeTtsAudioToSteadyWav(Buffer.from(data, 'base64'), 24000, 1);
+          const latencyMs = Date.now() - startedAt;
+          recordBossModuleAiEvent('voice', {
+            provider: 'Gemini 3.8 Expressive TTS',
+            model: ttsModel,
+            voice: chosenVoice,
+            latencyMs,
+            status: 'ok',
+          });
+          return res.json({
+            success: true,
+            module: 'voice',
+            model: ttsModel,
+            voice: chosenVoice,
+            latencyMs,
+            mimeType: 'audio/wav',
+            audioBase64: wavBuffer.toString('base64'),
+          });
+        } catch (err: any) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('语音引擎暂不可用');
+    }
+
+    const modeMap: Record<'library' | 'language' | 'floating', { mode: string; prompt: string; sys: string }> = {
+      library: {
+        mode: 'library-reading',
+        sys: 'You are EARTH ONE World Library AI. Reply in concise warm Chinese (1-2 sentences).',
+        prompt: '请用一句话证明图书馆全书 AI 引擎在线，并说明你可以帮助精讲 PDF 与任意藏书。',
+      },
+      language: {
+        mode: 'language-tutor',
+        sys: 'You are EARTH ONE Language Center AI Tutor. Reply warmly in Chinese + one encouraging English phrase (1-2 sentences).',
+        prompt: '请用温暖鼓励的语气打个招呼，证明语言中心 AI 与情感口语引擎在线。',
+      },
+      floating: {
+        mode: 'voice-agent',
+        sys: 'You are EARTH ONE Floating Living Companion AI. Speak with genuine warmth like a close friend (1-2 sentences).',
+        prompt: '请像老朋友一样简短问候一声，确认悬浮伴侣 AI 实时通道在线。',
+      },
+    };
+    const spec = modeMap[moduleId] || modeMap.library;
+    const result = await runUnifiedAiTurn({
+      prompt: spec.prompt,
+      systemInstruction: spec.sys,
+      mode: spec.mode,
+      speed: 'fast',
+      maxTokens: 200,
+      subjectKey: `boss:${boss.id}`,
+    });
+    const latencyMs = Date.now() - startedAt;
+    return res.json({
+      success: result.success,
+      module: moduleId,
+      model: result.modelLabel,
+      latencyMs,
+      reply: result.content,
+      error: result.errorMessage,
+      stats: getBossAiModulesSnapshot().stats,
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      module: moduleId,
+      latencyMs: Date.now() - startedAt,
+      error: err?.message || '模块测试失败',
+    });
+  }
+});
+
 app.patch('/api/boss/users/:userId', async (req, res) => {
   if (!verifyMutationOrigin(req, res)) return;
   const boss = requireBossUser(req, res);
@@ -1110,14 +1267,14 @@ app.post('/api/auth/login', async (req, res) => {
   if (!isBossIdentifier(rawIdentifier)) {
     return res.status(403).json({
       success: false,
-      error: `仅 Boss 账号（${BOSS_ACCOUNT_ID}）支持密码登录，其他成员请使用钥匙码进入。`,
+      error: '仅主控管理员支持密码登录，其他成员请使用钥匙码进入。',
     });
   }
   if (typeof password !== 'string' || password.length === 0) {
-    return res.status(400).json({ success: false, error: '请输入 Boss 登录密码。' });
+    return res.status(400).json({ success: false, error: '请输入主控登录密码。' });
   }
   const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-  const lockKey = `${clientKey}:boss:${BOSS_ACCOUNT_ID}`;
+  const lockKey = `${clientKey}:boss:00001`;
   const locked = store.isLoginLocked(lockKey);
   if (locked.locked) {
     return res.status(429).json({ success: false, error: '密码错误次数过多，请稍后再试。', retryAfterMs: locked.retryAfterMs });
@@ -1131,7 +1288,7 @@ app.post('/api/auth/login', async (req, res) => {
     await store.mutate(async () => {
       result = store.loginBossWithPassword(password, envBossPwd || undefined);
       store.clearLoginFailures(lockKey);
-      store.addAudit(result.user.id, 'boss_login_success', BOSS_ACCOUNT_ID, req.ip);
+      store.addAudit(result.user.id, 'boss_login_success', '00001', req.ip);
     });
     setSessionCookie(req, res, result.token);
     return res.json({ success: true, user: result.user, token: result.token });
@@ -1140,12 +1297,12 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(409).json({
         success: false,
         code: 'BOSS_NOT_CLAIMED',
-        error: 'Boss 账号尚未设置密码，请先完成首次密码设置。',
+        error: '主控账号尚未设置密码，请先完成首次密码设置。',
       });
     }
     store.recordLoginFailure(lockKey);
-    store.addAudit(undefined, 'boss_login_failed', BOSS_ACCOUNT_ID, req.ip);
-    return res.status(401).json({ success: false, error: err?.message || 'Boss 密码不正确，请重试。' });
+    store.addAudit(undefined, 'boss_login_failed', '00001', req.ip);
+    return res.status(401).json({ success: false, error: err?.message || '密码不正确，请重试。' });
   }
 });
 
@@ -1173,8 +1330,7 @@ app.get('/api/auth/status', (_req, res) => {
     success: true,
     env: st.env,
     accessMode: 'unlock_key',
-    bossAccountId: BOSS_ACCOUNT_ID,
-    bossEmail: BOSS_EMAIL,
+    bossPublicNumber: '00001',
     bossClaimed,
     bossEnvConfigured,
     bossRecoveryConfigured: bossRecovery.configured,
@@ -1190,7 +1346,7 @@ app.get('/api/auth/status', (_req, res) => {
     devQuickLogin: {
       enabled: false,
       available: false,
-      reason: `当前入口仅支持钥匙码解锁或唯一 Boss 主账号（${BOSS_EMAIL}）专属登录。`,
+      reason: '当前入口仅支持钥匙码解锁或主控管理员专属登录。',
       demoUser: null,
     },
     wechat: {
@@ -1834,9 +1990,15 @@ app.get('/api/users', (req, res) => {
     if (!canViewProfileByPolicy(false, isFriend, blockedEither, priv)) return false;
     if (country && String(u.location?.countryCode || '').toLowerCase() !== String(country).toLowerCase()) return false;
     if (q) {
-      const byField = canSearchByField(q, { id: u.id, username: u.username, displayName: u.displayName }, priv) || String((u as any).earthId || '').toLowerCase().includes(q);
+      // Never allow discovering Boss via private login number 3218884729
+      if (q.includes(BOSS_ACCOUNT_ID)) return false;
+      const bossFlag = isBossUser(u);
+      const safeName = bossFlag ? String(u.displayName || '').replace(/3218884729/g, '') : u.displayName;
+      const safeUser = bossFlag ? '00001' : u.username;
+      const byField =
+        canSearchByField(q, { id: u.id, username: safeUser, displayName: safeName }, priv) ||
+        String((u as any).memberNumber || (u as any).earthId || '').toLowerCase().includes(q);
       const labelMatch = String(u.location?.countryName || '').toLowerCase().includes(q) || String(u.location?.cityName || '').toLowerCase().includes(q);
-      // location labels are part of public directory context when profile is visible; searchable-field toggles still govern identity fields
       if (!byField && !labelMatch) return false;
     }
     return true;
@@ -5366,20 +5528,41 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
         ]);
       };
 
-      const companionCandidates = isGeminiModelInCooldown(UNIFIED_PRIMARY_MODEL)
-        ? [UNIFIED_LITE_MODEL]
-        : [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL];
-      let activeModel = companionCandidates[0];
+      const floatingStartedAt = Date.now();
+      const floatingCfg = getBossAiModulesConfig().floating;
+      const configuredPrimary =
+        floatingCfg.textModel && floatingCfg.textModel !== 'one-ai-router'
+          ? floatingCfg.textModel
+          : UNIFIED_PRIMARY_MODEL;
+      const configuredFallback =
+        floatingCfg.fallbackModel && floatingCfg.fallbackModel !== 'one-ai-router'
+          ? floatingCfg.fallbackModel
+          : UNIFIED_LITE_MODEL;
+      const rawCandidates = Array.from(
+        new Set([configuredPrimary, configuredFallback, UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL])
+      );
+      const companionCandidates = rawCandidates.filter((m) => !isGeminiModelInCooldown(m));
+      const finalCandidates = companionCandidates.length > 0 ? companionCandidates : [UNIFIED_LITE_MODEL];
+      let activeModel = finalCandidates[0];
       let response: any = null;
       let lastCompanionErr: any = null;
-      for (const candidate of companionCandidates) {
-        try {
-          activeModel = candidate;
-          response = await callModel(candidate);
-          break;
-        } catch (err: any) {
-          recordGeminiModelFailure(candidate, err);
-          lastCompanionErr = err;
+      if (floatingCfg.textProvider !== 'one-ai-router' && floatingCfg.textModel !== 'one-ai-router') {
+        for (const candidate of finalCandidates) {
+          try {
+            activeModel = candidate;
+            response = await callModel(candidate);
+            recordBossModuleAiEvent('floating', {
+              provider: 'Gemini',
+              model: candidate,
+              voice: floatingCfg.voiceName,
+              latencyMs: Date.now() - floatingStartedAt,
+              status: candidate === finalCandidates[0] ? 'ok' : 'fallback',
+            });
+            break;
+          } catch (err: any) {
+            recordGeminiModelFailure(candidate, err);
+            lastCompanionErr = err;
+          }
         }
       }
       if (!response) {
@@ -5572,9 +5755,9 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   }
 });
 
-const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string }>();
+const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string; voice: string }>();
 app.post('/api/ai/tts', async (req, res) => {
-  const { text, voiceName = 'Zephyr' } = req.body || {};
+  const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh' } = req.body || {};
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
@@ -5584,39 +5767,67 @@ app.post('/api/ai/tts', async (req, res) => {
     return res.status(503).json({ success: false, error: 'GEMINI_API_KEY not configured' });
   }
 
-  const allowedVoices = new Set(['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']);
-  const safeVoice = allowedVoices.has(String(voiceName)) ? String(voiceName) : 'Zephyr';
+  const ttsStartedAt = Date.now();
+  const expressiveSpec = buildExpressiveTtsStyle({
+    module: typeof speechModule === 'string' ? speechModule : 'general',
+    emotion: typeof emotion === 'string' ? emotion : undefined,
+    lang: typeof lang === 'string' ? lang : 'zh',
+  });
+  const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
+    ? (String(voiceName) as ExpressiveVoiceName)
+    : expressiveSpec.voiceName;
 
-  const cacheKey = `${safeVoice}:${cleanText}`;
+  const cacheKey = `${safeVoice}:${String(speechModule)}:${String(emotion || 'auto')}:${String(lang)}:${cleanText}`;
   const cached = geminiTtsWavCache.get(cacheKey);
   if (cached) {
     return res.json({
       success: true,
       mimeType: 'audio/wav',
       model: cached.model,
+      voiceName: cached.voice,
       audioBase64: cached.audioBase64,
       cached: true,
     });
   }
 
-  // Keep a steady, natural, warm human delivery instruction so volume never swings wildly between whispers and shouts
-  const ttsModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
   let lastErr: any = null;
 
-  for (const ttsModel of ttsModels) {
+  for (let i = 0; i < expressiveSpec.ttsModels.length; i++) {
+    const ttsModel = expressiveSpec.ttsModels[i];
     try {
-      const response = await ai.models.generateContent({
-        model: ttsModel,
-        contents: `Read aloud naturally in a warm, clear human voice at a steady, even conversational volume and pace:\n${cleanText}`,
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: safeVoice },
+      let response: any;
+      try {
+        // Prefer Gemini 3.8 native speechMetadata.style for genuine heartfelt human intonation
+        response = await ai.models.generateContent({
+          model: ttsModel,
+          contents: cleanText,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: safeVoice },
+              },
+              speechMetadata: {
+                style: expressiveSpec.styleInstruction,
+              },
+            } as any,
+          },
+        });
+      } catch (metaErr: any) {
+        // Fallback smoothly with expressive director cue in prompt if speechMetadata field is rejected
+        response = await ai.models.generateContent({
+          model: ttsModel,
+          contents: `[Delivery direction — ${expressiveSpec.styleInstruction}]\n${cleanText}`,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: safeVoice },
+              },
             },
           },
-        },
-      });
+        });
+      }
       const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
       const data = inlineData?.data;
       if (!data) continue;
@@ -5624,22 +5835,40 @@ app.post('/api/ai/tts', async (req, res) => {
       const wavBuffer = normalizeTtsAudioToSteadyWav(rawBuf, 24000, 1);
       const audioBase64 = wavBuffer.toString('base64');
 
-      if (geminiTtsWavCache.size >= 80) {
+      if (geminiTtsWavCache.size >= 96) {
         const oldest = geminiTtsWavCache.keys().next().value;
         if (oldest) geminiTtsWavCache.delete(oldest);
       }
-      geminiTtsWavCache.set(cacheKey, { audioBase64, model: ttsModel });
+      geminiTtsWavCache.set(cacheKey, { audioBase64, model: ttsModel, voice: safeVoice });
+
+      recordBossModuleAiEvent('voice', {
+        provider: 'Gemini 3.8 Expressive TTS',
+        model: ttsModel,
+        voice: safeVoice,
+        latencyMs: Date.now() - ttsStartedAt,
+        status: i === 0 ? 'ok' : 'fallback',
+      });
 
       return res.json({
         success: true,
         mimeType: 'audio/wav',
         model: ttsModel,
+        voiceName: safeVoice,
         audioBase64,
       });
     } catch (err: any) {
       lastErr = err;
     }
   }
+
+  recordBossModuleAiEvent('voice', {
+    provider: 'Gemini 3.8 Expressive TTS',
+    model: expressiveSpec.ttsModels[0],
+    voice: safeVoice,
+    latencyMs: Date.now() - ttsStartedAt,
+    status: 'error',
+    error: lastErr?.message || 'TTS generation failed',
+  });
   return res.status(502).json({ success: false, error: lastErr?.message || 'TTS generation failed' });
 });
 

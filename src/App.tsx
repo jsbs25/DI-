@@ -703,9 +703,7 @@ export default function App() {
 
   const isBossSession = Boolean(
     currentUser &&
-    (currentUser.isBoss === true ||
-      currentUser.role === 'boss' ||
-      String(currentUser.email || '').trim().toLowerCase() === '3218884729@qq.com')
+    (currentUser.isBoss === true || currentUser.role === 'boss')
   );
 
   // Boss account enters dedicated pure Management Backend — no consumer features or world views

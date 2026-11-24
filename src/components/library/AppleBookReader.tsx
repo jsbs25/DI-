@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   BookOpen,
   Bookmark,
@@ -1689,39 +1690,35 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   const handleToggleReadAloud = async (overrideText?: string) => {
     if (isSpeaking && !overrideText) {
       stopSpiritSpeech();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopExpressiveSpeech();
       setIsSpeaking(false);
       return;
     }
     const textToRead =
       overrideText?.trim() ||
       (effectiveLayout === 'scroll'
-        ? activeChapter.content.slice(0, 620)
+        ? activeChapter.content.slice(0, 600)
         : [
             ...(leftPage?.paragraphs || []),
             ...(rightPage?.paragraphs || []),
           ]
             .join('\n')
-            .slice(0, 620));
+            .slice(0, 600));
     if (!textToRead) return;
     setIsSpeaking(true);
     const rate = prefs.readAloudRate || 1.0;
     try {
-      if (Math.abs(rate - 1.0) > 0.05 && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        await new Promise<void>((resolve) => {
-          window.speechSynthesis.cancel();
-          const utt = new SpeechSynthesisUtterance(textToRead);
-          utt.lang = rtl ? 'ar-SA' : book.language === 'en' ? 'en-US' : 'zh-CN';
-          utt.rate = rate;
-          utt.onend = () => resolve();
-          utt.onerror = () => resolve();
-          window.speechSynthesis.speak(utt);
+      await new Promise<void>((resolve) => {
+        void speakExpressively({
+          text: textToRead,
+          lang: rtl ? 'ar' : book.language || lang,
+          module: 'library',
+          emotion: 'storyteller',
+          rate,
+          onEnd: () => resolve(),
+          onError: () => resolve(),
         });
-      } else {
-        await speakSpiritReply(textToRead, book.language || lang);
-      }
+      });
     } finally {
       setIsSpeaking(false);
     }
@@ -3718,12 +3715,12 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                             void audio.play().catch(() => {});
                             return;
                           }
-                          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                            window.speechSynthesis.cancel();
-                            const utt = new SpeechSynthesisUtterance(lookupEntry.word);
-                            utt.lang = /[\u0600-\u06FF]/.test(utt.text) ? 'ar-SA' : 'en-US';
-                            window.speechSynthesis.speak(utt);
-                          }
+                          void speakExpressively({
+                            text: lookupEntry.word,
+                            lang: /[\u0600-\u06FF]/.test(lookupEntry.word) ? 'ar' : 'en',
+                            module: 'library',
+                            emotion: 'warm_tutor',
+                          });
                         }}
                         className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer"
                         style={{ backgroundColor: theme.bg, color: theme.accent }}

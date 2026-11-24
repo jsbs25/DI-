@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   BookOpen,
   Search,
@@ -1098,49 +1099,38 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
   };
 
   const stopSpeaking = () => {
-    const synth = window.speechSynthesis;
-    if (synth) synth.cancel();
+    stopExpressiveSpeech();
     setIsSpeaking(false);
-  };
-
-  const speechLocaleFor = (code?: string): string => {
-    const map: Record<string, string> = {
-      en: 'en-US', zh: 'zh-CN', ar: 'ar-SA', es: 'es-ES', fr: 'fr-FR',
-      ru: 'ru-RU', de: 'de-DE', it: 'it-IT', pt: 'pt-PT', ja: 'ja-JP'
-    };
-    return map[code || 'en'] || 'en-US';
   };
 
   const handleReadAloud = () => {
     const chapter = readingBook?.chapters[activeChapterIndex];
     if (!chapter) return;
-    const synth = window.speechSynthesis;
-    if (!synth) { alert('当前浏览器不支持语音诵读功能。'); return; }
     if (isSpeaking) { stopSpeaking(); return; }
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(chapter.content);
-    utterance.lang = speechLocaleFor(readingBook?.language);
-    utterance.rate = 0.95;
-    utterance.pitch = 1.0;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    utteranceRef.current = utterance;
-    synth.speak(utterance);
     setIsSpeaking(true);
+    void speakExpressively({
+      text: chapter.content.slice(0, 600),
+      lang: readingBook?.language || 'zh',
+      module: 'library',
+      emotion: 'storyteller',
+      rate: 0.98,
+      onEnd: () => setIsSpeaking(false),
+      onError: () => setIsSpeaking(false),
+    });
   };
 
   const handleReadSelection = () => {
     if (!selectedText) return;
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(selectedText);
-    utterance.lang = speechLocaleFor(readingBook?.language);
-    utterance.rate = 0.95;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    synth.speak(utterance);
     setIsSpeaking(true);
+    void speakExpressively({
+      text: selectedText.slice(0, 600),
+      lang: readingBook?.language || 'zh',
+      module: 'library',
+      emotion: 'storyteller',
+      rate: 0.98,
+      onEnd: () => setIsSpeaking(false),
+      onError: () => setIsSpeaking(false),
+    });
   };
 
   const handleTextSelection = () => {

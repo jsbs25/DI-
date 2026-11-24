@@ -504,12 +504,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                             </span>
                           )}
                         </div>
-                        <span className="block text-[11px] text-[#3d5675] dark:text-sky-200/70 truncate">
+                        <span className="block text-[11px] font-mono text-[#3d5675] dark:text-sky-200/75 truncate">
                           {currentUser.isBoss
-                            ? '3218884729 · 主控账号'
-                            : currentUser.accessExpiresAt
-                              ? `${lang === 'en' ? 'Valid until' : '钥匙有效期至'} ${new Date(currentUser.accessExpiresAt).toLocaleDateString()}`
-                              : `@${currentUser.username}`}
+                            ? 'NO. 00001 · 主控账号'
+                            : `NO. ${currentUser.memberNumber || currentUser.earthId || '00002'}${
+                                currentUser.accessExpiresAt
+                                  ? ` · ${lang === 'en' ? 'Valid until' : '有效期至'} ${new Date(currentUser.accessExpiresAt).toLocaleDateString()}`
+                                  : ''
+                              }`}
                         </span>
                       </div>
                     </div>
