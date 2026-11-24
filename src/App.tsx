@@ -776,6 +776,54 @@ export default function App() {
               navigateToTab('chat');
             }
           }}
+          commWidgetSlot={
+            <FloatingCommWidget
+              variant="navbar"
+              lang={lang}
+              currentUser={currentUser}
+              conversations={conversations}
+              unreadCountOverride={Math.max(
+                conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+                unreadSummary.totalBadge
+              )}
+              triggerClassName={
+                currentTab === 'globe'
+                  ? 'hover:bg-sky-300/[0.14] text-[#eef6ff]'
+                  : 'hover:bg-sky-500/[0.1] dark:hover:bg-sky-300/[0.12] text-[#0b192c] dark:text-[#eef6ff]'
+              }
+              onOpenDrawerChat={(convId) => {
+                if (convId) {
+                  setActiveConversationId(convId);
+                  setMessengerQuickAction({ seq: Date.now(), kind: 'open_chat', conversationId: convId });
+                }
+                uiStateManager.setCommDrawerOpen(true);
+              }}
+              onOpenFullCenter={() => {
+                uiStateManager.setCommDrawerOpen(false);
+                navigateToTab('chat');
+              }}
+              onStartVoiceCall={(target) => {
+                if (target.conversationId) setActiveConversationId(target.conversationId);
+                setMessengerQuickAction({
+                  seq: Date.now(),
+                  kind: 'audio',
+                  targetUserId: target.targetUserId,
+                  conversationId: target.conversationId,
+                  startMinimized: true,
+                });
+              }}
+              onStartVideoCall={(target) => {
+                if (target.conversationId) setActiveConversationId(target.conversationId);
+                setMessengerQuickAction({
+                  seq: Date.now(),
+                  kind: 'video',
+                  targetUserId: target.targetUserId,
+                  conversationId: target.conversationId,
+                  startMinimized: false,
+                });
+              }}
+            />
+          }
         />
       )}
 
@@ -918,7 +966,64 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />
         {currentTab === 'aihub' && <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><AIHub lang={lang} initialSelfDevGoal={aiHubSelfDevGoal} selfDevSeq={aiHubSelfDevSeq} /></div>}
-        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}><div className="min-h-[100dvh] w-full max-w-full pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><DigitalLibrary lang={lang} currentUser={currentUser} theme={theme} onToggleTheme={toggleTheme} onBackToApp={() => navigateToTab('globe')} focusBookId={libraryFocusBookId} focusBookSeq={libraryFocusSeq} focusBookAutoRead={libraryFocusAutoRead} quickAction={libraryQuickAction} /></div></div>
+        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}>
+          <div className="min-h-[100dvh] w-full max-w-full pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+            <DigitalLibrary
+              lang={lang}
+              currentUser={currentUser}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onBackToApp={() => navigateToTab('globe')}
+              focusBookId={libraryFocusBookId}
+              focusBookSeq={libraryFocusSeq}
+              focusBookAutoRead={libraryFocusAutoRead}
+              quickAction={libraryQuickAction}
+              headerCommSlot={
+                <FloatingCommWidget
+                  variant="header"
+                  lang={lang}
+                  currentUser={currentUser}
+                  conversations={conversations}
+                  unreadCountOverride={Math.max(
+                    conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+                    unreadSummary.totalBadge
+                  )}
+                  onOpenDrawerChat={(convId) => {
+                    if (convId) {
+                      setActiveConversationId(convId);
+                      setMessengerQuickAction({ seq: Date.now(), kind: 'open_chat', conversationId: convId });
+                    }
+                    uiStateManager.setCommDrawerOpen(true);
+                  }}
+                  onOpenFullCenter={() => {
+                    uiStateManager.setCommDrawerOpen(false);
+                    navigateToTab('chat');
+                  }}
+                  onStartVoiceCall={(target) => {
+                    if (target.conversationId) setActiveConversationId(target.conversationId);
+                    setMessengerQuickAction({
+                      seq: Date.now(),
+                      kind: 'audio',
+                      targetUserId: target.targetUserId,
+                      conversationId: target.conversationId,
+                      startMinimized: true,
+                    });
+                  }}
+                  onStartVideoCall={(target) => {
+                    if (target.conversationId) setActiveConversationId(target.conversationId);
+                    setMessengerQuickAction({
+                      seq: Date.now(),
+                      kind: 'video',
+                      targetUserId: target.targetUserId,
+                      conversationId: target.conversationId,
+                      startMinimized: false,
+                    });
+                  }}
+                />
+              }
+            />
+          </div>
+        </div>
         {currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
           <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]">
@@ -1096,43 +1201,6 @@ export default function App() {
         currentTab={currentTab}
         lang={lang}
         onOpenMusic={() => navigateToTab('venus')}
-      />
-      <FloatingCommWidget
-        lang={lang}
-        currentUser={currentUser}
-        conversations={conversations}
-        hidden={currentTab === 'globe' || currentTab === 'chat' || agentSnap.commDrawerOpen}
-        onOpenDrawerChat={(convId) => {
-          if (convId) {
-            setActiveConversationId(convId);
-            setMessengerQuickAction({ seq: Date.now(), kind: 'open_chat', conversationId: convId });
-          }
-          uiStateManager.setCommDrawerOpen(true);
-        }}
-        onOpenFullCenter={() => {
-          uiStateManager.setCommDrawerOpen(false);
-          navigateToTab('chat');
-        }}
-        onStartVoiceCall={(target) => {
-          if (target.conversationId) setActiveConversationId(target.conversationId);
-          setMessengerQuickAction({
-            seq: Date.now(),
-            kind: 'audio',
-            targetUserId: target.targetUserId,
-            conversationId: target.conversationId,
-            startMinimized: true,
-          });
-        }}
-        onStartVideoCall={(target) => {
-          if (target.conversationId) setActiveConversationId(target.conversationId);
-          setMessengerQuickAction({
-            seq: Date.now(),
-            kind: 'video',
-            targetUserId: target.targetUserId,
-            conversationId: target.conversationId,
-            startMinimized: false,
-          });
-        }}
       />
 
       <OfflineIndicator lang={lang} />

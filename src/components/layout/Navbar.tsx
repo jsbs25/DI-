@@ -59,6 +59,7 @@ interface NavbarProps {
   onOpenPromoFilm?: () => void;
   unreadCommCount?: number;
   onOpenCommCenter?: () => void;
+  commWidgetSlot?: React.ReactNode;
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
@@ -101,6 +102,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenPromoFilm,
   unreadCommCount = 0,
   onOpenCommCenter,
+  commWidgetSlot,
 }) => {
   const isGardenHome = currentTab === 'globe';
   const agentSnap = useAgentUiState();
@@ -381,31 +383,35 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {currentUser && (
-              <button
-                type="button"
-                onClick={() => (onOpenCommCenter ? onOpenCommCenter() : onSelectTab('chat'))}
-                title={
-                  unreadCommCount > 0
-                    ? lang === 'zh'
-                      ? `通讯中心（${unreadCommCount} 条未读消息）`
-                      : `Messages (${unreadCommCount} unread)`
-                    : lang === 'zh'
-                      ? '打开通讯中心'
-                      : 'Open Messages'
-                }
-                aria-label={unreadCommCount > 0 ? `Messages (${unreadCommCount} unread)` : 'Open Messages'}
-                className={`relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
-              >
-                <MessageCircle className={`h-4 w-4 ${unreadCommCount > 0 ? 'text-sky-400' : ''}`} />
-                {unreadCommCount > 0 && (
-                  <span
-                    data-testid="navbar-unread-badge"
-                    className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[0_2px_6px_rgba(244,63,94,0.6)]"
-                  >
-                    {unreadCommCount > 99 ? '99+' : unreadCommCount}
-                  </span>
-                )}
-              </button>
+              commWidgetSlot ? (
+                commWidgetSlot
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => (onOpenCommCenter ? onOpenCommCenter() : onSelectTab('chat'))}
+                  title={
+                    unreadCommCount > 0
+                      ? lang === 'zh'
+                        ? `通讯中心（${unreadCommCount} 条未读消息）`
+                        : `Messages (${unreadCommCount} unread)`
+                      : lang === 'zh'
+                        ? '打开通讯中心'
+                        : 'Open Messages'
+                  }
+                  aria-label={unreadCommCount > 0 ? `Messages (${unreadCommCount} unread)` : 'Open Messages'}
+                  className={`relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
+                >
+                  <MessageCircle className={`h-4 w-4 ${unreadCommCount > 0 ? 'text-sky-400' : ''}`} />
+                  {unreadCommCount > 0 && (
+                    <span
+                      data-testid="navbar-unread-badge"
+                      className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[0_2px_6px_rgba(244,63,94,0.6)]"
+                    >
+                      {unreadCommCount > 99 ? '99+' : unreadCommCount}
+                    </span>
+                  )}
+                </button>
+              )
             )}
 
             {currentUser && (

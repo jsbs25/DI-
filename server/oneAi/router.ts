@@ -35,6 +35,7 @@ export interface RouteExecuteParams {
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
   forceEndpointIdForAdminTest?: string;
+  excludeProviders?: string[];
 }
 
 export interface RouteExecuteResult {
@@ -99,11 +100,16 @@ export class OneAiRouterEngine {
     requiresStructuredOutput: boolean;
     userTier: UserTier;
     forceEndpointId?: string;
+    excludeProviders?: string[];
   }): { policy: RoutingPolicyRecord; candidates: ScoredCandidate[] } {
     const policy = oneAiDb.getRoutingPolicy(input.taskType);
     const tierLimits = getTierPolicy(input.userTier);
     const allowPaid = tierLimits.allowPaid && policy.allowPaidEndpoints;
     const now = Date.now();
+    const excludedSet =
+      Array.isArray(input.excludeProviders) && input.excludeProviders.length > 0
+        ? new Set(input.excludeProviders)
+        : null;
 
     const canonicalMap = new Map<string, CanonicalModelRecord>();
     for (const cm of oneAiDb.listCanonicalModels()) {
@@ -115,6 +121,7 @@ export class OneAiRouterEngine {
 
     for (const ep of endpoints) {
       if (input.forceEndpointId && ep.endpointId !== input.forceEndpointId) continue;
+      if (excludedSet && excludedSet.has(ep.providerId)) continue;
       if (!ep.enabled || ep.healthStatus === 'offline') continue;
       if (ep.cooldownUntil > now && !input.forceEndpointId) continue;
 
@@ -203,6 +210,7 @@ export class OneAiRouterEngine {
       requiresStructuredOutput: classification.requiresStructuredOutput,
       userTier: params.userTier,
       forceEndpointId: params.forceEndpointIdForAdminTest,
+      excludeProviders: params.excludeProviders,
     });
 
     // Out-of-the-box shared free pool fallback when no private API keys / ZDR endpoints are configured yet.
@@ -222,6 +230,7 @@ export class OneAiRouterEngine {
         requiresTools: classification.requiresTools,
         requiresStructuredOutput: classification.requiresStructuredOutput,
         userTier: params.userTier,
+        excludeProviders: params.excludeProviders,
       });
       if (relaxed.candidates.length > 0) {
         policy = relaxed.policy;
@@ -272,17 +281,19 @@ export class OneAiRouterEngine {
       };
     }
 
+    const isInteractiveCompanion = params.mode === 'voice-agent';
+    const activeCandidates = isInteractiveCompanion ? candidates.slice(0, 2) : candidates;
     let failoverCount = 0;
     let lastError: NormalizedProviderError | null = null;
 
-    for (let idx = 0; idx < candidates.length; idx++) {
+    for (let idx = 0; idx < activeCandidates.length; idx++) {
       if (params.signal?.aborted) {
         const abortErr = new Error('Turn aborted');
         abortErr.name = 'AbortError';
         throw abortErr;
       }
 
-      const cand = candidates[idx];
+      const cand = activeCandidates[idx];
       const adapter = getProviderAdapter(cand.provider.adapterType);
       const attemptStart = Date.now();
       let ttftMs = 0;
@@ -306,8 +317,10 @@ export class OneAiRouterEngine {
             maxTokens: params.maxTokens ?? 768,
             stream: params.stream && Boolean(params.onDelta),
             privacyMode: classification.privacyMode,
-            timeoutMs: 35_000,
-            firstByteTimeoutMs: Math.max(policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 8500 : policy.maxFirstByteTimeoutMs),
+            timeoutMs: isInteractiveCompanion ? 12_000 : 35_000,
+            firstByteTimeoutMs: isInteractiveCompanion
+              ? Math.min(5000, Math.max(3500, policy.maxFirstByteTimeoutMs))
+              : Math.max(policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : policy.maxFirstByteTimeoutMs),
             signal: params.signal,
           },
           { apiKey: cand.provider.apiKey, accountId: cand.provider.accountId }

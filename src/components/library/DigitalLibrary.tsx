@@ -74,6 +74,8 @@ interface DigitalLibraryProps {
   focusBookAutoRead?: boolean;
   /** Driven by One. voice AI: searches & immediately opens the matched book reader cleanly on mobile and desktop. */
   quickAction?: LibraryAgentAction | null;
+  /** Communication & quick-call trigger docked in the top bar so it never obstructs library cards or readers. */
+  headerCommSlot?: React.ReactNode;
 }
 
 interface OnlineLibraryResult {
@@ -158,6 +160,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   focusBookSeq,
   focusBookAutoRead,
   quickAction,
+  headerCommSlot,
 }) => {
   // ---- View routing ----
   const [view, setView] = useState<'home' | 'category' | 'detail' | 'shelf' | 'vocab' | 'admin'>('home');
@@ -2092,8 +2095,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             })}
           </nav>
 
-          {/* Zone 3: Quick Theme Switch + Primary Action (Import Any File) */}
+          {/* Zone 3: Top-Docked Communication + Quick Theme Switch + Primary Action (Import Any File) */}
           <div className="flex shrink-0 items-center gap-2">
+            {headerCommSlot}
             {onToggleTheme && (
               <button
                 type="button"

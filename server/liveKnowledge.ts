@@ -20,11 +20,11 @@ function cleanQuestionToTopic(raw: string): string {
   return raw
     .trim()
     .replace(
-      /^(请问一下|请问|帮我查一下|帮我查查|查一下|搜一下|我想知道|你知道|能不能告诉我|能告诉我|介绍一下|讲讲|说说|解释一下|什么是|什么叫|谁是|哪里是|为什么|怎么解释|who is|what is|what are|tell me about|explain)\s*/i,
+      /^(请问一下|请问|帮我查一下|帮我查查|查一下|搜一下|我想知道|你知道|能不能告诉我|能告诉我|告诉我|介绍一下|讲讲|说说|解释一下|什么是|什么叫|谁是|哪里是|为什么|怎么解释|who is|what is|what are|tell me about|explain)\s*/i,
       ''
     )
     .replace(
-      /(是谁写的|是哪个朝代的|是哪一年的|有多高|有多大|有多长|有多远|是什么意思|是什么|是谁|在哪里|在哪|哪里|吗|呢|呀|啊|吧|[？?！!。，,《》"'])/g,
+      /(一句话告诉我|用一句话告诉我|用一句话回答|一句话总结|一句话解释|简单告诉我|简单说一下|简短回答|详细说说|告诉我一下|告诉我|大约是多少|大概是多少|约是多少|是多少|有多快|有多重|有多高|有多大|有多长|有多远|是谁写的|是哪个朝代的|是哪一年的|是什么意思|是什么|是谁|在哪里|在哪|哪里|大约|大概|多少|吗|呢|呀|啊|吧|[？?！!。，,《》"'])/g,
       ' '
     )
     .replace(/\s+/g, ' ')
@@ -49,13 +49,34 @@ function summarizeExtract(rawExtract: string, maxSentences = 2, maxChars = 190):
   return sanitizeAiPlainReply(rawOut, { preserveCodeBlocks: false });
 }
 
+function isWikipediaPageRelevant(topic: string, title: string, extract: string): boolean {
+  const cleanTopic = topic.toLowerCase().trim();
+  const cleanTitle = title.toLowerCase().trim();
+  const intro = extract.slice(0, 160).toLowerCase();
+  if (!cleanTopic || !cleanTitle) return false;
+
+  // Reject unrelated fiction/character/episode lists unless the user asked about them
+  if (
+    /(角色列表|人物列表|登场人物|剧集列表|章节列表|list of .*characters|list of .*episodes)/i.test(cleanTitle) &&
+    !/(角色|人物|动漫|轻小说|番剧|剧集|character|episode)/i.test(cleanTopic)
+  ) {
+    return false;
+  }
+
+  if (cleanTitle.includes(cleanTopic) || cleanTopic.includes(cleanTitle)) return true;
+
+  const tokens = cleanTopic.split(/\s+/).filter((t) => t.length >= 2);
+  if (tokens.length === 0) return cleanTitle.includes(cleanTopic) || intro.includes(cleanTopic);
+  return tokens.some((tok) => cleanTitle.includes(tok) || intro.includes(tok));
+}
+
 async function queryWikipediaSingleTrip(topic: string, lang: 'zh' | 'en', isVoice: boolean): Promise<string | null> {
   if (!topic) return null;
   const host = lang === 'zh' ? 'zh.wikipedia.org' : 'en.wikipedia.org';
   const variantParam = lang === 'zh' ? '&variant=zh-cn' : '';
   const url =
     `https://${host}/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(topic)}` +
-    `&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&redirects=1${variantParam}&utf8=1&format=json`;
+    `&gsrlimit=4&prop=extracts&exintro=1&explaintext=1&redirects=1${variantParam}&utf8=1&format=json`;
 
   try {
     const res = await fetch(url, {
@@ -74,10 +95,13 @@ async function queryWikipediaSingleTrip(topic: string, lang: 'zh' | 'en', isVoic
       .filter((p) => typeof p?.extract === 'string' && p.extract.trim().length > 12)
       .sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
 
-    // Skip disambiguation pages ("可以指：" / "may refer to:")
-    const best =
-      pages.find((p) => !/(可以指|may refer to|消歧义)/i.test(p.extract.slice(0, 80))) ||
-      pages[0];
+    // Skip disambiguation pages and enforce strict topic relevance
+    const relevantPages = pages.filter(
+      (p) =>
+        !/(可以指|may refer to|消歧义)/i.test(p.extract.slice(0, 80)) &&
+        isWikipediaPageRelevant(topic, String(p.title || ''), p.extract)
+    );
+    const best = relevantPages[0];
     if (!best?.extract) return null;
 
     return summarizeExtract(best.extract, isVoice ? 2 : 3, isVoice ? 165 : 340);

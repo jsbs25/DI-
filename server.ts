@@ -5488,44 +5488,71 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     isHypotheticalOrDiscussion
   );
 
-  // 3. Optional Gemini function-calling path when GEMINI_API_KEY is configured
-  if (ai && ctx.intent.kind !== 'disagreement_or_correction') {
+  // Only attach heavy UI action tool schemas when the prompt actually hints at app control/memory/navigation;
+  // pure Q&A runs ~2-3x faster and avoids empty tool-only responses.
+  const promptNeedsActionTools =
+    !isHypotheticalOrDiscussion &&
+    (detTools.length > 0 ||
+      /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
+        cleanPrompt
+      ));
+
+  const actionToolDeclarations = AI_COMPANION_TOOLS.filter((t) => t.name !== 'set_companion_emotion');
+
+  // 3. Fast & accurate Gemini path when GEMINI_API_KEY is configured (also handles user corrections accurately)
+  if (ai) {
     try {
       const contents = [
-        ...ctx.mergedHistory.map((h) => ({
+        ...ctx.mergedHistory.slice(-10).map((h) => ({
           role: h.role === 'assistant' ? 'model' : 'user',
           parts: [{ text: h.content }],
         })),
         { role: 'user', parts: [{ text: cleanPrompt }] },
       ];
 
-      const callModel = (modelName: string) => {
+      const callModel = async (modelName: string) => {
         const isGemini4 = modelName.startsWith('gemini-4-');
-        const cfg: Record<string, any> = {
-          systemInstruction: buildCompanionSystemInstruction(
-            lang,
-            (pageContext && typeof pageContext === 'object' ? pageContext : null) as LivePageContextSummary | null,
-            ctx.recalledMemories
-          ),
-          thinkingConfig: {
-            thinkingLevel: isGemini4 ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
-          },
-          tools: [{ functionDeclarations: AI_COMPANION_TOOLS }],
-          maxOutputTokens: 512,
-        };
-        if (!isGemini4) {
-          cfg.temperature = ctx.intent.complexity === 'deep' ? 0.68 : 0.75;
-        }
-        return Promise.race([
-          ai.models.generateContent({
+        const supportsThinkingLevel = isGemini4 || modelName.startsWith('gemini-3.1-');
+        const needsDeeperThinking =
+          ctx.intent.complexity === 'deep' ||
+          /(?:证明|推导|算法|代码|bug|架构|比较|对比|为什么|原理|计算|方程|分析|翻译并解释|explain why|prove|debug|compare|analyze)/i.test(
+            cleanPrompt
+          );
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8500);
+        try {
+          const cfg: Record<string, any> = {
+            systemInstruction: buildCompanionSystemInstruction(
+              lang,
+              (pageContext && typeof pageContext === 'object' ? pageContext : null) as LivePageContextSummary | null,
+              ctx.recalledMemories
+            ),
+            abortSignal: controller.signal,
+          };
+          if (supportsThinkingLevel) {
+            cfg.thinkingConfig = {
+              thinkingLevel: isGemini4
+                ? needsDeeperThinking
+                  ? ThinkingLevel.MEDIUM
+                  : ThinkingLevel.LOW
+                : ThinkingLevel.MINIMAL,
+            };
+          }
+          if (promptNeedsActionTools && actionToolDeclarations.length > 0) {
+            cfg.tools = [{ functionDeclarations: actionToolDeclarations }];
+          }
+          if (!isGemini4) {
+            cfg.temperature = ctx.intent.complexity === 'deep' ? 0.35 : 0.55;
+            cfg.maxOutputTokens = 768;
+          }
+          return await ai.models.generateContent({
             model: modelName,
             contents,
             config: cfg,
-          }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error(`${modelName} timeout`)), 7500)
-          ),
-        ]);
+          });
+        } finally {
+          clearTimeout(timer);
+        }
       };
 
       const floatingStartedAt = Date.now();
@@ -5539,10 +5566,21 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
           ? floatingCfg.fallbackModel
           : UNIFIED_LITE_MODEL;
       const rawCandidates = Array.from(
-        new Set([configuredPrimary, configuredFallback, UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL])
+        new Set([
+          configuredPrimary,
+          configuredFallback,
+          UNIFIED_LITE_MODEL,
+          'gemini-3.5-flash-lite',
+          'gemini-3.5-flash',
+          'gemini-3-flash-preview',
+          UNIFIED_PRIMARY_MODEL,
+        ])
       );
       const companionCandidates = rawCandidates.filter((m) => !isGeminiModelInCooldown(m));
-      const finalCandidates = companionCandidates.length > 0 ? companionCandidates : [UNIFIED_LITE_MODEL];
+      const finalCandidates =
+        companionCandidates.length > 0
+          ? companionCandidates
+          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview'];
       let activeModel = finalCandidates[0];
       let response: any = null;
       let lastCompanionErr: any = null;
@@ -5651,52 +5689,74 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     let extractedEmotion: string | null = null;
     let extractedTools: Array<{ name: string; args: Record<string, unknown> }> = [];
 
+    let routerAttempted = false;
     if (detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion) {
       replyText = instantReply;
       activeModel = 'one-instant-companion';
     } else if (oneAiRouter.hasAnyUsableEngine()) {
+      routerAttempted = true;
       const unifiedMessages: UnifiedMessage[] = [];
       if (ctx.systemPrompt) unifiedMessages.push({ role: 'system', content: ctx.systemPrompt });
-      for (const h of ctx.mergedHistory) {
+      for (const h of ctx.mergedHistory.slice(-10)) {
         if (h?.content) unifiedMessages.push({ role: h.role, content: h.content });
       }
       unifiedMessages.push({ role: 'user', content: cleanPrompt });
-      const routed = await oneAiRouter.executeUnifiedTurn({
-        requestId: `comp_${Date.now().toString(36)}`,
-        userId: authUser?.id || null,
-        subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
-        userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
-        prompt: cleanPrompt,
-        messages: unifiedMessages,
-        mode: 'voice-agent',
-        hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
-        maxTokens: ctx.resolvedMaxTokens,
-        stream: false,
-      });
-      if (routed.success && routed.content.trim()) {
-        const sanitized = sanitizeCompanionReply(routed.content);
-        replyText = sanitized.cleanReply;
-        extractedEmotion = sanitized.extractedEmotion;
-        extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
-        activeModel = 'ONE AI';
+      const routerController = new AbortController();
+      const routerTimer = setTimeout(() => routerController.abort(), 9000);
+      try {
+        const routed = await oneAiRouter.executeUnifiedTurn({
+          requestId: `comp_${Date.now().toString(36)}`,
+          userId: authUser?.id || null,
+          subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
+          userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
+          prompt: cleanPrompt,
+          messages: unifiedMessages,
+          mode: 'voice-agent',
+          hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
+          maxTokens: ctx.resolvedMaxTokens,
+          stream: false,
+          signal: routerController.signal,
+          excludeProviders: ai ? ['gemini'] : undefined,
+        });
+        if (routed.success && routed.content.trim()) {
+          const sanitized = sanitizeCompanionReply(routed.content);
+          replyText = sanitized.cleanReply;
+          extractedEmotion = sanitized.extractedEmotion;
+          extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
+          activeModel = 'ONE AI';
+        }
+      } catch (routerErr: any) {
+        console.warn('[companion-turn] router timeout/error:', routerErr?.message || routerErr);
+      } finally {
+        clearTimeout(routerTimer);
       }
     }
 
-    if (!replyText && aiGateway.hasLiveEngine()) {
+    // Only call aiGateway if oneAiRouter was not already attempted (aiGateway internally delegates to oneAiRouter)
+    if (!replyText && !routerAttempted && aiGateway.hasLiveEngine()) {
       activeModel = aiGateway.getChatModelId();
-      const gwRes = await aiGateway.generateContent(
-        activeModel,
-        cleanPrompt,
-        ctx.systemPrompt,
-        undefined,
-        ctx.mergedHistory,
-        ctx.resolvedMaxTokens
-      );
-      if (gwRes.success && gwRes.content) {
-        const sanitized = sanitizeCompanionReply(gwRes.content);
-        replyText = sanitized.cleanReply;
-        extractedEmotion = sanitized.extractedEmotion;
-        extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
+      const gwController = new AbortController();
+      const gwTimer = setTimeout(() => gwController.abort(), 7500);
+      try {
+        const gwRes = await aiGateway.generateContent(
+          activeModel,
+          cleanPrompt,
+          ctx.systemPrompt,
+          undefined,
+          ctx.mergedHistory.slice(-10),
+          ctx.resolvedMaxTokens,
+          gwController.signal
+        );
+        if (gwRes.success && gwRes.content) {
+          const sanitized = sanitizeCompanionReply(gwRes.content);
+          replyText = sanitized.cleanReply;
+          extractedEmotion = sanitized.extractedEmotion;
+          extractedTools = isHypotheticalOrDiscussion ? [] : sanitized.extractedToolCalls;
+        }
+      } catch {
+        // fall through to context-aware fallback
+      } finally {
+        clearTimeout(gwTimer);
       }
     }
 
@@ -5752,6 +5812,468 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
       success: false,
       error: err?.message || 'Companion turn failed',
     });
+  }
+});
+
+// High-speed, high-accuracy SSE streaming companion endpoint for Floating ONE AI
+app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'], async (req, res) => {
+  const {
+    prompt,
+    lang = 'zh',
+    pageContext,
+    history,
+    sessionId: requestedSessionId,
+    profileKey: rawProfileKey,
+  } = req.body || {};
+
+  const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : '';
+  if (!cleanPrompt) {
+    return res.status(400).json({ success: false, error: 'Prompt is required' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof (res as any).flushHeaders === 'function') {
+    (res as any).flushHeaders();
+  }
+
+  let closed = false;
+  const reqAbortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      closed = true;
+      reqAbortController.abort();
+    }
+  });
+
+  const sendEvent = (payload: Record<string, unknown>) => {
+    if (closed || res.writableEnded) return;
+    try {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    } catch {
+      closed = true;
+    }
+  };
+
+  const authUser = getAuthUser(req);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined);
+  const histArray = normalizeConversationHistory(history);
+  const formattedPageContext = pageContext
+    ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
+    : undefined;
+
+  const ctx = prepareDialogueContext({
+    userId,
+    userDisplayName: authUser?.displayName || authUser?.username,
+    sessionId: typeof requestedSessionId === 'string' ? requestedSessionId : undefined,
+    channel: 'voice',
+    prompt: cleanPrompt,
+    mode: 'voice-agent',
+    clientHistory: histArray,
+    pageContext: formattedPageContext,
+  });
+
+  const isZh = lang === 'zh' || ctx.intent.isZh;
+  const isHypotheticalOrDiscussion = isConversationalFramingNotCommand(cleanPrompt, ctx.mergedHistory);
+
+  const finalizeStream = (payload: {
+    model: string;
+    reply: string;
+    emotion: string;
+    emotionIntensity: number;
+    emotionReason: string;
+    toolCalls: Array<{ name: string; args: Record<string, unknown> }>;
+    alreadyStreamed?: boolean;
+  }) => {
+    const cleanReply = sanitizeCompanionReply(payload.reply).cleanReply || payload.reply.trim();
+    if (!payload.alreadyStreamed && cleanReply) {
+      sendEvent({ type: 'delta', text: cleanReply });
+    }
+    const savedMemories = persistTurnAndExtractMemories({
+      ctx,
+      rawUserInput: cleanPrompt,
+      assistantReply: cleanReply,
+      modelLabel: payload.model,
+    });
+    sendEvent({
+      type: 'done',
+      success: true,
+      model: payload.model,
+      reply: cleanReply,
+      emotion: payload.emotion,
+      emotionIntensity: payload.emotionIntensity,
+      emotionReason: payload.emotionReason,
+      toolCalls: payload.toolCalls,
+      sessionId: ctx.session.id,
+      savedMemories,
+    });
+    if (!res.writableEnded) res.end();
+  };
+
+  try {
+    // 1. Instant deterministic precision solver (<1ms)
+    if (!cleanPrompt.includes('\n')) {
+      const exact = solvePrecisionQuery(ctx.intent.normalizedInput, isZh);
+      if (exact) {
+        return finalizeStream({
+          model: 'one-precision-solver',
+          reply: exact.answer,
+          emotion: 'focused',
+          emotionIntensity: 0.72,
+          emotionReason: isZh ? '精确计算' : 'Exact calculation',
+          toolCalls: [],
+        });
+      }
+    }
+
+    // 2. Explicit memory command / recall
+    if (ctx.intent.kind === 'memory_management') {
+      const memAns = await generateContextAwareFallbackReply(ctx, 'voice-agent');
+      return finalizeStream({
+        model: `one-${memAns.source}`,
+        reply: memAns.text,
+        emotion: 'happy',
+        emotionIntensity: 0.78,
+        emotionReason: getCompanionEmotionReason('happy', isZh),
+        toolCalls: [],
+      });
+    }
+
+    const { tools: detTools, instantReply } = extractDeterministicFallbackTools(
+      cleanPrompt,
+      ctx.intent.normalizedInput,
+      ctx.mergedHistory,
+      isZh,
+      isHypotheticalOrDiscussion
+    );
+
+    // 3. Instant crisp single UI action fast-path (<2ms)
+    if (detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion && cleanPrompt.length <= 24) {
+      return finalizeStream({
+        model: 'one-instant-companion',
+        reply: instantReply,
+        emotion: 'focused',
+        emotionIntensity: 0.76,
+        emotionReason: getCompanionEmotionReason('focused', isZh),
+        toolCalls: detTools,
+      });
+    }
+
+    const ai = getGeminiClient();
+    const promptNeedsActionTools =
+      !isHypotheticalOrDiscussion &&
+      (detTools.length > 0 ||
+        /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
+          cleanPrompt
+        ));
+    const actionToolDeclarations = AI_COMPANION_TOOLS.filter((t) => t.name !== 'set_companion_emotion');
+
+    // 4. Primary low-latency Gemini streaming path with strict per-attempt AbortController timeouts
+    if (ai) {
+      const floatingStartedAt = Date.now();
+      const floatingCfg = getBossAiModulesConfig().floating;
+      const configuredPrimary =
+        floatingCfg.textModel && floatingCfg.textModel !== 'one-ai-router'
+          ? floatingCfg.textModel
+          : UNIFIED_PRIMARY_MODEL;
+      const configuredFallback =
+        floatingCfg.fallbackModel && floatingCfg.fallbackModel !== 'one-ai-router'
+          ? floatingCfg.fallbackModel
+          : UNIFIED_LITE_MODEL;
+      const rawCandidates = Array.from(
+        new Set([
+          configuredPrimary,
+          configuredFallback,
+          UNIFIED_LITE_MODEL,
+          'gemini-3.5-flash-lite',
+          'gemini-3.5-flash',
+          'gemini-3-flash-preview',
+          UNIFIED_PRIMARY_MODEL,
+        ])
+      );
+      const companionCandidates = rawCandidates.filter((m) => !isGeminiModelInCooldown(m));
+      const finalCandidates =
+        companionCandidates.length > 0
+          ? companionCandidates
+          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview'];
+
+      const contents = [
+        ...ctx.mergedHistory.slice(-10).map((h) => ({
+          role: h.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: h.content }],
+        })),
+        { role: 'user', parts: [{ text: cleanPrompt }] },
+      ];
+
+      const needsDeeperThinking =
+        ctx.intent.complexity === 'deep' ||
+        /(?:证明|推导|算法|代码|bug|架构|比较|对比|为什么|原理|计算|方程|分析|翻译并解释|explain why|prove|debug|compare|analyze)/i.test(
+          cleanPrompt
+        );
+
+      if (floatingCfg.textProvider !== 'one-ai-router' && floatingCfg.textModel !== 'one-ai-router') {
+        for (const candidate of finalCandidates) {
+          if (closed) return;
+          const attemptController = new AbortController();
+          const onReqAbort = () => attemptController.abort();
+          reqAbortController.signal.addEventListener('abort', onReqAbort, { once: true });
+          let idleTimer: ReturnType<typeof setTimeout> | null = null;
+          let timedOutMsg = '';
+          const resetIdleTimer = (ms: number, label: string) => {
+            if (idleTimer) clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => {
+              timedOutMsg = `${candidate} ${label} timeout (${ms}ms)`;
+              attemptController.abort();
+            }, ms);
+          };
+          const hardTimer = setTimeout(() => {
+            timedOutMsg = `${candidate} total timeout (14000ms)`;
+            attemptController.abort();
+          }, 14_000);
+          resetIdleTimer(6000, 'first-token');
+
+          try {
+            const isGemini4 = candidate.startsWith('gemini-4-');
+            const supportsThinkingLevel = isGemini4 || candidate.startsWith('gemini-3.1-');
+            const cfg: Record<string, any> = {
+              systemInstruction: buildCompanionSystemInstruction(
+                lang,
+                (pageContext && typeof pageContext === 'object' ? pageContext : null) as LivePageContextSummary | null,
+                ctx.recalledMemories
+              ),
+              abortSignal: attemptController.signal,
+            };
+            if (supportsThinkingLevel) {
+              cfg.thinkingConfig = {
+                thinkingLevel: isGemini4
+                  ? needsDeeperThinking
+                    ? ThinkingLevel.MEDIUM
+                    : ThinkingLevel.LOW
+                  : ThinkingLevel.MINIMAL,
+              };
+            }
+            if (promptNeedsActionTools && actionToolDeclarations.length > 0) {
+              cfg.tools = [{ functionDeclarations: actionToolDeclarations }];
+            }
+            if (!isGemini4) {
+              cfg.temperature = ctx.intent.complexity === 'deep' ? 0.35 : 0.55;
+              cfg.maxOutputTokens = 768;
+            }
+
+            const stream = await ai.models.generateContentStream({
+              model: candidate,
+              contents,
+              config: cfg,
+            });
+
+            let streamedRaw = '';
+            let streamedCleanLen = 0;
+            const collectedCalls: Array<{ name?: string; args?: Record<string, unknown> }> = [];
+
+            for await (const chunk of stream) {
+              if (closed) return;
+              if (attemptController.signal.aborted) {
+                throw new Error(timedOutMsg || `${candidate} timeout`);
+              }
+              resetIdleTimer(6000, 'idle');
+              if (Array.isArray(chunk.functionCalls) && chunk.functionCalls.length > 0) {
+                collectedCalls.push(...chunk.functionCalls);
+              }
+              const piece = typeof chunk.text === 'string' ? chunk.text : '';
+              if (piece) {
+                streamedRaw += piece;
+                const cleanSoFar = sanitizeCompanionReply(streamedRaw).cleanReply;
+                if (cleanSoFar.length > streamedCleanLen) {
+                  const delta = cleanSoFar.slice(streamedCleanLen);
+                  streamedCleanLen = cleanSoFar.length;
+                  sendEvent({ type: 'delta', text: delta });
+                }
+              }
+            }
+
+            const clientToolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+            const serverResolvedFacts: string[] = [];
+            for (const c of collectedCalls) {
+              const name = c.name || '';
+              const args = (c.args || {}) as Record<string, unknown>;
+              if (name === 'recall_or_save_memory') {
+                const act = String(args.action || 'recall');
+                const queryOrContent = String(args.queryOrContent || '').trim();
+                if (act === 'save' && queryOrContent) {
+                  aiMemoryStore.upsertMemory({
+                    userId,
+                    category: 'fact',
+                    canonicalKey: `companion:${queryOrContent.slice(0, 16)}`,
+                    summary: queryOrContent,
+                    keywords: queryOrContent,
+                    confidence: 0.96,
+                    importance: 9,
+                    sourceSessionId: ctx.session.id,
+                    sourceQuote: cleanPrompt,
+                    replacesConflictingKey: true,
+                  });
+                }
+              } else if (name === 'lookup_live_knowledge') {
+                const q = String(args.query || '').trim();
+                const exact = q ? solvePrecisionQuery(q, isZh) : null;
+                if (exact) serverResolvedFacts.push(exact.answer);
+              } else if (name && name !== 'set_companion_emotion') {
+                if (
+                  isHypotheticalOrDiscussion &&
+                  (name === 'navigate_to_space' ||
+                    name === 'control_music_player' ||
+                    name === 'watch_cinema_video' ||
+                    name === 'open_book_action')
+                ) {
+                  continue;
+                }
+                clientToolCalls.push({ name, args });
+              }
+            }
+
+            const sanitizedFinal = sanitizeCompanionReply(streamedRaw || serverResolvedFacts[0] || '');
+            const mergedTools = isHypotheticalOrDiscussion
+              ? clientToolCalls
+              : mergeCompanionToolCalls(clientToolCalls, sanitizedFinal.extractedToolCalls);
+            const finalText =
+              sanitizedFinal.cleanReply ||
+              (mergedTools.length > 0 ? (isZh ? '好的，已经为你处理好。' : 'Done for you.') : '');
+
+            if (finalText) {
+              recordBossModuleAiEvent('floating', {
+                provider: 'Gemini',
+                model: candidate,
+                voice: floatingCfg.voiceName,
+                latencyMs: Date.now() - floatingStartedAt,
+                status: candidate === finalCandidates[0] ? 'ok' : 'fallback',
+              });
+              const resolvedEmotion =
+                sanitizedFinal.extractedEmotion || (mergedTools.length > 0 ? 'focused' : 'calm');
+              return finalizeStream({
+                model: candidate,
+                reply: finalText,
+                emotion: resolvedEmotion,
+                emotionIntensity: mergedTools.length > 0 ? 0.78 : 0.72,
+                emotionReason: getCompanionEmotionReason(resolvedEmotion, isZh),
+                toolCalls: mergedTools,
+                alreadyStreamed: streamedCleanLen > 0,
+              });
+            }
+          } catch (err: any) {
+            const effectiveErr = attemptController.signal.aborted && timedOutMsg ? new Error(timedOutMsg) : err;
+            recordGeminiModelFailure(candidate, effectiveErr);
+            console.warn('[companion-turn-stream] model fallback:', candidate, effectiveErr?.message || effectiveErr);
+          } finally {
+            if (idleTimer) clearTimeout(idleTimer);
+            clearTimeout(hardTimer);
+            reqAbortController.signal.removeEventListener('abort', onReqAbort);
+          }
+        }
+      }
+    }
+
+    // 5. Fallback router (live streaming + strict timeout, never duplicated through aiGateway)
+    let replyText = '';
+    let activeModel = 'ONE AI';
+    let routerStreamedLen = 0;
+    let routerAttempted = false;
+
+    if (oneAiRouter.hasAnyUsableEngine()) {
+      routerAttempted = true;
+      const unifiedMessages: UnifiedMessage[] = [];
+      if (ctx.systemPrompt) unifiedMessages.push({ role: 'system', content: ctx.systemPrompt });
+      for (const h of ctx.mergedHistory.slice(-10)) {
+        if (h?.content) unifiedMessages.push({ role: h.role, content: h.content });
+      }
+      unifiedMessages.push({ role: 'user', content: cleanPrompt });
+
+      const routerController = new AbortController();
+      const onReqAbort = () => routerController.abort();
+      reqAbortController.signal.addEventListener('abort', onReqAbort, { once: true });
+      const routerTimer = setTimeout(() => routerController.abort(), 11_000);
+      let routerRaw = '';
+
+      try {
+        const routed = await oneAiRouter.executeUnifiedTurn({
+          requestId: `comp_s_${Date.now().toString(36)}`,
+          userId: authUser?.id || null,
+          subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
+          userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
+          prompt: cleanPrompt,
+          messages: unifiedMessages,
+          mode: 'voice-agent',
+          hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
+          maxTokens: ctx.resolvedMaxTokens,
+          stream: true,
+          signal: routerController.signal,
+          excludeProviders: ai ? ['gemini'] : undefined,
+          onDelta: (piece: string) => {
+            if (closed || !piece) return;
+            routerRaw += piece;
+            const cleanSoFar = sanitizeCompanionReply(routerRaw).cleanReply;
+            if (cleanSoFar.length > routerStreamedLen) {
+              const delta = cleanSoFar.slice(routerStreamedLen);
+              routerStreamedLen = cleanSoFar.length;
+              sendEvent({ type: 'delta', text: delta });
+            }
+          },
+        });
+        if (routed.success && routed.content.trim()) {
+          replyText = sanitizeCompanionReply(routed.content).cleanReply;
+        }
+      } catch (routerErr: any) {
+        console.warn('[companion-turn-stream] router fallback timeout/error:', routerErr?.message || routerErr);
+      } finally {
+        clearTimeout(routerTimer);
+        reqAbortController.signal.removeEventListener('abort', onReqAbort);
+      }
+    }
+
+    if (!replyText && !routerAttempted && aiGateway.hasLiveEngine()) {
+      activeModel = aiGateway.getChatModelId();
+      const gwController = new AbortController();
+      const gwTimer = setTimeout(() => gwController.abort(), 8000);
+      try {
+        const gwRes = await aiGateway.generateContent(
+          activeModel,
+          cleanPrompt,
+          ctx.systemPrompt,
+          undefined,
+          ctx.mergedHistory.slice(-10),
+          ctx.resolvedMaxTokens,
+          gwController.signal
+        );
+        if (gwRes.success && gwRes.content) {
+          replyText = sanitizeCompanionReply(gwRes.content).cleanReply;
+        }
+      } catch {
+        // fall through to local context fallback
+      } finally {
+        clearTimeout(gwTimer);
+      }
+    }
+
+    if (!replyText) {
+      const fallback = await generateContextAwareFallbackReply(ctx, 'voice-agent');
+      replyText = sanitizeCompanionReply(fallback.text).cleanReply || instantReply || fallback.text;
+      activeModel = `one-${fallback.source}`;
+    }
+
+    return finalizeStream({
+      model: activeModel,
+      reply: replyText || (isZh ? '好的，我已收到。' : 'Got it.'),
+      emotion: detTools.length > 0 ? 'focused' : 'calm',
+      emotionIntensity: 0.72,
+      emotionReason: getCompanionEmotionReason(detTools.length > 0 ? 'focused' : 'calm', isZh),
+      toolCalls: isHypotheticalOrDiscussion ? [] : detTools,
+      alreadyStreamed: routerStreamedLen > 0,
+    });
+  } catch (err: any) {
+    sendEvent({ type: 'error', error: err?.message || 'Companion stream failed' });
+  } finally {
+    if (!res.writableEnded) res.end();
   }
 });
 
