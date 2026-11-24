@@ -37,16 +37,19 @@ import {
   LayoutGrid,
   List,
   Send,
+  Square,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
 import { EpubReader } from './EpubReader.tsx';
 import { AppleBookReader, type ReadingProgressDetail } from './AppleBookReader.tsx';
 import { PdfDocumentViewer } from '../browser/PdfDocumentViewer.tsx';
+import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
 import { getBookEmbedUrl, getBookPdfUrl, isRtlLanguage } from './bookEmbedUrl.ts';
 import { AdminLibrary } from './AdminLibrary.tsx';
 import { filterLibrarySearchResults, getLibrarySearchFilterOptions, LIBRARY_RIGHTS_FILTER_LABELS } from './searchFilters.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
+import { streamLibraryAi, type LibraryAiRecommendedBook } from '../../utils/libraryAiStream.ts';
 import {
   ensureOfflineProgressSyncListener,
   flushPendingProgressSync,
@@ -1797,20 +1800,41 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [spotlightSpeaking, setSpotlightSpeaking] = useState(false);
   const [detailAiQuestion, setDetailAiQuestion] = useState('');
-  const [detailAiAnswer, setDetailAiAnswer] = useState<string | null>(null);
+  const [detailAiTurns, setDetailAiTurns] = useState<Array<{ q: string; a: string; citedSections?: string[] }>>([]);
   const [detailAiLoading, setDetailAiLoading] = useState(false);
   const [detailAiError, setDetailAiError] = useState<string | null>(null);
   const [detailAiSpeaking, setDetailAiSpeaking] = useState(false);
+  const detailAiAbortRef = useRef<AbortController | null>(null);
   const [vocabSpeakingId, setVocabSpeakingId] = useState<string | null>(null);
 
+  // Cross-Book ONE AI Librarian Desk (跨书研读与智能荐书)
+  const [librarianOpen, setLibrarianOpen] = useState(false);
+  const [librarianInput, setLibrarianInput] = useState('');
+  const [librarianLoading, setLibrarianLoading] = useState(false);
+  const [librarianError, setLibrarianError] = useState<string | null>(null);
+  const [librarianTurns, setLibrarianTurns] = useState<
+    Array<{ q: string; a: string; recommendedBooks?: LibraryAiRecommendedBook[] }>
+  >([]);
+  const librarianAbortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
+    detailAiAbortRef.current?.abort();
+    detailAiAbortRef.current = null;
+    setDetailAiLoading(false);
     setDetailAiQuestion('');
-    setDetailAiAnswer(null);
+    setDetailAiTurns([]);
     setDetailAiError(null);
     setDetailAiSpeaking(false);
     stopExpressiveSpeech();
     setSpotlightSpeaking(false);
   }, [selectedBook?.id, view]);
+
+  useEffect(() => {
+    return () => {
+      detailAiAbortRef.current?.abort();
+      librarianAbortRef.current?.abort();
+    };
+  }, []);
 
   // Readwise-style `/` keyboard shortcut to jump directly into global library search
   useEffect(() => {
@@ -1935,51 +1959,162 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     [spotlightSpeaking, detailAiSpeaking, vocabSpeakingId]
   );
 
+  const handleStopDetailAi = useCallback(() => {
+    detailAiAbortRef.current?.abort();
+    detailAiAbortRef.current = null;
+    setDetailAiLoading(false);
+  }, []);
+
   const handleAskDetailAi = useCallback(
-    async (overridePrompt?: string) => {
+    async (overridePrompt?: string, actionOverride?: 'qa' | 'summarize' | 'quotes') => {
       if (!selectedBook) return;
       const q = (overridePrompt ?? detailAiQuestion).trim();
       if (!q) return;
+      detailAiAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAiAbortRef.current = controller;
       setDetailAiLoading(true);
       setDetailAiError(null);
-      try {
-        const chunks = (selectedBook.chapters || []).slice(0, 12).map((ch, idx) => ({
+      if (!overridePrompt) setDetailAiQuestion('');
+
+      const priorHistory = detailAiTurns.slice(-4).flatMap((t) => [
+        { role: 'user' as const, content: t.q },
+        { role: 'assistant' as const, content: t.a },
+      ]);
+      const turnIdx = detailAiTurns.length;
+      setDetailAiTurns((prev) => [...prev, { q, a: '' }]);
+
+      const chunks = (selectedBook.chapters || [])
+        .filter((ch) => Boolean(ch.content?.trim()))
+        .slice(0, 14)
+        .map((ch, idx) => ({
+          label: ch.title || `第 ${idx + 1} 章`,
           page: idx + 1,
           text: `${ch.title}\n${(ch.content || '').slice(0, 2200)}`,
         }));
-        const fallbackIntro = [
-          selectedBook.title,
-          selectedBook.author ? `作者：${selectedBook.author}` : '',
-          selectedBook.description ? `简介：${selectedBook.description}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
-        const res = await fetch('/api/library/ai/book-qa', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: selectedBook.title,
-            question: q,
-            currentPage: 1,
-            currentPageText: chunks[0]?.text || fallbackIntro,
-            bookChunks: chunks.length > 0 ? chunks : [{ page: 1, text: fallbackIntro }],
-            lang: lang === 'en' ? 'en' : 'zh',
-          }),
-        });
-        const data = await res.json();
-        if (res.ok && data?.success && data.answer) {
-          setDetailAiAnswer(String(data.answer).trim());
-          if (!overridePrompt) setDetailAiQuestion('');
-        } else {
-          setDetailAiError(data?.error || 'ONE AI 暂时无法解析这本书，请稍后重试。');
+      const fallbackIntro = [
+        selectedBook.title,
+        selectedBook.author ? `作者：${selectedBook.author}` : '',
+        selectedBook.description ? `简介：${selectedBook.description}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      await streamLibraryAi(
+        {
+          action: actionOverride || 'qa',
+          bookId: selectedBook.id,
+          bookTitle: selectedBook.title,
+          author: selectedBook.author,
+          scope: actionOverride === 'summarize' ? 'book' : undefined,
+          question: q,
+          currentSectionText: chunks[0]?.text || fallbackIntro,
+          fullBookChunks: chunks.length > 0 ? chunks : undefined,
+          history: actionOverride ? [] : priorHistory,
+          lang: lang === 'en' ? 'en' : 'zh',
+        },
+        {
+          signal: controller.signal,
+          onMeta: (meta) => {
+            if (!mountedRef.current || !meta.citedSections?.length) return;
+            setDetailAiTurns((prev) =>
+              prev.map((item, idx) => (idx === turnIdx ? { ...item, citedSections: meta.citedSections } : item))
+            );
+          },
+          onDelta: (_d, acc) => {
+            if (!mountedRef.current) return;
+            setDetailAiTurns((prev) =>
+              prev.map((item, idx) => (idx === turnIdx ? { ...item, a: acc } : item))
+            );
+          },
+          onDone: (res) => {
+            if (!mountedRef.current) return;
+            setDetailAiTurns((prev) =>
+              prev.map((item, idx) =>
+                idx === turnIdx
+                  ? { ...item, a: res.text, citedSections: res.citedSections.length ? res.citedSections : item.citedSections }
+                  : item
+              )
+            );
+          },
+          onError: (err) => {
+            if (!mountedRef.current) return;
+            setDetailAiError(err);
+            setDetailAiTurns((prev) => prev.filter((_, idx) => idx !== turnIdx || Boolean(prev[idx]?.a)));
+          },
         }
-      } catch {
-        setDetailAiError('网络连接波动，请稍后重试。');
-      } finally {
-        if (mountedRef.current) setDetailAiLoading(false);
+      );
+
+      if (mountedRef.current && detailAiAbortRef.current === controller) {
+        detailAiAbortRef.current = null;
+        setDetailAiLoading(false);
       }
     },
-    [selectedBook, detailAiQuestion, lang]
+    [selectedBook, detailAiQuestion, detailAiTurns, lang]
+  );
+
+  const handleStopLibrarian = useCallback(() => {
+    librarianAbortRef.current?.abort();
+    librarianAbortRef.current = null;
+    setLibrarianLoading(false);
+  }, []);
+
+  const handleAskLibrarian = useCallback(
+    async (overridePrompt?: string) => {
+      const q = (overridePrompt ?? librarianInput).trim();
+      if (!q) return;
+      setLibrarianOpen(true);
+      librarianAbortRef.current?.abort();
+      const controller = new AbortController();
+      librarianAbortRef.current = controller;
+      setLibrarianLoading(true);
+      setLibrarianError(null);
+      if (!overridePrompt) setLibrarianInput('');
+
+      const priorHistory = librarianTurns.slice(-4).flatMap((t) => [
+        { role: 'user' as const, content: t.q },
+        { role: 'assistant' as const, content: t.a },
+      ]);
+      const turnIdx = librarianTurns.length;
+      setLibrarianTurns((prev) => [...prev, { q, a: '' }]);
+
+      await streamLibraryAi(
+        {
+          action: 'librarian',
+          question: q,
+          history: priorHistory,
+          lang: lang === 'en' ? 'en' : 'zh',
+        },
+        {
+          signal: controller.signal,
+          onDelta: (_d, acc) => {
+            if (!mountedRef.current) return;
+            setLibrarianTurns((prev) =>
+              prev.map((item, idx) => (idx === turnIdx ? { ...item, a: acc } : item))
+            );
+          },
+          onDone: (res) => {
+            if (!mountedRef.current) return;
+            setLibrarianTurns((prev) =>
+              prev.map((item, idx) =>
+                idx === turnIdx ? { ...item, a: res.text, recommendedBooks: res.recommendedBooks } : item
+              )
+            );
+          },
+          onError: (err) => {
+            if (!mountedRef.current) return;
+            setLibrarianError(err);
+            setLibrarianTurns((prev) => prev.filter((_, idx) => idx !== turnIdx || Boolean(prev[idx]?.a)));
+          },
+        }
+      );
+
+      if (mountedRef.current && librarianAbortRef.current === controller) {
+        librarianAbortRef.current = null;
+        setLibrarianLoading(false);
+      }
+    },
+    [librarianInput, librarianTurns, lang]
   );
 
   const hasSearchResults =
@@ -2409,10 +2544,211 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     </React.Fragment>
                   ))}
                 </div>
-                <span className="hidden font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)] xl:inline">
-                  馆藏 {books.length} 部 · 书架 {shelf.length} 部 · 全本支持 ONE AI
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="hidden font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)] xl:inline">
+                    馆藏 {books.length} 部 · 书架 {shelf.length} 部
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLibrarianOpen((v) => !v)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition ${
+                      librarianOpen
+                        ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                        : 'border-[var(--color-one-border-strong)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)]'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span>{librarianOpen ? '收起 AI 馆长' : 'ONE AI 馆长 · 跨书研读'}</span>
+                  </button>
+                </div>
               </div>
+
+              {/* Collapsible Cross-Book ONE AI Librarian Desk */}
+              {librarianOpen && (
+                <div className={`mt-3 overflow-hidden rounded-2xl p-4 sm:p-5 ${glassSurface}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-one-border)] pb-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-one-text)]">
+                        <Sparkles className="h-4 w-4 shrink-0 text-[var(--color-one-accent)]" />
+                        <span className="font-serif">ONE AI 首席馆长 · 跨书研读与荐书</span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[var(--color-one-text-muted)]">
+                        通览全馆 {books.length} 部馆藏典籍，支持按心境荐书、跨书思想对比与专题阅读路线规划。
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {librarianLoading && (
+                        <button
+                          type="button"
+                          onClick={handleStopLibrarian}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--color-one-border-strong)] px-2.5 text-xs font-medium text-[var(--color-one-text)] whitespace-nowrap hover:border-[var(--color-one-accent)]"
+                        >
+                          <Square className="h-3 w-3 fill-current" />
+                          <span>停止</span>
+                        </button>
+                      )}
+                      {librarianTurns.length > 0 && !librarianLoading && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLibrarianTurns([]);
+                            setLibrarianError(null);
+                          }}
+                          className="cursor-pointer text-xs text-[var(--color-one-text-dim)] transition hover:text-[var(--color-one-text)] whitespace-nowrap"
+                        >
+                          清空对话
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Curator Quick Prompts */}
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--color-one-accent)]">
+                    {[
+                      { label: '今晚适合读什么书', q: '今晚想静心读半小时，请从馆藏中推荐 3 部最合适的典籍，并告诉我各自适合什么心境。' },
+                      { label: '对比《道德经》与《沉思录》', q: '请跨书对比馆藏中的《道德经》与《沉思录》，东西方古典哲学在安顿人心与面对动荡时有何异同？' },
+                      { label: '科学与计算经典路线', q: '请用馆藏中的科学史、宇宙学与人工智能书籍，为我设计一条循序渐进的跨学科阅读路线。' },
+                      { label: '东方古典智慧书单', q: '请串联馆藏里的东方哲学、兵法与唐诗典籍，推荐一份有层次感的精读顺序。' },
+                    ].map((preset, idx) => (
+                      <React.Fragment key={preset.label}>
+                        {idx > 0 && <span aria-hidden="true" className="text-[var(--color-one-border-strong)]">·</span>}
+                        <button
+                          type="button"
+                          disabled={librarianLoading}
+                          onClick={() => void handleAskLibrarian(preset.q)}
+                          className="cursor-pointer transition hover:underline disabled:opacity-50"
+                        >
+                          {preset.label}
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  </div>
+
+                  {/* Conversation Turns */}
+                  {librarianTurns.length > 0 && (
+                    <div className="mt-4 max-h-[420px] space-y-4 overflow-y-auto border-t border-[var(--color-one-border)] pt-4 pr-1">
+                      {librarianTurns.map((turn, idx) => (
+                        <div key={idx} className="space-y-2.5">
+                          <div className="rounded-xl bg-[var(--color-one-surface-soft)] px-3.5 py-2 text-xs font-medium text-[var(--color-one-text)]">
+                            问：{turn.q}
+                          </div>
+                          {turn.a ? (
+                            <div className="px-1">
+                              <CleanReadingProse text={turn.a} compact />
+                              {!librarianLoading && (
+                                <div className="mt-2 flex items-center justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleToggleExpressiveRead(
+                                        stripReadingSymbols(turn.a).slice(0, 600),
+                                        `librarian_${idx}`,
+                                        lang
+                                      )
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--color-one-accent)] hover:underline"
+                                  >
+                                    {vocabSpeakingId === `librarian_${idx}` ? (
+                                      <VolumeX className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Volume2 className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>{vocabSpeakingId === `librarian_${idx}` ? '停止朗读' : '人声朗读回复'}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 px-1 py-2 text-xs text-[var(--color-one-text-muted)]">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-one-accent)]" />
+                              <span>ONE AI 馆长正在翻阅馆藏总目…</span>
+                            </div>
+                          )}
+
+                          {/* Clickable Recommended Books from Catalog */}
+                          {turn.recommendedBooks && turn.recommendedBooks.length > 0 && (
+                            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                              {turn.recommendedBooks.map((rec) => {
+                                const fullBook = books.find((b) => b.id === rec.id);
+                                return (
+                                  <div
+                                    key={rec.id}
+                                    className="flex items-center gap-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-2.5"
+                                  >
+                                    <BookCoverThumb
+                                      src={rec.coverImage}
+                                      title={rec.title}
+                                      author={rec.author}
+                                      year={rec.year}
+                                      size="sm"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate font-serif text-xs font-semibold text-[var(--color-one-text)]">
+                                        {rec.title}
+                                      </div>
+                                      <div className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">
+                                        {rec.author} · {rec.chapterCount} 章
+                                      </div>
+                                      {fullBook && (
+                                        <div className="mt-1.5 flex items-center gap-2.5 text-[11px]">
+                                          <button
+                                            type="button"
+                                            onClick={() => void openShelfBook(fullBook)}
+                                            className="cursor-pointer font-medium text-[var(--color-one-accent)] hover:underline whitespace-nowrap"
+                                          >
+                                            立即开读
+                                          </button>
+                                          <span aria-hidden="true" className="text-[var(--color-one-border-strong)]">·</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => void openBookDetail(fullBook)}
+                                            className="cursor-pointer text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] whitespace-nowrap"
+                                          >
+                                            查看详情
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {librarianError && (
+                    <p className="mt-3 text-xs text-rose-500">{librarianError}</p>
+                  )}
+
+                  {/* Librarian Input */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleAskLibrarian();
+                    }}
+                    className="mt-3.5 flex items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={librarianInput}
+                      onChange={(e) => setLibrarianInput(e.target.value)}
+                      placeholder="向 ONE AI 馆长描述想读的主题、心情，或让馆长对比两部馆藏经典…"
+                      className="h-10 flex-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/60 px-3.5 text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={librarianLoading || !librarianInput.trim()}
+                      className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                    >
+                      {librarianLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                      <span>请教馆长</span>
+                    </button>
+                  </form>
+                </div>
+              )}
             </section>
 
             {/* Apple Books-Inspired "Reading Now / Curated Spotlight" Hero Card (hidden while searching) */}
@@ -2912,7 +3248,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 catalogLayout === 'grid' ? (
                   <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
                     {sortedHomeCatalogBooks.map((book) => (
-                      <BookCard key={book.id} book={book} onClick={() => openBookDetail(book)} />
+                      <BookCard
+                        key={book.id}
+                        book={book}
+                        onClick={() => openBookDetail(book)}
+                        onQuickRead={() => void openShelfBook(book)}
+                      />
                     ))}
                   </div>
                 ) : (
@@ -3012,7 +3353,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {books.map((book) => (
-              <BookCard key={book.id} book={book} onClick={() => openBookDetail(book)} />
+              <BookCard
+                key={book.id}
+                book={book}
+                onClick={() => openBookDetail(book)}
+                onQuickRead={() => void openShelfBook(book)}
+              />
             ))}
           </div>
           {books.length === 0 && <div className="py-16 text-center text-sm text-[var(--color-one-text-muted)]">该分类暂无书籍。</div>}
@@ -3142,7 +3488,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   {selectedBook.isbn && <MetaItem label="ISBN" value={selectedBook.isbn} />}
                   {selectedBook.language && <MetaItem label="语言" value={selectedBook.language.toUpperCase()} />}
                   {selectedBook.originalLanguage && <MetaItem label="原始语言" value={selectedBook.originalLanguage} />}
-                  <MetaItem label="篇幅结构" value={`${selectedBook.chapters.length} 章节`} />
+                  <MetaItem
+                    label="篇幅结构"
+                    value={
+                      selectedBook.estimatedMinutes
+                        ? `${selectedBook.chapters.length} 章节 · 约 ${selectedBook.estimatedMinutes} 分钟`
+                        : `${selectedBook.chapters.length} 章节`
+                    }
+                  />
                 </dl>
 
                 {selectedBook.description && (
@@ -3154,25 +3507,27 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </div>
                 )}
 
-                {/* Book-Scoped ONE AI Guide & Companion (Works on ALL Books & PDFs) */}
+                {/* Book-Scoped ONE AI Guide & Multi-Turn Streaming Q&A */}
                 <div className="mt-7 rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-one-text)]">
                       <Sparkles className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
-                      <span>ONE AI 全书导读与问答</span>
+                      <span>ONE AI 全书导读与流式问答</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--color-one-accent)]">
                       {[
-                        { label: '核心思想', q: '请用清晰精炼的结构提炼这本书最核心的思想与阅读价值。' },
-                        { label: '阅读导览', q: '请为初次阅读本书的读者生成一份循序渐进的阅读导览。' },
-                        { label: '作者与背景', q: '请介绍本书作者生平以及本书诞生的历史与文化背景。' },
+                        { label: '核心思想', q: '请用清晰精炼的结构提炼这本书最核心的思想与阅读价值。', action: 'qa' as const },
+                        { label: '全书脉络', q: '请梳理整本书的章节结构与思想递进脉络。', action: 'summarize' as const },
+                        { label: '经典金句', q: '请从本书中精选最值得收藏的原著金句并简要赏析。', action: 'quotes' as const },
+                        { label: '阅读导览', q: '请为初次阅读本书的读者生成一份循序渐进的阅读导览。', action: 'qa' as const },
+                        { label: '作者与背景', q: '请介绍本书作者生平以及本书诞生的历史与文化背景。', action: 'qa' as const },
                       ].map((preset, i) => (
                         <React.Fragment key={preset.label}>
                           {i > 0 && <span aria-hidden="true" className="text-[var(--color-one-border-strong)]">·</span>}
                           <button
                             type="button"
                             disabled={detailAiLoading}
-                            onClick={() => void handleAskDetailAi(preset.q)}
+                            onClick={() => void handleAskDetailAi(preset.q, preset.action)}
                             className="cursor-pointer transition hover:underline disabled:opacity-50"
                           >
                             {preset.label}
@@ -3193,38 +3548,72 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       type="text"
                       value={detailAiQuestion}
                       onChange={(e) => setDetailAiQuestion(e.target.value)}
-                      placeholder={`向 ONE AI 提问关于《${selectedBook.title}》的任何问题…`}
+                      placeholder={`向 ONE AI 提问关于《${selectedBook.title}》的任何问题（已自动检索全书正文）…`}
                       className="h-9 flex-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/60 px-3 text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none"
                     />
-                    <button
-                      type="submit"
-                      disabled={detailAiLoading || !detailAiQuestion.trim()}
-                      className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
-                    >
-                      {detailAiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                      <span>提问</span>
-                    </button>
+                    {detailAiLoading ? (
+                      <button
+                        type="button"
+                        onClick={handleStopDetailAi}
+                        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] px-3 text-xs font-medium text-[var(--color-one-text)] whitespace-nowrap"
+                      >
+                        <Square className="h-3 w-3 fill-current" />
+                        <span>停止</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        disabled={!detailAiQuestion.trim()}
+                        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>提问</span>
+                      </button>
+                    )}
                   </form>
 
                   {detailAiError && (
                     <p className="mt-2.5 text-xs text-rose-500">{detailAiError}</p>
                   )}
 
-                  {detailAiAnswer && (
-                    <div className="mt-3 border-t border-[var(--color-one-border)] pt-3">
-                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-one-text)]">
-                        {detailAiAnswer}
-                      </p>
-                      <div className="mt-2.5 flex items-center justify-end">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleExpressiveRead(detailAiAnswer, 'detail', lang)}
-                          className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:underline"
-                        >
-                          {detailAiSpeaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                          <span>{detailAiSpeaking ? '停止朗读回答' : '真情实感朗读回答'}</span>
-                        </button>
-                      </div>
+                  {detailAiTurns.length > 0 && (
+                    <div className="mt-3.5 space-y-4 border-t border-[var(--color-one-border)] pt-3.5">
+                      {detailAiTurns.map((turn, idx) => (
+                        <div key={idx} className="space-y-2">
+                          <div className="rounded-lg bg-[var(--color-one-bg)]/65 px-3 py-1.5 text-xs font-medium text-[var(--color-one-text)]">
+                            问：{turn.q}
+                          </div>
+                          {turn.citedSections && turn.citedSections.length > 0 && (
+                            <div className="px-1 text-[11px] text-[var(--color-one-text-dim)]">
+                              参考章节：{turn.citedSections.slice(0, 4).join(' · ')}
+                            </div>
+                          )}
+                          {turn.a ? (
+                            <div className="px-1">
+                              <CleanReadingProse text={turn.a} compact />
+                              {!detailAiLoading && idx === detailAiTurns.length - 1 && (
+                                <div className="mt-2 flex items-center justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleToggleExpressiveRead(stripReadingSymbols(turn.a), 'detail', lang)
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:underline"
+                                  >
+                                    {detailAiSpeaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                                    <span>{detailAiSpeaking ? '停止朗读回答' : '真情实感朗读回答'}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 px-1 py-2 text-xs text-[var(--color-one-text-muted)]">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-one-accent)]" />
+                              <span>ONE AI 正在检索全书章节并流式作答…</span>
+                            </div>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -3673,7 +4062,19 @@ function isSlowBlockedCoverHost(url?: string): boolean {
   return /images\.unsplash\.com|source\.unsplash\.com/i.test(url);
 }
 
-function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: string; size?: 'sm' | 'md' | 'lg' }) {
+function BookCoverThumb({
+  src,
+  title,
+  author,
+  year,
+  size = 'md',
+}: {
+  src?: string;
+  title: string;
+  author?: string;
+  year?: string;
+  size?: 'sm' | 'md' | 'lg';
+}) {
   const skipExternal = isSlowBlockedCoverHost(src);
   const [failed, setFailed] = useState(skipExternal);
   const [loaded, setLoaded] = useState(false);
@@ -3715,12 +4116,19 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
       {showFallback ? (
         <div
           dir={isAr ? 'rtl' : 'auto'}
-          className="flex h-full w-full flex-col justify-between p-4 text-left"
+          className={`flex h-full w-full flex-col justify-between text-left ${size === 'sm' ? 'p-1.5 pl-2.5' : 'p-4 pl-5'}`}
           style={{
             background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(8,12,20,0.94) 100%)`,
           }}
         >
-          <span className="h-[2px] w-7 rounded-full" style={{ backgroundColor: pal.accent }} />
+          <div className="flex items-center justify-between gap-1">
+            <span className="h-[2px] w-6 rounded-full" style={{ backgroundColor: pal.accent }} />
+            {year && size !== 'sm' && (
+              <span className="font-mono text-[9px] tabular-nums" style={{ color: pal.dim }}>
+                {year}
+              </span>
+            )}
+          </div>
           <span
             className={`line-clamp-4 font-serif font-semibold leading-snug ${
               size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-lg' : 'text-[13px]'
@@ -3730,10 +4138,10 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
             {title}
           </span>
           <span
-            className="text-[8.5px] uppercase tracking-[0.2em]"
+            className={`truncate ${size === 'sm' ? 'text-[7px]' : 'text-[10px]'}`}
             style={{ color: pal.dim }}
           >
-            WORLD LIBRARY
+            {author || 'Archival Edition'}
           </span>
         </div>
       ) : (
@@ -3763,50 +4171,82 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
 function BookCard({
   book,
   onClick,
+  onQuickRead,
   progress,
   formatHint,
 }: {
   book: Book;
   onClick: () => void;
+  onQuickRead?: () => void;
   progress?: number;
   formatHint?: string;
 }) {
   const isAr = book.language === 'ar' || /[\u0600-\u06FF]/.test(book.title || '');
+  const chapterCount = book.chapters?.length || 0;
   const metaText = [
-    formatHint || (book.formatType === 'text' ? '电子版' : book.formatType === 'pdf' ? 'PDF' : ''),
+    chapterCount > 0 ? `${chapterCount} 章` : formatHint || (book.formatType === 'pdf' ? 'PDF' : ''),
+    book.estimatedMinutes ? `约 ${book.estimatedMinutes} 分钟` : '',
     book.language ? book.language.toUpperCase() : '',
   ]
     .filter(Boolean)
     .join(' · ');
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`打开《${book.title}》`}
-      className="group flex w-full cursor-pointer flex-col text-left focus-visible:outline-none"
-    >
+    <div className="group flex w-full flex-col text-left">
       <div className="relative w-full transition-transform duration-200 ease-out group-hover:-translate-y-1">
-        <BookCoverThumb src={book.coverImage} title={book.title} size="md" />
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={`查看《${book.title}》详情`}
+          className="block w-full cursor-pointer text-left focus-visible:outline-none"
+        >
+          <BookCoverThumb
+            src={book.coverImage}
+            title={book.title}
+            author={book.author}
+            year={book.year}
+            size="md"
+          />
+        </button>
+        {onQuickRead && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickRead();
+            }}
+            aria-label={`立即开读《${book.title}》`}
+            className="absolute right-2 bottom-2 z-20 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-slate-950/82 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md backdrop-blur-md transition-opacity duration-200 hover:bg-[var(--color-one-accent)] group-hover:opacity-100 focus-visible:opacity-100 whitespace-nowrap"
+          >
+            <BookOpen className="h-3 w-3 shrink-0" />
+            <span>开读</span>
+          </button>
+        )}
         {typeof progress === 'number' && progress > 0 && (
           <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
             <div className="h-full bg-[var(--color-one-accent)]" style={{ width: `${Math.min(100, progress)}%` }} />
           </div>
         )}
       </div>
-      <h3
-        dir={isAr ? 'rtl' : 'auto'}
-        className={`mt-2.5 line-clamp-2 font-serif text-[13.5px] font-semibold leading-snug text-[var(--color-one-text)] transition-colors group-hover:text-[var(--color-one-accent)] ${
-          isAr ? 'text-[14.5px]' : ''
-        }`}
+      <button
+        type="button"
+        onClick={onClick}
+        className="mt-2.5 block w-full cursor-pointer text-left focus-visible:outline-none"
       >
-        {book.title}
-      </h3>
-      <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--color-one-text-muted)]">{book.author}</p>
-      {metaText && (
-        <p className="mt-0.5 text-[10.5px] tracking-wide text-[var(--color-one-text-dim)]">{metaText}</p>
-      )}
-    </button>
+        <h3
+          dir={isAr ? 'rtl' : 'auto'}
+          className={`line-clamp-2 font-serif text-[13.5px] font-semibold leading-snug text-[var(--color-one-text)] transition-colors group-hover:text-[var(--color-one-accent)] ${
+            isAr ? 'text-[14.5px]' : ''
+          }`}
+        >
+          {book.title}
+        </h3>
+        <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--color-one-text-muted)]">{book.author}</p>
+        {metaText && (
+          <p className="mt-0.5 text-[10.5px] tracking-wide tabular-nums text-[var(--color-one-text-dim)]">{metaText}</p>
+        )}
+      </button>
+    </div>
   );
 }
 

@@ -26,11 +26,13 @@ import {
   Focus,
   Play,
   Pause,
+  Square,
 } from 'lucide-react';
 import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, Language } from '../../types/index.ts';
 import { isRtlLanguage } from './bookEmbedUrl.ts';
 import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
 import { speakSpiritReply, stopSpiritSpeech } from '../../agent/agentClient.ts';
+import { streamLibraryAi } from '../../utils/libraryAiStream.ts';
 
 import {
   loadBookProgress,
@@ -654,18 +656,22 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   const [aiCitation, setAiCitation] = useState<BookAnnotation['citation'] | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
-  // Unified ONE AI Panel ("AI 精讲 / 全书问答 / AI 总结")
+  // Unified ONE AI Reading Studio ("精讲 / 问答 / 总结 / 金句 / 考测" — real-time SSE streaming)
   const [pageAiOpen, setPageAiOpen] = useState(false);
-  const [pageAiTab, setPageAiTab] = useState<'explain' | 'qa' | 'summary'>('explain');
+  const [pageAiTab, setPageAiTab] = useState<'explain' | 'qa' | 'summary' | 'quotes' | 'quiz'>('explain');
   const [pageAiLoading, setPageAiLoading] = useState(false);
   const [pageAiAnswer, setPageAiAnswer] = useState('');
   const [pageAiError, setPageAiError] = useState('');
   const [pageAiQuestion, setPageAiQuestion] = useState('');
   const [pageAiKey, setPageAiKey] = useState('');
-  const [bookQaHistory, setBookQaHistory] = useState<Array<{ q: string; a: string }>>([]);
+  const [pageAiLens, setPageAiLens] = useState<'standard' | 'simple' | 'metaphor' | 'background'>('standard');
+  const [bookQaHistory, setBookQaHistory] = useState<Array<{ q: string; a: string; citedSections?: string[] }>>([]);
   const [summaryText, setSummaryText] = useState('');
+  const [quotesText, setQuotesText] = useState('');
+  const [quizHistory, setQuizHistory] = useState<Array<{ role: 'assistant' | 'user'; text: string }>>([]);
   const [inlineTranslation, setInlineTranslation] = useState<{ loading: boolean; text: string } | null>(null);
   const [vocabSavedWord, setVocabSavedWord] = useState<string | null>(null);
+  const pageAiAbortRef = useRef<AbortController | null>(null);
 
   // Tap-Any-Word AI Dictionary Card ("点一个不会的单词点开自动查")
   const [lookupWord, setLookupWord] = useState<string | null>(null);
@@ -1668,7 +1674,10 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          bookId: book.id,
           title: `${book.title} · ${activeChapter.title}`,
+          chapterTitle: activeChapter.title,
+          chapterIndex,
           passage,
           pageNumber: spreadLeftIdx + 1,
           lang: isZh ? 'zh' : 'en',
@@ -1736,42 +1745,120 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     chapterIndex >= chapters.length - 1 &&
     (effectiveLayout === 'scroll' || spreadLeftIdx + (effectiveLayout === 'spread' ? 2 : 1) >= pages.length);
 
-  const handleExplainCurrentPage = useCallback(
-    async (customQuestion?: string, overridePassage?: string) => {
-      const pageContent = (overridePassage || currentVisiblePageText).trim() || activeChapter.title;
-      setPageAiOpen(true);
-      setPageAiTab('explain');
-      setPageAiLoading(true);
-      setPageAiError('');
-      const q = typeof customQuestion === 'string' ? customQuestion.trim() : '';
+  const handleStopPageAi = useCallback(() => {
+    pageAiAbortRef.current?.abort();
+    pageAiAbortRef.current = null;
+    setPageAiLoading(false);
+  }, []);
 
+  const beginPageAiStream = useCallback(() => {
+    pageAiAbortRef.current?.abort();
+    const controller = new AbortController();
+    pageAiAbortRef.current = controller;
+    setPageAiLoading(true);
+    setPageAiError('');
+    return controller;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      pageAiAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleSaveAiNote = useCallback(
+    async (aiContent: string, label: string) => {
+      const cleanAi = stripReadingSymbols(aiContent).trim();
+      if (!cleanAi) return;
+      const excerpt = (selectedText.trim() || currentVisiblePageText.trim() || activeChapter.title).slice(0, 260);
       try {
-        const res = await fetch('/api/library/ai/deep-explain', {
+        const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: `${book.title} · ${activeChapter.title}`,
-            passage: pageContent,
-            pageNumber: spreadLeftIdx + 1,
-            question: q || undefined,
-            lang: isZh ? 'zh' : 'en',
+            chapterId: activeChapter.id,
+            selectedText: excerpt,
+            note: `${label} · ${activeChapter.title}`,
+            aiExplanation: cleanAi.slice(0, 4000),
+            color: 'blue',
+            kind: 'note',
+            pageIndex: spreadLeftIdx,
           }),
         });
         const data = await res.json();
-        if (data?.success && data.explanation) {
-          setPageAiAnswer(data.explanation);
-          setPageAiKey(currentPageKey);
-          if (q) setPageAiQuestion('');
+        if (data?.success && data.annotation) {
+          const next = [data.annotation, ...annotations];
+          setAnnotations(next);
+          onAnnotationsChange?.(next);
+          flashToast(isZh ? '已将 AI 研读笔记存入本书笔记库' : 'Saved AI insight to notes');
         } else {
-          setPageAiError(data?.error || (isZh ? 'AI 精讲暂时不可用，请稍后重试。' : 'Could not explain this page.'));
+          flashToast(isZh ? '笔记保存失败，请稍后重试' : 'Failed to save note');
         }
       } catch {
-        setPageAiError(isZh ? '网络波动，请稍后重试。' : 'Network error.');
-      } finally {
+        flashToast(isZh ? '笔记保存失败，请稍后重试' : 'Failed to save note');
+      }
+    },
+    [activeChapter.id, activeChapter.title, annotations, book.id, currentVisiblePageText, flashToast, isZh, onAnnotationsChange, selectedText, spreadLeftIdx]
+  );
+
+  const handleCopyAiText = useCallback(
+    (text: string) => {
+      const clean = stripReadingSymbols(text).trim();
+      if (!clean) return;
+      navigator.clipboard?.writeText(clean).then(
+        () => flashToast(isZh ? '已复制纯净文本' : 'Copied'),
+        () => flashToast(isZh ? '复制失败' : 'Copy failed')
+      );
+    },
+    [flashToast, isZh]
+  );
+
+  const handleExplainCurrentPage = useCallback(
+    async (
+      customQuestion?: string,
+      overridePassage?: string,
+      lensOverride?: 'standard' | 'simple' | 'metaphor' | 'background'
+    ) => {
+      const pageContent = (overridePassage || currentVisiblePageText).trim() || activeChapter.title;
+      const activeLens = lensOverride || pageAiLens;
+      if (lensOverride) setPageAiLens(lensOverride);
+      setPageAiOpen(true);
+      setPageAiTab('explain');
+      setPageAiAnswer('');
+      const controller = beginPageAiStream();
+      const q = typeof customQuestion === 'string' ? customQuestion.trim() : '';
+
+      await streamLibraryAi(
+        {
+          action: 'explain',
+          bookId: book.id,
+          bookTitle: book.title,
+          author: book.author,
+          chapterTitle: activeChapter.title,
+          chapterIndex,
+          pageNumber: spreadLeftIdx + 1,
+          passage: pageContent,
+          question: q || undefined,
+          lens: activeLens,
+          lang: isZh ? 'zh' : 'en',
+        },
+        {
+          signal: controller.signal,
+          onDelta: (_d, acc) => setPageAiAnswer(acc),
+          onDone: (res) => {
+            setPageAiAnswer(res.text);
+            setPageAiKey(currentPageKey);
+            if (q) setPageAiQuestion('');
+          },
+          onError: (err) => setPageAiError(err),
+        }
+      );
+      if (pageAiAbortRef.current === controller) {
+        pageAiAbortRef.current = null;
         setPageAiLoading(false);
       }
     },
-    [activeChapter.title, book.title, currentPageKey, currentVisiblePageText, isZh, spreadLeftIdx]
+    [activeChapter.title, beginPageAiStream, book.author, book.id, book.title, chapterIndex, currentPageKey, currentVisiblePageText, isZh, pageAiLens, spreadLeftIdx]
   );
 
   const handleBookQa = useCallback(
@@ -1780,77 +1867,208 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       if (!q) return;
       setPageAiOpen(true);
       setPageAiTab('qa');
-      setPageAiLoading(true);
-      setPageAiError('');
-      try {
-        const allChunks = chapters.map((ch, idx) => ({
-          page: idx + 1,
-          text: `${ch.title}\n${(ch.content || '').slice(0, 2600)}`,
-        }));
-        const res = await fetch('/api/library/ai/book-qa', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: book.title,
-            question: q,
-            currentPage: chapterIndex + 1,
-            currentPageText: currentVisiblePageText,
-            bookChunks: allChunks,
-            lang: isZh ? 'zh' : 'en',
-          }),
-        });
-        const data = await res.json();
-        if (data?.success && data.answer) {
-          setBookQaHistory((prev) => [...prev, { q, a: data.answer }]);
-          setPageAiQuestion('');
-        } else {
-          setPageAiError(data?.error || '全书问答暂时不可用。');
+      setPageAiQuestion('');
+      const controller = beginPageAiStream();
+
+      const priorHistory = bookQaHistory.slice(-4).flatMap((turn) => [
+        { role: 'user' as const, content: turn.q },
+        { role: 'assistant' as const, content: turn.a },
+      ]);
+      const turnIdx = bookQaHistory.length;
+      setBookQaHistory((prev) => [...prev, { q, a: '' }]);
+
+      const allChunks = chapters.map((ch, idx) => ({
+        label: ch.title || `第 ${idx + 1} 章`,
+        page: idx + 1,
+        text: `${ch.title}\n${(ch.content || '').slice(0, 2600)}`,
+      }));
+
+      await streamLibraryAi(
+        {
+          action: 'qa',
+          bookId: book.id,
+          bookTitle: book.title,
+          author: book.author,
+          chapterTitle: activeChapter.title,
+          chapterIndex,
+          question: q,
+          currentSectionText: currentVisiblePageText,
+          fullBookChunks: allChunks,
+          history: priorHistory,
+          lang: isZh ? 'zh' : 'en',
+        },
+        {
+          signal: controller.signal,
+          onMeta: (meta) => {
+            if (meta.citedSections?.length) {
+              setBookQaHistory((prev) =>
+                prev.map((item, idx) => (idx === turnIdx ? { ...item, citedSections: meta.citedSections } : item))
+              );
+            }
+          },
+          onDelta: (_d, acc) => {
+            setBookQaHistory((prev) =>
+              prev.map((item, idx) => (idx === turnIdx ? { ...item, a: acc } : item))
+            );
+          },
+          onDone: (res) => {
+            setBookQaHistory((prev) =>
+              prev.map((item, idx) =>
+                idx === turnIdx
+                  ? { ...item, a: res.text, citedSections: res.citedSections.length ? res.citedSections : item.citedSections }
+                  : item
+              )
+            );
+          },
+          onError: (err) => {
+            setPageAiError(err);
+            setBookQaHistory((prev) => prev.filter((_, idx) => idx !== turnIdx || Boolean(prev[idx]?.a)));
+          },
         }
-      } catch {
-        setPageAiError('网络波动，请稍后重试。');
-      } finally {
+      );
+      if (pageAiAbortRef.current === controller) {
+        pageAiAbortRef.current = null;
         setPageAiLoading(false);
       }
     },
-    [book.title, chapterIndex, chapters, currentVisiblePageText, isZh]
+    [activeChapter.title, beginPageAiStream, book.author, book.id, book.title, bookQaHistory, chapterIndex, chapters, currentVisiblePageText, isZh]
   );
 
   const handleSummarize = useCallback(
     async (scope: 'paragraph' | 'chapter' | 'book') => {
       setPageAiOpen(true);
       setPageAiTab('summary');
-      setPageAiLoading(true);
-      setPageAiError('');
+      setSummaryText('');
+      const controller = beginPageAiStream();
       const content =
         scope === 'paragraph'
           ? (selectedText.trim() || currentVisiblePageText)
           : scope === 'chapter'
             ? `${activeChapter.title}\n${activeChapter.content || ''}`
-            : chapters.map((ch) => `【${ch.title}】\n${(ch.content || '').slice(0, 900)}`).join('\n\n');
-      try {
-        const res = await fetch('/api/library/ai/summarize', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: book.title,
-            scope,
-            content: content.slice(0, 14000),
-            lang: isZh ? 'zh' : 'en',
-          }),
-        });
-        const data = await res.json();
-        if (data?.success && data.summary) {
-          setSummaryText(data.summary);
-        } else {
-          setPageAiError(data?.error || '总结生成失败。');
+            : chapters.map((ch) => `【${ch.title}】\n${(ch.content || '').slice(0, 1000)}`).join('\n\n');
+
+      await streamLibraryAi(
+        {
+          action: 'summarize',
+          bookId: book.id,
+          bookTitle: book.title,
+          author: book.author,
+          chapterTitle: activeChapter.title,
+          chapterIndex,
+          scope,
+          passage: content.slice(0, 14000),
+          lang: isZh ? 'zh' : 'en',
+        },
+        {
+          signal: controller.signal,
+          onDelta: (_d, acc) => setSummaryText(acc),
+          onDone: (res) => setSummaryText(res.text),
+          onError: (err) => setPageAiError(err),
         }
-      } catch {
-        setPageAiError('网络波动，请稍后重试。');
-      } finally {
+      );
+      if (pageAiAbortRef.current === controller) {
+        pageAiAbortRef.current = null;
         setPageAiLoading(false);
       }
     },
-    [activeChapter.content, activeChapter.title, book.title, chapters, currentVisiblePageText, isZh, selectedText]
+    [activeChapter.content, activeChapter.title, beginPageAiStream, book.author, book.id, book.title, chapterIndex, chapters, currentVisiblePageText, isZh, selectedText]
+  );
+
+  const handleExtractQuotes = useCallback(
+    async (wholeBook = false) => {
+      setPageAiOpen(true);
+      setPageAiTab('quotes');
+      setQuotesText('');
+      const controller = beginPageAiStream();
+      const source = wholeBook
+        ? chapters.map((ch) => `【${ch.title}】\n${(ch.content || '').slice(0, 1200)}`).join('\n\n')
+        : `${activeChapter.title}\n${activeChapter.content || currentVisiblePageText}`;
+
+      await streamLibraryAi(
+        {
+          action: 'quotes',
+          bookId: book.id,
+          bookTitle: book.title,
+          author: book.author,
+          chapterTitle: wholeBook ? (isZh ? '全书精选' : 'Whole Book') : activeChapter.title,
+          chapterIndex,
+          passage: source.slice(0, 11000),
+          lang: isZh ? 'zh' : 'en',
+        },
+        {
+          signal: controller.signal,
+          onDelta: (_d, acc) => setQuotesText(acc),
+          onDone: (res) => setQuotesText(res.text),
+          onError: (err) => setPageAiError(err),
+        }
+      );
+      if (pageAiAbortRef.current === controller) {
+        pageAiAbortRef.current = null;
+        setPageAiLoading(false);
+      }
+    },
+    [activeChapter.content, activeChapter.title, beginPageAiStream, book.author, book.id, book.title, chapterIndex, chapters, currentVisiblePageText, isZh]
+  );
+
+  const handleQuizAction = useCallback(
+    async (userAnswer?: string) => {
+      setPageAiOpen(true);
+      setPageAiTab('quiz');
+      const controller = beginPageAiStream();
+      const cleanAns = typeof userAnswer === 'string' ? userAnswer.trim() : '';
+      if (cleanAns) setPageAiQuestion('');
+
+      const priorHistory = quizHistory.slice(-6).map((item) => ({
+        role: item.role,
+        content: item.text,
+      }));
+
+      let assistantIdx = 0;
+      if (cleanAns) {
+        assistantIdx = quizHistory.length + 1;
+        setQuizHistory((prev) => [...prev, { role: 'user', text: cleanAns }, { role: 'assistant', text: '' }]);
+      } else {
+        assistantIdx = 0;
+        setQuizHistory([{ role: 'assistant', text: '' }]);
+      }
+
+      await streamLibraryAi(
+        {
+          action: 'quiz',
+          bookId: book.id,
+          bookTitle: book.title,
+          author: book.author,
+          chapterTitle: activeChapter.title,
+          chapterIndex,
+          passage: (currentVisiblePageText || activeChapter.content || '').slice(0, 8000),
+          question: cleanAns || undefined,
+          history: cleanAns ? priorHistory : [],
+          lang: isZh ? 'zh' : 'en',
+        },
+        {
+          signal: controller.signal,
+          onDelta: (_d, acc) => {
+            setQuizHistory((prev) =>
+              prev.map((item, idx) => (idx === assistantIdx ? { ...item, text: acc } : item))
+            );
+          },
+          onDone: (res) => {
+            setQuizHistory((prev) =>
+              prev.map((item, idx) => (idx === assistantIdx ? { ...item, text: res.text } : item))
+            );
+          },
+          onError: (err) => {
+            setPageAiError(err);
+            setQuizHistory((prev) => prev.filter((_, idx) => idx !== assistantIdx || Boolean(prev[idx]?.text)));
+          },
+        }
+      );
+      if (pageAiAbortRef.current === controller) {
+        pageAiAbortRef.current = null;
+        setPageAiLoading(false);
+      }
+    },
+    [activeChapter.content, activeChapter.title, beginPageAiStream, book.author, book.id, book.title, chapterIndex, currentVisiblePageText, isZh, quizHistory]
   );
 
   const handleInlineTranslate = useCallback(
@@ -1863,6 +2081,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            bookId: book.id,
             text: clean,
             targetLang: isZh ? 'zh' : 'en',
             bookTitle: book.title,
@@ -1877,7 +2096,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         setInlineTranslation({ loading: false, text: '网络波动，请稍后重试。' });
       }
     },
-    [book.title, isZh]
+    [book.id, book.title, isZh]
   );
 
   const handleSaveToVocabulary = useCallback(async () => {
@@ -3861,133 +4080,437 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           )}
         </main>
 
-        {/* Right-Side Unified ONE AI Side Sheet (AI 精讲 / 全书问答 / AI 总结) */}
-        {pageAiOpen && (
-          <aside
-            className="absolute inset-y-0 right-0 z-40 flex w-[min(94vw,400px)] flex-col shadow-2xl backdrop-blur-2xl lg:static lg:w-[390px] lg:shadow-none"
-            style={{
-              backgroundColor: theme.popoverBg,
-              borderLeft: `1px solid ${theme.border}`,
-              color: theme.ink,
-            }}
-          >
-            <div className="flex items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${theme.border}` }}>
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-sky-400" />
-                <div className="text-xs font-semibold">ONE AI 智能阅读</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPageAiOpen(false)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg cursor-pointer opacity-70 hover:opacity-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        {/* Right-Side Unified ONE AI Reading Studio (精讲 / 问答 / 总结 / 金句 / 考测 — Streaming SSE) */}
+        {pageAiOpen && (() => {
+          const activeSaveText =
+            pageAiTab === 'explain'
+              ? pageAiAnswer
+              : pageAiTab === 'summary'
+                ? summaryText
+                : pageAiTab === 'quotes'
+                  ? quotesText
+                  : pageAiTab === 'qa'
+                    ? bookQaHistory[bookQaHistory.length - 1]?.a || ''
+                    : quizHistory.filter((m) => m.role === 'assistant').slice(-1)[0]?.text || '';
+          const activeSaveLabel =
+            pageAiTab === 'explain'
+              ? 'AI 精讲'
+              : pageAiTab === 'summary'
+                ? 'AI 提要'
+                : pageAiTab === 'quotes'
+                  ? '金句摘录'
+                  : pageAiTab === 'qa'
+                    ? '全书问答'
+                    : '精读考测';
 
-            {/* 3-Tab Switcher */}
-            <div className="grid grid-cols-3 gap-1 px-3 py-2" style={{ borderBottom: `1px solid ${theme.border}` }}>
-              {[
-                { id: 'explain' as const, label: 'AI 精讲' },
-                { id: 'qa' as const, label: '全书问答' },
-                { id: 'summary' as const, label: 'AI 总结' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setPageAiTab(t.id)}
-                  className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium transition"
-                  style={{
-                    backgroundColor: pageAiTab === t.id ? theme.accent : 'transparent',
-                    color: pageAiTab === t.id ? '#041225' : theme.muted,
-                  }}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-4 py-3.5 text-xs leading-relaxed">
-              {pageAiTab === 'summary' && (
-                <div className="mb-3 grid grid-cols-3 gap-1.5">
-                  <button type="button" disabled={pageAiLoading} onClick={() => void handleSummarize('paragraph')} className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium disabled:opacity-40" style={{ border: `1px solid ${theme.border}` }}>本段总结</button>
-                  <button type="button" disabled={pageAiLoading} onClick={() => void handleSummarize('chapter')} className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium disabled:opacity-40" style={{ border: `1px solid ${theme.border}` }}>本章总结</button>
-                  <button type="button" disabled={pageAiLoading} onClick={() => void handleSummarize('book')} className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium disabled:opacity-40" style={{ border: `1px solid ${theme.border}` }}>全书总结</button>
+          return (
+            <aside
+              className="absolute inset-y-0 right-0 z-40 flex w-[min(94vw,420px)] flex-col shadow-2xl backdrop-blur-2xl lg:static lg:w-[408px] lg:shadow-none"
+              style={{
+                backgroundColor: theme.popoverBg,
+                borderLeft: `1px solid ${theme.border}`,
+                color: theme.ink,
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${theme.border}` }}>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accent }} />
+                    <span className="truncate">{isZh ? 'ONE AI 伴读工作室' : 'ONE AI Reading Studio'}</span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px]" style={{ color: theme.muted }}>
+                    {activeChapter.title}
+                  </div>
                 </div>
-              )}
-
-              {pageAiLoading ? (
-                <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-center" style={{ color: theme.muted }}>
-                  <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
-                  <div>ONE AI 正在深入研读全书上下文…</div>
-                </div>
-              ) : pageAiError ? (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-500">
-                  <div>{pageAiError}</div>
-                </div>
-              ) : pageAiTab === 'explain' ? (
-                pageAiAnswer ? (
-                  <CleanReadingProse text={pageAiAnswer} mutedColor={theme.muted} accentColor={theme.accent} />
-                ) : (
-                  <p className="leading-7" style={{ color: theme.muted }}>
-                    点击下方按钮或选中段落，获取内容背景、核心观点、重点词汇、句式结构与难点精讲。
-                  </p>
-                )
-              ) : pageAiTab === 'qa' ? (
-                <div className="space-y-3.5">
-                  {bookQaHistory.length === 0 && (
-                    <p style={{ color: theme.muted }}>输入关于整本书的任意问题，ONE AI 将结合全书章节上下文作答。</p>
+                <div className="flex items-center gap-1 shrink-0">
+                  {pageAiLoading && (
+                    <button
+                      type="button"
+                      onClick={handleStopPageAi}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer transition hover:opacity-80"
+                      style={{ border: `1px solid ${theme.border}`, color: theme.ink }}
+                    >
+                      <Square className="h-2.5 w-2.5 fill-current" />
+                      <span>{isZh ? '停止' : 'Stop'}</span>
+                    </button>
                   )}
-                  {bookQaHistory.map((turn, i) => (
-                    <div key={i} className="space-y-2">
-                      <div className="rounded-xl px-3 py-2 font-medium" style={{ backgroundColor: theme.bg }}>问：{turn.q}</div>
-                      <div className="px-1">
-                        <CleanReadingProse text={turn.a} compact mutedColor={theme.muted} accentColor={theme.accent} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : summaryText ? (
-                <CleanReadingProse text={summaryText} mutedColor={theme.muted} accentColor={theme.accent} />
-              ) : (
-                <p className="leading-7" style={{ color: theme.muted }}>
-                  选择上方「本段总结 / 本章总结 / 全书总结」一键生成结构化提要。
-                </p>
-              )}
-            </div>
-
-            {pageAiTab !== 'summary' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (pageAiLoading) return;
-                  if (pageAiTab === 'qa') void handleBookQa(pageAiQuestion);
-                  else void handleExplainCurrentPage(pageAiQuestion);
-                }}
-                className="p-3"
-                style={{ borderTop: `1px solid ${theme.border}` }}
-              >
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={pageAiQuestion}
-                    onChange={(e) => setPageAiQuestion(e.target.value)}
-                    placeholder={pageAiTab === 'qa' ? '结合全书向 ONE AI 提问…' : '针对当前内容继续追问…'}
-                    className="h-9 flex-1 rounded-xl bg-transparent px-3 text-xs focus:outline-none"
-                    style={{ border: `1px solid ${theme.border}`, color: theme.ink }}
-                  />
                   <button
-                    type="submit"
-                    disabled={pageAiLoading}
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 cursor-pointer hover:brightness-110 disabled:opacity-40"
+                    type="button"
+                    onClick={() => {
+                      handleStopPageAi();
+                      setPageAiOpen(false);
+                    }}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg cursor-pointer opacity-70 hover:opacity-100"
+                    aria-label={isZh ? '关闭伴读面板' : 'Close AI Studio'}
                   >
-                    <Send className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
-              </form>
-            )}
-          </aside>
-        )}
+              </div>
+
+              {/* 5-Tab Editorial Switcher */}
+              <div className="grid grid-cols-5 gap-1 px-3 py-2" style={{ borderBottom: `1px solid ${theme.border}` }}>
+                {[
+                  { id: 'explain' as const, label: isZh ? '精讲' : 'Explain' },
+                  { id: 'qa' as const, label: isZh ? '问答' : 'Q&A' },
+                  { id: 'summary' as const, label: isZh ? '总结' : 'Summary' },
+                  { id: 'quotes' as const, label: isZh ? '金句' : 'Quotes' },
+                  { id: 'quiz' as const, label: isZh ? '考测' : 'Quiz' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setPageAiTab(t.id);
+                      setPageAiError('');
+                    }}
+                    className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap transition"
+                    style={{
+                      backgroundColor: pageAiTab === t.id ? theme.accent : 'transparent',
+                      color: pageAiTab === t.id ? '#041225' : theme.muted,
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-4 py-3.5 text-xs leading-relaxed">
+                {/* Tab-specific quick controls */}
+                {pageAiTab === 'explain' && (
+                  <div className="mb-3.5 grid grid-cols-4 gap-1.5">
+                    {[
+                      { id: 'standard' as const, label: isZh ? '精讲本页' : 'Deep' },
+                      { id: 'simple' as const, label: isZh ? '通俗重讲' : 'Simple' },
+                      { id: 'metaphor' as const, label: isZh ? '拆解隐喻' : 'Subtext' },
+                      { id: 'background' as const, label: isZh ? '背景考据' : 'Context' },
+                    ].map((lensItem) => (
+                      <button
+                        key={lensItem.id}
+                        type="button"
+                        disabled={pageAiLoading}
+                        onClick={() => void handleExplainCurrentPage(undefined, undefined, lensItem.id)}
+                        className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap transition disabled:opacity-40"
+                        style={{
+                          border: `1px solid ${pageAiLens === lensItem.id ? theme.accent : theme.border}`,
+                          color: pageAiLens === lensItem.id ? theme.accent : theme.ink,
+                        }}
+                      >
+                        {lensItem.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {pageAiTab === 'summary' && (
+                  <div className="mb-3.5 grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={pageAiLoading}
+                      onClick={() => void handleSummarize('paragraph')}
+                      className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-40"
+                      style={{ border: `1px solid ${theme.border}` }}
+                    >
+                      {isZh ? '本段提要' : 'Passage'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pageAiLoading}
+                      onClick={() => void handleSummarize('chapter')}
+                      className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-40"
+                      style={{ border: `1px solid ${theme.border}` }}
+                    >
+                      {isZh ? '本章提要' : 'Chapter'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pageAiLoading}
+                      onClick={() => void handleSummarize('book')}
+                      className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-40"
+                      style={{ border: `1px solid ${theme.border}` }}
+                    >
+                      {isZh ? '全书脉络' : 'Whole Book'}
+                    </button>
+                  </div>
+                )}
+
+                {pageAiTab === 'quotes' && (
+                  <div className="mb-3.5 grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={pageAiLoading}
+                      onClick={() => void handleExtractQuotes(false)}
+                      className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-40"
+                      style={{ border: `1px solid ${theme.border}` }}
+                    >
+                      {isZh ? '提炼本章金句' : 'Chapter Quotes'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pageAiLoading}
+                      onClick={() => void handleExtractQuotes(true)}
+                      className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-40"
+                      style={{ border: `1px solid ${theme.border}` }}
+                    >
+                      {isZh ? '全书精选金句' : 'Book Highlights'}
+                    </button>
+                  </div>
+                )}
+
+                {pageAiTab === 'quiz' && (
+                  <div className="mb-3.5 flex items-center justify-between gap-2">
+                    <span className="text-[11px]" style={{ color: theme.muted }}>
+                      {isZh ? '苏格拉底式精读思辨' : 'Socratic Comprehension Check'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pageAiLoading}
+                      onClick={() => void handleQuizAction()}
+                      className="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-medium whitespace-nowrap disabled:opacity-40"
+                      style={{ border: `1px solid ${theme.border}`, color: theme.accent }}
+                    >
+                      {isZh ? '生成 3 道精读考题' : 'Generate 3 Questions'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Error Notice */}
+                {pageAiError && (
+                  <div className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-500">
+                    <div>{pageAiError}</div>
+                  </div>
+                )}
+
+                {/* Tab Content */}
+                {pageAiTab === 'explain' ? (
+                  pageAiAnswer ? (
+                    <CleanReadingProse text={pageAiAnswer} mutedColor={theme.muted} accentColor={theme.accent} />
+                  ) : pageAiLoading ? (
+                    <div className="flex items-center gap-2 py-8" style={{ color: theme.muted }}>
+                      <Loader2 className="h-4 w-4 animate-spin" style={{ color: theme.accent }} />
+                      <span>{isZh ? 'ONE AI 正在精读当前书页并流式输出…' : 'Reading page and streaming analysis…'}</span>
+                    </div>
+                  ) : (
+                    <p className="leading-7" style={{ color: theme.muted }}>
+                      {isZh
+                        ? '选择上方任意视角（精讲本页、通俗重讲、拆解隐喻、背景考据），或在正文中划选任意段落，即可获得实时流式精讲。'
+                        : 'Pick a reading lens above or highlight any passage to stream a grounded explanation.'}
+                    </p>
+                  )
+                ) : pageAiTab === 'qa' ? (
+                  <div className="space-y-4">
+                    {bookQaHistory.length === 0 && (
+                      <div className="space-y-3">
+                        <p className="leading-7" style={{ color: theme.muted }}>
+                          {isZh
+                            ? '基于全书所有章节实时检索作答，并自动标注引用的章节出处。'
+                            : 'Ask anything about the whole book with chapter-grounded citations.'}
+                        </p>
+                        <div className="flex flex-col gap-1.5">
+                          {(isZh
+                            ? [
+                                '这本书最核心的思想是什么？',
+                                '当前这一章在全书中起到什么转折作用？',
+                                '作者想反驳或反思什么观念？',
+                              ]
+                            : [
+                                'What is the central thesis of this book?',
+                                'How does this chapter fit into the book arc?',
+                                'What assumptions is the author challenging?',
+                              ]
+                          ).map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              disabled={pageAiLoading}
+                              onClick={() => void handleBookQa(preset)}
+                              className="cursor-pointer rounded-lg px-3 py-2 text-left text-[11px] transition hover:opacity-85 disabled:opacity-40"
+                              style={{ border: `1px solid ${theme.border}`, color: theme.ink }}
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {bookQaHistory.map((turn, i) => (
+                      <div key={i} className="space-y-2">
+                        <div className="rounded-xl px-3 py-2 font-medium" style={{ backgroundColor: theme.bg }}>
+                          {isZh ? '问：' : 'Q: '}
+                          {turn.q}
+                        </div>
+                        {turn.citedSections && turn.citedSections.length > 0 && (
+                          <div className="px-1 text-[11px]" style={{ color: theme.muted }}>
+                            {isZh ? '参考章节：' : 'Grounded in: '}
+                            {turn.citedSections.slice(0, 4).join(' · ')}
+                          </div>
+                        )}
+                        <div className="px-1">
+                          {turn.a ? (
+                            <CleanReadingProse text={turn.a} compact mutedColor={theme.muted} accentColor={theme.accent} />
+                          ) : (
+                            <div className="flex items-center gap-2 py-2" style={{ color: theme.muted }}>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: theme.accent }} />
+                              <span>{isZh ? '正在检索全书章节并组织回答…' : 'Searching whole book…'}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : pageAiTab === 'summary' ? (
+                  summaryText ? (
+                    <CleanReadingProse text={summaryText} mutedColor={theme.muted} accentColor={theme.accent} />
+                  ) : pageAiLoading ? (
+                    <div className="flex items-center gap-2 py-8" style={{ color: theme.muted }}>
+                      <Loader2 className="h-4 w-4 animate-spin" style={{ color: theme.accent }} />
+                      <span>{isZh ? '正在凝练脉络提要…' : 'Summarizing…'}</span>
+                    </div>
+                  ) : (
+                    <p className="leading-7" style={{ color: theme.muted }}>
+                      {isZh
+                        ? '点击上方「本段提要 / 本章提要 / 全书脉络」，实时提炼核心观点与逻辑主线。'
+                        : 'Choose Passage, Chapter, or Whole Book above to generate a structured summary.'}
+                    </p>
+                  )
+                ) : pageAiTab === 'quotes' ? (
+                  quotesText ? (
+                    <CleanReadingProse text={quotesText} mutedColor={theme.muted} accentColor={theme.accent} />
+                  ) : pageAiLoading ? (
+                    <div className="flex items-center gap-2 py-8" style={{ color: theme.muted }}>
+                      <Loader2 className="h-4 w-4 animate-spin" style={{ color: theme.accent }} />
+                      <span>{isZh ? '正在甄选值得收藏的原著金句…' : 'Curating key quotes…'}</span>
+                    </div>
+                  ) : (
+                    <p className="leading-7" style={{ color: theme.muted }}>
+                      {isZh
+                        ? '点击上方按钮，自动摘录本章或全书最耐人寻味的原句，并附简明赏析。'
+                        : 'Extract authentic memorable quotes and commentary from this chapter or the whole book.'}
+                    </p>
+                  )
+                ) : (
+                  <div className="space-y-3.5">
+                    {quizHistory.length === 0 ? (
+                      <p className="leading-7" style={{ color: theme.muted }}>
+                        {isZh
+                          ? '点击上方「生成 3 道精读考题」，检验刚读完的章节理解；你可以在下方输入框写下想法，ONE AI 导师将结合原文即时点评。'
+                          : 'Click Generate 3 Questions above, then reply below for Socratic mentor feedback.'}
+                      </p>
+                    ) : (
+                      quizHistory.map((turn, idx) => (
+                        <div key={idx}>
+                          {turn.role === 'user' ? (
+                            <div className="rounded-xl px-3 py-2 font-medium" style={{ backgroundColor: theme.bg }}>
+                              {isZh ? '我的思考：' : 'My answer: '}
+                              {turn.text}
+                            </div>
+                          ) : turn.text ? (
+                            <div className="px-1">
+                              <CleanReadingProse text={turn.text} compact mutedColor={theme.muted} accentColor={theme.accent} />
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 py-2" style={{ color: theme.muted }}>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: theme.accent }} />
+                              <span>{isZh ? '导师正在阅读你的思路…' : 'Reviewing your thoughts…'}</span>
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {/* Streaming indicator when text has already begun arriving */}
+                {pageAiLoading && Boolean(activeSaveText) && (
+                  <div className="mt-3 flex items-center gap-1.5 text-[11px]" style={{ color: theme.muted }}>
+                    <Loader2 className="h-3 w-3 animate-spin" style={{ color: theme.accent }} />
+                    <span>{isZh ? '正在流式生成中…' : 'Streaming…'}</span>
+                  </div>
+                )}
+
+                {/* Clean Action Strip when output is ready */}
+                {!pageAiLoading && Boolean(activeSaveText) && (
+                  <div
+                    className="mt-4 flex items-center gap-2 pt-3"
+                    style={{ borderTop: `1px solid ${theme.border}` }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveAiNote(activeSaveText, activeSaveLabel)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap cursor-pointer transition hover:opacity-80"
+                      style={{ border: `1px solid ${theme.border}`, color: theme.ink }}
+                    >
+                      <StickyNote className="h-3 w-3" />
+                      <span>{isZh ? '存入笔记' : 'Save Note'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleReadAloud(stripReadingSymbols(activeSaveText).slice(0, 900))}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap cursor-pointer transition hover:opacity-80"
+                      style={{ border: `1px solid ${theme.border}`, color: theme.ink }}
+                    >
+                      {isSpeaking ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                      <span>{isSpeaking ? (isZh ? '停止朗读' : 'Stop') : isZh ? '朗读解析' : 'Read Aloud'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyAiText(activeSaveText)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap cursor-pointer transition hover:opacity-80"
+                      style={{ border: `1px solid ${theme.border}`, color: theme.muted }}
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>{isZh ? '复制' : 'Copy'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {(pageAiTab === 'explain' || pageAiTab === 'qa' || pageAiTab === 'quiz') && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (pageAiLoading) return;
+                    if (pageAiTab === 'qa') void handleBookQa(pageAiQuestion);
+                    else if (pageAiTab === 'quiz') void handleQuizAction(pageAiQuestion);
+                    else void handleExplainCurrentPage(pageAiQuestion);
+                  }}
+                  className="p-3"
+                  style={{ borderTop: `1px solid ${theme.border}` }}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={pageAiQuestion}
+                      onChange={(e) => setPageAiQuestion(e.target.value)}
+                      placeholder={
+                        pageAiTab === 'qa'
+                          ? isZh
+                            ? '结合全书向 ONE AI 提问…'
+                            : 'Ask anything about the whole book…'
+                          : pageAiTab === 'quiz'
+                            ? isZh
+                              ? '写下你对考题的思考，导师即时点评…'
+                              : 'Write your answer for mentor feedback…'
+                            : isZh
+                              ? '针对当前书页继续追问…'
+                              : 'Ask a follow-up about this page…'
+                      }
+                      className="h-9 flex-1 rounded-xl bg-transparent px-3 text-xs focus:outline-none"
+                      style={{ border: `1px solid ${theme.border}`, color: theme.ink }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={pageAiLoading || !pageAiQuestion.trim()}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 cursor-pointer hover:brightness-110 disabled:opacity-40"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </form>
+              )}
+            </aside>
+          );
+        })()}
       </div>
 
       {/* ================================================================= */}

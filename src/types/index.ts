@@ -400,6 +400,10 @@ export interface Book {
   rightsNote?: string;
   /** Explicitly distinguishes imported full text from excerpts and metadata-only records. */
   textAvailability?: 'full_text' | 'excerpt' | 'metadata_only' | 'unknown';
+  /** Precomputed character count across chapters (preserved even when chapter bodies are stripped). */
+  totalChars?: number;
+  /** Estimated reading time in minutes (preserved even when chapter bodies are stripped). */
+  estimatedMinutes?: number;
 }
 
 export type BookshelfStatus = 'reading' | 'finished' | 'want_to_read' | 'favorite';

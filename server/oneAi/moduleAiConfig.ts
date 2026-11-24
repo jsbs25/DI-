@@ -100,9 +100,9 @@ export const ALLOWED_EMOTION_STYLES = new Set<ExpressiveEmotionStyle>([
 const DEFAULT_CONFIG: BossAiModulesConfig = {
   library: {
     provider: 'auto',
-    primaryModel: 'gemini-3.1-flash-lite',
+    primaryModel: 'gemini-4-hydrogen',
     deepModel: 'gemini-4-hydrogen',
-    fallbackModel: 'gemini-3-flash-preview',
+    fallbackModel: 'gemini-3.1-flash-lite',
     readingVoice: 'Zephyr',
     readingEmotion: 'storyteller',
     allBooksEnabled: true,
@@ -176,7 +176,7 @@ function sanitizeProvider(val: unknown, fallback: 'auto' | 'gemini' | 'one-ai-ro
 
 function sanitizeModel(val: unknown, fallback: string): string {
   const s = String(val || '').trim();
-  if (!s || s.length > 80) return fallback;
+  if (!s || s.length > 80 || s === 'gemini-3-flash-preview') return fallback;
   return s;
 }
 
@@ -471,9 +471,8 @@ export function getBossAiModulesSnapshot(): BossAiModuleSnapshot {
     },
     availableOptions: {
       textModels: [
-        { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (旗舰深度)', provider: 'Gemini', desc: '旗舰推理与深度阅读理解' },
-        { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (极速响应)', provider: 'Gemini', desc: '超低延迟交互与口语陪练' },
-        { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview (均衡稳定)', provider: 'Gemini', desc: '稳定通用多模态通道' },
+        { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (旗舰深度)', provider: 'Gemini', desc: '旗舰推理、典籍精讲与深度阅读理解' },
+        { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (极速响应)', provider: 'Gemini', desc: '超低延迟查词、翻译与口语陪练' },
         { id: 'one-ai-router', label: 'ONE AI 多模型路由池', provider: 'ONE AI Router', desc: '自动调度 DeepSeek / Qwen / Groq 等已配置通道' },
       ],
       liveModels: [

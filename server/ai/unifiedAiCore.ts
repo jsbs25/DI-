@@ -37,7 +37,7 @@ export interface UnifiedAiResponse {
 
 export const UNIFIED_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const UNIFIED_LITE_MODEL = 'gemini-3.1-flash-lite';
-const UNIFIED_FALLBACK_MODELS = ['gemini-3-flash-preview'] as const;
+const UNIFIED_FALLBACK_MODELS = [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL] as const;
 
 // In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED or 404 NOT_FOUND models
 // are skipped gracefully instead of spamming upstream errors on every turn.
@@ -77,15 +77,15 @@ export function recordGeminiModelFailure(
     msg.includes('Gemini timeout');
 
   if (isQuotaError) {
-    // Parse retryDelay if provided, capped between 60s and 20m so key upgrades recover quickly
+    // Parse retryDelay if provided, capped between 25s and 3m so key upgrades / quota windows recover swiftly
     const retryMatch = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
-    const parsedSec = retryMatch ? Number(retryMatch[1]) : 900;
-    const cooldownMs = Math.min(20 * 60 * 1000, Math.max(60 * 1000, parsedSec * 1000));
+    const parsedSec = retryMatch ? Number(retryMatch[1]) : 45;
+    const cooldownMs = Math.min(3 * 60 * 1000, Math.max(25 * 1000, parsedSec * 1000));
     modelCooldownUntil.set(model, Date.now() + cooldownMs);
   } else if (isNotFound) {
     modelCooldownUntil.set(model, Date.now() + 60 * 60 * 1000);
   } else if (isTransient) {
-    modelCooldownUntil.set(model, Date.now() + 45 * 1000);
+    modelCooldownUntil.set(model, Date.now() + 20 * 1000);
   }
 
   return { isQuotaError, isNotFound, isTransient };
@@ -231,10 +231,13 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   if (gemini && !forceRouterFirst) {
     const contents = buildGeminiContents(req);
     // Respect Boss per-module model choice when configured, then fall back cleanly.
+    // Library reading prioritizes gemini-4-hydrogen for superior literary, bilingual & analytical depth.
     const defaultOrder =
-      req.speed === 'fast' || hasVisualInput
-        ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
-        : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
+      bossModuleId === 'library'
+        ? [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL]
+        : req.speed === 'fast' || hasVisualInput
+          ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
+          : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
 
     const configuredPrimary =
       bossModuleId === 'library'
@@ -255,11 +258,16 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
             ? bossCfg.floating.fallbackModel
             : undefined;
 
+    const sanitizeActiveGeminiModel = (m?: string | null): string | null => {
+      if (!m || m === 'one-ai-router' || m === 'gemini-3-flash-preview') return null;
+      return m;
+    };
+
     const preferredOrder = Array.from(
       new Set(
         [
-          configuredPrimary && configuredPrimary !== 'one-ai-router' ? configuredPrimary : null,
-          configuredFallback && configuredFallback !== 'one-ai-router' ? configuredFallback : null,
+          sanitizeActiveGeminiModel(configuredPrimary),
+          sanitizeActiveGeminiModel(configuredFallback),
           ...defaultOrder,
         ].filter(Boolean) as string[]
       )
@@ -272,7 +280,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     const modelsToTry =
       preferredAvailable.length > 0
         ? [...preferredAvailable, ...fallbackAvailable]
-        : [...fallbackAvailable, UNIFIED_LITE_MODEL];
+        : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
 
     for (const model of modelsToTry) {
       if (req.signal?.aborted) {
@@ -374,8 +382,18 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     }
   }
 
-  // Fallback 2: OneAI Router (multi-provider registry)
+  // Fallback 2: OneAI Router (multi-provider registry, capped at 14s to prevent stalls)
   if (oneAiRouter.hasAnyUsableEngine()) {
+    const routerController = new AbortController();
+    const onParentAbortRouter = () => routerController.abort();
+    if (req.signal) {
+      if (req.signal.aborted) {
+        routerController.abort();
+      } else {
+        req.signal.addEventListener('abort', onParentAbortRouter, { once: true });
+      }
+    }
+    const routerTimer = setTimeout(() => routerController.abort(), 14_000);
     try {
       const messages = [
         ...(req.systemInstruction ? [{ role: 'system' as const, content: req.systemInstruction }] : []),
@@ -393,7 +411,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         maxTokens: maxOutputTokens,
         temperature: req.temperature,
         stream: Boolean(req.onDelta),
-        signal: req.signal,
+        signal: routerController.signal,
         onDelta: req.onDelta,
       });
       if (routed.success && routed.content.trim()) {
@@ -405,8 +423,13 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         };
       }
     } catch (err: any) {
-      if (err?.name === 'AbortError' || req.signal?.aborted) throw err;
-      console.warn('[UnifiedAI:oneAiRouter] failover:', err?.message || err);
+      if (req.signal?.aborted) throw err;
+      console.warn('[UnifiedAI:oneAiRouter] failover:', routerController.signal.aborted ? 'router timeout (14s)' : (err?.message || err));
+    } finally {
+      clearTimeout(routerTimer);
+      if (req.signal) {
+        req.signal.removeEventListener('abort', onParentAbortRouter);
+      }
     }
   }
 

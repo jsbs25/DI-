@@ -2513,6 +2513,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
+                        bookId: book.id,
                         text: txt.slice(0, 3600),
                         targetLang: isZh ? 'zh' : 'en',
                         bookTitle: book.title,
@@ -2545,6 +2546,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
+                        bookId: book.id,
                         title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
                         passage: txt.slice(0, 4200),
                         lang: isZh ? 'zh' : 'en',
@@ -2711,6 +2713,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
+                        bookId: book.id,
                         title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
                         passage,
                         question: customQ || undefined,
@@ -2740,6 +2743,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
+                        bookId: book.id,
                         title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
                         scope: 'chapter',
                         content,
@@ -2849,6 +2853,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
+                        bookId: book.id,
                         title: book.title,
                         question: q,
                         currentPageText: ctxText,
@@ -2872,6 +2877,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
+                        bookId: book.id,
                         title: `${book.title}${currentChapterTitle ? ` · ${currentChapterTitle}` : ''}`,
                         passage: ctxText,
                         question: q,

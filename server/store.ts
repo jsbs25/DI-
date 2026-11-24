@@ -593,9 +593,21 @@ export const SEED_ADS: Advertisement[] = [
  * needed. The reader fetches a single book by id to get full content.
  */
 export function stripBookContent(book: Book): Book {
+  const chapters = book.chapters || [];
+  const computedChars = chapters.reduce((sum, c) => sum + (c.content?.length || 0), 0);
+  const totalChars = computedChars > 0 ? computedChars : (book.totalChars || 0);
+  const isCjk = /zh|ja|ko/i.test(book.language || '') || /[\u4e00-\u9fff]/.test(book.title || '');
+  const charsPerMin = isCjk ? 380 : 1050;
+  const estimatedMinutes =
+    totalChars > 0
+      ? Math.max(3, Math.round(totalChars / charsPerMin))
+      : book.estimatedMinutes || (chapters.length > 0 ? Math.max(5, chapters.length * 6) : undefined);
+
   return {
     ...book,
-    chapters: (book.chapters || []).map(c => ({ id: c.id, title: c.title, content: '' }))
+    totalChars: totalChars > 0 ? totalChars : undefined,
+    estimatedMinutes,
+    chapters: chapters.map(c => ({ id: c.id, title: c.title, content: '' }))
   };
 }
 
@@ -820,26 +832,50 @@ class DataStore {
       // (preserving user progress and all user-ingested books).
       const byId = new Map<string, Book>();
       for (const b of this.books) byId.set(b.id, b);
+
+      // Assign bespoke cover to Tang Poetry classic if present without cover
+      const tangPoetry = byId.get('wikisource_classic_唐诗三百首');
+      if (tangPoetry && !tangPoetry.coverImage) {
+        tangPoetry.coverImage = '/assets/library/cover-tang-poetry.jpg';
+        migrated = true;
+      }
+
+      // Deduplicate legacy wikisource Sun Tzu if curated bilingual Art of War is present
+      if (byId.has('wikisource_classic_孙子兵法') && byId.has('book_art_of_war')) {
+        const wsSun = byId.get('wikisource_classic_孙子兵法');
+        if (wsSun && !wsSun.readProgress) {
+          this.books = this.books.filter((b) => b.id !== 'wikisource_classic_孙子兵法');
+          byId.delete('wikisource_classic_孙子兵法');
+          migrated = true;
+        }
+      }
+
       for (const seed of SEED_BOOKS) {
         const existing = byId.get(seed.id);
         if (!existing) {
           this.writeBookContent(seed);
-          this.books.unshift({ ...seed });
+          this.books.push({ ...seed });
           byId.set(seed.id, seed);
           migrated = true;
         } else {
           const seedChapters = seed.chapters?.length || 0;
           const existingChapters = existing.chapters?.length || 0;
-          const hasLegacyUnsplash = typeof existing.coverImage === 'string' && existing.coverImage.includes('unsplash.com');
-          if (existingChapters < seedChapters || hasLegacyUnsplash) {
+          const seedChars = (seed.chapters || []).reduce((acc, ch) => acc + (ch.content?.length || 0), 0);
+          const existingChars = (existing.chapters || []).reduce((acc, ch) => acc + (ch.content?.length || 0), 0);
+          const coverChanged = seed.coverImage !== existing.coverImage;
+          const needsFormatType = !existing.formatType && Boolean(seed.formatType);
+          if (existingChapters < seedChapters || existingChars < seedChars || coverChanged || needsFormatType) {
             const upgraded: Book = {
               ...existing,
               title: seed.title,
               author: seed.author,
+              category: seed.category,
+              year: seed.year,
+              formatType: seed.formatType || existing.formatType || 'text',
               coverImage: seed.coverImage,
               description: seed.description,
               textAvailability: seed.textAvailability,
-              chapters: existingChapters < seedChapters ? seed.chapters : existing.chapters,
+              chapters: existingChapters < seedChapters || existingChars < seedChars ? seed.chapters : existing.chapters,
             };
             this.writeBookContent(upgraded);
             const idx = this.books.findIndex((b) => b.id === seed.id);
