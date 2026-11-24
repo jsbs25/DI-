@@ -82,7 +82,7 @@ export interface IslamicPdfBookItem {
   fullText?: string;
   language: 'ar' | 'zh' | 'en';
   contentType: Exclude<IslamicContentCategory, 'showall'>;
-  source: 'islamhouse' | 'archive' | 'openlibrary' | 'gutenberg' | 'local_vault' | 'noor_link' | 'shamela' | 'waqfeya' | 'dorar' | 'standardebooks' | 'oapen' | 'doab' | 'wikisource' | 'nlc' | 'zlib' | 'loc' | 'openalex' | 'crossref' | 'arxiv';
+  source: 'islamhouse' | 'archive' | 'openlibrary' | 'gutenberg' | 'local_vault' | 'noor_link' | 'shamela' | 'waqfeya' | 'dorar' | 'standardebooks' | 'oapen' | 'doab' | 'wikisource' | 'nlc' | 'zlib' | 'arxiv' | 'crossref';
 
   sourceName: string;
   /** Primary PDF URL if available */
@@ -104,6 +104,7 @@ export interface IslamicPdfBookItem {
 const ALLOWED_PDF_HOST_SUFFIXES = [
   'islamhouse.com',
   'archive.org',
+  'arxiv.org',
   'waqfeya.net',
   'waqfeya.com',
   'shamela.ws',
@@ -121,9 +122,6 @@ const ALLOWED_PDF_HOST_SUFFIXES = [
   'z-library.sk',
   'singlelogin.re',
   '1lib.sk',
-  'loc.gov',
-  'tile.loc.gov',
-  'arxiv.org',
 ];
 
 export function isAllowedPdfRemoteUrl(rawUrl: string): boolean {
@@ -861,6 +859,145 @@ async function searchZlibBooks(query: string, limit = 4): Promise<IslamicPdfBook
   }];
 }
 
+/** arXiv Open Science Archive (direct streamable PDF preprints & research monographs) */
+async function searchArxivWorks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const res = await fetch(
+      `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&start=0&max_results=${limit}`,
+      {
+        headers: { 'User-Agent': 'EarthOne-Library/1.0 (+https://earthone.world)' },
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const out: IslamicPdfBookItem[] = [];
+    const entryRe = /<entry>([\s\S]*?)<\/entry>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = entryRe.exec(xml)) && out.length < limit) {
+      const entry = m[1];
+      const rawId = (entry.match(/<id>([\s\S]*?)<\/id>/i)?.[1] || '').trim();
+      const title = (entry.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
+      if (!rawId || !title) continue;
+      const absMatch = rawId.match(/arxiv\.org\/abs\/([^\s<]+)/i);
+      const arxivId = absMatch ? absMatch[1].replace(/v\d+$/, '') : rawId.split('/').pop()?.trim() || '';
+      if (!arxivId) continue;
+      const authors: string[] = [];
+      const authorRe = /<author>\s*<name>([\s\S]*?)<\/name>/gi;
+      let am: RegExpExecArray | null;
+      while ((am = authorRe.exec(entry)) && authors.length < 4) {
+        const nm = am[1].replace(/\s+/g, ' ').trim();
+        if (nm) authors.push(nm);
+      }
+      const summary = (entry.match(/<summary>([\s\S]*?)<\/summary>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
+      const published = (entry.match(/<published>(\d{4})/i)?.[1] || '').trim();
+      const rawPdfUrl = `https://arxiv.org/pdf/${arxivId}.pdf`;
+      const streamUrl = buildStreamUrl(rawPdfUrl, title, false, 'pdf');
+      const downloadUrl = buildStreamUrl(rawPdfUrl, title, true, 'pdf');
+      out.push({
+        id: `arxiv_${crypto.createHash('md5').update(arxivId).digest('hex').slice(0, 10)}`,
+        title,
+        author: authors.join(', ') || 'arXiv Authors',
+        description: summary.slice(0, 260) || 'arXiv 国际开放科学典藏全文 PDF，可站内秒开阅读并调用 ONE AI 精讲。',
+        language: 'en',
+        contentType: 'books',
+        source: 'arxiv',
+        sourceName: 'arXiv · 国际科学 PDF 预印本',
+        pdfUrl: streamUrl,
+        streamUrl,
+        downloadUrl,
+        attachments: [
+          {
+            type: 'PDF',
+            url: rawPdfUrl,
+            streamUrl,
+            downloadUrl,
+          },
+        ],
+        sourcePageUrl: `https://arxiv.org/abs/${arxivId}`,
+        year: published || undefined,
+        coverImage: '/assets/library/cover-cosmos.jpg',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Crossref Global Scholarly Registry (monographs, reference books & peer-reviewed papers via DOI) */
+async function searchCrossrefWorks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const res = await fetch(
+      `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${limit}&mailto=library@earthone.world`,
+      {
+        headers: { 'User-Agent': 'EarthOne-Library/1.0 (mailto:library@earthone.world)', Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return [];
+    const data: any = await res.json().catch(() => null);
+    const items: any[] = Array.isArray(data?.message?.items) ? data.message.items : [];
+    const out: IslamicPdfBookItem[] = [];
+    for (const row of items.slice(0, limit)) {
+      const title = Array.isArray(row?.title) && row.title[0] ? String(row.title[0]).replace(/\s+/g, ' ').trim() : '';
+      if (!title) continue;
+      const authorList = Array.isArray(row?.author)
+        ? row.author
+            .slice(0, 3)
+            .map((a: any) => [a?.given, a?.family].filter(Boolean).join(' ').trim())
+            .filter(Boolean)
+        : [];
+      const publisher = String(row?.publisher || '').trim();
+      const doi = String(row?.DOI || '').trim();
+      const sourcePageUrl = doi ? `https://doi.org/${doi}` : String(row?.URL || `https://search.crossref.org/?q=${encodeURIComponent(q)}`);
+      const yearNum = row?.published?.['date-parts']?.[0]?.[0] || row?.created?.['date-parts']?.[0]?.[0];
+      const year = yearNum ? String(yearNum) : undefined;
+      const rawAbstract = typeof row?.abstract === 'string'
+        ? row.abstract.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+        : '';
+      const citeCount = Number(row?.['is-referenced-by-count'] || 0);
+      const description =
+        rawAbstract.slice(0, 240) ||
+        [publisher ? `出版机构：${publisher}` : '', doi ? `DOI: ${doi}` : '', citeCount > 0 ? `被引 ${citeCount} 次` : '']
+          .filter(Boolean)
+          .join(' · ') ||
+        'Crossref 全球 DOI 学术馆藏与书目索引。';
+      const pdfLinkObj = Array.isArray(row?.link)
+        ? row.link.find((l: any) => typeof l?.URL === 'string' && /pdf/i.test(String(l?.['content-type'] || '')) && isAllowedPdfRemoteUrl(l.URL))
+        : undefined;
+      const pdfStream = pdfLinkObj?.URL ? buildStreamUrl(pdfLinkObj.URL, title, false, 'pdf') : undefined;
+      const pdfDownload = pdfLinkObj?.URL ? buildStreamUrl(pdfLinkObj.URL, title, true, 'pdf') : undefined;
+      out.push({
+        id: `crossref_${crypto.createHash('md5').update(doi || title).digest('hex').slice(0, 10)}`,
+        title,
+        author: authorList.join(', ') || publisher || 'Crossref Registry',
+        description,
+        language: /[\u0600-\u06FF]/.test(title) ? 'ar' : /[\u4e00-\u9fff]/.test(title) ? 'zh' : 'en',
+        contentType: 'books',
+        source: 'crossref',
+        sourceName: 'Crossref · 全球 DOI 学术书目库',
+        pdfUrl: pdfStream,
+        streamUrl: pdfStream,
+        downloadUrl: pdfDownload,
+        attachments: pdfLinkObj?.URL && pdfStream && pdfDownload
+          ? [{ type: 'PDF', url: pdfLinkObj.URL, streamUrl: pdfStream, downloadUrl: pdfDownload }]
+          : [],
+        sourcePageUrl,
+        year,
+        coverImage: '/assets/library/cover-origin-species.jpg',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Federated Project Gutenberg global full-text classics search (via Gutendex open JSON API).
  */
@@ -910,129 +1047,6 @@ async function searchGutenbergBooks(query: string, limit = 5): Promise<IslamicPd
           : [],
         sourcePageUrl: `https://www.gutenberg.org/ebooks/${row.id}`,
         coverImage: '/assets/library/cover-little-prince.jpg',
-      });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-/** Crossref Global Scholarly Monographs & DOI Works (api.crossref.org) */
-async function searchCrossrefWorks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
-  const q = query.trim();
-  if (!q) return [];
-  try {
-    const res = await fetch(
-      `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${Math.min(8, Math.max(3, limit))}&select=DOI,title,author,published-print,published-online,publisher,type,URL,language,link&mailto=library@earthone.world`,
-      {
-        headers: {
-          'User-Agent': 'EarthOne-Library/1.0 (mailto:library@earthone.world)',
-          Accept: 'application/json',
-        },
-        signal: AbortSignal.timeout(6500),
-      }
-    );
-    if (!res.ok) return [];
-    const data: any = await res.json().catch(() => null);
-    const items: any[] = Array.isArray(data?.message?.items) ? data.message.items.slice(0, limit) : [];
-    const out: IslamicPdfBookItem[] = [];
-
-    for (const row of items) {
-      const title = Array.isArray(row?.title) ? String(row.title[0] || '').trim() : String(row?.title || '').trim();
-      if (!title) continue;
-      const authors = Array.isArray(row?.author)
-        ? row.author
-            .map((a: any) => [a?.given, a?.family].filter(Boolean).join(' ').trim())
-            .filter(Boolean)
-            .slice(0, 3)
-            .join(' · ')
-        : '';
-      const dateParts = row?.['published-print']?.['date-parts']?.[0] || row?.['published-online']?.['date-parts']?.[0];
-      const year = Array.isArray(dateParts) && dateParts[0] ? String(dateParts[0]) : undefined;
-      const publisher = String(row?.publisher || 'Crossref').trim();
-      const doi = String(row?.DOI || '').trim();
-      const sourcePageUrl = typeof row?.URL === 'string' && row.URL.startsWith('http')
-        ? row.URL
-        : doi
-          ? `https://doi.org/${encodeURIComponent(doi)}`
-          : `https://search.crossref.org/?q=${encodeURIComponent(q)}`;
-      const rawLang = String(row?.language || '').toLowerCase();
-      const language: 'ar' | 'zh' | 'en' =
-        rawLang === 'ar' || /[\u0600-\u06FF]/.test(title)
-          ? 'ar'
-          : rawLang === 'zh' || /[\u4e00-\u9fff]/.test(title)
-            ? 'zh'
-            : 'en';
-
-      out.push({
-        id: `cr_${crypto.createHash('md5').update(doi || title).digest('hex').slice(0, 12)}`,
-        title,
-        author: authors || publisher,
-        description: `${publisher}${year ? ` · ${year}` : ''}${doi ? ` · DOI: ${doi}` : ''} · 全球学术文献与专著索引。`.slice(0, 240),
-        language,
-        contentType: 'books',
-        source: 'crossref',
-        sourceName: 'Crossref 全球学术索引',
-        attachments: [],
-        sourcePageUrl,
-        year,
-      });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-/** arXiv Open Scholarly Preprints & Monographs (export.arxiv.org — Direct Streamable PDFs) */
-async function searchArxivWorks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
-  const q = query.trim();
-  if (!q) return [];
-  try {
-    const res = await fetch(
-      `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&start=0&max_results=${Math.min(8, Math.max(3, limit))}`,
-      {
-        headers: { 'User-Agent': 'EarthOne-Library/1.0 (+https://earthone.world)' },
-        signal: AbortSignal.timeout(6500),
-      }
-    );
-    if (!res.ok) return [];
-    const xml = await res.text();
-    const entries = xml.match(/<entry>[\s\S]*?<\/entry>/gi) || [];
-    const out: IslamicPdfBookItem[] = [];
-
-    for (const entry of entries.slice(0, limit)) {
-      const idUrl = entry.match(/<id>([\s\S]*?)<\/id>/i)?.[1]?.trim() || '';
-      const rawTitle = entry.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '';
-      const title = rawTitle.replace(/\s+/g, ' ').trim();
-      if (!title || !idUrl) continue;
-
-      const arxivIdMatch = idUrl.match(/arxiv\.org\/abs\/([^?\s#]+)/i);
-      const arxivId = arxivIdMatch?.[1]?.trim();
-      const pdfUrl = arxivId ? `https://arxiv.org/pdf/${arxivId}.pdf` : undefined;
-      const authorMatches = Array.from(entry.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/gi)).map((m) => m[1].trim());
-      const author = authorMatches.slice(0, 3).join(' · ') || 'arXiv';
-      const summary = (entry.match(/<summary>([\s\S]*?)<\/summary>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
-      const published = entry.match(/<published>(\d{4})/i)?.[1];
-      const streamUrl = pdfUrl ? buildStreamUrl(pdfUrl, title, false, 'pdf') : undefined;
-      const downloadUrl = pdfUrl ? buildStreamUrl(pdfUrl, title, true, 'pdf') : undefined;
-
-      out.push({
-        id: `arxiv_${crypto.createHash('md5').update(idUrl).digest('hex').slice(0, 12)}`,
-        title,
-        author,
-        description: summary.slice(0, 240) || 'arXiv 开放获取科学/哲学/计算文献原版 PDF。',
-        language: 'en',
-        contentType: 'books',
-        source: 'arxiv',
-        sourceName: 'arXiv 开放科学文库 · PDF',
-        pdfUrl,
-        streamUrl,
-        downloadUrl,
-        attachments: pdfUrl ? [{ type: 'PDF', url: pdfUrl, streamUrl: streamUrl!, downloadUrl: downloadUrl! }] : [],
-        sourcePageUrl: idUrl,
-        year: published,
       });
     }
     return out;
@@ -1124,10 +1138,10 @@ export async function queryNoorIslamicPdfs(opts: {
   let oapenItems: IslamicPdfBookItem[] = [];
   let doabItems: IslamicPdfBookItem[] = [];
   let wikisourceItems: IslamicPdfBookItem[] = [];
-  let arxivItems: IslamicPdfBookItem[] = [];
-  let crossrefItems: IslamicPdfBookItem[] = [];
   let nlcItems: IslamicPdfBookItem[] = [];
   let zlibItems: IslamicPdfBookItem[] = [];
+  let arxivItems: IslamicPdfBookItem[] = [];
+  let crossrefItems: IslamicPdfBookItem[] = [];
 
   if (!q) {
     if (langPref === 'all') {
@@ -1150,7 +1164,7 @@ export async function queryNoorIslamicPdfs(opts: {
     const qLower = q.toLowerCase();
     const targetLangs: Array<'ar' | 'zh' | 'en'> = langPref === 'all' ? ['ar', 'zh', 'en'] : [langPref];
 
-    const [ihPages, iaResults, gutResults, shamResults, waqResults, dorResults, olResults, seResults, oapenResults, doabResults, wsResults, arxivResults, crossrefResults, nlcResults, zlibResults] = await Promise.all([
+    const [ihPages, iaResults, gutResults, shamResults, waqResults, dorResults, olResults, seResults, oapenResults, doabResults, wsResults, nlcResults, zlibResults, arxivResults, crossrefResults] = await Promise.all([
       Promise.all(
         targetLangs.flatMap((l) => [
           fetchIslamHousePage(category, l, 1, 30).catch(() => ({ items: [], totalItems: 0 })),
@@ -1167,10 +1181,10 @@ export async function queryNoorIslamicPdfs(opts: {
       category === 'books' || category === 'showall' ? searchOapenBooks(q, 4) : Promise.resolve([]),
       category === 'books' || category === 'showall' ? searchDoabBooks(q, 4) : Promise.resolve([]),
       category === 'books' || category === 'showall' ? searchWikisourceBooks(q, langPref, 4) : Promise.resolve([]),
-      category === 'books' || category === 'showall' ? searchArxivWorks(q, 4) : Promise.resolve([]),
-      category === 'books' || category === 'showall' ? searchCrossrefWorks(q, 4) : Promise.resolve([]),
       category === 'books' || category === 'showall' ? searchNlcBooks(q, 1) : Promise.resolve([]),
       category === 'books' || category === 'showall' ? searchZlibBooks(q, 1) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchArxivWorks(q, 4) : Promise.resolve([]),
+      category === 'books' || category === 'showall' ? searchCrossrefWorks(q, 4) : Promise.resolve([]),
     ]);
 
     const pool = ihPages.flatMap((p) => p.items);
@@ -1190,11 +1204,11 @@ export async function queryNoorIslamicPdfs(opts: {
     oapenItems = oapenResults;
     doabItems = doabResults;
     wikisourceItems = wsResults;
-    arxivItems = arxivResults;
-    crossrefItems = crossrefResults;
     nlcItems = nlcResults;
     zlibItems = zlibResults;
-    ihTotal = ihItems.length + archiveItems.length + gutenbergItems.length + shamelaItems.length + waqfeyaItems.length + dorarItems.length + openLibraryItems.length + standardEbooksItems.length + oapenItems.length + doabItems.length + wikisourceItems.length + arxivItems.length + crossrefItems.length + nlcItems.length + zlibItems.length;
+    arxivItems = arxivResults;
+    crossrefItems = crossrefResults;
+    ihTotal = ihItems.length + archiveItems.length + gutenbergItems.length + shamelaItems.length + waqfeyaItems.length + dorarItems.length + openLibraryItems.length + standardEbooksItems.length + oapenItems.length + doabItems.length + wikisourceItems.length + nlcItems.length + zlibItems.length + arxivItems.length + crossrefItems.length;
   }
 
   const filteredLocal = q
@@ -1234,8 +1248,8 @@ export async function queryNoorIslamicPdfs(opts: {
     category,
     noorBookSearchUrl,
     sources: [
-      { id: 'arxiv', name: 'arXiv 开放科学 PDF', count: arxivItems.length, status: 'ok' },
-      { id: 'crossref', name: 'Crossref 学术文献库', count: crossrefItems.length, status: 'ok' },
+      { id: 'arxiv', name: 'arXiv · 国际科学预印本 PDF', count: arxivItems.length, status: 'ok' },
+      { id: 'crossref', name: 'Crossref · 全球 DOI 学术书目库', count: crossrefItems.length, status: 'ok' },
       { id: 'shamela', name: 'المكتبة الشاملة · Shamela', count: shamelaItems.length, status: 'ok' },
       { id: 'waqfeya', name: 'المكتبة الوقفية · Waqfeya', count: waqfeyaItems.length, status: 'ok' },
       { id: 'dorar', name: 'الدرر السنية · Dorar', count: dorarItems.length, status: 'ok' },
@@ -2416,20 +2430,142 @@ export function registerNoorIslamicLibraryRoutes(
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
-  // 10. AI Deep Explanation (AI 精讲：支持 PdfDocumentViewer 与 AppleBookReader 双向字段)
+  // Helper: hydrate full book & chapters from server store whenever bookId is supplied
+  const resolveServerBook = (bookId?: unknown) => {
+    const id = typeof bookId === 'string' ? bookId.trim() : '';
+    if (!id) return undefined;
+    return store.books.find((b) => b.id === id);
+  };
+
+  const buildBookChunks = (
+    serverBook: ReturnType<typeof resolveServerBook>,
+    rawChunks: unknown[]
+  ): Array<{ label: string; text: string }> => {
+    const clientChunks: Array<{ label: string; text: string }> = Array.isArray(rawChunks)
+      ? rawChunks
+          .filter((c: any) => typeof c?.text === 'string' && c.text.trim().length > 12)
+          .slice(0, 400)
+          .map((c: any, i: number) => ({
+            label: String(c.label || (c.page ? `第 ${c.page} 章` : `第 ${i + 1} 节`)).slice(0, 80),
+            text: String(c.text).trim().slice(0, 2800),
+          }))
+      : [];
+
+    if (serverBook && Array.isArray(serverBook.chapters) && serverBook.chapters.length > 0) {
+      const serverChunks: Array<{ label: string; text: string }> = [];
+      for (let i = 0; i < serverBook.chapters.length; i++) {
+        const ch = serverBook.chapters[i];
+        const body = String(ch?.content || '').trim();
+        if (body.length < 15) continue;
+        const label = String(ch.title || `第 ${i + 1} 章`).slice(0, 80);
+        if (body.length <= 2800) {
+          serverChunks.push({ label, text: body });
+        } else {
+          // Split long chapters into overlapping ~2400-char segments for precise retrieval
+          for (let start = 0, part = 1; start < body.length && serverChunks.length < 240; start += 2200, part++) {
+            serverChunks.push({
+              label: part === 1 ? label : `${label}（第 ${part} 段）`,
+              text: body.slice(start, start + 2600),
+            });
+          }
+        }
+      }
+      if (serverChunks.length >= clientChunks.length) {
+        return serverChunks;
+      }
+    }
+    return clientChunks;
+  };
+
+  const retrieveBookExcerpts = (
+    chunks: Array<{ label: string; text: string }>,
+    question: string,
+    maxExcerpts = 6
+  ): Array<{ label: string; text: string; idx: number; score: number }> => {
+    if (chunks.length === 0) return [];
+    const tokens = question
+      .toLowerCase()
+      .split(/[\s,，。？！?!、；;：:"'“”‘’()（）\-]+/)
+      .filter((t) => t.length >= 2);
+    const bigrams: string[] = [];
+    const compactQ = question.replace(/\s+/g, '');
+    for (let i = 0; i < compactQ.length - 1; i++) {
+      const bg = compactQ.slice(i, i + 2);
+      if (/[\u4e00-\u9fff\u0600-\u06ff]/.test(bg)) bigrams.push(bg);
+    }
+    const queryTerms = Array.from(new Set([...tokens, ...bigrams])).slice(0, 28);
+
+    const scored = chunks
+      .map((ch, idx) => {
+        const lower = `${ch.label} ${ch.text}`.toLowerCase();
+        let score = 0;
+        for (const term of queryTerms) {
+          if (lower.includes(term)) {
+            score += term.length >= 3 ? 3 : 1.5;
+          }
+        }
+        return { ...ch, idx, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const picked = scored.filter((s) => s.score > 0).slice(0, maxExcerpts);
+    // Broad questions ("核心思想 / 讲了什么 / 导读"): evenly sample across beginning, middle, and end
+    if (picked.length < 3) {
+      const sampleIndices = Array.from(
+        new Set([
+          0,
+          Math.floor(chunks.length * 0.2),
+          Math.floor(chunks.length * 0.45),
+          Math.floor(chunks.length * 0.7),
+          chunks.length - 1,
+        ])
+      ).filter((i) => i >= 0 && i < chunks.length);
+      for (const idx of sampleIndices) {
+        if (!picked.some((p) => p.idx === idx) && picked.length < maxExcerpts) {
+          picked.push({ ...chunks[idx], idx, score: 0.5 });
+        }
+      }
+    }
+    return picked;
+  };
+
+  const buildBookOverviewExcerpt = (serverBook: ReturnType<typeof resolveServerBook>, maxChars = 13500): string => {
+    if (!serverBook) return '';
+    const chapters = (serverBook.chapters || []).filter((c) => (c.content || '').trim().length > 12);
+    if (chapters.length === 0) return serverBook.description || '';
+    const perChapterBudget = Math.max(450, Math.floor(maxChars / Math.min(chapters.length, 14)));
+    const step = chapters.length > 14 ? Math.ceil(chapters.length / 14) : 1;
+    const parts: string[] = [];
+    for (let i = 0; i < chapters.length; i += step) {
+      const ch = chapters[i];
+      parts.push(`【${ch.title}】\n${String(ch.content || '').trim().slice(0, perChapterBudget)}`);
+    }
+    return parts.join('\n\n').slice(0, maxChars);
+  };
+
+  // 10. AI Deep Explanation (AI 精讲：支持 PdfDocumentViewer、AppleBookReader 与服务端全书补全)
   app.post('/api/library/ai/deep-explain', async (req: Request, res: Response) => {
     const {
+      bookId,
       text,
       passage,
       pageText,
       bookTitle,
       title,
       chapterTitle,
+      chapterIndex,
       pageNumber,
       question,
+      lens,
       pageImageBase64,
       lang,
     } = req.body || {};
+    const serverBook = resolveServerBook(bookId);
+    const serverChapter =
+      serverBook && typeof chapterIndex === 'number' && serverBook.chapters?.[chapterIndex]
+        ? serverBook.chapters[chapterIndex]
+        : serverBook?.chapters?.[0];
+
     const rawText =
       typeof text === 'string' && text.trim()
         ? text
@@ -2437,25 +2573,36 @@ export function registerNoorIslamicLibraryRoutes(
           ? passage
           : typeof pageText === 'string' && pageText.trim()
             ? pageText
-            : '';
-    const cleanText = rawText.trim().slice(0, 5200);
+            : serverChapter?.content || serverBook?.description || '';
+    const cleanText = rawText.trim().slice(0, 6200);
     const hasImage = typeof pageImageBase64 === 'string' && pageImageBase64.length > 200;
     if (!cleanText && !hasImage) {
       return res.status(400).json({ success: false, error: '请选择需要 AI 精讲的段落或书页内容。' });
     }
-    const resolvedTitle = String(bookTitle || title || '原版书籍').slice(0, 140);
+    const resolvedTitle = String(bookTitle || title || serverBook?.title || '原版书籍').slice(0, 140);
     const resolvedSection = chapterTitle
       ? String(chapterTitle).slice(0, 120)
-      : pageNumber
-        ? `第 ${Number(pageNumber)} 页`
-        : '';
+      : serverChapter?.title
+        ? serverChapter.title
+        : pageNumber
+          ? `第 ${Number(pageNumber)} 页`
+          : '';
     const replyZh = lang !== 'en';
+    const lensHint =
+      lens === 'simple'
+        ? '请用极度通俗、平易近人、像朋友聊天一样的口吻重新讲解这段话，让零基础读者也能瞬间明白，并举一个贴近日常生活的类比。'
+        : lens === 'metaphor'
+          ? '请重点拆解文本中的意象、隐喻、修辞手法与言外之意，揭示作者藏在字面背后的深层表达。'
+          : lens === 'background' || lens === 'context'
+            ? '请重点补足这段文本的历史时代背景、作者生平处境、思想源流与前后文脉络，帮助读者在宏大坐标系中理解当下段落。'
+            : '';
+
     const systemInstruction = replyZh
-      ? '你是 ONE AI 资深人文与学术伴读导师。请以干净、舒展、雅致的纯中文书评体排版讲解读者正在阅读的内容。严格禁止使用任何 Markdown 符号（绝对不要出现 #、*、**、---、`、> 或表情符号，也不要使用 1. 2. 3. 机械编号）。直接按以下四个小节自然分段即可：\n核心大意：\n用简洁温和的段落概括核心思想与语境。\n\n重点词句：\n挑出 3 至 4 个关键词语，每条单独一行，以「· 词语：释义」的纯净格式说明。\n\n深度剖析：\n拆解句式层次、隐含逻辑与细微意味。\n\n延伸启发：\n给出一句凝练的阅读启发。如果读者提出了具体追问，请直接优先回应。'
-      : 'You are ONE AI scholarly reading mentor. Write clean, comfortable editorial prose with zero Markdown symbols (no #, *, **, ---, backticks, or emojis). Use clear short section titles: Core Meaning, Key Vocabulary, Deeper Analysis, and Reading Takeaways. If the reader asked a specific question, answer it first.';
+      ? `你是 ONE AI 资深人文与学术伴读导师。请以干净、舒展、雅致的纯中文书评体排版讲解读者正在阅读的内容。严格禁止使用任何 Markdown 符号（绝对不要出现 #、*、**、---、\`、> 或表情符号，也不要使用 1. 2. 3. 机械编号）。${lensHint ? lensHint + ' ' : ''}直接按以下四个小节自然分段即可：\n核心大意：\n用简洁温和的段落概括核心思想与语境。\n\n重点词句：\n挑出 3 至 4 个关键词语，每条单独一行，以「· 词语：释义」的纯净格式说明。\n\n深度剖析：\n拆解句式层次、隐含逻辑与细微意味。\n\n延伸启发：\n给出一句凝练的阅读启发。如果读者提出了具体追问，请直接优先回应。`
+      : `You are ONE AI scholarly reading mentor. Write clean, comfortable editorial prose with zero Markdown symbols (no #, *, **, ---, backticks, or emojis). ${lensHint} Use clear short section titles: Core Meaning, Key Vocabulary, Deeper Analysis, and Reading Takeaways. If the reader asked a specific question, answer it first.`;
 
     const prompt = [
-      resolvedTitle ? `书名：《${resolvedTitle}》` : '',
+      resolvedTitle ? `书名：《${resolvedTitle}》${serverBook?.author ? ` · 作者：${serverBook.author}` : ''}` : '',
       resolvedSection ? `位置：${resolvedSection}` : '',
       question ? `读者追问：${String(question).slice(0, 400)}` : '',
       cleanText ? `原文内容：\n"""\n${cleanText}\n"""` : '（请直接识读附图书页文字并进行精讲）',
@@ -2467,7 +2614,7 @@ export function registerNoorIslamicLibraryRoutes(
         req,
         systemInstruction,
         prompt,
-        1800,
+        2000,
         !cleanText && hasImage ? pageImageBase64 : undefined,
         'fast'
       );
@@ -2478,9 +2625,10 @@ export function registerNoorIslamicLibraryRoutes(
     }
   });
 
-  // 11. Whole-Book Context AI Q&A (结合整本书检索相关上下文回答，兼容 PdfDocumentViewer 与 AppleBookReader)
+  // 11. Whole-Book Context AI Q&A (结合服务端全书章节检索相关上下文回答)
   app.post('/api/library/ai/book-qa', async (req: Request, res: Response) => {
     const {
+      bookId,
       question,
       bookTitle,
       title,
@@ -2496,7 +2644,9 @@ export function registerNoorIslamicLibraryRoutes(
     if (!cleanQuestion) {
       return res.status(400).json({ success: false, error: '请输入你想围绕本书提出的问题。' });
     }
-    const resolvedBookTitle = String(bookTitle || title || '当前书籍').slice(0, 140);
+    const serverBook = resolveServerBook(bookId);
+    const resolvedBookTitle = String(bookTitle || title || serverBook?.title || '当前书籍').slice(0, 140);
+    const resolvedAuthor = String(author || serverBook?.author || '').slice(0, 80);
     const resolvedCurrentSection =
       typeof currentSectionText === 'string' && currentSectionText.trim()
         ? currentSectionText
@@ -2509,58 +2659,8 @@ export function registerNoorIslamicLibraryRoutes(
         ? bookChunks
         : [];
 
-    // Retrieve top relevant excerpts across the ENTIRE extracted book using lexical/BM25-style scoring
-    const chunks: Array<{ label: string; text: string }> = rawChunks
-      .filter((c: any) => typeof c?.text === 'string' && c.text.trim().length > 12)
-      .slice(0, 400)
-      .map((c: any, i: number) => ({
-        label: String(c.label || (c.page ? `第 ${c.page} 章` : `第 ${i + 1} 节`)).slice(0, 80),
-        text: String(c.text).trim().slice(0, 2600),
-      }));
-
-    const tokens = cleanQuestion
-      .toLowerCase()
-      .split(/[\s,，。？！?!、；;：:"'“”‘’()（）\-]+/)
-      .filter((t) => t.length >= 2);
-    const bigrams: string[] = [];
-    const compactQ = cleanQuestion.replace(/\s+/g, '');
-    for (let i = 0; i < compactQ.length - 1; i++) {
-      const bg = compactQ.slice(i, i + 2);
-      if (/[\u4e00-\u9fff\u0600-\u06ff]/.test(bg)) bigrams.push(bg);
-    }
-    const queryTerms = Array.from(new Set([...tokens, ...bigrams])).slice(0, 24);
-
-    const scored = chunks
-      .map((ch, idx) => {
-        const lower = ch.text.toLowerCase();
-        let score = 0;
-        for (const term of queryTerms) {
-          if (lower.includes(term)) {
-            score += term.length >= 3 ? 3 : 1.5;
-          }
-        }
-        return { ...ch, idx, score };
-      })
-      .sort((a, b) => b.score - a.score);
-
-    const pickedExcerpts = scored.filter((s) => s.score > 0).slice(0, 6);
-    // If question is broad ("这本书讲了什么 / 核心思想"), sample evenly across start, middle, and end of whole book!
-    if (pickedExcerpts.length < 3 && chunks.length > 0) {
-      const sampleIndices = Array.from(
-        new Set([
-          0,
-          Math.floor(chunks.length * 0.2),
-          Math.floor(chunks.length * 0.5),
-          Math.floor(chunks.length * 0.8),
-          chunks.length - 1,
-        ])
-      ).filter((i) => i >= 0 && i < chunks.length);
-      for (const idx of sampleIndices) {
-        if (!pickedExcerpts.some((p) => p.idx === idx) && pickedExcerpts.length < 6) {
-          pickedExcerpts.push({ ...chunks[idx], idx, score: 0.5 });
-        }
-      }
-    }
+    const chunks = buildBookChunks(serverBook, rawChunks);
+    const pickedExcerpts = retrieveBookExcerpts(chunks, cleanQuestion, 6);
 
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
@@ -2572,8 +2672,11 @@ export function registerNoorIslamicLibraryRoutes(
       .join('\n\n---\n\n');
 
     const prompt = [
-      `书名：《${resolvedBookTitle}》${author ? ` · 作者：${String(author).slice(0, 80)}` : ''}`,
-      `全书覆盖片段数：共检索 ${chunks.length} 个章节/页面，命中 ${pickedExcerpts.length} 处关键上下文。`,
+      `书名：《${resolvedBookTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
+      serverBook?.description ? `全书简介：${serverBook.description.slice(0, 420)}` : '',
+      chunks.length > 0
+        ? `全书覆盖片段数：共检索 ${chunks.length} 个章节/片段，命中 ${pickedExcerpts.length} 处关键上下文。`
+        : '',
       resolvedCurrentSection ? `【当前正在阅读的位置】\n${String(resolvedCurrentSection).trim().slice(0, 1600)}` : '',
       excerptsBlock ? `【全书相关上下文】\n${excerptsBlock}` : '',
       `读者提问：${cleanQuestion}`,
@@ -2585,13 +2688,13 @@ export function registerNoorIslamicLibraryRoutes(
       const safeHistory = Array.isArray(history)
         ? history
             .filter((h: any) => (h?.role === 'user' || h?.role === 'assistant') && typeof h?.content === 'string')
-            .slice(-6)
+            .slice(-8)
         : [];
       const resAi = await runUnifiedAiTurn({
         prompt,
         systemInstruction,
         history: safeHistory,
-        maxTokens: 1400,
+        maxTokens: 1600,
         speed: 'fast',
         mode: 'library-reading',
         subjectKey: `ip:${req.ip || 'unknown'}`,
@@ -2609,10 +2712,11 @@ export function registerNoorIslamicLibraryRoutes(
     }
   });
 
-  // 12. AI Summary (支持：段落总结 · 章节总结 · 整本书总结，兼容 PdfDocumentViewer 与 AppleBookReader)
+  // 12. AI Summary (支持：段落总结 · 章节总结 · 整本书总结，支持服务端 bookId 全书自动补全)
   app.post('/api/library/ai/summarize', async (req: Request, res: Response) => {
-    const { scope = 'chapter', bookTitle, title, author, sectionTitle, chapterTitle, content, text, passage, lang } = req.body || {};
-    const rawContent =
+    const { bookId, scope = 'chapter', bookTitle, title, author, sectionTitle, chapterTitle, content, text, passage, lang } = req.body || {};
+    const serverBook = resolveServerBook(bookId);
+    const clientContent =
       typeof content === 'string' && content.trim()
         ? content
         : typeof text === 'string' && text.trim()
@@ -2620,12 +2724,17 @@ export function registerNoorIslamicLibraryRoutes(
           : typeof passage === 'string'
             ? passage
             : '';
-    const cleanContent = rawContent.trim().slice(0, 14000);
+    const hydratedContent =
+      scope === 'book' && serverBook
+        ? buildBookOverviewExcerpt(serverBook, 14000) || clientContent
+        : clientContent || (serverBook ? buildBookOverviewExcerpt(serverBook, 10000) : '');
+    const cleanContent = hydratedContent.trim().slice(0, 14000);
     if (!cleanContent) {
       return res.status(400).json({ success: false, error: '暂无可用于总结的文本内容。' });
     }
 
-    const resolvedTitle = String(bookTitle || title || '书籍').slice(0, 140);
+    const resolvedTitle = String(bookTitle || title || serverBook?.title || '书籍').slice(0, 140);
+    const resolvedAuthor = String(author || serverBook?.author || '').slice(0, 80);
     const scopeLabel = scope === 'book' ? '整本书' : scope === 'paragraph' ? '当前段落' : '当前章节';
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
@@ -2633,17 +2742,329 @@ export function registerNoorIslamicLibraryRoutes(
       : `You are ONE AI book summarizer. Summarize the ${scope} in clean, symbol-free editorial prose (zero #, *, **, ---, backticks, or emojis): a short thesis, clean concise takeaways, and one memorable insight.`;
 
     const prompt = [
-      `书名：《${resolvedTitle}》${author ? ` · 作者：${String(author).slice(0, 80)}` : ''}`,
+      `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
       sectionTitle || chapterTitle ? `范围：${String(sectionTitle || chapterTitle).slice(0, 120)}` : `范围：${scopeLabel}`,
       `原文素材：\n"""\n${cleanContent}\n"""`,
     ].join('\n\n');
 
     try {
-      const rawSummary = await runFastLibraryAiText(req, systemInstruction, prompt, 1200, undefined, 'fast');
+      const rawSummary = await runFastLibraryAiText(req, systemInstruction, prompt, 1500, undefined, 'fast');
       const summary = cleanAiReadingProse(rawSummary);
       return res.json({ success: true, summary, scope });
     } catch (err: any) {
       return res.status(503).json({ success: false, error: err?.message || 'AI 总结暂时不可用。' });
+    }
+  });
+
+  // 12B. Unified Real-Time SSE Streaming Library AI Studio (精讲 / 全书问答 / 总结 / 金句 / 苏格拉底考测 / 翻译 / ONE AI 馆长跨书研读)
+  app.post('/api/library/ai/stream', async (req: Request, res: Response) => {
+    const {
+      action = 'explain',
+      bookId,
+      bookTitle,
+      title,
+      author,
+      chapterTitle,
+      chapterIndex,
+      pageNumber,
+      passage,
+      text,
+      content,
+      currentSectionText,
+      question,
+      lens,
+      scope = 'chapter',
+      targetLang = 'zh',
+      pageImageBase64,
+      fullBookChunks,
+      history,
+      lang,
+    } = req.body || {};
+
+    const serverBook = resolveServerBook(bookId);
+    const resolvedTitle = String(bookTitle || title || serverBook?.title || '馆藏典籍').slice(0, 140);
+    const resolvedAuthor = String(author || serverBook?.author || '').slice(0, 80);
+    const serverChapter =
+      serverBook && typeof chapterIndex === 'number' && serverBook.chapters?.[chapterIndex]
+        ? serverBook.chapters[chapterIndex]
+        : serverBook?.chapters?.[0];
+    const resolvedSection = chapterTitle
+      ? String(chapterTitle).slice(0, 120)
+      : serverChapter?.title
+        ? serverChapter.title
+        : pageNumber
+          ? `第 ${Number(pageNumber)} 页`
+          : '';
+    const replyZh = lang !== 'en';
+    const hasImage = typeof pageImageBase64 === 'string' && pageImageBase64.length > 200;
+
+    const rawPassage =
+      typeof passage === 'string' && passage.trim()
+        ? passage
+        : typeof text === 'string' && text.trim()
+          ? text
+          : typeof content === 'string' && content.trim()
+            ? content
+            : typeof currentSectionText === 'string' && currentSectionText.trim()
+              ? currentSectionText
+              : serverChapter?.content || '';
+    const cleanPassage = rawPassage.trim().slice(0, 6800);
+    const cleanQuestion = typeof question === 'string' ? question.trim().slice(0, 900) : '';
+
+    let systemInstruction = '';
+    let prompt = '';
+    let speed: 'fast' | 'deep' = 'fast';
+    let maxTokens = 1800;
+    let imagePayload: string | undefined;
+    let citedSections: string[] = [];
+    let chunkCount = 0;
+
+    const safeHistory = Array.isArray(history)
+      ? history
+          .filter((h: any) => (h?.role === 'user' || h?.role === 'assistant') && typeof h?.content === 'string')
+          .slice(-8)
+      : [];
+
+    if (action === 'librarian') {
+      // Cross-book AI Librarian with full awareness of the entire catalog
+      const catalogDigest = store.books
+        .slice(0, 60)
+        .map((b, idx) => {
+          const chTitles = (b.chapters || [])
+            .slice(0, 6)
+            .map((c) => c.title)
+            .join(' / ');
+          return `${idx + 1}. 《${b.title}》（作者：${b.author || '未知'}｜分类：${b.category}｜语言：${b.language}${b.year ? `｜年代：${b.year}` : ''}｜章节数：${b.chapters?.length || 0}）\n   简介：${String(b.description || '').slice(0, 180)}${chTitles ? `\n   目录节选：${chTitles}` : ''}`;
+        })
+        .join('\n');
+
+      systemInstruction = replyZh
+        ? '你是 EarthOne 公共数字图书馆的首席馆长与跨学科研读顾问（ONE AI 馆长）。你熟悉馆藏中的全部典籍。请用优雅、克制、富有书卷气的纯中文书评体回答读者：可以根据心情、目标或问题精准推荐馆内书目，也可以对两部或多部馆藏典籍做跨书思想对比、串联阅读路线。严格禁止使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。提及馆藏书籍时务必用标准中文书名号《书名》准确写出馆藏原名，方便读者一键直达开读。'
+        : 'You are the Chief AI Librarian of the EarthOne Digital Library. Recommend specific books from the catalog, compare ideas across books, or design reading paths in clean editorial prose with zero Markdown symbols (#, *, **, ---, backticks, or emojis). Always cite exact titles from the catalog.';
+
+      prompt = [
+        `当前图书馆馆藏总目（共 ${store.books.length} 部）：\n${catalogDigest}`,
+        `读者咨询：${cleanQuestion || '请根据当前馆藏，为我推荐 3 本今晚最值得静心品读的经典，并说明各自的独特价值与阅读切入点。'}`,
+      ].join('\n\n');
+      maxTokens = 1800;
+    } else if (action === 'qa') {
+      if (!cleanQuestion) {
+        return res.status(400).json({ success: false, error: '请输入你想围绕本书提出的问题。' });
+      }
+      const chunks = buildBookChunks(serverBook, Array.isArray(fullBookChunks) ? fullBookChunks : []);
+      chunkCount = chunks.length;
+      const pickedExcerpts = retrieveBookExcerpts(chunks, cleanQuestion, 6);
+      citedSections = pickedExcerpts.map((p) => p.label);
+
+      systemInstruction = replyZh
+        ? '你是 ONE AI 书籍伴读专家。请结合全书检索上下文与当前阅读位置，用干净、舒朗、无多余符号的纯中文段落作答。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。引用书中依据时自然注明章节或出处，既见细节又见全书格局，不编造书中未出现的内容。'
+        : 'You are ONE AI whole-book reading companion. Answer in clean, symbol-free editorial prose (zero #, *, **, ---, backticks, or emojis). Cite chapters accurately without fabricating details.';
+
+      const excerptsBlock = pickedExcerpts
+        .map((ex) => `【${ex.label}】\n${ex.text.slice(0, 1450)}`)
+        .join('\n\n---\n\n');
+
+      prompt = [
+        `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
+        serverBook?.description ? `全书简介：${serverBook.description.slice(0, 420)}` : '',
+        chunks.length > 0 ? `全书检索范围：已检索 ${chunks.length} 个章节/片段，命中 ${pickedExcerpts.length} 处关键原文。` : '',
+        cleanPassage ? `【当前正在阅读的章节/段落】\n${cleanPassage.slice(0, 1800)}` : '',
+        excerptsBlock ? `【全书检索到的关键上下文】\n${excerptsBlock}` : '',
+        `读者提问：${cleanQuestion}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (action === 'summarize') {
+      const hydrated =
+        scope === 'book' && serverBook
+          ? buildBookOverviewExcerpt(serverBook, 14000) || cleanPassage
+          : cleanPassage || (serverBook ? buildBookOverviewExcerpt(serverBook, 10000) : '');
+      if (!hydrated) {
+        return res.status(400).json({ success: false, error: '暂无可用于总结的文本内容。' });
+      }
+      const scopeLabel = scope === 'book' ? '整本书' : scope === 'paragraph' ? '当前段落' : '当前章节';
+      systemInstruction = replyZh
+        ? `你是 ONE AI 精炼图书总结专家。请针对「${scopeLabel}」生成干净舒朗的中文提要。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、反引号、表情符号或 1. 2. 3. 编号）。请自然分为三节：\n核心观点：\n一句话点透主旨与价值。\n\n关键脉络：\n用「· 要点」逐条梳理 3 至 5 个核心逻辑或情节点。\n\n延伸启发：\n给出一句凝练耐读的思考回味。`
+        : `You are ONE AI book summarizer. Summarize the ${scope} in clean, symbol-free editorial prose: Core Thesis, Key Progression, and Takeaway.`;
+      prompt = [
+        `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
+        resolvedSection ? `范围：${scope === 'book' ? '整本书全貌' : resolvedSection}` : `范围：${scopeLabel}`,
+        `原文素材：\n"""\n${hydrated.slice(0, 14000)}\n"""`,
+      ].join('\n\n');
+    } else if (action === 'quotes') {
+      const sourceText = cleanPassage || (serverBook ? buildBookOverviewExcerpt(serverBook, 11000) : '');
+      if (!sourceText) {
+        return res.status(400).json({ success: false, error: '暂无可用于提炼金句的文本内容。' });
+      }
+      systemInstruction = replyZh
+        ? '你是 ONE AI 文学与思想金句鉴赏家。请从提供的原文中精选 3 至 5 句真正值得摘录收藏的原句（务必忠于原文，不杜撰），严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。按以下清爽格式输出每条：\n「原文金句」\n· 赏析：用一两句精准而克制的话点出其修辞、哲理或语境妙处。'
+        : 'You are ONE AI literary curator. Extract 3 to 5 authentic, memorable quotes from the provided text with a concise 1-2 sentence reflection for each. Use zero Markdown symbols.';
+      prompt = [
+        `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
+        resolvedSection ? `章节：${resolvedSection}` : '',
+        `原文内容：\n"""\n${sourceText.slice(0, 11000)}\n"""`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (action === 'quiz') {
+      const sourceText = cleanPassage || (serverBook ? buildBookOverviewExcerpt(serverBook, 10000) : '');
+      if (!sourceText) {
+        return res.status(400).json({ success: false, error: '暂无可用于出题考测的文本内容。' });
+      }
+      const isEvaluatingAnswer = Boolean(cleanQuestion);
+      systemInstruction = replyZh
+        ? isEvaluatingAnswer
+          ? '你是苏格拉底式精读导师。请先温柔而敏锐地点评读者的回答（指出洞察到位之处与可能忽略的文本细节），再结合原著给出更深一层的参考思路，最后抛出 1 个更进一步的小追问。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。'
+          : '你是苏格拉底式精读导师。请基于读者刚刚读过的章节原文，设计 3 道由浅入深的思考题：第一题检验文本细节理解，第二题剖析作者逻辑或隐喻，第三题联系现实人生思辨。不要直接泄露答案，邀请读者在下方输入框写出自己的看法。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。请用「思考一：」「思考二：」「思考三：」分段呈现。'
+        : isEvaluatingAnswer
+          ? 'You are a Socratic reading tutor. Give thoughtful, encouraging feedback on the reader answer grounded in the text, offer a deeper angle, and pose one follow-up prompt. Zero Markdown symbols.'
+          : 'You are a Socratic reading tutor. Design 3 progressive comprehension and reflection questions based on the passage without revealing the answers yet. Zero Markdown symbols.';
+
+      prompt = [
+        `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
+        resolvedSection ? `章节：${resolvedSection}` : '',
+        `当前阅读原文：\n"""\n${sourceText.slice(0, 8000)}\n"""`,
+        isEvaluatingAnswer ? `读者的作答：${cleanQuestion}` : '请为我生成 3 道苏格拉底式精读思考题。',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (action === 'translate') {
+      if (!cleanPassage && !hasImage) {
+        return res.status(400).json({ success: false, error: '请提供需要翻译的文本或书页图像。' });
+      }
+      speed = 'fast';
+      const targetLabel =
+        targetLang === 'en' ? '流畅自然的英文' : targetLang === 'ar' ? '地道典雅的现代标准阿拉伯语' : '精准流畅、富有书卷气的简体中文';
+      systemInstruction = `你是 ONE AI 专业图书翻译专家。请将读者提供的原文忠实、自然地翻译为${targetLabel}。保留原有段落结构，不遗漏关键术语，直接输出译文，不要加寒暄、标题或 Markdown 符号。`;
+      prompt = [
+        resolvedTitle ? `书名：《${resolvedTitle}》` : '',
+        cleanPassage ? `待翻译原文：\n"""\n${cleanPassage.slice(0, 5000)}\n"""` : '请识读图片文字并忠实翻译。',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      if (!cleanPassage && hasImage) imagePayload = pageImageBase64;
+    } else {
+      // Default: 'explain' with optional lens ('standard' | 'simple' | 'metaphor' | 'background' | 'context')
+      const sourceText = cleanPassage || (serverBook ? buildBookOverviewExcerpt(serverBook, 6200) : '');
+      if (!sourceText && !hasImage) {
+        return res.status(400).json({ success: false, error: '请选择需要 AI 精讲的段落或书页内容。' });
+      }
+      const lensHint =
+        lens === 'simple'
+          ? '请用极度通俗、平易近人、像面对面聊天一样的口吻重新讲解这段话，让零基础读者一听就懂，并给一个贴近生活的好例子。'
+          : lens === 'metaphor'
+            ? '请聚焦拆解其中的意象、隐喻、对比手法与潜台词，把作者没明说但极具张力的部分讲透。'
+            : lens === 'background' || lens === 'context'
+              ? '请着重补充这段话背后的历史文化坐标、作者创作语境、核心概念的思想渊源，以及它在整本书里的承上启下作用。'
+              : '';
+      systemInstruction = replyZh
+        ? `你是 ONE AI 资深人文与学术伴读导师。请以干净、舒展、雅致的纯中文书评体排版讲解读者正在阅读的内容。严格禁止使用任何 Markdown 符号（绝对不要出现 #、*、**、---、\`、> 或表情符号，也不要使用 1. 2. 3. 机械编号）。${lensHint ? lensHint + ' ' : ''}直接按以下四个小节自然分段即可：\n核心大意：\n用简洁温和的段落概括核心思想与语境。\n\n重点词句：\n挑出 3 至 4 个关键词语，每条单独一行，以「· 词语：释义」的纯净格式说明。\n\n深度剖析：\n拆解句式层次、隐含逻辑与细微意味。\n\n延伸启发：\n给出一句凝练的阅读启发。如果读者提出了具体追问，请直接优先回应。`
+        : `You are ONE AI scholarly reading mentor. Explain cleanly in plain editorial prose with zero Markdown symbols (no #, *, **, ---, backticks, or emojis). ${lensHint}`;
+
+      prompt = [
+        `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
+        resolvedSection ? `位置：${resolvedSection}` : '',
+        cleanQuestion ? `读者追问：${cleanQuestion}` : '',
+        sourceText ? `原文内容：\n"""\n${sourceText.slice(0, 6200)}\n"""` : '（请直接识读附图书页文字并进行精讲）',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      if (!sourceText && hasImage) imagePayload = pageImageBase64;
+    }
+
+    // Set up SSE headers
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (event: string, data: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    res.once('close', onClose);
+
+    // Emit initial meta immediately so client knows retrieval/scope status
+    if (citedSections.length > 0 || chunkCount > 0) {
+      sendEvent('meta', { citedSections, chunkCount, action });
+    }
+
+    try {
+      const result = await runUnifiedAiTurn({
+        prompt,
+        systemInstruction,
+        history: safeHistory,
+        imageBase64: imagePayload,
+        maxTokens,
+        speed,
+        mode: 'library-reading',
+        subjectKey: `ip:${req.ip || 'unknown'}`,
+        signal: controller.signal,
+        onDelta: (delta: string) => {
+          sendEvent('delta', { text: delta });
+        },
+      });
+
+      if (!result.success || !result.content.trim()) {
+        sendEvent('error', { error: result.errorMessage || 'ONE AI 阅读引擎暂忙，请稍后重试。' });
+      } else {
+        const cleaned = cleanAiReadingProse(result.content);
+        let recommendedBooks: Array<{
+          id: string;
+          title: string;
+          author: string;
+          coverImage?: string;
+          category: string;
+          year?: string;
+          language: string;
+          chapterCount: number;
+        }> = [];
+        if (action === 'librarian') {
+          const lowerOut = cleaned.toLowerCase();
+          recommendedBooks = store.books
+            .filter((b) => {
+              const t = b.title.trim();
+              if (!t) return false;
+              const shortTitle = t.split(/[·：:（(]/)[0].trim();
+              return (
+                cleaned.includes(t) ||
+                (shortTitle.length >= 2 && cleaned.includes(shortTitle)) ||
+                lowerOut.includes(t.toLowerCase())
+              );
+            })
+            .slice(0, 6)
+            .map((b) => ({
+              id: b.id,
+              title: b.title,
+              author: b.author,
+              coverImage: b.coverImage,
+              category: b.category,
+              year: b.year,
+              language: b.language,
+              chapterCount: b.chapters?.length || 0,
+            }));
+        }
+        sendEvent('done', {
+          text: cleaned,
+          citedSections,
+          chunkCount,
+          recommendedBooks,
+          modelLabel: result.modelLabel,
+        });
+      }
+    } catch (err: any) {
+      if (!controller.signal.aborted) {
+        sendEvent('error', { error: err?.message || 'AI 阅读流式响应中断，请稍后重试。' });
+      }
+    } finally {
+      res.off('close', onClose);
+      if (!res.writableEnded) res.end();
     }
   });
 
