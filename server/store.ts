@@ -51,6 +51,10 @@ export const BOSS_EMAIL = '3218884729@qq.com';
 export const BOSS_PUBLIC_NUMBER = '00001';
 export const BOSS_USER_ID = 'user_boss_00001';
 const LEGACY_BOSS_USER_ID = 'user_boss_3218884729';
+const BOSS_PASSWORD_REVISION = 'v2026_boss_rev2';
+const BOSS_DEFAULT_SALT = '9b8c65d60bcb005da4e4002aa0cf7300';
+const BOSS_DEFAULT_PASSWORD_HASH =
+  'scrypt$9b8c65d60bcb005da4e4002aa0cf7300$cd856f9afb7ee7054b9ed13a2ddaaf5f0c340564f11bf310ffe8069ff94d73ba8c9b1c680f3645ab127b5fc13b3ad13040571c120d90badfd58498d50eb4137d';
 
 export function formatMemberNumber(seq: number): string {
   const safe = Math.max(1, Math.floor(seq));
@@ -633,6 +637,7 @@ class DataStore {
   securityAudit: SecurityAuditEvent[] = [];
   loginFailures: Record<string, { count: number; lockedUntil?: number; lastAt: number }> = {};
   bossRecovery: { hash: string; salt: string; hint: string; updatedAt: string } | null = null;
+  bossPasswordRevision: string = '';
 
   // Notifications & preferences
   notifications: any[] = [];
@@ -649,6 +654,7 @@ class DataStore {
     const loaded = this.loadFromDisk();
     if (!loaded) {
       this.initSeedData();
+      this.ensureBossPasswordRevision();
       this.saveToDisk();
     }
     // If for any reason books are empty, always seed them
@@ -765,6 +771,7 @@ class DataStore {
       sessions: serializableSessions,
       accessKeys: this.accessKeys,
       bossRecovery: this.bossRecovery,
+      bossPasswordRevision: this.bossPasswordRevision,
       lastSavedAt: new Date().toISOString()
     };
 
@@ -886,12 +893,14 @@ class DataStore {
               updatedAt: String(data.bossRecovery.updatedAt || new Date().toISOString()),
             }
           : null;
+      this.bossPasswordRevision = typeof data.bossPasswordRevision === 'string' ? data.bossPasswordRevision : '';
 
       const purged = this.purgeVirtualAndTestAccounts();
+      const bossPwdMigrated = this.ensureBossPasswordRevision();
 
       // Persist the now-stripped (metadata-only) main store once after migrating
-      // legacy inline content or purging virtual/test accounts.
-      if (migrated || purged) this.saveToDisk();
+      // legacy inline content, boss password revision, or purging virtual/test accounts.
+      if (migrated || purged || bossPwdMigrated) this.saveToDisk();
 
       // In-memory identity normalization for runtime safety (defaults only).
       // Does NOT persist historical earthId assignment to real data here.
@@ -2108,9 +2117,37 @@ class DataStore {
     return boss;
   }
 
+  private ensureBossPasswordRevision(): boolean {
+    const existing =
+      this.accounts.get(BOSS_USER_ID) ||
+      this.accounts.get(BOSS_EMAIL) ||
+      this.accounts.get(BOSS_ACCOUNT_ID);
+    if (this.bossPasswordRevision === BOSS_PASSWORD_REVISION && existing?.passwordHash) {
+      return false;
+    }
+    const boss = this.ensureBossUserRecord();
+    const acc: AuthAccount = {
+      userId: boss.id,
+      email: BOSS_EMAIL,
+      passwordHash: BOSS_DEFAULT_PASSWORD_HASH,
+      salt: BOSS_DEFAULT_SALT,
+      token: existing?.token || crypto.randomBytes(32).toString('hex'),
+    };
+    this.accounts.set(boss.id, acc);
+    this.accounts.set(BOSS_USER_ID, acc);
+    this.accounts.set(BOSS_EMAIL, acc);
+    this.accounts.set(BOSS_ACCOUNT_ID, acc);
+    this.bossPasswordRevision = BOSS_PASSWORD_REVISION;
+    this.clearBossLoginFailures();
+    if (!this.bossRecovery) {
+      this.rotateBossRecoveryKey();
+    }
+    return true;
+  }
+
   private clearBossLoginFailures(): void {
     for (const k of Object.keys(this.loginFailures)) {
-      if (k.includes(`:boss:${BOSS_ACCOUNT_ID}`) || k.endsWith(BOSS_ACCOUNT_ID)) {
+      if (k.includes(`:boss:${BOSS_ACCOUNT_ID}`) || k.includes(':boss:00001') || k.endsWith(BOSS_ACCOUNT_ID)) {
         delete this.loginFailures[k];
       }
     }

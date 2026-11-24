@@ -742,40 +742,42 @@ export default function App() {
       )}
       {welcomeToast && <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
 
-      <Navbar
-        currentTab={currentTab}
-        immersive={immersive}
-        onSelectTab={navigateToTab}
-        lang={lang}
-        onSelectLang={setLang}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        currentUser={currentUser}
-        onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
-        onOpenAuth={() => setIsAuthModalOpen(true)}
-        onOpenSecurity={() => setIsSecurityModalOpen(true)}
-        onLogout={handleLogout}
-        onOpenOnboarding={() => setIsOnboardingModalOpen(true)}
-        onToggleLocationPrivacy={handleToggleLocationPrivacy}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }}
-        onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }}
-        onReplayIntro={() => { setIntroGestureUnlocked(true); setShowIntro(true); }}
-        onOpenCommand={() => setCommandOpen(true)}
-        onOpenPromoFilm={() => setIsPromoFilmOpen(true)}
-        unreadCommCount={Math.max(
-          conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
-          unreadSummary.totalBadge
-        )}
-        onOpenCommCenter={() => {
-          if (currentTab === 'globe') {
-            uiStateManager.setCommDrawerOpen(!agentSnap.commDrawerOpen);
-          } else {
-            navigateToTab('chat');
-          }
-        }}
-      />
+      {currentTab !== 'library' && (
+        <Navbar
+          currentTab={currentTab}
+          immersive={immersive}
+          onSelectTab={navigateToTab}
+          lang={lang}
+          onSelectLang={setLang}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          currentUser={currentUser}
+          onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
+          onOpenAuth={() => setIsAuthModalOpen(true)}
+          onOpenSecurity={() => setIsSecurityModalOpen(true)}
+          onLogout={handleLogout}
+          onOpenOnboarding={() => setIsOnboardingModalOpen(true)}
+          onToggleLocationPrivacy={handleToggleLocationPrivacy}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }}
+          onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }}
+          onReplayIntro={() => { setIntroGestureUnlocked(true); setShowIntro(true); }}
+          onOpenCommand={() => setCommandOpen(true)}
+          onOpenPromoFilm={() => setIsPromoFilmOpen(true)}
+          unreadCommCount={Math.max(
+            conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+            unreadSummary.totalBadge
+          )}
+          onOpenCommCenter={() => {
+            if (currentTab === 'globe') {
+              uiStateManager.setCommDrawerOpen(!agentSnap.commDrawerOpen);
+            } else {
+              navigateToTab('chat');
+            }
+          }}
+        />
+      )}
 
       {incomingBanners.length > 0 && currentTab !== 'chat' && (
         <div
@@ -916,7 +918,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />
         {currentTab === 'aihub' && <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><AIHub lang={lang} initialSelfDevGoal={aiHubSelfDevGoal} selfDevSeq={aiHubSelfDevSeq} /></div>}
-        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}><div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><DigitalLibrary lang={lang} currentUser={currentUser} focusBookId={libraryFocusBookId} focusBookSeq={libraryFocusSeq} focusBookAutoRead={libraryFocusAutoRead} quickAction={libraryQuickAction} onOpenPromoFilm={() => setIsPromoFilmOpen(true)} /></div></div>
+        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}><div className="min-h-[100dvh] w-full max-w-full pb-[env(safe-area-inset-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><DigitalLibrary lang={lang} currentUser={currentUser} theme={theme} onToggleTheme={toggleTheme} onBackToApp={() => navigateToTab('globe')} focusBookId={libraryFocusBookId} focusBookSeq={libraryFocusSeq} focusBookAutoRead={libraryFocusAutoRead} quickAction={libraryQuickAction} /></div></div>
         {currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
           <div className="w-full max-w-full pt-[calc(3.35rem+env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]">

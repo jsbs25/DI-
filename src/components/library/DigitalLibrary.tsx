@@ -33,7 +33,10 @@ import {
   Upload,
   FileUp,
   Layers,
-  Film,
+  ArrowLeft,
+  LayoutGrid,
+  List,
+  Send,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
@@ -62,13 +65,15 @@ GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', i
 interface DigitalLibraryProps {
   lang: Language;
   currentUser?: { id: string } | null;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
+  onBackToApp?: () => void;
   /** When set, opens the detail view (or directly launches Apple Books Reader when focusBookAutoRead is true). */
   focusBookId?: string | null;
   focusBookSeq?: number;
   focusBookAutoRead?: boolean;
   /** Driven by One. voice AI: searches & immediately opens the matched book reader cleanly on mobile and desktop. */
   quickAction?: LibraryAgentAction | null;
-  onOpenPromoFilm?: () => void;
 }
 
 interface OnlineLibraryResult {
@@ -143,7 +148,17 @@ const SHELF_TABS: { id: BookshelfStatus | 'all'; label: string }[] = [
   { id: 'favorite', label: '收藏' }
 ];
 
-export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUser, focusBookId, focusBookSeq, focusBookAutoRead, quickAction, onOpenPromoFilm }) => {
+export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
+  lang,
+  currentUser,
+  theme,
+  onToggleTheme,
+  onBackToApp,
+  focusBookId,
+  focusBookSeq,
+  focusBookAutoRead,
+  quickAction,
+}) => {
   // ---- View routing ----
   const [view, setView] = useState<'home' | 'category' | 'detail' | 'shelf' | 'vocab' | 'admin'>('home');
   const [activeCategory, setActiveCategory] = useState<string>('all');
@@ -863,7 +878,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     }
   }, []);
 
-  const openReader = async (book: Book) => {
+  const openReader = async (book: Book, overrideChapterIndex?: number) => {
     // EPUB books use epub.js; converted or native text books open directly in segmented AppleBookReader;
     // raw unconverted PDFs open in PdfDocumentViewer with instant whole-book conversion & visual translation.
     if (book.epubUrl) {
@@ -996,7 +1011,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       );
       setReaderSessionId((k) => k + 1);
       setReadingBook(targetBook);
-      setActiveChapterIndex(savedChapterIndex >= 0 ? savedChapterIndex : legacyProgressIndex);
+      const resolvedChapter =
+        typeof overrideChapterIndex === 'number' &&
+        overrideChapterIndex >= 0 &&
+        overrideChapterIndex < targetBook.chapters.length
+          ? overrideChapterIndex
+          : savedChapterIndex >= 0
+            ? savedChapterIndex
+            : legacyProgressIndex;
+      setActiveChapterIndex(resolvedChapter);
       setAiExplanation(null);
       setAiCitation(null);
       setAiReadingNotice(null);
@@ -1728,11 +1751,214 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
     ? 'bg-[#f5f1e8] text-[#2a2620]'
     : 'bg-[#030713] text-slate-200';
 
-  const readerLineHeight = { lineHeight: lineHeight };
+  // =========================================================================
+  // World-Class Reading Sanctuary State (Apple Books + Readwise + Literal)
+  // =========================================================================
+  const [catalogLayout, setCatalogLayout] = useState<'grid' | 'list'>('grid');
+  const [catalogSort, setCatalogSort] = useState<'curated' | 'title' | 'chapters'>('curated');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [spotlightSpeaking, setSpotlightSpeaking] = useState(false);
+  const [detailAiQuestion, setDetailAiQuestion] = useState('');
+  const [detailAiAnswer, setDetailAiAnswer] = useState<string | null>(null);
+  const [detailAiLoading, setDetailAiLoading] = useState(false);
+  const [detailAiError, setDetailAiError] = useState<string | null>(null);
+  const [detailAiSpeaking, setDetailAiSpeaking] = useState(false);
+  const [vocabSpeakingId, setVocabSpeakingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDetailAiQuestion('');
+    setDetailAiAnswer(null);
+    setDetailAiError(null);
+    setDetailAiSpeaking(false);
+    stopExpressiveSpeech();
+    setSpotlightSpeaking(false);
+  }, [selectedBook?.id, view]);
+
+  // Readwise-style `/` keyboard shortcut to jump directly into global library search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (readingBook || readingEpub || pdfReader) return;
+      e.preventDefault();
+      setView('home');
+      window.setTimeout(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }, 20);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [readingBook, readingEpub, pdfReader]);
+
+  const sortedHomeCatalogBooks = useMemo(() => {
+    const list = [...visibleHomeCatalogBooks];
+    if (catalogSort === 'title') {
+      list.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-Hans-CN'));
+    } else if (catalogSort === 'chapters') {
+      list.sort((a, b) => (b.chapters?.length || 0) - (a.chapters?.length || 0));
+    }
+    return list;
+  }, [visibleHomeCatalogBooks, catalogSort]);
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const b of books) {
+      if (b.category) map[b.category] = (map[b.category] || 0) + 1;
+    }
+    return map;
+  }, [books]);
+
+  const spotlightEntry = useMemo(() => {
+    if (continueReadingList.length > 0) {
+      const top = continueReadingList[0];
+      return {
+        mode: 'continue' as const,
+        title: top.title,
+        author: top.author || top.book?.author || '世界图书馆典藏',
+        coverImage: top.coverImage || top.book?.coverImage,
+        progressPct: top.progressPct,
+        subtitle: top.subtitle,
+        description:
+          top.book?.description ||
+          '继续上次阅读进度，随时呼出 ONE AI 深度精读、全文问答与真情实感人声朗读。',
+        language: top.book?.language,
+        formatLabel: top.book?.formatType === 'text' ? '精排电子版' : top.book?.formatType === 'pdf' ? '原版 PDF' : '典籍',
+        book: top.book,
+        sourceUrl: top.sourceUrl,
+      };
+    }
+    if (featuredBook) {
+      return {
+        mode: 'curated' as const,
+        title: featuredBook.title,
+        author: featuredBook.author || '馆藏精选',
+        coverImage: featuredBook.coverImage,
+        progressPct: 0,
+        subtitle: `${featuredBook.chapters?.length || 1} 章 · 全本支持 ONE AI`,
+        description:
+          featuredBook.description ||
+          '精选全球经典文献与典籍，打开即享无干扰纸感排版、全本 ONE AI 伴读与真情实感人声朗读。',
+        language: featuredBook.language,
+        formatLabel: featuredBook.formatType === 'text' ? '精排电子版' : featuredBook.formatType === 'pdf' ? '原版 PDF' : '馆藏典籍',
+        book: featuredBook,
+        sourceUrl: undefined as string | undefined,
+      };
+    }
+    return null;
+  }, [continueReadingList, featuredBook]);
+
+  const handleToggleExpressiveRead = useCallback(
+    async (text: string, target: 'spotlight' | 'detail' | string, bookLang?: string) => {
+      const isSame =
+        (target === 'spotlight' && spotlightSpeaking) ||
+        (target === 'detail' && detailAiSpeaking) ||
+        (target !== 'spotlight' && target !== 'detail' && vocabSpeakingId === target);
+
+      stopExpressiveSpeech();
+      setSpotlightSpeaking(false);
+      setDetailAiSpeaking(false);
+      setVocabSpeakingId(null);
+
+      if (isSame || !text.trim()) return;
+
+      if (target === 'spotlight') setSpotlightSpeaking(true);
+      else if (target === 'detail') setDetailAiSpeaking(true);
+      else setVocabSpeakingId(target);
+
+      const detectedLang =
+        bookLang === 'ar' || /[\u0600-\u06FF]/.test(text)
+          ? 'ar'
+          : bookLang === 'en' || /^[A-Za-z0-9\s.,!?'"-]+$/.test(text.slice(0, 60))
+            ? 'en'
+            : 'zh';
+
+      try {
+        await speakExpressively({
+          text: text.slice(0, 600),
+          module: 'library',
+          emotion: target === 'detail' ? 'warm_tutor' : 'storyteller',
+          lang: detectedLang,
+          onEnd: () => {
+            if (!mountedRef.current) return;
+            setSpotlightSpeaking(false);
+            setDetailAiSpeaking(false);
+            setVocabSpeakingId(null);
+          },
+        });
+      } catch {
+        if (!mountedRef.current) return;
+        setSpotlightSpeaking(false);
+        setDetailAiSpeaking(false);
+        setVocabSpeakingId(null);
+      }
+    },
+    [spotlightSpeaking, detailAiSpeaking, vocabSpeakingId]
+  );
+
+  const handleAskDetailAi = useCallback(
+    async (overridePrompt?: string) => {
+      if (!selectedBook) return;
+      const q = (overridePrompt ?? detailAiQuestion).trim();
+      if (!q) return;
+      setDetailAiLoading(true);
+      setDetailAiError(null);
+      try {
+        const chunks = (selectedBook.chapters || []).slice(0, 12).map((ch, idx) => ({
+          page: idx + 1,
+          text: `${ch.title}\n${(ch.content || '').slice(0, 2200)}`,
+        }));
+        const fallbackIntro = [
+          selectedBook.title,
+          selectedBook.author ? `作者：${selectedBook.author}` : '',
+          selectedBook.description ? `简介：${selectedBook.description}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        const res = await fetch('/api/library/ai/book-qa', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: selectedBook.title,
+            question: q,
+            currentPage: 1,
+            currentPageText: chunks[0]?.text || fallbackIntro,
+            bookChunks: chunks.length > 0 ? chunks : [{ page: 1, text: fallbackIntro }],
+            lang: lang === 'en' ? 'en' : 'zh',
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data?.success && data.answer) {
+          setDetailAiAnswer(String(data.answer).trim());
+          if (!overridePrompt) setDetailAiQuestion('');
+        } else {
+          setDetailAiError(data?.error || 'ONE AI 暂时无法解析这本书，请稍后重试。');
+        }
+      } catch {
+        setDetailAiError('网络连接波动，请稍后重试。');
+      } finally {
+        if (mountedRef.current) setDetailAiLoading(false);
+      }
+    },
+    [selectedBook, detailAiQuestion, lang]
+  );
+
+  const hasSearchResults =
+    islamicResults.length > 0 ||
+    isSearchingIslamic ||
+    crawlResults.length > 0 ||
+    isCrawling ||
+    onlineResults.length > 0 ||
+    isSearchingOnline ||
+    Boolean(ingestError);
+
+  const glassSurface =
+    'bg-[var(--color-one-surface)] backdrop-blur-2xl border border-[var(--color-one-border)] shadow-[var(--shadow-one-sm)]';
 
   return (
     <div
-      className="flex min-h-[calc(100dvh-4rem)] flex-1 flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
+      className="relative flex min-h-[100dvh] flex-1 flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDraggingFile) setIsDraggingFile(true);
@@ -1742,6 +1968,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       }}
       onDrop={handleDropPdf}
     >
+      {/* Subtle architectural frosted-glass atmospheric glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-0 overflow-hidden"
+      >
+        <div className="absolute -top-32 left-1/4 h-[420px] w-[540px] rounded-full bg-[var(--color-one-accent)]/[0.06] blur-3xl" />
+        <div className="absolute bottom-0 right-1/5 h-[360px] w-[460px] rounded-full bg-[var(--color-one-gold)]/[0.05] blur-3xl" />
+      </div>
+
       {/* Hidden native file input — accepts any document, ebook, code, archive, or binary file */}
       <input
         ref={fileInputRef}
@@ -1750,27 +1985,54 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         className="hidden"
       />
 
-      {/* Minimal 3-Zone Editorial Header — scrolls naturally with page */}
-      <header className="border-b border-[var(--color-one-border)] bg-[var(--color-one-bg)]">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-8">
-          {/* Zone 1: Clean single-line brand wordmark */}
-          <button
-            type="button"
-            onClick={() => setView('home')}
-            className="flex shrink-0 cursor-pointer items-center gap-2 text-left"
-          >
-            <Library className="h-4 w-4 text-[var(--color-one-accent)]" />
-            <span className="font-serif text-[16px] font-semibold tracking-tight text-[var(--color-one-text)]">
-              世界图书馆
-            </span>
-          </button>
+      {/* ===================================================================== */}
+      {/* FULL-VIEWPORT FROSTED GLASS SANCTUARY HEADER (Replaces Main Navbar)  */}
+      {/* ===================================================================== */}
+      <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] backdrop-blur-2xl pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          {/* Zone 1: Back to Main Workspace + Brand Wordmark */}
+          <div className="flex min-w-0 shrink-0 items-center gap-3">
+            {onBackToApp && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopExpressiveSpeech();
+                    onBackToApp();
+                  }}
+                  aria-label="返回主界面"
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2.5 text-xs font-medium text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)] whitespace-nowrap"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">返回</span>
+                </button>
+                <span aria-hidden="true" className="h-4 w-px bg-[var(--color-one-border-strong)]" />
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setView('home');
+                setHomeCategoryTab('all');
+              }}
+              className="flex shrink-0 cursor-pointer items-center gap-2 text-left whitespace-nowrap"
+            >
+              <Library className="h-4 w-4 text-[var(--color-one-accent)] shrink-0" />
+              <span className="font-serif text-[16px] font-semibold tracking-tight text-[var(--color-one-text)]">
+                世界图书馆
+              </span>
+            </button>
+          </div>
 
-          {/* Zone 2: Minimalist underline navigation tabs */}
-          <nav className="flex h-full items-center gap-5 overflow-x-auto text-[13px] no-scrollbar" aria-label="世界图书馆导航">
+          {/* Zone 2: Minimalist Editorial Navigation Links */}
+          <nav
+            className="flex h-full items-center gap-5 overflow-x-auto text-[13px] no-scrollbar sm:gap-7"
+            aria-label="世界图书馆导航"
+          >
             {[
-              { id: 'home', label: '馆藏' },
+              { id: 'home', label: '馆藏主页' },
               { id: 'shelf', label: shelf.length > 0 ? `书架 ${shelf.length}` : '书架' },
-              { id: 'vocab', label: '生词本' },
+              { id: 'vocab', label: vocabItems.length > 0 ? `生词本 ${vocabItems.length}` : '生词本' },
               { id: 'admin', label: '管理' },
             ].map((n) => {
               const active = view === n.id || (n.id === 'home' && (view === 'category' || view === 'detail'));
@@ -1795,18 +2057,32 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
             })}
           </nav>
 
-          {/* Zone 3: Single clear primary action — Instant Universal File Import */}
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={Boolean(pdfImportState && pdfImportState.stage !== 'error')}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-one-accent)] px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-50"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            <span className="whitespace-nowrap">导入文件</span>
-          </button>
+          {/* Zone 3: Quick Theme Switch + Primary Action (Import Any File) */}
+          <div className="flex shrink-0 items-center gap-2">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? '切换浅色纸感玻璃主题' : '切换深色夜读玻璃主题'}
+                title={theme === 'dark' ? '浅色模式' : '深色夜读'}
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)]"
+              >
+                {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={Boolean(pdfImportState && pdfImportState.stage !== 'error')}
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5 shrink-0" />
+              <span>导入书籍</span>
+            </button>
+          </div>
         </div>
-        {/* Visual Reading Progress Indicator */}
+
+        {/* Hairline Live Reading & Scroll Progress Indicator */}
         <div
           data-testid="library-reading-progress"
           role="progressbar"
@@ -1814,7 +2090,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(pageScrollPercent)}
-          className="h-[2.5px] w-full bg-[var(--color-one-border)]/45 overflow-hidden"
+          className="h-[2px] w-full overflow-hidden bg-[var(--color-one-border)]/45"
         >
           <div
             className="h-full bg-[var(--color-one-accent)] transition-[width] duration-150 ease-out"
@@ -1823,21 +2099,23 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         </div>
       </header>
 
-      {/* Drag-and-drop overlay feedback on desktop */}
+      {/* Drag-and-drop overlay feedback */}
       {isDraggingFile && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-one-bg)]/85 backdrop-blur-sm">
-          <div className="rounded-2xl border border-dashed border-[var(--color-one-accent)] bg-[var(--color-one-surface)] px-10 py-8 text-center">
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-one-bg)]/80 backdrop-blur-xl">
+          <div className="rounded-2xl border border-dashed border-[var(--color-one-accent)] bg-[var(--color-one-surface-elevated)] px-10 py-9 text-center shadow-[var(--shadow-one-lg)]">
             <FileUp className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-accent)]" />
-            <p className="font-serif text-base font-semibold text-[var(--color-one-text)]">松手即刻秒开阅读，自动整齐排版</p>
-            <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">支持 PDF · EPUB · DOCX · ODT · HTML · CSV · 代码 · ZIP/APK · 任意软件/文件 · 全程支持 ONE AI</p>
+            <p className="font-serif text-lg font-semibold text-[var(--color-one-text)]">松手即刻入馆，秒开精排阅读</p>
+            <p className="mt-1.5 text-xs text-[var(--color-one-text-muted)]">
+              支持 PDF · EPUB · DOCX · ODT · HTML · Markdown · 代码 · ZIP · 全程配备 ONE AI 与真情实感朗读
+            </p>
           </div>
         </div>
       )}
 
       {/* Live Whole-Book PDF Conversion Progress Banner */}
       {pdfImportState && (
-        <div className="mx-auto mt-4 w-full max-w-6xl px-4 sm:px-8">
-          <div className="flex items-start gap-4 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-4">
+        <div className="relative z-10 mx-auto mt-4 w-full max-w-[1440px] px-4 sm:px-6 lg:px-8">
+          <div className={`flex items-start gap-4 rounded-2xl p-4 ${glassSurface}`}>
             {pdfImportState.coverPreview ? (
               <img
                 src={pdfImportState.coverPreview}
@@ -1889,54 +2167,160 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       )}
 
       {readerNotice && (
-        <div role="status" className="mx-auto mt-3 w-full max-w-6xl px-4 sm:px-8">
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-[var(--color-one-text)]">
-            <p className="leading-relaxed"><span className="font-semibold text-amber-700 dark:text-amber-300">阅读提示：</span>{readerNotice}</p>
-            <button type="button" onClick={() => setReaderNotice(null)} className="shrink-0 cursor-pointer rounded-lg p-1 text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]"><X className="h-4 w-4" /></button>
+        <div role="status" className="relative z-10 mx-auto mt-3 w-full max-w-[1440px] px-4 sm:px-6 lg:px-8">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
+            <p className="leading-relaxed">
+              <span className="font-semibold text-amber-700 dark:text-amber-300">阅读提示：</span>
+              {readerNotice}
+            </p>
+            <button
+              type="button"
+              onClick={() => setReaderNotice(null)}
+              className="shrink-0 cursor-pointer rounded-lg p-1 text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* HOME VIEW — Readest / Foliate / BookLore Editorial Sanctuary          */}
+      {/* HOME VIEW — Apple Books × Readwise Reader × Literal.club Sanctuary    */}
       {/* ===================================================================== */}
       {view === 'home' && (
-        <div className="mx-auto w-full max-w-6xl space-y-10 px-4 py-8 sm:px-8 sm:py-10">
-          {/* Editorial Masthead & Unified Global Search */}
-          <section className="mx-auto max-w-3xl text-center">
-            <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--color-one-text)] sm:text-4xl">
-              静心阅读，万卷同源
-            </h1>
-            <p className="mt-2.5 text-sm leading-relaxed text-[var(--color-one-text-muted)]">
-              直通全球公开典籍与阿拉伯语原版书库，拖入或导入任意文档、代码与软件包即可秒开精排并启用 ONE AI 阅读。
-            </p>
-            {onOpenPromoFilm && (
-              <div className="mt-3 flex justify-center">
-                <button
-                  type="button"
-                  onClick={onOpenPromoFilm}
-                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--color-one-accent)] transition hover:underline"
-                >
-                  <Film className="h-3.5 w-3.5 shrink-0" />
-                  <span>{lang === 'en' ? 'Watch Library & Platform Film' : '观看图书馆与四境殿堂高清宣传片'}</span>
-                </button>
+        <div className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 gap-8 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {/* Desktop Architectural Frosted-Glass Library Rail (Readwise / Apple Books macOS) */}
+          <aside className="hidden w-[240px] shrink-0 lg:block">
+            <div className="sticky top-[4.5rem] space-y-6">
+              {/* Reading Spaces */}
+              <div className={`rounded-2xl p-3.5 ${glassSurface}`}>
+                <div className="px-2 pb-2 text-[11px] font-medium text-[var(--color-one-text-dim)]">
+                  阅读空间
+                </div>
+                <div className="space-y-0.5 text-[13px]">
+                  {[
+                    { id: 'home', label: '全部馆藏', count: books.length, icon: Library },
+                    { id: 'shelf', label: '个人书架', count: shelf.length, icon: Bookmark },
+                    { id: 'vocab', label: '生词与摘录', count: vocabItems.length, icon: BookMarked },
+                    { id: 'admin', label: '馆藏管理', count: undefined, icon: Layers },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    const active = item.id === 'home' && homeCategoryTab === 'all';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          if (item.id === 'home') {
+                            setView('home');
+                            setHomeCategoryTab('all');
+                          } else {
+                            setView(item.id as any);
+                          }
+                        }}
+                        className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-left transition ${
+                          active
+                            ? 'bg-[var(--color-one-accent-soft)] font-medium text-[var(--color-one-accent)]'
+                            : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {typeof item.count === 'number' && (
+                          <span className="font-mono text-[11px] tabular-nums opacity-75">
+                            {item.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            )}
 
-            {/* Clean Single Search Field */}
-            <div className="mt-6">
-              <div className="relative flex items-center rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] transition focus-within:border-[var(--color-one-accent)]">
-                <Search className="pointer-events-none ml-3.5 h-4 w-4 shrink-0 text-[var(--color-one-text-dim)]" />
+              {/* Subject Collections (Clean text-led archive directory) */}
+              {activeCategoryTabs.length > 0 && (
+                <div className={`rounded-2xl p-3.5 ${glassSurface}`}>
+                  <div className="px-2 pb-2 text-[11px] font-medium text-[var(--color-one-text-dim)]">
+                    学科典藏
+                  </div>
+                  <div className="space-y-0.5 text-[13px]">
+                    <button
+                      type="button"
+                      onClick={() => setHomeCategoryTab('all')}
+                      className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-1.5 text-left transition ${
+                        homeCategoryTab === 'all'
+                          ? 'bg-[var(--color-one-accent-soft)] font-medium text-[var(--color-one-accent)]'
+                          : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+                      }`}
+                    >
+                      <span className="truncate">全部学科</span>
+                      <span className="font-mono text-[11px] tabular-nums opacity-75">{books.length}</span>
+                    </button>
+                    {activeCategoryTabs.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setHomeCategoryTab(cat.id)}
+                        className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-1.5 text-left transition ${
+                          homeCategoryTab === cat.id
+                            ? 'bg-[var(--color-one-accent-soft)] font-medium text-[var(--color-one-accent)]'
+                            : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+                        }`}
+                      >
+                        <span className="truncate">{cat.label}</span>
+                        <span className="font-mono text-[11px] tabular-nums opacity-75">
+                          {categoryCounts[cat.id] || 0}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Tactile Universal Importer Slot (Readwise Unified Inbox) */}
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={Boolean(pdfImportState && pdfImportState.stage !== 'error')}
+                className="group w-full cursor-pointer rounded-2xl border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/75 p-4 text-left backdrop-blur-2xl transition hover:border-[var(--color-one-accent)] hover:bg-[var(--color-one-surface-elevated)] disabled:opacity-50"
+              >
+                <div className="flex items-center gap-2.5 text-[var(--color-one-accent)]">
+                  <FileUp className="h-4 w-4 shrink-0" />
+                  <span className="text-xs font-semibold text-[var(--color-one-text)]">拖入或上传任意书籍</span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
+                  PDF · EPUB · Word · TXT · 代码，入馆自动启用全本 ONE AI 与情感朗读。
+                </p>
+              </button>
+            </div>
+          </aside>
+
+          {/* Main Reading Sanctuary Column */}
+          <div className="min-w-0 flex-1 space-y-10">
+            {/* Unified Command Search Bar (Readwise × Open Library) */}
+            <section className="space-y-3">
+              <div
+                className={`relative flex items-center rounded-2xl transition focus-within:border-[var(--color-one-accent)] ${glassSurface}`}
+              >
+                <Search className="pointer-events-none ml-4 h-4 w-4 shrink-0 text-[var(--color-one-text-dim)]" />
                 <label htmlFor="world-library-search" className="sr-only">搜索全球馆藏</label>
                 <input
+                  ref={searchInputRef}
                   id="world-library-search"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleUnifiedSearch()}
-                  placeholder="搜索书名、作者、伊斯兰典籍（如 صحيح البخاري、道德经）或 ISBN…"
-                  className="w-full bg-transparent py-3 pl-2.5 pr-3 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:outline-none"
+                  placeholder="搜索馆藏书名、作者、全球公开典籍（如 صحيح البخاري、道德经、The Time Machine）或 ISBN…"
+                  className="w-full bg-transparent py-3.5 pl-3 pr-3 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:outline-none"
                 />
+                {!searchQuery && (
+                  <kbd className="mr-2 hidden rounded border border-[var(--color-one-border)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-one-text-dim)] sm:inline-block">
+                    /
+                  </kbd>
+                )}
                 {searchQuery && (
                   <button
                     type="button"
@@ -1945,9 +2329,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                       setIslamicResults([]);
                       setCrawlResults([]);
                       setOnlineResults([]);
+                      setIngestError(null);
                     }}
                     aria-label="清空搜索"
-                    className="mr-1 cursor-pointer rounded-md p-1.5 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]"
+                    className="mr-1 cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1956,404 +2341,603 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                   type="button"
                   onClick={() => handleUnifiedSearch()}
                   disabled={(isSearchingOnline && isCrawling && isSearchingIslamic) || !searchQuery.trim()}
-                  className="mr-1.5 inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[var(--color-one-accent)] px-4 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40"
+                  className="mr-2 inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                 >
-                  {isSearchingOnline || isCrawling || isSearchingIslamic ? '检索中…' : '搜索'}
+                  {isSearchingOnline || isCrawling || isSearchingIslamic ? '检索中…' : '全网检索'}
                 </button>
               </div>
 
-              {/* Quiet inline text examples (zero pill boxes) */}
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-[var(--color-one-text-muted)]">
-                <span className="text-[var(--color-one-text-dim)]">试搜：</span>
-                {[
-                  { label: 'صحيح البخاري', q: 'صحيح البخاري' },
-                  { label: 'تفسير ابن كثير', q: 'تفسير ابن كثير' },
-                  { label: '道德经', q: '道德经' },
-                  { label: 'The Time Machine', q: 'The Time Machine' },
-                ].map((item, idx) => (
-                  <React.Fragment key={item.label}>
-                    {idx > 0 && <span className="text-[var(--color-one-border-strong)]">·</span>}
-                    <button
-                      type="button"
-                      onClick={() => handleUnifiedSearch(item.q)}
-                      className="cursor-pointer transition hover:text-[var(--color-one-accent)]"
-                    >
-                      {item.label}
-                    </button>
-                  </React.Fragment>
-                ))}
-                <span className="text-[var(--color-one-border-strong)]">·</span>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new Event('one-open-promo-film'))}
-                  className="cursor-pointer font-medium text-[var(--color-one-accent)] transition hover:underline"
-                >
-                  观看图书馆高清宣传片
-                </button>
-              </div>
-            </div>
-
-            {/* Tactile Local PDF Auto-Ebook Drop & Tap Bar */}
-            <div className="mt-5">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={Boolean(pdfImportState && pdfImportState.stage !== 'error')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/70 px-4 py-3 text-left transition hover:border-[var(--color-one-accent)] hover:bg-[var(--color-one-surface)] disabled:opacity-50"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--color-one-surface-soft)] text-[var(--color-one-accent)]">
-                    <FileUp className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-[var(--color-one-text)]">
-                      导入任意文件 / 软件包 / 电子书，进来即秒开
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">
-                      支持 PDF · EPUB · DOCX · ODT · HTML · CSV · 代码 · ZIP/APK · 二进制软件 · 整齐排版与 ONE AI
-                    </div>
-                  </div>
-                </div>
-                <span className="shrink-0 text-xs font-medium text-[var(--color-one-accent)] transition group-hover:translate-x-0.5">
-                  选择文件 →
-                </span>
-              </button>
-            </div>
-          </section>
-
-          {/* Continue Reading Strip (Readest / BookLore style) */}
-          {continueReadingList.length > 0 && (
-            <section>
-              <div className="mb-4 flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
-                <h2 className="font-serif text-base font-semibold text-[var(--color-one-text)]">继续阅读</h2>
-                <button
-                  type="button"
-                  onClick={() => setView('shelf')}
-                  className="cursor-pointer text-xs text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-accent)]"
-                >
-                  全部书架 →
-                </button>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {continueReadingList.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      if (item.book) {
-                        void openShelfBook(item.book);
-                      } else if (item.sourceUrl) {
-                        setPdfReader({ url: item.sourceUrl, title: item.title });
-                      }
-                    }}
-                    className="group flex cursor-pointer items-center gap-3.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3 text-left transition hover:border-[var(--color-one-border-strong)]"
-                  >
-                    <BookCoverThumb src={item.coverImage} title={item.title} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <div className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)]">
-                        {item.title}
-                      </div>
-                      {item.author && (
-                        <div className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-dim)]">{item.author}</div>
-                      )}
-                      <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums text-[var(--color-one-text-muted)]">
-                        <span>{item.subtitle}</span>
-                      </div>
-                      <div className="mt-1.5 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
-                        <div className="h-full bg-[var(--color-one-accent)]" style={{ width: `${item.progressPct}%` }} />
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Unified Original PDF & Islamic / Global Book Search Results */}
-          {(islamicResults.length > 0 || isSearchingIslamic) && (
-            <section aria-labelledby="library-pdf-results-title" aria-busy={isSearchingIslamic} className="space-y-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
-                <h2 id="library-pdf-results-title" className="font-serif text-base font-semibold text-[var(--color-one-text)]">
-                  原版典籍与伊斯兰 / 全球 PDF 检索
-                </h2>
-                {islamicResults.length > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-[var(--color-one-text-dim)]">{islamicResults.length} 部</span>
-                )}
-              </div>
-
-              {isSearchingIslamic ? (
-                <div role="status" className="flex items-center justify-center gap-2 py-8 text-xs text-[var(--color-one-text-muted)]">
-                  <Loader2 className="h-4 w-4 animate-spin text-[var(--color-one-accent)]" />
-                  <span>正在检索全球原版 PDF 书库…</span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {islamicResults.map((item: any) => {
-                    const isAr = item.language === 'ar' || /[\u0600-\u06FF]/.test(String(item.title || ''));
-                    const saving = savingIslamicId === item.id;
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 transition hover:border-[var(--color-one-border-strong)]"
+              {/* Clean inline discovery queries & mobile import shortcut */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--color-one-text-muted)]">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span className="text-[var(--color-one-text-dim)]">直通全球典籍：</span>
+                  {[
+                    { label: 'صحيح البخاري', q: 'صحيح البخاري' },
+                    { label: 'تفسير ابن كثير', q: 'تفسير ابن كثير' },
+                    { label: '道德经', q: '道德经' },
+                    { label: 'The Time Machine', q: 'The Time Machine' },
+                    { label: '论语', q: '论语' },
+                  ].map((item, idx) => (
+                    <React.Fragment key={item.label}>
+                      {idx > 0 && <span aria-hidden="true" className="text-[var(--color-one-border-strong)]">·</span>}
+                      <button
+                        type="button"
+                        onClick={() => handleUnifiedSearch(item.q)}
+                        className="cursor-pointer transition hover:text-[var(--color-one-accent)]"
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-one-text-dim)]">
-                            <span className="truncate font-medium text-[var(--color-one-accent)]">{item.sourceName || '全球原版库'}</span>
-                            <span>·</span>
-                            <span className="uppercase">{item.language || 'PDF'}</span>
+                        {item.label}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                </div>
+                <span className="hidden font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)] xl:inline">
+                  馆藏 {books.length} 部 · 书架 {shelf.length} 部 · 全本支持 ONE AI
+                </span>
+              </div>
+            </section>
+
+            {/* Apple Books-Inspired "Reading Now / Curated Spotlight" Hero Card (hidden while searching) */}
+            {!hasSearchResults && spotlightEntry && (
+              <section aria-label="正在阅读与馆藏聚焦">
+                <div className={`overflow-hidden rounded-3xl p-5 sm:p-7 ${glassSurface}`}>
+                  <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-12 md:gap-8">
+                    {/* Left: Tactile 3D Book-Spine Cover */}
+                    <div className="flex justify-center md:col-span-4 lg:col-span-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (spotlightEntry.book) {
+                            void openShelfBook(spotlightEntry.book);
+                          } else if (spotlightEntry.sourceUrl) {
+                            setPdfReader({ url: spotlightEntry.sourceUrl, title: spotlightEntry.title });
+                          }
+                        }}
+                        className="group w-40 cursor-pointer transition-transform duration-300 hover:-translate-y-1 sm:w-44 md:w-full md:max-w-[196px]"
+                      >
+                        <BookCoverThumb src={spotlightEntry.coverImage} title={spotlightEntry.title} size="lg" />
+                      </button>
+                    </div>
+
+                    {/* Right: Editorial Typography, Progress & Instant Actions */}
+                    <div className="min-w-0 md:col-span-8 lg:col-span-9">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-one-text-muted)]">
+                        <span className="font-medium text-[var(--color-one-accent)]">
+                          {spotlightEntry.mode === 'continue' ? '正在阅读' : '今日典藏精选'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{spotlightEntry.formatLabel}</span>
+                        {spotlightEntry.language && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{spotlightEntry.language.toUpperCase()}</span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{spotlightEntry.subtitle}</span>
+                      </div>
+
+                      <h1
+                        dir={/[\u0600-\u06FF]/.test(spotlightEntry.title) ? 'rtl' : 'auto'}
+                        className="mt-2.5 font-serif text-2xl font-semibold leading-tight tracking-tight text-[var(--color-one-text)] [text-wrap:balance] sm:text-3xl lg:text-[34px]"
+                      >
+                        {spotlightEntry.title}
+                      </h1>
+
+                      <p className="mt-1.5 text-sm text-[var(--color-one-text-muted)]">
+                        {spotlightEntry.author}
+                      </p>
+
+                      <p className="mt-4 max-w-2xl line-clamp-3 text-sm leading-relaxed text-[var(--color-one-text-muted)]">
+                        {spotlightEntry.description}
+                      </p>
+
+                      {spotlightEntry.progressPct > 0 && (
+                        <div className="mt-5 max-w-md">
+                          <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums text-[var(--color-one-text-dim)]">
+                            <span>当前阅读进度</span>
+                            <span>{spotlightEntry.progressPct}%</span>
                           </div>
-                          <h4
-                            dir={isAr ? 'rtl' : 'auto'}
-                            className={`mt-1.5 line-clamp-2 text-sm font-semibold leading-snug text-[var(--color-one-text)] ${isAr ? 'font-serif text-base' : ''}`}
-                          >
-                            {item.title}
-                          </h4>
-                          {item.author && (
-                            <p dir={isAr ? 'rtl' : 'auto'} className="mt-1 truncate text-xs text-[var(--color-one-text-muted)]">
-                              {item.author}
-                            </p>
-                          )}
-                          {item.description && (
-                            <p dir={isAr ? 'rtl' : 'auto'} className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--color-one-text-dim)]">
-                              {item.description}
-                            </p>
-                          )}
+                          <div className="h-[3px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+                            <div
+                              className="h-full bg-[var(--color-one-accent)] transition-all duration-300"
+                              style={{ width: `${spotlightEntry.progressPct}%` }}
+                            />
+                          </div>
                         </div>
+                      )}
 
-                        <div className="flex items-center gap-2 border-t border-[var(--color-one-border)] pt-3">
-                          {(item.pdfUrl || item.textUrl) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (item.pdfUrl) {
-                                  setPdfReader({ url: item.pdfUrl, title: item.title, sourceUrl: item.sourcePageUrl });
-                                } else if (item.textUrl) {
-                                  const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(item.textUrl)}&filename=${encodeURIComponent(item.title)}&ext=txt`;
-                                  setPdfReader({ url: proxied, title: item.title, sourceUrl: item.sourcePageUrl || item.textUrl });
-                                } else {
-                                  void handleSaveIslamicBookToShelf(item, true);
-                                }
-                              }}
-                              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-one-accent)] px-3 text-xs font-medium text-white transition hover:opacity-90"
-                            >
-                              <BookOpen className="h-3.5 w-3.5" />
-                              <span>立即阅读</span>
-                            </button>
-                          )}
+                      <div className="mt-6 flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (spotlightEntry.book) {
+                              void openShelfBook(spotlightEntry.book);
+                            } else if (spotlightEntry.sourceUrl) {
+                              setPdfReader({ url: spotlightEntry.sourceUrl, title: spotlightEntry.title });
+                            }
+                          }}
+                          className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-medium text-white transition hover:opacity-90 whitespace-nowrap shrink-0"
+                        >
+                          <BookOpen className="h-4 w-4 shrink-0" />
+                          <span>{spotlightEntry.mode === 'continue' ? '继续沉浸阅读' : '立即开读 · ONE AI'}</span>
+                        </button>
 
-                          {(item.pdfUrl || item.textUrl) && (
-                            <button
-                              type="button"
-                              disabled={saving}
-                              onClick={() => void handleSaveIslamicBookToShelf(item, false)}
-                              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-xs text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] disabled:opacity-50"
-                            >
-                              {saving ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : item.onShelf ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-500" />
-                              ) : (
-                                <Download className="h-3.5 w-3.5" />
-                              )}
-                              <span>{saving ? '下载中…' : item.onShelf ? '已在书架' : '存入书架'}</span>
-                            </button>
-                          )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleToggleExpressiveRead(
+                              `${spotlightEntry.title}。${spotlightEntry.description}`,
+                              'spotlight',
+                              spotlightEntry.language
+                            )
+                          }
+                          className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border px-4 text-xs font-medium transition whitespace-nowrap shrink-0 ${
+                            spotlightSpeaking
+                              ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                              : 'border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]'
+                          }`}
+                        >
+                          {spotlightSpeaking ? <VolumeX className="h-3.5 w-3.5 shrink-0" /> : <Volume2 className="h-3.5 w-3.5 shrink-0" />}
+                          <span>{spotlightSpeaking ? '停止朗读' : '情感人声导读'}</span>
+                        </button>
+
+                        {spotlightEntry.book && (
+                          <button
+                            type="button"
+                            onClick={() => void openBookDetail(spotlightEntry.book!)}
+                            className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-4 text-xs font-medium text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)] whitespace-nowrap shrink-0"
+                          >
+                            <span>典籍详情与 AI 导读</span>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Continue Reading Strip (when 2+ active books exist) */}
+            {!hasSearchResults && continueReadingList.length > 1 && (
+              <section>
+                <div className="mb-4 flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
+                  <h2 className="font-serif text-base font-semibold text-[var(--color-one-text)]">最近在读</h2>
+                  <button
+                    type="button"
+                    onClick={() => setView('shelf')}
+                    className="cursor-pointer text-xs text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-accent)] whitespace-nowrap"
+                  >
+                    查看全部书架 →
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {continueReadingList.slice(1).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        if (item.book) {
+                          void openShelfBook(item.book);
+                        } else if (item.sourceUrl) {
+                          setPdfReader({ url: item.sourceUrl, title: item.title });
+                        }
+                      }}
+                      className={`group flex cursor-pointer items-center gap-3.5 rounded-2xl p-3 text-left transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}
+                    >
+                      <BookCoverThumb src={item.coverImage} title={item.title} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)]">
+                          {item.title}
+                        </div>
+                        {item.author && (
+                          <div className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-dim)]">{item.author}</div>
+                        )}
+                        <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums text-[var(--color-one-text-muted)]">
+                          <span>{item.subtitle}</span>
+                        </div>
+                        <div className="mt-1.5 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+                          <div className="h-full bg-[var(--color-one-accent)]" style={{ width: `${item.progressPct}%` }} />
                         </div>
                       </div>
-                    );
-                  })}
+                    </button>
+                  ))}
                 </div>
-              )}
-            </section>
-          )}
+              </section>
+            )}
 
-          {/* Multi-engine open book search results */}
-          {(crawlResults.length > 0 || isCrawling) && (
-            <section aria-labelledby="library-crawl-results-title" aria-busy={isCrawling} className="space-y-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
-                <h2 id="library-crawl-results-title" className="font-serif text-base font-semibold text-[var(--color-one-text)]">全球开放书籍检索</h2>
-                <span className="text-xs text-[var(--color-one-text-dim)]">Gutenberg · Open Library · Internet Archive</span>
-              </div>
-              {isCrawling ? (
-                <div role="status" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在检索全球开放图书…</div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {crawlResults
-                    .filter((r: any) => !['youtube', 'bilibili'].includes(String(r.source || '').toLowerCase()))
-                    .map((r: any) => {
-                      const embedInfo = getBookEmbedUrl(r);
+            {/* Unified Original PDF & Islamic / Global Book Search Results */}
+            {(islamicResults.length > 0 || isSearchingIslamic) && (
+              <section aria-labelledby="library-pdf-results-title" aria-busy={isSearchingIslamic} className="space-y-4">
+                <div className="flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
+                  <h2 id="library-pdf-results-title" className="font-serif text-base font-semibold text-[var(--color-one-text)]">
+                    原版典籍与伊斯兰 / 全球 PDF 检索
+                  </h2>
+                  {islamicResults.length > 0 && (
+                    <span className="font-mono text-xs tabular-nums text-[var(--color-one-text-dim)]">{islamicResults.length} 部</span>
+                  )}
+                </div>
+
+                {isSearchingIslamic ? (
+                  <div role="status" className="flex items-center justify-center gap-2 py-8 text-xs text-[var(--color-one-text-muted)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--color-one-accent)]" />
+                    <span>正在检索全球原版 PDF 书库…</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {islamicResults.map((item: any) => {
+                      const isAr = item.language === 'ar' || /[\u0600-\u06FF]/.test(String(item.title || ''));
+                      const saving = savingIslamicId === item.id;
                       return (
-                        <div key={r.id} className="flex items-start gap-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3.5 transition hover:border-[var(--color-one-border-strong)]">
-                          <BookCoverThumb src={r.coverImage} title={r.title} size="sm" />
-                          <div className="min-w-0 flex-1">
-                            <h4 className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)]">{r.title}</h4>
-                            <p className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">{r.author} · {(r.language || '').toUpperCase()} · {r.source}{r.year ? ` · ${r.year}` : ''}</p>
-                            <p className="mt-1.5 line-clamp-2 text-xs text-[var(--color-one-text-dim)]">{r.description}</p>
-                            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                              {r.canImport && (
-                                <button type="button" onClick={() => handleIngestCrawledBook(r)} disabled={ingestingId === r.id} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-2.5 text-[11px] font-medium text-white transition hover:opacity-90 disabled:opacity-50">
-                                  {ingestingId === r.id ? <span>保存中…</span> : <><BookOpen className="h-3 w-3" /><span>加入并阅读</span></>}
-                                </button>
-                              )}
-                              {(r.canReadOnline || embedInfo || getBookPdfUrl(r) || r.textUrl || r.sourceUrl) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const pdf = getBookPdfUrl(r);
-                                    if (pdf) { setPdfReader({ url: pdf, title: r.title, sourceUrl: r.sourceUrl }); return; }
-                                    if (r.textUrl) {
-                                      const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(r.textUrl)}&filename=${encodeURIComponent(r.title)}&ext=txt`;
-                                      setPdfReader({ url: proxied, title: r.title, sourceUrl: r.sourceUrl || r.textUrl });
-                                      return;
-                                    }
-                                    if (r.canImport) { void handleIngestCrawledBook(r); return; }
-                                    if (embedInfo) { setWebReader({ url: embedInfo.url, title: r.title, sourceUrl: r.sourceUrl, label: embedInfo.label }); return; }
-                                    setReaderNotice(getOnlineReaderReason(r));
-                                    if (r.sourceUrl) window.open(r.sourceUrl, '_blank', 'noopener,noreferrer');
-                                  }}
-                                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-[var(--color-one-border-strong)] px-2.5 text-[11px] text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
-                                >
-                                  <span>阅读</span>
-                                </button>
-                              )}
-                              {r.sourceUrl && (
-                                <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]">
-                                  来源 ↗
-                                </a>
-                              )}
+                        <div
+                          key={item.id}
+                          className={`flex flex-col justify-between gap-3 rounded-2xl p-4 transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-one-text-dim)]">
+                              <span className="truncate font-medium text-[var(--color-one-accent)]">{item.sourceName || '全球原版库'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="uppercase">{item.language || 'PDF'}</span>
                             </div>
+                            <h4
+                              dir={isAr ? 'rtl' : 'auto'}
+                              className={`mt-1.5 line-clamp-2 text-sm font-semibold leading-snug text-[var(--color-one-text)] ${isAr ? 'font-serif text-base' : ''}`}
+                            >
+                              {item.title}
+                            </h4>
+                            {item.author && (
+                              <p dir={isAr ? 'rtl' : 'auto'} className="mt-1 truncate text-xs text-[var(--color-one-text-muted)]">
+                                {item.author}
+                              </p>
+                            )}
+                            {item.description && (
+                              <p dir={isAr ? 'rtl' : 'auto'} className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--color-one-text-dim)]">
+                                {item.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 border-t border-[var(--color-one-border)] pt-3">
+                            {(item.pdfUrl || item.textUrl) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (item.pdfUrl) {
+                                    setPdfReader({ url: item.pdfUrl, title: item.title, sourceUrl: item.sourcePageUrl });
+                                  } else if (item.textUrl) {
+                                    const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(item.textUrl)}&filename=${encodeURIComponent(item.title)}&ext=txt`;
+                                    setPdfReader({ url: proxied, title: item.title, sourceUrl: item.sourcePageUrl || item.textUrl });
+                                  } else {
+                                    void handleSaveIslamicBookToShelf(item, true);
+                                  }
+                                }}
+                                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-one-accent)] px-3 text-xs font-medium text-white transition hover:opacity-90 whitespace-nowrap"
+                              >
+                                <BookOpen className="h-3.5 w-3.5" />
+                                <span>立即阅读</span>
+                              </button>
+                            )}
+
+                            {(item.pdfUrl || item.textUrl) && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => void handleSaveIslamicBookToShelf(item, false)}
+                                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-xs text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {saving ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : item.onShelf ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                                ) : (
+                                  <Download className="h-3.5 w-3.5" />
+                                )}
+                                <span>{saving ? '下载中…' : item.onShelf ? '已在书架' : '存入书架'}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
                     })}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* Online search results */}
-          {(onlineResults.length > 0 || isSearchingOnline || ingestError) && (
-            <section aria-labelledby="library-online-results-title" aria-busy={isSearchingOnline} className="space-y-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
-                <h2 id="library-online-results-title" className="font-serif text-base font-semibold text-[var(--color-one-text)]">全球馆藏索引</h2>
-                {onlineResults.length > 0 && (
-                  <span className="font-mono text-xs tabular-nums text-[var(--color-one-text-dim)]">{visibleOnlineResults.length} 条</span>
+                  </div>
                 )}
-              </div>
-              {ingestError && <div role="status" aria-live="polite" className="text-xs text-rose-600 dark:text-rose-400">{ingestError}</div>}
-              {!isSearchingOnline && onlineResults.length > 0 && (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <select aria-label="按来源筛选" value={onlineSourceFilter} onChange={(e) => setOnlineSourceFilter(e.target.value)} className="h-9 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)]">
-                    <option value="all">全部来源（{onlineResults.length}）</option>
-                    {onlineFilterOptions.sources.map((option) => (<option key={option.source} value={option.source}>{option.name}（{option.count}）</option>))}
-                  </select>
-                  <select aria-label="按语言筛选" value={onlineLanguageFilter} onChange={(e) => setOnlineLanguageFilter(e.target.value)} className="h-9 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)]">
-                    <option value="all">全部语言</option>
-                    {onlineFilterOptions.languages.map((option) => (<option key={option.value} value={option.value}>{option.label}（{option.count}）</option>))}
-                  </select>
-                  <select aria-label="按年份筛选" value={onlineYearFilter} onChange={(e) => setOnlineYearFilter(e.target.value)} className="h-9 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)]">
-                    <option value="all">全部年份</option>
-                    {onlineFilterOptions.years.map((option) => (<option key={option.value} value={option.value}>{option.label}（{option.count}）</option>))}
-                  </select>
-                  <select aria-label="按权利状态筛选" value={onlineRightsFilter} onChange={(e) => setOnlineRightsFilter(e.target.value)} className="h-9 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)]">
-                    <option value="all">全部权利</option>
-                    {onlineFilterOptions.rights.map((option) => (<option key={option.value} value={option.value}>{LIBRARY_RIGHTS_FILTER_LABELS[option.value]}（{option.count}）</option>))}
-                  </select>
+              </section>
+            )}
+
+            {/* Multi-engine open book search results */}
+            {(crawlResults.length > 0 || isCrawling) && (
+              <section aria-labelledby="library-crawl-results-title" aria-busy={isCrawling} className="space-y-4">
+                <div className="flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
+                  <h2 id="library-crawl-results-title" className="font-serif text-base font-semibold text-[var(--color-one-text)]">
+                    全球开放书籍检索
+                  </h2>
+                  <span className="text-xs text-[var(--color-one-text-dim)]">Gutenberg · Open Library · Internet Archive</span>
                 </div>
-              )}
-              {isSearchingOnline ? (
-                <div role="status" aria-live="polite" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在查询全球馆藏…</div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {visibleOnlineResults
-                    .filter((r) => !['youtube', 'bilibili'].includes(String(r.source || '').toLowerCase()))
-                    .map((r) => {
-                      const canImport = r.canImport === true;
-                      const sourceName = r.sourceName || r.source;
-                      return (
-                        <div key={r.id} className="flex items-start gap-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3.5 transition hover:border-[var(--color-one-border-strong)]">
-                          <BookCoverThumb src={r.coverImage} title={r.title} size="sm" />
-                          <div className="min-w-0 flex-1">
-                            <h4 className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)]">{r.title}</h4>
-                            <p className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">{r.author} · {r.language?.toUpperCase()} · {sourceName}{r.year ? ` · ${r.year}` : ''}</p>
-                            <p className="mt-1.5 line-clamp-2 text-xs text-[var(--color-one-text-dim)]">{r.description}</p>
-                            <div className="mt-2.5 flex items-center gap-2">
-                              {canImport && (
-                                <button type="button" onClick={() => handleIngestBook(r)} disabled={ingestingId === r.id} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-2.5 text-[11px] font-medium text-white transition hover:opacity-90 disabled:opacity-50">
-                                  {ingestingId === r.id ? <span>保存中…</span> : <><BookOpen className="h-3 w-3" /><span>加入并阅读</span></>}
-                                </button>
-                              )}
-                              {r.sourceUrl && (
-                                <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]">
-                                  来源页 ↗
-                                </a>
-                              )}
+                {isCrawling ? (
+                  <div role="status" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在检索全球开放图书…</div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {crawlResults
+                      .filter((r: any) => !['youtube', 'bilibili'].includes(String(r.source || '').toLowerCase()))
+                      .map((r: any) => {
+                        const embedInfo = getBookEmbedUrl(r);
+                        return (
+                          <div key={r.id} className={`flex items-start gap-3 rounded-2xl p-3.5 transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}>
+                            <BookCoverThumb src={r.coverImage} title={r.title} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <h4 className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)]">{r.title}</h4>
+                              <p className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">
+                                {r.author} · {(r.language || '').toUpperCase()} · {r.source}{r.year ? ` · ${r.year}` : ''}
+                              </p>
+                              <p className="mt-1.5 line-clamp-2 text-xs text-[var(--color-one-text-dim)]">{r.description}</p>
+                              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                                {r.canImport && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleIngestCrawledBook(r)}
+                                    disabled={ingestingId === r.id}
+                                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-2.5 text-[11px] font-medium text-white transition hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    {ingestingId === r.id ? <span>保存中…</span> : <><BookOpen className="h-3 w-3" /><span>加入并阅读</span></>}
+                                  </button>
+                                )}
+                                {(r.canReadOnline || embedInfo || getBookPdfUrl(r) || r.textUrl || r.sourceUrl) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const pdf = getBookPdfUrl(r);
+                                      if (pdf) { setPdfReader({ url: pdf, title: r.title, sourceUrl: r.sourceUrl }); return; }
+                                      if (r.textUrl) {
+                                        const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(r.textUrl)}&filename=${encodeURIComponent(r.title)}&ext=txt`;
+                                        setPdfReader({ url: proxied, title: r.title, sourceUrl: r.sourceUrl || r.textUrl });
+                                        return;
+                                      }
+                                      if (r.canImport) { void handleIngestCrawledBook(r); return; }
+                                      if (embedInfo) { setWebReader({ url: embedInfo.url, title: r.title, sourceUrl: r.sourceUrl, label: embedInfo.label }); return; }
+                                      setReaderNotice(getOnlineReaderReason(r));
+                                      if (r.sourceUrl) window.open(r.sourceUrl, '_blank', 'noopener,noreferrer');
+                                    }}
+                                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-[var(--color-one-border-strong)] px-2.5 text-[11px] text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] whitespace-nowrap"
+                                  >
+                                    <span>阅读</span>
+                                  </button>
+                                )}
+                                {r.sourceUrl && (
+                                  <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]">
+                                    来源 ↗
+                                  </a>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
-            </section>
-          )}
+                        );
+                      })}
+                  </div>
+                )}
+              </section>
+            )}
 
-          {/* Unified Curated Library Shelf with Clean Category Underline Tabs */}
-          <section>
-            <div className="mb-5 flex flex-col gap-3 border-b border-[var(--color-one-border)] pb-2.5 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex items-center gap-5 overflow-x-auto text-xs no-scrollbar">
-                <button
-                  type="button"
-                  onClick={() => setHomeCategoryTab('all')}
-                  className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors ${
-                    homeCategoryTab === 'all'
-                      ? 'text-[var(--color-one-text)]'
-                      : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-                  }`}
-                >
-                  全部馆藏
-                  {homeCategoryTab === 'all' && <span className="absolute inset-x-0 -bottom-[11px] h-[2px] bg-[var(--color-one-accent)]" />}
-                </button>
-                {activeCategoryTabs.map((cat) => (
+            {/* Online search results */}
+            {(onlineResults.length > 0 || isSearchingOnline || ingestError) && (
+              <section aria-labelledby="library-online-results-title" aria-busy={isSearchingOnline} className="space-y-4">
+                <div className="flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
+                  <h2 id="library-online-results-title" className="font-serif text-base font-semibold text-[var(--color-one-text)]">全球馆藏索引</h2>
+                  {onlineResults.length > 0 && (
+                    <span className="font-mono text-xs tabular-nums text-[var(--color-one-text-dim)]">{visibleOnlineResults.length} 条</span>
+                  )}
+                </div>
+                {ingestError && <div role="status" aria-live="polite" className="text-xs text-rose-600 dark:text-rose-400">{ingestError}</div>}
+                {!isSearchingOnline && onlineResults.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <select aria-label="按来源筛选" value={onlineSourceFilter} onChange={(e) => setOnlineSourceFilter(e.target.value)} className="h-9 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
+                      <option value="all">全部来源（{onlineResults.length}）</option>
+                      {onlineFilterOptions.sources.map((option) => (<option key={option.source} value={option.source}>{option.name}（{option.count}）</option>))}
+                    </select>
+                    <select aria-label="按语言筛选" value={onlineLanguageFilter} onChange={(e) => setOnlineLanguageFilter(e.target.value)} className="h-9 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
+                      <option value="all">全部语言</option>
+                      {onlineFilterOptions.languages.map((option) => (<option key={option.value} value={option.value}>{option.label}（{option.count}）</option>))}
+                    </select>
+                    <select aria-label="按年份筛选" value={onlineYearFilter} onChange={(e) => setOnlineYearFilter(e.target.value)} className="h-9 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
+                      <option value="all">全部年份</option>
+                      {onlineFilterOptions.years.map((option) => (<option key={option.value} value={option.value}>{option.label}（{option.count}）</option>))}
+                    </select>
+                    <select aria-label="按权利状态筛选" value={onlineRightsFilter} onChange={(e) => setOnlineRightsFilter(e.target.value)} className="h-9 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
+                      <option value="all">全部权利</option>
+                      {onlineFilterOptions.rights.map((option) => (<option key={option.value} value={option.value}>{LIBRARY_RIGHTS_FILTER_LABELS[option.value]}（{option.count}）</option>))}
+                    </select>
+                  </div>
+                )}
+                {isSearchingOnline ? (
+                  <div role="status" aria-live="polite" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在查询全球馆藏…</div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {visibleOnlineResults
+                      .filter((r) => !['youtube', 'bilibili'].includes(String(r.source || '').toLowerCase()))
+                      .map((r) => {
+                        const canImport = r.canImport === true;
+                        const sourceName = r.sourceName || r.source;
+                        return (
+                          <div key={r.id} className={`flex items-start gap-3 rounded-2xl p-3.5 transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}>
+                            <BookCoverThumb src={r.coverImage} title={r.title} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <h4 className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)]">{r.title}</h4>
+                              <p className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">
+                                {r.author} · {r.language?.toUpperCase()} · {sourceName}{r.year ? ` · ${r.year}` : ''}
+                              </p>
+                              <p className="mt-1.5 line-clamp-2 text-xs text-[var(--color-one-text-dim)]">{r.description}</p>
+                              <div className="mt-2.5 flex items-center gap-2">
+                                {canImport && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleIngestBook(r)}
+                                    disabled={ingestingId === r.id}
+                                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-2.5 text-[11px] font-medium text-white transition hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    {ingestingId === r.id ? <span>保存中…</span> : <><BookOpen className="h-3 w-3" /><span>加入并阅读</span></>}
+                                  </button>
+                                )}
+                                {r.sourceUrl && (
+                                  <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]">
+                                    来源页 ↗
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Curated Collection Gallery / Archival Directory (Literal.club × Bodleian) */}
+            <section>
+              <div className="mb-5 flex flex-col gap-3 border-b border-[var(--color-one-border)] pb-3 sm:flex-row sm:items-center sm:justify-between">
+                {/* Mobile / Tablet category underline tabs (Desktop also uses left rail) */}
+                <div className="flex items-center gap-5 overflow-x-auto text-xs no-scrollbar">
                   <button
-                    key={cat.id}
                     type="button"
-                    onClick={() => setHomeCategoryTab(cat.id)}
-                    className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors ${
-                      homeCategoryTab === cat.id
+                    onClick={() => setHomeCategoryTab('all')}
+                    className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors whitespace-nowrap ${
+                      homeCategoryTab === 'all'
                         ? 'text-[var(--color-one-text)]'
                         : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
                     }`}
                   >
-                    {cat.label}
-                    {homeCategoryTab === cat.id && <span className="absolute inset-x-0 -bottom-[11px] h-[2px] bg-[var(--color-one-accent)]" />}
+                    全部馆藏
+                    {homeCategoryTab === 'all' && <span className="absolute inset-x-0 -bottom-[13px] h-[2px] bg-[var(--color-one-accent)]" />}
                   </button>
-                ))}
-              </div>
-              <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)]">
-                共 {visibleHomeCatalogBooks.length} 部典籍
-              </span>
-            </div>
+                  {activeCategoryTabs.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setHomeCategoryTab(cat.id)}
+                      className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors whitespace-nowrap ${
+                        homeCategoryTab === cat.id
+                          ? 'text-[var(--color-one-text)]'
+                          : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
+                      }`}
+                    >
+                      {cat.label}
+                      {homeCategoryTab === cat.id && <span className="absolute inset-x-0 -bottom-[13px] h-[2px] bg-[var(--color-one-accent)]" />}
+                    </button>
+                  ))}
+                </div>
 
-            {visibleHomeCatalogBooks.length > 0 ? (
-              <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                {visibleHomeCatalogBooks.map((book) => (
-                  <BookCard key={book.id} book={book} onClick={() => openBookDetail(book)} />
-                ))}
+                {/* Sort & Layout Controls (Readwise + Literal.club) */}
+                <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)] whitespace-nowrap">
+                    {sortedHomeCatalogBooks.length} 部典籍
+                  </span>
+                  <select
+                    aria-label="典籍排序"
+                    value={catalogSort}
+                    onChange={(e) => setCatalogSort(e.target.value as any)}
+                    className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-[11px] text-[var(--color-one-text)] backdrop-blur-xl focus:border-[var(--color-one-accent)] focus:outline-none"
+                  >
+                    <option value="curated">策展推荐</option>
+                    <option value="title">按书名排序</option>
+                    <option value="chapters">按章节篇幅</option>
+                  </select>
+                  <div className="flex items-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-0.5 backdrop-blur-xl">
+                    <button
+                      type="button"
+                      onClick={() => setCatalogLayout('grid')}
+                      aria-label="封面画廊视图"
+                      className={`cursor-pointer rounded-md p-1.5 transition ${
+                        catalogLayout === 'grid'
+                          ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                          : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
+                      }`}
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCatalogLayout('list')}
+                      aria-label="典籍目录列表视图"
+                      className={`cursor-pointer rounded-md p-1.5 transition ${
+                        catalogLayout === 'list'
+                          ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                          : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
+                      }`}
+                    >
+                      <List className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
-            ) : !isLoading ? (
-              <div className="rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-[var(--color-one-text-muted)]">
-                <Library className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-text-dim)]" />
-                <p className="text-sm font-medium text-[var(--color-one-text)]">该分类暂无典籍</p>
-                <p className="mt-1 text-xs">可搜索全球公开书库，或点击上方「导入 PDF」将本地书籍转为电子版。</p>
-              </div>
-            ) : (
-              <div className="flex items-center justify-center gap-2 py-16 text-xs text-[var(--color-one-text-muted)]">
-                <Loader2 className="h-4 w-4 animate-spin text-[var(--color-one-accent)]" />
-                <span>正在加载世界图书馆馆藏…</span>
-              </div>
-            )}
-          </section>
+
+              {sortedHomeCatalogBooks.length > 0 ? (
+                catalogLayout === 'grid' ? (
+                  <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                    {sortedHomeCatalogBooks.map((book) => (
+                      <BookCard key={book.id} book={book} onClick={() => openBookDetail(book)} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className={`divide-y divide-[var(--color-one-border)] overflow-hidden rounded-2xl ${glassSurface}`}>
+                    {sortedHomeCatalogBooks.map((book) => {
+                      const isAr = book.language === 'ar' || /[\u0600-\u06FF]/.test(book.title || '');
+                      return (
+                        <div
+                          key={book.id}
+                          className="group flex items-center gap-4 px-4 py-3.5 transition hover:bg-[var(--color-one-surface-soft)]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void openBookDetail(book)}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left"
+                          >
+                            <BookCoverThumb src={book.coverImage} title={book.title} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <h3
+                                dir={isAr ? 'rtl' : 'auto'}
+                                className="truncate font-serif text-[15px] font-semibold text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)]"
+                              >
+                                {book.title}
+                              </h3>
+                              <p className="mt-0.5 truncate text-xs text-[var(--color-one-text-muted)]">
+                                {book.author}
+                                {book.year ? ` · ${book.year}` : ''}
+                                {book.language ? ` · ${book.language.toUpperCase()}` : ''}
+                                {book.chapters?.length ? ` · ${book.chapters.length} 章` : ''}
+                              </p>
+                              {book.description && (
+                                <p className="mt-1 line-clamp-1 text-xs text-[var(--color-one-text-dim)]">
+                                  {book.description}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openShelfBook(book)}
+                            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)] whitespace-nowrap"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" />
+                            <span>阅读</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : !isLoading ? (
+                <div className={`rounded-2xl border-dashed py-16 text-center text-[var(--color-one-text-muted)] ${glassSurface}`}>
+                  <Library className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-text-dim)]" />
+                  <p className="text-sm font-medium text-[var(--color-one-text)]">该分类暂无典籍</p>
+                  <p className="mt-1 text-xs">可直接在上方搜索全球公开书库，或点击「导入书籍」将本地 PDF / EPUB / 文档转为精排电子版。</p>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center gap-2 py-16 text-xs text-[var(--color-one-text-muted)]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--color-one-accent)]" />
+                  <span>正在加载世界图书馆馆藏…</span>
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       )}
 
@@ -2361,8 +2945,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       {/* CATEGORY VIEW                                                        */}
       {/* ===================================================================== */}
       {view === 'category' && (
-        <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
-          <button type="button" onClick={() => setView('home')} className="mb-6 flex cursor-pointer items-center gap-1 text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]">
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
+          <button
+            type="button"
+            onClick={() => setView('home')}
+            className="mb-6 flex cursor-pointer items-center gap-1 text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]"
+          >
             <ChevronLeft className="h-4 w-4" />
             <span>返回馆藏</span>
           </button>
@@ -2372,7 +2960,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveCategory(cat.id)}
-                className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors ${
+                className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors whitespace-nowrap ${
                   activeCategory === cat.id
                     ? 'text-[var(--color-one-text)]'
                     : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
@@ -2383,7 +2971,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {books.map((book) => (
               <BookCard key={book.id} book={book} onClick={() => openBookDetail(book)} />
             ))}
@@ -2393,106 +2981,258 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       )}
 
       {/* ===================================================================== */}
-      {/* BOOK DETAIL VIEW                                                     */}
+      {/* BOOK DETAIL VIEW — Bodleian Archival Edition × ONE AI Book Guide     */}
       {/* ===================================================================== */}
       {view === 'detail' && selectedBook && (
-        <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
-          <button type="button" onClick={() => setView('home')} className="mb-6 flex cursor-pointer items-center gap-1 text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]">
+        <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
+          <button
+            type="button"
+            onClick={() => setView('home')}
+            className="mb-6 inline-flex cursor-pointer items-center gap-1.5 text-xs text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-text)]"
+          >
             <ChevronLeft className="h-4 w-4" />
-            <span>返回馆藏</span>
+            <span>返回馆藏主页</span>
           </button>
 
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-            <div>
-              <BookCoverThumb src={selectedBook.coverImage} title={selectedBook.title} size="lg" />
-              <div className="mt-4 space-y-2">
-                {(selectedBook.chapters?.some((c) => c.content?.trim()) || selectedBook.epubUrl || getBookPdfUrl(selectedBook as any) || getBookEmbedUrl(selectedBook as any) || selectedBook.sourceUrl || selectedBook.externalReadUrl) ? (
-                  <button
-                    type="button"
-                    onClick={() => openReader(selectedBook)}
-                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] py-3 text-sm font-medium text-white transition hover:opacity-90"
-                  >
-                    <BookOpen className="h-4 w-4" />
-                    <span>{selectedBook.formatType === 'text' ? '电子版阅读' : '立即阅读'}</span>
-                  </button>
-                ) : (
-                  <div className="w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] py-3 text-center text-xs text-[var(--color-one-text-muted)]">该记录无可用阅读入口。</div>
+          <div className={`rounded-3xl p-6 sm:p-8 ${glassSurface}`}>
+            <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
+              {/* Left: Cover & Primary Reading Controls */}
+              <div className="md:col-span-4">
+                <div className="mx-auto max-w-[240px] md:max-w-none">
+                  <BookCoverThumb src={selectedBook.coverImage} title={selectedBook.title} size="lg" />
+                </div>
+                <div className="mt-5 space-y-2.5">
+                  {(selectedBook.chapters?.some((c) => c.content?.trim()) ||
+                    selectedBook.epubUrl ||
+                    getBookPdfUrl(selectedBook as any) ||
+                    getBookEmbedUrl(selectedBook as any) ||
+                    selectedBook.sourceUrl ||
+                    selectedBook.externalReadUrl) ? (
+                    <button
+                      type="button"
+                      onClick={() => openReader(selectedBook)}
+                      className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-white transition hover:opacity-90"
+                    >
+                      <BookOpen className="h-4 w-4" />
+                      <span>{selectedBook.formatType === 'text' ? '立即精排阅读' : '立即打开阅读'}</span>
+                    </button>
+                  ) : (
+                    <div className="w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] py-3 text-center text-xs text-[var(--color-one-text-muted)]">
+                      该记录无可用站内阅读入口
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isOnShelf(selectedBook.id)
+                          ? removeFromShelf(selectedBook.id)
+                          : addToShelf(selectedBook, 'want_to_read')
+                      }
+                      className={`flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition whitespace-nowrap ${
+                        isOnShelf(selectedBook.id)
+                          ? 'border-[var(--color-one-accent)]/40 bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                          : 'border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]'
+                      }`}
+                    >
+                      {isOnShelf(selectedBook.id) ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                      <span>{isOnShelf(selectedBook.id) ? '已在书架' : '加入书架'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addToShelf(selectedBook, 'favorite')}
+                      className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] px-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] whitespace-nowrap"
+                    >
+                      <Heart className="h-3.5 w-3.5 text-rose-500" />
+                      <span>收藏典籍</span>
+                    </button>
+                  </div>
+
+                  {selectedBook.description && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleToggleExpressiveRead(
+                          `${selectedBook.title}，作者 ${selectedBook.author}。${selectedBook.description}`,
+                          'detail',
+                          selectedBook.language
+                        )
+                      }
+                      className={`flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition ${
+                        detailAiSpeaking
+                          ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                          : 'border-[var(--color-one-border)] bg-transparent text-[var(--color-one-text-muted)] hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)]'
+                      }`}
+                    >
+                      {detailAiSpeaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                      <span>{detailAiSpeaking ? '停止情感朗读' : '真情实感朗读简介'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Archival Accession Metadata, Synopsis, Clickable TOC & Book-Scoped ONE AI */}
+              <div className="min-w-0 md:col-span-8">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-one-text-muted)]">
+                  <span className="font-medium text-[var(--color-one-accent)]">{selectedBook.source || '世界图书馆典藏'}</span>
+                  {selectedBook.language && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{selectedBook.language.toUpperCase()}</span>
+                    </>
+                  )}
+                  <span aria-hidden="true">·</span>
+                  <span>{selectedBook.formatType === 'text' ? '精排电子版' : selectedBook.formatType === 'pdf' ? '原版 PDF' : '典籍'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>全本支持 ONE AI</span>
+                </div>
+
+                <h1
+                  dir={/[\u0600-\u06FF]/.test(selectedBook.title) ? 'rtl' : 'auto'}
+                  className="mt-2 font-serif text-2xl font-semibold leading-tight text-[var(--color-one-text)] [text-wrap:balance] sm:text-3xl"
+                >
+                  {selectedBook.title}
+                </h1>
+                <p className="mt-2 text-sm text-[var(--color-one-text-muted)]">{selectedBook.author}</p>
+
+                {/* Museum Accession Metadata Definition List */}
+                <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-y border-[var(--color-one-border)] py-4 text-xs sm:grid-cols-3">
+                  {selectedBook.year && <MetaItem label="出版年份" value={selectedBook.year} />}
+                  {selectedBook.publisher && <MetaItem label="出版机构" value={selectedBook.publisher} />}
+                  {selectedBook.isbn && <MetaItem label="ISBN" value={selectedBook.isbn} />}
+                  {selectedBook.language && <MetaItem label="语言" value={selectedBook.language.toUpperCase()} />}
+                  {selectedBook.originalLanguage && <MetaItem label="原始语言" value={selectedBook.originalLanguage} />}
+                  <MetaItem label="篇幅结构" value={`${selectedBook.chapters.length} 章节`} />
+                </dl>
+
+                {selectedBook.description && (
+                  <div className="mt-6">
+                    <h3 className="mb-2 font-serif text-sm font-semibold text-[var(--color-one-text)]">典籍提要</h3>
+                    <p className="max-w-prose text-sm leading-relaxed text-[var(--color-one-text-muted)]">
+                      {selectedBook.description}
+                    </p>
+                  </div>
                 )}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => isOnShelf(selectedBook.id) ? removeFromShelf(selectedBook.id) : addToShelf(selectedBook, 'want_to_read')}
-                    className={`flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-medium transition ${
-                      isOnShelf(selectedBook.id)
-                        ? 'border-[var(--color-one-accent)]/40 bg-[var(--color-one-accent)]/10 text-[var(--color-one-accent)]'
-                        : 'border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] text-[var(--color-one-text)]'
-                    }`}
+
+                {/* Book-Scoped ONE AI Guide & Companion (Works on ALL Books & PDFs) */}
+                <div className="mt-7 rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-one-text)]">
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
+                      <span>ONE AI 全书导读与问答</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--color-one-accent)]">
+                      {[
+                        { label: '核心思想', q: '请用清晰精炼的结构提炼这本书最核心的思想与阅读价值。' },
+                        { label: '阅读导览', q: '请为初次阅读本书的读者生成一份循序渐进的阅读导览。' },
+                        { label: '作者与背景', q: '请介绍本书作者生平以及本书诞生的历史与文化背景。' },
+                      ].map((preset, i) => (
+                        <React.Fragment key={preset.label}>
+                          {i > 0 && <span aria-hidden="true" className="text-[var(--color-one-border-strong)]">·</span>}
+                          <button
+                            type="button"
+                            disabled={detailAiLoading}
+                            onClick={() => void handleAskDetailAi(preset.q)}
+                            className="cursor-pointer transition hover:underline disabled:opacity-50"
+                          >
+                            {preset.label}
+                          </button>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleAskDetailAi();
+                    }}
+                    className="mt-3 flex items-center gap-2"
                   >
-                    {isOnShelf(selectedBook.id) ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                    <span>{isOnShelf(selectedBook.id) ? '已在书架' : '加入书架'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => addToShelf(selectedBook, 'favorite')}
-                    className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-2 py-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
-                  >
-                    <Heart className="h-3.5 w-3.5 text-rose-500" />
-                    <span>收藏</span>
-                  </button>
+                    <input
+                      type="text"
+                      value={detailAiQuestion}
+                      onChange={(e) => setDetailAiQuestion(e.target.value)}
+                      placeholder={`向 ONE AI 提问关于《${selectedBook.title}》的任何问题…`}
+                      className="h-9 flex-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/60 px-3 text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={detailAiLoading || !detailAiQuestion.trim()}
+                      className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                    >
+                      {detailAiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                      <span>提问</span>
+                    </button>
+                  </form>
+
+                  {detailAiError && (
+                    <p className="mt-2.5 text-xs text-rose-500">{detailAiError}</p>
+                  )}
+
+                  {detailAiAnswer && (
+                    <div className="mt-3 border-t border-[var(--color-one-border)] pt-3">
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-one-text)]">
+                        {detailAiAnswer}
+                      </p>
+                      <div className="mt-2.5 flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleExpressiveRead(detailAiAnswer, 'detail', lang)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:underline"
+                        >
+                          {detailAiSpeaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                          <span>{detailAiSpeaking ? '停止朗读回答' : '真情实感朗读回答'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            </div>
 
-            <div className="md:col-span-2">
-              <p className="mb-1 text-xs text-[var(--color-one-accent)]">
-                {selectedBook.source}
-                {selectedBook.language ? ` · ${selectedBook.language.toUpperCase()}` : ''}
-                {selectedBook.formatType === 'text' ? ' · 电子版' : ''}
-              </p>
-              <h1 className="font-serif text-2xl font-semibold leading-tight text-[var(--color-one-text)] sm:text-3xl">{selectedBook.title}</h1>
-              <p className="mt-2 text-sm text-[var(--color-one-text-muted)]">{selectedBook.author}</p>
+                {/* Interactive Clickable Table of Contents */}
+                {selectedBook.chapters.length > 0 && (
+                  <div className="mt-7">
+                    <div className="mb-2.5 flex items-baseline justify-between">
+                      <h3 className="font-serif text-sm font-semibold text-[var(--color-one-text)]">章节目录</h3>
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)]">
+                        点击直达对应章节
+                      </span>
+                    </div>
+                    <ol className="divide-y divide-[var(--color-one-border)] border-y border-[var(--color-one-border)] text-xs">
+                      {selectedBook.chapters.slice(0, 14).map((ch, i) => (
+                        <li key={ch.id}>
+                          <button
+                            type="button"
+                            onClick={() => void openReader(selectedBook, i)}
+                            className="group flex w-full cursor-pointer items-center justify-between gap-3 py-2.5 text-left text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-accent)]"
+                          >
+                            <span className="flex min-w-0 items-center gap-3">
+                              <span className="w-6 shrink-0 font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)]">
+                                {String(i + 1).padStart(2, '0')}
+                              </span>
+                              <span className="truncate font-medium">{ch.title}</span>
+                            </span>
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-100" />
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
 
-              <div className="mt-6 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-                {selectedBook.year && <MetaItem label="出版年份" value={selectedBook.year} />}
-                {selectedBook.publisher && <MetaItem label="出版社" value={selectedBook.publisher} />}
-                {selectedBook.isbn && <MetaItem label="ISBN" value={selectedBook.isbn} />}
-                {selectedBook.language && <MetaItem label="语言" value={selectedBook.language.toUpperCase()} />}
-                {selectedBook.originalLanguage && <MetaItem label="原始语言" value={selectedBook.originalLanguage} />}
-                <MetaItem label="章节" value={`${selectedBook.chapters.length} 章`} />
-              </div>
-
-              {selectedBook.description && (
-                <div className="mt-6">
-                  <h3 className="mb-2 text-sm font-semibold text-[var(--color-one-text)]">内容简介</h3>
-                  <p className="text-sm leading-relaxed text-[var(--color-one-text-muted)]">{selectedBook.description}</p>
-                </div>
-              )}
-
-              {selectedBook.chapters.length > 0 && (
-                <div className="mt-6">
-                  <h3 className="mb-2 text-sm font-semibold text-[var(--color-one-text)]">目录</h3>
-                  <ol className="space-y-1.5 text-xs text-[var(--color-one-text-muted)]">
-                    {selectedBook.chapters.slice(0, 10).map((ch, i) => (
-                      <li key={ch.id} className="flex items-center gap-2">
-                        <span className="font-mono tabular-nums text-[var(--color-one-text-dim)]">{i + 1}.</span>
-                        <span className="truncate">{ch.title}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-
-              <div className="mt-8 flex flex-wrap gap-3">
                 {(selectedBook.sourceUrl || selectedBook.externalReadUrl) && (
-                  <a
-                    href={selectedBook.sourceUrl || selectedBook.externalReadUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-h-10 items-center gap-2 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-4 py-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>原始文件 / 来源</span>
-                  </a>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <a
+                      href={selectedBook.sourceUrl || selectedBook.externalReadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] px-4 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>查看原始典籍来源</span>
+                    </a>
+                  </div>
                 )}
               </div>
             </div>
@@ -2501,18 +3241,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       )}
 
       {/* ===================================================================== */}
-      {/* SHELF VIEW — Tactile Personal Library Shelf + Quick PDF Import Slot   */}
+      {/* SHELF VIEW — Literal.club Status Tabs + Personal Glass Bookshelf      */}
       {/* ===================================================================== */}
       {view === 'shelf' && (
-        <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
-          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--color-one-border)] pb-3">
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
+          <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--color-one-border)] pb-3">
             <div className="flex items-center gap-5 overflow-x-auto text-xs no-scrollbar">
               {SHELF_TABS.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setShelfTab(tab.id)}
-                  className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors ${
+                  className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors whitespace-nowrap ${
                     shelfTab === tab.id
                       ? 'text-[var(--color-one-text)]'
                       : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
@@ -2524,26 +3264,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
               ))}
             </div>
             <span className="font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)]">
-              {shelfBooks.length} 本书
+              {shelfBooks.length} 本典籍
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {/* Tactile Book-Shaped Local PDF Import Card */}
+          <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {/* Tactile Book-Shaped Universal Importer Card */}
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="group flex w-full cursor-pointer flex-col text-left focus-visible:outline-none"
             >
-              <div className="flex aspect-[2/3] w-full flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-4 text-center transition group-hover:border-[var(--color-one-accent)]">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-one-surface-soft)] text-[var(--color-one-accent)]">
+              <div className={`flex aspect-[2/3] w-full flex-col items-center justify-center gap-2.5 rounded-xl border-dashed p-4 text-center transition group-hover:-translate-y-0.5 group-hover:border-[var(--color-one-accent)] ${glassSurface}`}>
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]">
                   <Upload className="h-4 w-4" />
                 </div>
-                <div className="text-xs font-medium text-[var(--color-one-text)]">导入任意文件</div>
-                <div className="text-[11px] leading-relaxed text-[var(--color-one-text-dim)]">一进来即秒开 · 整齐排版</div>
+                <div className="text-xs font-medium text-[var(--color-one-text)]">导入本地书籍</div>
+                <div className="text-[11px] leading-relaxed text-[var(--color-one-text-dim)]">一进来即秒开 · 全本 ONE AI</div>
               </div>
-              <span className="mt-2.5 text-[13px] font-medium text-[var(--color-one-accent)]">+ 添加书籍 / 文档 / 软件包</span>
-              <span className="mt-0.5 text-[11px] text-[var(--color-one-text-dim)]">PDF · EPUB · Word · 代码 · ZIP/APK</span>
+              <span className="mt-2.5 text-[13px] font-medium text-[var(--color-one-accent)]">+ 添加书籍 / PDF / 文档</span>
+              <span className="mt-0.5 text-[11px] text-[var(--color-one-text-dim)]">PDF · EPUB · Word · 代码 · 任意格式</span>
             </button>
 
             {shelfBooks.map((item) => {
@@ -2566,7 +3306,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
                         onClick={() => openShelfBook(item.book)}
                         className="cursor-pointer font-medium text-[var(--color-one-accent)] hover:underline"
                       >
-                        {isElectronic ? '电子版阅读' : '打开阅读'}
+                        {isElectronic ? '精排阅读' : '打开阅读'}
                       </button>
                       <a
                         href={localPdf.includes('?') ? `${localPdf}&download=1` : `${localPdf}?download=1&filename=${encodeURIComponent(item.book.title)}`}
@@ -2586,59 +3326,87 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       )}
 
       {/* ===================================================================== */}
-      {/* PERSONAL VOCABULARY BANK VIEW                                         */}
+      {/* PERSONAL VOCABULARY & HIGHLIGHTS BANK VIEW (Readwise Style)          */}
       {/* ===================================================================== */}
       {view === 'vocab' && (
-        <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-8">
-          <div className="mb-6 flex items-center justify-between">
+        <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-8 sm:px-8">
+          <div className="mb-6 flex items-center justify-between border-b border-[var(--color-one-border)] pb-4">
             <div>
-              <h2 className="font-serif text-xl font-semibold text-[var(--color-one-text)]">个人词汇库</h2>
-              <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">在电子书阅读器中点击查词并保存的生词，自动跨设备持久化。</p>
+              <h2 className="font-serif text-xl font-semibold text-[var(--color-one-text)]">个人词汇与阅读摘录</h2>
+              <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">
+                阅读时由 ONE AI 注解并收录的生词，支持真情实感人声跟读与跨设备同步。
+              </p>
             </div>
-            <button type="button" onClick={() => setView('home')} className="flex min-h-10 cursor-pointer items-center space-x-1 rounded-lg px-3 text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]">
+            <button
+              type="button"
+              onClick={() => setView('home')}
+              className="flex h-9 cursor-pointer items-center gap-1 rounded-xl px-3 text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] whitespace-nowrap"
+            >
               <ChevronLeft className="h-4 w-4" />
-              <span>返回首页</span>
+              <span>返回馆藏</span>
             </button>
           </div>
 
           {vocabLoading ? (
             <div className="py-12 text-center text-xs text-[var(--color-one-text-muted)]">正在加载个人生词本…</div>
           ) : vocabItems.length === 0 ? (
-            <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-[var(--color-one-text-muted)]">
+            <div className={`rounded-3xl border-dashed py-16 text-center text-[var(--color-one-text-muted)] ${glassSurface}`}>
               <Sparkles className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-text-dim)]" />
-              <p className="text-sm font-medium text-[var(--color-one-text)]">生词本为空</p>
-              <p className="mt-1 text-xs">打开任意书籍，轻点生词即可由 ONE AI 注解并一键收入个人词汇库。</p>
+              <p className="text-sm font-medium text-[var(--color-one-text)]">生词与摘录本为空</p>
+              <p className="mt-1 text-xs">打开任意书籍，点选词句即可由 ONE AI 精讲并一键收入个人词汇库。</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {vocabItems.map((v) => (
-                <div key={v.id} className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-base font-semibold text-[var(--color-one-text)]">{v.word}</span>
-                        {v.partOfSpeech && <span className="text-[11px] text-[var(--color-one-accent)]">{v.partOfSpeech}</span>}
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {vocabItems.map((v) => {
+                const speakingThis = vocabSpeakingId === v.id;
+                return (
+                  <div key={v.id} className={`rounded-2xl p-4 ${glassSurface}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <span className="font-serif text-base font-semibold text-[var(--color-one-text)]">{v.word}</span>
+                          {v.partOfSpeech && <span className="text-[11px] text-[var(--color-one-accent)]">{v.partOfSpeech}</span>}
+                        </div>
+                        {v.reading && <div className="text-xs text-[var(--color-one-text-muted)]">{v.reading}</div>}
                       </div>
-                      {v.reading && <div className="text-xs text-[var(--color-one-text-muted)]">{v.reading}</div>}
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleToggleExpressiveRead(
+                              v.example ? `${v.word}. ${v.example}` : v.word,
+                              v.id
+                            )
+                          }
+                          className={`cursor-pointer rounded-lg p-1.5 transition ${
+                            speakingThis
+                              ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                              : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-accent)]'
+                          }`}
+                          title="真情实感发音"
+                        >
+                          {speakingThis ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch(`/api/library/vocabulary/${encodeURIComponent(v.id)}`, { method: 'DELETE' }).catch(() => {});
+                            setVocabItems((prev) => prev.filter((item) => item.id !== v.id));
+                          }}
+                          className="cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] hover:text-rose-500"
+                          title="删除生词"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch(`/api/library/vocabulary/${encodeURIComponent(v.id)}`, { method: 'DELETE' }).catch(() => {});
-                        setVocabItems((prev) => prev.filter((item) => item.id !== v.id));
-                      }}
-                      className="cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] hover:text-rose-500"
-                      title="删除生词"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <p className="mt-2 text-xs leading-relaxed text-[var(--color-one-text)]">{v.meaning}</p>
+                    {v.usage && <p className="mt-1 text-[11px] text-[var(--color-one-text-muted)]">用法：{v.usage}</p>}
+                    {v.example && <p className="mt-1 text-[11px] italic text-[var(--color-one-text-dim)]">{v.example}</p>}
+                    {v.bookTitle && <p className="mt-2.5 text-[10px] text-[var(--color-one-text-dim)]">出自《{v.bookTitle}》</p>}
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-[var(--color-one-text)]">{v.meaning}</p>
-                  {v.usage && <p className="mt-1 text-[11px] text-[var(--color-one-text-muted)]">用法：{v.usage}</p>}
-                  {v.example && <p className="mt-1 text-[11px] italic text-[var(--color-one-text-dim)]">{v.example}</p>}
-                  {v.bookTitle && <p className="mt-2 text-[10px] text-[var(--color-one-text-dim)]">出自《{v.bookTitle}》</p>}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -2647,7 +3415,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       {/* ===================================================================== */}
       {/* ADMIN VIEW                                                           */}
       {/* ===================================================================== */}
-      {view === 'admin' && <AdminLibrary onBack={() => setView('home')} />}
+      {view === 'admin' && (
+        <div className="relative z-10">
+          <AdminLibrary onBack={() => setView('home')} />
+        </div>
+      )}
 
       {/* ===================================================================== */}
       {/* APPLE BOOKS FULL-SCREEN READER                                       */}
@@ -2735,7 +3507,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
         const embed = getBookEmbedUrl(crawlReader);
         return (
           <div role="dialog" aria-modal="true" aria-label="在线阅读" className="fixed inset-0 z-[70] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
-            <div className="flex items-center justify-between border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+            <div className="flex items-center justify-between border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-4 py-3 backdrop-blur-2xl">
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-semibold text-[var(--color-one-text)]">{crawlReader.title}</h2>
                 <p className="truncate text-[11px] text-[var(--color-one-text-muted)]">{crawlReader.author} · {crawlReader.source}</p>
@@ -2768,7 +3540,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
       })()}
       {webReader && (
         <div role="dialog" aria-modal="true" aria-label="网页原文阅读" className="fixed inset-0 z-[70] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
-          <div className="flex items-center justify-between border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+          <div className="flex items-center justify-between border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-4 py-3 backdrop-blur-2xl">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-semibold text-[var(--color-one-text)]">{webReader.title}</h2>
               <p className="truncate text-[11px] text-[var(--color-one-text-muted)]">{webReader.label}</p>
@@ -2839,15 +3611,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ lang, currentUse
 };
 
 // ===========================================================================
-// Tactile Book Cover Thumbnail with Graceful Editorial Fallback (Zero Broken Images)
+// Tactile Book Cover Thumbnail with Authentic Spine & Archival Cloth Fallback
 // ===========================================================================
 const ARCHIVAL_COVER_PALETTES = [
-  { bg: '#273532', border: 'rgba(218,197,156,0.28)', accent: '#d9c296', text: '#f8f5ef', dim: 'rgba(248,245,239,0.58)' },
-  { bg: '#342824', border: 'rgba(232,199,154,0.26)', accent: '#e4be8b', text: '#faf6f0', dim: 'rgba(250,246,240,0.58)' },
-  { bg: '#222f40', border: 'rgba(147,197,253,0.26)', accent: '#93c5fd', text: '#f4f7fb', dim: 'rgba(244,247,251,0.58)' },
-  { bg: '#322f26', border: 'rgba(221,202,163,0.28)', accent: '#d9c59b', text: '#faf8f2', dim: 'rgba(250,248,242,0.58)' },
-  { bg: '#292938', border: 'rgba(196,181,253,0.24)', accent: '#c4b5fd', text: '#f6f5fa', dim: 'rgba(246,245,250,0.58)' },
-  { bg: '#233329', border: 'rgba(167,214,185,0.26)', accent: '#a7d6b9', text: '#f4f9f5', dim: 'rgba(244,249,245,0.58)' },
+  { bg: '#1E2D38', border: 'rgba(186,230,253,0.22)', accent: '#7DD3FC', text: '#F4F8FC', dim: 'rgba(244,248,252,0.58)' },
+  { bg: '#273532', border: 'rgba(218,197,156,0.26)', accent: '#D9C296', text: '#F8F5EF', dim: 'rgba(248,245,239,0.58)' },
+  { bg: '#2C2422', border: 'rgba(232,199,154,0.24)', accent: '#E4BE8B', text: '#FAF6F0', dim: 'rgba(250,246,240,0.58)' },
+  { bg: '#1F2B40', border: 'rgba(147,197,253,0.24)', accent: '#93C5FD', text: '#F4F7FB', dim: 'rgba(244,247,251,0.58)' },
+  { bg: '#262535', border: 'rgba(196,181,253,0.22)', accent: '#C4B5FD', text: '#F6F5FA', dim: 'rgba(246,245,250,0.58)' },
+  { bg: '#213128', border: 'rgba(167,214,185,0.24)', accent: '#A7D6B9', text: '#F4F9F5', dim: 'rgba(244,249,245,0.58)' },
 ];
 
 function pickCoverPalette(title: string) {
@@ -2869,7 +3641,6 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
   const [loaded, setLoaded] = useState(false);
   const loadedRef = useRef(false);
 
-  // Fast 3.5s guard: if an overseas cover URL stalls in Mainland China, fall back immediately to crisp archival cloth cover
   useEffect(() => {
     if (skipExternal || !src) {
       loadedRef.current = false;
@@ -2890,30 +3661,31 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
   const pal = useMemo(() => pickCoverPalette(title || 'ONE'), [title]);
   const dims =
     size === 'sm'
-      ? 'h-16 w-11 rounded-md'
+      ? 'h-16 w-11 rounded-[6px]'
       : size === 'lg'
-        ? 'aspect-[2/3] w-full max-w-xs rounded-xl'
-        : 'aspect-[2/3] w-full rounded-xl';
+        ? 'aspect-[2/3] w-full max-w-xs rounded-[10px]'
+        : 'aspect-[2/3] w-full rounded-[10px]';
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] shadow-[0_6px_18px_rgba(15,23,42,0.08)] dark:shadow-[0_8px_22px_rgba(0,0,0,0.35)] ${dims}`}
+      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] shadow-[0_10px_28px_rgba(8,18,38,0.16)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] ${dims}`}
       style={{ backgroundColor: pal.bg }}
     >
-      {/* Subtle book spine crease highlight */}
-      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[7px] bg-gradient-to-r from-black/28 via-white/12 to-transparent" />
+      {/* Tactile Apple Books spine crease & light edge */}
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-black/35 via-white/15 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-white/20" />
       {showFallback ? (
         <div
           dir={isAr ? 'rtl' : 'auto'}
-          className="flex h-full w-full flex-col justify-between p-3.5 text-left"
+          className="flex h-full w-full flex-col justify-between p-4 text-left"
           style={{
-            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(12,16,22,0.92) 100%)`,
+            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(8,12,20,0.94) 100%)`,
           }}
         >
-          <span className="h-[2px] w-6 rounded-full" style={{ backgroundColor: pal.accent }} />
+          <span className="h-[2px] w-7 rounded-full" style={{ backgroundColor: pal.accent }} />
           <span
             className={`line-clamp-4 font-serif font-semibold leading-snug ${
-              size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-lg' : 'text-[12.5px]'
+              size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-lg' : 'text-[13px]'
             }`}
             style={{ color: pal.text }}
           >
@@ -2923,7 +3695,7 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
             className="text-[8.5px] uppercase tracking-[0.2em]"
             style={{ color: pal.dim }}
           >
-            ONE ARCHIVE
+            WORLD LIBRARY
           </span>
         </div>
       ) : (
@@ -2948,7 +3720,7 @@ function BookCoverThumb({ src, title, size = 'md' }: { src?: string; title: stri
 }
 
 // ===========================================================================
-// Book card (Readest / Foliate Editorial Proportion)
+// Book Card (Apple Books × Literal.club Editorial Gallery Proportion)
 // ===========================================================================
 function BookCard({
   book,
@@ -2976,38 +3748,38 @@ function BookCard({
       aria-label={`打开《${book.title}》`}
       className="group flex w-full cursor-pointer flex-col text-left focus-visible:outline-none"
     >
-      <div className="relative w-full transition-transform duration-300 group-hover:-translate-y-0.5">
+      <div className="relative w-full transition-transform duration-200 ease-out group-hover:-translate-y-1">
         <BookCoverThumb src={book.coverImage} title={book.title} size="md" />
         {typeof progress === 'number' && progress > 0 && (
-          <div className="mt-1.5 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+          <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
             <div className="h-full bg-[var(--color-one-accent)]" style={{ width: `${Math.min(100, progress)}%` }} />
           </div>
         )}
       </div>
       <h3
         dir={isAr ? 'rtl' : 'auto'}
-        className={`mt-2.5 line-clamp-2 text-[13px] font-medium leading-snug text-[var(--color-one-text)] transition-colors group-hover:text-[var(--color-one-accent)] ${
-          isAr ? 'font-serif text-[14px]' : ''
+        className={`mt-2.5 line-clamp-2 font-serif text-[13.5px] font-semibold leading-snug text-[var(--color-one-text)] transition-colors group-hover:text-[var(--color-one-accent)] ${
+          isAr ? 'text-[14.5px]' : ''
         }`}
       >
         {book.title}
       </h3>
       <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--color-one-text-muted)]">{book.author}</p>
       {metaText && (
-        <p className="mt-0.5 text-[10px] tracking-wide text-[var(--color-one-text-dim)]">{metaText}</p>
+        <p className="mt-0.5 text-[10.5px] tracking-wide text-[var(--color-one-text-dim)]">{metaText}</p>
       )}
     </button>
   );
 }
 
 // ===========================================================================
-// Metadata item (only shown when value exists)
+// Archival Accession Metadata Item (Unboxed hairline definition list cell)
 // ===========================================================================
 function MetaItem({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5">
-      <div className="text-[10px] uppercase tracking-wide text-[var(--color-one-text-dim)]">{label}</div>
-      <div className="mt-0.5 text-xs font-medium text-[var(--color-one-text)]">{value}</div>
+    <div className="min-w-0">
+      <dt className="text-[11px] text-[var(--color-one-text-dim)]">{label}</dt>
+      <dd className="mt-0.5 truncate font-medium text-[var(--color-one-text)] tabular-nums">{value}</dd>
     </div>
   );
 }
