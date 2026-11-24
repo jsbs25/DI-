@@ -21,7 +21,6 @@ import {
   BellRing,
   KeyRound,
   Crown,
-  Film,
   MessageCircle,
 } from 'lucide-react';
 import { CORE_PILLAR_NAV } from '../globe/globeNav.ts';
@@ -356,20 +355,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
-            {onOpenPromoFilm && (
-              <button
-                type="button"
-                onClick={onOpenPromoFilm}
-                title={lang === 'en' ? 'Watch Official Promo Film' : '观看官方高清宣传片'}
-                className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors active:scale-[0.97] cursor-pointer shrink-0 ${subtleBorderBtn}`}
-              >
-                <Film className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-300" />
-                <span className="whitespace-nowrap">
-                  {lang === 'en' ? 'Film' : '宣传片'}
-                </span>
-              </button>
-            )}
-
             {currentUser?.isBoss && onOpenBossKeys && (
               <button
                 type="button"
@@ -554,12 +539,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                       {currentUser.location?.isPublic ? <Eye className="h-4 w-4 text-cyan-500 dark:text-cyan-400" /> : <EyeOff className="h-4 w-4 text-slate-400" />}
                       <span>{currentUser.location?.isPublic ? t.locationPublic : t.locationPrivate}</span>
                     </button>
-                    {onReplayIntro && (
-                      <button type="button" onClick={() => { setUserDropdownOpen(false); onReplayIntro(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
-                        <Sparkles className="h-4 w-4" />
-                        <span>{lang === 'zh' ? '重播开场仪式' : 'Replay intro'}</span>
-                      </button>
-                    )}
                     <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenSecurity?.(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <ShieldCheck className="h-4 w-4" />
                       <span>{lang === 'zh' ? '账户、安全与系统健康' : 'Account, Security & Health'}</span>

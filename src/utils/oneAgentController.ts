@@ -366,10 +366,9 @@ export async function executeGeminiToolCall(
         };
       }
       if (action === 'replay_intro') {
-        h.onReplayIntro?.();
         return {
           ok: true,
-          summary: isZh ? '正在重播启航动画' : 'Replaying cinematic intro',
+          summary: isZh ? '入场动画与宣传片已取消，已直接进入主界面' : 'Intro animation has been disabled',
           response: { ok: true, action },
         };
       }
