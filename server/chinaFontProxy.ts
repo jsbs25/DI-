@@ -1,7 +1,7 @@
 import type express from 'express';
 
 const GOOGLE_FONT_QUERY =
-  'family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&display=swap';
+  'family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Scheherazade+New:wght@400;500;600;700&family=ZCOOL+XiaoWei&display=swap';
 
 // Try China-friendly mirror first, then Google Fonts (server-side only; browser never touches Google directly)
 const CSS_UPSTREAMS = [
@@ -32,7 +32,7 @@ let cachedReaderCss: CssCacheEntry | null = null;
 const fontAssetCache = new Map<string, FontAssetEntry>();
 const CSS_TTL_MS = 24 * 60 * 60 * 1000;
 const ASSET_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_ASSET_CACHE_ENTRIES = 96;
+const MAX_ASSET_CACHE_ENTRIES = 180;
 
 function rewriteFontUrlsToSameOrigin(css: string): string {
   return css.replace(

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignJustify,
+  AlignLeft,
   ArrowLeft,
   Bookmark,
   BookmarkCheck,
@@ -7,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  CornerUpLeft,
   Highlighter,
   Languages,
   List,
@@ -18,6 +21,8 @@ import {
   RotateCcw,
   Search,
   Send,
+  SkipBack,
+  SkipForward,
   SlidersHorizontal,
   Sparkles,
   StickyNote,
@@ -30,6 +35,7 @@ import {
   DEFAULT_READER_PREFS,
   READER_BG_PRESETS,
   READER_FONT_FAMILIES,
+  TEXT_COLOR_PRESETS,
   isArabicReaderFont,
   loadBookProgress,
   loadReaderPreferences,
@@ -51,7 +57,7 @@ interface EpubReaderProps {
   initialCfi?: string;
   ownerId?: string;
   lang?: Language;
-  onProgress?: (progress: number, cfi: string, bookId: string, ownerId?: string) => void;
+  onProgress?: (progress: number, cfi: string, bookId: string, ownerId?: string, keepalive?: boolean) => void;
 }
 
 interface FlatTocItem {
@@ -147,6 +153,25 @@ function extractParentFontFaceCss(): string {
   return rules.join('\n');
 }
 
+function normalizeEpubHref(href: string): string {
+  const clean = String(href || '').split('#')[0].trim();
+  if (!clean) return '';
+  try {
+    return decodeURIComponent(clean).replace(/^(\.\/|\.\.\/)+/, '').replace(/^\/+/, '');
+  } catch {
+    return clean.replace(/^(\.\/|\.\.\/)+/, '').replace(/^\/+/, '');
+  }
+}
+
+function hrefMatchesActive(tocHref: string, activeHref: string): boolean {
+  if (!tocHref || !activeHref) return false;
+  if (tocHref === activeHref) return true;
+  const a = normalizeEpubHref(tocHref);
+  const b = normalizeEpubHref(activeHref);
+  if (!a || !b) return false;
+  return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+}
+
 function resolveEpubMarginPx(mode: ReaderPreferences['marginMode'], isMobile: boolean): number {
   if (isMobile) {
     if (mode === 'compact') return 14;
@@ -156,6 +181,16 @@ function resolveEpubMarginPx(mode: ReaderPreferences['marginMode'], isMobile: bo
   if (mode === 'compact') return 26;
   if (mode === 'generous') return 72;
   return 46;
+}
+
+function resolveEpubContainerMaxWidth(
+  widthMode: ReaderPreferences['widthMode'],
+  isSpread: boolean
+): string {
+  if (isSpread) return '1280px';
+  if (widthMode === 'narrow') return '680px';
+  if (widthMode === 'wide') return '1080px';
+  return '880px';
 }
 
 function localAnnotationsKey(bookId: string): string {
@@ -245,11 +280,22 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
   const [toc, setToc] = useState<FlatTocItem[]>([]);
   const [activeHref, setActiveHref] = useState('');
+  const [currentCfi, setCurrentCfi] = useState<string>(() => currentCfiRef.current);
   const [currentChapterTitle, setCurrentChapterTitle] = useState('');
+  const [chapterPageInfo, setChapterPageInfo] = useState<{ page: number; total: number } | null>(null);
+  const [epubSpecVersion, setEpubSpecVersion] = useState<'EPUB 3' | 'EPUB 2'>('EPUB 3');
+  const [isFixedLayout, setIsFixedLayout] = useState(false);
+  const [jumpBackLoc, setJumpBackLoc] = useState<{ cfi: string; label: string; progress: number } | null>(null);
+  const [scrubPreviewPct, setScrubPreviewPct] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(() => loadBookProgress(bookKey)?.progressPct || 0);
   const [locationsReady, setLocationsReady] = useState(false);
+  const bookIdRef = useRef(book.id);
+  const prevBookIdRef = useRef(book.id);
+  bookIdRef.current = book.id;
+  const isFixedLayoutRef = useRef(isFixedLayout);
+  isFixedLayoutRef.current = isFixedLayout;
 
   // UI Overlays & Immersive Chrome
   const [chromeVisible, setChromeVisible] = useState(true);
@@ -298,6 +344,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
   effectiveFontCssRef.current = effectiveFontCss;
   const tocRef = useRef(toc);
   tocRef.current = toc;
+  const activeHrefRef = useRef(activeHref);
+  activeHrefRef.current = activeHref;
   const highlightsRef = useRef(highlights);
   highlightsRef.current = highlights;
   const bookmarksRef = useRef(bookmarks);
@@ -311,22 +359,34 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
   const pendingProgressRef = useRef<{ progress: number; cfi: string; bookId: string; ownerId?: string } | null>(null);
   const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const flushProgress = useCallback(() => {
+  const flushProgress = useCallback((keepalive = false) => {
     if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
     progressTimerRef.current = null;
     const pending = pendingProgressRef.current;
     pendingProgressRef.current = null;
     if (pending) {
-      onProgressRef.current?.(pending.progress, pending.cfi, pending.bookId, pending.ownerId);
+      onProgressRef.current?.(pending.progress, pending.cfi, pending.bookId, pending.ownerId, keepalive);
+    } else if (keepalive && currentCfiRef.current && currentCfiRef.current.startsWith('epubcfi(')) {
+      const latestBookId = bookIdRef.current;
+      if (ownerId && !latestBookId.startsWith('local_')) {
+        onProgressRef.current?.(progressRef.current, currentCfiRef.current, latestBookId, ownerId, true);
+      }
     }
-  }, []);
+  }, [ownerId]);
+
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const chapterTitleRef = useRef(currentChapterTitle);
+  chapterTitleRef.current = currentChapterTitle;
 
   const queueProgress = useCallback(
     (nextProgress: number, cfi: string, chapterTitle: string) => {
       const clampedPct = Math.max(0, Math.min(100, Math.round(nextProgress)));
+      const activeBookId = bookIdRef.current;
+      const activeKey = `epub:${activeBookId}`;
       // Always persist locally with timestamp (even for guests or when offline)
       saveBookProgress({
-        bookKey,
+        bookKey: activeKey,
         title: book.title,
         sourceUrl: book.epubUrl,
         pageNumber: Math.max(1, clampedPct),
@@ -338,17 +398,46 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         bookmarks: bookmarksRef.current,
         updatedAt: new Date().toISOString(),
       });
-      if (ownerId && cfi.startsWith('epubcfi(') && cfi.length <= 2048) {
-        pendingProgressRef.current = { progress: clampedPct, cfi, bookId: book.id, ownerId };
+      if (cfi.startsWith('epubcfi(') && cfi.length <= 2048) {
+        pendingProgressRef.current = { progress: clampedPct, cfi, bookId: activeBookId, ownerId };
         if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
-        progressTimerRef.current = setTimeout(flushProgress, 650);
+        progressTimerRef.current = setTimeout(() => flushProgress(false), 600);
       }
     },
-    [bookKey, book.title, book.epubUrl, book.id, ownerId, flushProgress]
+    [book.title, book.epubUrl, ownerId, flushProgress]
   );
 
+  // Seamlessly migrate progress when a locally uploaded EPUB receives its persisted server bookId
+  useEffect(() => {
+    const prevId = prevBookIdRef.current;
+    if (prevId !== book.id && prevId.startsWith('local_') && !book.id.startsWith('local_')) {
+      prevBookIdRef.current = book.id;
+      const cfi = currentCfiRef.current;
+      if (cfi && cfi.startsWith('epubcfi(')) {
+        queueProgress(progressRef.current, cfi, chapterTitleRef.current);
+        flushProgress(false);
+      }
+    } else {
+      prevBookIdRef.current = book.id;
+    }
+  }, [book.id, queueProgress, flushProgress]);
+
+  // Flush reading progress reliably on tab switch / page unload (keepalive)
+  useEffect(() => {
+    const onPageHide = () => flushProgress(true);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushProgress(true);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [flushProgress]);
+
   const closeReader = useCallback(() => {
-    flushProgress();
+    flushProgress(false);
     onClose();
   }, [flushProgress, onClose]);
 
@@ -442,7 +531,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     };
   }, [book.id]);
 
-  // Apply typography, theme, RTL shaping, bidi isolation, and footnote styles to an EPUB rendition
+  // Apply standard EPUB 2 & EPUB 3 typography, theme, RTL shaping, semantic footnotes, ruby & code preservation
   const applyStylesToRendition = useCallback((rend: any) => {
     if (!rend) return;
     const p = prefsRef.current;
@@ -455,6 +544,27 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     const effectiveFontSize = rtl ? Math.max(p.fontSize + 2, 18) : p.fontSize;
     const effectiveLetterSpacing = rtl ? '0' : `${p.letterSpacing}em`;
     const effectiveAlign = rtl ? (p.align === 'left' ? 'right' : 'justify') : p.align;
+
+    // Preserve EPUB 3 Fixed-Layout (pre-paginated) author geometry without destructive CSS overrides
+    if (isFixedLayoutRef.current) {
+      try {
+        rend.themes.default({
+          html: {
+            background: `${pal.paper} !important`,
+          },
+          body: {
+            margin: '0 auto !important',
+          },
+          'img, svg': {
+            'max-width': '100% !important',
+            'max-height': '100% !important',
+          },
+        });
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     try {
       rend.themes.default({
@@ -482,8 +592,9 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           'unicode-bidi': 'plaintext',
           'overflow-wrap': 'break-word',
           'word-break': 'normal',
+          hyphens: rtl ? 'none' : 'auto',
         },
-        'p, div, li, blockquote, dd, dt': {
+        'p, li, dd, dt': {
           color: `${pal.ink} !important`,
           'font-family': 'inherit !important',
           'line-height': `${effectiveLineHeight} !important`,
@@ -494,26 +605,88 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         p: {
           'margin-bottom': `${p.paragraphSpacing}em !important`,
         },
+        blockquote: {
+          color: `${pal.muted} !important`,
+          'border-inline-start': `2px solid ${pal.border} !important`,
+          'padding-inline-start': '1em !important',
+          margin: '1.1em 0 !important',
+          'font-style': rtl ? 'normal' : 'italic',
+          'unicode-bidi': 'plaintext',
+        },
         'h1, h2, h3, h4, h5, h6': {
           color: `${pal.ink} !important`,
           'font-family': 'inherit !important',
           'letter-spacing': rtl ? '0 !important' : undefined,
           'unicode-bidi': 'plaintext',
-          'line-height': '1.45 !important',
+          'line-height': '1.38 !important',
+          'break-after': 'avoid',
+          'page-break-after': 'avoid',
+        },
+        'pre, code, kbd, samp': {
+          'font-family': '"JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace !important',
+          'letter-spacing': '0 !important',
+          'text-align': 'left !important',
+          direction: 'ltr !important',
+          'unicode-bidi': 'isolate',
+        },
+        pre: {
+          background: `${pal.surface} !important`,
+          border: `1px solid ${pal.border} !important`,
+          'border-radius': '8px !important',
+          padding: '0.85em 1em !important',
+          'overflow-x': 'auto !important',
+          'font-size': '0.86em !important',
+          'line-height': '1.55 !important',
         },
         a: {
           color: `${pal.isDark ? '#38bdf8' : '#0284c7'} !important`,
+          'text-decoration-thickness': '1px',
+          'text-underline-offset': '3px',
         },
-        'img, svg, figure, table': {
+        'img, svg, video, canvas': {
           'max-width': '100% !important',
+          'max-height': '82vh !important',
           height: 'auto !important',
+          'object-fit': 'contain !important',
+        },
+        'figure': {
+          margin: '1.2em auto !important',
+          'text-align': 'center !important',
+          'break-inside': 'avoid',
+        },
+        figcaption: {
+          'font-size': '0.84em !important',
+          color: `${pal.muted} !important`,
+          'margin-top': '0.45em !important',
+          'text-align': 'center !important',
+        },
+        table: {
+          'max-width': '100% !important',
+          'border-collapse': 'collapse !important',
+          margin: '1em 0 !important',
+          'font-size': '0.9em !important',
+        },
+        'th, td': {
+          border: `1px solid ${pal.border} !important`,
+          padding: '0.45em 0.65em !important',
+          color: `${pal.ink} !important`,
+        },
+        hr: {
+          border: 'none !important',
+          'border-top': `1px solid ${pal.border} !important`,
+          margin: '1.5em auto !important',
+          width: '60%',
+        },
+        'ruby rt': {
+          'font-size': '0.58em !important',
+          color: `${pal.muted} !important`,
         },
         'bdi, [dir="ltr"], [dir="rtl"]': {
           'unicode-bidi': 'isolate',
         },
-        'aside, .footnote, .footnotes, .endnote, .hashiyah, .commentary, [role="doc-footnote"]': {
+        'aside, .footnote, .footnotes, .endnote, .hashiyah, .commentary, [role="doc-footnote"], [role="doc-endnote"]': {
           'font-size': '0.88em !important',
-          'line-height': `${Math.max(1.75, effectiveLineHeight - 0.15)} !important`,
+          'line-height': `${Math.max(1.72, effectiveLineHeight - 0.15)} !important`,
           color: `${pal.muted} !important`,
           'border-inline-start': `2px solid ${pal.border} !important`,
           'padding-inline-start': '0.85em !important',
@@ -536,14 +709,29 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         for (const c of contentsList) {
           const doc = c?.document;
           if (!doc?.documentElement) continue;
-          doc.documentElement.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
-          if (isRtl) doc.documentElement.setAttribute('lang', 'ar');
+          if (!isFixedLayoutRef.current) {
+            doc.documentElement.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+            if (isRtl) doc.documentElement.setAttribute('lang', 'ar');
+          }
+        }
+        // Reflow paginated columns smoothly when container width or margins change
+        if (viewerRef.current && typeof renditionRef.current.resize === 'function') {
+          window.requestAnimationFrame(() => {
+            try {
+              const rect = viewerRef.current?.getBoundingClientRect();
+              if (rect && rect.width > 0 && rect.height > 0) {
+                renditionRef.current?.resize(rect.width, rect.height);
+              }
+            } catch {
+              // ignore resize race
+            }
+          });
         }
       } catch {
         // ignore
       }
     }
-  }, [prefs, palette, isRtl, effectiveFontCss, viewportWidth, applyStylesToRendition]);
+  }, [prefs, palette, isRtl, effectiveFontCss, viewportWidth, isFixedLayout, applyStylesToRendition]);
 
   // Apply existing highlights onto rendition whenever highlights list changes
   const renderHighlightsOnRendition = useCallback((rend: any, list: EpubHighlightItem[]) => {
@@ -633,14 +821,18 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
       try {
         const ePub = (await import('epubjs')).default;
-        const isBlobUrl = (book.epubUrl || '').startsWith('blob:');
-        const proxyUrl = `/api/library/epub-proxy?bookId=${encodeURIComponent(book.id)}`;
+        const rawUrl = book.epubUrl || '';
+        const isDirectSameOrigin =
+          rawUrl.startsWith('blob:') ||
+          /^\/api\/library\/local-epubs\/[a-zA-Z0-9_-]+\.epub$/.test(rawUrl) ||
+          (rawUrl.startsWith('/') && rawUrl.toLowerCase().endsWith('.epub'));
+        const proxyUrl = `/api/library/epub-proxy?bookId=${encodeURIComponent(bookIdRef.current)}`;
 
-        // Fast path: fetch EPUB bytes directly (including local blob URLs) so first render is never blocked.
+        // Fast path: fetch EPUB 2/3 archive bytes as ArrayBuffer so ZIP extraction & first paint are instant.
         let bookObj: any;
-        if (isBlobUrl) {
-          const resp = await fetch(book.epubUrl);
-          if (!resp.ok) throw new Error(`Blob EPUB ${resp.status}`);
+        if (isDirectSameOrigin) {
+          const resp = await fetch(rawUrl, { credentials: 'include' });
+          if (!resp.ok) throw new Error(`EPUB fetch ${resp.status}`);
           const buf = await resp.arrayBuffer();
           bookObj = ePub(buf);
         } else {
@@ -800,9 +992,16 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         await bookObj.ready;
         if (cancelled) return;
 
-        // Inspect OPF metadata & spine direction for authentic EPUB 3 RTL detection
-        const pkgMeta: any = bookObj.packaging?.metadata;
+        // Inspect OPF package metadata for EPUB 2 vs EPUB 3 spec, fixed-layout & RTL direction
+        const pkg: any = bookObj.packaging || bookObj.package || {};
+        const pkgMeta: any = pkg.metadata || {};
         const spineAny: any = bookObj.spine;
+        const detectedFixed =
+          String(pkgMeta?.layout || '').toLowerCase() === 'pre-paginated';
+        isFixedLayoutRef.current = detectedFixed;
+        setIsFixedLayout(detectedFixed);
+        setEpubSpecVersion(pkg?.navPath ? 'EPUB 3' : 'EPUB 2');
+
         const opfDir = String(pkgMeta?.direction || spineAny?.direction || '').toLowerCase();
         const opfLang = String(pkgMeta?.language || book.language || '');
         if (opfDir === 'rtl' || /^(ar|he|fa|ur|ps|sd|yi|ug|dv|ku)\b/i.test(opfLang)) {
@@ -811,43 +1010,76 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
         const nav = await bookObj.loaded.navigation;
         if (cancelled) return;
-        const flatToc = flattenTocItems(nav?.toc || []);
+        let flatToc = flattenTocItems(nav?.toc || []);
+        // Standard EPUB 2/3 fallback: if NCX/Nav TOC is absent, synthesize navigable chapters from spine
+        if (flatToc.length === 0 && Array.isArray(spineAny?.spineItems) && spineAny.spineItems.length > 0) {
+          flatToc = spineAny.spineItems.map((sp: any, idx: number) => {
+            const baseName = String(sp?.href || '')
+              .split('/')
+              .pop()
+              ?.replace(/\.(x?html?|xml)$/i, '')
+              .replace(/[_-]+/g, ' ')
+              .trim();
+            return {
+              id: String(sp?.idref || `spine_${idx}`),
+              href: String(sp?.href || ''),
+              label: baseName ? `${idx + 1}. ${baseName}` : `${isZh ? '章节' : 'Section'} ${idx + 1}`,
+              depth: 0,
+            };
+          });
+        }
 
         bookInstanceRef.current = bookObj;
         renditionRef.current = rend;
         setToc(flatToc);
         applyStylesToRendition(rend);
 
-        // Relocated event: update progress, active chapter, save CFI, and preload next spine section
+        // Relocated event: update progress, active chapter, page-in-chapter, save CFI, and preload next spine section
         rend.on('relocated', (location: any) => {
           const start = location?.start;
           if (!start) return;
           const cfi = typeof start.cfi === 'string' ? start.cfi : '';
-          if (cfi) currentCfiRef.current = cfi;
+          if (cfi) {
+            currentCfiRef.current = cfi;
+            setCurrentCfi(cfi);
+          }
+
+          if (start.displayed && typeof start.displayed.page === 'number' && typeof start.displayed.total === 'number') {
+            setChapterPageInfo({
+              page: Math.max(1, start.displayed.page),
+              total: Math.max(1, start.displayed.total),
+            });
+          } else {
+            setChapterPageInfo(null);
+          }
 
           let pct = 0;
-          if (bookObj.locations && typeof bookObj.locations.percentageFromCfi === 'function' && cfi) {
+          if (bookObj.locations && bookObj.locations.length?.() > 0 && typeof bookObj.locations.percentageFromCfi === 'function' && cfi) {
             const locPct = bookObj.locations.percentageFromCfi(cfi);
             if (Number.isFinite(locPct) && locPct >= 0) {
               pct = Math.round(locPct * 100);
             }
-          } else if (typeof start.percentage === 'number' && Number.isFinite(start.percentage)) {
+          } else if (typeof start.percentage === 'number' && Number.isFinite(start.percentage) && start.percentage > 0) {
             pct = Math.round(start.percentage * 100);
           } else if (typeof start.index === 'number' && spineAny?.spineItems?.length) {
-            pct = Math.round(((start.index + 1) / Math.max(1, spineAny.spineItems.length)) * 100);
+            const totalSpine = Math.max(1, spineAny.spineItems.length);
+            const inChapterRatio =
+              start.displayed && start.displayed.total > 0
+                ? (start.displayed.page - 1) / start.displayed.total
+                : 0;
+            pct = Math.round(((start.index + inChapterRatio) / totalSpine) * 100);
           }
-          setProgress(Math.max(0, Math.min(100, pct)));
+          const clampedPct = Math.max(0, Math.min(100, pct));
+          setProgress(clampedPct);
 
           const href = String(start.href || '');
           setActiveHref(href);
-          const matchedToc = tocRef.current.find(
-            (t) => href && (t.href === href || t.href.split('#')[0] === href.split('#')[0])
-          );
+          const matchedToc = tocRef.current.find((t) => hrefMatchesActive(t.href, href));
           const chTitle = matchedToc?.label || '';
           if (chTitle) setCurrentChapterTitle(chTitle);
 
           if (cfi) {
-            queueProgress(pct, cfi, chTitle);
+            queueProgress(clampedPct, cfi, chTitle);
           }
 
           // Chapter Preloading: silently warm up the next spine item so turning across chapters is instant
@@ -896,12 +1128,23 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         if (cancelled) return;
         clearLoading();
 
-        // Generate locations asynchronously in idle time; do not block first paint.
+        // Generate book-wide CFI locations asynchronously in idle time; recalibrate exact percentage when ready.
         const genLocations = () => {
           if (cancelled) return;
           void bookObj.locations
             .generate(900)
-            .then(() => { if (!cancelled) setLocationsReady(true); })
+            .then(() => {
+              if (cancelled) return;
+              setLocationsReady(true);
+              const curCfi = currentCfiRef.current;
+              if (curCfi && typeof bookObj.locations.percentageFromCfi === 'function') {
+                const exact = bookObj.locations.percentageFromCfi(curCfi);
+                if (Number.isFinite(exact) && exact >= 0) {
+                  const exactPct = Math.max(0, Math.min(100, Math.round(exact * 100)));
+                  setProgress(exactPct);
+                }
+              }
+            })
             .catch(() => {});
         };
         if (typeof (window as any).requestIdleCallback === 'function') {
@@ -921,7 +1164,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
     return () => {
       cancelled = true;
-      flushProgress();
+      flushProgress(false);
       try {
         localRendition?.destroy?.();
       } catch {
@@ -935,8 +1178,9 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
       if (renditionRef.current === localRendition) renditionRef.current = null;
       if (bookInstanceRef.current === localBook) bookInstanceRef.current = null;
     };
+    // Keyed by epubUrl & layout mode (NOT book.id) so background server persistence handoff never reloads the open book
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book.id, book.epubUrl, effectiveSpread, effectiveFlow, effectiveManager]);
+  }, [book.epubUrl, effectiveSpread, effectiveFlow, effectiveManager]);
 
   // Global keyboard shortcuts & modal focus restoration
   useEffect(() => {
@@ -964,6 +1208,18 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         closeReader();
         return;
       }
+      if (event.shiftKey && event.key === 'ArrowRight') {
+        event.preventDefault();
+        if (isRtlRef.current) goPrevChapter();
+        else goNextChapter();
+        return;
+      }
+      if (event.shiftKey && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (isRtlRef.current) goNextChapter();
+        else goPrevChapter();
+        return;
+      }
       if (effectiveFlow === 'paginated') {
         if (event.key === 'ArrowRight') {
           event.preventDefault();
@@ -986,8 +1242,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
   // Bookmark toggle for current CFI
   const isCurrentBookmarked = useMemo(
-    () => Boolean(currentCfiRef.current && bookmarks.some((b) => b.cfi === currentCfiRef.current)),
-    [bookmarks, progress, activeHref]
+    () => Boolean(currentCfi && bookmarks.some((b) => b.cfi === currentCfi)),
+    [bookmarks, currentCfi]
   );
 
   const toggleBookmark = useCallback(() => {
@@ -1196,28 +1452,133 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     }
   }, [activeHref]);
 
-  const jumpToTarget = useCallback((target: string) => {
-    void renditionRef.current?.display(target);
-    setSidebarOpen(false);
-    setSearchOpen(false);
+  const activeTocIndex = useMemo(
+    () => toc.findIndex((item) => hrefMatchesActive(item.href, activeHref)),
+    [toc, activeHref]
+  );
+
+  const recordJumpBack = useCallback(() => {
+    const cfi = currentCfiRef.current;
+    if (!cfi) return;
+    setJumpBackLoc({
+      cfi,
+      label: chapterTitleRef.current || `${progressRef.current}%`,
+      progress: progressRef.current,
+    });
   }, []);
 
-  const handleScrubProgress = useCallback((pct: number) => {
-    setProgress(pct);
+  const displayResolvedTarget = useCallback(async (target: string) => {
+    const rend = renditionRef.current;
     const bookObj = bookInstanceRef.current;
-    if (bookObj?.locations && locationsReady) {
-      const cfi = bookObj.locations.cfiFromPercentage(Math.max(0, Math.min(1, pct / 100)));
-      if (cfi) {
-        void renditionRef.current?.display(cfi);
-      }
-    } else if (bookObj?.spine?.items?.length) {
-      const idx = Math.min(
-        bookObj.spine.items.length - 1,
-        Math.max(0, Math.floor((pct / 100) * bookObj.spine.items.length))
-      );
-      void renditionRef.current?.display(idx);
+    if (!rend || !target) return;
+    try {
+      await rend.display(target);
+      return;
+    } catch {
+      // Fallback for EPUB 2 NCX / EPUB 3 Nav relative or encoded hrefs
     }
-  }, [locationsReady]);
+    try {
+      const canonical = typeof bookObj?.canonical === 'function' ? bookObj.canonical(target) : '';
+      if (canonical && canonical !== target) {
+        await rend.display(canonical);
+        return;
+      }
+    } catch {
+      // continue to spine match
+    }
+    const spineItems: any[] = bookObj?.spine?.spineItems || [];
+    const matched = spineItems.find((sp: any) => hrefMatchesActive(target, String(sp?.href || '')));
+    if (matched?.href) {
+      try {
+        await rend.display(matched.href);
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const jumpToTarget = useCallback(
+    (target: string, skipJumpBack = false) => {
+      if (!skipJumpBack) recordJumpBack();
+      void displayResolvedTarget(target);
+      setSidebarOpen(false);
+      setSearchOpen(false);
+    },
+    [recordJumpBack, displayResolvedTarget]
+  );
+
+  const handleJumpBack = useCallback(() => {
+    if (!jumpBackLoc?.cfi) return;
+    const targetCfi = jumpBackLoc.cfi;
+    setJumpBackLoc(null);
+    void displayResolvedTarget(targetCfi);
+  }, [jumpBackLoc, displayResolvedTarget]);
+
+  const goPrevChapter = useCallback(() => {
+    const list = tocRef.current;
+    const curHref = activeHrefRef.current;
+    if (list.length > 0) {
+      const curIdx = list.findIndex((t) => hrefMatchesActive(t.href, curHref));
+      if (curIdx > 0) {
+        jumpToTarget(list[curIdx - 1].href);
+        return;
+      }
+    }
+    const bookObj = bookInstanceRef.current;
+    const loc = renditionRef.current?.currentLocation?.();
+    const curSpineIdx = typeof loc?.start?.index === 'number' ? loc.start.index : -1;
+    if (curSpineIdx > 0 && bookObj?.spine?.get) {
+      const prevSp = bookObj.spine.get(curSpineIdx - 1);
+      if (prevSp?.href) jumpToTarget(prevSp.href);
+    }
+  }, [jumpToTarget]);
+
+  const goNextChapter = useCallback(() => {
+    const list = tocRef.current;
+    const curHref = activeHrefRef.current;
+    if (list.length > 0) {
+      const curIdx = list.findIndex((t) => hrefMatchesActive(t.href, curHref));
+      if (curIdx >= 0 && curIdx < list.length - 1) {
+        jumpToTarget(list[curIdx + 1].href);
+        return;
+      }
+    }
+    const bookObj = bookInstanceRef.current;
+    const loc = renditionRef.current?.currentLocation?.();
+    const curSpineIdx = typeof loc?.start?.index === 'number' ? loc.start.index : -1;
+    const total = bookObj?.spine?.spineItems?.length || 0;
+    if (curSpineIdx >= 0 && curSpineIdx + 1 < total && bookObj?.spine?.get) {
+      const nextSp = bookObj.spine.get(curSpineIdx + 1);
+      if (nextSp?.href) jumpToTarget(nextSp.href);
+    }
+  }, [jumpToTarget]);
+
+  const handleScrubProgress = useCallback(
+    (pct: number) => {
+      recordJumpBack();
+      setProgress(pct);
+      const bookObj = bookInstanceRef.current;
+      if (bookObj?.locations && locationsReady) {
+        const cfi = bookObj.locations.cfiFromPercentage(Math.max(0, Math.min(1, pct / 100)));
+        if (cfi) {
+          void renditionRef.current?.display(cfi);
+        }
+      } else if (bookObj?.spine?.items?.length) {
+        const idx = Math.min(
+          bookObj.spine.items.length - 1,
+          Math.max(0, Math.floor((pct / 100) * bookObj.spine.items.length))
+        );
+        void renditionRef.current?.display(idx);
+      }
+    },
+    [locationsReady, recordJumpBack]
+  );
+
+  const scrubChapterHint = useMemo(() => {
+    if (scrubPreviewPct == null || toc.length === 0) return '';
+    const idx = Math.min(toc.length - 1, Math.max(0, Math.floor((scrubPreviewPct / 100) * toc.length)));
+    return toc[idx]?.label || '';
+  }, [scrubPreviewPct, toc]);
 
   const anyOverlayOpen = sidebarOpen || settingsOpen || searchOpen || aiDrawerOpen || Boolean(selectionPopup);
   const showChrome = chromeVisible || anyOverlayOpen || loading || Boolean(error);
@@ -1283,8 +1644,12 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
             >
               {book.title}
             </h2>
-            <p className="truncate text-[10.5px] max-w-[38vw] sm:max-w-[36vw]" dir="auto" style={{ color: palette.muted }}>
+            <p className="truncate text-[10.5px] max-w-[38vw] sm:max-w-[36vw] tabular-nums" dir="auto" style={{ color: palette.muted }}>
               {currentChapterTitle || book.author}
+              {' · '}
+              {epubSpecVersion}
+              {isFixedLayout ? (isZh ? ' · 固定版式' : ' · Fixed') : ''}
+              {chapterPageInfo ? ` · ${chapterPageInfo.page}/${chapterPageInfo.total}` : ''}
             </p>
           </div>
         </div>
@@ -1406,10 +1771,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       {isZh ? '未检测到章节目录' : 'No table of contents found'}
                     </p>
                   ) : (
-                    toc.map((item) => {
-                      const isActive =
-                        Boolean(activeHref) &&
-                        (item.href === activeHref || item.href.split('#')[0] === activeHref.split('#')[0]);
+                    toc.map((item, idx) => {
+                      const isActive = hrefMatchesActive(item.href, activeHref);
                       return (
                         <button
                           key={item.id}
@@ -1421,9 +1784,14 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                             backgroundColor: isActive ? 'rgba(56,189,248,0.16)' : 'transparent',
                             color: isActive ? '#0284c7' : palette.ink,
                           }}
-                          className="w-full text-start rounded-lg py-2 pe-2.5 text-xs transition hover:opacity-80 cursor-pointer line-clamp-2"
+                          className="w-full flex items-center justify-between gap-2 text-start rounded-lg py-2 pe-2.5 text-xs transition hover:opacity-80 cursor-pointer"
                         >
-                          {item.label}
+                          <span className="line-clamp-2">{item.label}</span>
+                          {isActive && (
+                            <span className="shrink-0 text-[10px] tabular-nums opacity-75">
+                              {idx + 1}/{toc.length}
+                            </span>
+                          )}
                         </button>
                       );
                     })
@@ -1775,6 +2143,44 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               </div>
             </div>
 
+            {/* Fixed-layout EPUB 3 notice */}
+            {isFixedLayout && (
+              <p className="rounded-xl border px-3 py-2 text-[11px] leading-relaxed" style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}>
+                {isZh
+                  ? '当前为 EPUB 3 固定版式书籍，已保留原书精准版面与插图排版。'
+                  : 'Fixed-layout EPUB 3 detected; publisher layout and artwork proportions are preserved.'}
+              </p>
+            )}
+
+            {/* Text Color Override */}
+            <div>
+              <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>
+                {isZh ? '文字颜色' : 'Text Color'}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {TEXT_COLOR_PRESETS.map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    onClick={() => updatePrefs({ textColor: c.value })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
+                    style={{
+                      borderColor: prefs.textColor === c.value ? '#0284c7' : palette.border,
+                      backgroundColor: prefs.textColor === c.value ? 'rgba(56,189,248,0.16)' : palette.surface,
+                    }}
+                  >
+                    {c.value && (
+                      <span
+                        className="h-2.5 w-2.5 rounded-full border border-black/20"
+                        style={{ backgroundColor: c.value }}
+                      />
+                    )}
+                    <span>{c.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Line Height & Letter Spacing (auto-locked to 0 for Arabic) */}
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -1812,24 +2218,95 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               </div>
             </div>
 
-            {/* Page Margins */}
-            <div>
-              <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>{isZh ? '页面边距' : 'Margins'}</div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(['compact', 'standard', 'generous'] as const).map((m) => (
+            {/* Paragraph Spacing & Text Alignment */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between text-[11px] mb-1" style={{ color: palette.muted }}>
+                  <span>{isZh ? '段间距' : 'Paragraph'}</span>
+                  <span className="tabular-nums">{prefs.paragraphSpacing.toFixed(2)}em</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.6}
+                  max={2.2}
+                  step={0.1}
+                  value={prefs.paragraphSpacing}
+                  onChange={(e) => updatePrefs({ paragraphSpacing: Number(e.target.value) })}
+                  className="w-full accent-[#0284c7] cursor-pointer"
+                />
+              </div>
+              <div>
+                <div className="text-[11px] mb-1" style={{ color: palette.muted }}>
+                  {isZh ? '对齐方式' : 'Alignment'}
+                </div>
+                <div className="grid grid-cols-2 gap-1">
                   <button
-                    key={m}
                     type="button"
-                    onClick={() => updatePrefs({ marginMode: m })}
-                    className="rounded-xl border py-1.5 text-xs cursor-pointer"
+                    onClick={() => updatePrefs({ align: 'left' })}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
                     style={{
-                      borderColor: prefs.marginMode === m ? '#0284c7' : palette.border,
-                      backgroundColor: prefs.marginMode === m ? 'rgba(56,189,248,0.16)' : palette.surface,
+                      borderColor: prefs.align === 'left' ? '#0284c7' : palette.border,
+                      backgroundColor: prefs.align === 'left' ? 'rgba(56,189,248,0.16)' : palette.surface,
                     }}
                   >
-                    {m === 'compact' ? (isZh ? '紧凑' : 'Tight') : m === 'generous' ? (isZh ? '宽松' : 'Wide') : isZh ? '标准' : 'Normal'}
+                    <AlignLeft className="h-3 w-3" />
+                    <span>{isZh ? '左对齐' : 'Left'}</span>
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => updatePrefs({ align: 'justify' })}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] cursor-pointer"
+                    style={{
+                      borderColor: prefs.align === 'justify' ? '#0284c7' : palette.border,
+                      backgroundColor: prefs.align === 'justify' ? 'rgba(56,189,248,0.16)' : palette.surface,
+                    }}
+                  >
+                    <AlignJustify className="h-3 w-3" />
+                    <span>{isZh ? '两端' : 'Justify'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Page Margins & Column Width */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>{isZh ? '页面边距' : 'Margins'}</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['compact', 'standard', 'generous'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => updatePrefs({ marginMode: m })}
+                      className="rounded-lg border py-1 text-[11px] cursor-pointer"
+                      style={{
+                        borderColor: prefs.marginMode === m ? '#0284c7' : palette.border,
+                        backgroundColor: prefs.marginMode === m ? 'rgba(56,189,248,0.16)' : palette.surface,
+                      }}
+                    >
+                      {m === 'compact' ? (isZh ? '紧凑' : 'Tight') : m === 'generous' ? (isZh ? '宽松' : 'Wide') : isZh ? '标准' : 'Normal'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] mb-1.5" style={{ color: palette.muted }}>{isZh ? '版心宽度' : 'Width'}</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['narrow', 'standard', 'wide'] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => updatePrefs({ widthMode: w })}
+                      className="rounded-lg border py-1 text-[11px] cursor-pointer"
+                      style={{
+                        borderColor: prefs.widthMode === w ? '#0284c7' : palette.border,
+                        backgroundColor: prefs.widthMode === w ? 'rgba(56,189,248,0.16)' : palette.surface,
+                      }}
+                    >
+                      {w === 'narrow' ? (isZh ? '窄栏' : 'Narrow') : w === 'wide' ? (isZh ? '宽栏' : 'Wide') : isZh ? '适中' : 'Mid'}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -1961,7 +2438,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           <div
             className="w-full h-full mx-auto transition-all"
             style={{
-              maxWidth: effectiveSpread === 'always' ? '1260px' : '900px',
+              maxWidth: resolveEpubContainerMaxWidth(prefs.widthMode, effectiveSpread === 'always'),
               backgroundColor: palette.paper,
               boxShadow: palette.isDark ? '0 0 40px rgba(0,0,0,0.45)' : '0 8px 36px rgba(40,30,18,0.08)',
               display: error ? 'none' : 'block',
@@ -1969,6 +2446,36 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           >
             <div ref={viewerRef} className="w-full h-full" />
           </div>
+
+          {/* Jump-Back History Pill */}
+          {jumpBackLoc && !loading && !error && (
+            <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-xl"
+              style={{
+                backgroundColor: palette.isDark ? 'rgba(10, 20, 36, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+                borderColor: palette.border,
+                color: palette.ink,
+              }}
+            >
+              <button
+                type="button"
+                onClick={handleJumpBack}
+                className="inline-flex items-center gap-1.5 cursor-pointer hover:text-[#0284c7] transition-colors"
+              >
+                <CornerUpLeft className="h-3.5 w-3.5 text-[#0284c7]" />
+                <span className="max-w-[160px] truncate">
+                  {isZh ? `返回：${jumpBackLoc.label}` : `Back: ${jumpBackLoc.label}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setJumpBackLoc(null)}
+                aria-label={isZh ? '忽略返回提示' : 'Dismiss'}
+                className="ml-1 p-0.5 opacity-60 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Floating Selection Bar: 5-Color Highlights, Reading Note & Copy */}
@@ -2409,55 +2916,100 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
       </div>
 
       <footer
-        className={`shrink-0 z-30 flex items-center justify-between gap-3 px-4 min-h-[46px] border-t text-xs select-none transition-all duration-200 ${
+        className={`shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 min-h-[48px] border-t text-xs select-none transition-all duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
         }`}
         style={{
-          backgroundColor: palette.isDark ? 'rgba(18,21,27,0.94)' : 'rgba(255,255,255,0.92)',
+          backgroundColor: palette.isDark ? 'rgba(12, 18, 28, 0.88)' : 'rgba(248, 251, 255, 0.88)',
           borderColor: palette.border,
           paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))',
-          backdropFilter: 'blur(12px)',
+          backdropFilter: 'blur(18px)',
         }}
       >
-        <button
-          type="button"
-          onClick={handleLeftEdgeAction}
-          aria-label={isRtl ? '下一页' : '上一页'}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition hover:opacity-75 cursor-pointer"
-        >
-          <ChevronLeft className="h-4 w-4" />
-          <span className="hidden sm:inline">
-            {isRtl ? (isZh ? '下一页' : 'Next') : isZh ? '上一页' : 'Prev'}
-          </span>
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={isRtl ? goNextChapter : goPrevChapter}
+            disabled={toc.length > 0 && (isRtl ? activeTocIndex >= toc.length - 1 : activeTocIndex <= 0)}
+            aria-label={isRtl ? (isZh ? '下一章' : 'Next chapter') : isZh ? '上一章' : 'Previous chapter'}
+            title={isRtl ? (isZh ? '下一章 (Shift+←)' : 'Next Chapter') : isZh ? '上一章 (Shift+←)' : 'Previous Chapter'}
+            className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-75 disabled:opacity-30 cursor-pointer"
+          >
+            <SkipBack className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleLeftEdgeAction}
+            aria-label={isRtl ? '下一页' : '上一页'}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 py-1 transition hover:opacity-75 cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <span className="hidden sm:inline whitespace-nowrap">
+              {isRtl ? (isZh ? '下一页' : 'Next') : isZh ? '上一页' : 'Prev'}
+            </span>
+          </button>
+        </div>
 
-        <div className="flex flex-1 max-w-md items-center gap-3">
+        <div className="relative flex flex-1 max-w-md items-center gap-2.5">
+          {scrubPreviewPct !== null && (
+            <div
+              className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-xl tabular-nums"
+              style={{
+                backgroundColor: palette.isDark ? 'rgba(10, 20, 36, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+                borderColor: palette.border,
+                color: palette.ink,
+              }}
+            >
+              {scrubChapterHint ? `${scrubChapterHint.slice(0, 24)} · ` : ''}
+              {scrubPreviewPct}%
+            </div>
+          )}
           <input
             type="range"
             min={0}
             max={100}
-            value={progress}
+            value={scrubPreviewPct ?? progress}
             dir={isRtl ? 'rtl' : 'ltr'}
-            onChange={(e) => handleScrubProgress(Number(e.target.value))}
+            onInput={(e) => setScrubPreviewPct(Number((e.target as HTMLInputElement).value))}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              setScrubPreviewPct(null);
+              handleScrubProgress(val);
+            }}
+            onPointerUp={() => setScrubPreviewPct(null)}
+            onTouchEnd={() => setScrubPreviewPct(null)}
             aria-label={isZh ? '阅读进度' : 'Reading progress'}
             className="flex-1 accent-[#0284c7] cursor-pointer"
           />
-          <span className="tabular-nums text-[11px] shrink-0" style={{ color: palette.muted }}>
-            {progress}%
+          <span className="tabular-nums text-[11px] shrink-0 whitespace-nowrap" style={{ color: palette.muted }}>
+            {chapterPageInfo ? `${chapterPageInfo.page}/${chapterPageInfo.total} · ` : ''}
+            {scrubPreviewPct ?? progress}%
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRightEdgeAction}
-          aria-label={isRtl ? '上一页' : '下一页'}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition hover:opacity-75 cursor-pointer"
-        >
-          <span className="hidden sm:inline">
-            {isRtl ? (isZh ? '上一页' : 'Prev') : isZh ? '下一页' : 'Next'}
-          </span>
-          <ChevronRight className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={handleRightEdgeAction}
+            aria-label={isRtl ? '上一页' : '下一页'}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 py-1 transition hover:opacity-75 cursor-pointer"
+          >
+            <span className="hidden sm:inline whitespace-nowrap">
+              {isRtl ? (isZh ? '上一页' : 'Prev') : isZh ? '下一页' : 'Next'}
+            </span>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={isRtl ? goPrevChapter : goNextChapter}
+            disabled={toc.length > 0 && (isRtl ? activeTocIndex <= 0 : activeTocIndex >= toc.length - 1)}
+            aria-label={isRtl ? (isZh ? '上一章' : 'Previous chapter') : isZh ? '下一章' : 'Next chapter'}
+            title={isRtl ? (isZh ? '上一章 (Shift+→)' : 'Previous Chapter') : isZh ? '下一章 (Shift+→)' : 'Next Chapter'}
+            className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-75 disabled:opacity-30 cursor-pointer"
+          >
+            <SkipForward className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </footer>
     </div>
   );

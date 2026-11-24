@@ -21,7 +21,6 @@ import {
   Eye,
   FileText,
   Languages,
-  Layers,
   List,
   Loader2,
   Maximize,
@@ -36,11 +35,14 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Upload,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { type Book, Language } from '../../types/index.ts';
 import { CleanReadingProse } from '../library/CleanReadingProse.tsx';
+import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   DEFAULT_READER_PREFS,
   READER_BG_PRESETS,
@@ -333,11 +335,25 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
-  // Original Authentic PDF View (default) vs Reflowable Ebook Mode
-  const [viewMode, setViewMode] = useState<'reflow' | 'original'>('original');
+  // Reflowable Ebook Typography Mode (default — zero manual switching) vs Original PDF fallback
+  const [viewMode, setViewMode] = useState<'reflow' | 'original'>('reflow');
   const [extractedPages, setExtractedPages] = useState<Record<number, ExtractedEbookPage>>({});
   const [scrollWindowEnd, setScrollWindowEnd] = useState(3);
   const [ocrLoadingPage, setOcrLoadingPage] = useState<number | null>(null);
+  const [ocrErrorByPage, setOcrErrorByPage] = useState<Record<number, string>>({});
+  const [speakingPageNum, setSpeakingPageNum] = useState<number | null>(null);
+  const [autoUploadToast, setAutoUploadToast] = useState<string | null>(null);
+  const ocrInFlightRef = useRef<Set<number>>(new Set());
+  const ocrAttemptedRef = useRef<Set<number>>(new Set());
+  const extractedPagesRef = useRef<Record<number, ExtractedEbookPage>>({});
+  useEffect(() => {
+    extractedPagesRef.current = extractedPages;
+  }, [extractedPages]);
+  useEffect(() => {
+    return () => {
+      stopExpressiveSpeech();
+    };
+  }, []);
 
   // Immersive chrome, fullscreen & RTL auto-detection
   const readerRootRef = useRef<HTMLDivElement>(null);
@@ -426,8 +442,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
-
-  const activeExtractedPage = extractedPages[pageNumber];
+  const lastSyncedOcrCountRef = useRef(0);
 
   const updatePrefs = useCallback((patch: Partial<ReaderPreferences>) => {
     setPrefs((prev) => {
@@ -533,7 +548,26 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     setPdfProxy(null);
     setPageCount(0);
     setToc([]);
-    setExtractedPages({});
+    ocrInFlightRef.current.clear();
+    ocrAttemptedRef.current.clear();
+    setOcrErrorByPage({});
+    stopExpressiveSpeech();
+    setSpeakingPageNum(null);
+    // Restore previously AI-recognized reflow pages immediately from local cache
+    let cachedPages: Record<number, ExtractedEbookPage> = {};
+    try {
+      const raw = localStorage.getItem(`earth_one_pdf_ocr_v1:${bookKey}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          cachedPages = parsed;
+        }
+      }
+    } catch {
+      cachedPages = {};
+    }
+    setExtractedPages(cachedPages);
+    extractedPagesRef.current = cachedPages;
     setInlineTranslations({});
     setWordCard(null);
     setSelectionAction(null);
@@ -543,7 +577,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     wholeBookChunksRef.current = [];
     setWholeBookIndexedPages(0);
     setError('');
-    setStatus(isZh ? '正在高清载入 PDF 页面…' : 'Loading PDF document…');
+    setStatus(isZh ? '正在智能解析并精排书籍页面…' : 'Preparing reflowable book edition…');
 
     const task = getDocument({
       url: streamUrl,
@@ -722,35 +756,72 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     [pdfProxy, pageCount]
   );
 
-  // Extract structured reflowable content for active page(s)
+  const persistCachedOcrPage = useCallback(
+    (pNum: number, pageData: ExtractedEbookPage) => {
+      try {
+        const key = `earth_one_pdf_ocr_v1:${bookKey}`;
+        const raw = localStorage.getItem(key);
+        const map: Record<number, ExtractedEbookPage> = raw ? JSON.parse(raw) : {};
+        map[pNum] = pageData;
+        // Cap cache at 45 recognized pages per book to stay well within localStorage quota
+        const keys = Object.keys(map)
+          .map(Number)
+          .filter((n) => Number.isFinite(n))
+          .sort((a, b) => b - a)
+          .slice(0, 45);
+        const trimmed: Record<number, ExtractedEbookPage> = {};
+        for (const k of keys) trimmed[k] = map[k];
+        localStorage.setItem(key, JSON.stringify(trimmed));
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [bookKey]
+  );
+
+  // Extract structured reflowable content for active page(s), with automatic zero-click AI Vision OCR
   const ensurePageExtracted = useCallback(
-    async (targetPage: number, autoOcr = false): Promise<ExtractedEbookPage | null> => {
+    async (targetPage: number, autoOcr = true, forceRetryOcr = false): Promise<ExtractedEbookPage | null> => {
       if (!pdfProxy || targetPage < 1 || targetPage > pdfProxy.numPages) return null;
-      const existing = extractedPages[targetPage];
+      const existing = extractedPagesRef.current[targetPage];
       if (existing && (!autoOcr || !existing.isLikelyScanned || existing.ocrApplied)) {
         return existing;
       }
 
       const extracted = existing || (await extractStructuredPdfPage(pdfProxy, targetPage));
-      const hasUsableText = extracted.plainText.trim().length >= 24 && !extracted.isLikelyScanned;
-      const shouldUseOriginal = extracted.isLikelyScanned || extracted.extractionIssue === 'garbled_arabic' || extracted.extractionIssue === 'garbled_numeric';
-      setExtractedPages((prev) => ({ ...prev, [targetPage]: extracted }));
+      const needsAiOcr = Boolean(
+        extracted.isLikelyScanned ||
+        extracted.extractionIssue === 'garbled_arabic' ||
+        extracted.extractionIssue === 'garbled_numeric' ||
+        extracted.plainText.trim().length < 18
+      );
 
-      // For Arabic/garbled external PDFs, default to authentic original page rendering.
-      if (shouldUseOriginal && viewMode === 'reflow') {
-        setViewMode('original');
+      if (!existing) {
+        setExtractedPages((prev) => (prev[targetPage] ? prev : { ...prev, [targetPage]: extracted }));
+      }
+      if (extracted.dir === 'rtl' && !needsAiOcr) {
+        setAutoDetectedRtl(true);
       }
 
-      // Automatically adjust font choice if page is Arabic and user hasn't picked an Arabic font
-      if (extracted.dir === 'rtl' && targetPage === pageNumber && !prefs.fontFamily.endsWith('_ar')) {
-        // Keep user preference intact, CSS fallback handles Arabic seamlessly
-      }
-
-      // If scanned image page and autoOcr requested, run Vision OCR cleanly
-      if (autoOcr && extracted.isLikelyScanned && !extracted.ocrApplied) {
+      // Automatically run AI Vision OCR so the user NEVER needs to manually switch modes or tap OCR
+      if (
+        autoOcr &&
+        needsAiOcr &&
+        !extracted.ocrApplied &&
+        !ocrInFlightRef.current.has(targetPage) &&
+        (forceRetryOcr || !ocrAttemptedRef.current.has(targetPage))
+      ) {
+        ocrInFlightRef.current.add(targetPage);
+        ocrAttemptedRef.current.add(targetPage);
+        setOcrErrorByPage((prev) => {
+          if (!prev[targetPage]) return prev;
+          const copy = { ...prev };
+          delete copy[targetPage];
+          return copy;
+        });
         setOcrLoadingPage(targetPage);
         try {
-          const jpeg = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 1.45);
+          const jpeg = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 1.5);
           const res = await fetch('/api/library/ai/ocr-page', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -773,53 +844,174 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               isLikelyScanned: false,
               ocrApplied: true,
             };
+            if (hasArabic) setAutoDetectedRtl(true);
             setExtractedPages((prev) => ({ ...prev, [targetPage]: ocrPage }));
+            persistCachedOcrPage(targetPage, ocrPage);
             return ocrPage;
           }
+          setOcrErrorByPage((prev) => ({
+            ...prev,
+            [targetPage]: data?.error || (isZh ? '本页暂未识别到清晰文字，可重试或查看原版页。' : 'Could not recognize text on this page.'),
+          }));
         } catch {
-          // Graceful fallback: user can still switch to Original Page mode
+          setOcrErrorByPage((prev) => ({
+            ...prev,
+            [targetPage]: isZh ? 'AI 自动识字暂时繁忙，可点击重试或切换原版页。' : 'AI OCR temporarily unavailable.',
+          }));
         } finally {
+          ocrInFlightRef.current.delete(targetPage);
           setOcrLoadingPage((cur) => (cur === targetPage ? null : cur));
         }
       }
 
       return extracted;
     },
-    [pdfProxy, extractedPages, pageNumber, prefs.fontFamily, title, lang, viewMode]
+    [pdfProxy, title, lang, isZh, persistCachedOcrPage]
   );
 
-  // Extract active window of pages whenever pdfProxy / pageNumber / layout changes
-  // Extract structured pages strictly for the active virtual window (segmented on-demand loading)
+  // Automatically extract & AI-OCR active pages + quietly pre-OCR the next page in background
   useEffect(() => {
     if (!pdfProxy || viewMode !== 'reflow') return;
     let cancelled = false;
 
-    const pagesToLoad: number[] = [];
+    const primaryPages: number[] = [];
     if (normalizedLayout !== 'scroll') {
-      pagesToLoad.push(pageNumber);
-      if (pageNumber + 1 <= pdfProxy.numPages) pagesToLoad.push(pageNumber + 1);
+      primaryPages.push(pageNumber);
     } else {
       const start = Math.max(1, pageNumber - 1);
-      const end = Math.min(pdfProxy.numPages, pageNumber + 2);
-      for (let p = start; p <= end; p++) pagesToLoad.push(p);
+      const end = Math.min(pdfProxy.numPages, pageNumber + 1);
+      for (let p = start; p <= end; p++) primaryPages.push(p);
     }
+    const lookaheadPage = pageNumber + 1 <= pdfProxy.numPages && !primaryPages.includes(pageNumber + 1) ? pageNumber + 1 : null;
 
     (async () => {
-      for (const p of pagesToLoad) {
+      for (const p of primaryPages) {
         if (cancelled) break;
-        const already = extractedPages[p];
-        if (!already) {
-          const res = await extractStructuredPdfPage(pdfProxy, p);
-          if (cancelled) break;
-          setExtractedPages((prev) => (prev[p] ? prev : { ...prev, [p]: res }));
-        }
+        await ensurePageExtracted(p, true, false);
+      }
+      if (!cancelled && lookaheadPage) {
+        await ensurePageExtracted(lookaheadPage, true, false);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [pdfProxy, pageNumber, prefs.layoutMode, viewMode]);
+  }, [pdfProxy, pageNumber, normalizedLayout, viewMode, ensurePageExtracted]);
+
+  // Auto-sync AI-recognized reflowable pages back to library server in the background
+  useEffect(() => {
+    if (!bookId || bookId.startsWith('local_')) return;
+    const readyPages = Object.values(extractedPages)
+      .filter((p) => p && !p.isLikelyScanned && p.plainText.trim().length >= 20)
+      .sort((a, b) => a.pageNumber - b.pageNumber);
+    const ocrCount = readyPages.filter((p) => p.ocrApplied).length;
+    if (ocrCount === 0 || ocrCount <= lastSyncedOcrCountRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const chapters = readyPages.map((p) => ({
+          id: `pdf_p_${p.pageNumber}`,
+          title: isZh ? `第 ${p.pageNumber} 页` : `Page ${p.pageNumber}`,
+          content: p.blocks.map((b) => (b.kind === 'h1' ? `## ${b.text}` : b.kind === 'h2' ? `### ${b.text}` : b.text)).join('\n\n'),
+        }));
+        const hasAr = readyPages.some((p) => p.dir === 'rtl');
+        const hasZh = !hasAr && readyPages.some((p) => /[\u4e00-\u9fff]/.test(p.plainText));
+        const res = await fetch(`/api/library/books/${encodeURIComponent(bookId)}/ebook-chapters`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chapters,
+            language: hasAr ? 'ar' : hasZh ? 'zh' : 'en',
+            pageCount: Math.max(pageCount, readyPages.length),
+          }),
+        });
+        if (res.ok) {
+          lastSyncedOcrCountRef.current = ocrCount;
+          setAutoUploadToast(
+            isZh
+              ? `已自动完成 AI 识字精排并同步上传（共 ${readyPages.length} 页精排文字已存档）`
+              : `Auto-typeset & synced ${readyPages.length} pages to library`
+          );
+          window.setTimeout(() => setAutoUploadToast(null), 3500);
+        }
+      } catch {
+        // non-blocking background sync
+      }
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [bookId, extractedPages, pageCount, isZh]);
+
+  // Auto-sync AI-recognized reflowable pages back to library server in the background
+  useEffect(() => {
+    if (!bookId || bookId.startsWith('local_')) return;
+    const readyPages = Object.values(extractedPages)
+      .filter((p) => p && !p.isLikelyScanned && p.plainText.trim().length >= 20)
+      .sort((a, b) => a.pageNumber - b.pageNumber);
+    const ocrCount = readyPages.filter((p) => p.ocrApplied).length;
+    if (ocrCount === 0 || ocrCount <= lastSyncedOcrCountRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const chapters = readyPages.map((p) => ({
+          id: `pdf_p_${p.pageNumber}`,
+          title: isZh ? `第 ${p.pageNumber} 页` : `Page ${p.pageNumber}`,
+          content: p.blocks.map((b) => (b.kind === 'h1' ? `## ${b.text}` : b.kind === 'h2' ? `### ${b.text}` : b.text)).join('\n\n'),
+        }));
+        const hasAr = readyPages.some((p) => p.dir === 'rtl');
+        const hasZh = !hasAr && readyPages.some((p) => /[\u4e00-\u9fff]/.test(p.plainText));
+        const res = await fetch(`/api/library/books/${encodeURIComponent(bookId)}/ebook-chapters`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chapters,
+            language: hasAr ? 'ar' : hasZh ? 'zh' : 'en',
+            pageCount: Math.max(pageCount, readyPages.length),
+          }),
+        });
+        if (res.ok) {
+          lastSyncedOcrCountRef.current = ocrCount;
+          setAutoUploadToast(
+            isZh
+              ? `已自动完成 AI 识字精排并同步上传（共 ${readyPages.length} 页精排文字已存档）`
+              : `Auto-typeset & synced ${readyPages.length} pages to library`
+          );
+          window.setTimeout(() => setAutoUploadToast(null), 3500);
+        }
+      } catch {
+        // non-blocking background sync
+      }
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [bookId, extractedPages, pageCount, isZh]);
+
+  // Expressive human-voice readout for any PDF reflow page
+  const handleSpeakPage = useCallback(
+    (pNum: number, text?: string) => {
+      if (speakingPageNum === pNum) {
+        stopExpressiveSpeech();
+        setSpeakingPageNum(null);
+        return;
+      }
+      const content = (text || extractedPagesRef.current[pNum]?.plainText || '').trim();
+      if (!content) return;
+      const detectedLang = /[\u0600-\u06FF]/.test(content)
+        ? 'ar'
+        : /[\u4e00-\u9fff]/.test(content)
+          ? 'zh'
+          : 'en';
+      setSpeakingPageNum(pNum);
+      void speakExpressively({
+        text: content.slice(0, 1200),
+        lang: detectedLang,
+        module: 'library',
+        emotion: 'storyteller',
+        onEnd: () => setSpeakingPageNum((cur) => (cur === pNum ? null : cur)),
+        onError: () => setSpeakingPageNum((cur) => (cur === pNum ? null : cur)),
+      });
+    },
+    [speakingPageNum]
+  );
 
   // Auto-load next pages seamlessly as user scrolls down in continuous scroll mode
   useEffect(() => {
@@ -1174,6 +1366,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           throw new Error(data?.error || '保存电子版失败');
         }
         setConvertingEbook(null);
+        setAutoUploadToast(isZh ? '已整本 AI 识字精排并同步上传至世界图书馆。' : 'Full AI typeset edition synced to library.');
+        window.setTimeout(() => setAutoUploadToast(null), 4000);
         if (onConvertedToEbook) {
           onConvertedToEbook(data.book as Book);
           return;
@@ -1648,28 +1842,15 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Authentic Original PDF vs Reflowable Ebook Switch */}
+          {/* Primary AI Reflow Typography vs Original Scan Switch */}
           <div
-            className="inline-flex items-center rounded-lg p-0.5 text-[11px] font-medium border"
+            className="inline-flex items-center rounded-lg p-0.5 text-[11px] font-medium border shrink-0"
             style={{ borderColor: palette.border, backgroundColor: palette.surface }}
           >
             <button
               type="button"
-              onClick={() => setViewMode('original')}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition cursor-pointer"
-              style={
-                viewMode === 'original'
-                  ? { backgroundColor: palette.isDark ? 'rgba(56,189,248,0.22)' : '#0284c7', color: palette.isDark ? '#7dd3fc' : '#FFFFFF' }
-                  : { color: palette.muted }
-              }
-            >
-              <Eye className="h-3 w-3" />
-              <span className="hidden xs:inline">{isZh ? '原版 PDF' : 'Original'}</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setViewMode('reflow')}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition cursor-pointer whitespace-nowrap shrink-0"
               style={
                 viewMode === 'reflow'
                   ? { backgroundColor: palette.isDark ? 'rgba(56,189,248,0.22)' : '#0284c7', color: palette.isDark ? '#7dd3fc' : '#FFFFFF' }
@@ -1677,9 +1858,34 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               }
             >
               <BookOpen className="h-3 w-3" />
-              <span className="hidden xs:inline">{isZh ? '重排' : 'Reflow'}</span>
+              <span className="hidden xs:inline">{isZh ? 'AI 精排' : 'Reflow'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('original')}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 transition cursor-pointer whitespace-nowrap shrink-0"
+              style={
+                viewMode === 'original'
+                  ? { backgroundColor: palette.isDark ? 'rgba(56,189,248,0.22)' : '#0284c7', color: palette.isDark ? '#7dd3fc' : '#FFFFFF' }
+                  : { color: palette.muted }
+              }
+            >
+              <Eye className="h-3 w-3" />
+              <span className="hidden xs:inline">{isZh ? '原版页' : 'Original'}</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            disabled={Boolean(convertingEbook)}
+            onClick={() => void handleConvertWholePdfToEbook()}
+            className="hidden sm:inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition hover:opacity-85 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+            style={{ backgroundColor: palette.surface, color: palette.ink }}
+            title={isZh ? '整本自动 AI 识字转精排并同步到图书馆' : 'Convert entire PDF to ebook & sync'}
+          >
+            {convertingEbook ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0284c7]" /> : <Upload className="h-3.5 w-3.5 text-[#0284c7]" />}
+            <span className="hidden lg:inline">{convertingEbook ? (isZh ? '同步中…' : 'Syncing…') : isZh ? '整本精排上传' : 'Sync Ebook'}</span>
+          </button>
 
           <button
             type="button"
@@ -2430,31 +2636,45 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             </div>
           )}
 
-          {/* REFLOWABLE EBOOK MODE — Classical Open-Book Paper Sheet Layout */}
+          {/* REFLOWABLE EBOOK MODE — Editorial Book Typography with Zero-Click Auto AI OCR */}
           {!error && pdfProxy && viewMode === 'reflow' && (
             <div className="mx-auto w-full px-2 sm:px-6 py-3 sm:py-8 pb-[calc(7rem+env(safe-area-inset-bottom))]">
-              {activeExtractedPage && (activeExtractedPage.isLikelyScanned || activeExtractedPage.extractionIssue) && (
-                <div className="mx-auto mb-3 max-w-[920px] rounded-2xl border px-4 py-3 text-[13px] leading-relaxed" style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}>
-                  <div className="font-medium" style={{ color: palette.ink }}>
-                    {isZh ? '已优先保护原版排版' : 'Original layout protected'}
+              {convertingEbook && (
+                <div
+                  className="mx-auto mb-4 max-w-[740px] rounded-2xl border px-4 py-3 text-xs space-y-2 backdrop-blur-xl"
+                  style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 font-medium" style={{ color: palette.ink }}>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0284c7]" />
+                      {convertingEbook.message}
+                    </span>
+                    <span className="tabular-nums opacity-75">
+                      {convertingEbook.currentPage} / {convertingEbook.totalPages}
+                    </span>
                   </div>
-                  <div className="mt-1">
-                    {isZh
-                      ? '该 PDF 文本层可能乱码、散字或为扫描版。为避免阿拉伯文字显示错误，建议使用“原版页”；也可尝试 AI 识字。'
-                      : 'Text layer may be scanned/garbled. Original page rendering preserves Arabic glyphs; AI OCR is optional.'}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setViewMode('original')} className="min-h-10 rounded-full border px-4 py-2 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
-                      {isZh ? '原版页' : 'Original'}
-                    </button>
-                    <button type="button" onClick={() => void ensurePageExtracted(pageNumber, true)} className="min-h-10 rounded-full border px-4 py-2 cursor-pointer" style={{ borderColor: palette.border, color: palette.ink }}>
-                      {isZh ? 'AI 识字本页' : 'AI OCR'}
-                    </button>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#0284c7] transition-all duration-300"
+                      style={{
+                        width: `${Math.max(4, Math.round((convertingEbook.currentPage / Math.max(1, convertingEbook.totalPages)) * 100))}%`,
+                      }}
+                    />
                   </div>
                 </div>
               )}
+              {convertEbookError && (
+                <div className="mx-auto mb-3 max-w-[740px] rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-600 dark:text-rose-300">
+                  {convertEbookError}
+                </div>
+              )}
+              {autoUploadToast && (
+                <div className="mx-auto mb-3 max-w-[740px] rounded-xl border border-sky-400/30 bg-sky-500/10 px-4 py-2 text-xs text-sky-700 dark:text-sky-200">
+                  {autoUploadToast}
+                </div>
+              )}
               <article
-                className="mx-auto w-full rounded-[14px] py-8 sm:py-11 transition-all"
+                className="mx-auto w-full rounded-[16px] py-9 sm:py-12 transition-all"
                 style={{
                   maxWidth: colMaxWidth,
                   paddingLeft: horizPad,
@@ -2462,32 +2682,44 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   backgroundColor: palette.paper,
                   border: `1px solid ${palette.border}`,
                   boxShadow: palette.isDark
-                    ? '0 22px 54px rgba(0,0,0,0.52), -4px 0 0 -1px #1d2330, 4px 0 0 -1px #1d2330'
-                    : '0 18px 46px rgba(58,44,24,0.10), -5px 0 0 -1px #f6f0e3, -6px 0 0 -1px #d7ccb5, -10px 0 0 -2px #efe7d6, -11px 0 0 -2px #d2c5ab, 5px 0 0 -1px #f6f0e3, 6px 0 0 -1px #d7ccb5, 10px 0 0 -2px #efe7d6, 11px 0 0 -2px #d2c5ab',
+                    ? '0 24px 56px rgba(0,0,0,0.52), -4px 0 0 -1px #1d2330, 4px 0 0 -1px #1d2330'
+                    : '0 20px 50px rgba(42,32,18,0.09), -4px 0 0 -1px #f6f0e3, -5px 0 0 -1px #d9ceb8, 4px 0 0 -1px #f6f0e3, 5px 0 0 -1px #d9ceb8',
                   fontFamily: fontCss,
                   fontSize: `${prefs.fontSize}px`,
                   lineHeight: prefs.lineHeight,
                   textAlign: prefs.align,
                   overflowWrap: 'break-word',
                   wordBreak: 'normal',
+                  textRendering: 'optimizeLegibility',
+                  fontKerning: 'normal',
+                  WebkitFontSmoothing: 'antialiased',
                 }}
               >
                 {/* Classical Book Title Masthead on Page 1 */}
                 {pageNumber === 1 && (
-                  <header className="mb-9 pb-5 border-b text-center" style={{ borderColor: palette.border }}>
-                    <div className="text-[11px] tracking-[0.18em] mb-2" style={{ color: palette.muted }}>
-                      EARTH ONE · {isZh ? '世界图书馆典籍版' : 'WORLD LIBRARY EDITION'}
+                  <header className="mb-10 pb-6 border-b text-center" style={{ borderColor: palette.border }}>
+                    <div
+                      className="text-[11px] tracking-[0.2em] mb-2.5 font-sans"
+                      style={{ color: palette.muted }}
+                    >
+                      EARTH ONE · {isZh ? '典藏精排电子版' : 'WORLD LIBRARY EDITION'}
                     </div>
                     <h1
-                      className="font-semibold tracking-tight leading-snug"
-                      style={{ fontSize: `${Math.min(34, prefs.fontSize * 1.42)}px` }}
+                      className="font-semibold tracking-tight leading-snug mx-auto max-w-2xl"
+                      style={{
+                        fontFamily: isRtlReading
+                          ? '"Amiri", "Scheherazade New", serif'
+                          : '"Cormorant Garamond", "Noto Serif SC", "Songti SC", serif',
+                        fontSize: `${Math.min(38, prefs.fontSize * 1.5)}px`,
+                        textWrap: 'balance',
+                      }}
                     >
                       {title}
                     </h1>
-                    <p className="mt-2 text-[11px]" style={{ color: palette.muted }}>
+                    <p className="mt-2.5 text-[11.5px] font-sans" style={{ color: palette.muted }}>
                       {isZh
-                        ? `共 ${pageCount} 页 · 轻点任意词查义 · 选中段落可翻译或 AI 精讲`
-                        : `${pageCount} pages · Tap any word to look up · Select text to translate or explain`}
+                        ? `共 ${pageCount} 页 · 自动 AI 识字精排 · 轻点任意词查义 · 选中段落即可翻译或精讲`
+                        : `${pageCount} pages · Auto AI typeset edition · Tap any word to look up`}
                     </p>
                   </header>
                 )}
@@ -2500,18 +2732,29 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 {/* Render Virtualized Reflowable Structured Pages */}
                 {visiblePageNumbers.map((pNum) => {
                   const ep = extractedPages[pNum];
-                  const isOcrBusy = ocrLoadingPage === pNum;
+                  const isOcrBusy = ocrLoadingPage === pNum || ocrInFlightRef.current.has(pNum);
+                  const pageOcrError = ocrErrorByPage[pNum];
                   const isArabicPage = ep?.dir === 'rtl';
+                  const isChinesePage = !isArabicPage && /[\u4e00-\u9fff]/.test(ep?.plainText || '');
                   const userPickedArabicFont = isArabicReaderFont(prefs.fontFamily);
-                  const effectivePageFont =
-                    isArabicPage && !userPickedArabicFont
-                      ? '"Scheherazade New", "Amiri", "Noto Naskh Arabic", serif'
-                      : fontCss;
+                  const effectivePageFont = isArabicPage
+                    ? userPickedArabicFont
+                      ? fontCss
+                      : '"Amiri", "Scheherazade New", "Noto Naskh Arabic", serif'
+                    : isChinesePage
+                      ? prefs.fontFamily === 'system' || prefs.fontFamily === 'georgia_en' || prefs.fontFamily === 'sf_en'
+                        ? '"Noto Serif SC", "Songti SC", "ZCOOL XiaoWei", "Source Han Serif SC", serif'
+                        : fontCss
+                      : prefs.fontFamily === 'system'
+                        ? '"Lora", "Cormorant Garamond", "Noto Serif SC", Georgia, serif'
+                        : fontCss;
                   const effectivePageLineHeight = isArabicPage
-                    ? Math.max(prefs.lineHeight, 2.25)
-                    : prefs.lineHeight;
+                    ? Math.max(prefs.lineHeight, 2.35)
+                    : isChinesePage
+                      ? Math.max(prefs.lineHeight, 1.92)
+                      : Math.max(prefs.lineHeight, 1.82);
                   const effectivePageFontSize = isArabicPage
-                    ? Math.max(prefs.fontSize + 4, 22)
+                    ? Math.max(prefs.fontSize + 4, 23)
                     : prefs.fontSize;
 
                   const effectivePageTextAlign: React.CSSProperties['textAlign'] = isArabicPage
@@ -2527,7 +2770,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         if (prefs.layoutMode === 'scroll') measurePdfPageSection(pNum, node);
                       }}
                       dir={ep?.dir || 'ltr'}
-                      lang={isArabicPage ? 'ar' : undefined}
+                      lang={isArabicPage ? 'ar' : isChinesePage ? 'zh-Hans' : undefined}
                       translate={isArabicPage ? 'no' : undefined}
                       className={`mb-12 last:mb-2 ${isArabicPage ? 'notranslate' : ''}`}
                       style={{
@@ -2535,9 +2778,19 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         lineHeight: effectivePageLineHeight,
                         fontSize: `${effectivePageFontSize}px`,
                         textAlign: effectivePageTextAlign,
-                        wordSpacing: isArabicPage ? '0.05em' : undefined,
-                        letterSpacing: isArabicPage ? '0' : prefs.letterSpacing ? `${prefs.letterSpacing}em` : undefined,
-                        fontFeatureSettings: isArabicPage ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
+                        wordSpacing: isArabicPage ? '0.06em' : undefined,
+                        letterSpacing: isArabicPage
+                          ? '0'
+                          : prefs.letterSpacing
+                            ? `${prefs.letterSpacing}em`
+                            : palette.isDark
+                              ? '0.015em'
+                              : isChinesePage
+                                ? '0.02em'
+                                : undefined,
+                        fontFeatureSettings: isArabicPage
+                          ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1, "kern" 1'
+                          : '"liga" 1, "kern" 1',
                         unicodeBidi: isArabicPage ? 'plaintext' : undefined,
                       }}
                       onClick={() => {
@@ -2546,18 +2799,35 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                         }
                       }}
                     >
-                      {/* Classical 3-part Sepia Running Header matching physical book spread */}
+                      {/* Classical 3-part Running Header matching fine book spread */}
                       <div
                         dir="ltr"
-                        className="grid grid-cols-3 items-center text-[11px] mb-6 pb-2 border-b select-none font-sans"
+                        className="grid grid-cols-3 items-center text-[11px] mb-7 pb-2.5 border-b select-none font-sans"
                         style={{ borderColor: palette.border, color: palette.muted }}
                       >
                         <span className="truncate text-left">{title}</span>
-                        <span className="text-center font-mono text-[10.5px] opacity-85">
+                        <span className="text-center font-mono tabular-nums text-[10.5px] opacity-85">
                           {pNum} / {pageCount}
-                          {ep?.ocrApplied ? (isZh ? ' · OCR' : ' · OCR') : ''}
+                          {ep?.ocrApplied ? (isZh ? ' · AI精排' : ' · AI Typeset') : ''}
                         </span>
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                          {ep?.plainText && !ep.isLikelyScanned && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSpeakPage(pNum, ep.plainText);
+                                }}
+                                className="inline-flex items-center gap-0.5 hover:opacity-100 opacity-80 transition cursor-pointer"
+                                style={speakingPageNum === pNum ? { color: '#0284c7', opacity: 1 } : undefined}
+                              >
+                                {speakingPageNum === pNum ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                                <span>{speakingPageNum === pNum ? (isZh ? '停止' : 'Stop') : isZh ? '朗读' : 'Read'}</span>
+                              </button>
+                              <span className="opacity-45">·</span>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {
@@ -2565,7 +2835,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                               setPageNumber(pNum);
                               void handleTranslatePageVisual(pNum);
                             }}
-                            className="hover:opacity-100 opacity-75 transition cursor-pointer"
+                            className="hover:opacity-100 opacity-80 transition cursor-pointer"
                           >
                             {isZh ? '翻译' : 'Translate'}
                           </button>
@@ -2577,7 +2847,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                               setPageNumber(pNum);
                               void handleDeepExplain(ep?.plainText, pNum);
                             }}
-                            className="hover:opacity-100 opacity-75 transition cursor-pointer"
+                            className="hover:opacity-100 opacity-80 transition cursor-pointer"
                           >
                             {isZh ? '精讲' : 'Explain'}
                           </button>
@@ -2589,164 +2859,102 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                               setPageNumber(pNum);
                               void handleRunSummary('chapter', ep?.plainText);
                             }}
-                            className="hover:opacity-100 opacity-75 transition cursor-pointer"
+                            className="hover:opacity-100 opacity-80 transition cursor-pointer"
                           >
                             {isZh ? '总结' : 'Summary'}
                           </button>
                         </div>
                       </div>
 
-                      {!ep ? (
-                        <div className="flex items-center gap-2 py-8 text-xs font-sans" style={{ color: palette.muted }}>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>{isZh ? `正在排版第 ${pNum} 页…` : `Reflowing page ${pNum}…`}</span>
-                        </div>
-                      ) : ep.isLikelyScanned ? (
-                      <div className="space-y-3 font-sans" dir="ltr">
-                        <InlineOriginalPdfPageCanvas
-                          pdf={pdfProxy}
-                          pageNumber={pNum}
-                          isDarkTheme={palette.isDark}
-                          totalPages={pageCount}
-                          onNextPage={pNum < pageCount ? () => jumpToPage(pNum + 1) : undefined}
-                        />
-                        <div
-                          className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t text-[11px]"
-                          style={{ borderColor: palette.border, color: palette.muted }}
-                        >
-                          <span>
-                            {isOcrBusy
-                              ? isZh
-                                ? '正在通过视觉引擎识别原页文字…'
-                                : 'Recognizing authentic text via Vision OCR…'
-                              : ep.extractionIssue === 'garbled_numeric'
-                                ? isZh
-                                  ? '高清原版直呈 · 已自动拦截数字乱码字体'
-                                  : 'HD authentic page · blocked garbled numeric font'
-                                : ep.extractionIssue === 'garbled_arabic'
-                                  ? isZh
-                                    ? '高清原版直呈 · 已拦截损坏阿文编码，确保零错字'
-                                    : 'HD authentic page · zero Arabic glyph corruption'
-                                  : isZh
-                                    ? '高清原版直呈 · 支持 AI 视觉翻译与整本转电子版'
-                                    : 'HD authentic edition · Vision translate & full ebook conversion'}
-                          </span>
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={Boolean(pageTranslations[pNum]?.loading)}
-                              onClick={() => void handleTranslatePageVisual(pNum)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#0284c7] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
-                            >
-                              {pageTranslations[pNum]?.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
-                              <span>{pageTranslations[pNum]?.loading ? (isZh ? '翻译中…' : 'Translating…') : isZh ? 'AI 翻译本页' : 'Translate Page'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={Boolean(convertingEbook)}
-                              onClick={() => void handleConvertWholePdfToEbook()}
-                              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
-                              style={{ borderColor: palette.border, color: palette.ink }}
-                            >
-                              {convertingEbook ? <Loader2 className="h-3 w-3 animate-spin" /> : <Layers className="h-3 w-3" />}
-                              <span>{isZh ? '整本转电子版' : 'Full Ebook'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isOcrBusy}
-                              onClick={() => void ensurePageExtracted(pNum, true)}
-                              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
-                              style={{ borderColor: palette.border, color: palette.ink }}
-                            >
-                              {isOcrBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanText className="h-3 w-3" />}
-                              <span>{isOcrBusy ? (isZh ? '识别中…' : 'OCR…') : isZh ? '单页识字' : 'OCR Page'}</span>
-                            </button>
+                      {!ep || (ep.isLikelyScanned && !pageOcrError) ? (
+                        <div className="py-10 space-y-5 font-sans" dir="ltr">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 text-xs" style={{ color: palette.ink }}>
+                              <Loader2 className="h-4 w-4 animate-spin text-[#0284c7] shrink-0" />
+                              <span className="font-medium">
+                                {isZh
+                                  ? `ONE AI 正在自动识字并精排第 ${pNum} 页…`
+                                  : `ONE AI is auto-typesetting page ${pNum}…`}
+                              </span>
+                            </div>
                             <button
                               type="button"
                               onClick={() => {
                                 setPageNumber(pNum);
                                 setViewMode('original');
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer"
-                              style={{ borderColor: palette.border, color: palette.ink }}
+                              className="text-[11px] underline underline-offset-4 opacity-70 hover:opacity-100 cursor-pointer whitespace-nowrap shrink-0"
+                              style={{ color: palette.muted }}
                             >
-                              <Eye className="h-3 w-3" />
-                              <span>{isZh ? '缩放' : 'Zoom'}</span>
+                              {isZh ? '先看原版页' : 'View scan'}
                             </button>
                           </div>
-                        </div>
-
-                        {convertingEbook && (
-                          <div
-                            className="rounded-xl border p-3 text-xs space-y-2"
-                            style={{ borderColor: palette.border, backgroundColor: palette.surface }}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium" style={{ color: palette.ink }}>{convertingEbook.message}</span>
-                              <span className="tabular-nums opacity-70">
-                                {convertingEbook.currentPage} / {convertingEbook.totalPages}
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10">
-                              <div
-                                className="h-full rounded-full bg-[#0284c7] transition-all duration-300"
-                                style={{
-                                  width: `${Math.max(4, Math.round((convertingEbook.currentPage / Math.max(1, convertingEbook.totalPages)) * 100))}%`,
-                                }}
-                              />
-                            </div>
+                          {/* Calm editorial line skeleton while Vision OCR completes */}
+                          <div className="space-y-3 opacity-35">
+                            <div className="h-4 w-2/5 rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-full rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-[94%] rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-[88%] rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-[96%] rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-3/4 rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
                           </div>
-                        )}
-                        {convertEbookError && (
-                          <p className="text-xs text-rose-600 dark:text-rose-400">{convertEbookError}</p>
-                        )}
-
-                        {pageTranslations[pNum] && (
+                        </div>
+                      ) : ep.isLikelyScanned && pageOcrError ? (
+                        <div className="space-y-3 font-sans" dir="ltr">
                           <div
-                            className="rounded-xl border p-3.5 text-[13px] leading-relaxed"
-                            style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs"
+                            style={{ borderColor: palette.border, backgroundColor: palette.surface, color: palette.muted }}
                           >
-                            <div className="flex items-center justify-between mb-1.5 text-[11px]" style={{ color: palette.muted }}>
-                              <span>{isZh ? `第 ${pNum} 页 · AI 视觉直译` : `Page ${pNum} · AI Translation`}</span>
+                            <span>{pageOcrError}</span>
+                            <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setPageTranslations((prev) => {
-                                    const copy = { ...prev };
-                                    delete copy[pNum];
-                                    return copy;
-                                  })
-                                }
-                                className="opacity-65 hover:opacity-100 cursor-pointer"
+                                disabled={isOcrBusy}
+                                onClick={() => void ensurePageExtracted(pNum, true, true)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#0284c7] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer disabled:opacity-50"
                               >
-                                <X className="h-3.5 w-3.5" />
+                                <ScanText className="h-3 w-3" />
+                                <span>{isZh ? '重试 AI 识字' : 'Retry OCR'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPageNumber(pNum);
+                                  setViewMode('original');
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                                style={{ borderColor: palette.border, color: palette.ink }}
+                              >
+                                <Eye className="h-3 w-3" />
+                                <span>{isZh ? '原版页' : 'Original'}</span>
                               </button>
                             </div>
-                            {pageTranslations[pNum].loading ? (
-                              <div className="flex items-center gap-2 py-2 text-xs" style={{ color: palette.muted }}>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0284c7]" />
-                                <span>{isZh ? '正在识别原页并生成准确译文…' : 'Reading authentic page & translating…'}</span>
-                              </div>
-                            ) : pageTranslations[pNum].error ? (
-                              <p className="text-xs text-rose-500">{pageTranslations[pNum].error}</p>
-                            ) : (
-                              <div style={{ color: palette.ink }}>
-                                <CleanReadingProse text={pageTranslations[pNum].text} compact mutedColor={palette.muted} accentColor="#0284c7" />
-                              </div>
-                            )}
                           </div>
-                        )}
-                      </div>
-                    ) : (
+                          <InlineOriginalPdfPageCanvas
+                            pdf={pdfProxy}
+                            pageNumber={pNum}
+                            isDarkTheme={palette.isDark}
+                            totalPages={pageCount}
+                            onNextPage={pNum < pageCount ? () => jumpToPage(pNum + 1) : undefined}
+                          />
+                        </div>
+                      ) : (
                       <div>
-                        {ep.blocks.map((block) => {
+                        {ep.blocks.map((block, bIdx) => {
                           const tr = inlineTranslations[block.id];
                           if (block.kind === 'h1') {
                             return (
                               <h2
                                 key={block.id}
-                                className="font-semibold tracking-tight leading-snug mt-7 mb-3"
-                                style={{ fontSize: `${Math.min(34, prefs.fontSize * 1.32)}px` }}
+                                className="font-semibold tracking-tight leading-snug mt-8 mb-4 pb-2 border-b"
+                                style={{
+                                  borderColor: palette.border,
+                                  fontFamily: isArabicPage
+                                    ? '"Amiri", "Scheherazade New", serif'
+                                    : '"Cormorant Garamond", "Noto Serif SC", "ZCOOL XiaoWei", serif',
+                                  fontSize: `${Math.min(34, effectivePageFontSize * 1.34)}px`,
+                                  textWrap: 'balance',
+                                }}
                               >
                                 {block.text}
                               </h2>
@@ -2756,8 +2964,14 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             return (
                               <h3
                                 key={block.id}
-                                className="font-semibold leading-snug mt-6 mb-2.5"
-                                style={{ fontSize: `${Math.min(30, prefs.fontSize * 1.16)}px` }}
+                                className="font-semibold leading-snug mt-6 mb-3"
+                                style={{
+                                  fontFamily: isArabicPage
+                                    ? '"Amiri", "Scheherazade New", serif'
+                                    : '"Noto Serif SC", "Lora", serif',
+                                  fontSize: `${Math.min(28, effectivePageFontSize * 1.16)}px`,
+                                  textWrap: 'balance',
+                                }}
                               >
                                 {block.text}
                               </h3>
@@ -2786,11 +3000,11 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             return (
                               <p
                                 key={block.id}
-                                className="mt-4 pt-2 border-t leading-relaxed"
+                                className="mt-5 pt-2.5 border-t leading-relaxed"
                                 style={{
                                   borderColor: palette.border,
                                   color: palette.muted,
-                                  fontSize: `${Math.max(12, prefs.fontSize * 0.8)}px`,
+                                  fontSize: `${Math.max(13, effectivePageFontSize * 0.8)}px`,
                                 }}
                               >
                                 {block.text}
@@ -2798,15 +3012,30 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                             );
                           }
 
-                          // Standard reflowable paragraph with tap-any-word dictionary + subtle hover translate/explain
+                          // Standard reflowable paragraph with tap-any-word dictionary + authentic book indentation
                           const tokens = tokenizeInteractiveText(block.text);
+                          const shouldIndentChinese =
+                            isChinesePage &&
+                            block.text.length >= 26 &&
+                            !/^[（(「『【\d一二三四五六七八九十]+[、.．)）]/.test(block.text);
+                          const isOpeningEnglishPara =
+                            !isArabicPage && !isChinesePage && bIdx === 0 && block.text.length > 90 && /^[A-Z]/.test(block.text);
                           return (
                             <div
                               key={block.id}
                               className="group relative"
                               style={{ marginBottom: `${prefs.paragraphSpacing}em` }}
                             >
-                              <p className="m-0">
+                              <p
+                                className={`m-0 ${
+                                  isOpeningEnglishPara
+                                    ? 'first-letter:text-[2.6em] first-letter:font-serif first-letter:font-semibold first-letter:leading-[0.88] first-letter:float-left first-letter:mr-2.5 first-letter:mt-1'
+                                    : ''
+                                }`}
+                                style={{
+                                  textIndent: shouldIndentChinese ? '2em' : undefined,
+                                }}
+                              >
                                 {tokens.map((tok, tIdx) => {
                                   const cleaned = cleanWordToken(tok);
                                   if (!cleaned || /^\s+$/.test(tok)) {

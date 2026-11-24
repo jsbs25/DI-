@@ -2,6 +2,7 @@ export type ReaderBgPresetId = 'white' | 'warm' | 'cream' | 'dark' | 'black' | '
 export type ReaderFontFamilyId =
   | 'system'
   | 'serif_zh'
+  | 'xiaowei_zh'
   | 'sans_zh'
   | 'kai_zh'
   | 'amiri_ar'
@@ -141,35 +142,43 @@ export const READER_FONT_FAMILIES: Array<{
   },
   {
     id: 'serif_zh',
-    label: '典雅宋体',
+    label: '思源典雅宋',
     script: 'zh',
     langTag: '中文',
-    sample: '宋',
-    css: '"Songti SC", "Noto Serif SC", "Source Han Serif SC", STSong, Georgia, serif',
+    sample: '典雅',
+    css: '"Noto Serif SC", "Songti SC", "Source Han Serif SC", "STSong", "Lora", Georgia, serif',
   },
   {
-    id: 'sans_zh',
-    label: '苹方黑体',
+    id: 'xiaowei_zh',
+    label: '小薇书卷明朝',
     script: 'zh',
     langTag: '中文',
-    sample: '黑',
-    css: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif',
+    sample: '书韵',
+    css: '"ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", "Lora", serif',
   },
   {
     id: 'kai_zh',
-    label: '书卷楷体',
+    label: '文雅楷体',
     script: 'zh',
     langTag: '中文',
-    sample: '楷',
-    css: '"Kaiti SC", STKaiti, "FangSong", "Noto Serif SC", serif',
+    sample: '楷韵',
+    css: '"LXGW WenKai", "Kaiti SC", STKaiti, "ZCOOL XiaoWei", "Noto Serif SC", serif',
+  },
+  {
+    id: 'sans_zh',
+    label: '苹方雅黑',
+    script: 'zh',
+    langTag: '中文',
+    sample: '清雅',
+    css: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif',
   },
   {
     id: 'amiri_ar',
-    label: 'Amiri 古典',
+    label: 'Amiri 皇家古典',
     script: 'ar',
     langTag: 'العربية',
     sample: 'أبجد',
-    css: '"Amiri", "Traditional Arabic", serif',
+    css: '"Amiri", "Scheherazade New", "Traditional Arabic", serif',
   },
   {
     id: 'scheherazade_ar',
@@ -177,7 +186,7 @@ export const READER_FONT_FAMILIES: Array<{
     script: 'ar',
     langTag: 'العربية',
     sample: 'أبجد',
-    css: '"Scheherazade New", "Traditional Arabic", serif',
+    css: '"Scheherazade New", "Amiri", "Traditional Arabic", serif',
   },
   {
     id: 'tajawal_ar',
@@ -185,7 +194,7 @@ export const READER_FONT_FAMILIES: Array<{
     script: 'ar',
     langTag: 'العربية',
     sample: 'أبجد',
-    css: '"Noto Naskh Arabic", "Geeza Pro", serif',
+    css: '"Noto Naskh Arabic", "Amiri", "Geeza Pro", serif',
   },
   {
     id: 'plex_ar',
@@ -197,19 +206,19 @@ export const READER_FONT_FAMILIES: Array<{
   },
   {
     id: 'georgia_en',
-    label: 'Georgia',
+    label: 'Lora 典藏衬线',
     script: 'en',
     langTag: 'EN',
     sample: 'Aa',
-    css: 'Georgia, "Iowan Old Style", "New York", "Times New Roman", serif',
+    css: '"Lora", "Cormorant Garamond", Georgia, "Iowan Old Style", "Times New Roman", serif',
   },
   {
     id: 'sf_en',
-    label: 'SF Pro',
+    label: 'Plus Jakarta',
     script: 'en',
     langTag: 'EN',
     sample: 'Aa',
-    css: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", system-ui, sans-serif',
+    css: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
   },
 ];
 
@@ -239,15 +248,15 @@ export const TEXT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
 ];
 
 export const DEFAULT_READER_PREFS: ReaderPreferences = {
-  fontSize: 19,
+  fontSize: 20,
   fontFamily: 'serif_zh',
   customFontFamily: '',
   textColor: '',
   bgPreset: 'warm',
   customBgColor: '#FAF7F0',
-  lineHeight: 1.85,
+  lineHeight: 1.92,
   letterSpacing: 0,
-  paragraphSpacing: 1.05,
+  paragraphSpacing: 1.15,
   marginMode: 'standard',
   widthMode: 'standard',
   align: 'justify',

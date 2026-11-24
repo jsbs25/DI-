@@ -881,10 +881,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const openReader = async (book: Book, overrideChapterIndex?: number) => {
     // EPUB books use epub.js; converted or native text books open directly in segmented AppleBookReader;
     // raw unconverted PDFs open in PdfDocumentViewer with instant whole-book conversion & visual translation.
-    if (book.epubUrl) {
+    const resolvedEpubUrl =
+      book.epubUrl ||
+      (book.formatType === 'epub' && book.externalReadUrl && /\.epub(\?|$)/i.test(book.externalReadUrl)
+        ? book.externalReadUrl
+        : undefined);
+    if (resolvedEpubUrl) {
+      const epubBook = book.epubUrl ? book : { ...book, epubUrl: resolvedEpubUrl };
+      if (!book.id.startsWith('local_') && !shelf.some((item) => item.bookId === book.id)) {
+        const serverItem = await fetchServerReadingProgress(book.id);
+        if (serverItem && mountedRef.current) {
+          setShelf((prev) =>
+            prev.some((i) => i.bookId === book.id)
+              ? prev.map((i) => (i.bookId === book.id ? { ...serverItem, book: epubBook } : i))
+              : [{ ...serverItem, book: epubBook }, ...prev]
+          );
+        }
+      }
       setReaderSessionId((k) => k + 1);
-      setReadingEpub(book);
-      await ensureShelfForReading(book);
+      setReadingEpub(epubBook);
+      await ensureShelfForReading(epubBook);
       return;
     }
 
@@ -1328,13 +1344,29 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     return () => window.removeEventListener('online', onOnline);
   }, [currentUser?.id]);
 
-  const saveEpubProgress = async (bookId: string, progress: number, cfi: string, ownerId?: string) => {
-    if (!ownerId || currentUser?.id !== ownerId) return;
-    if (!shelf.some(item => item.bookId === bookId && item.userId === ownerId)) {
+  const saveEpubProgress = async (
+    bookId: string,
+    progress: number,
+    cfi: string,
+    ownerId?: string,
+    keepalive?: boolean
+  ) => {
+    const clientUpdatedAt = new Date().toISOString();
+    // Always reflect live reading progress in local shelf state (including guest / local sessions)
+    if (!keepalive && mountedRef.current) {
+      setShelf((prev) =>
+        prev.map((item) =>
+          item.bookId === bookId
+            ? { ...item, progress, lastReadEpubCfi: cfi, updatedAt: clientUpdatedAt }
+            : item
+        )
+      );
+    }
+    if (!ownerId || currentUser?.id !== ownerId || bookId.startsWith('local_')) return;
+    if (!keepalive && !shelf.some(item => item.bookId === bookId && item.userId === ownerId)) {
       const book = readingEpub?.id === bookId ? readingEpub : selectedBook?.id === bookId ? selectedBook : books.find(b => b.id === bookId);
       if (book) await ensureShelfForReading(book);
     }
-    const clientUpdatedAt = new Date().toISOString();
     const endpoint = `/api/library/shelf/${encodeURIComponent(bookId)}/epub-reading-state`;
     const reqBody = { progress, cfi, ownerId, clientUpdatedAt };
     try {
@@ -1342,23 +1374,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
         body: JSON.stringify(reqBody),
+        keepalive: Boolean(keepalive),
       });
       if (!res.ok) {
         queuePendingProgressSync({ bookId, kind: 'epub', endpoint, body: { progress, cfi, ownerId }, clientUpdatedAt });
         return;
       }
-      const data = await res.json();
-      if (data.success && data.item) {
-        setShelf(prev => {
-          const bookRef = prev.find(item => item.bookId === bookId)?.book || readingEpub || selectedBook || books.find(b => b.id === bookId);
-          if (!bookRef) return prev;
-          const entry = { ...data.item, book: bookRef };
-          return prev.some(item => item.bookId === bookId) ? prev.map(item => item.bookId === bookId ? entry : item) : [...prev, entry];
-        });
+      if (!keepalive) {
+        const data = await res.json();
+        if (data.success && data.item && mountedRef.current) {
+          setShelf(prev => {
+            const bookRef = prev.find(item => item.bookId === bookId)?.book || readingEpub || selectedBook || books.find(b => b.id === bookId);
+            if (!bookRef) return prev;
+            const entry = { ...data.item, book: bookRef };
+            return prev.some(item => item.bookId === bookId) ? prev.map(item => item.bookId === bookId ? entry : item) : [...prev, entry];
+          });
+        }
       }
     } catch (e) {
       queuePendingProgressSync({ bookId, kind: 'epub', endpoint, body: { progress, cfi, ownerId }, clientUpdatedAt });
-      console.error(e);
+      if (!keepalive) console.error(e);
     }
   };
 
@@ -3475,7 +3510,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* EPUB READER                                                          */}
       {/* ===================================================================== */}
       {readingEpub && (() => {
-        const shelfEntry = shelf.find((item) => item.bookId === readingEpub.id && item.userId === currentUser?.id);
+        const activeUserId = currentUser?.id || 'guest';
+        const shelfEntry = shelf.find((item) => item.bookId === readingEpub.id && (item.userId === activeUserId || !currentUser?.id));
         const localEpub = loadBookProgress(`epub:${readingEpub.id}`);
         const preferLocalCfi =
           Boolean(localEpub?.cfi) &&
@@ -3490,10 +3526,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             ownerId={currentUser?.id}
             lang={lang}
             initialCfi={resolvedInitialCfi}
-            onProgress={(progress, cfi, bookId, ownerId) => {
-              if (!bookId.startsWith('local_')) {
-                void saveEpubProgress(bookId, progress, cfi, ownerId);
-              }
+            onProgress={(progress, cfi, bookId, ownerId, keepalive) => {
+              void saveEpubProgress(bookId, progress, cfi, ownerId, keepalive);
             }}
             onClose={() => {
               setReadingEpub(null);
