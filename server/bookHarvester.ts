@@ -13,6 +13,7 @@
 import { Book } from '../src/types/index.ts';
 import { store } from './store.ts';
 import { fetchWikisourceFullText } from './webFetcher.ts';
+import { resolveRealBookCoverUrl } from './dailyLibraryCurator.ts';
 
 interface ClassicEntry {
   /** Exact zh.wikisource.org page title that hosts the full text. */
@@ -45,6 +46,8 @@ async function harvestClassic(entry: ClassicEntry): Promise<Book | null> {
 
   if (chapters.length === 0) return null;
 
+  const coverImage = (await resolveRealBookCoverUrl(entry.title, fullText.author || '')) || undefined;
+
   const book: Book = {
     id: `wikisource_classic_${entry.title.replace(/[^a-zA-Z0-9\u4e00-\u9fff]/g, '')}`,
     title: entry.title,
@@ -52,6 +55,7 @@ async function harvestClassic(entry: ClassicEntry): Promise<Book | null> {
     category: entry.category,
     language: 'zh',
     source: 'Open Access',
+    coverImage,
     description: `中国公版经典《${entry.title}》全文，源自中文维基文库。`,
     readProgress: 0,
     chapters,
@@ -86,6 +90,9 @@ export async function runBookHarvest(): Promise<string> {
       existing.description = book.description;
       existing.textAvailability = 'full_text';
       existing.sourceUrl = book.sourceUrl;
+      if (!existing.coverImage && book.coverImage) {
+        existing.coverImage = book.coverImage;
+      }
       store.saveToDisk();
       return `[BookHarvest] ${entry.title}: refreshed ${book.chapters.length} chapters`;
     }

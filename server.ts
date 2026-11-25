@@ -107,6 +107,7 @@ import {
 import { getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
+import { startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
   searchKnowledge,
   getAllKnowledgeNodes,
@@ -8392,6 +8393,9 @@ export class ErrorOverlay extends BaseHTMLElement {}
 
   // Pre-seed Islamic Digital Library classics into Discovery engine
   seedIslamicLibraryToDiscovery();
+
+  // Start AI Daily Library Curator daemon (50+ real-cover books/discipline & unique exhibitions rotated daily)
+  startDailyLibraryCuratorDaemon(store);
 
   // Start Discovery background maintenance daemon
   startDiscoveryScheduler();

@@ -41,6 +41,7 @@ import {
   Copy,
   Quote,
   BookCopy,
+  RefreshCw,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
@@ -70,6 +71,7 @@ import {
 import grandReadingRoomImg from '../../assets/images/library_grand_reading_room_1795440121235.jpg';
 import manuscriptExhibitionImg from '../../assets/images/library_manuscript_exhibition_1795440122674.jpg';
 import scholarlyAtlasImg from '../../assets/images/library_scholarly_atlas_1795440121215.jpg';
+import worldAestheticsImg from '../../assets/images/promo_library_sanctuary_1795432813605.jpg';
 import {
   ensureOfflineProgressSyncListener,
   flushPendingProgressSync,
@@ -137,6 +139,119 @@ interface OnlineSourceStatus {
   reason?: string;
 }
 
+type DailyExhibitionId =
+  | 'exhibition_civilizations'
+  | 'exhibition_arabic_silkroad'
+  | 'exhibition_science_frontier'
+  | 'exhibition_world_aesthetics';
+
+interface DailyCuratedBookItem {
+  id: string;
+  title: string;
+  author: string;
+  category: string;
+  language: string;
+  year?: string;
+  coverImage: string;
+  description: string;
+  source: string;
+  sourceUrl: string;
+  embedUrl?: string;
+  pdfUrl?: string;
+  textUrl?: string;
+  epubUrl?: string;
+  identifier?: string;
+  externalId?: string;
+  connectorId?: string;
+  canImport?: boolean;
+  dailyThemeTag?: string;
+  dailyDateKey: string;
+}
+
+interface DailyDisciplineCatalog {
+  category: string;
+  label: string;
+  dailyTheme: string;
+  count: number;
+  books: DailyCuratedBookItem[];
+}
+
+interface DailyExhibitionCatalog {
+  id: DailyExhibitionId;
+  title: string;
+  subtitle: string;
+  curatorialNote: string;
+  bannerKey: 'grand_reading_room' | 'manuscripts' | 'scholarly_atlas' | 'world_aesthetics';
+  dailyDateKey: string;
+  count: number;
+  books: DailyCuratedBookItem[];
+}
+
+interface DailyLibraryCatalogSnapshot {
+  version: number;
+  dateKey: string;
+  generatedAt: string;
+  aiCurated: boolean;
+  aiDigest: string;
+  disciplines: Record<string, DailyDisciplineCatalog>;
+  exhibitions: Record<DailyExhibitionId, DailyExhibitionCatalog>;
+}
+
+type CuratedLibraryBook = Book & {
+  pdfUrl?: string;
+  embedUrl?: string;
+  textUrl?: string;
+  identifier?: string;
+  canImport?: boolean;
+  dailyThemeTag?: string;
+  dailyDateKey?: string;
+};
+
+const EXHIBITION_BANNER_MAP: Record<DailyExhibitionCatalog['bannerKey'], string> = {
+  grand_reading_room: grandReadingRoomImg,
+  manuscripts: manuscriptExhibitionImg,
+  scholarly_atlas: scholarlyAtlasImg,
+  world_aesthetics: worldAestheticsImg,
+};
+
+function mapDailySourceLabel(rawSource?: string): Book['source'] {
+  const s = String(rawSource || '').toLowerCase();
+  if (s.includes('archive')) return 'Internet Archive';
+  if (s.includes('gutenberg')) return 'Project Gutenberg';
+  if (s.includes('open library')) return 'Open Library';
+  return 'Open Access';
+}
+
+function dailyItemToLibraryBook(item: DailyCuratedBookItem): CuratedLibraryBook {
+  return {
+    id: item.id,
+    title: item.title,
+    author: item.author || '世界图书馆典藏',
+    category: (item.category || 'literature') as Book['category'],
+    language: item.language || 'en',
+    year: item.year,
+    source: mapDailySourceLabel(item.source),
+    coverImage: item.coverImage,
+    description: item.description,
+    readProgress: 0,
+    chapters: [],
+    copyrightStatus: 'open_access',
+    formatType: item.pdfUrl ? 'pdf' : item.epubUrl ? 'epub' : undefined,
+    externalReadUrl: item.pdfUrl || item.embedUrl || item.sourceUrl,
+    epubUrl: item.epubUrl,
+    connectorId: item.connectorId,
+    externalId: item.externalId,
+    sourceUrl: item.sourceUrl,
+    pdfUrl: item.pdfUrl,
+    embedUrl: item.embedUrl,
+    textUrl: item.textUrl,
+    identifier: item.identifier,
+    canImport: item.canImport,
+    dailyThemeTag: item.dailyThemeTag,
+    dailyDateKey: item.dailyDateKey,
+  };
+}
+
 function safeHttpsUrl(raw?: string): string | undefined {
   if (!raw) return undefined;
   try {
@@ -186,8 +301,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   headerCommSlot,
 }) => {
   // ---- View routing ----
-  const [view, setView] = useState<'home' | 'category' | 'detail' | 'shelf' | 'vocab' | 'research' | 'admin'>('home');
+  const [view, setView] = useState<'home' | 'category' | 'exhibition' | 'detail' | 'shelf' | 'vocab' | 'research' | 'admin'>('home');
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [activeExhibitionId, setActiveExhibitionId] = useState<DailyExhibitionId>('exhibition_civilizations');
   const [recentHistory, setRecentHistory] = useState<BookProgressRecord[]>(() => listRecentReadingHistory(6));
   const [vocabItems, setVocabItems] = useState<Array<{
     id: string;
@@ -259,6 +375,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     } catch {}
     return [];
   });
+  const [dailyCatalog, setDailyCatalog] = useState<DailyLibraryCatalogSnapshot | null>(() => {
+    try {
+      const cached = sessionStorage.getItem('earth_one_daily_catalog_v2');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && parsed.disciplines && parsed.exhibitions) return parsed;
+      }
+    } catch {}
+    return null;
+  });
+  const [dailyRefreshing, setDailyRefreshing] = useState(false);
+  const [dailyNotice, setDailyNotice] = useState<string | null>(null);
+  const [allHomeDisplayLimit, setAllHomeDisplayLimit] = useState(40);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -422,6 +551,65 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   useEffect(() => {
     loadBooks();
   }, [activeCategory, searchQuery]);
+
+  // Daily AI-crawled disciplines (>=50 books/discipline) & special exhibitions
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/library/daily-catalog')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success || !data.disciplines) return;
+        const snapshot: DailyLibraryCatalogSnapshot = {
+          version: Number(data.version || 2),
+          dateKey: String(data.dateKey || ''),
+          generatedAt: String(data.generatedAt || ''),
+          aiCurated: Boolean(data.aiCurated),
+          aiDigest: String(data.aiDigest || ''),
+          disciplines: data.disciplines,
+          exhibitions: data.exhibitions || {},
+        };
+        setDailyCatalog(snapshot);
+        try {
+          sessionStorage.setItem('earth_one_daily_catalog_v2', JSON.stringify(snapshot));
+        } catch {}
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleRefreshDailyCatalog = useCallback(async () => {
+    if (dailyRefreshing) return;
+    setDailyRefreshing(true);
+    setDailyNotice(null);
+    try {
+      const res = await fetch('/api/library/daily-catalog/refresh', { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data.disciplines) {
+        const snapshot: DailyLibraryCatalogSnapshot = {
+          version: Number(data.version || 2),
+          dateKey: String(data.dateKey || ''),
+          generatedAt: String(data.generatedAt || ''),
+          aiCurated: Boolean(data.aiCurated),
+          aiDigest: String(data.aiDigest || ''),
+          disciplines: data.disciplines,
+          exhibitions: data.exhibitions || {},
+        };
+        setDailyCatalog(snapshot);
+        try {
+          sessionStorage.setItem('earth_one_daily_catalog_v2', JSON.stringify(snapshot));
+        } catch {}
+        setDailyNotice(`AI 后台编目已焕新（${snapshot.dateKey}）：全学科每门 50+ 部与 4 大特藏展厅均已更新。`);
+      } else {
+        setDailyNotice(data?.error || '每日轮换同步暂未完成，请稍后重试。');
+      }
+    } catch {
+      setDailyNotice('网络波动，每日轮换同步暂未完成。');
+    } finally {
+      setDailyRefreshing(false);
+    }
+  }, [dailyRefreshing]);
 
   // Cross-module & AI navigation: when a book id is provided, load full chapters
   // and immediately open the Apple Books Reader if focusBookAutoRead is enabled.
@@ -961,11 +1149,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     }
 
     const isElectronicTextBook =
-      book.formatType === 'text' ||
+      (book.formatType === 'text' && !book.id.startsWith('daily_')) ||
       (Array.isArray(book.chapters) && book.chapters.some((ch) => ch.content && ch.content.trim().length > 40));
 
     if (!isElectronicTextBook) {
-      const pdf = getBookPdfUrl(book as any) || (book.formatType === 'pdf' ? (book as any).textUrl || book.externalReadUrl : null);
+      const pdf =
+        getBookPdfUrl(book as any) ||
+        ((book as any).pdfUrl as string | undefined) ||
+        (book.formatType === 'pdf' ? (book as any).textUrl || book.externalReadUrl : null);
       if (pdf) {
         const shelfItem = shelf.find(item => item.bookId === book.id) || (await fetchServerReadingProgress(book.id)) || undefined;
         const localSaved = loadBookProgress(`book:${book.id}`);
@@ -995,63 +1186,65 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     let segTotal = 0;
     let serverProgress: BookShelfItem | null = null;
 
-    try {
-      const segRes = await fetch(
-        `/api/library/books/${encodeURIComponent(book.id)}/segments?offset=0&limit=40&includeMeta=1`,
-        { headers: libraryAuthHeaders() }
-      );
-      if (segRes.ok) {
-        const segData = await segRes.json();
-        if (segData?.success && Array.isArray(segData.outline) && segData.outline.length > 0 && Number(segData.totalSegments) > 0) {
-          segOutline = segData.outline;
-          segInitial = Array.isArray(segData.segments) ? segData.segments : [];
-          segTotal = Number(segData.totalSegments) || segInitial.length;
-          if (segData.readingProgress) serverProgress = segData.readingProgress;
-          if (Array.isArray(segData.annotations)) setAnnotations(segData.annotations);
+    if (!book.id.startsWith('daily_')) {
+      try {
+        const segRes = await fetch(
+          `/api/library/books/${encodeURIComponent(book.id)}/segments?offset=0&limit=40&includeMeta=1`,
+          { headers: libraryAuthHeaders() }
+        );
+        if (segRes.ok) {
+          const segData = await segRes.json();
+          if (segData?.success && Array.isArray(segData.outline) && segData.outline.length > 0 && Number(segData.totalSegments) > 0) {
+            segOutline = segData.outline;
+            segInitial = Array.isArray(segData.segments) ? segData.segments : [];
+            segTotal = Number(segData.totalSegments) || segInitial.length;
+            if (segData.readingProgress) serverProgress = segData.readingProgress;
+            if (Array.isArray(segData.annotations)) setAnnotations(segData.annotations);
 
-          // If user previously read deeper into the book, prefetch that exact segment window immediately
-          const savedSegIdx = typeof serverProgress?.lastReadSegmentIndex === 'number' ? serverProgress.lastReadSegmentIndex : 0;
-          const savedChIdx = serverProgress?.lastReadChapterId
-            ? segOutline.findIndex((o) => o.id === serverProgress!.lastReadChapterId)
-            : -1;
-          const resumeSegStart = savedSegIdx > 0
-            ? Math.floor(savedSegIdx / 40) * 40
-            : savedChIdx > 0 && segOutline[savedChIdx]
-              ? Math.floor(segOutline[savedChIdx].startSegmentIndex / 40) * 40
-              : 0;
-          if (resumeSegStart > 0) {
-            const resumeChunk = await fetchBookSegmentsChunk(book.id, resumeSegStart, 40);
-            if (resumeChunk?.segments?.length) {
-              const seen = new Set(segInitial.map((s) => s.index));
-              for (const s of resumeChunk.segments) {
-                if (!seen.has(s.index)) segInitial.push(s);
+            // If user previously read deeper into the book, prefetch that exact segment window immediately
+            const savedSegIdx = typeof serverProgress?.lastReadSegmentIndex === 'number' ? serverProgress.lastReadSegmentIndex : 0;
+            const savedChIdx = serverProgress?.lastReadChapterId
+              ? segOutline.findIndex((o) => o.id === serverProgress!.lastReadChapterId)
+              : -1;
+            const resumeSegStart = savedSegIdx > 0
+              ? Math.floor(savedSegIdx / 40) * 40
+              : savedChIdx > 0 && segOutline[savedChIdx]
+                ? Math.floor(segOutline[savedChIdx].startSegmentIndex / 40) * 40
+                : 0;
+            if (resumeSegStart > 0) {
+              const resumeChunk = await fetchBookSegmentsChunk(book.id, resumeSegStart, 40);
+              if (resumeChunk?.segments?.length) {
+                const seen = new Set(segInitial.map((s) => s.index));
+                for (const s of resumeChunk.segments) {
+                  if (!seen.has(s.index)) segInitial.push(s);
+                }
               }
             }
-          }
 
-          // Ensure targetBook has chapter skeletons matching the full outline
-          const baseMeta = (segData.bookMeta as Book | undefined) || book;
-          const byChapter = new Map<number, BookSegmentItem[]>();
-          segInitial.forEach((s) => {
-            const arr = byChapter.get(s.chapterIndex) || [];
-            arr.push(s);
-            byChapter.set(s.chapterIndex, arr);
-          });
-          const hydratedChapters: Chapter[] = segOutline.map((o) => {
-            const existing = book.chapters?.find((c) => c.id === o.id);
-            if (existing?.content?.trim()) return existing;
-            const segs = (byChapter.get(o.index) || []).sort((a, b) => a.index - b.index);
-            return {
-              id: o.id,
-              title: o.title,
-              content: segs.map((s) => s.text).filter(Boolean).join('\n\n'),
-            };
-          });
-          targetBook = { ...baseMeta, chapters: hydratedChapters };
+            // Ensure targetBook has chapter skeletons matching the full outline
+            const baseMeta = (segData.bookMeta as Book | undefined) || book;
+            const byChapter = new Map<number, BookSegmentItem[]>();
+            segInitial.forEach((s) => {
+              const arr = byChapter.get(s.chapterIndex) || [];
+              arr.push(s);
+              byChapter.set(s.chapterIndex, arr);
+            });
+            const hydratedChapters: Chapter[] = segOutline.map((o) => {
+              const existing = book.chapters?.find((c) => c.id === o.id);
+              if (existing?.content?.trim()) return existing;
+              const segs = (byChapter.get(o.index) || []).sort((a, b) => a.index - b.index);
+              return {
+                id: o.id,
+                title: o.title,
+                content: segs.map((s) => s.text).filter(Boolean).join('\n\n'),
+              };
+            });
+            targetBook = { ...baseMeta, chapters: hydratedChapters };
+          }
         }
+      } catch {
+        // Fall back cleanly to full book object if already loaded
       }
-    } catch {
-      // Fall back cleanly to full book object if already loaded
     }
 
     const hasReadableText =
@@ -1111,6 +1304,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     }
     const embed = getBookEmbedUrl(book as any);
     if (embed) { setWebReader({ url: embed.url, title: book.title, sourceUrl: book.sourceUrl || book.externalReadUrl, label: embed.label }); await ensureShelfForReading(book); return; }
+    if (book.id.startsWith('daily_')) {
+      setView('home');
+      void handleUnifiedSearch(book.title);
+      return;
+    }
     setReaderNotice('该书籍当前没有可在站内阅读的全文（可能仅有元数据/受版权限制/需在来源站点借阅或登录）。请使用“资源来源/官方来源”在合法来源查看。');
   };
 
@@ -1131,6 +1329,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const openBookDetail = async (book: Book) => {
     setSelectedBook(book);
     setView('detail');
+    if (book.id.startsWith('daily_')) return;
     const full = await loadFullBook(book.id);
     if (full) setSelectedBook(full);
   };
@@ -1758,17 +1957,44 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     return books.find(b => b.coverImage) || books[0];
   }, [books]);
 
-  const booksByCategory = (category: string) => books.filter(b => b.category === category);
+  const mergedCatalogBooks = useMemo(() => {
+    const out: Book[] = [];
+    const seenIds = new Set<string>();
+    const seenTitleCat = new Set<string>();
+
+    const addBook = (b: Book) => {
+      const titleKey = `${b.category}::${String(b.title || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff\u0600-\u06ff]+/g, '')}`;
+      if (seenIds.has(b.id) || (titleKey.length > b.category.length + 3 && seenTitleCat.has(titleKey))) return;
+      seenIds.add(b.id);
+      seenTitleCat.add(titleKey);
+      out.push(b);
+    };
+
+    for (const b of books) addBook(b);
+    if (dailyCatalog?.disciplines) {
+      for (const disc of Object.values(dailyCatalog.disciplines)) {
+        for (const item of disc.books || []) {
+          addBook(dailyItemToLibraryBook(item));
+        }
+      }
+    }
+    return out;
+  }, [books, dailyCatalog]);
+
+  const booksByCategory = (category: string) => mergedCatalogBooks.filter(b => b.category === category);
 
   const visibleHomeCatalogBooks = useMemo(() => {
-    if (homeCategoryTab === 'all') return books;
-    return books.filter((b) => b.category === homeCategoryTab);
-  }, [books, homeCategoryTab]);
+    if (homeCategoryTab === 'all') return mergedCatalogBooks;
+    return mergedCatalogBooks.filter((b) => b.category === homeCategoryTab);
+  }, [mergedCatalogBooks, homeCategoryTab]);
 
   const activeCategoryTabs = useMemo(() => {
-    const present = new Set<string>(books.map((b) => b.category).filter(Boolean));
+    const present = new Set<string>(mergedCatalogBooks.map((b) => b.category).filter(Boolean));
+    if (dailyCatalog?.disciplines) {
+      for (const k of Object.keys(dailyCatalog.disciplines)) present.add(k);
+    }
     return CATEGORIES.filter((c) => present.has(c.id));
-  }, [books]);
+  }, [mergedCatalogBooks, dailyCatalog]);
 
   const continueReadingList = useMemo(() => {
     const items: Array<{
@@ -2022,11 +2248,35 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const b of books) {
+    for (const b of mergedCatalogBooks) {
       if (b.category) map[b.category] = (map[b.category] || 0) + 1;
     }
     return map;
-  }, [books]);
+  }, [mergedCatalogBooks]);
+
+  const exhibitionList = useMemo(() => {
+    const order: DailyExhibitionId[] = [
+      'exhibition_civilizations',
+      'exhibition_arabic_silkroad',
+      'exhibition_science_frontier',
+      'exhibition_world_aesthetics',
+    ];
+    if (dailyCatalog?.exhibitions) {
+      return order
+        .map((id) => dailyCatalog.exhibitions[id])
+        .filter((ex): ex is DailyExhibitionCatalog => Boolean(ex));
+    }
+    return [];
+  }, [dailyCatalog]);
+
+  const activeExhibition = useMemo(() => {
+    return dailyCatalog?.exhibitions?.[activeExhibitionId] || exhibitionList[0] || null;
+  }, [dailyCatalog, activeExhibitionId, exhibitionList]);
+
+  const activeDisciplineInfo = useMemo(() => {
+    if (homeCategoryTab === 'all') return null;
+    return dailyCatalog?.disciplines?.[homeCategoryTab] || null;
+  }, [dailyCatalog, homeCategoryTab]);
 
   const spotlightEntry = useMemo(() => {
     if (continueReadingList.length > 0) {
@@ -2623,7 +2873,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 </div>
                 <div className="space-y-0.5 text-[13px]">
                   {[
-                    { id: 'home', label: '全部馆藏', count: books.length, icon: Library },
+                    { id: 'home', label: '全部馆藏', count: mergedCatalogBooks.length, icon: Library },
+                    { id: 'exhibition', label: '特藏主题展厅', count: exhibitionList.length || 4, icon: Sparkles },
                     { id: 'shelf', label: '个人书架', count: shelf.length, icon: Bookmark },
                     { id: 'vocab', label: '生词与摘录', count: vocabItems.length, icon: BookMarked },
                     { id: 'research', label: '世界名馆 · 研究', count: researchBookIds.length || undefined, icon: Globe },
@@ -2668,7 +2919,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               {activeCategoryTabs.length > 0 && (
                 <div className={`rounded-2xl p-3.5 ${glassSurface}`}>
                   <div className="px-2 pb-2 text-[11px] font-medium text-[var(--color-one-text-dim)]">
-                    学科典藏
+                    学科典藏 · 每日更新 50+
                   </div>
                   <div className="space-y-0.5 text-[13px]">
                     <button
@@ -2681,7 +2932,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       }`}
                     >
                       <span className="truncate">全部学科</span>
-                      <span className="font-mono text-[11px] tabular-nums opacity-75">{books.length}</span>
+                      <span className="font-mono text-[11px] tabular-nums opacity-75">{mergedCatalogBooks.length}</span>
                     </button>
                     {activeCategoryTabs.map((cat) => (
                       <button
@@ -2981,18 +3232,27 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                       key={gb.id}
                                       className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-2.5"
                                     >
-                                      <div className="min-w-0">
-                                        <div className="truncate text-[10px] font-mono text-[var(--color-one-accent)]">
-                                          {gb.sourceName || '全球书库'} {gb.year ? `· ${gb.year}` : ''}
-                                        </div>
-                                        <div className="mt-0.5 line-clamp-1 font-serif text-xs font-semibold text-[var(--color-one-text)]">
-                                          {gb.title}
-                                        </div>
-                                        {gb.author && (
-                                          <div className="truncate text-[11px] text-[var(--color-one-text-muted)]">
-                                            {gb.author}
+                                      <div className="flex items-start gap-2.5 min-w-0">
+                                        <BookCoverThumb
+                                          src={gb.coverImage || matchedLocal?.coverImage}
+                                          title={gb.title}
+                                          author={gb.author}
+                                          year={gb.year}
+                                          size="sm"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                          <div className="truncate text-[10px] font-mono text-[var(--color-one-accent)]">
+                                            {gb.sourceName || '全球书库'} {gb.year ? `· ${gb.year}` : ''}
                                           </div>
-                                        )}
+                                          <div className="mt-0.5 line-clamp-2 font-serif text-xs font-semibold text-[var(--color-one-text)]">
+                                            {gb.title}
+                                          </div>
+                                          {gb.author && (
+                                            <div className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">
+                                              {gb.author}
+                                            </div>
+                                          )}
+                                        </div>
                                       </div>
                                       <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-one-border)] pt-1.5 text-[11px]">
                                         {matchedLocal ? (
@@ -3363,7 +3623,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       }}
                       className={`group flex cursor-pointer items-center gap-3.5 rounded-2xl p-3 text-left transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}
                     >
-                      <BookCoverThumb src={item.coverImage} title={item.title} size="sm" />
+                      <BookCoverThumb src={item.coverImage} title={item.title} author={item.author} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)]">
                           {item.title}
@@ -3384,73 +3644,136 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               </section>
             )}
 
-            {/* Curatorial Special Exhibitions (National Library & Museum Standard Galleries) */}
+            {/* Curatorial Special Exhibitions (National Library & Museum Standard Galleries — Daily AI Rotated) */}
             {!hasSearchResults && homeCategoryTab === 'all' && (
               <section aria-label="世界博物馆级特藏主题展厅">
-                <div className="mb-4 flex items-baseline justify-between border-b border-[var(--color-one-border)] pb-2.5">
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-2 border-b border-[var(--color-one-border)] pb-2.5">
                   <div>
-                    <h2 className="font-serif text-base font-semibold text-[var(--color-one-text)]">特藏主题展厅</h2>
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-serif text-base font-semibold text-[var(--color-one-text)]">特藏主题展厅</h2>
+                      {dailyCatalog?.dateKey && (
+                        <span className="font-mono text-[11px] text-[var(--color-one-accent)]">
+                          每日轮换 · {dailyCatalog.dateKey}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-0.5 text-xs text-[var(--color-one-text-dim)]">
-                      参照美国国会图书馆、大英图书馆与法国国家图书馆标准策展
+                      四座专题展厅各自独立策展，AI 每日自动爬取轮换不同典籍与真实封面
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setView('research')}
-                    className="cursor-pointer text-xs font-medium text-[var(--color-one-accent)] hover:underline whitespace-nowrap"
-                  >
-                    世界名馆联邦与对比研读 →
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  {[
-                    {
-                      title: '东西方文明与思想史典藏',
-                      subtitle: '《道德经》《论语》《沉思录》《理想国》',
-                      image: grandReadingRoomImg,
-                      actionLabel: '浏览思想典籍',
-                      onClick: () => setHomeCategoryTab('philosophy'),
-                    },
-                    {
-                      title: '阿拉伯语与丝路古典写本特展',
-                      subtitle: '直连 Shamela · Waqfeya · 世界多语种文献总库',
-                      image: manuscriptExhibitionImg,
-                      actionLabel: '探索阿语文献',
-                      onClick: () => setHomeCategoryTab('islamic_studies'),
-                    },
-                    {
-                      title: '科学星图与国际预印本 PDF 总库',
-                      subtitle: '直连 arXiv PDF · Crossref DOI · Internet Archive',
-                      image: scholarlyAtlasImg,
-                      actionLabel: '进入联邦检索引擎',
-                      onClick: () => setView('research'),
-                    },
-                  ].map((ex) => (
+                  <div className="flex items-center gap-3">
                     <button
-                      key={ex.title}
                       type="button"
-                      onClick={ex.onClick}
+                      disabled={dailyRefreshing}
+                      onClick={() => void handleRefreshDailyCatalog()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-accent)] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${dailyRefreshing ? 'animate-spin text-[var(--color-one-accent)]' : ''}`} />
+                      <span>{dailyRefreshing ? 'AI 轮换中…' : '立即 AI 换新'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('research')}
+                      className="cursor-pointer text-xs font-medium text-[var(--color-one-accent)] hover:underline whitespace-nowrap"
+                    >
+                      世界名馆联邦与对比研读 →
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {(exhibitionList.length > 0
+                    ? exhibitionList.map((ex) => ({
+                        id: ex.id,
+                        title: ex.title,
+                        subtitle: ex.subtitle,
+                        image: EXHIBITION_BANNER_MAP[ex.bannerKey] || grandReadingRoomImg,
+                        count: ex.count,
+                        previewCovers: ex.books.slice(0, 3),
+                      }))
+                    : [
+                        {
+                          id: 'exhibition_civilizations' as DailyExhibitionId,
+                          title: '东西方文明与思想史典藏',
+                          subtitle: '伦理、治道、形而上学与世界文明转折节点',
+                          image: grandReadingRoomImg,
+                          count: 24,
+                          previewCovers: [] as DailyCuratedBookItem[],
+                        },
+                        {
+                          id: 'exhibition_arabic_silkroad' as DailyExhibitionId,
+                          title: '阿拉伯语与丝路古典写本特展',
+                          subtitle: '丝路手稿、词源训诂与中亚阿拉伯古典文献全集',
+                          image: manuscriptExhibitionImg,
+                          count: 24,
+                          previewCovers: [] as DailyCuratedBookItem[],
+                        },
+                        {
+                          id: 'exhibition_science_frontier' as DailyExhibitionId,
+                          title: '科学星图与前沿探索特展',
+                          subtitle: '天体物理、数学原理、控制论与人工智能里程碑',
+                          image: scholarlyAtlasImg,
+                          count: 24,
+                          previewCovers: [] as DailyCuratedBookItem[],
+                        },
+                        {
+                          id: 'exhibition_world_aesthetics' as DailyExhibitionId,
+                          title: '世界文学、诗学与艺术典藏',
+                          subtitle: '跨国界诗歌、建筑美学、叙事名作与艺术图典',
+                          image: worldAestheticsImg,
+                          count: 24,
+                          previewCovers: [] as DailyCuratedBookItem[],
+                        },
+                      ]
+                  ).map((ex) => (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveExhibitionId(ex.id);
+                        setView('exhibition');
+                      }}
                       className={`group flex cursor-pointer flex-col overflow-hidden rounded-2xl text-left transition hover:-translate-y-0.5 hover:border-[var(--color-one-border-strong)] ${glassSurface}`}
                     >
-                      <div className="aspect-[16/9] w-full overflow-hidden bg-[var(--color-one-surface-soft)]">
+                      <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--color-one-surface-soft)]">
                         <img
                           src={ex.image}
                           alt={ex.title}
                           loading="lazy"
                           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                         />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-slate-950/70 to-transparent" />
+                        <span className="absolute right-2.5 bottom-2 font-mono text-[10px] font-medium text-white/95">
+                          今日 {ex.count} 部特展
+                        </span>
                       </div>
                       <div className="flex flex-1 flex-col justify-between p-4">
                         <div>
                           <h3 className="font-serif text-sm font-semibold text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)]">
                             {ex.title}
                           </h3>
-                          <p className="mt-1 line-clamp-1 text-xs text-[var(--color-one-text-muted)]">
+                          <p className="mt-1 line-clamp-2 text-xs text-[var(--color-one-text-muted)]">
                             {ex.subtitle}
                           </p>
+                          {ex.previewCovers.length > 0 && (
+                            <div className="mt-3 flex items-center gap-1.5">
+                              {ex.previewCovers.map((pb) => (
+                                <div key={pb.id} className="h-10 w-7 overflow-hidden rounded-[4px] border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]">
+                                  <img
+                                    src={`/api/library/cover-proxy?url=${encodeURIComponent(pb.coverImage)}&title=${encodeURIComponent(pb.title)}&author=${encodeURIComponent(pb.author || '')}`}
+                                    alt={pb.title}
+                                    loading="lazy"
+                                    className="h-full w-full object-cover"
+                                  />
+                                </div>
+                              ))}
+                              <span className="ml-1 truncate text-[10.5px] text-[var(--color-one-text-dim)]">
+                                含《{ex.previewCovers[0]?.title}》等
+                              </span>
+                            </div>
+                          )}
                         </div>
                         <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-one-accent)]">
-                          <span>{ex.actionLabel}</span>
+                          <span>进入今日专题展厅</span>
                           <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
                         </span>
                       </div>
@@ -3504,28 +3827,37 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           key={item.id}
                           className={`flex flex-col justify-between gap-3 rounded-2xl p-4 transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-one-text-dim)]">
-                              <span className="truncate font-medium text-[var(--color-one-accent)]">{item.sourceName || '全球原版库'}</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="uppercase">{item.language || 'PDF'}</span>
+                          <div className="flex items-start gap-3 min-w-0">
+                            <BookCoverThumb
+                              src={item.coverImage}
+                              title={item.title}
+                              author={item.author}
+                              year={item.year}
+                              size="sm"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-one-text-dim)]">
+                                <span className="truncate font-medium text-[var(--color-one-accent)]">{item.sourceName || '全球原版库'}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="uppercase">{item.language || 'PDF'}</span>
+                              </div>
+                              <h4
+                                dir={isAr ? 'rtl' : 'auto'}
+                                className={`mt-1 line-clamp-2 text-sm font-semibold leading-snug text-[var(--color-one-text)] ${isAr ? 'font-serif text-base' : ''}`}
+                              >
+                                {item.title}
+                              </h4>
+                              {item.author && (
+                                <p dir={isAr ? 'rtl' : 'auto'} className="mt-1 truncate text-xs text-[var(--color-one-text-muted)]">
+                                  {item.author}
+                                </p>
+                              )}
+                              {item.description && (
+                                <p dir={isAr ? 'rtl' : 'auto'} className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--color-one-text-dim)]">
+                                  {item.description}
+                                </p>
+                              )}
                             </div>
-                            <h4
-                              dir={isAr ? 'rtl' : 'auto'}
-                              className={`mt-1.5 line-clamp-2 text-sm font-semibold leading-snug text-[var(--color-one-text)] ${isAr ? 'font-serif text-base' : ''}`}
-                            >
-                              {item.title}
-                            </h4>
-                            {item.author && (
-                              <p dir={isAr ? 'rtl' : 'auto'} className="mt-1 truncate text-xs text-[var(--color-one-text-muted)]">
-                                {item.author}
-                              </p>
-                            )}
-                            {item.description && (
-                              <p dir={isAr ? 'rtl' : 'auto'} className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--color-one-text-dim)]">
-                                {item.description}
-                              </p>
-                            )}
                           </div>
 
                           <div className="flex items-center gap-2 border-t border-[var(--color-one-border)] pt-3">
@@ -3594,7 +3926,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         const embedInfo = getBookEmbedUrl(r);
                         return (
                           <div key={r.id} className={`flex items-start gap-3 rounded-2xl p-3.5 transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}>
-                            <BookCoverThumb src={r.coverImage} title={r.title} size="sm" />
+                            <BookCoverThumb src={r.coverImage} title={r.title} author={r.author} year={r.year} size="sm" />
                             <div className="min-w-0 flex-1">
                               <h4 className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)]">{r.title}</h4>
                               <p className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">
@@ -3689,7 +4021,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         const sourceName = r.sourceName || r.source;
                         return (
                           <div key={r.id} className={`flex items-start gap-3 rounded-2xl p-3.5 transition hover:border-[var(--color-one-border-strong)] ${glassSurface}`}>
-                            <BookCoverThumb src={r.coverImage} title={r.title} size="sm" />
+                            <BookCoverThumb src={r.coverImage} title={r.title} author={r.author} year={r.year} size="sm" />
                             <div className="min-w-0 flex-1">
                               <h4 className="line-clamp-1 text-sm font-medium text-[var(--color-one-text)]">{r.title}</h4>
                               <p className="mt-0.5 truncate text-[11px] text-[var(--color-one-text-muted)]">
@@ -3803,66 +4135,117 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 </div>
               </div>
 
+              {dailyCatalog && (
+                <div className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 ${glassSurface}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
+                      <span className="font-semibold text-[var(--color-one-text)]">
+                        {activeDisciplineInfo
+                          ? `${activeDisciplineInfo.label} · 今日轮换专题：${activeDisciplineInfo.dailyTheme}`
+                          : `每日 AI 自动爬取轮换书库 · ${dailyCatalog.dateKey}`}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--color-one-accent)]">
+                        {homeCategoryTab === 'all'
+                          ? `8 大学科共 ${mergedCatalogBooks.length} 部典籍`
+                          : `本学科今日共 ${sortedHomeCatalogBooks.length} 部典籍`}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-1 text-[11px] text-[var(--color-one-text-muted)]">
+                      {dailyNotice || dailyCatalog.aiDigest}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={dailyRefreshing}
+                    onClick={() => void handleRefreshDailyCatalog()}
+                    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-[11px] font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)] disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${dailyRefreshing ? 'animate-spin text-[var(--color-one-accent)]' : ''}`} />
+                    <span>{dailyRefreshing ? 'AI 换新中…' : '立即 AI 换新'}</span>
+                  </button>
+                </div>
+              )}
+
               {sortedHomeCatalogBooks.length > 0 ? (
-                catalogLayout === 'grid' ? (
-                  <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                    {sortedHomeCatalogBooks.map((book) => (
-                      <BookCard
-                        key={book.id}
-                        book={book}
-                        onClick={() => openBookDetail(book)}
-                        onQuickRead={() => void openShelfBook(book)}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className={`divide-y divide-[var(--color-one-border)] overflow-hidden rounded-2xl ${glassSurface}`}>
-                    {sortedHomeCatalogBooks.map((book) => {
-                      const isAr = book.language === 'ar' || /[\u0600-\u06FF]/.test(book.title || '');
-                      return (
-                        <div
+                <>
+                  {catalogLayout === 'grid' ? (
+                    <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                      {(homeCategoryTab === 'all'
+                        ? sortedHomeCatalogBooks.slice(0, allHomeDisplayLimit)
+                        : sortedHomeCatalogBooks
+                      ).map((book) => (
+                        <BookCard
                           key={book.id}
-                          className="group flex items-center gap-4 px-4 py-3.5 transition hover:bg-[var(--color-one-surface-soft)]"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => void openBookDetail(book)}
-                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left"
+                          book={book}
+                          onClick={() => openBookDetail(book)}
+                          onQuickRead={() => void openShelfBook(book)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className={`divide-y divide-[var(--color-one-border)] overflow-hidden rounded-2xl ${glassSurface}`}>
+                      {(homeCategoryTab === 'all'
+                        ? sortedHomeCatalogBooks.slice(0, allHomeDisplayLimit)
+                        : sortedHomeCatalogBooks
+                      ).map((book) => {
+                        const isAr = book.language === 'ar' || /[\u0600-\u06FF]/.test(book.title || '');
+                        return (
+                          <div
+                            key={book.id}
+                            className="group flex items-center gap-4 px-4 py-3.5 transition hover:bg-[var(--color-one-surface-soft)]"
                           >
-                            <BookCoverThumb src={book.coverImage} title={book.title} size="sm" />
-                            <div className="min-w-0 flex-1">
-                              <h3
-                                dir={isAr ? 'rtl' : 'auto'}
-                                className="truncate font-serif text-[15px] font-semibold text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)]"
-                              >
-                                {book.title}
-                              </h3>
-                              <p className="mt-0.5 truncate text-xs text-[var(--color-one-text-muted)]">
-                                {book.author}
-                                {book.year ? ` · ${book.year}` : ''}
-                                {book.language ? ` · ${book.language.toUpperCase()}` : ''}
-                                {book.chapters?.length ? ` · ${book.chapters.length} 章` : ''}
-                              </p>
-                              {book.description && (
-                                <p className="mt-1 line-clamp-1 text-xs text-[var(--color-one-text-dim)]">
-                                  {book.description}
+                            <button
+                              type="button"
+                              onClick={() => void openBookDetail(book)}
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left"
+                            >
+                              <BookCoverThumb src={book.coverImage} title={book.title} author={book.author} year={book.year} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <h3
+                                  dir={isAr ? 'rtl' : 'auto'}
+                                  className="truncate font-serif text-[15px] font-semibold text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)]"
+                                >
+                                  {book.title}
+                                </h3>
+                                <p className="mt-0.5 truncate text-xs text-[var(--color-one-text-muted)]">
+                                  {book.author}
+                                  {book.year ? ` · ${book.year}` : ''}
+                                  {book.language ? ` · ${book.language.toUpperCase()}` : ''}
+                                  {book.chapters?.length ? ` · ${book.chapters.length} 章` : ''}
                                 </p>
-                              )}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void openShelfBook(book)}
-                            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)] whitespace-nowrap"
-                          >
-                            <BookOpen className="h-3.5 w-3.5" />
-                            <span>阅读</span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
+                                {book.description && (
+                                  <p className="mt-1 line-clamp-1 text-xs text-[var(--color-one-text-dim)]">
+                                    {book.description}
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void openShelfBook(book)}
+                              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)] whitespace-nowrap"
+                            >
+                              <BookOpen className="h-3.5 w-3.5" />
+                              <span>阅读</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {homeCategoryTab === 'all' && sortedHomeCatalogBooks.length > allHomeDisplayLimit && (
+                    <div className="mt-8 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setAllHomeDisplayLimit((n) => n + 50)}
+                        className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-5 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)]"
+                      >
+                        <span>展开更多今日轮换典籍（已显示 {Math.min(allHomeDisplayLimit, sortedHomeCatalogBooks.length)} / 共 {sortedHomeCatalogBooks.length} 部）</span>
+                      </button>
+                    </div>
+                  )}
+                </>
               ) : !isLoading ? (
                 <div className={`rounded-2xl border-dashed py-16 text-center text-[var(--color-one-text-muted)] ${glassSurface}`}>
                   <Library className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-text-dim)]" />
@@ -3905,22 +4288,136 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
                 }`}
               >
-                {cat.label}
+                {cat.label} ({categoryCounts[cat.id] || 0})
                 {activeCategory === cat.id && <span className="absolute inset-x-0 -bottom-[11px] h-[2px] bg-[var(--color-one-accent)]" />}
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {books.map((book) => (
-              <BookCard
-                key={book.id}
-                book={book}
-                onClick={() => openBookDetail(book)}
-                onQuickRead={() => void openShelfBook(book)}
-              />
-            ))}
+          {(() => {
+            const categoryViewList = activeCategory === 'all' ? mergedCatalogBooks : booksByCategory(activeCategory);
+            return categoryViewList.length > 0 ? (
+              <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {categoryViewList.map((book) => (
+                  <BookCard
+                    key={book.id}
+                    book={book}
+                    onClick={() => openBookDetail(book)}
+                    onQuickRead={() => void openShelfBook(book)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="py-16 text-center text-sm text-[var(--color-one-text-muted)]">该分类暂无书籍。</div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SPECIAL EXHIBITION VIEW (4 Distinct Halls, AI Rotated Daily)           */}
+      {/* ===================================================================== */}
+      {view === 'exhibition' && (
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setView('home')}
+              className="flex cursor-pointer items-center gap-1 text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>返回馆藏主页</span>
+            </button>
+            <button
+              type="button"
+              disabled={dailyRefreshing}
+              onClick={() => void handleRefreshDailyCatalog()}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${dailyRefreshing ? 'animate-spin text-[var(--color-one-accent)]' : ''}`} />
+              <span>{dailyRefreshing ? '正在 AI 换新全部展厅…' : '立即 AI 换新今日展品'}</span>
+            </button>
           </div>
-          {books.length === 0 && <div className="py-16 text-center text-sm text-[var(--color-one-text-muted)]">该分类暂无书籍。</div>}
+
+          {/* Hall Switcher Tabs */}
+          {exhibitionList.length > 0 && (
+            <div className="mb-6 flex items-center gap-4 overflow-x-auto border-b border-[var(--color-one-border)] pb-3 text-xs no-scrollbar">
+              {exhibitionList.map((hall) => (
+                <button
+                  key={hall.id}
+                  type="button"
+                  onClick={() => setActiveExhibitionId(hall.id)}
+                  className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors whitespace-nowrap ${
+                    activeExhibition?.id === hall.id
+                      ? 'text-[var(--color-one-text)]'
+                      : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
+                  }`}
+                >
+                  {hall.title}
+                  <span className="ml-1.5 font-mono text-[10px] opacity-75">({hall.count})</span>
+                  {activeExhibition?.id === hall.id && (
+                    <span className="absolute inset-x-0 -bottom-[13px] h-[2px] bg-[var(--color-one-accent)]" />
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeExhibition ? (
+            <>
+              {/* Curatorial Hall Header */}
+              <div className={`mb-8 overflow-hidden rounded-3xl ${glassSurface}`}>
+                <div className="grid grid-cols-1 md:grid-cols-12">
+                  <div className="aspect-[16/9] md:col-span-5 md:aspect-auto">
+                    <img
+                      src={EXHIBITION_BANNER_MAP[activeExhibition.bannerKey] || grandReadingRoomImg}
+                      alt={activeExhibition.title}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-col justify-between p-6 md:col-span-7">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[var(--color-one-accent)]">
+                        <span>每日 AI 独立策展</span>
+                        <span>·</span>
+                        <span>{activeExhibition.dailyDateKey}</span>
+                        <span>·</span>
+                        <span>本展厅共 {activeExhibition.count} 部独享典籍</span>
+                      </div>
+                      <h1 className="mt-2 font-serif text-2xl font-semibold text-[var(--color-one-text)]">
+                        {activeExhibition.title}
+                      </h1>
+                      <p className="mt-1 text-sm text-[var(--color-one-text-muted)]">
+                        {activeExhibition.subtitle}
+                      </p>
+                      <p className="mt-3 border-l-2 border-[var(--color-one-accent)]/60 pl-3 text-xs leading-relaxed text-[var(--color-one-text-dim)]">
+                        {activeExhibition.curatorialNote}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Distinct Daily Exhibition Book Grid */}
+              <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {activeExhibition.books.map((item) => {
+                  const bookObj = dailyItemToLibraryBook(item);
+                  return (
+                    <BookCard
+                      key={item.id}
+                      book={bookObj}
+                      onClick={() => openBookDetail(bookObj)}
+                      onQuickRead={() => void openShelfBook(bookObj)}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center justify-center gap-2 py-16 text-xs text-[var(--color-one-text-muted)]">
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--color-one-accent)]" />
+              <span>正在加载今日专题展厅典籍…</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -3943,15 +4440,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               {/* Left: Cover & Primary Reading Controls */}
               <div className="md:col-span-4">
                 <div className="mx-auto max-w-[240px] md:max-w-none">
-                  <BookCoverThumb src={selectedBook.coverImage} title={selectedBook.title} size="lg" />
+                  <BookCoverThumb
+                    src={selectedBook.coverImage}
+                    title={selectedBook.title}
+                    author={selectedBook.author}
+                    year={selectedBook.year}
+                    size="lg"
+                  />
                 </div>
                 <div className="mt-5 space-y-2.5">
                   {(selectedBook.chapters?.some((c) => c.content?.trim()) ||
                     selectedBook.epubUrl ||
+                    (selectedBook as any).pdfUrl ||
                     getBookPdfUrl(selectedBook as any) ||
-                    getBookEmbedUrl(selectedBook as any) ||
-                    selectedBook.sourceUrl ||
-                    selectedBook.externalReadUrl) ? (
+                    getBookEmbedUrl(selectedBook as any)) ? (
                     <button
                       type="button"
                       onClick={() => openReader(selectedBook)}
@@ -3960,6 +4462,29 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <BookOpen className="h-4 w-4" />
                       <span>{selectedBook.formatType === 'text' ? '立即精排阅读' : '立即打开阅读'}</span>
                     </button>
+                  ) : (selectedBook.sourceUrl || selectedBook.externalReadUrl) ? (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setView('home');
+                          void handleUnifiedSearch(selectedBook.title);
+                        }}
+                        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-white transition hover:opacity-90"
+                      >
+                        <Search className="h-4 w-4" />
+                        <span>全网检索全本 PDF / 电子版</span>
+                      </button>
+                      <a
+                        href={selectedBook.sourceUrl || selectedBook.externalReadUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>查看官方馆藏页 ↗</span>
+                      </a>
+                    </div>
                   ) : (
                     <div className="w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] py-3 text-center text-xs text-[var(--color-one-text-muted)]">
                       该记录无可用站内阅读入口
@@ -5098,27 +5623,32 @@ function BookCoverThumb({
   year?: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const skipExternal = isSlowBlockedCoverHost(src);
-  const [failed, setFailed] = useState(skipExternal);
+  const blocked = isSlowBlockedCoverHost(src);
+  const [stage, setStage] = useState<'primary' | 'proxy' | 'fallback'>(() =>
+    src && !blocked ? 'primary' : title ? 'proxy' : 'fallback'
+  );
   const [loaded, setLoaded] = useState(false);
-  const loadedRef = useRef(false);
 
   useEffect(() => {
-    if (skipExternal || !src) {
-      loadedRef.current = false;
-      setFailed(true);
-      return;
-    }
-    loadedRef.current = false;
-    setFailed(false);
     setLoaded(false);
-    const timer = window.setTimeout(() => {
-      if (!loadedRef.current) setFailed(true);
-    }, 3500);
-    return () => window.clearTimeout(timer);
-  }, [src, skipExternal]);
+    if (src && !blocked) {
+      setStage('primary');
+    } else if (title) {
+      setStage('proxy');
+    } else {
+      setStage('fallback');
+    }
+  }, [src, blocked, title]);
 
-  const showFallback = !src || failed;
+  const proxyUrl = useMemo(() => {
+    const qs = new URLSearchParams();
+    if (src && !blocked) qs.set('url', src);
+    if (title) qs.set('title', title);
+    if (author) qs.set('author', author);
+    return `/api/library/cover-proxy?${qs.toString()}`;
+  }, [src, blocked, title, author]);
+
+  const activeSrc = stage === 'primary' ? src : stage === 'proxy' ? proxyUrl : undefined;
   const isAr = /[\u0600-\u06FF]/.test(title || '');
   const pal = useMemo(() => pickCoverPalette(title || 'ONE'), [title]);
   const dims =
@@ -5136,7 +5666,9 @@ function BookCoverThumb({
       {/* Tactile Apple Books spine crease & light edge */}
       <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-black/35 via-white/15 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-white/20" />
-      {showFallback ? (
+
+      {/* Subtle archival cloth under-layer while lazy-loading or if cover proxy returns 404 */}
+      {(!loaded || stage === 'fallback' || !activeSrc) && (
         <div
           dir={isAr ? 'rtl' : 'auto'}
           className={`flex h-full w-full flex-col justify-between text-left ${size === 'sm' ? 'p-1.5 pl-2.5' : 'p-4 pl-5'}`}
@@ -5167,19 +5699,29 @@ function BookCoverThumb({
             {author || 'Archival Edition'}
           </span>
         </div>
-      ) : (
+      )}
+
+      {stage !== 'fallback' && activeSrc && (
         <img
-          src={src}
+          src={activeSrc}
           alt={title}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={() => {
-            loadedRef.current = true;
+          onLoad={(e) => {
+            // Reject 1x1 transparent GIF/PNG placeholders (e.g. Open Library missing cover stubs)
+            if (e.currentTarget.naturalWidth <= 4 || e.currentTarget.naturalHeight <= 4) {
+              setLoaded(false);
+              setStage((prev) => (prev === 'primary' ? 'proxy' : 'fallback'));
+              return;
+            }
             setLoaded(true);
           }}
-          onError={() => setFailed(true)}
-          className={`h-full w-full object-cover transition-all duration-500 group-hover:scale-[1.03] ${
+          onError={() => {
+            setLoaded(false);
+            setStage((prev) => (prev === 'primary' ? 'proxy' : 'fallback'));
+          }}
+          className={`absolute inset-0 h-full w-full object-cover transition-all duration-300 group-hover:scale-[1.03] ${
             loaded ? 'opacity-100' : 'opacity-0'
           }`}
         />

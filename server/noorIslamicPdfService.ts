@@ -10,6 +10,13 @@ import { getGeminiClient } from './geminiClient.ts';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { lookupAuthoritativeDictionary } from './dictionaryService.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
+import {
+  enrichBooksWithRealCovers,
+  getTodayDateKey,
+  loadDailyLibraryCatalogFromDisk,
+  refreshDailyLibraryCatalog,
+  resolveRealBookCoverUrl,
+} from './dailyLibraryCurator.ts';
 
 type DataStore = typeof appStore;
 
@@ -1297,8 +1304,9 @@ export async function queryNoorIslamicPdfs(opts: {
     deduped.push(item);
   }
 
+  const topSliced = await enrichBooksWithRealCovers(deduped.slice(0, limit), 8);
   return {
-    items: deduped.slice(0, limit),
+    items: topSliced,
     totalItems: Math.max(ihTotal, deduped.length),
     page,
     category,
@@ -1421,7 +1429,7 @@ async function searchWorldwideBooksFast(
     out.push(item);
     if (out.length >= limit) break;
   }
-  return out;
+  return enrichBooksWithRealCovers(out, 6);
 }
 
 async function runFastLibraryAiText(
@@ -1467,6 +1475,105 @@ export function registerNoorIslamicLibraryRoutes(
   getSessionUser?: (req: Request) => User | undefined
 ): void {
   fs.mkdirSync(PDF_VAULT_DIR, { recursive: true });
+
+  // Daily AI-Rotated Library Catalog (50+ real-cover books/discipline + distinct daily exhibitions)
+  app.get('/api/library/daily-catalog', async (req: Request, res: Response) => {
+    try {
+      const dateKey = getTodayDateKey();
+      const cached = loadDailyLibraryCatalogFromDisk();
+      if (cached && cached.dateKey === dateKey) {
+        return res.json({ success: true, ...cached });
+      }
+      const fresh = await refreshDailyLibraryCatalog(store, false);
+      return res.json({ success: true, ...fresh });
+    } catch (err: any) {
+      const fallback = loadDailyLibraryCatalogFromDisk();
+      if (fallback) {
+        return res.json({ success: true, ...fallback, stale: true });
+      }
+      return res.status(503).json({
+        success: false,
+        error: err?.message || '每日馆藏编目正在同步中，请稍候刷新。',
+      });
+    }
+  });
+
+  app.post('/api/library/daily-catalog/refresh', async (_req: Request, res: Response) => {
+    try {
+      const fresh = await refreshDailyLibraryCatalog(store, true);
+      return res.json({ success: true, ...fresh });
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        error: err?.message || 'AI 后台自动爬取换新暂时不可用，请稍后重试。',
+      });
+    }
+  });
+
+  // Safe real-cover proxy + automatic OpenLibrary / Archive.org cover lookup fallback
+  const COVER_HOST_ALLOWLIST = [
+    'covers.openlibrary.org',
+    'archive.org',
+    'www.gutenberg.org',
+    'books.google.com',
+    'upload.wikimedia.org',
+    'i.ytimg.com',
+    'i0.hdslb.com',
+    'i1.hdslb.com',
+    'i2.hdslb.com',
+  ];
+  const isAllowedCoverHost = (rawUrl: string): boolean => {
+    try {
+      const u = new URL(rawUrl);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+      const host = u.hostname.toLowerCase();
+      return COVER_HOST_ALLOWLIST.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+    } catch {
+      return false;
+    }
+  };
+
+  app.get('/api/library/cover-proxy', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+    const author = typeof req.query.author === 'string' ? req.query.author.trim() : '';
+
+    const tryFetchImage = async (targetUrl: string): Promise<{ buf: Buffer; contentType: string } | null> => {
+      if (!targetUrl || !isAllowedCoverHost(targetUrl)) return null;
+      try {
+        const resp = await fetch(targetUrl, {
+          headers: { 'User-Agent': 'EarthOne/1.0 (library-cover)', Accept: 'image/*' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!resp.ok) return null;
+        const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+        if (!ct.startsWith('image/')) return null;
+        const ab = await resp.arrayBuffer();
+        const buf = Buffer.from(ab);
+        // Reject OpenLibrary 1x1 transparent GIF/PNG placeholders (< 300 bytes)
+        if (buf.byteLength < 300) return null;
+        return { buf, contentType: ct.split(';')[0] };
+      } catch {
+        return null;
+      }
+    };
+
+    let image = rawUrl ? await tryFetchImage(rawUrl) : null;
+    if (!image && title) {
+      const resolvedUrl = await resolveRealBookCoverUrl(title, author);
+      if (resolvedUrl && resolvedUrl !== rawUrl) {
+        image = await tryFetchImage(resolvedUrl);
+      }
+    }
+
+    if (!image) {
+      return res.status(404).end();
+    }
+    res.setHeader('Content-Type', image.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(image.buf);
+  });
 
   // Non-blocking startup self-healer: upgrade any previously saved 1-page Archive.org cover PDF (e.g. 00_98991.pdf)
   // to the real multi-hundred-page Volume 1 PDF stream so users never hit a 1-page stub.

@@ -21,6 +21,7 @@ export interface LibraryAiGlobalBook {
   textUrl?: string;
   sourcePageUrl?: string;
   year?: string;
+  coverImage?: string;
   savedBookId?: string;
 }
 

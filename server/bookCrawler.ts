@@ -13,6 +13,7 @@ import {
 } from './webFetcher.ts';
 import { searchYouTubeVideos } from './youtubeSearch.ts';
 import { buildBilibiliEmbedUrl, searchBilibiliVideos } from './bilibiliCrawler.ts';
+import { enrichBooksWithRealCovers } from './dailyLibraryCurator.ts';
 
 export interface CrawledBook {
   id: string;
@@ -350,5 +351,6 @@ export async function crawlOpenBooks(
     return true;
   });
 
-  return { results: deduped.slice(0, limit * 2), sources };
+  const enriched = await enrichBooksWithRealCovers(deduped.slice(0, limit * 2), 10);
+  return { results: enriched, sources };
 }
