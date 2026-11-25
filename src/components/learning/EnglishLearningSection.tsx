@@ -118,20 +118,24 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
   };
 
   const speakEnglish = (text: string, audioUrl?: string) => {
+    const fallbackSpeak = () => {
+      void speakExpressively({
+        text,
+        lang: 'en',
+        module: 'language',
+        emotion: 'warm_tutor',
+        rate: 0.98,
+      });
+    };
     if (audioUrl) {
       try {
         const audio = new Audio(audioUrl);
-        void audio.play();
+        audio.onerror = () => fallbackSpeak();
+        void audio.play().catch(() => fallbackSpeak());
         return;
       } catch {}
     }
-    void speakExpressively({
-      text,
-      lang: 'en',
-      module: 'language',
-      emotion: 'warm_tutor',
-      rate: 0.98,
-    });
+    fallbackSpeak();
   };
 
   const runWordLookup = async (rawTerm?: string) => {

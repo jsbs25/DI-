@@ -144,20 +144,24 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
   }, []);
 
   const playPronunciation = (text: string, audioUrl?: string, accent: 'en-GB' | 'en-US' | 'ar-SA' = 'en-US') => {
+    const fallbackSpeak = () => {
+      void speakExpressively({
+        text,
+        lang: accent.startsWith('ar') ? 'ar' : 'en',
+        module: 'language',
+        emotion: 'warm_tutor',
+        rate: 0.96,
+      });
+    };
     if (audioUrl) {
       try {
         const audio = new Audio(audioUrl);
-        void audio.play();
+        audio.onerror = () => fallbackSpeak();
+        void audio.play().catch(() => fallbackSpeak());
         return;
       } catch {}
     }
-    void speakExpressively({
-      text,
-      lang: accent.startsWith('ar') ? 'ar' : 'en',
-      module: 'language',
-      emotion: 'warm_tutor',
-      rate: 0.96,
-    });
+    fallbackSpeak();
   };
 
   const saveToVocabBank = async () => {

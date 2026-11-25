@@ -58,6 +58,7 @@ class GlobalAudioEngine {
     el.addEventListener('pause', () => this.emit('pause'));
     el.addEventListener('play', () => this.emit('play'));
     el.addEventListener('error', () => {
+      if (!this.currentSrc || !el.getAttribute('src')) return;
       const mediaErr = el.error;
       const codeMap: Record<number, string> = {
         1: '音频加载已中止',
@@ -105,7 +106,7 @@ class GlobalAudioEngine {
 
   async play() {
     const el = this.element;
-    if (!el) return false;
+    if (!el || !this.currentSrc || !el.getAttribute('src')) return false;
     try {
       await el.play();
       return true;
@@ -169,22 +170,9 @@ class GlobalAudioEngine {
 
   unlockPlayback() {
     try {
-      const el = this.element;
-      if (el && !this.currentSrc) {
-        // Touch playback readiness inside gesture without audible sound
-        el.muted = true;
-        const p = el.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            el.pause();
-            el.muted = false;
-          }).catch(() => {
-            el.muted = false;
-          });
-        } else {
-          el.muted = false;
-        }
-      }
+      // Never call el.play() when no audio source is attached; that triggers DOM NotSupportedError.
+      // Instead ensure the element is initialized and unlock Web AudioContext cleanly.
+      void this.element;
       void this.resumeContext();
     } catch {}
   }
