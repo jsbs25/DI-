@@ -34,67 +34,67 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
   uhd2k: {
     width: 2560,
     height: 1440,
-    minWidth: 1600,
-    minHeight: 900,
+    minWidth: 1280,
+    minHeight: 720,
     fps: 30,
-    maxBitrate: 8_000_000,
-    sdpMinKbps: 2200,
-    sdpStartKbps: 4800,
-    sdpMaxKbps: 8500,
+    maxBitrate: 4_800_000,
+    sdpMinKbps: 450,
+    sdpStartKbps: 2000,
+    sdpMaxKbps: 5200,
     label: '2K 至臻超清',
     shortLabel: '2K 1440p',
   },
   hd1080: {
     width: 1920,
     height: 1080,
-    minWidth: 1280,
-    minHeight: 720,
+    minWidth: 640,
+    minHeight: 360,
     fps: 30,
-    maxBitrate: 5_200_000,
-    sdpMinKbps: 1500,
-    sdpStartKbps: 3200,
-    sdpMaxKbps: 5500,
+    maxBitrate: 2_800_000,
+    sdpMinKbps: 250,
+    sdpStartKbps: 1200,
+    sdpMaxKbps: 3000,
     label: '1080p 全高清',
     shortLabel: '1080p HD',
   },
   hd720: {
     width: 1280,
     height: 720,
-    minWidth: 640,
-    minHeight: 480,
+    minWidth: 480,
+    minHeight: 360,
     fps: 30,
-    maxBitrate: 2_800_000,
-    sdpMinKbps: 900,
-    sdpStartKbps: 2000,
-    sdpMaxKbps: 3200,
-    label: '720p 高清',
-    shortLabel: '720p',
+    maxBitrate: 1_650_000,
+    sdpMinKbps: 180,
+    sdpStartKbps: 750,
+    sdpMaxKbps: 1800,
+    label: '720p 流畅高清',
+    shortLabel: '720p 流畅',
   },
   sd480: {
     width: 854,
     height: 480,
-    minWidth: 480,
-    minHeight: 360,
+    minWidth: 320,
+    minHeight: 240,
     fps: 24,
-    maxBitrate: 1_200_000,
-    sdpMinKbps: 450,
-    sdpStartKbps: 900,
-    sdpMaxKbps: 1500,
-    label: '480p 流畅',
-    shortLabel: '480p',
+    maxBitrate: 750_000,
+    sdpMinKbps: 120,
+    sdpStartKbps: 360,
+    sdpMaxKbps: 850,
+    label: '480p 极速省流',
+    shortLabel: '480p 极速',
   },
 };
 
-const PREF_QUALITY_KEY = 'earth_one_call_video_quality';
+const PREF_QUALITY_KEY = 'earth_one_call_video_quality_v2';
 const PREF_FPS_KEY = 'earth_one_call_fps';
-const PREF_CLARITY_KEY = 'earth_one_call_clarity_mode';
+const PREF_CLARITY_KEY = 'earth_one_call_clarity_mode_v2';
 
 export function getPreferredVideoQuality(): CallVideoQuality {
   try {
     const raw = localStorage.getItem(PREF_QUALITY_KEY) as CallVideoQuality | null;
     if (raw && raw in VIDEO_QUALITY_PRESETS) return raw;
   } catch {}
-  return 'hd1080';
+  return 'hd720';
 }
 
 export function setPreferredVideoQuality(q: CallVideoQuality): void {
@@ -122,7 +122,7 @@ export function getPreferredClarityMode(): CallClarityMode {
     const raw = localStorage.getItem(PREF_CLARITY_KEY);
     if (raw === 'balanced' || raw === 'clarity') return raw;
   } catch {}
-  return 'clarity';
+  return 'balanced';
 }
 
 export function setPreferredClarityMode(mode: CallClarityMode): void {
@@ -138,6 +138,7 @@ function buildHdAudioConstraints(deviceId?: string): MediaTrackConstraints {
     noiseSuppression: true,
     autoGainControl: true,
     sampleRate: { ideal: 48000 },
+    sampleSize: { ideal: 16 },
     channelCount: { ideal: 1 },
   };
 }
@@ -149,7 +150,7 @@ function buildHdVideoConstraints(
   deviceId?: string,
   strictMin = true
 ): MediaTrackConstraints {
-  const p = VIDEO_QUALITY_PRESETS[quality] || VIDEO_QUALITY_PRESETS.hd1080;
+  const p = VIDEO_QUALITY_PRESETS[quality] || VIDEO_QUALITY_PRESETS.hd720;
   const effectiveFps = quality === 'sd480' ? 24 : Math.max(p.fps, targetFps);
   return {
     ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode }),
@@ -159,7 +160,7 @@ function buildHdVideoConstraints(
   };
 }
 
-function applyVideoTrackDetailHint(track: MediaStreamTrack | null, hint: 'detail' | 'motion' = 'detail') {
+function applyVideoTrackDetailHint(track: MediaStreamTrack | null, hint: 'detail' | 'motion' = 'motion') {
   if (!track) return;
   try {
     if ('contentHint' in track) {
@@ -168,9 +169,18 @@ function applyVideoTrackDetailHint(track: MediaStreamTrack | null, hint: 'detail
   } catch {}
 }
 
+function applyAudioTrackSpeechHint(track: MediaStreamTrack | null) {
+  if (!track) return;
+  try {
+    if ('contentHint' in track) {
+      (track as any).contentHint = 'speech';
+    }
+  } catch {}
+}
+
 function enhanceSdpForHdCalls(sdp: string | undefined, quality: CallVideoQuality): string | undefined {
   if (!sdp) return sdp;
-  const p = VIDEO_QUALITY_PRESETS[quality] || VIDEO_QUALITY_PRESETS.hd1080;
+  const p = VIDEO_QUALITY_PRESETS[quality] || VIDEO_QUALITY_PRESETS.hd720;
   const lines = sdp.split('\r\n');
   let section: 'none' | 'audio' | 'video' = 'none';
   let opusPt: string | null = null;
@@ -201,11 +211,12 @@ function enhanceSdpForHdCalls(sdp: string | undefined, quality: CallVideoQuality
     }
   }
 
+  // Prioritize hardware-accelerated H.264 and low-CPU VP8 over software-heavy VP9/AV1
   const codecRank = (codec = ''): number => {
-    if (codec.startsWith('vp9/')) return 1;
-    if (codec.startsWith('av1/')) return 2;
-    if (codec.startsWith('h264/')) return 3;
-    if (codec.startsWith('vp8/')) return 4;
+    if (codec.startsWith('h264/')) return 1;
+    if (codec.startsWith('vp8/')) return 2;
+    if (codec.startsWith('vp9/')) return 3;
+    if (codec.startsWith('av1/')) return 4;
     return 5;
   };
 
@@ -276,9 +287,13 @@ function enhanceSdpForHdCalls(sdp: string | undefined, quality: CallVideoQuality
       continue;
     }
     if (section === 'audio' && opusPt && line.startsWith(`a=fmtp:${opusPt} `)) {
-      if (!/maxaveragebitrate=/i.test(line)) line += ';maxaveragebitrate=128000';
+      // Crystal-clear voice Opus with In-Band FEC packet-loss recovery & DTX bandwidth saving
+      if (!/maxaveragebitrate=/i.test(line)) line += ';maxaveragebitrate=48000';
       if (!/useinbandfec=/i.test(line)) line += ';useinbandfec=1';
-      if (!/usedtx=/i.test(line)) line += ';usedtx=0';
+      if (!/usedtx=/i.test(line)) line += ';usedtx=1';
+      if (!/minptime=/i.test(line)) line += ';minptime=10';
+      if (!/stereo=/i.test(line)) line += ';stereo=0';
+      if (!/sprop-stereo=/i.test(line)) line += ';sprop-stereo=0';
       out.push(line);
       continue;
     }
@@ -313,12 +328,13 @@ function applyPreferredVideoCodec(pc: RTCPeerConnection) {
     if (typeof RTCRtpSender === 'undefined' || typeof RTCRtpSender.getCapabilities !== 'function') return;
     const caps = RTCRtpSender.getCapabilities('video');
     if (!caps?.codecs?.length) return;
+    // Prefer GPU hardware-accelerated H.264 & low-CPU VP8 for smooth real-time video calls
     const rank = (mimeType: string) => {
       const m = mimeType.toLowerCase();
-      if (m === 'video/vp9') return 1;
-      if (m === 'video/av1') return 2;
-      if (m === 'video/h264') return 3;
-      if (m === 'video/vp8') return 4;
+      if (m === 'video/h264') return 1;
+      if (m === 'video/vp8') return 2;
+      if (m === 'video/vp9') return 3;
+      if (m === 'video/av1') return 4;
       if (m === 'video/rtx') return 5;
       if (m === 'video/red' || m === 'video/ulpfec') return 6;
       return 7;
@@ -647,7 +663,7 @@ async function acquireCameraTrackWithLadder(
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video });
       const t = s.getVideoTracks()[0] || null;
       if (t) {
-        applyVideoTrackDetailHint(t, targetFps >= 60 ? 'motion' : 'detail');
+        applyVideoTrackDetailHint(t, 'motion');
         return t;
       }
     } catch (e) {
@@ -903,7 +919,7 @@ export class LiveKitCallSession implements ICallMediaSession {
         videoRecvWidth,
         videoRecvHeight,
         videoRecvFps,
-        videoCodec: videoCodec || 'VP9',
+        videoCodec: videoCodec || 'H264',
         qualityLimitationReason: qualityLimitationReason || 'none',
       },
     });
@@ -921,7 +937,7 @@ export class LiveKitCallSession implements ICallMediaSession {
     this.prevStatsAt = 0;
 
     const devs = await listAllMediaDeviceOptions();
-    const preset = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd1080;
+    const preset = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd720;
 
     this.state = {
       phase: 'acquiring',
@@ -954,19 +970,21 @@ export class LiveKitCallSession implements ICallMediaSession {
       },
       publishDefaults: {
         simulcast: true,
-        videoCodec: 'vp9',
-        backupCodec: { codec: 'h264' },
-        degradationPreference: this.clarityMode === 'clarity' ? 'maintain-resolution' : 'balanced',
-        videoSimulcastLayers: [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080],
+        videoCodec: 'h264',
+        backupCodec: { codec: 'vp8' },
+        degradationPreference: this.clarityMode === 'clarity' ? 'balanced' : 'maintain-framerate',
+        videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720],
         videoEncoding: {
           maxBitrate: preset.maxBitrate,
           maxFramerate: this.targetFps,
         },
         screenShareEncoding: {
-          maxBitrate: 6_500_000,
-          maxFramerate: 30,
+          maxBitrate: 3_200_000,
+          maxFramerate: 24,
         },
-        audioPreset: { maxBitrate: 128_000 },
+        dtx: true,
+        red: true,
+        audioPreset: { maxBitrate: 48_000 },
       },
     });
     this.room = room;
@@ -1036,7 +1054,9 @@ export class LiveKitCallSession implements ICallMediaSession {
           }
           for (const t of tracks) {
             if (t.kind === Track.Kind.Video) {
-              applyVideoTrackDetailHint(t.mediaStreamTrack, this.targetFps >= 60 ? 'motion' : 'detail');
+              applyVideoTrackDetailHint(t.mediaStreamTrack, 'motion');
+            } else if (t.kind === Track.Kind.Audio) {
+              applyAudioTrackSpeechHint(t.mediaStreamTrack);
             }
             await room.localParticipant.publishTrack(t);
           }
@@ -1048,7 +1068,7 @@ export class LiveKitCallSession implements ICallMediaSession {
       await this.refreshDeviceLists();
       this.refreshParticipants();
       await this.applyLiveKitVideoParams();
-      this.statsTimer = setInterval(() => { void this.pollLiveKitDiagnostics(); }, 800);
+      this.statsTimer = setInterval(() => { void this.pollLiveKitDiagnostics(); }, 2000);
     } catch (e: any) {
       this.emit({ phase: 'failed', error: friendlyMediaError(e) });
       throw e;
@@ -1059,7 +1079,7 @@ export class LiveKitCallSession implements ICallMediaSession {
     const room: any = this.room;
     if (!room) return;
     try {
-      const p = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd1080;
+      const p = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd720;
       const effectiveFps = this.videoQuality === 'sd480' ? 24 : Math.max(p.fps, this.targetFps);
       const pubs = Array.from(room.localParticipant.videoTrackPublications?.values?.() || []) as any[];
       for (const pub of pubs) {
@@ -1071,16 +1091,16 @@ export class LiveKitCallSession implements ICallMediaSession {
             height: { ideal: p.height },
             frameRate: { ideal: effectiveFps },
           }).catch(() => {});
-          applyVideoTrackDetailHint(mediaTrack, effectiveFps >= 60 ? 'motion' : 'detail');
+          applyVideoTrackDetailHint(mediaTrack, 'motion');
         }
         const sender: RTCRtpSender | undefined = pub?.track?.sender;
         if (sender && typeof sender.getParameters === 'function' && typeof sender.setParameters === 'function') {
           try {
             const params: any = sender.getParameters();
             if (params?.encodings?.length) {
-              params.degradationPreference = isScreen || this.clarityMode === 'clarity' ? 'maintain-resolution' : 'balanced';
-              params.encodings[0].maxBitrate = isScreen ? 6_500_000 : p.maxBitrate;
-              params.encodings[0].maxFramerate = isScreen ? 30 : effectiveFps;
+              params.degradationPreference = isScreen ? 'maintain-resolution' : this.clarityMode === 'clarity' ? 'balanced' : 'maintain-framerate';
+              params.encodings[0].maxBitrate = isScreen ? 3_200_000 : p.maxBitrate;
+              params.encodings[0].maxFramerate = isScreen ? 24 : effectiveFps;
               await sender.setParameters(params);
             }
           } catch {}
@@ -1358,6 +1378,9 @@ export class WebRTCCallSession implements ICallMediaSession {
   private prevOutVideoBytes = 0;
   private prevInVideoBytes = 0;
   private prevVideoAt = 0;
+  private prevPacketsReceived = 0;
+  private prevPacketsLost = 0;
+  private lastConnectedPollAt = 0;
   private deviceChangeHandler: (() => void) | null = null;
 
   getState() { return this.state; }
@@ -1456,7 +1479,10 @@ export class WebRTCCallSession implements ICallMediaSession {
             video: false,
           });
           this.localAudioTrack = aStream.getAudioTracks()[0] || null;
-          if (this.localAudioTrack) this.localAudioTrack.enabled = this.micEnabled;
+          if (this.localAudioTrack) {
+            this.localAudioTrack.enabled = this.micEnabled;
+            applyAudioTrackSpeechHint(this.localAudioTrack);
+          }
         } catch (audioErr: any) {
           if (!wantVideo) throw audioErr;
         }
@@ -1517,6 +1543,9 @@ export class WebRTCCallSession implements ICallMediaSession {
     const pc = new RTCPeerConnection({
       iceServers: this.opts?.iceServers?.length ? this.opts.iceServers : DEFAULT_STUN_SERVERS,
       iceTransportPolicy: this.iceTransportPolicy,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+      iceCandidatePoolSize: 4,
     });
     const entry: PeerEntry = {
       pc,
@@ -1536,13 +1565,14 @@ export class WebRTCCallSession implements ICallMediaSession {
     const polite = selfId < peerId;
 
     if (this.localAudioTrack) {
+      applyAudioTrackSpeechHint(this.localAudioTrack);
       pc.addTrack(this.localAudioTrack, new MediaStream([this.localAudioTrack]));
     } else {
       try { pc.addTransceiver('audio', { direction: 'recvonly' }); } catch {}
     }
     const activeVideo = this.localScreenTrack || this.localVideoTrack;
     if (activeVideo) {
-      applyVideoTrackDetailHint(activeVideo, this.localScreenTrack ? 'detail' : this.targetFps >= 60 ? 'motion' : 'detail');
+      applyVideoTrackDetailHint(activeVideo, this.localScreenTrack ? 'detail' : 'motion');
       pc.addTrack(activeVideo, new MediaStream([activeVideo]));
     } else {
       try { pc.addTransceiver('video', { direction: 'recvonly' }); } catch {}
@@ -1615,14 +1645,17 @@ export class WebRTCCallSession implements ICallMediaSession {
       const iceStates = Array.from(this.peers.values()).map((p) => p.pc.iceConnectionState);
       if (states.some((s) => s === 'connected') || iceStates.some((s) => s === 'connected' || s === 'completed')) {
         clearRestartTimer();
-        if (this.usingRelay && this.webrtcBytesReceived > 0) this.usingRelay = false;
+        if (this.usingRelay && this.webrtcBytesReceived > 0) {
+          this.usingRelay = false;
+          this.stopRelayAudioCapture();
+        }
         void this.applySenderEncodingParams(pc);
         this.emit({ phase: 'connected', connectionQuality: 'excellent' });
       } else if (this.usingRelay) {
         this.emit({ phase: 'connected', connectionQuality: 'good' });
       } else if (states.some((s) => s === 'disconnected') || iceStates.some((s) => s === 'disconnected')) {
         this.emit({ phase: 'reconnecting', connectionQuality: 'poor' });
-        scheduleIceRestart(1800);
+        scheduleIceRestart(1500);
       } else if (states.length && (states.every((s) => s === 'failed') || iceStates.every((s) => s === 'failed'))) {
         scheduleIceRestart(350);
         if (this.opts?.sendAudioFrame) {
@@ -1640,7 +1673,7 @@ export class WebRTCCallSession implements ICallMediaSession {
       if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
         clearRestartTimer();
       } else if (pc.iceConnectionState === 'disconnected') {
-        scheduleIceRestart(1800);
+        scheduleIceRestart(1500);
       } else if (pc.iceConnectionState === 'failed') {
         scheduleIceRestart(350);
         if (!isAnyPeerConnected() && this.opts?.sendAudioFrame) {
@@ -1676,44 +1709,9 @@ export class WebRTCCallSession implements ICallMediaSession {
       this.analyser = analyser;
       this.analyserData = new Uint8Array(analyser.frequencyBinCount);
 
-      if (typeof ctx.createScriptProcessor === 'function' && this.opts?.sendAudioFrame) {
-        const proc = ctx.createScriptProcessor(2048, 1, 1);
-        const zeroGain = ctx.createGain();
-        zeroGain.gain.value = 0;
-        src.connect(proc);
-        proc.connect(zeroGain);
-        zeroGain.connect(ctx.destination);
-        this.captureNode = proc;
-        this.captureGain = zeroGain;
-
-        const inRate = ctx.sampleRate || 48000;
-        const outRate = 16000;
-        const ratio = inRate / outRate;
-        const carry: number[] = [];
-
-        proc.onaudioprocess = (ev) => {
-          if (this.disposed || !this.usingRelay || !this.micEnabled || !this.localAudioTrack?.enabled) return;
-          const isP2pFlowing = this.webrtcBytesReceived > 0 && Array.from(this.peers.values()).some(
-            (p) => p.pc.connectionState === 'connected' || p.pc.iceConnectionState === 'connected' || p.pc.iceConnectionState === 'completed'
-          );
-          if (isP2pFlowing) {
-            this.usingRelay = false;
-            return;
-          }
-          const input = ev.inputBuffer.getChannelData(0);
-          for (let i = 0; i < input.length; i++) carry.push(input[i]);
-          const neededIn = Math.floor(640 * ratio);
-          while (carry.length >= neededIn) {
-            const slice = carry.splice(0, neededIn);
-            const pcm = new Int16Array(640);
-            for (let j = 0; j < 640; j++) {
-              const idx = Math.min(slice.length - 1, Math.floor(j * ratio));
-              const sample = Math.max(-1, Math.min(1, slice[idx]));
-              pcm[j] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-            }
-            try { this.opts?.sendAudioFrame?.(int16ToBase64(pcm), outRate); } catch {}
-          }
-        };
+      // Only wire ScriptProcessorNode if WS audio relay is actively engaged
+      if (this.usingRelay) {
+        this.startRelayAudioCapture();
       }
       if (ctx.state === 'suspended') {
         void ctx.resume().catch(() => {});
@@ -1721,14 +1719,64 @@ export class WebRTCCallSession implements ICallMediaSession {
     } catch {}
   }
 
-  private stopAudioCapture() {
+  private startRelayAudioCapture() {
+    if (this.captureNode || !this.captureSrc || !this.opts?.sendAudioFrame) return;
+    try {
+      const ctx = getSharedAudioContext();
+      if (!ctx || typeof ctx.createScriptProcessor !== 'function') return;
+      const proc = ctx.createScriptProcessor(2048, 1, 1);
+      const zeroGain = ctx.createGain();
+      zeroGain.gain.value = 0;
+      this.captureSrc.connect(proc);
+      proc.connect(zeroGain);
+      zeroGain.connect(ctx.destination);
+      this.captureNode = proc;
+      this.captureGain = zeroGain;
+
+      const inRate = ctx.sampleRate || 48000;
+      const outRate = 16000;
+      const ratio = inRate / outRate;
+      const carry: number[] = [];
+
+      proc.onaudioprocess = (ev) => {
+        if (this.disposed || !this.usingRelay || !this.micEnabled || !this.localAudioTrack?.enabled) return;
+        const isP2pFlowing = this.webrtcBytesReceived > 0 && Array.from(this.peers.values()).some(
+          (p) => p.pc.connectionState === 'connected' || p.pc.iceConnectionState === 'connected' || p.pc.iceConnectionState === 'completed'
+        );
+        if (isP2pFlowing) {
+          this.usingRelay = false;
+          this.stopRelayAudioCapture();
+          return;
+        }
+        const input = ev.inputBuffer.getChannelData(0);
+        for (let i = 0; i < input.length; i++) carry.push(input[i]);
+        const neededIn = Math.floor(640 * ratio);
+        while (carry.length >= neededIn) {
+          const slice = carry.splice(0, neededIn);
+          const pcm = new Int16Array(640);
+          for (let j = 0; j < 640; j++) {
+            const idx = Math.min(slice.length - 1, Math.floor(j * ratio));
+            const sample = Math.max(-1, Math.min(1, slice[idx]));
+            pcm[j] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+          }
+          try { this.opts?.sendAudioFrame?.(int16ToBase64(pcm), outRate); } catch {}
+        }
+      };
+    } catch {}
+  }
+
+  private stopRelayAudioCapture() {
     try { this.captureNode?.disconnect(); } catch {}
-    try { this.captureSrc?.disconnect(); } catch {}
     try { this.captureGain?.disconnect(); } catch {}
-    try { this.analyser?.disconnect(); } catch {}
     this.captureNode = null;
-    this.captureSrc = null;
     this.captureGain = null;
+  }
+
+  private stopAudioCapture() {
+    this.stopRelayAudioCapture();
+    try { this.captureSrc?.disconnect(); } catch {}
+    try { this.analyser?.disconnect(); } catch {}
+    this.captureSrc = null;
     this.analyser = null;
     this.analyserData = null;
   }
@@ -1736,12 +1784,14 @@ export class WebRTCCallSession implements ICallMediaSession {
   private activateAudioRelay() {
     if (this.disposed) return;
     if (this.usingRelay) {
+      this.startRelayAudioCapture();
       if (this.state.phase !== 'connected') {
         this.emit({ phase: 'connected', connectionQuality: 'good' });
       }
       return;
     }
     this.usingRelay = true;
+    this.startRelayAudioCapture();
     const ctx = getSharedAudioContext();
     if (ctx?.state === 'suspended') {
       void ctx.resume().catch(() => {});
@@ -1779,8 +1829,8 @@ export class WebRTCCallSession implements ICallMediaSession {
       src.buffer = buf;
       src.connect(ctx.destination);
       const now = ctx.currentTime;
-      if (this.nextRelayPlayTime < now || this.nextRelayPlayTime > now + 0.6) {
-        this.nextRelayPlayTime = now + 0.05;
+      if (this.nextRelayPlayTime < now || this.nextRelayPlayTime > now + 0.32) {
+        this.nextRelayPlayTime = now + 0.04;
       }
       src.start(this.nextRelayPlayTime);
       this.nextRelayPlayTime += buf.duration;
@@ -1918,17 +1968,34 @@ export class WebRTCCallSession implements ICallMediaSession {
     this.prevInVideoBytes = inVideoBytesTotal;
     this.prevVideoAt = nowMs;
 
-    const totalPackets = packetsReceived + packetsLost;
-    const packetLossPct = totalPackets > 20 ? Number(((packetsLost / totalPackets) * 100).toFixed(1)) : 0;
-    const severeLoss = packetLossPct > 7 || (typeof rttMs === 'number' && rttMs > 420) || iceState === 'disconnected';
-    const moderateLoss = packetLossPct > 2.8 || (typeof rttMs === 'number' && rttMs > 240);
+    // Use windowed delta packet loss so sudden network bursts trigger instant protection and recovery
+    const deltaRecv = Math.max(0, packetsReceived - this.prevPacketsReceived);
+    const deltaLost = Math.max(0, packetsLost - this.prevPacketsLost);
+    this.prevPacketsReceived = packetsReceived;
+    this.prevPacketsLost = packetsLost;
+    const deltaTotal = deltaRecv + deltaLost;
+    const packetLossPct = deltaTotal >= 8 ? Number(((deltaLost / deltaTotal) * 100).toFixed(1)) : 0;
+
+    const cpuOrBwLimited =
+      (qualityLimitationReason === 'cpu' || qualityLimitationReason === 'bandwidth') &&
+      typeof videoSendFps === 'number' &&
+      videoSendFps > 0 &&
+      videoSendFps < 16;
+    const severeLoss =
+      packetLossPct > 5.5 ||
+      (typeof rttMs === 'number' && rttMs > 360) ||
+      iceState === 'disconnected';
+    const moderateLoss =
+      packetLossPct > 2.2 ||
+      (typeof rttMs === 'number' && rttMs > 210) ||
+      cpuOrBwLimited;
     const weakNetwork = severeLoss || moderateLoss;
 
     if (this.cameraEnabled || this.screenShareEnabled || this.opts?.kind === 'video') {
       if (severeLoss) {
         this.badNetStreak += 1;
         this.goodNetStreak = 0;
-        if (this.badNetStreak >= 2 && this.bitrateTier !== 'low') {
+        if (this.badNetStreak >= 1 && this.bitrateTier !== 'low') {
           this.bitrateTier = 'low';
           void this.applyVideoBitrateCap(this.bitrateTier);
         }
@@ -1956,6 +2023,7 @@ export class WebRTCCallSession implements ICallMediaSession {
     );
     if (this.usingRelay && p2pConnected && bytesReceived > 0) {
       this.usingRelay = false;
+      this.stopRelayAudioCapture();
     }
     const nextConnectionQuality = severeLoss
       ? 'poor'
@@ -2013,13 +2081,20 @@ export class WebRTCCallSession implements ICallMediaSession {
   }
 
   private async applySenderEncodingParams(pc: RTCPeerConnection, tier: BitrateTier = this.bitrateTier) {
-    const preset = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd1080;
-    const baseMaxBitrate = this.screenShareEnabled ? Math.max(6_500_000, preset.maxBitrate) : preset.maxBitrate;
-    const baseFps = this.screenShareEnabled ? 30 : this.videoQuality === 'sd480' ? 24 : Math.max(preset.fps, this.targetFps);
+    const preset = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd720;
+    const baseMaxBitrate = this.screenShareEnabled ? Math.max(3_200_000, preset.maxBitrate) : preset.maxBitrate;
+    const baseFps = this.screenShareEnabled ? 24 : this.videoQuality === 'sd480' ? 24 : Math.max(preset.fps, this.targetFps);
 
-    const tierScale = tier === 'ultra' ? 1 : tier === 'high' ? 0.78 : tier === 'medium' ? 0.52 : 0.25;
-    const videoBitrate = Math.max(650_000, Math.round(baseMaxBitrate * tierScale));
-    const videoFps = tier === 'low' ? 20 : tier === 'medium' ? Math.min(24, baseFps) : baseFps;
+    const tierScale = tier === 'ultra' ? 1 : tier === 'high' ? 0.72 : tier === 'medium' ? 0.46 : 0.24;
+    const videoBitrate = Math.max(220_000, Math.round(baseMaxBitrate * tierScale));
+    const videoFps = tier === 'low' ? 18 : tier === 'medium' ? Math.min(24, baseFps) : tier === 'high' ? Math.min(28, baseFps) : baseFps;
+    const scaleDown = this.screenShareEnabled
+      ? (tier === 'low' ? 1.5 : 1)
+      : tier === 'low'
+        ? 2
+        : tier === 'medium'
+          ? 1.5
+          : 1;
 
     const videoSender = this.findSender(pc, 'video');
     if (videoSender && typeof videoSender.getParameters === 'function' && typeof videoSender.setParameters === 'function') {
@@ -2028,12 +2103,18 @@ export class WebRTCCallSession implements ICallMediaSession {
         if (!params.encodings || params.encodings.length === 0) {
           params.encodings = [{}];
         }
-        params.degradationPreference = this.screenShareEnabled || this.clarityMode === 'clarity' ? 'maintain-resolution' : 'balanced';
+        // Maintain smooth framerate by default so calls never turn into frozen slideshows
+        params.degradationPreference = this.screenShareEnabled
+          ? 'maintain-resolution'
+          : this.clarityMode === 'clarity'
+            ? 'balanced'
+            : 'maintain-framerate';
         params.encodings[0].maxBitrate = videoBitrate;
         params.encodings[0].maxFramerate = videoFps;
-        params.encodings[0].scaleResolutionDownBy = 1;
-        params.encodings[0].priority = 'high';
-        params.encodings[0].networkPriority = 'high';
+        params.encodings[0].scaleResolutionDownBy = scaleDown;
+        // Keep video below audio QoS priority so voice stays crystal-clear under congestion
+        params.encodings[0].priority = tier === 'low' ? 'low' : 'medium';
+        params.encodings[0].networkPriority = tier === 'low' ? 'low' : 'medium';
         await videoSender.setParameters(params);
       } catch {}
     }
@@ -2045,7 +2126,7 @@ export class WebRTCCallSession implements ICallMediaSession {
         if (!params.encodings || params.encodings.length === 0) {
           params.encodings = [{}];
         }
-        params.encodings[0].maxBitrate = 128_000;
+        params.encodings[0].maxBitrate = 48_000;
         params.encodings[0].priority = 'high';
         params.encodings[0].networkPriority = 'high';
         await audioSender.setParameters(params);
@@ -2066,7 +2147,7 @@ export class WebRTCCallSession implements ICallMediaSession {
     this.goodNetStreak = 0;
     setPreferredVideoQuality(quality);
     this.emit({ videoQuality: quality });
-    const preset = VIDEO_QUALITY_PRESETS[quality] || VIDEO_QUALITY_PRESETS.hd1080;
+    const preset = VIDEO_QUALITY_PRESETS[quality] || VIDEO_QUALITY_PRESETS.hd720;
     const effectiveFps = quality === 'sd480' ? 24 : Math.max(preset.fps, this.targetFps);
     if (this.localVideoTrack && typeof this.localVideoTrack.applyConstraints === 'function') {
       try {
@@ -2076,7 +2157,7 @@ export class WebRTCCallSession implements ICallMediaSession {
           frameRate: { ideal: effectiveFps },
         });
       } catch {}
-      applyVideoTrackDetailHint(this.localVideoTrack, effectiveFps >= 60 ? 'motion' : 'detail');
+      applyVideoTrackDetailHint(this.localVideoTrack, 'motion');
     }
     await this.applyVideoBitrateCap(this.bitrateTier);
   }
@@ -2086,7 +2167,7 @@ export class WebRTCCallSession implements ICallMediaSession {
     setPreferredCallFps(fps);
     this.emit({ targetFps: fps });
     if (this.localVideoTrack && typeof this.localVideoTrack.applyConstraints === 'function') {
-      const preset = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd1080;
+      const preset = VIDEO_QUALITY_PRESETS[this.videoQuality] || VIDEO_QUALITY_PRESETS.hd720;
       const effectiveFps = this.videoQuality === 'sd480' ? 24 : Math.max(preset.fps, fps);
       try {
         await this.localVideoTrack.applyConstraints({
@@ -2095,7 +2176,7 @@ export class WebRTCCallSession implements ICallMediaSession {
           frameRate: { ideal: effectiveFps },
         });
       } catch {}
-      applyVideoTrackDetailHint(this.localVideoTrack, effectiveFps >= 60 ? 'motion' : 'detail');
+      applyVideoTrackDetailHint(this.localVideoTrack, 'motion');
     }
     await this.applyVideoBitrateCap(this.bitrateTier);
   }
@@ -2131,6 +2212,9 @@ export class WebRTCCallSession implements ICallMediaSession {
     this.prevOutVideoBytes = 0;
     this.prevInVideoBytes = 0;
     this.prevVideoAt = 0;
+    this.prevPacketsReceived = 0;
+    this.prevPacketsLost = 0;
+    this.lastConnectedPollAt = 0;
 
     const devs = await listAllMediaDeviceOptions();
     this.state = {
@@ -2195,16 +2279,28 @@ export class WebRTCCallSession implements ICallMediaSession {
         if (!connected) {
           this.activateAudioRelay();
         }
-      }, 3000);
+      }, 4200);
     }
 
+    // Balanced 1.8s diagnostics interval avoids React re-render storms while keeping adaptive QoS responsive
     this.statsTimer = setInterval(() => {
       void this.refreshAudioDiagnostics();
-    }, 650);
+    }, 1800);
 
     if (opts.pollSignals) {
       const pull = async () => {
         if (this.disposed || this.pollingInFlight || !opts.pollSignals) return;
+        // Once WebRTC P2P is stably connected, throttle HTTP fallback polling to every 5s
+        const allConnected =
+          this.peers.size > 0 &&
+          Array.from(this.peers.values()).every(
+            (p) => p.pc.connectionState === 'connected' || p.pc.iceConnectionState === 'connected' || p.pc.iceConnectionState === 'completed'
+          );
+        const now = Date.now();
+        if (allConnected && now - this.lastConnectedPollAt < 5000) {
+          return;
+        }
+        this.lastConnectedPollAt = now;
         this.pollingInFlight = true;
         try {
           const d = await opts.pollSignals(this.pollAfterSeq);
@@ -2222,7 +2318,7 @@ export class WebRTCCallSession implements ICallMediaSession {
         }
       };
       void pull();
-      this.pollTimer = setInterval(() => { void pull(); }, 1000);
+      this.pollTimer = setInterval(() => { void pull(); }, 950);
     }
   }
 
@@ -2341,7 +2437,7 @@ export class WebRTCCallSession implements ICallMediaSession {
   }
 
   private async replaceVideoTrackOnPeers(newTrack: MediaStreamTrack | null) {
-    applyVideoTrackDetailHint(newTrack, this.localScreenTrack ? 'detail' : this.targetFps >= 60 ? 'motion' : 'detail');
+    applyVideoTrackDetailHint(newTrack, this.localScreenTrack ? 'detail' : 'motion');
     for (const [peerId, entry] of this.peers.entries()) {
       const sender = this.findSender(entry.pc, 'video');
       if (sender) {

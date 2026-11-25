@@ -170,7 +170,7 @@ export const CallCenterPanel: React.FC<CallCenterPanelProps> = ({
       setCamPreviewError(lang === 'en' ? 'Camera API unavailable in this browser context.' : '当前浏览器不支持摄像头检测。');
       return;
     }
-    const preset = VIDEO_QUALITY_PRESETS[preferredQuality] || VIDEO_QUALITY_PRESETS.hd1080;
+    const preset = VIDEO_QUALITY_PRESETS[preferredQuality] || VIDEO_QUALITY_PRESETS.hd720;
     try {
       setCamPreviewTesting(true);
       let stream: MediaStream;
@@ -370,8 +370,8 @@ export const CallCenterPanel: React.FC<CallCenterPanelProps> = ({
             <Sparkles className="w-3 h-3 text-sky-500" />
             <span>{L('默认视频画质', 'Default Video', 'جودة الفيديو')}</span>
           </span>
-          <div className="flex items-center gap-1">
-            {(['uhd2k', 'hd1080', 'hd720'] as CallVideoQuality[]).map((q) => (
+          <div className="flex items-center gap-1 flex-wrap justify-end">
+            {(['sd480', 'hd720', 'hd1080', 'uhd2k'] as CallVideoQuality[]).map((q) => (
               <button
                 key={q}
                 type="button"

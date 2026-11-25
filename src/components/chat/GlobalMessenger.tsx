@@ -1,5 +1,5 @@
 import { getApiBase, wsUrl } from '../../apiBase.ts';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Conversation, ChatMessage, User, Language, ChannelIntegration } from '../../types/index.ts';
 import {
@@ -194,14 +194,19 @@ const CallTrackView: React.FC<{
   playbackRetryTick?: number;
   onPlaybackBlocked?: (blocked: boolean) => void;
   onVideoRef?: (el: HTMLVideoElement | null) => void;
-}> = ({ track, kind, muted, sinkId, className, mirror, playbackRetryTick = 0, onPlaybackBlocked, onVideoRef }) => {
+}> = React.memo(({ track, kind, muted, sinkId, className, mirror, playbackRetryTick = 0, onPlaybackBlocked, onVideoRef }) => {
   const ref = React.useRef<HTMLVideoElement & HTMLAudioElement | null>(null);
+  const attachedTrackRef = React.useRef<MediaStreamTrack | null>(null);
+  const onPlaybackBlockedRef = React.useRef(onPlaybackBlocked);
+  onPlaybackBlockedRef.current = onPlaybackBlocked;
+
   React.useEffect(() => {
     if (kind === 'video' && onVideoRef) {
       onVideoRef(ref.current as HTMLVideoElement | null);
       return () => onVideoRef(null);
     }
   }, [kind, onVideoRef, track]);
+
   React.useEffect(() => {
     const el = ref.current as any;
     if (!el || kind !== 'audio' || !sinkId) return;
@@ -211,18 +216,22 @@ const CallTrackView: React.FC<{
       }
     } catch {}
   }, [sinkId, kind, track]);
+
   React.useEffect(() => {
     const el = ref.current as any;
     if (!el) return;
     if (!track) {
+      attachedTrackRef.current = null;
       try { el.srcObject = null; } catch {}
       return;
     }
-    const stream = new MediaStream([track]);
     try {
       el.muted = !!muted;
       if (!muted) el.volume = 1;
-      el.srcObject = stream;
+      if (attachedTrackRef.current !== track || !el.srcObject) {
+        attachedTrackRef.current = track;
+        el.srcObject = new MediaStream([track]);
+      }
       if (kind === 'audio' && sinkId && typeof el.setSinkId === 'function') {
         void el.setSinkId(sinkId).catch(() => {});
       }
@@ -234,10 +243,10 @@ const CallTrackView: React.FC<{
         const p = el.play?.();
         if (p && typeof p.then === 'function') {
           p.then(() => {
-            if (kind === 'audio' && !muted) onPlaybackBlocked?.(false);
+            if (kind === 'audio' && !muted) onPlaybackBlockedRef.current?.(false);
           }).catch((err: any) => {
             if (kind === 'audio' && !muted && (err?.name === 'NotAllowedError' || /NotAllowed/i.test(String(err)))) {
-              onPlaybackBlocked?.(true);
+              onPlaybackBlockedRef.current?.(true);
             }
           });
         }
@@ -252,12 +261,16 @@ const CallTrackView: React.FC<{
       track.removeEventListener?.('unmute', handleUnmute);
       el.removeEventListener?.('canplay', handleUnmute);
       el.removeEventListener?.('loadedmetadata', handleUnmute);
-      try { if (el) el.srcObject = null; } catch {}
+      if (attachedTrackRef.current === track) {
+        attachedTrackRef.current = null;
+        try { if (el) el.srcObject = null; } catch {}
+      }
     };
-  }, [track, kind, muted, sinkId, playbackRetryTick, onPlaybackBlocked]);
+  }, [track, kind, muted, sinkId, playbackRetryTick]);
+
   if (kind === 'audio') return <audio ref={ref as any} autoPlay playsInline muted={!!muted} />;
   return <video ref={ref as any} autoPlay playsInline muted={!!muted} className={className} style={mirror ? { transform: 'scaleX(-1)' } : undefined} />;
-};
+});
 
 export interface IncomingMessengerAlert {
   id: string;
@@ -347,6 +360,9 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const callStageContainerRef = useRef<HTMLDivElement | null>(null);
   const primaryVideoElRef = useRef<HTMLVideoElement | null>(null);
+  const handlePrimaryVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    primaryVideoElRef.current = el;
+  }, []);
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [targetTranslateLang, setTargetTranslateLang] = useState('English');
   const [isSending, setIsSending] = useState(false);
@@ -3804,7 +3820,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           friends.find(f => f.id === incomingCall.initiatorId) ||
           conversations.find(c => c.otherUser?.id === incomingCall.initiatorId)?.otherUser;
         const callerName = callerUser?.displayName || incomingCall.initiatorName || '好友来电';
-        const callerAvatar = callerUser?.avatar || '/earth-one-icon.png';
+        const callerAvatar = callerUser?.avatar || '/earth-one-icon.png?v=duyi';
         const isVideoInvite = incomingCall.kind === 'video';
         return (
           <div className="fixed inset-x-3 top-14 sm:top-20 sm:left-auto sm:right-6 sm:w-[400px] z-[85] rounded-2xl border border-cyan-400/30 bg-[#071020]/95 p-4 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl space-y-3">
@@ -3850,7 +3866,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           return id?.slice(0, 8) || 'participant';
         };
         const displayTitle = activeCall.scope === 'group' ? (activeConv?.name || '群组通话') : (peerIds[0] ? nameFor(peerIds[0]) : '通话中');
-        const primaryPeerAvatar = peerIds[0] ? (userInfoFor(peerIds[0])?.avatar || '/earth-one-icon.png') : '/earth-one-icon.png';
+        const primaryPeerAvatar = peerIds[0] ? (userInfoFor(peerIds[0])?.avatar || '/earth-one-icon.png?v=duyi') : '/earth-one-icon.png?v=duyi';
         const mediaPhaseLabel = ({ idle: '准备中', acquiring: '打开设备中', connecting: '连接音视频…', connected: '已接通', reconnecting: '重连中…', disconnected: '已断开', failed: '连接异常', blocked: '仅信令' } as any)[mediaPhase] || mediaPhase;
         const isTerminal = ['ended','rejected','missed','busy','failed','canceled'].includes(activeCall.status);
 
@@ -3873,7 +3889,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         const hasLocalVideo = !!(localP?.videoTrack || localP?.screenTrack || (callDevices.cameraEnabled && activeCall.kind === 'video') || callDevices.screenSharing);
         const showVideoStage = activeCall.kind === 'video' || hasRemoteVideo || hasLocalVideo;
         const curQuality = mediaState.videoQuality || videoQuality;
-        const curQualityMeta = VIDEO_QUALITY_PRESETS[curQuality] || VIDEO_QUALITY_PRESETS.hd1080;
+        const curQualityMeta = VIDEO_QUALITY_PRESETS[curQuality] || VIDEO_QUALITY_PRESETS.hd720;
         const curFps = mediaState.targetFps || targetFps;
         const curClarity = mediaState.clarityMode || clarityMode;
         const canSwapStage = tilesToRender.length === 1 && !!(localP?.screenTrack || localP?.videoTrack);
@@ -4028,7 +4044,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         muted
                         className={`w-full h-full ${localP?.screenTrack || videoFit === 'contain' ? 'object-contain bg-black' : 'object-cover'}`}
                         mirror={!localP?.screenTrack && localMirror}
-                        onVideoRef={(el) => { primaryVideoElRef.current = el; }}
+                        onVideoRef={handlePrimaryVideoRef}
                       />
                       <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-md text-xs text-white flex items-center gap-1.5">
                         <span>{localP?.screenTrack ? '我的屏幕共享' : '我的高清画面'}</span>
@@ -4042,14 +4058,14 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                             track={p.screenTrack}
                             kind="video"
                             className="w-full h-full object-contain bg-black"
-                            onVideoRef={tileIdx === 0 ? (el) => { primaryVideoElRef.current = el; } : undefined}
+                            onVideoRef={tileIdx === 0 ? handlePrimaryVideoRef : undefined}
                           />
                         ) : p.videoTrack ? (
                           <CallTrackView
                             track={p.videoTrack}
                             kind="video"
                             className={`w-full h-full ${videoFit === 'contain' ? 'object-contain bg-black' : 'object-cover'}`}
-                            onVideoRef={tileIdx === 0 ? (el) => { primaryVideoElRef.current = el; } : undefined}
+                            onVideoRef={tileIdx === 0 ? handlePrimaryVideoRef : undefined}
                           />
                         ) : (
                           <div className="flex flex-col items-center gap-3 text-center px-4">
@@ -4319,13 +4335,31 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 </div>
               )}
               {(mediaPhase === 'reconnecting' || mediaState.weakNetwork || stats?.weakNetwork) && (
-                <div className="mx-auto max-w-md px-3 py-2 rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-100 text-xs flex items-center justify-center gap-2 tabular-nums">
+                <div className="mx-auto max-w-lg px-3 py-2 rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-100 text-xs flex flex-wrap items-center justify-center gap-2 tabular-nums">
                   <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
                   <span>
                     {mediaPhase === 'reconnecting'
                       ? '网络波动或切换中，正在自动重连音视频通道…'
-                      : `当前网络较弱${typeof stats?.rttMs === 'number' ? ` (延迟 ${stats.rttMs}ms${stats.packetLossPct ? ` · 丢包 ${stats.packetLossPct}%` : ''})` : ''}，已智能平滑调优`}
+                      : `当前网络较弱${typeof stats?.rttMs === 'number' ? ` (延迟 ${stats.rttMs}ms${stats.packetLossPct ? ` · 丢包 ${stats.packetLossPct}%` : ''})` : ''}，已优先保障语音流畅`}
                   </span>
+                  {showVideoStage && curQuality !== 'sd480' && (
+                    <button
+                      type="button"
+                      onClick={() => { void selectClarityMode('balanced'); void selectVideoQuality('sd480'); }}
+                      className="px-2 py-0.5 rounded-md bg-amber-400/25 hover:bg-amber-400/35 border border-amber-300/40 text-amber-50 text-[11px] font-semibold cursor-pointer"
+                    >
+                      切 480p 流畅
+                    </button>
+                  )}
+                  {showVideoStage && callDevices.cameraEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleCallDevice('cameraEnabled')}
+                      className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 border border-white/20 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      切纯语音
+                    </button>
+                  )}
                 </div>
               )}
               {(!mediaState.canPlaybackAudio || audioPlaybackBlocked) && ['connected','reconnecting','connecting'].includes(mediaPhase) && (
