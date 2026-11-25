@@ -23,6 +23,7 @@ import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifi
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
 import { uiStateManager, useAgentUiState } from './agent/uiStateManager.ts';
 import { initWebVitalsMonitor } from './utils/webVitalsMonitor.ts';
+import { isNativeApp, setNativeBackButtonHandler } from './utils/nativeRuntime.ts';
 import {
   registerAgentClientHandlers,
   pauseActiveSpiritTask,
@@ -228,6 +229,30 @@ export default function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    setNativeBackButtonHandler(() => {
+      if (currentTabRef.current === 'chat' && mobileChatOpenRef.current) {
+        window.dispatchEvent(new Event('one-messenger-close-chat'));
+        return true;
+      }
+      if (tabHistoryRef.current.length > 1) {
+        const nextHistory = tabHistoryRef.current.slice(0, -1);
+        const target = nextHistory[nextHistory.length - 1] || 'globe';
+        tabHistoryRef.current = nextHistory;
+        setCurrentTab(target);
+        return true;
+      }
+      if (currentTabRef.current !== 'globe') {
+        tabHistoryRef.current = ['globe'];
+        setCurrentTab('globe');
+        return true;
+      }
+      return false;
+    });
+    return () => setNativeBackButtonHandler(null);
   }, []);
 
   useEffect(() => { document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = lang; }, [lang]);

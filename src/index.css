@@ -48,45 +48,51 @@
   --dur-one-slow: 380ms;
 }
 
-:root {
-  /* Light Arctic Frosted Glass (Cool High-Tech, zero warm tones) */
-  color-scheme: light;
-  --color-one-bg: #e8f1fb;
-  --color-one-bg-deep: #dbe8f8;
-  --color-one-surface: rgba(245, 250, 255, 0.68);
-  --color-one-surface-soft: rgba(232, 243, 255, 0.62);
-  --color-one-surface-elevated: rgba(250, 253, 255, 0.82);
-  --color-one-text: #0b192c;
-  --color-one-text-muted: #3d5675;
-  --color-one-text-dim: #647f9e;
-  --color-one-accent: #0284c7;
-  --color-one-accent-soft: rgba(2, 132, 199, 0.13);
-  --color-one-gold: #0ea5e9;
-  --color-one-gold-soft: rgba(14, 165, 233, 0.14);
-  --color-one-border: rgba(15, 42, 74, 0.12);
-  --color-one-border-strong: rgba(14, 116, 194, 0.24);
-  --color-space-bg: #e8f1fb;
-  --color-space-bg-soft: rgba(245, 250, 255, 0.72);
-  --color-hud-surface: rgba(242, 249, 255, 0.72);
-  --color-hud-surface-strong: rgba(250, 253, 255, 0.88);
-  --color-hud-border: rgba(15, 42, 74, 0.12);
-  --color-accent: #0284c7;
-  --color-accent-soft: #0ea5e9;
-  --color-text-primary: rgba(11, 25, 44, 0.96);
-  --color-text-secondary: rgba(61, 86, 117, 0.9);
-  --shadow-one-sm: 0 4px 16px rgba(12, 35, 68, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  --shadow-one-md: 0 14px 36px rgba(12, 35, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --shadow-one-lg: 0 24px 58px rgba(12, 35, 68, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  :root {
+    /* Light Arctic Frosted Glass (Cool High-Tech, zero warm tones) */
+    color-scheme: light;
+    --color-one-bg: #e8f1fb;
+    --color-one-bg-deep: #dbe8f8;
+    --color-one-surface: rgba(245, 250, 255, 0.68);
+    --color-one-surface-soft: rgba(232, 243, 255, 0.62);
+    --color-one-surface-elevated: rgba(250, 253, 255, 0.82);
+    --color-one-text: #0b192c;
+    --color-one-text-muted: #3d5675;
+    --color-one-text-dim: #647f9e;
+    --color-one-accent: #0284c7;
+    --color-one-accent-soft: rgba(2, 132, 199, 0.13);
+    --color-one-gold: #0ea5e9;
+    --color-one-gold-soft: rgba(14, 165, 233, 0.14);
+    --color-one-border: rgba(15, 42, 74, 0.12);
+    --color-one-border-strong: rgba(14, 116, 194, 0.24);
+    --color-space-bg: #e8f1fb;
+    --color-space-bg-soft: rgba(245, 250, 255, 0.72);
+    --color-hud-surface: rgba(242, 249, 255, 0.72);
+    --color-hud-surface-strong: rgba(250, 253, 255, 0.88);
+    --color-hud-border: rgba(15, 42, 74, 0.12);
+    --color-accent: #0284c7;
+    --color-accent-soft: #0ea5e9;
+    --color-text-primary: rgba(11, 25, 44, 0.96);
+    --color-text-secondary: rgba(61, 86, 117, 0.9);
+    --shadow-one-sm: 0 4px 16px rgba(12, 35, 68, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    --shadow-one-md: 0 14px 36px rgba(12, 35, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --shadow-one-lg: 0 24px 58px rgba(12, 35, 68, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 
-  --one-bg: var(--color-one-bg);
-  --one-surface: var(--color-one-surface);
-  --one-surface-soft: var(--color-one-surface-soft);
-  --one-text: var(--color-one-text);
-  --one-text-muted: var(--color-one-text-muted);
-  --one-accent: var(--color-one-accent);
-  --one-gold: var(--color-one-gold);
-  --one-border: var(--color-one-border);
-}
+    --one-bg: var(--color-one-bg);
+    --one-surface: var(--color-one-surface);
+    --one-surface-soft: var(--color-one-surface-soft);
+    --one-text: var(--color-one-text);
+    --one-text-muted: var(--color-one-text-muted);
+    --one-accent: var(--color-one-accent);
+    --one-gold: var(--color-one-gold);
+    --one-border: var(--color-one-border);
+
+    --one-safe-top: env(safe-area-inset-top, 0px);
+    --one-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --one-safe-left: env(safe-area-inset-left, 0px);
+    --one-safe-right: env(safe-area-inset-right, 0px);
+    --one-keyboard-height: 0px;
+  }
 
 html.dark {
   /* Deep Obsidian-Sapphire High-Tech Frosted Glass */
@@ -149,6 +155,16 @@ html.dark {
     select {
       font-size: 16px !important;
     }
+  }
+  html.native-app, html.native-app body, html.native-app #root {
+    min-height: 100%;
+    background-color: #05070b;
+  }
+  html.native-android body {
+    overscroll-behavior-y: none;
+  }
+  body.keyboard-open {
+    overscroll-behavior: contain;
   }
   html {
     background-color: var(--color-one-bg);

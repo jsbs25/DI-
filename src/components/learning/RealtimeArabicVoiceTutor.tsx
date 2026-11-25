@@ -897,8 +897,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
         : `Connecting your lifelike ${langPreset.nativeName} voice friend...`
     );
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/ai-live`);
+    const { wsUrl } = await import('../../apiBase.ts');
+    const ws = new WebSocket(wsUrl('/ws/ai-live'));
     wsRef.current = ws;
 
     const activateFallback = (reasonZh: string) => {

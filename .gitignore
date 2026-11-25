@@ -24,3 +24,20 @@ data/page_translations_cache.json
 public/assets/aistudio/
 
 
+
+# Android / Capacitor
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+android/capacitor-cordova-android-plugins/build/
+android/.idea/
+android/*.iml
+android/app/*.iml
+*.keystore
+*.jks
+
+# Local Android build outputs
+*.apk
+*.aab
+EARTH-ONE-Android/

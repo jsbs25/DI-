@@ -1,5 +1,4 @@
 import {createRoot} from 'react-dom/client';
-import {registerSW} from 'virtual:pwa-register';
 import '@fontsource/amiri/arabic-400.css';
 import '@fontsource/amiri/arabic-700.css';
 import '@fontsource/noto-naskh-arabic/arabic-400.css';
@@ -11,10 +10,18 @@ import '@fontsource/scheherazade-new/arabic-700.css';
 import App from './App.tsx';
 import './index.css';
 import { getApiBase } from './apiBase.ts';
+import { initNativeRuntime, isNativeApp } from './utils/nativeRuntime.ts';
 
-try {
-  registerSW({ immediate: true });
-} catch {}
+if (!isNativeApp() && import.meta.env.VITE_PLATFORM !== 'android') {
+  const registerPwa = () => import(/* @vite-ignore */ 'virtual:pwa-register');
+  void registerPwa()
+    .then((mod: any) => {
+      mod?.registerSW?.({ immediate: true });
+    })
+    .catch(() => {});
+}
+
+void initNativeRuntime();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => {
