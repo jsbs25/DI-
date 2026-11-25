@@ -2,8 +2,8 @@
  * Unified Expressive Human Speech Engine for EARTH ONE.
  * Routes all Language Center, Library Reader, and Companion speech through the
  * Gemini 3.8 Expressive TTS backend (`POST /api/ai/tts`) so every module speaks
- * with the same genuine human warmth and emotion as the Floating Live AI.
- * Falls back gracefully to GET /api/ai/tts or browser speechSynthesis only if offline.
+ * with genuine human warmth, breath, and literary emotion.
+ * Includes chunking & background prefetch for seamless gapless book narration.
  */
 
 export type SpeechModule = 'language' | 'library' | 'floating' | 'general';
@@ -28,8 +28,9 @@ export interface ExpressiveSpeakOptions {
   onError?: () => void;
 }
 
-const MAX_AUDIO_CACHE = 48;
+const MAX_AUDIO_CACHE = 72;
 const audioUrlCache = new Map<string, string>();
+const inFlightTtsFetches = new Map<string, Promise<string | null>>();
 let activeAudioEl: HTMLAudioElement | null = null;
 let activeAbortController: AbortController | null = null;
 let activePlaySeq = 0;
@@ -60,7 +61,7 @@ function cacheAudioUrl(key: string, url: string) {
     const oldestKey = audioUrlCache.keys().next().value;
     if (oldestKey) {
       const oldUrl = audioUrlCache.get(oldestKey);
-      if (oldUrl) {
+      if (oldUrl && oldUrl.startsWith('blob:')) {
         try {
           URL.revokeObjectURL(oldUrl);
         } catch {}
@@ -69,6 +70,141 @@ function cacheAudioUrl(key: string, url: string) {
     }
   }
   audioUrlCache.set(key, url);
+}
+
+/**
+ * Splits longer book passages into natural sentence-boundary segments (<= maxChunkLen)
+ * so human audiobook narration breathes naturally and transitions gaplessly.
+ */
+export function splitTextForExpressiveSpeech(raw: string, maxChunkLen = 420): string[] {
+  const cleaned = String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^[>#*\-\d.]+\s+/gm, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+  if (!cleaned) return [];
+
+  const sentences = cleaned
+    .split(/(?<=[。！？.!?\n；;])/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const chunks: string[] = [];
+  let current = '';
+
+  const pushCurrent = () => {
+    const trimmed = current.trim();
+    if (trimmed) chunks.push(trimmed);
+    current = '';
+  };
+
+  for (const sent of sentences) {
+    if (sent.length > maxChunkLen) {
+      pushCurrent();
+      // Split long clause cleanly on commas/spaces
+      const subParts = sent.split(/(?<=[，,、：:])/u).map((p) => p.trim()).filter(Boolean);
+      let subBuf = '';
+      for (const part of subParts) {
+        if ((subBuf + part).length > maxChunkLen && subBuf) {
+          chunks.push(subBuf.trim());
+          subBuf = part;
+        } else {
+          subBuf = subBuf ? `${subBuf}${part}` : part;
+        }
+      }
+      if (subBuf.trim()) {
+        for (let i = 0; i < subBuf.length; i += maxChunkLen) {
+          chunks.push(subBuf.slice(i, i + maxChunkLen).trim());
+        }
+      }
+      continue;
+    }
+
+    const sep = current ? (/[\u4e00-\u9fff\u3000-\u303f]$/.test(current) ? '' : ' ') : '';
+    if (current && current.length + sep.length + sent.length > maxChunkLen) {
+      pushCurrent();
+      current = sent;
+    } else {
+      current = current ? `${current}${sep}${sent}` : sent;
+    }
+  }
+  pushCurrent();
+  return chunks.filter(Boolean);
+}
+
+async function fetchExpressiveTtsAudioUrl(params: {
+  cleanText: string;
+  resolvedLang: 'zh' | 'en' | 'ar';
+  mod: SpeechModule;
+  emotion: SpeechEmotion;
+  voiceName?: string;
+  signal?: AbortSignal;
+}): Promise<string | null> {
+  const cacheKey = `${params.mod}:${params.emotion}:${params.voiceName || 'default'}:${params.resolvedLang}:${params.cleanText}`;
+  const cached = audioUrlCache.get(cacheKey);
+  if (cached) return cached;
+
+  const existingInFlight = inFlightTtsFetches.get(cacheKey);
+  if (existingInFlight) return existingInFlight;
+
+  const task = (async (): Promise<string | null> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (params.signal?.aborted) return null;
+      try {
+        const res = await fetch('/api/ai/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          signal: params.signal,
+          body: JSON.stringify({
+            text: params.cleanText,
+            lang: params.resolvedLang,
+            module: params.mod,
+            emotion: params.emotion,
+            voiceName: params.voiceName,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success && typeof data?.audioBase64 === 'string' && data.audioBase64.length > 64) {
+            const wavUrl = base64ToWavUrl(data.audioBase64, data.mimeType || 'audio/wav');
+            cacheAudioUrl(cacheKey, wavUrl);
+            return wavUrl;
+          }
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || params.signal?.aborted) return null;
+      }
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 180));
+      }
+    }
+    return null;
+  })().finally(() => {
+    inFlightTtsFetches.delete(cacheKey);
+  });
+
+  inFlightTtsFetches.set(cacheKey, task);
+  return task;
+}
+
+export async function prefetchExpressiveSpeech(
+  opts: Pick<ExpressiveSpeakOptions, 'text' | 'lang' | 'module' | 'emotion' | 'voiceName'>
+): Promise<void> {
+  const cleanText = String(opts.text || '').trim().slice(0, 600);
+  if (!cleanText) return;
+  const resolvedLang = normalizeLang(opts.lang, cleanText);
+  const mod: SpeechModule = opts.module || 'library';
+  const emotion: SpeechEmotion =
+    opts.emotion || (mod === 'language' ? 'warm_tutor' : mod === 'library' ? 'storyteller' : 'heartfelt');
+  await fetchExpressiveTtsAudioUrl({
+    cleanText,
+    resolvedLang,
+    mod,
+    emotion,
+    voiceName: opts.voiceName,
+  });
 }
 
 function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, resolvedLang: 'zh' | 'en' | 'ar', seq: number) {
@@ -148,8 +284,6 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
     opts.emotion || (mod === 'language' ? 'warm_tutor' : mod === 'library' ? 'storyteller' : 'heartfelt');
   const rate = typeof opts.rate === 'number' ? Math.max(0.65, Math.min(1.5, opts.rate)) : 1.0;
 
-  const cacheKey = `${mod}:${emotion}:${opts.voiceName || 'default'}:${resolvedLang}:${cleanText}`;
-
   const playUrl = (url: string): Promise<boolean> =>
     new Promise((resolve) => {
       if (seq !== activePlaySeq) {
@@ -181,40 +315,29 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
       });
     });
 
-  const cachedUrl = audioUrlCache.get(cacheKey);
-  if (cachedUrl) {
-    const ok = await playUrl(cachedUrl);
-    if (ok) return true;
-  }
-
   const controller = new AbortController();
   activeAbortController = controller;
 
   try {
-    const res = await fetch('/api/ai/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
+    const wavUrl = await fetchExpressiveTtsAudioUrl({
+      cleanText,
+      resolvedLang,
+      mod,
+      emotion,
+      voiceName: opts.voiceName,
       signal: controller.signal,
-      body: JSON.stringify({
-        text: cleanText,
-        lang: resolvedLang,
-        module: mod,
-        emotion,
-        voiceName: opts.voiceName,
-      }),
     });
-
     if (seq !== activePlaySeq) return false;
+    if (wavUrl) {
+      const ok = await playUrl(wavUrl);
+      if (ok) return true;
+    }
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.success && typeof data?.audioBase64 === 'string' && data.audioBase64.length > 64) {
-        const wavUrl = base64ToWavUrl(data.audioBase64, data.mimeType || 'audio/wav');
-        cacheAudioUrl(cacheKey, wavUrl);
-        const ok = await playUrl(wavUrl);
-        if (ok) return true;
-      }
+    // Secondary network neural voice proxy before touching browser robotic TTS
+    if (resolvedLang === 'zh' || resolvedLang === 'en') {
+      const getUrl = `/api/ai/tts?text=${encodeURIComponent(cleanText.slice(0, 200))}&lang=${resolvedLang}`;
+      const okGet = await playUrl(getUrl);
+      if (okGet) return true;
     }
   } catch (err: any) {
     if (err?.name === 'AbortError' || seq !== activePlaySeq) return false;

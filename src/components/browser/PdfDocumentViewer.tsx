@@ -3502,12 +3502,13 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                           void a.play().catch(() => {});
                           return;
                         }
-                        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                          window.speechSynthesis.cancel();
-                          const u = new SpeechSynthesisUtterance(wordCard.entry?.word || wordCard.word);
-                          u.lang = /[\u0600-\u06FF]/.test(u.text) ? 'ar-SA' : 'en-US';
-                          window.speechSynthesis.speak(u);
-                        }
+                        const wordText = wordCard.entry?.word || wordCard.word;
+                        void speakExpressively({
+                          text: wordText,
+                          lang: /[\u0600-\u06FF]/.test(wordText) ? 'ar' : /[\u4e00-\u9fff]/.test(wordText) ? 'zh' : 'en',
+                          module: 'language',
+                          emotion: 'warm_tutor',
+                        });
                       }}
                       className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer transition hover:opacity-80"
                       style={{ backgroundColor: palette.surface, color: '#0284c7' }}

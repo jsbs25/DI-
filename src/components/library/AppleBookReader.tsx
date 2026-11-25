@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
+import {
+  prefetchExpressiveSpeech,
+  speakExpressively,
+  splitTextForExpressiveSpeech,
+  stopExpressiveSpeech,
+} from '../../utils/expressiveSpeech.ts';
 import {
   BookOpen,
   Bookmark,
@@ -233,19 +238,19 @@ const FONT_STACKS: Record<
     label: '典雅宋体',
     sample: '宋',
     script: 'zh',
-    family: '"Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, "Times New Roman", serif',
+    family: '"Noto Serif SC", "Songti SC", "Source Han Serif SC", "STSong", "Lora", Georgia, serif',
   },
   sans: {
     label: '黑体无衬线',
     sample: '黑',
     script: 'zh',
-    family: '-apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif',
+    family: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
   },
   kai: {
     label: '书卷楷体',
     sample: '楷',
     script: 'zh',
-    family: '"Kaiti SC", "STKaiti", "LXGW WenKai", "BiauKai", Georgia, serif',
+    family: '"ZCOOL XiaoWei", "LXGW WenKai", "Kaiti SC", STKaiti, "Noto Serif SC", serif',
   },
   amiri: {
     label: 'Amiri 古典',
@@ -272,10 +277,10 @@ const FONT_STACKS: Record<
     family: '"IBM Plex Sans Arabic", "Cairo", sans-serif',
   },
   georgia: {
-    label: 'Georgia',
+    label: 'Lora 典藏衬线',
     sample: 'Aa',
     script: 'en',
-    family: 'Georgia, "Iowan Old Style", "Palatino Linotype", "Songti SC", serif',
+    family: '"Lora", "Cormorant Garamond", Georgia, "Iowan Old Style", "Noto Serif SC", serif',
   },
 };
 
@@ -711,6 +716,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
   // Read-Aloud
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const readAloudRunIdRef = useRef(0);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
@@ -932,12 +938,21 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           label: clean,
           sample: 'Aa',
           script: 'system' as const,
-          family: `"${clean}", "Songti SC", "Noto Naskh Arabic", Georgia, serif`,
+          family: `"${clean}", "Noto Serif SC", "Songti SC", "Noto Naskh Arabic", Georgia, serif`,
         };
       }
     }
-    return FONT_STACKS[prefs.font === 'custom' ? 'serif' : prefs.font] || FONT_STACKS.serif;
-  }, [prefs.font, prefs.customFontFamily]);
+    const chosen = FONT_STACKS[prefs.font === 'custom' ? 'serif' : prefs.font] || FONT_STACKS.serif;
+    // Automatically pair English books with literary Lora/Georgia serif when default Chinese serif is active
+    const isEnOnlyBook =
+      prefs.font === 'serif' &&
+      String(book.language || '').toLowerCase().startsWith('en') &&
+      !/[\u4e00-\u9fff\u0600-\u06FF]/.test((activeChapter?.content || '').slice(0, 180));
+    if (isEnOnlyBook) {
+      return FONT_STACKS.georgia;
+    }
+    return chosen;
+  }, [prefs.font, prefs.customFontFamily, book.language, activeChapter?.content]);
   const autoDetectedRtl = useMemo(
     () =>
       isRtlLanguage(book.language) ||
@@ -1764,38 +1779,59 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
   const handleToggleReadAloud = async (overrideText?: string) => {
     if (isSpeaking && !overrideText) {
+      readAloudRunIdRef.current += 1;
       stopSpiritSpeech();
       stopExpressiveSpeech();
       setIsSpeaking(false);
       return;
     }
-    const textToRead =
+    const rawPageText =
       overrideText?.trim() ||
       (effectiveLayout === 'scroll'
-        ? activeChapter.content.slice(0, 600)
+        ? (activeChapter.content || '').slice(0, 3200)
         : [
             ...(leftPage?.paragraphs || []),
             ...(rightPage?.paragraphs || []),
           ]
             .join('\n')
-            .slice(0, 600));
-    if (!textToRead) return;
+            .slice(0, 3200));
+    const chunks = splitTextForExpressiveSpeech(rawPageText, 420);
+    if (chunks.length === 0) return;
+
+    const runId = ++readAloudRunIdRef.current;
     setIsSpeaking(true);
     const rate = prefs.readAloudRate || 1.0;
+    const speechLang = rtl ? 'ar' : book.language || lang;
+
     try {
-      await new Promise<void>((resolve) => {
-        void speakExpressively({
-          text: textToRead,
-          lang: rtl ? 'ar' : book.language || lang,
-          module: 'library',
-          emotion: 'storyteller',
-          rate,
-          onEnd: () => resolve(),
-          onError: () => resolve(),
+      for (let i = 0; i < chunks.length; i++) {
+        if (readAloudRunIdRef.current !== runId) break;
+        const chunk = chunks[i];
+        const nextChunk = chunks[i + 1];
+        if (nextChunk) {
+          void prefetchExpressiveSpeech({
+            text: nextChunk,
+            lang: speechLang,
+            module: 'library',
+            emotion: 'storyteller',
+          });
+        }
+        await new Promise<void>((resolve) => {
+          void speakExpressively({
+            text: chunk,
+            lang: speechLang,
+            module: 'library',
+            emotion: 'storyteller',
+            rate,
+            onEnd: () => resolve(),
+            onError: () => resolve(),
+          });
         });
-      });
+      }
     } finally {
-      setIsSpeaking(false);
+      if (readAloudRunIdRef.current === runId) {
+        setIsSpeaking(false);
+      }
     }
   };
 
@@ -2444,25 +2480,41 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       );
     }
 
-    // 5. Standard Editorial Book Prose
+    // 5. Standard Editorial Book Prose & Poetic Stanza Formatting
     const hasMarkdownInlineBreak = lines.length > 1;
     const isCodeOrAsciiLead = /^([A-Za-z0-9_./\\<\[{("-]|【)/.test(normalized);
+    const avgLineLen = hasMarkdownInlineBreak
+      ? lines.reduce((acc, l) => acc + l.length, 0) / Math.max(1, lines.length)
+      : normalized.length;
+    const isPoeticVerse =
+      !paraIsArabic &&
+      /[\u4e00-\u9fff]/.test(normalized) &&
+      ((hasMarkdownInlineBreak && avgLineLen <= 26) ||
+        (!hasMarkdownInlineBreak &&
+          normalized.length <= 28 &&
+          /[，。！？；]$/.test(normalized) &&
+          !/[“”"：]/.test(normalized)));
+
     return (
       <p
         key={blockKey}
         dir={paraIsArabic ? 'rtl' : 'ltr'}
         lang={paraIsArabic ? 'ar' : undefined}
         className={`${
-          prefs.textAlign === 'justify' && !hasMarkdownInlineBreak
-            ? 'text-justify'
-            : paraIsArabic
-              ? 'text-right'
-              : 'text-left'
-        } ${paraIsArabic ? '' : 'tracking-[0.01em]'} ${hasMarkdownInlineBreak ? 'whitespace-pre-line' : ''} break-words`}
+          isPoeticVerse
+            ? 'text-left tracking-[0.04em] pl-[1em]'
+            : prefs.textAlign === 'justify' && !hasMarkdownInlineBreak
+              ? 'text-justify'
+              : paraIsArabic
+                ? 'text-right'
+                : 'text-left'
+        } ${paraIsArabic || isPoeticVerse ? '' : 'tracking-[0.015em]'} ${hasMarkdownInlineBreak ? 'whitespace-pre-line' : ''} break-words`}
         style={{
-          textIndent: !paraIsArabic && !isCodeOrAsciiLead && !hasMarkdownInlineBreak ? '2em' : undefined,
+          textIndent: !paraIsArabic && !isCodeOrAsciiLead && !hasMarkdownInlineBreak && !isPoeticVerse ? '2em' : undefined,
           unicodeBidi: paraIsArabic ? 'plaintext' : undefined,
-          fontFeatureSettings: paraIsArabic ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
+          fontFeatureSettings: paraIsArabic ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1',
+          lineBreak: !paraIsArabic ? 'strict' : undefined,
+          hangingPunctuation: !paraIsArabic ? 'allow-end' : undefined,
         }}
       >
         {renderParagraphWithHighlights(normalized, chapterAnnotations, theme.isDark)}
@@ -2480,8 +2532,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     >
       {/* Classical 3-column Sepia Running Header matching physical book spread */}
       <div
-        className="mb-5 grid grid-cols-3 items-center text-[11px] tracking-wide select-none"
-        style={{ color: theme.muted }}
+        className="mb-5 grid grid-cols-3 items-center border-b pb-2.5 text-[11px] tracking-wide select-none"
+        style={{ color: theme.muted, borderColor: `${theme.border}` }}
       >
         <span className="truncate text-start">{runningHeader}</span>
         <span className="text-center font-mono text-[10.5px] opacity-85">{pageNumLabel}</span>
@@ -2505,7 +2557,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           lineHeight: rtl ? Math.max(prefs.lineHeight, 2.3) : prefs.lineHeight,
           wordSpacing: rtl ? '0.05em' : undefined,
           letterSpacing: rtl ? '0' : prefs.letterSpacing ? `${prefs.letterSpacing}em` : undefined,
-          fontFeatureSettings: rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : undefined,
+          fontFeatureSettings: rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1',
           unicodeBidi: rtl ? 'plaintext' : undefined,
           color: theme.ink,
         }}
@@ -2513,10 +2565,13 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         {page.isChapterStart && (
           <header className="mb-7 pb-5" style={{ borderBottom: `1px solid ${theme.border}` }}>
             <div
-              className="mb-1.5 text-[11px] uppercase tracking-[0.16em]"
+              className="mb-1.5 flex items-center justify-between text-[11px] uppercase tracking-[0.16em]"
               style={{ color: theme.muted }}
             >
-              {isZh ? `第 ${chapterIndex + 1} 章` : `Chapter ${chapterIndex + 1}`}
+              <span>{isZh ? `第 ${chapterIndex + 1} 章` : `Chapter ${chapterIndex + 1}`}</span>
+              {chapterIndex === 0 && book.author && (
+                <span className="truncate max-w-[60%] normal-case tracking-normal opacity-85">{book.author}</span>
+              )}
             </div>
             <h1
               className={`font-semibold ${

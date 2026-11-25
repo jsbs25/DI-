@@ -50,7 +50,7 @@ import {
   requireAdminMiddleware,
 } from './server/oneAi/quotaAndSecurity.ts';
 import type { PrivacyMode, UnifiedContentPart, UnifiedMessage } from './server/oneAi/types.ts';
-import { getGeminiClient } from './server/geminiClient.ts';
+import { getGeminiClient, getGeminiTtsClient } from './server/geminiClient.ts';
 import {
   hasUnifiedLiveEngine,
   isGeminiModelInCooldown,
@@ -939,7 +939,7 @@ app.post('/api/boss/ai/modules/test', async (req, res) => {
   const startedAt = Date.now();
   try {
     if (moduleId === 'voice') {
-      const ai = getGeminiClient();
+      const ai = getGeminiTtsClient();
       if (!ai) {
         return res.status(503).json({ success: false, error: 'GEMINI_API_KEY 未配置，无法试听情感人声。' });
       }
@@ -959,21 +959,46 @@ app.post('/api/boss/ai/modules/test', async (req, res) => {
       let lastErr: any = null;
       for (const ttsModel of voiceSpec.ttsModels) {
         try {
-          const ttsRes = await ai.models.generateContent({
-            model: ttsModel,
-            contents: sampleText,
-            config: {
-              responseModalities: [Modality.AUDIO],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: chosenVoice },
+          let ttsRes: any;
+          try {
+            ttsRes = await ai.models.generateContent({
+              model: ttsModel,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: sampleText,
+                      speechMetadata: {
+                        style: voiceSpec.styleInstruction,
+                      },
+                    } as any,
+                  ],
                 },
-                speechMetadata: {
-                  style: voiceSpec.styleInstruction,
+              ],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: chosenVoice },
+                  },
                 },
-              } as any,
-            },
-          });
+              },
+            });
+          } catch {
+            ttsRes = await ai.models.generateContent({
+              model: ttsModel,
+              contents: [{ role: 'user', parts: [{ text: sampleText }] }],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: chosenVoice },
+                  },
+                },
+              },
+            });
+          }
           const data = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
           if (!data) continue;
           const wavBuffer = normalizeTtsAudioToSteadyWav(Buffer.from(data, 'base64'), 24000, 1);
@@ -6285,7 +6310,7 @@ app.post('/api/ai/tts', async (req, res) => {
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
   }
-  const ai = getGeminiClient();
+  const ai = getGeminiTtsClient();
   if (!ai) {
     return res.status(503).json({ success: false, error: 'GEMINI_API_KEY not configured' });
   }
@@ -6320,29 +6345,38 @@ app.post('/api/ai/tts', async (req, res) => {
     try {
       let response: any;
       try {
-        // Prefer Gemini 3.8 native speechMetadata.style for genuine heartfelt human intonation
+        // Use v1beta speechMetadata on content part per Gemini 3.8 TTS SDK specification
         response = await ai.models.generateContent({
           model: ttsModel,
-          contents: cleanText,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: expressiveSpec.styleInstruction,
+                  },
+                } as any,
+              ],
+            },
+          ],
           config: {
-            responseModalities: [Modality.AUDIO],
+            responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
                 prebuiltVoiceConfig: { voiceName: safeVoice },
               },
-              speechMetadata: {
-                style: expressiveSpec.styleInstruction,
-              },
-            } as any,
+            },
           },
         });
       } catch (metaErr: any) {
-        // Fallback smoothly with expressive director cue in prompt if speechMetadata field is rejected
+        // Fallback smoothly without speechMetadata if rejected by endpoint/tier
         response = await ai.models.generateContent({
           model: ttsModel,
-          contents: `[Delivery direction — ${expressiveSpec.styleInstruction}]\n${cleanText}`,
+          contents: [{ role: 'user', parts: [{ text: cleanText }] }],
           config: {
-            responseModalities: [Modality.AUDIO],
+            responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
                 prebuiltVoiceConfig: { voiceName: safeVoice },

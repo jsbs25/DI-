@@ -437,12 +437,12 @@ export function buildExpressiveTtsStyle(params: {
       ? 'Speak authentic, expressive Modern Standard Arabic with natural vowel cadence, warmth, and clear articulation.'
       : params.lang === 'en'
         ? 'Speak natural, heartfelt English with genuine conversational rhythm, breathing pauses, and human warmth.'
-        : 'Speak natural, heartfelt Mandarin Chinese (or match the exact language of the text) with genuine human warmth, natural intonation, and conversational breathing.';
+        : 'Speak natural, heartfelt Mandarin Chinese (or match the exact language of the text) with genuine human warmth, natural breathing pauses, gentle emotional nuance, and unhurried literary cadence.';
 
   const styleMap: Record<ExpressiveEmotionStyle, string> = {
     heartfelt: `Speak like a real close friend sitting right beside the listener — deeply genuine, warm, emotionally present, with natural inflection, gentle micro-pauses, and authentic human feeling. Never sound robotic or flat. ${langHint}`,
     warm_tutor: `Speak like a deeply encouraging, warm, soulful native language coach who genuinely cares about the learner — clear, melodic, affectionate, with natural smile in the voice and expressive phrasing so every word feels alive. ${langHint}`,
-    storyteller: `Speak like an intimate, expressive literary narrator reading aloud by warm lamplight — rich emotional depth, thoughtful pacing, subtle rises and falls in tone, bringing every sentence to life with sincerity. ${langHint}`,
+    storyteller: `Read like an accomplished, deeply expressive human audiobook narrator by warm lamplight — natural conversational breath, sincere warmth, delicate pauses at commas and clauses, subtle emotional rises and falls matching the literary mood, never stiff or mechanical. ${langHint}`,
     lively: `Speak with bright, genuine enthusiasm, radiant smile, and vivid conversational energy — lively, natural, uplifting, and emotionally engaging. ${langHint}`,
     gentle: `Speak in a soft, soothing, deeply empathetic human voice — calm, tender, reassuring, and sincerely comforting without sounding sleepy or monotone. ${langHint}`,
   };

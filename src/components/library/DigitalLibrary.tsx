@@ -2152,7 +2152,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   const sortedHomeCatalogBooks = useMemo(() => {
     let list = [...visibleHomeCatalogBooks];
-    if (catalogSort === 'ebook_only') {
+    if (catalogSort === 'curated') {
+      const langRank = (b: Book): number => {
+        const lang = String(b.language || '').toLowerCase();
+        const title = String(b.title || '');
+        if (lang.startsWith('zh') || /[\u4e00-\u9fff]/.test(title)) return 0;
+        if (lang.startsWith('ar') || /[\u0600-\u06FF]/.test(title)) return 1;
+        return 2;
+      };
+      list.sort((a, b) => langRank(a) - langRank(b));
+    } else if (catalogSort === 'ebook_only') {
       list = list.filter((b) => b.formatType === 'text' || b.formatType === 'epub');
     } else if (catalogSort === 'pdf_only') {
       list = list.filter((b) => b.formatType === 'pdf');

@@ -30,8 +30,8 @@ export interface DailyCuratedBookItem {
   description: string;
   source: string;
   sourceUrl: string;
+  pdfUrl: string;
   embedUrl?: string;
-  pdfUrl?: string;
   textUrl?: string;
   epubUrl?: string;
   identifier?: string;
@@ -72,16 +72,23 @@ export interface DailyLibraryCatalogSnapshot {
 }
 
 const DAILY_CATALOG_PATH = path.resolve(process.cwd(), 'data', 'daily_library_catalog.json');
-const CATALOG_VERSION = 2;
+const CATALOG_VERSION = 4;
 export const MIN_BOOKS_PER_DISCIPLINE = 50;
-export const TARGET_BOOKS_PER_DISCIPLINE = 56;
+export const TARGET_BOOKS_PER_DISCIPLINE = 54;
 export const TARGET_BOOKS_PER_EXHIBITION = 24;
+const MAX_ENGLISH_PER_DISCIPLINE = 4;
+const MAX_ENGLISH_PER_EXHIBITION = 2;
+
+const PDF_FORMAT_FILTER = 'format:("Text PDF" OR "Additional Text PDF" OR "Image Container PDF") AND mediatype:(texts)';
+const AR_LANG_FILTER = 'language:(Arabic OR ara)';
+const ZH_LANG_FILTER = 'language:(Chinese OR chi OR zho)';
 
 interface DisciplineSpec {
   id: DisciplineId;
   label: string;
-  olSlugs: string[];
-  iaQueries: string[];
+  arQueries: string[];
+  zhQueries: string[];
+  enQueries: string[];
   defaultThemes: string[];
 }
 
@@ -89,58 +96,130 @@ const DISCIPLINE_SPECS: DisciplineSpec[] = [
   {
     id: 'literature',
     label: '文学与艺术',
-    olSlugs: ['literature', 'classic_literature', 'poetry', 'drama', 'world_literature', 'fiction', 'literary_criticism'],
-    iaQueries: ['world literature classics', 'classic poetry drama essays', 'modern fiction masterpiece'],
-    defaultThemes: ['世界文学黄金时代与跨语种经典', '诗学传统、戏剧结构与叙事艺术', '近代小说与散文美学精选'],
+    arQueries: [
+      'title:(أدب OR شعر OR رواية OR ديوان OR قصص OR بيان OR كتاب)',
+      'subject:(Arabic literature OR Arabic poetry OR الأدب العربي OR الشعر)',
+      'title:(البلاغة OR المقامات OR ألف ليلة OR الأدب)',
+    ],
+    zhQueries: [
+      'title:(文学 OR 小说 OR 诗歌 OR 散文 OR 红楼 OR 水浒 OR 鲁迅 OR 唐诗)',
+      'title:(美学 OR 艺术 OR 书画 OR 诗词 OR 文集 OR 戏曲 OR 词选)',
+      'title:(诗集 OR 名著 OR 宋词 OR 元曲 OR 古文 OR 赋 OR 传记文学)',
+    ],
+    enQueries: ['subject:(world literature classics) AND format:("Text PDF")'],
+    defaultThemes: ['中文古典诗词、小说与中国文学名著精萃', '东西方叙事文学与书画美学典藏书单', '跨语种诗学、散文与经典文艺原典'],
   },
   {
     id: 'history',
     label: '历史与文明',
-    olSlugs: ['history', 'world_history', 'ancient_history', 'ancient_civilization', 'modern_history', 'renaissance'],
-    iaQueries: ['world history civilizations', 'ancient empires chronicles', 'historical biography archives'],
-    defaultThemes: ['人类大历史与文明交汇之路', '古代帝国兴衰与丝路编年史', '近现代转型与世界史料选萃'],
+    arQueries: [
+      'title:(تاريخ OR حضارة OR سيرة OR دول OR ملوك OR فتح OR بغداد OR الأندلس)',
+      'subject:(Islamic history OR Arab history OR تاريخ العرب OR الحضارة)',
+      'title:(أخبار OR رحلة OR معجم البلدان OR طبقات)',
+    ],
+    zhQueries: [
+      'title:(历史 OR 史记 OR 通史 OR 文明 OR 朝代 OR 传记 OR 汉书 OR 资治)',
+      'title:(考古 OR 丝绸之路 OR 文化史 OR 世界史 OR 春秋 OR 左传)',
+      'title:(中国史 OR 断代史 OR 编年 OR 史料 OR 民国 OR 唐史 OR 明史)',
+    ],
+    enQueries: ['subject:(world history civilization) AND format:("Text PDF")'],
+    defaultThemes: ['二十四史、中华编年史与世界文明互鉴', '丝绸之路城市史与古代帝国兴衰典籍', '世界历史原典与跨文明史料汉语精选'],
   },
   {
     id: 'philosophy',
     label: '哲学与思想',
-    olSlugs: ['philosophy', 'ethics', 'logic', 'metaphysics', 'ancient_philosophy', 'political_philosophy'],
-    iaQueries: ['classical philosophy ethics', 'metaphysics logic philosophy', 'stoicism political philosophy'],
-    defaultThemes: ['存在、理性与古典形而上学谱系', '东西方伦理学与公共哲学经典', '逻辑学、认识论与人类思辨史'],
+    arQueries: [
+      'title:(فلسفة OR منطق OR فكر OR أخلاق OR ابن سينا OR ابن رشد OR الغزالي OR الفارابي)',
+      'subject:(Arabic philosophy OR Islamic philosophy OR فلسفة OR منطق)',
+      'title:(العقل OR الحكمة OR النفس OR المعرفة)',
+    ],
+    zhQueries: [
+      'title:(哲学 OR 道德经 OR 庄子 OR 论语 OR 孟子 OR 易经 OR 理学 OR 思想)',
+      'title:(伦理学 OR 逻辑学 OR 形而上学 OR 儒家 OR 道家 OR 荀子 OR 墨子)',
+      'title:(心学 OR 阳明 OR 思想史 OR 诸子 OR 美学思想 OR 辩证法)',
+    ],
+    enQueries: ['subject:(classical philosophy ethics) AND format:("Text PDF")'],
+    defaultThemes: ['先秦诸子、宋明理学与中外哲学对话', '理性、伦理学与东西方古典形而上学', '认识论、逻辑与人文思辨中文典籍'],
   },
   {
     id: 'science',
     label: '科学与技术',
-    olSlugs: ['science', 'physics', 'astronomy', 'mathematics', 'biology', 'chemistry', 'earth_sciences'],
-    iaQueries: ['astronomy physics natural science', 'mathematics principles scientific discovery', 'biology evolution chemistry'],
-    defaultThemes: ['宇宙学、天体物理与数学原理', '生命演化、博物志与自然科学史', '实验科学方法论与工程奇观'],
+    arQueries: [
+      'title:(الفيزياء OR الرياضيات OR الكيمياء OR الطب OR الفلك OR علم OR الهندسة OR الأحياء)',
+      'subject:(science OR mathematics OR medicine OR physics OR astronomy)',
+      'title:(العلوم OR الطبيعة OR الخوارزمي OR المناظر OR الجبر)',
+    ],
+    zhQueries: [
+      'title:(科学 OR 物理 OR 数学 OR 化学 OR 天文 OR 生物 OR 医学 OR 几何)',
+      'title:(自然科学 OR 工程 OR 相对论 OR 量子 OR 力学 OR 微积分)',
+      'title:(本草 OR 农书 OR 天工 OR 历算 OR 光学 OR 电磁 OR 植物)',
+    ],
+    enQueries: ['subject:(astronomy physics mathematics) AND format:("Text PDF")'],
+    defaultThemes: ['中国古典科技典籍与现代自然科学全书', '天文、物理、医学与数理公理中文PDF典藏', '科学革命文献与实验方法论总汇'],
   },
   {
     id: 'religion',
     label: '古代典籍与人文',
-    olSlugs: ['religion', 'mythology', 'classical_studies', 'cultural_studies', 'anthropology', 'ethics'],
-    iaQueries: ['comparative mythology world cultures', 'ancient classical humanities manuscripts', 'anthropology cultural traditions'],
-    defaultThemes: ['比较神话学与人类早期文化记忆', '世界古代礼俗、典章与人文研究', '人类学视野下的跨文明对话'],
+    arQueries: [
+      'title:(الحضارة OR التراث OR الفكر OR الأساطير OR الإنسان OR الثقافة OR الأديان)',
+      'subject:(civilization OR heritage OR culture OR comparative humanities)',
+      'title:(الموسوعة OR المعرفة OR الاجتماع OR العمران)',
+    ],
+    zhQueries: [
+      'title:(古代 OR 古典 OR 神话 OR 礼记 OR 传统 OR 民俗 OR 文化 OR 人文)',
+      'title:(经传 OR 注疏 OR 训诂 OR 典籍 OR 诗经 OR 楚辞 OR 山海经)',
+      'title:(古籍 OR 国学 OR 四书 OR 五经 OR 礼仪 OR 宗族 OR 人类学)',
+    ],
+    enQueries: ['subject:(comparative mythology classical studies) AND format:("Text PDF")'],
+    defaultThemes: ['中华古代典籍、古籍注疏与比较人文总录', '礼俗典章、神话学与文化人类学中文精选', '古典人文遗产与中国古籍校注汇览'],
   },
   {
     id: 'islamic_studies',
     label: '阿拉伯语古典文献',
-    olSlugs: ['arabic', 'arabic_literature', 'middle_east', 'history_of_ideas', 'philosophy'],
-    iaQueries: ['arabic literature classical texts', 'ibn khaldun sibawayh arabic grammar', 'arabic manuscripts lexicon'],
-    defaultThemes: ['阿拉伯古典辞书、修辞与语法学', '地中海与丝路学者手稿典藏', '阿语历史文献与古典诗文汇编'],
+    arQueries: [
+      'title:(معجم OR قاموس OR لسان العرب OR شرح OR كتاب OR رسالة OR مقدمة)',
+      'title:(نحو OR صرف OR سيبويه OR البخاري OR الطبري OR الجاحظ)',
+      'title:(تفسير OR حديث OR فقه OR أصول)',
+    ],
+    zhQueries: [
+      'title:(阿拉伯 OR 伊斯兰 OR 回族 OR 丝绸之路 OR 古兰 OR 西域 OR 波斯)',
+      'title:(敦煌 OR 吐鲁番 OR 中亚 OR 泉州 OR 海上丝路 OR 回教)',
+      'title:(中东 OR 西亚 OR 阿语 OR 天方 OR 郑和 OR 波斯语)',
+    ],
+    enQueries: ['title:(Arabic grammar lexicon) AND format:("Text PDF")'],
+    defaultThemes: ['汉阿丝路文明交流与西域古典文献全卷', '阿拉伯古典辞书、文法与中阿历史典藏', '中阿双语经典文献原版扫描精选'],
   },
   {
     id: 'education',
     label: '教育与语言',
-    olSlugs: ['education', 'linguistics', 'pedagogy', 'rhetoric', 'language_arts', 'teaching'],
-    iaQueries: ['linguistics language pedagogy', 'rhetoric grammar education classics', 'study skills critical thinking'],
-    defaultThemes: ['语言学理论、修辞与多语习得', '教育哲学与博雅通识治学方法', '跨文化沟通与学术写作指南'],
+    arQueries: [
+      'title:(تعليم OR لغة OR نحو OR تربية OR معجم OR قواعد OR إملاء OR قراءة)',
+      'subject:(Arabic language OR grammar OR education OR تربية OR تعليم)',
+      'title:(تعلّم OR اللغة العربية OR الصرف OR الألفية)',
+    ],
+    zhQueries: [
+      'title:(教育 OR 语言学 OR 语法 OR 词典 OR 辞典 OR 汉字 OR 说文 OR 教材)',
+      'title:(三字经 OR 弟子规 OR 千字文 OR 写作 OR 修辞 OR 尔雅 OR 声韵)',
+      'title:(汉语 OR 国语 OR 教学 OR 书法 OR 训诂 OR 文字学 OR 文学史)',
+    ],
+    enQueries: ['subject:(education linguistics rhetoric) AND format:("Text PDF")'],
+    defaultThemes: ['汉语语言学、说文训诂与中华治学教育全书', '辞书文法、修辞写作与博雅教育精选', '跨语种学习与经典蒙学原版文献'],
   },
   {
     id: 'computer_science',
     label: '计算与 AI',
-    olSlugs: ['computer_science', 'artificial_intelligence', 'programming', 'algorithms', 'mathematics', 'information_theory'],
-    iaQueries: ['computer science algorithms computation', 'artificial intelligence cybernetics', 'programming software engineering'],
-    defaultThemes: ['算法基石、图灵机与可计算性理论', '人工智能、控制论与机器智能史', '现代系统架构与软件工程典籍'],
+    arQueries: [
+      'title:(برمجة OR حاسوب OR كمبيوتر OR ذكاء OR خوارزميات OR شبكات OR معلوماتية OR بايثون)',
+      'subject:(computer OR programming OR software OR technology)',
+      'title:(الأمن السيبراني OR قواعد البيانات OR الحاسبات OR الإلكترونيات)',
+    ],
+    zhQueries: [
+      'title:(计算机 OR 编程 OR 算法 OR 人工智能 OR 软件 OR 数据库 OR 网络 OR Python)',
+      'title:(深度学习 OR 机器学习 OR 微型计算机 OR 程序设计 OR 操作系统 OR 编译)',
+      'title:(数据结构 OR 信息 OR 电子 OR 数字 OR 智能 OR 信息学 OR 软件工程)',
+    ],
+    enQueries: ['subject:(computer science artificial intelligence) AND format:("Text PDF")'],
+    defaultThemes: ['中文计算机科学、算法与人工智能原版教程', '系统架构、编程语言与数据科学PDF精选', '机器学习、控制论与数字技术中文典藏'],
   },
 ];
 
@@ -149,8 +228,9 @@ interface ExhibitionSpec {
   title: string;
   subtitle: string;
   bannerKey: DailyExhibitionCatalog['bannerKey'];
-  olSlugs: string[];
-  iaQueries: string[];
+  arQuery: string;
+  zhQuery: string;
+  enQuery: string;
   category: DisciplineId;
   defaultNote: string;
 }
@@ -159,47 +239,50 @@ const EXHIBITION_SPECS: ExhibitionSpec[] = [
   {
     id: 'exhibition_civilizations',
     title: '东西方文明与思想史典藏',
-    subtitle: '伦理、治道、形而上学与世界文明转折节点',
+    subtitle: '先秦诸子、中华史籍与世界文明思想原版 PDF 展厅',
     bannerKey: 'grand_reading_room',
-    olSlugs: ['political_philosophy', 'stoicism', 'ancient_philosophy', 'ethics'],
-    iaQueries: ['plato aristotle confucius philosophy civilization', 'stoic philosophy meditations republic'],
+    arQuery: 'title:(مقدمة OR حضارة OR فلسفة OR تاريخ الفكر)',
+    zhQuery: 'title:(道德经 OR 论语 OR 庄子 OR 史记 OR 文明 OR 哲学 OR 通史)',
+    enQuery: 'subject:(political philosophy civilization) AND format:("Text PDF")',
     category: 'philosophy',
-    defaultNote: '今日由 AI 策展官从东西方轴心时代至近现代思想档案中遴选，聚焦政治哲学、伦理秩序与跨文明对话。',
+    defaultNote: '今日聚焦中文思想史与东西方文明对话原版 PDF，辅以阿拉伯与世界经典，均可一键直读全本 PDF。',
   },
   {
     id: 'exhibition_arabic_silkroad',
-    title: '阿拉伯语与丝路古典写本特展',
-    subtitle: '丝路手稿、词源训诂与中亚阿拉伯古典文献全集',
+    title: '丝路文明与跨语种古典写本特展',
+    subtitle: '西域敦煌史料、中阿交流典籍与丝路古典 PDF 专馆',
     bannerKey: 'manuscripts',
-    olSlugs: ['arabic', 'arabic_literature', 'middle_east_history', 'arabic_poetry'],
-    iaQueries: ['kitab arabic manuscript al-ghazali ibn sina', 'arabic lexicon grammar literature'],
+    arQuery: 'title:(لسان OR ديوان OR الجاحظ OR الأندلس OR رحلة)',
+    zhQuery: 'title:(丝绸之路 OR 西域 OR 敦煌 OR 阿拉伯 OR 中亚 OR 波斯 OR 西行)',
+    enQuery: 'subject:(silk road manuscripts) AND format:("Text PDF")',
     category: 'islamic_studies',
-    defaultNote: '今日由 AI 策展官从开放古典文献库检索精选阿拉伯语手稿、古典辞书与丝路历史写本，直连真实馆藏封面与阅览入口。',
+    defaultNote: '以中文丝路西域史料与中阿跨文明写本为主轴，每日轮换不同时期与地域馆藏。',
   },
   {
     id: 'exhibition_science_frontier',
     title: '科学星图与前沿探索特展',
-    subtitle: '天体物理、数学原理、控制论与人工智能里程碑',
+    subtitle: '数理天文、计算智能与现代工程技术中文 PDF 特展',
     bannerKey: 'scholarly_atlas',
-    olSlugs: ['astronomy', 'history_of_science', 'artificial_intelligence', 'physics'],
-    iaQueries: ['astronomy newton euclid galileo science', 'turing cybernetics computing intelligence'],
+    arQuery: 'title:(الفيزياء OR الرياضيات OR الفلك OR البرمجة OR الحاسوب)',
+    zhQuery: 'title:(物理 OR 数学 OR 天文 OR 计算机 OR 人工智能 OR 算法 OR 科学)',
+    enQuery: 'subject:(astronomy artificial intelligence) AND format:("Text PDF")',
     category: 'science',
-    defaultNote: '今日由 AI 策展官精选近代科学革命以来的天文星图、数理公理与人工智能奠基文本，每日零点自动轮换更新。',
+    defaultNote: '精选中文数理科学典籍、天文学与计算智能原版 PDF，兼具历史深度与前沿视野。',
   },
   {
     id: 'exhibition_world_aesthetics',
     title: '世界文学、诗学与艺术典藏',
-    subtitle: '跨国界诗歌、建筑美学、叙事名作与艺术图典',
+    subtitle: '中华诗词散文、书画美学与世界文学名著 PDF 馆',
     bannerKey: 'world_aesthetics',
-    olSlugs: ['fine_arts', 'poetry', 'aesthetics', 'architecture'],
-    iaQueries: ['world poetry classics literary art', 'architecture aesthetics renaissance art book'],
+    arQuery: 'title:(شعر OR ديوان OR رواية OR أدب OR قصيدة)',
+    zhQuery: 'title:(诗词 OR 文学 OR 小说 OR 散文 OR 艺术 OR 书画 OR 红楼 OR 唐诗)',
+    enQuery: 'subject:(poetry aesthetics) AND format:("Text PDF")',
     category: 'literature',
-    defaultNote: '今日由 AI 策展官策展全球诗歌、视觉艺术与经典叙事长卷，带来每日焕新的世界美学书单。',
+    defaultNote: '每日自动策展汉语诗词散文与世界美学名著原版 PDF，带来不重样的审美阅读体验。',
   },
 ];
 
 export function getTodayDateKey(date = new Date()): string {
-  // Use Asia/Shanghai (UTC+8) calendar date so midnight rotation matches Chinese day boundary
   const shanghaiMs = date.getTime() + 8 * 60 * 60 * 1000;
   return new Date(shanghaiMs).toISOString().slice(0, 10);
 }
@@ -224,101 +307,129 @@ function normalizeCoverUrl(raw?: string | null): string {
 function dedupeTitleKey(title: string): string {
   return String(title || '')
     .toLowerCase()
-    .replace(/[《》「」『』"'.,:;!?()[\]\-—·]/g, ' ')
+    .replace(/[《》「」『』"'.,:;!?()[\]\-—·_]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 90);
+    .slice(0, 80);
 }
 
-async function fetchOpenLibrarySubjectWithCovers(
-  slug: string,
-  limit: number,
-  offset: number,
-  category: DisciplineId,
-  dateKey: string,
-  dailyThemeTag?: string
-): Promise<DailyCuratedBookItem[]> {
-  try {
-    const cleanSlug = encodeURIComponent(slug.toLowerCase().replace(/[^a-z0-9_-]/g, '_'));
-    const url = `https://openlibrary.org/subjects/${cleanSlug}.json?limit=${Math.min(100, limit)}&offset=${Math.max(0, offset)}`;
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'EarthOne/1.0 (world-library-curator)', Accept: 'application/json' },
-      signal: AbortSignal.timeout(6500),
-    });
-    if (!res.ok) return [];
-    const data: any = await res.json();
-    const works: any[] = Array.isArray(data?.works) ? data.works : [];
-    const out: DailyCuratedBookItem[] = [];
-    for (const w of works) {
-      const coverId = Number(w?.cover_id);
-      if (!Number.isFinite(coverId) || coverId <= 0) continue;
-      const title = String(w?.title || '').trim();
-      if (!title || title.length < 2) continue;
-      const key = String(w?.key || '');
-      const olid = key.replace(/^\/works\//, '').trim() || String(coverId);
-      const authors = Array.isArray(w?.authors)
-        ? w.authors
-            .map((a: any) => String(a?.name || '').trim())
-            .filter(Boolean)
-            .slice(0, 2)
-            .join(', ')
-        : '';
-      const iaId = Array.isArray(w?.ia) && w.ia[0] ? String(w.ia[0]).trim() : '';
-      const subjects = Array.isArray(w?.subject)
-        ? w.subject
-            .map((s: any) => String(s || '').trim())
-            .filter((s: string) => s.length > 1 && s.length < 40)
-            .slice(0, 3)
-            .join(' · ')
-        : '';
-      const coverImage = `https://covers.openlibrary.org/b/id/${coverId}-M.jpg?default=false`;
-      out.push({
-        id: `daily_ol_${olid}`,
-        title,
-        author: authors || 'Open Library 收录作者',
-        category,
-        language: /[\u0600-\u06FF]/.test(title) ? 'ar' : /[\u4e00-\u9fff]/.test(title) ? 'zh' : 'en',
-        year: w?.first_publish_year ? String(w.first_publish_year) : undefined,
-        coverImage,
-        description: subjects
-          ? `学科标签：${subjects}${iaId ? ' · 支持站内在线全本扫描阅览与导入' : ''}`
-          : iaId
-            ? 'Open Library × Internet Archive 真实馆藏，支持在线阅读'
-            : 'Open Library 全球馆藏书目（含真实馆藏封面）',
-        source: iaId ? 'Internet Archive · Open Library' : 'Open Library',
-        sourceUrl: key ? `https://openlibrary.org${key}` : `https://openlibrary.org/search?q=${encodeURIComponent(title)}`,
-        embedUrl: iaId ? `https://archive.org/embed/${encodeURIComponent(iaId)}` : undefined,
-        identifier: iaId || undefined,
-        externalId: iaId || olid,
-        connectorId: iaId ? 'archive' : 'openlibrary',
-        canImport: Boolean(iaId),
-        dailyThemeTag,
-        dailyDateKey: dateKey,
-      });
-    }
-    return out;
-  } catch {
-    return [];
+function isReadableTitle(title: string): boolean {
+  const t = String(title || '').trim();
+  if (t.length < 2) return false;
+  if (/^[\d\s._\-/()]+$/.test(t)) return false;
+  if (/^(untitled|test|book|pdf|file|document)$/i.test(t)) return false;
+  return true;
+}
+
+function detectDocLanguage(title: string, rawLang?: unknown, forcedHint?: 'ar' | 'zh' | 'en'): 'ar' | 'zh' | 'en' {
+  if (/[\u0600-\u06FF]/.test(title)) return 'ar';
+  if (/[\u4e00-\u9fff]/.test(title)) return 'zh';
+  const langNorm = String(Array.isArray(rawLang) ? rawLang[0] : rawLang || '').toLowerCase();
+  if (/arab|ara/.test(langNorm)) return 'ar';
+  if (/chin|chi|zho/.test(langNorm)) return 'zh';
+  return forcedHint || 'en';
+}
+
+export function buildIaPdfStreamUrl(identifier: string, file?: string, title?: string): string {
+  const qs = new URLSearchParams();
+  qs.set('identifier', identifier);
+  if (file) qs.set('file', file);
+  if (title) qs.set('title', title.slice(0, 80));
+  return `/api/library/ia-pdf-stream?${qs.toString()}`;
+}
+
+// Cache resolved Archive.org PDF filenames in memory so repeat stream calls respond immediately
+const resolvedIaPdfFileCache = new Map<string, string>();
+
+function selectBestPdfFilename(files: any[]): string | null {
+  const allPdfs = files.filter(
+    (f) =>
+      typeof f?.name === 'string' &&
+      /\.pdf$/i.test(f.name) &&
+      !/encrypted/i.test(String(f.format || '')) &&
+      Number(f.size || 0) > 20 * 1024
+  );
+  if (allPdfs.length === 0) return null;
+
+  const isCoverLike = (name: string): boolean => {
+    const base = name.split('/').pop() || name;
+    return (
+      /^0{2,}[_\-.\s]/i.test(base) ||
+      /^0+\.pdf$/i.test(base) ||
+      /(^|[_\-.\s])(cover|ghilaf|front|titlepage|wagheha|fihris_00|00_cover)([_\-.\s.]|$)/i.test(base)
+    );
+  };
+
+  const maxPdfSize = Math.max(...allPdfs.map((f) => Number(f.size || 0)));
+  const contentPdfs = allPdfs.filter((f) => {
+    if (isCoverLike(String(f.name || ''))) return false;
+    if (maxPdfSize > 2.5 * 1024 * 1024 && Number(f.size || 0) < 600 * 1024) return false;
+    return true;
+  });
+
+  const candidates = contentPdfs.length > 0 ? contentPdfs : allPdfs;
+  const nonDupText = candidates.filter((f) => !/_text\.pdf$/i.test(String(f.name || '')));
+  const pool = nonDupText.length > 0 ? nonDupText : candidates;
+  pool.sort((a, b) =>
+    String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  const hasNumberedVolumes =
+    pool.length > 1 &&
+    pool.some((f) => /^(0?1|vol|juz|part|p0?1)[_\-.\s]/i.test(String(f.name || '').split('/').pop() || ''));
+
+  const chosen = hasNumberedVolumes
+    ? pool[0]
+    : [...pool].sort((a, b) => Number(b.size || 0) - Number(a.size || 0))[0];
+
+  return chosen?.name ? String(chosen.name) : null;
+}
+
+export async function resolveBestArchivePdfFile(identifier: string): Promise<string | null> {
+  const id = String(identifier || '').trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(id)) return null;
+  if (resolvedIaPdfFileCache.has(id)) {
+    return resolvedIaPdfFileCache.get(id) || null;
   }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 350));
+      const res = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}/files`, {
+        headers: { 'User-Agent': 'EarthOne/1.0 (world-library-curator)' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.status === 429 || res.status >= 500) continue;
+      if (!res.ok) {
+        resolvedIaPdfFileCache.set(id, '');
+        return null;
+      }
+      const data: any = await res.json();
+      const files: any[] = Array.isArray(data?.result) ? data.result : [];
+      const best = selectBestPdfFilename(files);
+      resolvedIaPdfFileCache.set(id, best || '');
+      return best;
+    } catch {
+      // retry transient timeout/network error
+    }
+  }
+  return null;
 }
 
-async function fetchInternetArchiveBooksWithCovers(
-  query: string,
+async function fetchArchivePdfCandidates(
+  fullQuery: string,
   rows: number,
   page: number,
   sortMode: string,
   category: DisciplineId,
   dateKey: string,
+  forcedLang?: 'ar' | 'zh' | 'en',
   dailyThemeTag?: string
 ): Promise<DailyCuratedBookItem[]> {
   try {
-    const cleanQ = query.trim();
-    if (!cleanQ) return [];
-    const iaQ = `(${cleanQ}) AND mediatype:(texts)`;
-    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(iaQ)}&fl[]=identifier,title,creator,year,language,description,subject&sort[]=${encodeURIComponent(sortMode)}&rows=${Math.min(50, rows)}&page=${Math.max(1, page)}&output=json`;
+    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(fullQuery)}&fl[]=identifier,title,creator,year,language,description,subject&sort[]=${encodeURIComponent(sortMode)}&rows=${Math.min(80, rows)}&page=${Math.max(1, page)}&output=json`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'EarthOne/1.0 (world-library-curator)', Accept: 'application/json' },
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(11000),
     });
     if (!res.ok) return [];
     const data: any = await res.json();
@@ -326,18 +437,22 @@ async function fetchInternetArchiveBooksWithCovers(
     const out: DailyCuratedBookItem[] = [];
     for (const d of docs) {
       const identifier = String(d?.identifier || '').trim();
-      if (!identifier) continue;
+      if (!/^[A-Za-z0-9._-]+$/.test(identifier)) continue;
       const rawTitle = Array.isArray(d?.title) ? d.title[0] : d?.title;
       const title = String(rawTitle || '').trim();
-      if (!title || title.length < 2) continue;
+      if (!isReadableTitle(title)) continue;
+      const detectedLang = detectDocLanguage(title, d?.language, forcedLang);
+      if (forcedLang === 'ar' && detectedLang !== 'ar' && !/[\u0600-\u06FF]/.test(title)) {
+        // Still allow if metadata genuinely says Arabic, otherwise skip noise
+        const rawL = String(Array.isArray(d?.language) ? d.language[0] : d?.language || '').toLowerCase();
+        if (!/arab|ara/.test(rawL)) continue;
+      }
+      if (forcedLang === 'zh' && detectedLang !== 'zh' && !/[\u4e00-\u9fff]/.test(title)) {
+        const rawL = String(Array.isArray(d?.language) ? d.language[0] : d?.language || '').toLowerCase();
+        if (!/chin|chi|zho/.test(rawL)) continue;
+      }
+
       const authorRaw = Array.isArray(d?.creator) ? d.creator[0] : d?.creator;
-      const langRaw = Array.isArray(d?.language) ? d.language[0] : d?.language;
-      const langNorm = String(langRaw || '').toLowerCase();
-      const lang = /arab|ar/.test(langNorm) || /[\u0600-\u06FF]/.test(title)
-        ? 'ar'
-        : /chin|zh/.test(langNorm) || /[\u4e00-\u9fff]/.test(title)
-          ? 'zh'
-          : 'en';
       const coverImage = `https://archive.org/services/img/${encodeURIComponent(identifier)}`;
       const subj = Array.isArray(d?.subject)
         ? d.subject.slice(0, 3).join(' · ')
@@ -348,18 +463,25 @@ async function fetchInternetArchiveBooksWithCovers(
       out.push({
         id: `daily_ia_${identifier}`,
         title,
-        author: authorRaw ? String(authorRaw).trim() : 'Internet Archive 馆藏文献',
+        author: authorRaw
+          ? String(authorRaw).trim()
+          : detectedLang === 'ar'
+            ? 'مكتبة العالم الرقمية'
+            : detectedLang === 'zh'
+              ? '世界数字图书馆藏'
+              : 'Internet Archive',
         category,
-        language: lang,
+        language: detectedLang,
         year: d?.year ? String(d.year).slice(0, 12) : undefined,
         coverImage,
         description: descRaw
           ? String(descRaw).replace(/<[^>]+>/g, '').trim().slice(0, 180)
           : subj
             ? `主题：${subj}`
-            : 'Internet Archive 原版扫描书籍（支持站内阅览与全本导入）',
+            : '原版扫描 PDF 全书，点击即可在站内 PDF 阅读器直接打开阅读。',
         source: 'Internet Archive',
         sourceUrl: `https://archive.org/details/${encodeURIComponent(identifier)}`,
+        pdfUrl: buildIaPdfStreamUrl(identifier, undefined, title),
         embedUrl: `https://archive.org/embed/${encodeURIComponent(identifier)}`,
         identifier,
         externalId: identifier,
@@ -375,18 +497,49 @@ async function fetchInternetArchiveBooksWithCovers(
   }
 }
 
+/** Batch-verify up to N items in bounded concurrency so every kept item has an exact real non-encrypted .pdf file */
+async function verifyItemsHaveRealPdf(
+  candidates: DailyCuratedBookItem[],
+  maxDesired: number,
+  concurrency = 20
+): Promise<DailyCuratedBookItem[]> {
+  const verified: DailyCuratedBookItem[] = [];
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < candidates.length && verified.length < maxDesired) {
+      const idx = cursor++;
+      const item = candidates[idx];
+      if (!item) break;
+      if (!item.identifier) {
+        if (item.pdfUrl) verified.push(item);
+        continue;
+      }
+      const bestFile = await resolveBestArchivePdfFile(item.identifier);
+      if (!bestFile) continue;
+      verified.push({
+        ...item,
+        pdfUrl: buildIaPdfStreamUrl(item.identifier, bestFile, item.title),
+      });
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, candidates.length)) }, () => worker()));
+  return verified.slice(0, maxDesired);
+}
+
 interface AiCurationPlan {
   aiCurated: boolean;
   aiDigest: string;
-  disciplineQueries: Partial<Record<DisciplineId, { theme: string; extraQuery: string }>>;
-  exhibitionNotes: Partial<Record<ExhibitionId, { note: string; extraQuery: string }>>;
+  disciplineQueries: Partial<Record<DisciplineId, { theme: string; arQuery: string; zhQuery: string }>>;
+  exhibitionNotes: Partial<Record<ExhibitionId, { note: string }>>;
 }
 
 async function generateDailyAiCurationPlan(dateKey: string): Promise<AiCurationPlan> {
   const daySeed = getDaySeed(dateKey);
   const fallback: AiCurationPlan = {
     aiCurated: false,
-    aiDigest: `世界图书馆今日（${dateKey}）已按学科与特藏展厅完成轮换编目，每门学科不少于 ${MIN_BOOKS_PER_DISCIPLINE} 部带真实封面的全球原著与学术文献。`,
+    aiDigest: `世界图书馆今日（${dateKey}）以中文典籍与原版 PDF 为核心主体（80%+ 中文书目，少量阿/英精选）完成每日轮换，8 大学科均配备 50+ 部真实封面直读典籍。`,
     disciplineQueries: {},
     exhibitionNotes: {},
   };
@@ -394,10 +547,10 @@ async function generateDailyAiCurationPlan(dateKey: string): Promise<AiCurationP
   try {
     const prompt = [
       `今天日期是 ${dateKey}（轮换种子 ${daySeed % 997}）。你是世界数字图书馆的首席 AI 编目与策展专家。`,
-      `请为今天自动轮换以下 8 个学科（literature, history, philosophy, science, religion, islamic_studies, education, computer_science）和 4 个特藏展厅（exhibition_civilizations, exhibition_arabic_silkroad, exhibition_science_frontier, exhibition_world_aesthetics）规划“今日主题关键词”与“简短中文导读”。`,
-      `请严格输出合法 JSON（不要 markdown 代码块），格式如下：`,
-      `{"aiDigest":"今日全馆策展一句话总览","disciplines":{"literature":{"theme":"中文今日主题","extraQuery":"english search keywords for open library/archive"},"history":{...},...},"exhibitions":{"exhibition_civilizations":{"note":"中文策展导语","extraQuery":"english keywords"},...}}`,
-      `注意：extraQuery 必须是简短有效的 2-4 个英文检索词（便于直连 Internet Archive / Open Library 检索真书与真实封面），每天换不同角度！`,
+      `本馆以“汉语（zh）原版 PDF 与中华/世界中文典籍”为绝对主体（约 80% 以上），搭配少量阿拉伯语（ar）与极少英语书（en）。`,
+      `请为 8 个学科（literature, history, philosophy, science, religion, islamic_studies, education, computer_science）和 4 个特藏展厅（exhibition_civilizations, exhibition_arabic_silkroad, exhibition_science_frontier, exhibition_world_aesthetics）生成今日主题名与简短汉语/阿语关键词。`,
+      `严格输出合法 JSON（不要 markdown 代码块），格式：`,
+      `{"aiDigest":"一句话说明今日以中文书目为主体的每日轮换亮点","disciplines":{"literature":{"theme":"中文今日主题","zhQuery":"2个中文关键词用OR连接","arQuery":"1-2个阿拉伯语关键词用OR连接"},...},"exhibitions":{"exhibition_civilizations":{"note":"中文策展导语"},...}}`,
     ].join('\n');
 
     const res = await Promise.race([
@@ -425,7 +578,8 @@ async function generateDailyAiCurationPlan(dateKey: string): Promise<AiCurationP
         if (entry && typeof entry === 'object') {
           disciplineQueries[spec.id] = {
             theme: String(entry.theme || '').trim().slice(0, 60),
-            extraQuery: String(entry.extraQuery || '').trim().slice(0, 60),
+            arQuery: String(entry.arQuery || '').trim().slice(0, 50),
+            zhQuery: String(entry.zhQuery || '').trim().slice(0, 50),
           };
         }
       }
@@ -438,7 +592,6 @@ async function generateDailyAiCurationPlan(dateKey: string): Promise<AiCurationP
         if (entry && typeof entry === 'object') {
           exhibitionNotes[spec.id] = {
             note: String(entry.note || '').trim().slice(0, 160),
-            extraQuery: String(entry.extraQuery || '').trim().slice(0, 60),
           };
         }
       }
@@ -460,50 +613,102 @@ async function curateSingleDiscipline(
   dateKey: string,
   daySeed: number,
   aiPlan: AiCurationPlan,
-  storeBooks: Book[]
+  storeBooks: Book[],
+  usedAcrossDisciplines?: Set<string>,
+  specIndex = 0
 ): Promise<DailyDisciplineCatalog> {
   const aiEntry = aiPlan.disciplineQueries[spec.id];
   const dailyTheme =
     (aiEntry?.theme && aiEntry.theme.length >= 4 ? aiEntry.theme : '') ||
     spec.defaultThemes[daySeed % spec.defaultThemes.length];
 
-  const primarySlug = spec.olSlugs[daySeed % spec.olSlugs.length];
-  const secondarySlug = spec.olSlugs[(daySeed + 2) % spec.olSlugs.length];
-  const tertiarySlug = spec.olSlugs[(daySeed + 4) % spec.olSlugs.length];
-  const olOffset1 = ((daySeed * 17) % 160);
-  const olOffset2 = ((daySeed * 23 + 35) % 180);
-
   const iaSortModes = ['downloads desc', 'week desc', 'avg_rating desc', 'month desc'];
   const sortMode = iaSortModes[daySeed % iaSortModes.length];
-  const iaQuery = aiEntry?.extraQuery || spec.iaQueries[daySeed % spec.iaQueries.length];
-  const iaPage = (daySeed % 5) + 1;
+  const zhPage = (daySeed % 2) + 1;
+  const arPage = (daySeed % 2) + 1;
 
-  // Run primary Open Library Subject + Internet Archive crawls in parallel
-  const batches = await Promise.all([
-    fetchOpenLibrarySubjectWithCovers(primarySlug, 75, olOffset1, spec.id, dateKey, dailyTheme),
-    fetchOpenLibrarySubjectWithCovers(secondarySlug, 65, olOffset2, spec.id, dateKey, dailyTheme),
-    fetchInternetArchiveBooksWithCovers(iaQuery, 35, iaPage, sortMode, spec.id, dateKey, dailyTheme),
+  const arPrimary = aiEntry?.arQuery && /[\u0600-\u06FF]/.test(aiEntry.arQuery)
+    ? `title:(${aiEntry.arQuery})`
+    : spec.arQueries[daySeed % spec.arQueries.length];
+
+  const zhPrimary = aiEntry?.zhQuery && /[\u4e00-\u9fff]/.test(aiEntry.zhQuery)
+    ? `title:(${aiEntry.zhQuery})`
+    : spec.zhQueries[daySeed % spec.zhQueries.length];
+  const zhBackup = spec.zhQueries[(daySeed + 1) % spec.zhQueries.length];
+  const zhThird = spec.zhQueries[(daySeed + 2) % spec.zhQueries.length];
+  const enPrimary = spec.enQueries[0];
+
+  const targetZhCount = spec.id === 'islamic_studies' ? 38 : 44;
+  const targetArCount = spec.id === 'islamic_studies' ? 14 : 6;
+  const targetEnCount = spec.id === 'islamic_studies' ? 2 : MAX_ENGLISH_PER_DISCIPLINE;
+
+  // Fetch Chinese-heavy candidates in parallel + small Arabic & English quotas
+  const [zhList1, zhList2, zhList3, arList1, enList] = await Promise.all([
+    fetchArchivePdfCandidates(`${ZH_LANG_FILTER} AND ${zhPrimary} AND ${PDF_FORMAT_FILTER}`, 55, zhPage, sortMode, spec.id, dateKey, 'zh', dailyTheme),
+    fetchArchivePdfCandidates(`${ZH_LANG_FILTER} AND ${zhBackup} AND ${PDF_FORMAT_FILTER}`, 50, 1, 'downloads desc', spec.id, dateKey, 'zh', dailyTheme),
+    fetchArchivePdfCandidates(`${ZH_LANG_FILTER} AND ${zhThird} AND ${PDF_FORMAT_FILTER}`, 45, 1, 'avg_rating desc', spec.id, dateKey, 'zh', dailyTheme),
+    fetchArchivePdfCandidates(`${AR_LANG_FILTER} AND ${arPrimary} AND ${PDF_FORMAT_FILTER}`, 20, arPage, sortMode, spec.id, dateKey, 'ar', dailyTheme),
+    fetchArchivePdfCandidates(`${enPrimary} AND mediatype:(texts)`, 8, 1, 'downloads desc', spec.id, dateKey, 'en', dailyTheme),
   ]);
 
   const seenKeys = new Set<string>();
-  const collected: DailyCuratedBookItem[] = [];
-
-  const pushUnique = (item: DailyCuratedBookItem) => {
-    const cleanCover = normalizeCoverUrl(item.coverImage);
-    if (!cleanCover) return;
-    const tKey = dedupeTitleKey(item.title);
-    if (!tKey || seenKeys.has(tKey) || seenKeys.has(item.id)) return;
-    seenKeys.add(tKey);
-    seenKeys.add(item.id);
-    collected.push({ ...item, coverImage: cleanCover });
+  const dedupeFilter = (items: DailyCuratedBookItem[], limit: number, allowCrossRepeat = false): DailyCuratedBookItem[] => {
+    const out: DailyCuratedBookItem[] = [];
+    for (const item of items) {
+      const cover = normalizeCoverUrl(item.coverImage);
+      const tKey = dedupeTitleKey(item.title);
+      if (!cover || !tKey || seenKeys.has(tKey) || seenKeys.has(item.id)) continue;
+      if (!allowCrossRepeat && usedAcrossDisciplines && (usedAcrossDisciplines.has(tKey) || usedAcrossDisciplines.has(item.id))) {
+        continue;
+      }
+      seenKeys.add(tKey);
+      seenKeys.add(item.id);
+      out.push({ ...item, coverImage: cover });
+      if (out.length >= limit) break;
+    }
+    return out;
   };
 
-  // Interleave local store books belonging to this discipline that already have a verified real cover
-  for (const b of storeBooks) {
-    if (b.category !== spec.id) continue;
+  // Verify real .pdf files exist on Archive.org sequentially per pool with polite concurrency (prevents Archive.org 429)
+  const rawZhPool = dedupeFilter([...zhList1, ...zhList2, ...zhList3], 68);
+  const rawArPool = dedupeFilter(arList1, 18);
+  const rawEnPool = dedupeFilter(enList, targetEnCount + 2);
+
+  const verifiedZh = await verifyItemsHaveRealPdf(rawZhPool, targetZhCount, 6);
+  const verifiedAr = await verifyItemsHaveRealPdf(rawArPool, targetArCount, 4);
+  const verifiedEn = await verifyItemsHaveRealPdf(rawEnPool, targetEnCount, 3);
+
+  const collected: DailyCuratedBookItem[] = [];
+  const finalSeen = new Set<string>();
+  const pushFinal = (item: DailyCuratedBookItem) => {
+    const tKey = dedupeTitleKey(item.title);
+    if (!tKey || finalSeen.has(tKey) || finalSeen.has(item.id)) return;
+    finalSeen.add(tKey);
+    finalSeen.add(item.id);
+    usedAcrossDisciplines?.add(tKey);
+    usedAcrossDisciplines?.add(item.id);
+    collected.push(item);
+  };
+
+  // Local store classics: Chinese first, strict cap of at most 1 English store book per discipline
+  const matchingStoreBooks = storeBooks
+    .filter((b) => b.category === spec.id && normalizeCoverUrl(b.coverImage))
+    .sort((a, b) => {
+      const aZh = (a.language || '').startsWith('zh') || /[\u4e00-\u9fff]/.test(a.title) ? 0 : 1;
+      const bZh = (b.language || '').startsWith('zh') || /[\u4e00-\u9fff]/.test(b.title) ? 0 : 1;
+      return aZh - bZh;
+    });
+
+  let storeEnCount = 0;
+  for (const b of matchingStoreBooks) {
     const cover = normalizeCoverUrl(b.coverImage);
     if (!cover) continue;
-    pushUnique({
+    const isEn = (b.language || '').toLowerCase().startsWith('en') && !/[\u4e00-\u9fff\u0600-\u06FF]/.test(b.title);
+    if (isEn) {
+      if (storeEnCount >= 1) continue;
+      storeEnCount++;
+    }
+    pushFinal({
       id: b.id,
       title: b.title,
       author: b.author || '馆藏作者',
@@ -514,33 +719,48 @@ async function curateSingleDiscipline(
       description: String(b.description || '').slice(0, 180),
       source: b.source || '世界图书馆典藏',
       sourceUrl: b.sourceUrl || '',
-      pdfUrl: b.formatType === 'pdf' ? b.externalReadUrl : undefined,
+      pdfUrl: b.formatType === 'pdf' && b.externalReadUrl
+        ? b.externalReadUrl
+        : `/api/library/books/${encodeURIComponent(b.id)}/pdf`,
       epubUrl: b.epubUrl,
       dailyThemeTag: dailyTheme,
       dailyDateKey: dateKey,
     });
   }
 
-  // Round-robin merge the parallel batches so sources & sub-topics are nicely balanced
-  const maxBatchLen = Math.max(...batches.map((b) => b.length), 0);
-  for (let i = 0; i < maxBatchLen; i++) {
-    for (const batch of batches) {
-      if (i < batch.length) pushUnique(batch[i]);
-    }
+  // Place Chinese verified books first, followed by Arabic, and tiny English quota
+  for (const zh of verifiedZh) {
+    if (collected.length >= TARGET_BOOKS_PER_DISCIPLINE - 4) break;
+    pushFinal(zh);
+  }
+  for (const ar of verifiedAr) {
+    if (collected.length >= TARGET_BOOKS_PER_DISCIPLINE - 2) break;
+    pushFinal(ar);
+  }
+  const maxAllowedEn = Math.max(0, targetEnCount - storeEnCount);
+  let enAdded = 0;
+  for (const en of verifiedEn) {
+    if (collected.length >= TARGET_BOOKS_PER_DISCIPLINE || enAdded >= maxAllowedEn) break;
+    pushFinal(en);
+    enAdded++;
   }
 
-  // Top-up safety pass: guarantee strictly >= MIN_BOOKS_PER_DISCIPLINE (50) unique real-cover books
+  // Safety top-up using broad Chinese Archive PDF pool (760,293 items) with distinct page per discipline
   if (collected.length < MIN_BOOKS_PER_DISCIPLINE) {
-    const extraBatches = await Promise.all([
-      fetchOpenLibrarySubjectWithCovers(tertiarySlug, 80, (olOffset1 + 60) % 240, spec.id, dateKey, dailyTheme),
-      fetchOpenLibrarySubjectWithCovers(spec.olSlugs[0], 80, 0, spec.id, dateKey, dailyTheme),
-      fetchInternetArchiveBooksWithCovers(spec.iaQueries[(daySeed + 1) % spec.iaQueries.length], 40, iaPage + 1, 'downloads desc', spec.id, dateKey, dailyTheme),
+    const broadZhPage = ((daySeed + specIndex * 3) % 25) + 1;
+    const [broadZh, broadAr] = await Promise.all([
+      fetchArchivePdfCandidates(`${ZH_LANG_FILTER} AND ${PDF_FORMAT_FILTER}`, 75, broadZhPage, 'downloads desc', spec.id, dateKey, 'zh', dailyTheme),
+      fetchArchivePdfCandidates(`${AR_LANG_FILTER} AND ${PDF_FORMAT_FILTER}`, 15, ((arPage + specIndex) % 8) + 1, 'downloads desc', spec.id, dateKey, 'ar', dailyTheme),
     ]);
-    for (const batch of extraBatches) {
-      for (const item of batch) {
-        pushUnique(item);
-        if (collected.length >= TARGET_BOOKS_PER_DISCIPLINE) break;
-      }
+    const freshExtra = dedupeFilter([...broadZh, ...broadAr], 65, false);
+    const deficit = Math.max(0, MIN_BOOKS_PER_DISCIPLINE - collected.length + 6 - freshExtra.length);
+    const crossFallback = deficit > 0
+      ? dedupeFilter([...broadZh, ...zhList1, ...zhList2, ...broadAr], deficit + 8, true)
+      : [];
+    const extraPool = [...freshExtra, ...crossFallback];
+    const verifiedExtra = await verifyItemsHaveRealPdf(extraPool, MIN_BOOKS_PER_DISCIPLINE - collected.length + 6, 8);
+    for (const item of verifiedExtra) {
+      pushFinal(item);
       if (collected.length >= TARGET_BOOKS_PER_DISCIPLINE) break;
     }
   }
@@ -560,39 +780,71 @@ async function curateSingleExhibition(
   dateKey: string,
   daySeed: number,
   aiPlan: AiCurationPlan,
-  usedAcrossExhibitions: Set<string>
+  usedAcrossExhibitions: Set<string>,
+  exIndex = 0
 ): Promise<DailyExhibitionCatalog> {
   const aiEntry = aiPlan.exhibitionNotes[spec.id];
   const curatorialNote =
     (aiEntry?.note && aiEntry.note.length >= 10 ? aiEntry.note : '') || spec.defaultNote;
 
-  const slug1 = spec.olSlugs[daySeed % spec.olSlugs.length];
-  const slug2 = spec.olSlugs[(daySeed + 1) % spec.olSlugs.length];
-  const offset = (daySeed * 13 + 7) % 110;
-  const iaQuery = aiEntry?.extraQuery || spec.iaQueries[daySeed % spec.iaQueries.length];
-  const iaPage = (daySeed % 4) + 1;
+  const pageOffset = (daySeed % 2) + 1;
+  const sortMode = daySeed % 2 === 0 ? 'downloads desc' : 'avg_rating desc';
 
-  const batches = await Promise.all([
-    fetchInternetArchiveBooksWithCovers(iaQuery, 30, iaPage, 'downloads desc', spec.category, dateKey, spec.title),
-    fetchOpenLibrarySubjectWithCovers(slug1, 45, offset, spec.category, dateKey, spec.title),
-    fetchOpenLibrarySubjectWithCovers(slug2, 45, (offset + 25) % 130, spec.category, dateKey, spec.title),
+  const targetZh = spec.id === 'exhibition_arabic_silkroad' ? 17 : 20;
+  const targetAr = spec.id === 'exhibition_arabic_silkroad' ? 5 : 2;
+  const targetEn = MAX_ENGLISH_PER_EXHIBITION;
+
+  const [zhRaw, zhBroad, arRaw, enRaw] = await Promise.all([
+    fetchArchivePdfCandidates(`${ZH_LANG_FILTER} AND ${spec.zhQuery} AND ${PDF_FORMAT_FILTER}`, 48, pageOffset, sortMode, spec.category, dateKey, 'zh', spec.title),
+    fetchArchivePdfCandidates(`${ZH_LANG_FILTER} AND ${PDF_FORMAT_FILTER}`, 40, ((daySeed + exIndex * 5) % 20) + 1, 'downloads desc', spec.category, dateKey, 'zh', spec.title),
+    fetchArchivePdfCandidates(`${AR_LANG_FILTER} AND ${spec.arQuery} AND ${PDF_FORMAT_FILTER}`, 16, 1, sortMode, spec.category, dateKey, 'ar', spec.title),
+    fetchArchivePdfCandidates(`${spec.enQuery} AND mediatype:(texts)`, 6, 1, 'downloads desc', spec.category, dateKey, 'en', spec.title),
   ]);
 
-  const books: DailyCuratedBookItem[] = [];
-  const maxBatchLen = Math.max(...batches.map((b) => b.length), 0);
-  for (let i = 0; i < maxBatchLen; i++) {
-    for (const batch of batches) {
-      if (i >= batch.length) continue;
-      const item = batch[i];
+  const pickUnused = (list: DailyCuratedBookItem[], cap: number) => {
+    const res: DailyCuratedBookItem[] = [];
+    const localSeen = new Set<string>();
+    for (const item of list) {
       const cover = normalizeCoverUrl(item.coverImage);
       const tKey = dedupeTitleKey(item.title);
-      if (!cover || !tKey || usedAcrossExhibitions.has(tKey) || usedAcrossExhibitions.has(item.id)) continue;
-      usedAcrossExhibitions.add(tKey);
-      usedAcrossExhibitions.add(item.id);
-      books.push({ ...item, coverImage: cover });
-      if (books.length >= TARGET_BOOKS_PER_EXHIBITION) break;
+      if (!cover || !tKey || localSeen.has(tKey) || usedAcrossExhibitions.has(tKey) || usedAcrossExhibitions.has(item.id)) continue;
+      localSeen.add(tKey);
+      res.push({ ...item, coverImage: cover });
+      if (res.length >= cap) break;
     }
+    return res;
+  };
+
+  const verZh = await verifyItemsHaveRealPdf(pickUnused([...zhRaw, ...zhBroad], 38), targetZh, 6);
+  const verAr = await verifyItemsHaveRealPdf(pickUnused(arRaw, 12), targetAr, 4);
+  const verEn = await verifyItemsHaveRealPdf(pickUnused(enRaw, targetEn + 2), targetEn, 3);
+
+  const books: DailyCuratedBookItem[] = [];
+  const pushHallBook = (item: DailyCuratedBookItem) => {
+    const tKey = dedupeTitleKey(item.title);
+    if (!tKey || usedAcrossExhibitions.has(tKey) || usedAcrossExhibitions.has(item.id)) return false;
+    usedAcrossExhibitions.add(tKey);
+    usedAcrossExhibitions.add(item.id);
+    books.push(item);
+    return true;
+  };
+
+  // Lead with Chinese exhibitions (~80%), then Arabic and tiny English selection
+  for (const zh of verZh) {
+    if (books.length >= TARGET_BOOKS_PER_EXHIBITION - (verAr.length > 0 ? 3 : 0)) break;
+    pushHallBook(zh);
+  }
+  for (const ar of verAr) {
+    if (books.length >= TARGET_BOOKS_PER_EXHIBITION - 1) break;
+    pushHallBook(ar);
+  }
+  for (const en of verEn) {
     if (books.length >= TARGET_BOOKS_PER_EXHIBITION) break;
+    pushHallBook(en);
+  }
+  for (const zh of verZh) {
+    if (books.length >= TARGET_BOOKS_PER_EXHIBITION) break;
+    pushHallBook(zh);
   }
 
   return {
@@ -615,21 +867,23 @@ function isSnapshotComplete(snap: DailyLibraryCatalogSnapshot | null): boolean {
   for (const spec of DISCIPLINE_SPECS) {
     const d = snap.disciplines?.[spec.id];
     if (!d || !Array.isArray(d.books) || d.books.length < MIN_BOOKS_PER_DISCIPLINE) return false;
+    if (d.books.some((b) => !b.pdfUrl)) return false;
   }
   for (const spec of EXHIBITION_SPECS) {
     const e = snap.exhibitions?.[spec.id];
     if (!e || !Array.isArray(e.books) || e.books.length < 12) return false;
+    if (e.books.some((b) => !b.pdfUrl)) return false;
   }
   return true;
 }
 
 export function loadDailyLibraryCatalogFromDisk(): DailyLibraryCatalogSnapshot | null {
-  if (inMemoryCatalog) return inMemoryCatalog;
+  if (inMemoryCatalog && inMemoryCatalog.version === CATALOG_VERSION) return inMemoryCatalog;
   try {
     if (!fs.existsSync(DAILY_CATALOG_PATH)) return null;
     const raw = fs.readFileSync(DAILY_CATALOG_PATH, 'utf8');
     const parsed = JSON.parse(raw) as DailyLibraryCatalogSnapshot;
-    if (parsed && parsed.disciplines && parsed.exhibitions) {
+    if (parsed && parsed.version === CATALOG_VERSION && parsed.disciplines && parsed.exhibitions) {
       inMemoryCatalog = parsed;
       return parsed;
     }
@@ -666,29 +920,33 @@ export async function refreshDailyLibraryCatalog(
       const daySeed = getDaySeed(effectiveDateKey);
       const aiPlan = await generateDailyAiCurationPlan(dateKey);
 
-      // Run 8 disciplines in two bounded waves of 4 to avoid rate-limiting OpenLibrary/Archive
       const disciplines = {} as Record<DisciplineId, DailyDisciplineCatalog>;
-      for (let i = 0; i < DISCIPLINE_SPECS.length; i += 4) {
-        const wave = DISCIPLINE_SPECS.slice(i, i + 4);
+      const usedAcrossDisciplines = new Set<string>();
+      for (let i = 0; i < DISCIPLINE_SPECS.length; i += 2) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 300));
+        const pair = DISCIPLINE_SPECS.slice(i, i + 2);
         const results = await Promise.all(
-          wave.map((spec) => curateSingleDiscipline(spec, dateKey, daySeed, aiPlan, store.books))
+          pair.map((spec, offset) =>
+            curateSingleDiscipline(spec, dateKey, daySeed, aiPlan, store.books, usedAcrossDisciplines, i + offset)
+          )
         );
         for (const r of results) {
           disciplines[r.category] = r;
         }
       }
 
-      // Curate all 4 Special Exhibitions sequentially with shared deduplication Set
-      // so every exhibition shows 100% distinct, non-overlapping books!
       const exhibitions = {} as Record<ExhibitionId, DailyExhibitionCatalog>;
       const usedAcrossExhibitions = new Set<string>();
-      for (const spec of EXHIBITION_SPECS) {
+      for (let exIdx = 0; exIdx < EXHIBITION_SPECS.length; exIdx++) {
+        if (exIdx > 0) await new Promise((r) => setTimeout(r, 250));
+        const spec = EXHIBITION_SPECS[exIdx];
         const exCatalog = await curateSingleExhibition(
           spec,
           dateKey,
           daySeed,
           aiPlan,
-          usedAcrossExhibitions
+          usedAcrossExhibitions,
+          exIdx
         );
         exhibitions[exCatalog.id] = exCatalog;
       }
@@ -705,7 +963,7 @@ export async function refreshDailyLibraryCatalog(
       inMemoryCatalog = snapshot;
       saveDailyCatalogToDisk(snapshot);
       const countsSummary = DISCIPLINE_SPECS.map((s) => `${s.id}:${disciplines[s.id]?.books.length || 0}`).join(', ');
-      console.log(`[DailyLibraryCurator] Rotated daily catalog (${dateKey}, ai=${aiPlan.aiCurated}): ${countsSummary}`);
+      console.log(`[DailyLibraryCurator] Rotated ZH-first PDF catalog (${dateKey}, ai=${aiPlan.aiCurated}): ${countsSummary}`);
       return snapshot;
     } finally {
       activeRefreshPromise = null;
@@ -716,13 +974,13 @@ export async function refreshDailyLibraryCatalog(
 }
 
 // ---------------------------------------------------------------------------
-// Real Cover Lookup & Store Cover Enrichment (never leave books without real covers)
+// Real Cover Lookup & Store Cover Enrichment
 // ---------------------------------------------------------------------------
 const coverLookupCache = new Map<string, string>();
 
 const CLASSICAL_COVER_QUERY_ALIASES: Array<[RegExp, string]> = [
   [/孙子兵法|art of war/i, 'Art of War Sun Tzu'],
-  [/庄子|zhuangzi|chuang tzu/i, 'Chuang Tzu'],
+  [/庄子|zhuangzi|chuang tzu/i, 'Zhuangzi'],
   [/历史绪论|المقدمة|muqaddimah/i, 'Muqaddimah Ibn Khaldun'],
   [/道德经|tao te ching/i, 'Tao Te Ching'],
   [/论语|analects/i, 'Analects Confucius'],
@@ -731,8 +989,13 @@ const CLASSICAL_COVER_QUERY_ALIASES: Array<[RegExp, string]> = [
   [/理想国|republic/i, 'Republic Plato'],
   [/沉思录|meditations/i, 'Meditations Marcus Aurelius'],
   [/唐诗三百首/i, 'Three Hundred Tang Poems'],
+  [/千家诗/i, '千家詩'],
+  [/宋词三百首/i, '宋词'],
+  [/声律启蒙/i, '聲律'],
+  [/增广贤文/i, '增廣'],
+  [/茶经/i, 'Classic of Tea'],
   [/三字经/i, 'Three Character Classic'],
-  [/弟子规/i, 'Standards for Being a Good Pupil Di Zi Gui'],
+  [/弟子规/i, '弟子規'],
   [/千字文/i, 'Thousand Character Classic'],
   [/百家姓/i, 'Hundred Family Surnames'],
   [/朱子治家格言|朱子家训/i, 'Chinese Proverbs Confucian'],
@@ -761,7 +1024,7 @@ export async function resolveRealBookCoverUrl(title: string, author?: string): P
     try {
       const iaRes = await fetch(
         `https://archive.org/advancedsearch.php?q=${encodeURIComponent(qStr)}&fl[]=identifier&sort[]=downloads+desc&rows=3&output=json`,
-        { headers: { 'User-Agent': 'EarthOne/1.0' }, signal: AbortSignal.timeout(3000) }
+        { headers: { 'User-Agent': 'EarthOne/1.0' }, signal: AbortSignal.timeout(5000) }
       );
       if (iaRes.ok) {
         const iaJson: any = await iaRes.json();
@@ -774,7 +1037,6 @@ export async function resolveRealBookCoverUrl(title: string, author?: string): P
     return '';
   };
 
-  // Phase 1: Fast Internet Archive lookups across all candidate titles
   for (const qt of candidateTitles) {
     if (cleanAuthor && /[a-zA-Z]{3,}/.test(cleanAuthor)) {
       const hitWithAuthor = await tryInternetArchive(`title:(${qt}) AND creator:(${cleanAuthor}) AND mediatype:(texts)`);
@@ -790,13 +1052,12 @@ export async function resolveRealBookCoverUrl(title: string, author?: string): P
     }
   }
 
-  // Phase 2: Open Library Search API fallback
   for (const qt of candidateTitles) {
     try {
       const olUrl = `https://openlibrary.org/search.json?title=${encodeURIComponent(qt)}&limit=3&fields=cover_i,ia`;
       const olRes = await fetch(olUrl, {
         headers: { 'User-Agent': 'EarthOne/1.0' },
-        signal: AbortSignal.timeout(3200),
+        signal: AbortSignal.timeout(5000),
       });
       if (olRes.ok) {
         const olJson: any = await olRes.json();
@@ -814,9 +1075,7 @@ export async function resolveRealBookCoverUrl(title: string, author?: string): P
           }
         }
       }
-    } catch {
-      // non-fatal
-    }
+    } catch {}
   }
 
   coverLookupCache.set(cacheKey, '');
@@ -846,15 +1105,13 @@ export async function enrichMissingStoreBookCovers(store: {
 }): Promise<number> {
   let updated = 0;
   const targets = store.books.filter((book) => !normalizeCoverUrl(book.coverImage));
-  await Promise.all(
-    targets.map(async (book) => {
-      const found = await resolveRealBookCoverUrl(book.title, book.author);
-      if (found) {
-        book.coverImage = found;
-        updated += 1;
-      }
-    })
-  );
+  for (const book of targets) {
+    const found = await resolveRealBookCoverUrl(book.title, book.author);
+    if (found) {
+      book.coverImage = found;
+      updated += 1;
+    }
+  }
   if (updated > 0) {
     store.saveToDisk?.();
     console.log(`[DailyLibraryCurator] Enriched ${updated} store books with real covers.`);
@@ -866,7 +1123,6 @@ export function startDailyLibraryCuratorDaemon(store: {
   books: Book[];
   saveToDisk?: () => void;
 }): void {
-  // Boot non-blocking: enrich any store books missing real covers + ensure today's 8x50+ & 4 exhibitions are ready
   const bootRun = async () => {
     try {
       await enrichMissingStoreBookCovers(store);
@@ -881,7 +1137,6 @@ export function startDailyLibraryCuratorDaemon(store: {
   };
   void bootRun();
 
-  // Check every 30 minutes for date change (daily rotation at midnight) or incomplete disciplines
   const timer = setInterval(() => {
     const snap = loadDailyLibraryCatalogFromDisk();
     if (!snap || snap.dateKey !== getTodayDateKey() || !isSnapshotComplete(snap)) {

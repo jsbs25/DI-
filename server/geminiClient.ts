@@ -64,3 +64,7 @@ export function getGeminiLiveClient(): GoogleGenAI | null {
   }
   return cachedLiveClient;
 }
+
+export function getGeminiTtsClient(): GoogleGenAI | null {
+  return getGeminiLiveClient();
+}

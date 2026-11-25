@@ -27,10 +27,18 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { Book, Language } from '../../types/index.ts';
 import { CleanReadingProse } from './CleanReadingProse.tsx';
+import {
+  prefetchExpressiveSpeech,
+  speakExpressively,
+  splitTextForExpressiveSpeech,
+  stopExpressiveSpeech,
+} from '../../utils/expressiveSpeech.ts';
 import {
   DEFAULT_READER_PREFS,
   READER_BG_PRESETS,
@@ -346,6 +354,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
   const [aiQaHistory, setAiQaHistory] = useState<Array<{ q: string; a: string }>>([]);
   const [aiSummaryText, setAiSummaryText] = useState('');
   const [selectionTranslation, setSelectionTranslation] = useState<{ loading: boolean; text: string } | null>(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const readAloudRunIdRef = useRef(0);
 
   // Keep refs of dynamic values for epub.js event handlers without recreating rendition
   const prefsRef = useRef(prefs);
@@ -456,7 +466,76 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
   const onSessionExitSummaryRef = useRef(onSessionExitSummary);
   onSessionExitSummaryRef.current = onSessionExitSummary;
 
+  const handleToggleReadAloud = useCallback(async () => {
+    if (isSpeaking) {
+      readAloudRunIdRef.current += 1;
+      stopExpressiveSpeech();
+      setIsSpeaking(false);
+      return;
+    }
+
+    let rawText = '';
+    try {
+      const contentsList = renditionRef.current?.getContents?.() || [];
+      rawText = contentsList
+        .map((c: any) => String(c?.document?.body?.innerText || c?.document?.body?.textContent || '').trim())
+        .filter(Boolean)
+        .join('\n\n')
+        .trim();
+    } catch {
+      rawText = '';
+    }
+
+    const clean = rawText
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+\n/g, '\n')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim()
+      .slice(0, 3200);
+    if (!clean) return;
+
+    const runId = ++readAloudRunIdRef.current;
+    setIsSpeaking(true);
+    const chunks = splitTextForExpressiveSpeech(clean, 420);
+    const detectedLang: 'zh' | 'ar' | 'en' = /[\u4e00-\u9fff]/.test(clean)
+      ? 'zh'
+      : /[\u0600-\u06FF]/.test(clean)
+        ? 'ar'
+        : book.language === 'ar' || book.language === 'en' || book.language === 'zh'
+          ? book.language
+          : 'zh';
+
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        if (readAloudRunIdRef.current !== runId) break;
+        const nextChunk = chunks[i + 1];
+        if (nextChunk) {
+          prefetchExpressiveSpeech({
+            text: nextChunk,
+            lang: detectedLang,
+            module: 'library',
+            emotion: 'storyteller',
+          });
+        }
+        await speakExpressively({
+          text: chunks[i],
+          lang: detectedLang,
+          module: 'library',
+          emotion: 'storyteller',
+          rate: detectedLang === 'zh' ? 0.96 : 0.98,
+        });
+      }
+    } finally {
+      if (readAloudRunIdRef.current === runId) {
+        setIsSpeaking(false);
+      }
+    }
+  }, [isSpeaking, book.language]);
+
   const closeReader = useCallback(() => {
+    readAloudRunIdRef.current += 1;
+    stopExpressiveSpeech();
+    setIsSpeaking(false);
     flushProgress(false);
     if (onSessionExitSummaryRef.current && visitedEpubStepsRef.current >= 2) {
       const startPage = Math.max(1, sessionStartPctRef.current ?? 1);
@@ -630,8 +709,10 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           'padding-right': `${marginPx}px !important`,
           'padding-top': '22px !important',
           'padding-bottom': '32px !important',
-          'font-feature-settings': rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1',
+          'font-feature-settings': rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1, "palt" 1',
           'font-kerning': 'normal',
+          'line-break': 'strict',
+          'hanging-punctuation': 'allow-end',
           'unicode-bidi': 'plaintext',
           'overflow-wrap': 'break-word',
           'word-break': 'normal',
@@ -643,6 +724,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           'line-height': `${effectiveLineHeight} !important`,
           'letter-spacing': `${effectiveLetterSpacing} !important`,
           'text-align': effectiveAlign,
+          'line-break': 'strict',
+          'hanging-punctuation': 'allow-end',
           'unicode-bidi': 'plaintext',
         },
         p: {
@@ -651,17 +734,19 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         blockquote: {
           color: `${pal.muted} !important`,
           'border-inline-start': `2px solid ${pal.border} !important`,
-          'padding-inline-start': '1em !important',
-          margin: '1.1em 0 !important',
+          'padding-inline-start': '1.05em !important',
+          margin: '1.15em 0 !important',
           'font-style': rtl ? 'normal' : 'italic',
           'unicode-bidi': 'plaintext',
         },
         'h1, h2, h3, h4, h5, h6': {
           color: `${pal.ink} !important`,
           'font-family': 'inherit !important',
+          'font-weight': '650 !important',
           'letter-spacing': rtl ? '0 !important' : undefined,
           'unicode-bidi': 'plaintext',
           'line-height': '1.38 !important',
+          margin: '1.35em 0 0.6em !important',
           'break-after': 'avoid',
           'page-break-after': 'avoid',
         },
@@ -691,6 +776,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           'max-height': '82vh !important',
           height: 'auto !important',
           'object-fit': 'contain !important',
+          'border-radius': '6px',
         },
         'figure': {
           margin: '1.2em auto !important',
@@ -1231,6 +1317,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
     return () => {
       cancelled = true;
+      readAloudRunIdRef.current += 1;
+      stopExpressiveSpeech();
       flushProgress(false);
       try {
         localRendition?.destroy?.();
@@ -1747,6 +1835,20 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
             ) : (
               <Bookmark className="h-4 w-4" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleToggleReadAloud()}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition hover:opacity-80 cursor-pointer"
+            style={{
+              backgroundColor: isSpeaking ? 'rgba(2,132,199,0.16)' : 'transparent',
+              color: isSpeaking ? '#0284c7' : palette.ink,
+            }}
+            title={isSpeaking ? (isZh ? '停止真情朗读' : 'Stop Reading Aloud') : (isZh ? '真人情感朗读本章' : 'Read Chapter Aloud')}
+          >
+            {isSpeaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">{isSpeaking ? (isZh ? '停止' : 'Stop') : (isZh ? '朗读' : 'Listen')}</span>
           </button>
 
           <button
