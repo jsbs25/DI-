@@ -71,7 +71,6 @@ import {
 import grandReadingRoomImg from '../../assets/images/library_grand_reading_room_1795440121235.jpg';
 import manuscriptExhibitionImg from '../../assets/images/library_manuscript_exhibition_1795440122674.jpg';
 import scholarlyAtlasImg from '../../assets/images/library_scholarly_atlas_1795440121215.jpg';
-import worldAestheticsImg from '../../assets/images/promo_library_sanctuary_1795432813605.jpg';
 import {
   ensureOfflineProgressSyncListener,
   flushPendingProgressSync,
@@ -211,7 +210,7 @@ const EXHIBITION_BANNER_MAP: Record<DailyExhibitionCatalog['bannerKey'], string>
   grand_reading_room: grandReadingRoomImg,
   manuscripts: manuscriptExhibitionImg,
   scholarly_atlas: scholarlyAtlasImg,
-  world_aesthetics: worldAestheticsImg,
+  world_aesthetics: grandReadingRoomImg,
 };
 
 function mapDailySourceLabel(rawSource?: string): Book['source'] {
@@ -3748,7 +3747,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           id: 'exhibition_world_aesthetics' as DailyExhibitionId,
                           title: '世界文学、诗学与艺术典藏',
                           subtitle: '跨国界诗歌、建筑美学、叙事名作与艺术图典',
-                          image: worldAestheticsImg,
+                          image: grandReadingRoomImg,
                           count: 24,
                           previewCovers: [] as DailyCuratedBookItem[],
                         },

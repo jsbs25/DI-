@@ -55,7 +55,6 @@ interface NavbarProps {
   onOpenKnowledge?: (nodeId: string) => void;
   onReplayIntro?: () => void;
   onOpenCommand?: () => void;
-  onOpenPromoFilm?: () => void;
   unreadCommCount?: number;
   onOpenCommCenter?: () => void;
   commWidgetSlot?: React.ReactNode;
@@ -98,7 +97,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOnboarding,
   onToggleLocationPrivacy,
   onReplayIntro,
-  onOpenPromoFilm,
   unreadCommCount = 0,
   onOpenCommCenter,
   commWidgetSlot,

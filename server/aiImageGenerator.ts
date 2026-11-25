@@ -476,7 +476,7 @@ async function generateSceneBlueprintFast(params: {
 
   const sys = `Act as a visual scene director. Pick rich harmonious hex colors (#RRGGBB), concise Chinese caption (6-16 chars), concise English prompt (<=35 words), backdrop from [mountains, desert_dunes, city_skyline, coastal_cliffs, cafe_interior, garden_pavilion, arabian_palace], subject from [cat, coffee_table, companion, sailboat, lantern_boat, blossom_tree, camel_caravan, bird_flight]. Output compact JSON.`;
 
-  const callModel = (model: 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen'): Promise<SceneArtBlueprint | null> =>
+  const callModel = (model: string): Promise<SceneArtBlueprint | null> =>
     withTimeout(
       ai.models
         .generateContent({
@@ -484,7 +484,7 @@ async function generateSceneBlueprintFast(params: {
           contents: userContent,
           config: {
             thinkingConfig: {
-              thinkingLevel: model === 'gemini-3.1-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+              thinkingLevel: model.includes('flash-lite') ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
             },
             systemInstruction: sys,
             responseMimeType: 'application/json',
@@ -519,10 +519,11 @@ async function generateSceneBlueprintFast(params: {
       3200
     );
 
-  const lite = await callModel('gemini-3.1-flash-lite');
-  if (lite) return lite;
-  const primary = await callModel('gemini-4-hydrogen');
-  return primary || fallback;
+  for (const model of ['gemini-3.1-flash-lite', 'gemini-4-hydrogen', 'gemini-3-flash-preview']) {
+    const out = await callModel(model);
+    if (out) return out;
+  }
+  return fallback;
 }
 
 /**
