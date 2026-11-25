@@ -623,10 +623,82 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
+interface ModelCooldownEntry {
+  until: number;
+  reason: 'rpm_quota' | 'daily_quota' | 'not_found';
+  logged: boolean;
+}
+
+const modelCooldowns = new Map<string, ModelCooldownEntry>();
+
+export class LanguageCoachQuotaError extends Error {
+  public readonly statusCode = 429;
+  public readonly isQuotaExceeded = true;
+  constructor(message: string) {
+    super(message);
+    this.name = 'LanguageCoachQuotaError';
+  }
+}
+
+function classifyGeminiFailure(err: any): {
+  isQuota: boolean;
+  isDailyQuota: boolean;
+  isNotFound: boolean;
+  isBadRequest: boolean;
+  retryDelayMs: number;
+  summary: string;
+} {
+  const raw = String(err?.message || err || '');
+  const status = Number(err?.status || err?.code || 0);
+  const isQuota =
+    status === 429 ||
+    /\b429\b|RESOURCE_EXHAUSTED|quota|rate[- ]?limit/i.test(raw);
+  const isDailyQuota = /PerDay|daily/i.test(raw);
+  const isNotFound = status === 404 || /\b404\b|NOT_FOUND/i.test(raw);
+  const isBadRequest = status === 400 || /\b400\b|INVALID_ARGUMENT/i.test(raw);
+
+  let retryDelayMs = isDailyQuota ? 30 * 60_000 : 65_000;
+  const retryMatch = raw.match(/retryDelay["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)s/i) || raw.match(/retry in\s+(\d+(?:\.\d+)?)s/i);
+  if (retryMatch) {
+    const secs = Number(retryMatch[1]);
+    if (Number.isFinite(secs) && secs > 0) {
+      retryDelayMs = Math.min(30 * 60_000, Math.max(20_000, Math.ceil(secs * 1000) + 3000));
+    }
+  }
+  const summary = raw.length > 180 ? `${raw.slice(0, 180)}...` : raw;
+  return { isQuota, isDailyQuota, isNotFound, isBadRequest, retryDelayMs, summary };
+}
+
+function isModelInCooldown(model: string): boolean {
+  const entry = modelCooldowns.get(model);
+  if (!entry) return false;
+  if (Date.now() >= entry.until) {
+    modelCooldowns.delete(model);
+    return false;
+  }
+  return true;
+}
+
+function withTimeoutThrow<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 /**
- * Ultra-fast zero-thinking structured JSON generator:
- * Uses gemini-3.1-flash-lite (ThinkingLevel.MINIMAL) for ~0.8-1.5s latency,
- * falling back to gemini-4-hydrogen (ThinkingLevel.LOW) and ONE AI router.
+ * Ultra-fast structured JSON generator with 429 quota circuit breaker:
+ * Always prefers gemini-3.1-flash-lite first (high free-tier quota & minimal latency),
+ * falls back to gemini-4-hydrogen only when not in 429 cooldown, and finally ONE AI router.
  */
 async function generateStructuredJson<T>(opts: {
   systemInstruction: string;
@@ -634,32 +706,97 @@ async function generateStructuredJson<T>(opts: {
   responseSchema: Record<string, any>;
 }): Promise<T> {
   const ai = getGeminiClient();
+  let sawQuotaError = false;
 
-  const callGemini = (model: string): Promise<T | null> => {
-    if (!ai) return Promise.resolve(null);
-    const thinkingLevel = model.includes('flash-lite') ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
-    return withTimeout(
-      ai.models
-        .generateContent({
+  const callGemini = async (model: string): Promise<T | null> => {
+    if (!ai) return null;
+    if (isModelInCooldown(model)) {
+      sawQuotaError = true;
+      return null;
+    }
+
+    const runOnce = async (includeThinking: boolean): Promise<T | null> => {
+      const config: Record<string, any> = {
+        systemInstruction: opts.systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: opts.responseSchema,
+      };
+      if (includeThinking && model === 'gemini-4-hydrogen') {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
+
+      const r = await withTimeoutThrow(
+        ai.models.generateContent({
           model,
           contents: opts.prompt,
-          config: {
-            thinkingConfig: { thinkingLevel },
-            systemInstruction: opts.systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: opts.responseSchema,
-          },
-        })
-        .then((r) => safeJsonParse<T>(r.text ?? ''))
-        .catch((err) => {
-          console.warn(`[LanguageCoach] ${model} failed:`, err?.message || err);
-          return null;
+          config,
         }),
-      18_000
-    );
+        18_000
+      );
+      return safeJsonParse<T>(r.text ?? '');
+    };
+
+    try {
+      const parsed = await runOnce(true);
+      if (parsed) return parsed;
+      return null;
+    } catch (err: any) {
+      const info = classifyGeminiFailure(err);
+      if (info.isQuota) {
+        sawQuotaError = true;
+        modelCooldowns.set(model, {
+          until: Date.now() + info.retryDelayMs,
+          reason: info.isDailyQuota ? 'daily_quota' : 'rpm_quota',
+          logged: true,
+        });
+        console.warn(
+          `[LanguageCoach] ${model} quota exhausted (${info.isDailyQuota ? 'daily' : 'per-minute'}); cooling down ${Math.round(info.retryDelayMs / 1000)}s.`
+        );
+        return null;
+      }
+      if (info.isNotFound) {
+        modelCooldowns.set(model, {
+          until: Date.now() + 12 * 60 * 60_000,
+          reason: 'not_found',
+          logged: true,
+        });
+        console.warn(`[LanguageCoach] ${model} not found (404); skipped.`);
+        return null;
+      }
+      if (info.isBadRequest) {
+        try {
+          const retryParsed = await runOnce(false);
+          if (retryParsed) return retryParsed;
+        } catch (retryErr: any) {
+          console.warn(`[LanguageCoach] ${model} retry failed:`, String(retryErr?.message || retryErr).slice(0, 180));
+        }
+        return null;
+      }
+      console.warn(`[LanguageCoach] ${model} failed:`, info.summary);
+      return null;
+    }
   };
 
-  const routerRunner = (): Promise<T | null> =>
+  const schemaToJsonHint = (schema: Record<string, any>): any => {
+    if (!schema || typeof schema !== 'object') return '';
+    if (schema.type === Type.OBJECT && schema.properties) {
+      const obj: Record<string, any> = {};
+      for (const [k, v] of Object.entries(schema.properties)) {
+        obj[k] = schemaToJsonHint(v as Record<string, any>);
+      }
+      return obj;
+    }
+    if (schema.type === Type.ARRAY && schema.items) {
+      return [schemaToJsonHint(schema.items)];
+    }
+    if (schema.type === Type.BOOLEAN) return false;
+    if (schema.type === Type.NUMBER || schema.type === Type.INTEGER) return 0;
+    return schema.description || 'string';
+  };
+
+  const jsonShapeHint = JSON.stringify(schemaToJsonHint(opts.responseSchema));
+
+  const routerRunner = (excludeGemini: boolean): Promise<T | null> =>
     withTimeout(
       oneAiRouter
         .executeUnifiedTurn({
@@ -671,17 +808,23 @@ async function generateStructuredJson<T>(opts: {
           messages: [
             {
               role: 'system',
-              content: `${opts.systemInstruction}\nReturn ONLY valid compact JSON with no markdown fences.`,
+              content: `${opts.systemInstruction}\nReturn ONLY one valid compact JSON object with NO markdown fences and NO extra commentary, matching this exact schema shape:\n${jsonShapeHint}`,
             },
             { role: 'user', content: opts.prompt },
           ],
           mode: 'language-tutor',
-          requiresStructuredOutput: true,
+          requiresStructuredOutput: false,
+          excludeProviders: excludeGemini ? ['gemini'] : undefined,
           maxTokens: 1200,
           stream: false,
         })
-        .then((r) => (r.success && r.content ? safeJsonParse<T>(r.content) : null)),
-      16_000
+        .then((r) => {
+          if (r.errorCategory === 'quota_exhausted' || r.errorCategory === 'rate_limited') {
+            sawQuotaError = true;
+          }
+          return r.success && r.content ? safeJsonParse<T>(r.content) : null;
+        }),
+      20_000
     );
 
   const startedAt = Date.now();
@@ -690,7 +833,7 @@ async function generateStructuredJson<T>(opts: {
     langCfg.provider === 'one-ai-router' || langCfg.primaryModel === 'one-ai-router';
 
   if (preferRouterFirst) {
-    const routed = await routerRunner();
+    const routed = await routerRunner(false);
     if (routed) {
       recordBossModuleAiEvent('language', {
         provider: 'ONE AI Router',
@@ -705,16 +848,17 @@ async function generateStructuredJson<T>(opts: {
 
   if (ai) {
     const sanitizeModel = (m: string | null | undefined): string | null => {
-      if (!m || m === 'one-ai-router' || m === 'gemini-3-flash-preview') return null;
+      if (!m || m === 'one-ai-router' || m === 'gemini-3-flash-preview' || m === 'gemini-3.8-flash') return null;
       return m;
     };
+    // Always try fast high-quota gemini-3.1-flash-lite BEFORE low-free-tier-quota gemini-4-hydrogen
     const geminiCandidates = Array.from(
       new Set(
         [
+          'gemini-3.1-flash-lite',
           sanitizeModel(langCfg.primaryModel),
           sanitizeModel(langCfg.fallbackModel),
           'gemini-4-hydrogen',
-          'gemini-3.1-flash-lite',
         ].filter(Boolean) as string[]
       )
     );
@@ -732,7 +876,7 @@ async function generateStructuredJson<T>(opts: {
         return result;
       }
     }
-    const routed = await routerRunner();
+    const routed = await routerRunner(true);
     if (routed) {
       recordBossModuleAiEvent('language', {
         provider: 'ONE AI Router',
@@ -744,7 +888,7 @@ async function generateStructuredJson<T>(opts: {
       return routed;
     }
   } else {
-    const routed = await routerRunner();
+    const routed = await routerRunner(false);
     if (routed) {
       recordBossModuleAiEvent('language', {
         provider: 'ONE AI Router',
@@ -763,8 +907,13 @@ async function generateStructuredJson<T>(opts: {
     voice: langCfg.voiceName,
     latencyMs: Date.now() - startedAt,
     status: 'error',
-    error: 'All language coach models unavailable',
+    error: sawQuotaError ? 'Gemini free-tier quota exhausted (429)' : 'All language coach models unavailable',
   });
+  if (sawQuotaError) {
+    throw new LanguageCoachQuotaError(
+      '当前 Gemini 免费配额已达上限（429），请稍候 1 分钟再试，或在 Settings > Secrets 中切换已启用计费的 API Key。'
+    );
+  }
   throw new Error('语言教练响应繁忙，请再试一次。');
 }
 
@@ -1177,6 +1326,7 @@ export interface ArabicLiveCorrectionResult {
   meaningZh: string;
   gentleTipZh: string;
   praiseZh: string;
+  nextReplySuggestions?: WorldNextReplySuggestion[];
 }
 
 export interface WorldNextReplySuggestion {
@@ -1212,15 +1362,52 @@ function getWorldLangLabel(code?: string) {
   return { code: k, ...(WORLD_LANG_LABELS[k] || WORLD_LANG_LABELS.ar) };
 }
 
+function normalizeNextSuggestions(raw: any): WorldNextReplySuggestion[] {
+  if (!Array.isArray(raw)) return [];
+  const defaultTags = ['最自然接话', '展开聊聊', '顺势反问'];
+  const seen = new Set<string>();
+  return raw
+    .slice(0, 4)
+    .map((item: any, idx: number) => ({
+      targetText: String(item?.targetText || '').trim(),
+      vocalizedText: String(item?.vocalizedText || item?.targetText || '').trim(),
+      romanization: String(item?.romanization || '').trim(),
+      translationZh: String(item?.translationZh || '').trim(),
+      toneTagZh: String(item?.toneTagZh || defaultTags[idx] || '地道表达').trim(),
+    }))
+    .filter((s: WorldNextReplySuggestion) => {
+      if (!s.targetText) return false;
+      const key = s.targetText.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 3);
+}
+
+const NEXT_SUGGESTION_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    targetText: { type: Type.STRING },
+    vocalizedText: { type: Type.STRING },
+    romanization: { type: Type.STRING },
+    translationZh: { type: Type.STRING },
+    toneTagZh: { type: Type.STRING },
+  },
+  required: ['targetText', 'vocalizedText', 'romanization', 'translationZh', 'toneTagZh'],
+};
+
 /**
- * Given what the AI language partner just said aloud in any world language
- * (e.g. Arabic "السلام عليكم، كيف حالك اليوم؟"), immediately produces:
- * - Vocalized script (full harakat for Arabic) + romanized pronunciation guide
- * - Warm natural Chinese translation to show directly below the speech
- * - 2–3 natural "What you can say next" (下一句你可以这样说) guided reply prompts!
+ * Given what the AI language partner just said aloud in any world language,
+ * produces vocalized script + romanization + natural Chinese translation +
+ * 3 BRAND-NEW, context-aware "What you can say next" (下一句你可以这样说) prompts
+ * that specifically answer the latest turn and NEVER repeat previous suggestions.
  */
 export async function coachWorldTutorUtterance(params: {
   tutorText: string;
+  lastUserText?: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  previousSuggestions?: string[];
   targetLang?: string;
   scenario?: string;
   level?: StudyLevel;
@@ -1229,15 +1416,21 @@ export async function coachWorldTutorUtterance(params: {
   const langInfo = getWorldLangLabel(params.targetLang);
   const level = params.level || 'beginner';
   const scenario = params.scenario || '日常轻松聊天';
+  const historyStr = (params.history || [])
+    .slice(-6)
+    .map((h) => `${h.role === 'user' ? 'Learner' : 'Partner'}: ${h.text}`)
+    .join('\n');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
-  const systemInstruction = `You are a warm, caring real-time ${langInfo.nameEn} (${langInfo.nameZh}) conversation companion helping a Chinese speaker chat naturally like real friends.
-Given what the ${langInfo.nameEn} partner just said aloud (scenario: ${scenario}, level: ${level}):
-1. Provide vocalizedText: the exact ${langInfo.nameEn} sentence (for Arabic, include full harakat vowel marks; for other languages, clean natural native text).
-2. Provide romanization: clear, easy-to-read phonetic/romanized guide (e.g. for Arabic "As-salamu alaykum, kayfa haluka al-yawm?"; for Japanese romaji; for Korean romanization; for English clear rhythm/IPA hint).
-3. Provide translationZh: a warm, natural, accurate Chinese translation of what the partner just said.
-4. Provide nextReplySuggestions: an array of 3 natural, practical things the learner can say NEXT to reply to this exact utterance!
-   - For example, if the partner greeted with "السلام عليكم", suggestion 1 MUST be the classic natural reply "وعليكم السلام، أنا بخير والحمد لله" (Wa alaykum as-salam, ana bi-khayr wal-hamdulillah — 你也好，我很好，谢谢), suggestion 2 a warm personal response, suggestion 3 a friendly follow-up question back.
-   - Each suggestion must include: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and a short Chinese toneTagZh (like "最自然接话", "温柔回应", "顺势反问").
+  const systemInstruction = `You are a warm, attentive real-time ${langInfo.nameEn} (${langInfo.nameZh}) conversation coach teaching a Chinese speaker what to say NEXT in an ongoing live chat (scenario: ${scenario}, level: ${level}).
+Given the recent dialogue and what the ${langInfo.nameEn} partner JUST said aloud:
+1. vocalizedText: the partner's exact sentence (full harakat vowel marks for Arabic; clean native script for other languages).
+2. romanization: clear phonetic/romanized guide for the partner's sentence.
+3. translationZh: natural, accurate Chinese translation of the partner's sentence.
+4. nextReplySuggestions: EXACTLY 3 BRAND-NEW, context-specific replies the learner can say NEXT to directly answer or continue from what the partner JUST said!
+   - CRITICAL: Tailor every suggestion strictly to the specific topic/question just spoken. Move the conversation FORWARD!
+   - CRITICAL: NEVER repeat generic opening greetings (like "وعليكم السلام، أنا بخير") unless the partner literally just said "السلام عليكم" for the first time, and NEVER repeat any sentence from DO_NOT_REPEAT!
+   - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh (short Chinese label like "直接回答", "补充细节", "顺势反问").
 5. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
@@ -1248,63 +1441,45 @@ Given what the ${langInfo.nameEn} partner just said aloud (scenario: ${scenario}
       translationZh: { type: Type.STRING },
       nextReplySuggestions: {
         type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            targetText: { type: Type.STRING },
-            vocalizedText: { type: Type.STRING },
-            romanization: { type: Type.STRING },
-            translationZh: { type: Type.STRING },
-            toneTagZh: { type: Type.STRING },
-          },
-          required: ['targetText', 'vocalizedText', 'romanization', 'translationZh', 'toneTagZh'],
-        },
+        items: NEXT_SUGGESTION_SCHEMA,
       },
     },
     required: ['vocalizedText', 'romanization', 'translationZh', 'nextReplySuggestions'],
   };
 
-  try {
-    const out = await generateStructuredJson<any>({
-      systemInstruction,
-      prompt: `Partner just said in ${langInfo.nameEn}: "${tutorText}"`,
-      responseSchema: schema,
-    });
-    const rawSuggestions = Array.isArray(out?.nextReplySuggestions) ? out.nextReplySuggestions : [];
-    const nextReplySuggestions: WorldNextReplySuggestion[] = rawSuggestions
-      .slice(0, 3)
-      .map((item: any, idx: number) => ({
-        targetText: String(item?.targetText || '').trim(),
-        vocalizedText: String(item?.vocalizedText || item?.targetText || '').trim(),
-        romanization: String(item?.romanization || '').trim(),
-        translationZh: String(item?.translationZh || '').trim(),
-        toneTagZh: String(item?.toneTagZh || (idx === 0 ? '最自然接话' : idx === 1 ? '温柔回应' : '顺势反问')).trim(),
-      }))
-      .filter((s: WorldNextReplySuggestion) => Boolean(s.targetText));
+  const promptParts = [
+    historyStr ? `Recent dialogue:\n${historyStr}` : '',
+    params.lastUserText ? `Learner's previous message: "${params.lastUserText}"` : '',
+    `Partner JUST said in ${langInfo.nameEn}: "${tutorText}"`,
+    prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
+  ].filter(Boolean);
 
-    return {
-      vocalizedText: String(out?.vocalizedText || tutorText).trim(),
-      romanization: String(out?.romanization || '').trim(),
-      translationZh: String(out?.translationZh || '').trim(),
-      nextReplySuggestions,
-    };
-  } catch {
-    return {
-      vocalizedText: tutorText,
-      romanization: '',
-      translationZh: '',
-      nextReplySuggestions: [],
-    };
-  }
+  const out = await generateStructuredJson<any>({
+    systemInstruction,
+    prompt: promptParts.join('\n\n'),
+    responseSchema: schema,
+  });
+
+  const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
+
+  return {
+    vocalizedText: String(out?.vocalizedText || tutorText).trim(),
+    romanization: String(out?.romanization || '').trim(),
+    translationZh: String(out?.translationZh || '').trim(),
+    nextReplySuggestions,
+  };
 }
 
 /**
- * Gently analyzes a learner's spoken utterance in any world language during real-time
- * conversation, giving warm heartfelt encouragement AND a gentle correction card
- * whenever there is a pronunciation, grammar, gender, or word-choice tweak.
+ * Gently analyzes what the learner just said aloud in any world language AND
+ * immediately teaches 3 fresh, context-aware next sentences in the SAME single
+ * model call (halving API quota consumption while guaranteeing instant updates
+ * after EVERY sentence the learner speaks!).
  */
 export async function analyzeWorldLiveUtterance(params: {
   userText: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  previousSuggestions?: string[];
   targetLang?: string;
   scenario?: string;
   level?: StudyLevel;
@@ -1313,13 +1488,21 @@ export async function analyzeWorldLiveUtterance(params: {
   const langInfo = getWorldLangLabel(params.targetLang);
   const level = params.level || 'intermediate';
   const scenario = params.scenario || '日常轻松聊天';
+  const historyStr = (params.history || [])
+    .slice(-6)
+    .map((h) => `${h.role === 'user' ? 'Learner' : 'Partner'}: ${h.text}`)
+    .join('\n');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
-  const systemInstruction = `You are an extraordinarily warm, gentle, encouraging real human ${langInfo.nameEn} (${langInfo.nameZh}) friend reviewing what a Chinese learner just said aloud in a live voice chat (scenario: ${scenario}, level: ${level}).
+  const systemInstruction = `You are a warm, gentle, encouraging real human ${langInfo.nameEn} (${langInfo.nameZh}) coach reviewing what a Chinese learner JUST said in a live voice chat (scenario: ${scenario}, level: ${level}).
 Rules:
-1. ALWAYS celebrate and genuinely encourage the learner in praiseZh like a proud, caring close friend (1 warm, sincere Chinese sentence—never robotic!).
-2. If the learner spoke ${langInfo.nameEn} (or mixed ${langInfo.nameEn}/Chinese) with ANY grammar, gender agreement, verb conjugation, preposition, pronunciation/spelling, or unnatural phrasing mistake: set hasError=true, provide the natural native sentence in correctedAr, the full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear pronunciation guide in romanization, warm Chinese meaning in meaningZh, and a super-gentle encouraging Chinese tip in gentleTipZh.
-3. If the learner's ${langInfo.nameEn} is already correct and natural: set hasError=false, put their clean sentence in correctedAr, vocalized form in correctedWithHarakat, clear romanization, meaningZh, enthusiastic heartfelt praiseZh, and a brief warm gentleTipZh cheering them on.
-4. If the learner spoke pure Chinese (asking how to say something), set hasError=false, translate what they wanted into natural ${langInfo.nameEn} (correctedAr + correctedWithHarakat + romanization), and give a warm gentleTipZh inviting them to try saying it aloud.
+1. ALWAYS celebrate and genuinely encourage the learner in praiseZh (1 warm, sincere Chinese sentence referencing what they actually said).
+2. If the learner had ANY grammar, gender, conjugation, word-choice, or pronunciation tweak: set hasError=true, provide the natural native version in correctedAr, full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear romanization, natural meaningZh, and a gentle encouraging gentleTipZh.
+3. If the learner's sentence is already natural (or they spoke Chinese asking how to express something): set hasError=false, put the natural ${langInfo.nameEn} form in correctedAr / correctedWithHarakat / romanization / meaningZh, and write a warm gentleTipZh.
+4. ALSO provide nextReplySuggestions: EXACTLY 3 BRAND-NEW ${langInfo.nameEn} follow-up sentences the learner can say NEXT to naturally continue the topic they JUST brought up!
+   - CRITICAL: Every suggestion MUST directly build on what the learner JUST said (move the topic forward, e.g., add a detail, express a preference, or ask the partner a related question).
+   - CRITICAL: NEVER repeat any sentence in DO_NOT_REPEAT and NEVER fall back to generic opening greetings!
+   - Each suggestion must have: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and short toneTagZh (like "顺着往下聊", "表达喜好", "反问对方").
 5. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
@@ -1332,42 +1515,52 @@ Rules:
       meaningZh: { type: Type.STRING },
       gentleTipZh: { type: Type.STRING },
       praiseZh: { type: Type.STRING },
+      nextReplySuggestions: {
+        type: Type.ARRAY,
+        items: NEXT_SUGGESTION_SCHEMA,
+      },
     },
-    required: ['hasError', 'correctedAr', 'correctedWithHarakat', 'romanization', 'meaningZh', 'gentleTipZh', 'praiseZh'],
+    required: [
+      'hasError',
+      'correctedAr',
+      'correctedWithHarakat',
+      'romanization',
+      'meaningZh',
+      'gentleTipZh',
+      'praiseZh',
+      'nextReplySuggestions',
+    ],
   };
 
-  try {
-    const out = await generateStructuredJson<any>({
-      systemInstruction,
-      prompt: `Learner just said aloud (${langInfo.nameEn}): "${userText}"`,
-      responseSchema: schema,
-    });
-    return {
-      hasError: Boolean(out?.hasError),
-      userSaid: userText,
-      correctedAr: String(out?.correctedAr || userText).trim(),
-      correctedWithHarakat: String(out?.correctedWithHarakat || out?.correctedAr || userText).trim(),
-      romanization: String(out?.romanization || '').trim(),
-      meaningZh: String(out?.meaningZh || '').trim(),
-      gentleTipZh: String(out?.gentleTipZh || '').trim(),
-      praiseZh: String(out?.praiseZh || '说得太棒啦！这句话接得又自然又温柔，继续大胆说下去哦。').trim(),
-    };
-  } catch {
-    return {
-      hasError: false,
-      userSaid: userText,
-      correctedAr: userText,
-      correctedWithHarakat: userText,
-      romanization: '',
-      meaningZh: '',
-      gentleTipZh: '我听得清清楚楚，我们继续像老朋友一样轻松聊下去吧。',
-      praiseZh: '敢于开口说出来就已经特别棒啦，给你大大的鼓励！',
-    };
-  }
+  const promptParts = [
+    historyStr ? `Recent dialogue:\n${historyStr}` : '',
+    `Learner JUST said (${langInfo.nameEn}): "${userText}"`,
+    prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
+  ].filter(Boolean);
+
+  const out = await generateStructuredJson<any>({
+    systemInstruction,
+    prompt: promptParts.join('\n\n'),
+    responseSchema: schema,
+  });
+
+  return {
+    hasError: Boolean(out?.hasError),
+    userSaid: userText,
+    correctedAr: String(out?.correctedAr || userText).trim(),
+    correctedWithHarakat: String(out?.correctedWithHarakat || out?.correctedAr || userText).trim(),
+    romanization: String(out?.romanization || '').trim(),
+    meaningZh: String(out?.meaningZh || '').trim(),
+    gentleTipZh: String(out?.gentleTipZh || '').trim(),
+    praiseZh: String(out?.praiseZh || '说得太棒啦！这句话接得又自然又温柔，继续大胆说下去哦。').trim(),
+    nextReplySuggestions: normalizeNextSuggestions(out?.nextReplySuggestions),
+  };
 }
 
 export async function analyzeArabicLiveUtterance(params: {
   userText: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  previousSuggestions?: string[];
   scenario?: string;
   level?: StudyLevel;
 }): Promise<ArabicLiveCorrectionResult> {
@@ -1387,12 +1580,13 @@ export interface ArabicLiveFallbackTurnResult {
  * Turn-based lifelike gentle World Language voice companion (used seamlessly when
  * full-duplex WebSocket is offline or when learner taps/types a sentence).
  * Returns natural spoken target-language reply + vocalization + romanization +
- * Chinese translation + warm encouragement/correction + next-sentence prompt cards!
+ * Chinese translation + warm encouragement/correction + 3 fresh contextual next-sentence prompts!
  */
 export async function runWorldLiveFallbackTurn(params: {
   userText: string;
   targetLang?: string;
   history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  previousSuggestions?: string[];
   scenario?: string;
   level?: StudyLevel;
 }): Promise<ArabicLiveFallbackTurnResult> {
@@ -1404,19 +1598,22 @@ export async function runWorldLiveFallbackTurn(params: {
     .slice(-8)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
     .join('\n');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
   const systemInstruction = `You are a real, deeply warm, gentle, caring native ${langInfo.nameEn} (${langInfo.nameZh}) friend having a cozy real-time voice conversation with a Chinese learner (scenario: "${scenario}", level: ${level}).
 Rules:
-1. Sound 100% like a real affectionate human friend — first warmly acknowledge & praise what the learner just said right inside your spoken replyAr (e.g. a brief warm praise in ${langInfo.nameEn}), then reply naturally in 1–2 warm everyday ${langInfo.nameEn} sentences ending with an easy, inviting question!
+1. Respond directly to what the learner JUST said (never repeat the same opening greeting!). Sound 100% like a real human friend — react warmly to their topic in 1-2 natural ${langInfo.nameEn} sentences and ask a fresh, easy follow-up question that advances the conversation!
 2. Provide:
    - replyAr: your natural spoken ${langInfo.nameEn} reply
    - replyWithHarakat: vocalized form (full harakat for Arabic; clean native script for other languages)
-   - replyRomanization: clear easy-to-read pronunciation/romanization guide (e.g. "Wa alaykum as-salam! Ahlan bika...")
-   - replyZh: warm, natural Chinese translation of your reply so the learner understands every word immediately!
+   - replyRomanization: clear easy-to-read pronunciation/romanization guide
+   - replyZh: warm, natural Chinese translation of your reply
 3. Review the learner's sentence carefully:
-   - ALWAYS write heartfelt, genuine encouragement in praiseZh (like a proud close friend celebrating them!).
-   - If the learner made ANY grammar, gender, conjugation, or phrasing mistake, set hasError=true, provide correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a super-gentle encouraging gentleTipZh.
-4. Provide nextReplySuggestions: 3 natural, practical replies the learner can say NEXT to answer your new question! Each with targetText, vocalizedText, romanization, translationZh, and toneTagZh ("最自然接话", "温柔回应", "顺势反问").
+   - ALWAYS write heartfelt, genuine encouragement in praiseZh referring to what they just said.
+   - If the learner made ANY grammar, gender, conjugation, or phrasing mistake, set hasError=true, provide correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a super-gentle gentleTipZh.
+4. Provide nextReplySuggestions: EXACTLY 3 BRAND-NEW, distinct replies the learner can say NEXT to directly answer YOUR NEW QUESTION in replyAr!
+   - CRITICAL: NEVER repeat any sentence in DO_NOT_REPEAT and NEVER return generic opening greetings when the conversation has moved on!
+   - Each suggestion must have: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and short toneTagZh ("直接回答", "展开聊聊", "顺势反问").
 5. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
@@ -1435,17 +1632,7 @@ Rules:
       praiseZh: { type: Type.STRING },
       nextReplySuggestions: {
         type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            targetText: { type: Type.STRING },
-            vocalizedText: { type: Type.STRING },
-            romanization: { type: Type.STRING },
-            translationZh: { type: Type.STRING },
-            toneTagZh: { type: Type.STRING },
-          },
-          required: ['targetText', 'vocalizedText', 'romanization', 'translationZh', 'toneTagZh'],
-        },
+        items: NEXT_SUGGESTION_SCHEMA,
       },
     },
     required: [
@@ -1464,31 +1651,25 @@ Rules:
     ],
   };
 
+  const promptParts = [
+    historyStr ? `Recent dialogue:\n${historyStr}` : '',
+    `Learner JUST said (${langInfo.nameEn}): "${userText}"`,
+    prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
+  ].filter(Boolean);
+
   const out = await generateStructuredJson<any>({
     systemInstruction,
-    prompt: `${historyStr ? `Recent dialogue:\n${historyStr}\n\n` : ''}Learner just said (${langInfo.nameEn}): "${userText}"`,
+    prompt: promptParts.join('\n\n'),
     responseSchema: schema,
   });
 
-  const rawSuggestions = Array.isArray(out?.nextReplySuggestions) ? out.nextReplySuggestions : [];
-  const nextReplySuggestions: WorldNextReplySuggestion[] = rawSuggestions
-    .slice(0, 3)
-    .map((item: any, idx: number) => ({
-      targetText: String(item?.targetText || '').trim(),
-      vocalizedText: String(item?.vocalizedText || item?.targetText || '').trim(),
-      romanization: String(item?.romanization || '').trim(),
-      translationZh: String(item?.translationZh || '').trim(),
-      toneTagZh: String(item?.toneTagZh || (idx === 0 ? '最自然接话' : idx === 1 ? '温柔回应' : '顺势反问')).trim(),
-    }))
-    .filter((s: WorldNextReplySuggestion) => Boolean(s.targetText));
+  const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
 
   return {
-    replyAr: String(out?.replyAr || 'أهلاً بك يا صديقي، حديثك جميل جداً. كيف حالك اليوم؟').trim(),
-    replyWithHarakat: String(
-      out?.replyWithHarakat || out?.replyAr || 'أَهْلاً بِكَ يَا صَدِيقِي، حَدِيثُكَ جَمِيلٌ جِدّاً. كَيْفَ حَالُكَ الْيَوْمَ؟'
-    ).trim(),
+    replyAr: String(out?.replyAr || '').trim(),
+    replyWithHarakat: String(out?.replyWithHarakat || out?.replyAr || '').trim(),
     replyRomanization: String(out?.replyRomanization || '').trim(),
-    replyZh: String(out?.replyZh || '你好呀，你说得真好，今天过得怎么样呢？').trim(),
+    replyZh: String(out?.replyZh || '').trim(),
     correction: {
       hasError: Boolean(out?.hasError),
       userSaid: userText,
@@ -1498,6 +1679,7 @@ Rules:
       meaningZh: String(out?.meaningZh || '').trim(),
       gentleTipZh: String(out?.gentleTipZh || '').trim(),
       praiseZh: String(out?.praiseZh || '说得太棒啦！语气特别自然，继续加油哦。').trim(),
+      nextReplySuggestions,
     },
     nextReplySuggestions,
   };
@@ -1506,6 +1688,7 @@ Rules:
 export async function runArabicLiveFallbackTurn(params: {
   userText: string;
   history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  previousSuggestions?: string[];
   scenario?: string;
   level?: StudyLevel;
 }): Promise<ArabicLiveFallbackTurnResult> {
