@@ -35,13 +35,23 @@ let activeAudioEl: HTMLAudioElement | null = null;
 let activeAbortController: AbortController | null = null;
 let activePlaySeq = 0;
 
-function normalizeLang(lang?: string, text?: string): 'zh' | 'en' | 'ar' {
+function normalizeLang(lang?: string, text?: string): string {
   const l = String(lang || '').toLowerCase();
   if (l.startsWith('ar')) return 'ar';
   if (l.startsWith('en')) return 'en';
   if (l.startsWith('zh') || l.startsWith('cmn')) return 'zh';
+  if (l.startsWith('fr')) return 'fr';
+  if (l.startsWith('es')) return 'es';
+  if (l.startsWith('ja') || l.startsWith('jp')) return 'ja';
+  if (l.startsWith('ko') || l.startsWith('kr')) return 'ko';
+  if (l.startsWith('ru')) return 'ru';
+  if (l.startsWith('de')) return 'de';
+  if (l.startsWith('it')) return 'it';
   const sample = String(text || '');
   if (/[\u0600-\u06FF]/.test(sample)) return 'ar';
+  if (/[\u3040-\u30FF]/.test(sample)) return 'ja';
+  if (/[\uAC00-\uD7AF]/.test(sample)) return 'ko';
+  if (/[\u0400-\u04FF]/.test(sample)) return 'ru';
   if (/[\u4E00-\u9FFF]/.test(sample)) return 'zh';
   return 'en';
 }
@@ -135,7 +145,7 @@ export function splitTextForExpressiveSpeech(raw: string, maxChunkLen = 420): st
 
 async function fetchExpressiveTtsAudioUrl(params: {
   cleanText: string;
-  resolvedLang: 'zh' | 'en' | 'ar';
+  resolvedLang: string;
   mod: SpeechModule;
   emotion: SpeechEmotion;
   voiceName?: string;
@@ -207,7 +217,20 @@ export async function prefetchExpressiveSpeech(
   });
 }
 
-function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, resolvedLang: 'zh' | 'en' | 'ar', seq: number) {
+const WORLD_BCP_MAP: Record<string, string> = {
+  ar: 'ar-SA',
+  en: 'en-US',
+  zh: 'zh-CN',
+  fr: 'fr-FR',
+  es: 'es-ES',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  ru: 'ru-RU',
+  de: 'de-DE',
+  it: 'it-IT',
+};
+
+function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, resolvedLang: string, seq: number) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
     opts.onEnd?.();
     return;
@@ -216,7 +239,7 @@ function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, resolvedLang: 'zh' |
   try {
     window.speechSynthesis.cancel();
     const utt = new SpeechSynthesisUtterance(opts.text);
-    const targetBcp = resolvedLang === 'ar' ? 'ar-SA' : resolvedLang === 'en' ? 'en-US' : 'zh-CN';
+    const targetBcp = WORLD_BCP_MAP[resolvedLang] || 'en-US';
     utt.lang = targetBcp;
     utt.rate = typeof opts.rate === 'number' ? Math.max(0.65, Math.min(1.4, opts.rate)) : resolvedLang === 'ar' ? 0.9 : 0.96;
     const voices = window.speechSynthesis.getVoices();

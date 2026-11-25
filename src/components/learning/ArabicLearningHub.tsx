@@ -33,6 +33,7 @@ import { DuolingoImmersionPlatform } from './DuolingoImmersionPlatform.tsx';
 import { LiveLanguageStudio } from './LiveLanguageStudio.tsx';
 import { SmartSrsFlashcards, getTodaySrsStats } from './SmartSrsFlashcards.tsx';
 import { ShadowingImmersionLab } from './ShadowingImmersionLab.tsx';
+import { RealtimeArabicVoiceTutor } from './RealtimeArabicVoiceTutor.tsx';
 import type { LearningAgentAction } from '../../agent/agentClient.ts';
 
 const STORAGE_KEY = 'earth_one_arabic_learning_v1';
@@ -81,7 +82,7 @@ type Copy = {
 const COPY: Record<Language, Copy> = {
   zh: {
     title: '语言学习中心',
-    subtitle: '专注语言研习：内置剑桥/牛津标准双解词典 API、AI 实景口语对练、英语精研引擎、多语沉浸课程与阿拉伯语字母系统。',
+    subtitle: '世界语言实时语音对话（默认阿拉伯语实时对话）：真人级温柔声线、实时中文翻译、下一句引导提示与鼓励纠错，内置权威词典与多语课程。',
     practice: '今日复习',
     alphabet: '字母表',
     letters: '字母',
@@ -317,6 +318,7 @@ interface ArabicLearningHubProps {
 }
 
 type MainTab =
+  | 'arabic_live'
   | 'dictionary'
   | 'flashcards'
   | 'shadowing'
@@ -339,7 +341,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   const t = COPY[lang] || COPY.en;
   const isRtl = lang === 'ar';
 
-  const [mainTab, setMainTab] = useState<MainTab>('dictionary');
+  const [mainTab, setMainTab] = useState<MainTab>('arabic_live');
   const [study, setStudy] = useState<ArabicStudyState>(readSavedProgress);
   const [srsStats, setSrsStats] = useState(() => getTodaySrsStats());
   const [view, setView] = useState<View>('home');
@@ -535,6 +537,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
           >
             {[
               {
+                id: 'arabic_live' as const,
+                label: lang === 'zh' ? '世界语言实时对话' : 'World Live Voice',
+                icon: Mic,
+              },
+              {
                 id: 'dictionary' as const,
                 label: lang === 'zh' ? '权威词典' : 'Dictionary',
                 icon: BookMarked,
@@ -547,7 +554,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
               {
                 id: 'shadowing' as const,
                 label: lang === 'zh' ? '精听跟读' : 'Shadowing',
-                icon: Mic,
+                icon: Headphones,
               },
               {
                 id: 'live_studio' as const,
@@ -594,7 +601,10 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
           </nav>
         </header>
 
-        {/* TAB 0: AUTHORITATIVE CAMBRIDGE / OXFORD BILINGUAL DICTIONARY */}
+        {/* TAB 0: REAL-TIME GENTLE ARABIC VOICE CONVERSATION & INSTANT CORRECTION */}
+        {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} />}
+
+        {/* TAB 1: AUTHORITATIVE CAMBRIDGE / OXFORD BILINGUAL DICTIONARY */}
         {mainTab === 'dictionary' && <AuthoritativeDictionaryStudio lang={lang} />}
 
         {/* TAB 1: SM-2 SPACED REPETITION FLASHCARDS + LIBRARY VOCABULARY SYNC */}

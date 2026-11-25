@@ -38,6 +38,7 @@ class SpiritLiveVoiceController {
   private currentUserText = '';
   private lastDispatchedUtterance = '';
   private suppressUserUntil = 0;
+  private dropAudioUntilMs = 0;
 
   public isActive(): boolean {
     return this.active;
@@ -60,6 +61,7 @@ class SpiritLiveVoiceController {
     this.currentAiText = '';
     this.currentUserText = '';
     this.suppressUserUntil = 0;
+    this.dropAudioUntilMs = 0;
 
     unlockSteadyVoiceAudio();
     stopSpiritSpeech();
@@ -78,7 +80,7 @@ class SpiritLiveVoiceController {
       isLoading: false,
       speaking: false,
       badge: isZh ? '实时对话连接中' : 'Connecting Live',
-      text: isZh ? '正在建立实时语音连接，请稍候…' : 'Connecting real-time voice…',
+      text: isZh ? '正在轻声连接实时语音，稍等一下就好…' : 'Connecting gentle real-time voice…',
       translationZh: undefined,
       phonetic: undefined,
       generatedImage: null,
@@ -129,13 +131,22 @@ class SpiritLiveVoiceController {
             onLocalBargeIn: () => {
               if (!this.active) return;
               audioClient.flushOutput();
+              stopSpiritSpeech();
+              stopSteadyVoice();
               this.currentAiText = '';
+              this.suppressUserUntil = 0;
+              this.dropAudioUntilMs = Date.now() + 950;
+              if (ws.readyState === WebSocket.OPEN) {
+                try {
+                  ws.send(JSON.stringify({ type: 'interrupt' }));
+                } catch {}
+              }
               uiStateManager.setLiveVoiceStatus({ liveVoicePhase: 'listening' });
               uiStateManager.setVoiceStatus({ voiceListening: true });
               uiStateManager.setSpiritBubble({
                 visible: true,
                 speaking: false,
-                badge: isZh ? '实时对话中 · 我在听' : 'Live · Listening',
+                badge: isZh ? '实时对话 · 我在听' : 'Live · Listening',
               });
             },
           });
@@ -149,7 +160,7 @@ class SpiritLiveVoiceController {
             isLoading: false,
             badge: isZh ? '需要麦克风权限' : 'Mic Needed',
             text: isZh
-              ? '未获取到麦克风权限，请在浏览器允许麦克风后再次点击实时对话，或直接打字聊。'
+              ? '还没有拿到麦克风权限呢，允许麦克风后再轻点一下就能实时聊啦，或者直接打字也可以。'
               : 'Microphone permission was not granted. Allow mic access and tap again, or type below.',
           });
         }
@@ -178,7 +189,7 @@ class SpiritLiveVoiceController {
             isLoading: false,
             speaking: false,
             badge: isZh ? '实时对话中' : 'Live Voice',
-            text: isZh ? '我在线啦，直接开口说话就行，随时可以打断我。' : 'I am live — just speak naturally anytime.',
+            text: isZh ? '我在听呢，直接轻轻开口就好，你一说话我就会马上停下来听你讲。' : 'I am right here — speak softly anytime, and I will pause the moment you speak.',
           });
           return;
         }
@@ -190,16 +201,17 @@ class SpiritLiveVoiceController {
         }
 
         if (msg.type === 'audio' && typeof msg.data === 'string') {
+          if (Date.now() < this.dropAudioUntilMs) return;
           audioClient.setAssistantOutputting(true);
           audioClient.enqueuePcm24k(msg.data);
-          this.suppressUserUntil = Date.now() + 1100;
+          this.suppressUserUntil = Date.now() + 450;
           if (uiStateManager.getSnapshot().liveVoicePhase !== 'speaking') {
             uiStateManager.setLiveVoiceStatus({ liveVoicePhase: 'speaking' });
             uiStateManager.setVoiceStatus({ voiceListening: false });
             uiStateManager.setSpiritBubble({
               visible: true,
               speaking: true,
-              badge: isZh ? '实时对话 · 正在回答' : 'Live · Speaking',
+              badge: isZh ? '柔声回应中 · 随时打断' : 'Speaking · Interrupt anytime',
             });
           }
           return;
@@ -207,6 +219,8 @@ class SpiritLiveVoiceController {
 
         if (msg.type === 'interrupted') {
           audioClient.flushOutput();
+          this.dropAudioUntilMs = 0;
+          this.suppressUserUntil = 0;
           this.currentAiText = '';
           uiStateManager.setLiveVoiceStatus({ liveVoicePhase: 'listening' });
           uiStateManager.setVoiceStatus({ voiceListening: true });
@@ -219,6 +233,7 @@ class SpiritLiveVoiceController {
         }
 
         if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
+          this.dropAudioUntilMs = 0;
           const piece = msg.text;
           if (!piece.trim()) return;
           const isSpeaking =

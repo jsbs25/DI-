@@ -432,19 +432,27 @@ export function buildExpressiveTtsStyle(params: {
     styleKey = 'storyteller';
   }
 
-  const langHint =
-    params.lang === 'ar'
-      ? 'Speak authentic, expressive Modern Standard Arabic with natural vowel cadence, warmth, and clear articulation.'
-      : params.lang === 'en'
-        ? 'Speak natural, heartfelt English with genuine conversational rhythm, breathing pauses, and human warmth.'
-        : 'Speak natural, heartfelt Mandarin Chinese (or match the exact language of the text) with genuine human warmth, natural breathing pauses, gentle emotional nuance, and unhurried literary cadence.';
+  const langCode = String(params.lang || 'zh').toLowerCase().slice(0, 2);
+  const langHintMap: Record<string, string> = {
+    ar: 'Speak authentic, heartfelt Modern Standard Arabic like a real warm native friend talking face-to-face — natural vowel melody, soft breathing pauses, gentle smiling tone, never robotic or stiff.',
+    en: 'Speak natural, heartfelt English like a real close friend chatting face-to-face over coffee — organic conversational cadence, gentle breaths, genuine human warmth.',
+    fr: 'Speak soft, melodic, authentic French like a warm native friend speaking gently in person — effortless liaison, natural breath, intimate human warmth.',
+    es: 'Speak warm, expressive, natural Spanish like a friendly native companion chatting in person — fluid rhythm, gentle smile in the voice, genuine human warmth.',
+    ja: 'Speak gentle, polite, natural Japanese like a kind native friend speaking softly face-to-face — soft natural pauses, warm empathetic intonation, never stiff.',
+    ko: 'Speak soft, friendly, natural Korean like a warm native friend talking comfortably in person — gentle conversational cadence, natural warmth and smile.',
+    ru: 'Speak warm, clear, expressive Russian like a kind native friend speaking face-to-face — smooth melodic cadence, natural breath, sincere human warmth.',
+    de: 'Speak warm, clear, approachable German like a friendly native companion talking naturally in person — relaxed rhythm, soft pauses, genuine warmth.',
+    it: 'Speak warm, musical, expressive Italian like a friendly native companion chatting face-to-face — natural cadence, smiling tone, authentic human feeling.',
+    zh: 'Speak natural, heartfelt Mandarin Chinese like a real close friend talking gently face-to-face — genuine human warmth, soft natural breathing pauses, tender emotional nuance, never broadcast or mechanical.',
+  };
+  const langHint = langHintMap[langCode] || langHintMap.zh;
 
   const styleMap: Record<ExpressiveEmotionStyle, string> = {
-    heartfelt: `Speak like a real close friend sitting right beside the listener — deeply genuine, warm, emotionally present, with natural inflection, gentle micro-pauses, and authentic human feeling. Never sound robotic or flat. ${langHint}`,
-    warm_tutor: `Speak like a deeply encouraging, warm, soulful native language coach who genuinely cares about the learner — clear, melodic, affectionate, with natural smile in the voice and expressive phrasing so every word feels alive. ${langHint}`,
+    heartfelt: `Speak like a real, living close friend sitting right beside the listener — deeply genuine, warm, softly breathing between clauses, with natural human inflection, gentle micro-pauses, and sincere emotional presence. Never sound like AI, an announcer, or a textbook. ${langHint}`,
+    warm_tutor: `Speak like a real, deeply gentle, affectionate native language friend chatting face-to-face in a cozy cafe — warm smile audible in the voice, soft natural breaths, unhurried conversational rhythm, sincere delight when encouraging the listener, zero robotic or lecturing tone. ${langHint}`,
     storyteller: `Read like an accomplished, deeply expressive human audiobook narrator by warm lamplight — natural conversational breath, sincere warmth, delicate pauses at commas and clauses, subtle emotional rises and falls matching the literary mood, never stiff or mechanical. ${langHint}`,
-    lively: `Speak with bright, genuine enthusiasm, radiant smile, and vivid conversational energy — lively, natural, uplifting, and emotionally engaging. ${langHint}`,
-    gentle: `Speak in a soft, soothing, deeply empathetic human voice — calm, tender, reassuring, and sincerely comforting without sounding sleepy or monotone. ${langHint}`,
+    lively: `Speak with bright, genuine enthusiasm, radiant smile, and vivid conversational energy — lively, natural, uplifting, and emotionally engaging like a real friend. ${langHint}`,
+    gentle: `Speak in a soft, soothing, deeply empathetic real human voice — calm, tender, softly smiling, reassuring, with natural breathing rhythm and sincere warmth. ${langHint}`,
   };
 
   const ttsModels: Array<'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'> =

@@ -29,6 +29,7 @@ import { getGeminiLiveClient } from './geminiClient.ts';
 import {
   AI_COMPANION_TOOLS,
   buildCompanionSystemInstruction,
+  buildWorldLanguageVoiceTutorSystemInstruction,
   formatPageContextForModel,
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
@@ -63,6 +64,10 @@ interface WsIncomingMessage {
   lang?: string;
   aiName?: string;
   voiceName?: string;
+  sessionMode?: 'companion' | 'arabic-tutor' | 'world-tutor';
+  tutorLang?: string;
+  tutorScenario?: string;
+  tutorLevel?: 'beginner' | 'intermediate' | 'advanced';
   profileKey?: string;
   pageContext?: LivePageContextSummary | string;
   data?: string;
@@ -107,12 +112,18 @@ export function attachAiLiveWs(
     let isClosing = false;
     let latestLang = 'zh';
     let latestAiName = 'ONE';
-    let latestVoice = 'Zephyr';
+    let latestVoice = 'Kore';
+    let latestSessionMode: 'companion' | 'arabic-tutor' | 'world-tutor' = 'companion';
+    let latestTutorLang = 'ar';
+    let latestTutorScenario = '日常轻松聊天';
+    let latestTutorLevel: 'beginner' | 'intermediate' | 'advanced' = 'intermediate';
     let latestContext: LivePageContextSummary | string | null = null;
     let connectingPromise: Promise<Session | null> | null = null;
     const pendingToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
     let bufferedUserSpeech = '';
     let currentAssistantSpeech = '';
+    let suppressAudioUntilNextTurn = false;
+    let suppressAudioUntilMs = 0;
 
     safeSend(clientWs, {
       type: 'ready',
@@ -393,49 +404,57 @@ export function attachAiLiveWs(
       const floatingCfg = getBossAiModulesConfig().floating;
       const resolvedVoice = ALLOWED_VOICES.has(voiceName)
         ? voiceName
-        : ALLOWED_VOICES.has(floatingCfg.voiceName)
-          ? floatingCfg.voiceName
-          : 'Zephyr';
+        : latestSessionMode === 'arabic-tutor'
+          ? 'Kore'
+          : ALLOWED_VOICES.has(floatingCfg.voiceName)
+            ? floatingCfg.voiceName
+            : 'Kore';
       const liveModel = floatingCfg.liveVoiceModel || 'gemini-3.8-live';
       const liveConnectStartedAt = Date.now();
       const uid = resolveMemoryUserId();
-      const recalledMemories = aiMemoryStore.recallMemories(uid, '', {
-        limit: 8,
-        includeCorePreferences: true,
-        bumpRecallStats: false,
-      });
+      const recalledMemories =
+        latestSessionMode === 'arabic-tutor'
+          ? []
+          : aiMemoryStore.recallMemories(uid, '', {
+              limit: 8,
+              includeCorePreferences: true,
+              bumpRecallStats: false,
+            });
+      const isTutorMode = latestSessionMode === 'arabic-tutor' || latestSessionMode === 'world-tutor';
+      const systemInstruction = isTutorMode
+        ? buildWorldLanguageVoiceTutorSystemInstruction(latestTutorLang, latestTutorLevel, latestTutorScenario)
+        : buildCompanionSystemInstruction(lang, pageContext, recalledMemories, latestAiName);
 
       connectingPromise = (async () => {
         try {
+          const liveConfig: Record<string, unknown> = {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: resolvedVoice },
+              },
+            },
+            realtimeInputConfig: {
+              automaticActivityDetection: {
+                disabled: false,
+                startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+              },
+              activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            systemInstruction,
+          };
+          if (!isTutorMode) {
+            liveConfig.tools = [{ functionDeclarations: AI_COMPANION_TOOLS }];
+          }
+
           const liveSession = await ai.live.connect({
             model: liveModel,
-            config: {
-              responseModalities: [Modality.AUDIO],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: resolvedVoice },
-                },
-              },
-              realtimeInputConfig: {
-                automaticActivityDetection: {
-                  disabled: false,
-                  startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                },
-                activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
-              },
-              inputAudioTranscription: {},
-              outputAudioTranscription: {},
-              tools: [{ functionDeclarations: AI_COMPANION_TOOLS }],
-              systemInstruction: buildCompanionSystemInstruction(
-                lang,
-                pageContext,
-                recalledMemories,
-                latestAiName
-              ),
-            },
+            config: liveConfig as any,
             callbacks: {
               onopen: () => {
-                recordBossModuleAiEvent('floating', {
+                recordBossModuleAiEvent(isTutorMode ? 'language' : 'floating', {
                   provider: 'Gemini Live',
                   model: liveModel,
                   voice: resolvedVoice,
@@ -447,6 +466,7 @@ export function attachAiLiveWs(
                     type: 'ready',
                     engine: liveModel,
                     voiceName: resolvedVoice,
+                    sessionMode: latestSessionMode,
                     recalledMemoriesCount: recalledMemories.length,
                   });
                 }
@@ -456,11 +476,16 @@ export function attachAiLiveWs(
                 const sc = message.serverContent;
 
                 if (sc?.interrupted) {
+                  suppressAudioUntilNextTurn = false;
+                  suppressAudioUntilMs = 0;
                   currentAssistantSpeech = '';
                   safeSend(clientWs, { type: 'interrupted' });
                 }
 
                 if (sc?.inputTranscription?.text) {
+                  // New user speech recognized by Gemini Live — release local barge-in suppression
+                  suppressAudioUntilNextTurn = false;
+                  suppressAudioUntilMs = 0;
                   bufferedUserSpeech += sc.inputTranscription.text;
                   safeSend(clientWs, {
                     type: 'input_transcript',
@@ -468,22 +493,33 @@ export function attachAiLiveWs(
                   });
                 }
 
+                const dropStaleAudio =
+                  suppressAudioUntilNextTurn && Date.now() < suppressAudioUntilMs;
+
                 if (sc?.outputTranscription?.text) {
-                  if (bufferedUserSpeech.trim()) {
-                    flushAudioUserTurnMemory(bufferedUserSpeech, undefined);
-                  }
-                  const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
-                  currentAssistantSpeech += cleanChunk || '';
-                  if (cleanChunk) {
-                    safeSend(clientWs, {
-                      type: 'output_transcript',
-                      text: cleanChunk,
-                    });
+                  if (dropStaleAudio) {
+                    // Drop leftover transcript chunks from the cut-off turn
+                  } else {
+                    if (bufferedUserSpeech.trim()) {
+                      if (latestSessionMode === 'companion') {
+                        flushAudioUserTurnMemory(bufferedUserSpeech, undefined);
+                      } else {
+                        bufferedUserSpeech = '';
+                      }
+                    }
+                    const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
+                    currentAssistantSpeech += cleanChunk || '';
+                    if (cleanChunk) {
+                      safeSend(clientWs, {
+                        type: 'output_transcript',
+                        text: cleanChunk,
+                      });
+                    }
                   }
                 }
 
                 for (const part of sc?.modelTurn?.parts ?? []) {
-                  if (part.inlineData?.data) {
+                  if (part.inlineData?.data && !dropStaleAudio) {
                     safeSend(clientWs, {
                       type: 'audio',
                       data: part.inlineData.data,
@@ -633,7 +669,11 @@ export function attachAiLiveWs(
                 }
 
                 if (sc?.turnComplete) {
-                  flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
+                  suppressAudioUntilNextTurn = false;
+                  suppressAudioUntilMs = 0;
+                  if (latestSessionMode !== 'arabic-tutor') {
+                    flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
+                  }
                   currentAssistantSpeech = '';
                   safeSend(clientWs, { type: 'turn_complete' });
                 }
@@ -706,6 +746,8 @@ export function attachAiLiveWs(
 
       if (msg.type === 'interrupt') {
         currentAssistantSpeech = '';
+        suppressAudioUntilNextTurn = true;
+        suppressAudioUntilMs = Date.now() + 1800;
         cancelActiveTurn('client_barge_in');
         safeSend(clientWs, { type: 'interrupted', reason: 'client_barge_in' });
         return;
@@ -750,8 +792,25 @@ export function attachAiLiveWs(
         if (msg.lang) latestLang = msg.lang;
         if (typeof msg.aiName === 'string' && msg.aiName.trim()) latestAiName = msg.aiName.trim().slice(0, 20);
         if (msg.voiceName) latestVoice = msg.voiceName;
+        latestSessionMode =
+          msg.sessionMode === 'world-tutor' || msg.sessionMode === 'arabic-tutor'
+            ? msg.sessionMode
+            : 'companion';
+        if (typeof msg.tutorLang === 'string' && msg.tutorLang.trim()) {
+          latestTutorLang = msg.tutorLang.trim().slice(0, 12);
+        } else if (msg.lang && latestSessionMode !== 'companion') {
+          latestTutorLang = msg.lang.trim().slice(0, 12);
+        }
+        if (typeof msg.tutorScenario === 'string' && msg.tutorScenario.trim()) {
+          latestTutorScenario = msg.tutorScenario.trim().slice(0, 80);
+        }
+        if (msg.tutorLevel === 'beginner' || msg.tutorLevel === 'intermediate' || msg.tutorLevel === 'advanced') {
+          latestTutorLevel = msg.tutorLevel;
+        }
         if (msg.profileKey && !authUser?.id) urlProfileKey = msg.profileKey.trim().slice(0, 64);
         if (msg.pageContext) latestContext = msg.pageContext;
+        suppressAudioUntilNextTurn = false;
+        suppressAudioUntilMs = 0;
         closeGeminiSession();
         await connectGeminiLive(latestLang, latestVoice, latestContext);
         return;

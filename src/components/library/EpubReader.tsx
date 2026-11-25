@@ -34,6 +34,11 @@ import {
 import { Book, Language } from '../../types/index.ts';
 import { CleanReadingProse } from './CleanReadingProse.tsx';
 import {
+  PrecisionTranslationPanel,
+  type PrecisionPageTranslationState,
+  type PrecisionTargetLang,
+} from './PrecisionTranslationPanel.tsx';
+import {
   prefetchExpressiveSpeech,
   speakExpressively,
   splitTextForExpressiveSpeech,
@@ -356,6 +361,12 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
   const [selectionTranslation, setSelectionTranslation] = useState<{ loading: boolean; text: string } | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const readAloudRunIdRef = useRef(0);
+
+  // Precision Page-by-Page 1-to-1 Aligned Translation for EPUB
+  const [precisionPanelOpen, setPrecisionPanelOpen] = useState(false);
+  const [precisionTargetLang, setPrecisionTargetLang] = useState<PrecisionTargetLang>(() => (isZh ? 'zh' : 'en'));
+  const [precisionPageMap, setPrecisionPageMap] = useState<Record<string, PrecisionPageTranslationState>>({});
+  const precisionInFlightRef = useRef<Set<string>>(new Set());
 
   // Keep refs of dynamic values for epub.js event handlers without recreating rendition
   const prefsRef = useRef(prefs);
@@ -1735,7 +1746,127 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     return toc[idx]?.label || '';
   }, [scrubPreviewPct, toc]);
 
-  const anyOverlayOpen = sidebarOpen || settingsOpen || searchOpen || aiDrawerOpen || Boolean(selectionPopup);
+  const extractCurrentEpubParagraphs = useCallback((): string[] => {
+    try {
+      const contentsList = renditionRef.current?.getContents?.() || [];
+      const paras: string[] = [];
+      for (const c of contentsList) {
+        const doc: Document | undefined = c?.document;
+        if (!doc?.body) continue;
+        const nodes = doc.body.querySelectorAll('h1, h2, h3, h4, p, blockquote, li');
+        if (nodes.length > 0) {
+          nodes.forEach((node) => {
+            const t = (node.textContent || '').replace(/\s+/g, ' ').trim();
+            if (t.length >= 2) paras.push(t);
+          });
+        } else {
+          const raw = String(doc.body.innerText || doc.body.textContent || '').trim();
+          raw
+            .split(/\n{2,}/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .forEach((s) => paras.push(s));
+        }
+      }
+      return paras.slice(0, 24);
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const precisionLocationKey = `${activeHref || currentCfi || 'page'}_${chapterPageInfo?.page || 1}_${precisionTargetLang}`;
+
+  const fetchEpubPrecisionTranslation = useCallback(
+    async (targetLangOverride?: PrecisionTargetLang, forceRefresh = false) => {
+      const tLang = targetLangOverride || precisionTargetLang;
+      const cacheKey = `${activeHref || currentCfi || 'page'}_${chapterPageInfo?.page || 1}_${tLang}`;
+      if (!forceRefresh && precisionInFlightRef.current.has(cacheKey)) return;
+
+      const paragraphs = extractCurrentEpubParagraphs();
+      if (paragraphs.length === 0) return;
+
+      precisionInFlightRef.current.add(cacheKey);
+      setPrecisionPageMap((prev) => ({
+        ...prev,
+        [cacheKey]: {
+          loading: true,
+          pageNumber: chapterPageInfo?.page,
+          targetLang: tLang,
+          segments: prev[cacheKey]?.segments || [],
+          glossary: prev[cacheKey]?.glossary || [],
+        },
+      }));
+
+      try {
+        const res = await fetch('/api/library/ai/translate-page', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bookId: book.id,
+            bookTitle: book.title,
+            author: book.author,
+            chapterTitle: currentChapterTitle || undefined,
+            pageNumber: chapterPageInfo?.page || Math.max(1, progress),
+            targetLang: tLang,
+            paragraphs,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success) throw new Error(data?.error || '本页精确翻译失败');
+        setPrecisionPageMap((prev) => ({
+          ...prev,
+          [cacheKey]: {
+            loading: false,
+            cached: Boolean(data.cached),
+            pageNumber: chapterPageInfo?.page,
+            targetLang: tLang,
+            sourceLanguage: data.sourceLanguage,
+            segments: Array.isArray(data.segments) ? data.segments : [],
+            glossary: Array.isArray(data.glossary) ? data.glossary : [],
+            fullTranslation: data.fullTranslation || '',
+          },
+        }));
+      } catch (err: any) {
+        setPrecisionPageMap((prev) => ({
+          ...prev,
+          [cacheKey]: {
+            loading: false,
+            error: err?.message || '本页精确翻译暂时不可用，请稍后重试。',
+            pageNumber: chapterPageInfo?.page,
+            targetLang: tLang,
+            segments: [],
+            glossary: [],
+          },
+        }));
+      } finally {
+        precisionInFlightRef.current.delete(cacheKey);
+      }
+    },
+    [
+      activeHref,
+      book.author,
+      book.id,
+      book.title,
+      chapterPageInfo?.page,
+      currentChapterTitle,
+      currentCfi,
+      extractCurrentEpubParagraphs,
+      precisionTargetLang,
+      progress,
+    ]
+  );
+
+  useEffect(() => {
+    if (!precisionPanelOpen || loading || error) return;
+    if (!precisionPageMap[precisionLocationKey]) {
+      const timer = window.setTimeout(() => {
+        void fetchEpubPrecisionTranslation(precisionTargetLang, false);
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+  }, [precisionPanelOpen, loading, error, precisionLocationKey, precisionPageMap, precisionTargetLang, fetchEpubPrecisionTranslation]);
+
+  const anyOverlayOpen = sidebarOpen || settingsOpen || searchOpen || aiDrawerOpen || precisionPanelOpen || Boolean(selectionPopup);
   const showChrome = chromeVisible || anyOverlayOpen || loading || Boolean(error);
 
   return (
@@ -1869,7 +2000,31 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           <button
             type="button"
             onClick={() => {
+              const next = !precisionPanelOpen;
+              setPrecisionPanelOpen(next);
+              if (next) {
+                setAiDrawerOpen(false);
+                setSettingsOpen(false);
+                setSearchOpen(false);
+              }
+            }}
+            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition hover:opacity-85 cursor-pointer"
+            style={
+              precisionPanelOpen
+                ? { backgroundColor: '#0284c7', borderColor: '#0284c7', color: '#ffffff' }
+                : { backgroundColor: palette.surface, borderColor: palette.border, color: palette.ink }
+            }
+            title={isZh ? '开启本页精确双语对照翻译' : 'Precision page translation'}
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{isZh ? '精确译文' : 'Translate'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setAiDrawerOpen((v) => !v);
+              setPrecisionPanelOpen(false);
               setSettingsOpen(false);
               setSearchOpen(false);
             }}
@@ -2646,6 +2801,28 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
             </div>
           )}
         </div>
+
+        {/* Precision Split-View Page Translation Panel for EPUB */}
+        {precisionPanelOpen && !loading && !error && (
+          <div className="fixed inset-y-[52px] right-0 z-30 w-[min(92vw,440px)] shadow-2xl lg:static lg:inset-auto lg:z-10 lg:w-[440px] xl:w-[480px] lg:shrink-0 lg:shadow-none">
+            <PrecisionTranslationPanel
+              title={book.title}
+              pageLabel={
+                currentChapterTitle
+                  ? `${currentChapterTitle}${chapterPageInfo ? ` · ${chapterPageInfo.page}/${chapterPageInfo.total}` : ''}`
+                  : `${progress}%`
+              }
+              state={precisionPageMap[precisionLocationKey] || null}
+              targetLang={precisionTargetLang}
+              onChangeTargetLang={(tl) => setPrecisionTargetLang(tl)}
+              onRetry={() => void fetchEpubPrecisionTranslation(precisionTargetLang, true)}
+              onClose={() => setPrecisionPanelOpen(false)}
+              isZh={isZh}
+              palette={palette}
+              fontSize={prefs.fontSize}
+            />
+          </div>
+        )}
 
         {/* Floating Selection Bar: 5-Color Highlights, Reading Note & Copy */}
         {selectionPopup && (

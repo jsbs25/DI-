@@ -56,11 +56,12 @@ export class AudioLiveClient {
   private nextStartTime = 0;
 
   private micEnergy = 0;
-  private noiseFloor = 0.012;
+  private noiseFloor = 0.01;
   private consecutiveSpeechFrames = 0;
   private lastBargeInAt = 0;
   private isAssistantOutputting = false;
   private echoSuppressUntil = 0;
+  private preRollFrames: string[] = [];
   private analyserData = new Uint8Array(32);
 
   public setAssistantOutputting(active: boolean) {
@@ -144,8 +145,10 @@ export class AudioLiveClient {
     const source = inputCtx.createMediaStreamSource(stream);
     this.micSource = source;
 
-    const processor = inputCtx.createScriptProcessor(2048, 1, 1);
+    // 1024 samples @ 16kHz = 64ms per frame for near-instant barge-in reaction
+    const processor = inputCtx.createScriptProcessor(1024, 1, 1);
     this.processor = processor;
+    this.preRollFrames = [];
 
     // Route through a zero-gain sink so ScriptProcessorNode ticks without speaker feedback
     const muteSink = inputCtx.createGain();
@@ -160,44 +163,65 @@ export class AudioLiveClient {
           ? raw
           : this.downsampleBuffer(raw, inputCtx.sampleRate, 16000);
 
-      // Compute RMS energy for 3D orb & responsive local VAD barge-in
+      // Compute RMS energy for 3D orb & ultra-fast local VAD barge-in
       let sumSq = 0;
       for (let i = 0; i < samples.length; i++) {
         sumSq += samples[i] * samples[i];
       }
       const rms = Math.sqrt(sumSq / Math.max(1, samples.length));
-      this.micEnergy = Math.min(1, rms * 7.5);
+      this.micEnergy = Math.min(1, rms * 8.0);
 
-      // Adaptive noise floor when AI isn't speaking
-      if (!this.isPlayingOutput() && rms < 0.06) {
+      // Adaptive ambient noise floor when AI isn't speaking
+      if (!this.isPlayingOutput() && rms < 0.05) {
         this.noiseFloor = this.noiseFloor * 0.96 + rms * 0.04;
       }
 
+      const b64 = float32ToPcm16Base64(samples);
       const nowTs = Date.now();
       const assistantPlaying = this.isPlayingOutput() || this.isAssistantOutputting;
       let bargeTriggered = false;
-      const bargeThreshold = Math.max(0.055, this.noiseFloor * 3.4);
-      if (assistantPlaying && rms > bargeThreshold) {
-        this.consecutiveSpeechFrames += 1;
-        if (this.consecutiveSpeechFrames >= 2 && nowTs - this.lastBargeInAt > 380) {
-          this.lastBargeInAt = nowTs;
-          this.consecutiveSpeechFrames = 0;
-          this.flushOutput();
-          this.echoSuppressUntil = 0;
-          callbacks.onLocalBargeIn?.();
-          bargeTriggered = true;
+
+      // Sensitive barge-in tuned for normal/gentle voice with hardware AEC enabled:
+      // triggers in 64ms on clear speech (> 0.036) or 128ms on soft speech (> 0.022 / 2.2x floor).
+      const softThreshold = Math.max(0.022, this.noiseFloor * 2.2);
+      const instantThreshold = Math.max(0.036, this.noiseFloor * 3.1);
+
+      if (assistantPlaying) {
+        this.preRollFrames.push(b64);
+        if (this.preRollFrames.length > 3) {
+          this.preRollFrames.shift();
+        }
+
+        if (rms > softThreshold) {
+          this.consecutiveSpeechFrames += rms > instantThreshold ? 2 : 1;
+          if (this.consecutiveSpeechFrames >= 2 && nowTs - this.lastBargeInAt > 240) {
+            this.lastBargeInAt = nowTs;
+            this.consecutiveSpeechFrames = 0;
+            this.flushOutput();
+            this.echoSuppressUntil = 0;
+            callbacks.onLocalBargeIn?.();
+            bargeTriggered = true;
+          }
+        } else {
+          this.consecutiveSpeechFrames = Math.max(0, this.consecutiveSpeechFrames - 1);
         }
       } else {
-        this.consecutiveSpeechFrames = Math.max(0, this.consecutiveSpeechFrames - 1);
+        this.consecutiveSpeechFrames = 0;
       }
 
-      // Gate mic uplink while AI audio is playing to prevent echo/self-hearing loops.
-      // On local barge-in we flush output and forward this frame so interruption is captured.
-      if (!assistantPlaying || bargeTriggered) {
-        if (!bargeTriggered && nowTs < this.echoSuppressUntil) {
-          // Drop residual acoustic echo tail after AI playback.
-        } else {
-          const b64 = float32ToPcm16Base64(samples);
+      // On local barge-in, flush buffered pre-roll frames first so the opening syllable isn't clipped
+      if (bargeTriggered) {
+        const framesToSend = this.preRollFrames.length > 0 ? this.preRollFrames : [b64];
+        this.preRollFrames = [];
+        for (const frame of framesToSend) {
+          callbacks.onMicPcmBase64(frame);
+        }
+        return;
+      }
+
+      if (!assistantPlaying) {
+        this.preRollFrames = [];
+        if (nowTs >= this.echoSuppressUntil || rms > softThreshold) {
           callbacks.onMicPcmBase64(b64);
         }
       }
@@ -254,7 +278,7 @@ export class AudioLiveClient {
     src.onended = () => {
       this.activeSources.delete(src);
       if (this.activeSources.size === 0 && !this.isAssistantOutputting) {
-        this.echoSuppressUntil = Date.now() + 700;
+        this.echoSuppressUntil = Date.now() + 200;
       }
       try {
         src.disconnect();

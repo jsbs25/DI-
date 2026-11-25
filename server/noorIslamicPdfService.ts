@@ -17,6 +17,16 @@ import {
   refreshDailyLibraryCatalog,
   resolveRealBookCoverUrl,
 } from './dailyLibraryCurator.ts';
+import {
+  ARCHIVE_FORMAL_BOOK_EXCLUSION,
+  cleanFormalBookTitle,
+  isFormalArchivePdfFile,
+  isFormalPublishedBook,
+} from './library/formalBookFilter.ts';
+import {
+  isGarbledPdfText,
+  runPrecisionPageTranslation,
+} from './library/precisionTranslationService.ts';
 
 type DataStore = typeof appStore;
 
@@ -418,15 +428,25 @@ async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<Is
   const q = query.trim();
   if (!q) return [];
   try {
-    const encodedQ = encodeURIComponent(`(${q}) AND mediatype:texts AND format:"Text PDF"`);
-    const searchUrl = `https://archive.org/advancedsearch.php?q=${encodedQ}&fl[]=identifier,title,creator,description,year,language&rows=${Math.min(10, limit)}&output=json`;
+    const encodedQ = encodeURIComponent(`(${q}) AND mediatype:texts AND format:"Text PDF" AND ${ARCHIVE_FORMAL_BOOK_EXCLUSION}`);
+    const searchUrl = `https://archive.org/advancedsearch.php?q=${encodedQ}&fl[]=identifier,title,creator,description,year,language,subject,collection&rows=${Math.min(16, limit * 2)}&output=json`;
     const res = await fetch(searchUrl, {
       headers: { 'User-Agent': 'EarthOne-Library/1.0 (+https://earthone.world)' },
       signal: AbortSignal.timeout(9000),
     });
     if (!res.ok) return [];
     const json: any = await res.json();
-    const docs: any[] = Array.isArray(json?.response?.docs) ? json.response.docs : [];
+    const rawDocs: any[] = Array.isArray(json?.response?.docs) ? json.response.docs : [];
+    const docs = rawDocs.filter((doc) =>
+      isFormalPublishedBook({
+        title: Array.isArray(doc.title) ? String(doc.title[0] || '') : String(doc.title || ''),
+        author: Array.isArray(doc.creator) ? String(doc.creator[0] || '') : String(doc.creator || ''),
+        description: typeof doc.description === 'string' ? doc.description : '',
+        subject: doc.subject,
+        collection: doc.collection,
+        source: 'archive',
+      })
+    );
     if (docs.length === 0) return [];
 
     const resolved = await Promise.all(
@@ -441,27 +461,11 @@ async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<Is
           if (!metaRes.ok) return null;
           const meta: any = await metaRes.json();
           const files: any[] = Array.isArray(meta?.result) ? meta.result : [];
-          const allPdfs = files.filter(
-            (f) =>
-              typeof f?.name === 'string' &&
-              /\.pdf$/i.test(f.name) &&
-              !/encrypted/i.test(String(f.format || '')) &&
-              Number(f.size || 0) > 20 * 1024
-          );
+          const allPdfs = files.filter((f) => isFormalArchivePdfFile(f));
           if (allPdfs.length === 0) return null;
-
-          const isCoverLike = (name: string): boolean => {
-            const base = name.split('/').pop() || name;
-            return (
-              /^0{2,}[_\-.\s]/i.test(base) ||
-              /^0+\.pdf$/i.test(base) ||
-              /(^|[_\-.\s])(cover|ghilaf|front|titlepage|wagheha|fihris_00|00_cover)([_\-.\s.]|$)/i.test(base)
-            );
-          };
 
           const maxPdfSize = Math.max(...allPdfs.map((f) => Number(f.size || 0)));
           const contentPdfs = allPdfs.filter((f) => {
-            if (isCoverLike(String(f.name || ''))) return false;
             if (maxPdfSize > 2.5 * 1024 * 1024 && Number(f.size || 0) < 1.4 * 1024 * 1024) return false;
             return true;
           });
@@ -480,7 +484,8 @@ async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<Is
           if (!pdfFile) return null;
 
           const pdfUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(pdfFile.name)}`;
-          const title = String(doc.title || identifier).trim();
+          const rawTitle = Array.isArray(doc.title) ? String(doc.title[0] || identifier) : String(doc.title || identifier);
+          const title = cleanFormalBookTitle(rawTitle) || rawTitle.trim();
           const author = Array.isArray(doc.creator)
             ? doc.creator.join(' · ')
             : String(doc.creator || 'Internet Archive 全球典籍');
@@ -2648,56 +2653,129 @@ export function registerNoorIslamicLibraryRoutes(
     }
   });
 
-  // 9. Inline Paragraph / Selection / Scanned-Page Vision Translation (NEVER translates garbled numbers!)
-  app.post('/api/library/ai/translate', async (req: Request, res: Response) => {
-    const { text, pageImageBase64, targetLang = 'zh', bookTitle, pageNumber } = req.body || {};
-    const cleanText = typeof text === 'string' ? text.trim().slice(0, 4500) : '';
-    const hasImage = typeof pageImageBase64 === 'string' && pageImageBase64.length > 200;
+  // 9. Precision Book-Grade Page & Selection Translation (1-to-1 paragraph alignment + Vision OCR + persistent cache)
+  app.post('/api/library/ai/translate-page', async (req: Request, res: Response) => {
+    const {
+      bookId,
+      bookTitle,
+      author,
+      chapterTitle,
+      pageNumber,
+      targetLang = 'zh',
+      paragraphs,
+      text,
+      imageBase64,
+      pageImageBase64,
+      imageMimeType,
+    } = req.body || {};
 
-    if (!cleanText && !hasImage) {
-      return res.status(400).json({ success: false, error: '请选中需要翻译的段落或使用整页视觉翻译。' });
+    const resolvedImage = typeof imageBase64 === 'string' && imageBase64.length > 200
+      ? imageBase64
+      : typeof pageImageBase64 === 'string' && pageImageBase64.length > 200
+        ? pageImageBase64
+        : undefined;
+
+    const cleanParagraphs = Array.isArray(paragraphs)
+      ? paragraphs.map((p: unknown) => String(p || '').trim()).filter(Boolean).slice(0, 28)
+      : undefined;
+    const cleanText = typeof text === 'string' ? text.trim().slice(0, 6500) : '';
+
+    if (!resolvedImage && (!cleanParagraphs || cleanParagraphs.length === 0) && !cleanText) {
+      return res.status(400).json({ success: false, error: '请提供当前书页正文或书页图像以进行精确翻译。' });
     }
 
-    // Reject garbled numeric-only CID dumps when no page image is supplied (prevents translating Arabic PDFs into a string of numbers!)
-    if (!hasImage && cleanText.length >= 16) {
-      const compact = cleanText.replace(/\s+/g, '');
-      const digits = (compact.match(/[0-9\u0660-\u0669]/g) || []).length;
-      const realLetters = (compact.match(/[\u0621-\u064A\u4E00-\u9FFFA-Za-z]/g) || []).length;
-      if (/(?:\(cid:\d+\)|\bcid:\d+\b)/i.test(cleanText) || (digits / compact.length >= 0.45 && realLetters / compact.length < 0.35)) {
+    if (!resolvedImage) {
+      const probe = cleanParagraphs ? cleanParagraphs.join('\n') : cleanText;
+      if (isGarbledPdfText(probe)) {
         return res.status(422).json({
           success: false,
-          error: '检测到该页 PDF 原文本层为损坏的字体编码/数字流，请点击「AI 翻译本页」直接识别书页图像进行精准翻译。',
+          error: '检测到该页 PDF 原文本层编码异常，系统将改用高清书页视觉模式为您精确翻译。',
         });
       }
     }
 
-    const targetLabel =
-      targetLang === 'en' ? '流畅自然的英文' : targetLang === 'ar' ? '地道典雅的现代标准阿拉伯语' : '精准流畅、富有书卷气的简体中文';
-    const systemInstruction = hasImage
-      ? `你是 ONE AI 专业多语图书翻译专家（精通阿拉伯语古典/现代典籍、英语、汉语）。请直接识读附图中的书页原文，并将其忠实、自然、完整地翻译为${targetLabel}。保留自然段落与小标题，不要输出乱码或页码数字串，也不要添加寒暄或解释性前缀。`
-      : `你是 ONE AI 专业图书翻译专家。请将读者选中的原文忠实、自然地翻译为${targetLabel}。保留原有段落结构，不遗漏关键术语，直接输出译文，不要加多余寒暄或标题。`;
-
-    const prompt = [
-      bookTitle ? `书名：《${String(bookTitle).slice(0, 120)}》` : '',
-      pageNumber ? `页码：第 ${Number(pageNumber)} 页` : '',
-      hasImage
-        ? '请直接识读图片中的完整书页文字并忠实翻译。'
-        : `待翻译原文：\n"""\n${cleanText}\n"""`,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
     try {
-      const translation = await runFastLibraryAiText(
-        req,
-        systemInstruction,
-        prompt,
-        1800,
-        hasImage ? pageImageBase64 : undefined,
-        'fast'
-      );
-      return res.json({ success: true, translation });
+      const result = await runPrecisionPageTranslation({
+        bookId: typeof bookId === 'string' ? bookId : undefined,
+        bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
+        author: typeof author === 'string' ? author : undefined,
+        chapterTitle: typeof chapterTitle === 'string' ? chapterTitle : undefined,
+        pageNumber: typeof pageNumber === 'number' ? pageNumber : Number(pageNumber) || undefined,
+        targetLang: String(targetLang || 'zh'),
+        paragraphs: cleanParagraphs,
+        text: cleanText || undefined,
+        imageBase64: resolvedImage,
+        imageMimeType: typeof imageMimeType === 'string' ? imageMimeType : undefined,
+        subjectKey: `library:translate:${req.ip || 'reader'}`,
+      });
+      return res.json(result);
     } catch (err: any) {
-      return res.status(503).json({ success: false, error: err?.message || '段落翻译暂时不可用。' });
+      return res.status(503).json({
+        success: false,
+        error: err?.message || '书页精确翻译暂时不可用，请稍后重试。',
+      });
+    }
+  });
+
+  // 9b. Inline Paragraph / Selection / Scanned-Page Precision Translation (backward-compatible)
+  app.post('/api/library/ai/translate', async (req: Request, res: Response) => {
+    const {
+      bookId,
+      text,
+      paragraphs,
+      pageImageBase64,
+      imageBase64,
+      targetLang = 'zh',
+      bookTitle,
+      author,
+      chapterTitle,
+      pageNumber,
+    } = req.body || {};
+    const cleanText = typeof text === 'string' ? text.trim().slice(0, 5200) : '';
+    const resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.length > 200
+      ? pageImageBase64
+      : typeof imageBase64 === 'string' && imageBase64.length > 200
+        ? imageBase64
+        : undefined;
+    const cleanParagraphs = Array.isArray(paragraphs)
+      ? paragraphs.map((p: unknown) => String(p || '').trim()).filter(Boolean).slice(0, 28)
+      : undefined;
+
+    if (!cleanText && !resolvedImage && (!cleanParagraphs || cleanParagraphs.length === 0)) {
+      return res.status(400).json({ success: false, error: '请选中需要翻译的段落或使用整页视觉翻译。' });
+    }
+
+    if (!resolvedImage && isGarbledPdfText(cleanParagraphs ? cleanParagraphs.join('\n') : cleanText)) {
+      return res.status(422).json({
+        success: false,
+        error: '检测到该页 PDF 原文本层为损坏的字体编码/数字流，请点击「精确翻译」直接识读高清书页进行精准翻译。',
+      });
+    }
+
+    try {
+      const result = await runPrecisionPageTranslation({
+        bookId: typeof bookId === 'string' ? bookId : undefined,
+        bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
+        author: typeof author === 'string' ? author : undefined,
+        chapterTitle: typeof chapterTitle === 'string' ? chapterTitle : undefined,
+        pageNumber: typeof pageNumber === 'number' ? pageNumber : Number(pageNumber) || undefined,
+        targetLang: String(targetLang || 'zh'),
+        paragraphs: cleanParagraphs,
+        text: cleanText || undefined,
+        imageBase64: resolvedImage,
+        subjectKey: `library:translate:${req.ip || 'reader'}`,
+      });
+      return res.json({
+        success: true,
+        cached: result.cached,
+        translation: result.fullTranslation,
+        segments: result.segments,
+        glossary: result.glossary,
+        sourceLanguage: result.sourceLanguage,
+        targetLang: result.targetLang,
+      });
+    } catch (err: any) {
+      return res.status(503).json({ success: false, error: err?.message || '段落精确翻译暂时不可用。' });
     }
   });
 

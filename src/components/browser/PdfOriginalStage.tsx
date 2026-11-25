@@ -123,9 +123,11 @@ const HIGHLIGHT_STYLES: Record<HighlightColorId, { fill: string; border: string;
 
 function computeSafeDpr(cssWidth: number, cssHeight: number): number {
   const isCompactMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-  const maxDpr = isCompactMobile ? 2.2 : 3.0;
-  const rawDpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, maxDpr);
-  const maxPixels = isCompactMobile ? 5_200_000 : 9_600_000;
+  const maxDpr = isCompactMobile ? 2.25 : 3.0;
+  const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  // Supersample at least 1.75x on desktop (and 1.5x on mobile) so thin CJK/Arabic/serif strokes stay razor-sharp
+  const rawDpr = Math.min(Math.max(isCompactMobile ? 1.5 : 1.75, deviceDpr), maxDpr);
+  const maxPixels = isCompactMobile ? 5_400_000 : 10_400_000;
   const desiredPixels = cssWidth * cssHeight * rawDpr * rawDpr;
   if (desiredPixels <= maxPixels) return rawDpr;
   return Math.max(1, Math.sqrt(maxPixels / Math.max(1, cssWidth * cssHeight)));

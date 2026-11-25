@@ -14,6 +14,12 @@ import {
 import { searchYouTubeVideos } from './youtubeSearch.ts';
 import { buildBilibiliEmbedUrl, searchBilibiliVideos } from './bilibiliCrawler.ts';
 import { enrichBooksWithRealCovers } from './dailyLibraryCurator.ts';
+import {
+  ARCHIVE_FORMAL_BOOK_EXCLUSION,
+  cleanFormalBookTitle,
+  isFormalPublishedBook,
+  scoreFormalBookQuality,
+} from './library/formalBookFilter.ts';
 
 export interface CrawledBook {
   id: string;
@@ -203,8 +209,8 @@ async function searchInternetArchiveTexts(query: string, limit = 10): Promise<Cr
   const q = query.trim();
   if (!q) return [];
   try {
-    const iaq = `(${q}) AND mediatype:(texts)`;
-    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(iaq)}&fl[]=identifier,title,creator,year,language,description,subject&sort[]=downloads+desc&rows=${limit}&page=1&output=json`;
+    const iaq = `(${q}) AND mediatype:(texts) AND ${ARCHIVE_FORMAL_BOOK_EXCLUSION}`;
+    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(iaq)}&fl[]=identifier,title,creator,year,language,description,subject,collection&sort[]=downloads+desc&rows=${Math.min(20, limit * 2)}&page=1&output=json`;
     const res = await fetch(url, {
       headers: {
         'User-Agent': 'EarthOne/1.0 (build@earthone.world; library-crawler)',
@@ -215,19 +221,30 @@ async function searchInternetArchiveTexts(query: string, limit = 10): Promise<Cr
     if (!res.ok) return [];
     const data: any = await res.json();
     const docs: any[] = Array.isArray(data?.response?.docs) ? data.response.docs : [];
-    return docs.slice(0, limit).map((d: any) => {
+    const formalDocs = docs.filter((d: any) =>
+      isFormalPublishedBook({
+        title: Array.isArray(d.title) ? String(d.title[0] || '') : String(d.title || ''),
+        author: Array.isArray(d.creator) ? String(d.creator[0] || '') : String(d.creator || ''),
+        description: typeof d.description === 'string' ? d.description : '',
+        subject: d.subject,
+        collection: d.collection,
+        source: 'archive',
+      })
+    );
+    return formalDocs.slice(0, limit).map((d: any) => {
       const identifier = String(d.identifier || '');
+      const rawTitle = Array.isArray(d.title) ? String(d.title[0] || '') : String(d.title || identifier || 'Untitled');
       return {
         id: `archive_${identifier || Math.random().toString(36).slice(2)}`,
-        title: String(d.title || identifier || 'Untitled'),
+        title: cleanFormalBookTitle(rawTitle) || rawTitle,
         author: Array.isArray(d.creator) ? String(d.creator[0]) : d.creator ? String(d.creator) : 'Internet Archive 典藏',
         language: Array.isArray(d.language) ? String(d.language[0]) : d.language ? String(d.language) : 'und',
         coverImage: identifier ? `https://archive.org/services/img/${encodeURIComponent(identifier)}` : undefined,
         description: Array.isArray(d.subject)
           ? `学科分类: ${d.subject.slice(0, 4).join(', ')}`
           : typeof d.description === 'string'
-            ? d.description.slice(0, 160)
-            : 'Internet Archive 公共图书与全文扫描文档',
+            ? d.description.replace(/<[^>]+>/g, '').slice(0, 160)
+            : 'Internet Archive 正规出版书籍全文扫描版',
         year: d.year ? String(d.year) : undefined,
         source: 'archive' as const,
         sourceUrl: identifier ? `https://archive.org/details/${encodeURIComponent(identifier)}` : 'https://archive.org',
@@ -284,10 +301,8 @@ export async function crawlOpenBooks(
   const q = query.trim();
   if (!q) return { results: [], sources: [] };
 
-  const [googleBooks, ytBooks, biliBooks, ol, iaTexts, gutenberg, ws, arws] = await Promise.all([
+  const [googleBooks, ol, iaTexts, gutenberg, ws, arws] = await Promise.all([
     withTimeout(searchGoogleBooksCrawler(q, Math.min(8, limit)), 4000),
-    withTimeout(searchYouTubeBooksCrawler(q, Math.min(8, limit)), 8000),
-    withTimeout(searchBilibiliBooksCrawler(q, 6), 8000),
     withTimeout(searchOpenLibrary(q, Math.min(10, limit))),
     withTimeout(searchInternetArchiveTexts(q, Math.min(10, limit))),
     withTimeout(searchBooks(q, limit)),
@@ -296,13 +311,11 @@ export async function crawlOpenBooks(
   ]);
 
   const sources = [
-    { source: 'youtube', count: ytBooks?.length || 0, ok: ytBooks !== null },
-    { source: 'googlebooks', count: googleBooks?.length || 0, ok: googleBooks !== null },
-    { source: 'bilibili', count: biliBooks?.length || 0, ok: biliBooks !== null },
-    { source: 'openlibrary', count: ol?.length || 0, ok: ol !== null },
-    { source: 'archive', count: iaTexts?.length || 0, ok: iaTexts !== null },
     { source: 'wikisource', count: ws?.length || 0, ok: ws !== null },
     { source: 'gutenberg', count: gutenberg?.length || 0, ok: gutenberg !== null },
+    { source: 'archive', count: iaTexts?.length || 0, ok: iaTexts !== null },
+    { source: 'openlibrary', count: ol?.length || 0, ok: ol !== null },
+    { source: 'googlebooks', count: googleBooks?.length || 0, ok: googleBooks !== null },
     { source: 'arabic_wikisource', count: arws?.length || 0, ok: arws !== null },
   ];
 
@@ -321,17 +334,30 @@ export async function crawlOpenBooks(
     return s;
   };
 
+  const filterFormal = (list: CrawledBook[]): CrawledBook[] =>
+    list
+      .filter((item) =>
+        isFormalPublishedBook({
+          title: item.title,
+          author: item.author,
+          description: item.description,
+          source: item.source,
+        })
+      )
+      .map((item) => ({
+        ...item,
+        title: cleanFormalBookTitle(item.title) || item.title,
+      }));
+
   // Sort within each source bucket first, then round-robin interleave across buckets
-  // so readable full-text sources (Wikisource / Gutenberg) always appear alongside Archive/YouTube/Bilibili.
+  // so formal full-text & published book sources always appear cleanly without random junk files or video clips.
   const buckets: CrawledBook[][] = [
-    (ws || []).map(toCrawled).sort((a, b) => score(b) - score(a)),
-    (gutenberg || []).map(toCrawled).sort((a, b) => score(b) - score(a)),
-    (iaTexts || []).slice().sort((a, b) => score(b) - score(a)),
-    (ytBooks || []).slice().sort((a, b) => score(b) - score(a)),
-    (biliBooks || []).slice().sort((a, b) => score(b) - score(a)),
-    (ol || []).slice().sort((a, b) => score(b) - score(a)),
-    (googleBooks || []).slice().sort((a, b) => score(b) - score(a)),
-    (arws || []).map(toCrawled).sort((a, b) => score(b) - score(a)),
+    filterFormal((ws || []).map(toCrawled)).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
+    filterFormal((gutenberg || []).map(toCrawled)).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
+    filterFormal(iaTexts || []).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
+    filterFormal(ol || []).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
+    filterFormal(googleBooks || []).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
+    filterFormal((arws || []).map(toCrawled)).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
   ];
 
   const interleaved: CrawledBook[] = [];

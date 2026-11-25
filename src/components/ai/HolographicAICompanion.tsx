@@ -425,7 +425,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       const saved = localStorage.getItem(VOICE_PREF_KEY);
       if (saved && VOICE_OPTIONS.some((v) => v.id === saved)) return saved;
     } catch {}
-    return 'Zephyr';
+    return 'Kore';
   });
 
   const [textInput, setTextInput] = useState('');
@@ -453,6 +453,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const voiceActiveRef = useRef(false);
   voiceActiveRef.current = voiceActive;
   const mutedOutputRef = useRef(false);
+  const bargeInAudioGuardUntilRef = useRef(0);
   mutedOutputRef.current = mutedOutput;
   const listeningModeRef = useRef<VoiceListeningMode>(listeningMode);
   listeningModeRef.current = listeningMode;
@@ -767,7 +768,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   );
 
   // Stop all AI audio output immediately (< 5ms)
-  const stopAllOutputImmediately = useCallback((markInterrupted = true) => {
+  const stopAllOutputImmediately = useCallback((markInterrupted = true, fromUserBargeIn = false) => {
     const wasSpeaking = phaseRef.current === 'speaking';
     speakSeqRef.current += 1;
     audioClientRef.current?.flushOutput();
@@ -807,9 +808,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     }
     currentOutputTurnIdRef.current = null;
 
-    // After barge-in/stop, briefly ignore mic transcripts to avoid feeding echoed TTS tail back as user speech.
-    if (wasSpeaking) {
-      suppressUserSpeechUntilRef.current = Date.now() + 1200;
+    if (fromUserBargeIn) {
+      // User just started speaking — NEVER drop their own speech! Instead drop stale AI audio frames.
+      suppressUserSpeechUntilRef.current = 0;
+      bargeInAudioGuardUntilRef.current = Date.now() + 950;
+    } else if (wasSpeaking) {
+      suppressUserSpeechUntilRef.current = Date.now() + 260;
     }
 
     if (voiceActiveRef.current) {
@@ -820,9 +824,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   }, []);
 
   const handleManualInterrupt = useCallback(() => {
-    stopAllOutputImmediately(true);
-    setEmotion('curious');
-    setEmotionReason(isZh ? '随时听你说' : 'All ears');
+    stopAllOutputImmediately(true, true);
+    setEmotion('empathetic');
+    setEmotionReason(isZh ? '好的，我停下来啦，你慢慢说' : 'Paused — listening gently');
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       try {
         wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
@@ -1479,11 +1483,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             }
           },
           onLocalBargeIn: () => {
-            // Instant <5ms local barge-in before server round-trip
-            stopAllOutputImmediately(true);
+            // Instant <5ms local barge-in + immediate server interrupt so AI stops the second user speaks
+            stopAllOutputImmediately(true, true);
+            if (ws.readyState === WebSocket.OPEN) {
+              try {
+                ws.send(JSON.stringify({ type: 'interrupt' }));
+              } catch {}
+            }
             pauseMusicForVoice(true);
-            setEmotion('curious');
-            setEmotionReason(isZh ? '我在听，你说' : 'All ears — listening');
+            setEmotion('empathetic');
+            setEmotionReason(isZh ? '我在听呢，你慢慢说' : 'I hear you — go ahead');
           },
         });
       } catch {
@@ -1493,8 +1502,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         appendEntry(
           'action',
           isZh
-            ? '未获取到麦克风权限，你仍可以在下方直接输入文字控制整个网站。'
-            : 'Microphone unavailable — type below anytime to talk and control everything.'
+            ? '还没有获取到麦克风权限呢，允许麦克风或直接在下方轻轻打字都可以和我聊。'
+            : 'Microphone unavailable — type below anytime to talk gently with me.'
         );
         voiceActiveRef.current = false;
         setVoiceActive(false);
@@ -1514,8 +1523,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         setLiveModeEngine('gemini-live');
         if (voiceActiveRef.current) {
           setPhase('listening');
-          setEmotion('happy');
-          setEmotionReason(isZh ? '全双工在线 · 随时召唤/打断' : 'Duplex Ready · Always listening');
+          setEmotion('empathetic');
+          setEmotionReason(isZh ? '温柔在线 · 随时开口打断' : 'Gentle Live · Speak anytime');
         }
         return;
       }
@@ -1532,6 +1541,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
 
       if (msg.type === 'audio' && typeof msg.data === 'string') {
+        if (Date.now() < bargeInAudioGuardUntilRef.current) return;
         pauseMusicForVoice(false);
         if (!mutedOutputRef.current) {
           audioClient.setAssistantOutputting(true);
@@ -1544,26 +1554,23 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
 
       if (msg.type === 'interrupted') {
-        stopAllOutputImmediately(true);
-        setEmotion('curious');
-        setEmotionReason(isZh ? '收到你的打断，请讲' : 'Interrupted — listening');
+        bargeInAudioGuardUntilRef.current = 0;
+        stopAllOutputImmediately(true, true);
+        setEmotion('empathetic');
+        setEmotionReason(isZh ? '好呀，我先停下，你请讲' : 'Paused gently — listening');
         return;
       }
 
       if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
+        bargeInAudioGuardUntilRef.current = 0;
         const piece = msg.text;
         if (!piece.trim()) return;
 
-        // During AI playback (or right after), incoming "user" transcripts are often speaker echo picked up by the mic.
-        // Ignore them to prevent self-dialogue loops; real barge-in is handled by local VAD / server interrupt.
+        // Ignore brief echo tail right after non-barge-in completion, never drop genuine user barge-in speech.
         const assistantPlaying =
           phaseRef.current === 'speaking' ||
           Boolean(audioClientRef.current?.isPlayingOutput());
         if (assistantPlaying || Date.now() < suppressUserSpeechUntilRef.current) {
-          suppressUserSpeechUntilRef.current = Math.max(
-            suppressUserSpeechUntilRef.current,
-            Date.now() + 1200
-          );
           return;
         }
 
@@ -1971,7 +1978,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       case 'thinking':
         return isZh ? '思考执行中' : 'Thinking';
       case 'speaking':
-        return isZh ? '说话中 · 随时开口打断' : 'Speaking · Speak to interrupt';
+        return isZh ? '柔声回应中 · 开口我立刻停下' : 'Speaking · Speak to pause me';
       case 'error':
         return isZh ? '需麦克风权限' : 'Mic Needed';
       default:

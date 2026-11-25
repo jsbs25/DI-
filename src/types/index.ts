@@ -349,6 +349,8 @@ export interface Chapter {
 }
 
 export type BookCategory =
+  | 'romance'
+  | 'modern_fiction'
   | 'literature'
   | 'history'
   | 'philosophy'

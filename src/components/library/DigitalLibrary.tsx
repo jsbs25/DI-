@@ -270,6 +270,8 @@ function libraryAuthHeaders(): Record<string, string> {
 // Real category taxonomy (only real books are shown — no fabricated entries)
 // ---------------------------------------------------------------------------
 const CATEGORIES: { id: string; label: string; description: string }[] = [
+  { id: 'romance', label: '现代言情', description: '正规出版浪漫言情与深情小说全本' },
+  { id: 'modern_fiction', label: '现代小说', description: '现当代高分成长治愈与都市小说' },
   { id: 'literature', label: '文学与艺术', description: '世界文学经典与艺术' },
   { id: 'history', label: '历史与文明', description: '人类文明史与历史研究' },
   { id: 'philosophy', label: '哲学与思想', description: '东西方哲学思想典籍' },
@@ -1954,7 +1956,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const activeChapter: Chapter | undefined = readingBook?.chapters[activeChapterIndex];
 
   const featuredBook = useMemo(() => {
-    return books.find(b => b.coverImage) || books[0];
+    return (
+      books.find(
+        (b) =>
+          (b.category === 'romance' || b.category === 'modern_fiction') &&
+          typeof b.coverImage === 'string' &&
+          b.coverImage.startsWith('/assets/library/')
+      ) ||
+      books.find((b) => b.category === 'romance' || b.category === 'modern_fiction') ||
+      books.find((b) => b.coverImage) ||
+      books[0]
+    );
   }, [books]);
 
   const mergedCatalogBooks = useMemo(() => {
@@ -2153,14 +2165,22 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const sortedHomeCatalogBooks = useMemo(() => {
     let list = [...visibleHomeCatalogBooks];
     if (catalogSort === 'curated') {
-      const langRank = (b: Book): number => {
+      const curatedRank = (b: Book): number => {
+        const isNovel = b.category === 'romance' || b.category === 'modern_fiction';
+        const hasBespokeCover = typeof b.coverImage === 'string' && b.coverImage.startsWith('/assets/library/');
+        const isFullText = b.formatType === 'text' && (b.chapters?.length || 0) > 0;
         const lang = String(b.language || '').toLowerCase();
         const title = String(b.title || '');
-        if (lang.startsWith('zh') || /[\u4e00-\u9fff]/.test(title)) return 0;
-        if (lang.startsWith('ar') || /[\u0600-\u06FF]/.test(title)) return 1;
-        return 2;
+        const hasZhTitle = lang.startsWith('zh') || /[\u4e00-\u9fff]/.test(title);
+        if (isNovel && hasBespokeCover && isFullText) return 0;
+        if (isNovel && isFullText) return 1;
+        if (isNovel) return 2;
+        if (hasBespokeCover && isFullText) return 3;
+        if (hasZhTitle) return 4;
+        if (lang.startsWith('ar') || /[\u0600-\u06FF]/.test(title)) return 5;
+        return 6;
       };
-      list.sort((a, b) => langRank(a) - langRank(b));
+      list.sort((a, b) => curatedRank(a) - curatedRank(b));
     } else if (catalogSort === 'ebook_only') {
       list = list.filter((b) => b.formatType === 'text' || b.formatType === 'epub');
     } else if (catalogSort === 'pdf_only') {
@@ -2998,7 +3018,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleUnifiedSearch()}
-                  placeholder="搜索馆藏书名、作者、全球公开典籍（如 道德经、مقدمة ابن خلدون、The Time Machine）或 ISBN…"
+                  placeholder="搜索现代言情、现代小说、世界名著（如 简·爱、呼啸山庄、了不起的盖茨比、傲慢与偏见、春风沉醉的晚上）或 ISBN…"
                   className="w-full bg-transparent py-3.5 pl-3 pr-3 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:outline-none"
                 />
                 {!searchQuery && (
@@ -3036,13 +3056,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               {/* Clean inline discovery queries & mobile import shortcut */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--color-one-text-muted)]">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <span className="text-[var(--color-one-text-dim)]">直通全球典籍：</span>
+                  <span className="text-[var(--color-one-text-dim)]">热门小说直达：</span>
                   {[
-                    { label: 'مقدمة ابن خلدون', q: 'مقدمة ابن خلدون' },
-                    { label: 'ألف ليلة وليلة', q: 'ألف ليلة وليلة' },
-                    { label: '道德经', q: '道德经' },
-                    { label: 'The Time Machine', q: 'The Time Machine' },
-                    { label: '论语', q: '论语' },
+                    { label: '简·爱', q: 'Jane Eyre' },
+                    { label: '呼啸山庄', q: 'Wuthering Heights' },
+                    { label: '了不起的盖茨比', q: 'The Great Gatsby' },
+                    { label: '傲慢与偏见', q: 'Pride and Prejudice' },
+                    { label: '看得见风景的房间', q: 'A Room with a View' },
                   ].map((item, idx) => (
                     <React.Fragment key={item.label}>
                       {idx > 0 && <span aria-hidden="true" className="text-[var(--color-one-border-strong)]">·</span>}

@@ -19,6 +19,8 @@ dev-dist/
 .aistudio/
 data/pdfs/
 data/vocabulary_bank.json
+data/daily_library_catalog.json
+data/page_translations_cache.json
 public/assets/aistudio/
 
 

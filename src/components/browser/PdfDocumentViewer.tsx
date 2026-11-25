@@ -42,6 +42,11 @@ import {
 } from 'lucide-react';
 import { type Book, Language } from '../../types/index.ts';
 import { CleanReadingProse } from '../library/CleanReadingProse.tsx';
+import {
+  PrecisionTranslationPanel,
+  type PrecisionPageTranslationState,
+  type PrecisionTargetLang,
+} from '../library/PrecisionTranslationPanel.tsx';
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   DEFAULT_READER_PREFS,
@@ -405,6 +410,11 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const [inlineTranslations, setInlineTranslations] = useState<Record<string, { loading?: boolean; text?: string; error?: string }>>({});
   // Page-level Visual/Clean AI Translations (pageNumber -> translation)
   const [pageTranslations, setPageTranslations] = useState<Record<number, { loading?: boolean; text?: string; error?: string }>>({});
+  // Precision Split-View 1-to-1 Aligned Page Translation (keyed by `${pageNumber}_${targetLang}`)
+  const [precisionPanelOpen, setPrecisionPanelOpen] = useState(false);
+  const [precisionTargetLang, setPrecisionTargetLang] = useState<PrecisionTargetLang>(() => (lang === 'en' ? 'en' : 'zh'));
+  const [precisionTranslations, setPrecisionTranslations] = useState<Record<string, PrecisionPageTranslationState>>({});
+  const precisionInFlightRef = useRef<Set<string>>(new Set());
   // Whole-PDF to Electronic Book Conversion Progress
   const [convertingEbook, setConvertingEbook] = useState<WholePdfConversionProgress | null>(null);
   const [convertEbookError, setConvertEbookError] = useState('');
@@ -1369,49 +1379,141 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     [lang, title]
   );
 
-  // Page-Level Vision / Clean AI Translation (never sends garbled numbers or broken Arabic to translator)
+  // Page-Level Precision 1-to-1 Aligned AI Translation (automatically uses high-res Vision OCR for scanned/CID-garbled PDF pages)
   const handleTranslatePageVisual = useCallback(
-    async (targetPage: number) => {
+    async (
+      targetPage: number,
+      targetLangOverride?: PrecisionTargetLang,
+      forceRefresh = false,
+      openSplitPanel = true
+    ) => {
       if (!pdfProxy) return;
+      const tLang: PrecisionTargetLang = targetLangOverride || precisionTargetLang;
+      const cacheKey = `${targetPage}_${tLang}`;
+      if (openSplitPanel) {
+        setPrecisionPanelOpen(true);
+      }
+      if (!forceRefresh && precisionInFlightRef.current.has(cacheKey)) return;
+
+      precisionInFlightRef.current.add(cacheKey);
       setPageTranslations((prev) => ({ ...prev, [targetPage]: { loading: true } }));
+      setPrecisionTranslations((prev) => ({
+        ...prev,
+        [cacheKey]: {
+          loading: true,
+          pageNumber: targetPage,
+          targetLang: tLang,
+          segments: prev[cacheKey]?.segments || [],
+          glossary: prev[cacheKey]?.glossary || [],
+        },
+      }));
+
       try {
         const ep = extractedPages[targetPage];
-        const targetLang = lang === 'en' ? 'en' : 'zh';
-        const useVisual = !ep || ep.isLikelyScanned || !ep.plainText.trim();
-        let body: Record<string, unknown>;
-        if (useVisual) {
-          const pageImageBase64 = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 1.45);
-          body = {
-            pageImageBase64,
-            pageNumber: targetPage,
-            bookTitle: title,
-            targetLang,
-          };
-        } else {
-          body = {
-            text: ep.plainText.slice(0, 4200),
-            pageNumber: targetPage,
-            bookTitle: title,
-            targetLang,
-          };
+        const cleanBlocks =
+          ep && !ep.isLikelyScanned && Array.isArray(ep.blocks)
+            ? ep.blocks
+                .map((b) => String(b.text || '').trim())
+                .filter((t) => t.length >= 2)
+                .slice(0, 26)
+            : [];
+        const useVisual = !ep || ep.isLikelyScanned || cleanBlocks.length === 0;
+
+        const targetChapterLabel = (() => {
+          if (!toc.length) return '';
+          let active = '';
+          for (const item of toc) {
+            if (item.pageNumber <= targetPage) active = item.title;
+            else break;
+          }
+          return active;
+        })();
+
+        const callPrecisionEndpoint = async (forceImage: boolean) => {
+          let body: Record<string, unknown>;
+          if (forceImage) {
+            const imageBase64 = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 1.75);
+            body = {
+              bookId: bookId || bookKey,
+              imageBase64,
+              pageNumber: targetPage,
+              bookTitle: title,
+              chapterTitle: targetChapterLabel || undefined,
+              targetLang: tLang,
+            };
+          } else {
+            body = {
+              bookId: bookId || bookKey,
+              paragraphs: cleanBlocks,
+              pageNumber: targetPage,
+              bookTitle: title,
+              chapterTitle: targetChapterLabel || undefined,
+              targetLang: tLang,
+            };
+          }
+          return fetch('/api/library/ai/translate-page', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+        };
+
+        let res = await callPrecisionEndpoint(useVisual);
+        // If text layer turned out to be CID-garbled (422), automatically fall back to high-res page Vision translation
+        if (!useVisual && res.status === 422) {
+          res = await callPrecisionEndpoint(true);
         }
-        const res = await fetch('/api/library/ai/translate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
+
         const data = await res.json();
-        if (!res.ok || !data?.success) throw new Error(data?.error || '本页翻译失败');
-        setPageTranslations((prev) => ({ ...prev, [targetPage]: { text: data.translation } }));
+        if (!res.ok || !data?.success) throw new Error(data?.error || '本页精确翻译失败');
+
+        const fullText = String(data.fullTranslation || '').trim();
+        setPageTranslations((prev) => ({ ...prev, [targetPage]: { text: fullText } }));
+        setPrecisionTranslations((prev) => ({
+          ...prev,
+          [cacheKey]: {
+            loading: false,
+            cached: Boolean(data.cached),
+            pageNumber: targetPage,
+            targetLang: tLang,
+            sourceLanguage: data.sourceLanguage,
+            segments: Array.isArray(data.segments) ? data.segments : [],
+            glossary: Array.isArray(data.glossary) ? data.glossary : [],
+            fullTranslation: fullText,
+          },
+        }));
       } catch (err: any) {
+        const errMsg = err?.message || '本页精确翻译暂不可用，请稍后重试';
         setPageTranslations((prev) => ({
           ...prev,
-          [targetPage]: { error: err?.message || '本页翻译暂不可用，请稍后重试' },
+          [targetPage]: { error: errMsg },
         }));
+        setPrecisionTranslations((prev) => ({
+          ...prev,
+          [cacheKey]: {
+            loading: false,
+            error: errMsg,
+            pageNumber: targetPage,
+            targetLang: tLang,
+            segments: [],
+            glossary: [],
+          },
+        }));
+      } finally {
+        precisionInFlightRef.current.delete(cacheKey);
       }
     },
-    [pdfProxy, extractedPages, lang, title]
+    [pdfProxy, extractedPages, precisionTargetLang, bookId, bookKey, title, toc]
   );
+
+  // Auto-sync precision translation panel when turning PDF pages or switching target language
+  useEffect(() => {
+    if (!precisionPanelOpen || !pdfProxy || pageNumber < 1) return;
+    const key = `${pageNumber}_${precisionTargetLang}`;
+    if (!precisionTranslations[key]) {
+      void handleTranslatePageVisual(pageNumber, precisionTargetLang, false, false);
+    }
+  }, [precisionPanelOpen, pdfProxy, pageNumber, precisionTargetLang, precisionTranslations, handleTranslatePageVisual]);
 
   // Convert ENTIRE PDF document into a Reflowable Electronic Book in one shot (no clicking page by page)
   const handleConvertWholePdfToEbook = useCallback(async () => {
@@ -1967,6 +2069,37 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               <span className="hidden xs:inline">{isZh ? '原版页' : 'Original'}</span>
             </button>
           </div>
+
+          {/* One-Click Precision Side-by-Side Page Translation */}
+          <button
+            type="button"
+            onClick={() => {
+              const nextOpen = !precisionPanelOpen;
+              setPrecisionPanelOpen(nextOpen);
+              if (nextOpen) {
+                setAiDrawerOpen(false);
+                setSettingsOpen(false);
+              }
+            }}
+            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer"
+            style={
+              precisionPanelOpen
+                ? {
+                    backgroundColor: '#0284c7',
+                    borderColor: '#0284c7',
+                    color: '#FFFFFF',
+                  }
+                : {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                    color: palette.ink,
+                  }
+            }
+            title={isZh ? '开启逐段精确双语对照译文（支持扫描件高清识读）' : 'Precision side-by-side page translation'}
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{isZh ? '精确翻译' : 'Translate'}</span>
+          </button>
 
           <button
             type="button"
@@ -3373,6 +3506,24 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             />
           )}
         </div>
+
+        {/* Precision Split-View Page Translation Panel (Right Side — synced 1:1 to current PDF page) */}
+        {precisionPanelOpen && !error && pdfProxy && (
+          <div className="fixed inset-y-[52px] right-0 z-30 w-[min(92vw,440px)] shadow-2xl lg:static lg:inset-auto lg:z-10 lg:w-[440px] xl:w-[480px] lg:shrink-0 lg:shadow-none">
+            <PrecisionTranslationPanel
+              title={title}
+              pageLabel={isZh ? `原书第 ${pageNumber} / ${pageCount || 1} 页` : `Page ${pageNumber} / ${pageCount || 1}`}
+              state={precisionTranslations[`${pageNumber}_${precisionTargetLang}`] || null}
+              targetLang={precisionTargetLang}
+              onChangeTargetLang={(tl) => setPrecisionTargetLang(tl)}
+              onRetry={() => void handleTranslatePageVisual(pageNumber, precisionTargetLang, true, true)}
+              onClose={() => setPrecisionPanelOpen(false)}
+              isZh={isZh}
+              palette={palette}
+              fontSize={prefs.fontSize}
+            />
+          </div>
+        )}
 
         {/* Floating Selection Action Bar (Copy / Lookup / Translate / Deep Explain / Summarize) */}
         {selectionAction && (

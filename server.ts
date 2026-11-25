@@ -91,10 +91,15 @@ import { searchYouTubeVideos } from './server/youtubeSearch.ts';
 import {
   LANGUAGE_CATALOG,
   ROLEPLAY_SCENARIOS,
+  analyzeArabicLiveUtterance,
+  analyzeWorldLiveUtterance,
+  coachWorldTutorUtterance,
   continueRoleplayTurn,
   generateLanguageQuizPack,
   generateSpokenRescue,
   normalizeStudyLang,
+  runArabicLiveFallbackTurn,
+  runWorldLiveFallbackTurn,
   startRoleplaySession,
   type StudyLevel,
 } from './server/languageCoach.ts';
@@ -8194,6 +8199,122 @@ app.post('/api/learning/language/rescue', async (req, res) => {
     return res.status(500).json({
       success: false,
       error: err?.message || '口语急救提示生成失败，请稍后重试。',
+    });
+  }
+});
+
+app.post('/api/learning/arabic-live/analyze', async (req, res) => {
+  try {
+    const userText = typeof req.body?.userText === 'string' ? req.body.userText.trim().slice(0, 600) : '';
+    if (!userText) {
+      return res.status(400).json({ success: false, error: '请先说一句阿拉伯语或中文表达。' });
+    }
+    const level: StudyLevel =
+      req.body?.level === 'beginner' || req.body?.level === 'advanced' ? req.body.level : 'intermediate';
+    const scenario = typeof req.body?.scenario === 'string' ? req.body.scenario.trim().slice(0, 120) : undefined;
+    const correction = await analyzeArabicLiveUtterance({ userText, scenario, level });
+    return res.json({ success: true, correction });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || '阿语温柔纠错分析暂时繁忙，请稍后再试。',
+    });
+  }
+});
+
+app.post('/api/learning/arabic-live/turn', async (req, res) => {
+  try {
+    const userText = typeof req.body?.userText === 'string' ? req.body.userText.trim().slice(0, 600) : '';
+    if (!userText) {
+      return res.status(400).json({ success: false, error: '请先说一句或输入一句阿拉伯语。' });
+    }
+    const level: StudyLevel =
+      req.body?.level === 'beginner' || req.body?.level === 'advanced' ? req.body.level : 'intermediate';
+    const scenario = typeof req.body?.scenario === 'string' ? req.body.scenario.trim().slice(0, 120) : undefined;
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .slice(-8)
+          .map((h: any) => ({
+            role: h?.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+            text: String(h?.text || '').trim().slice(0, 400),
+          }))
+          .filter((h: any) => Boolean(h.text))
+      : [];
+    const turn = await runArabicLiveFallbackTurn({ userText, history, scenario, level });
+    return res.json({ success: true, turn });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || '阿语实时对话响应暂时繁忙，请稍后再试。',
+    });
+  }
+});
+
+app.post('/api/learning/world-live/coach', async (req, res) => {
+  try {
+    const tutorText = typeof req.body?.tutorText === 'string' ? req.body.tutorText.trim().slice(0, 800) : '';
+    if (!tutorText) {
+      return res.status(400).json({ success: false, error: 'tutorText is required' });
+    }
+    const targetLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang.trim().slice(0, 12) : 'ar';
+    const level: StudyLevel =
+      req.body?.level === 'beginner' || req.body?.level === 'advanced' ? req.body.level : 'beginner';
+    const scenario = typeof req.body?.scenario === 'string' ? req.body.scenario.trim().slice(0, 120) : undefined;
+    const coach = await coachWorldTutorUtterance({ tutorText, targetLang, scenario, level });
+    return res.json({ success: true, coach });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || '实时翻译与下一句提示生成暂时繁忙，请稍后再试。',
+    });
+  }
+});
+
+app.post('/api/learning/world-live/analyze', async (req, res) => {
+  try {
+    const userText = typeof req.body?.userText === 'string' ? req.body.userText.trim().slice(0, 600) : '';
+    if (!userText) {
+      return res.status(400).json({ success: false, error: '请先说一句目标语言或中文表达。' });
+    }
+    const targetLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang.trim().slice(0, 12) : 'ar';
+    const level: StudyLevel =
+      req.body?.level === 'beginner' || req.body?.level === 'advanced' ? req.body.level : 'beginner';
+    const scenario = typeof req.body?.scenario === 'string' ? req.body.scenario.trim().slice(0, 120) : undefined;
+    const correction = await analyzeWorldLiveUtterance({ userText, targetLang, scenario, level });
+    return res.json({ success: true, correction });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || '温柔纠错与鼓励生成暂时繁忙，请稍后再试。',
+    });
+  }
+});
+
+app.post('/api/learning/world-live/turn', async (req, res) => {
+  try {
+    const userText = typeof req.body?.userText === 'string' ? req.body.userText.trim().slice(0, 600) : '';
+    if (!userText) {
+      return res.status(400).json({ success: false, error: '请先说一句或输入一句对话内容。' });
+    }
+    const targetLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang.trim().slice(0, 12) : 'ar';
+    const level: StudyLevel =
+      req.body?.level === 'beginner' || req.body?.level === 'advanced' ? req.body.level : 'beginner';
+    const scenario = typeof req.body?.scenario === 'string' ? req.body.scenario.trim().slice(0, 120) : undefined;
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .slice(-8)
+          .map((h: any) => ({
+            role: h?.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+            text: String(h?.text || '').trim().slice(0, 400),
+          }))
+          .filter((h: any) => Boolean(h.text))
+      : [];
+    const turn = await runWorldLiveFallbackTurn({ userText, targetLang, history, scenario, level });
+    return res.json({ success: true, turn });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || '世界语言实时对话响应暂时繁忙，请稍后再试。',
     });
   }
 });

@@ -2,8 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import type { Book } from '../src/types/index.ts';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
+import {
+  ARCHIVE_FORMAL_BOOK_EXCLUSION,
+  cleanFormalBookTitle,
+  isFormalArchivePdfFile,
+  isFormalPublishedBook,
+  scoreFormalBookQuality,
+} from './library/formalBookFilter.ts';
 
 export type DisciplineId =
+  | 'romance'
+  | 'modern_fiction'
   | 'literature'
   | 'history'
   | 'philosophy'
@@ -72,14 +81,14 @@ export interface DailyLibraryCatalogSnapshot {
 }
 
 const DAILY_CATALOG_PATH = path.resolve(process.cwd(), 'data', 'daily_library_catalog.json');
-const CATALOG_VERSION = 4;
+const CATALOG_VERSION = 6;
 export const MIN_BOOKS_PER_DISCIPLINE = 50;
 export const TARGET_BOOKS_PER_DISCIPLINE = 54;
 export const TARGET_BOOKS_PER_EXHIBITION = 24;
 const MAX_ENGLISH_PER_DISCIPLINE = 4;
 const MAX_ENGLISH_PER_EXHIBITION = 2;
 
-const PDF_FORMAT_FILTER = 'format:("Text PDF" OR "Additional Text PDF" OR "Image Container PDF") AND mediatype:(texts)';
+const PDF_FORMAT_FILTER = `format:("Text PDF" OR "Additional Text PDF" OR "Image Container PDF") AND mediatype:(texts) AND ${ARCHIVE_FORMAL_BOOK_EXCLUSION}`;
 const AR_LANG_FILTER = 'language:(Arabic OR ara)';
 const ZH_LANG_FILTER = 'language:(Chinese OR chi OR zho)';
 
@@ -94,6 +103,38 @@ interface DisciplineSpec {
 
 const DISCIPLINE_SPECS: DisciplineSpec[] = [
   {
+    id: 'romance',
+    label: '现代言情',
+    arQueries: [
+      'title:(رواية حب OR رواية رومانسية OR قصة حب OR رومانسية)',
+      'subject:(romance fiction OR love stories OR روايات رومانسية)',
+      'title:(العشق OR قلب OR رواية)',
+    ],
+    zhQueries: [
+      'title:(言情小说 OR 爱情小说 OR 浪漫小说 OR 恋情 OR 爱恋)',
+      'title:(现代小说 OR 都市小说 OR 情感小说 OR 青春小说 OR 情书)',
+      'title:(简爱 OR 傲慢与偏见 OR 呼啸山庄 OR 小妇人 OR 琼瑶 OR 张爱玲)',
+    ],
+    enQueries: ['subject:(romance novels love stories fiction) AND format:("Text PDF")'],
+    defaultThemes: ['现代言情与浪漫爱情正规出版小说精选', '心动邂逅与细腻情感长篇小说典藏', '世界浪漫言情经典全本精读'],
+  },
+  {
+    id: 'modern_fiction',
+    label: '现代小说',
+    arQueries: [
+      'title:(رواية حديثة OR قصص قصيرة OR رواية OR أدب حديث)',
+      'subject:(modern fiction OR contemporary novels OR روايات عربية)',
+      'title:(نجيب محفوظ OR طه حسين OR رواية معاصرة)',
+    ],
+    zhQueries: [
+      'title:(现代小说 OR 长篇小说 OR 中篇小说 OR 短篇小说集 OR 畅销小说)',
+      'title:(都市文学 OR 成长小说 OR 治愈小说 OR 悬疑小说 OR 科幻小说)',
+      'title:(盖茨比 OR 小王子 OR 绿山墙 OR 挪威 OR 鲁迅小说 OR 郁达夫)',
+    ],
+    enQueries: ['subject:(modern fiction novels 20th century) AND format:("Text PDF")'],
+    defaultThemes: ['现当代高分长篇与成长治愈小说精粹', '都市叙事、青春成长与世界现代文学全本', '正规出版现代畅销小说直读馆藏'],
+  },
+  {
     id: 'literature',
     label: '文学与艺术',
     arQueries: [
@@ -102,12 +143,12 @@ const DISCIPLINE_SPECS: DisciplineSpec[] = [
       'title:(البلاغة OR المقامات OR ألف ليلة OR الأدب)',
     ],
     zhQueries: [
-      'title:(文学 OR 小说 OR 诗歌 OR 散文 OR 红楼 OR 水浒 OR 鲁迅 OR 唐诗)',
-      'title:(美学 OR 艺术 OR 书画 OR 诗词 OR 文集 OR 戏曲 OR 词选)',
-      'title:(诗集 OR 名著 OR 宋词 OR 元曲 OR 古文 OR 赋 OR 传记文学)',
+      'title:(现代文学 OR 小说精选 OR 散文集 OR 诗歌 OR 随笔 OR 传记)',
+      'title:(美学 OR 艺术 OR 电影文学 OR 戏剧 OR 世界名著 OR 文学赏析)',
+      'title:(诗集 OR 名著 OR 散文 OR 杂文 OR 艺术史 OR 传记文学)',
     ],
     enQueries: ['subject:(world literature classics) AND format:("Text PDF")'],
-    defaultThemes: ['中文古典诗词、小说与中国文学名著精萃', '东西方叙事文学与书画美学典藏书单', '跨语种诗学、散文与经典文艺原典'],
+    defaultThemes: ['现当代散文、小说与世界文学名著精萃', '东西方叙事文学与书画美学典藏书单', '跨语种诗学、散文与经典文艺原典'],
   },
   {
     id: 'history',
@@ -198,12 +239,12 @@ const DISCIPLINE_SPECS: DisciplineSpec[] = [
       'title:(تعلّم OR اللغة العربية OR الصرف OR الألفية)',
     ],
     zhQueries: [
-      'title:(教育 OR 语言学 OR 语法 OR 词典 OR 辞典 OR 汉字 OR 说文 OR 教材)',
-      'title:(三字经 OR 弟子规 OR 千字文 OR 写作 OR 修辞 OR 尔雅 OR 声韵)',
-      'title:(汉语 OR 国语 OR 教学 OR 书法 OR 训诂 OR 文字学 OR 文学史)',
+      'title:(现代教育 OR 语言学 OR 语法 OR 词典 OR 辞典 OR 外语学习 OR 教材)',
+      'title:(心理学 OR 写作技巧 OR 修辞 OR 沟通 OR 英语学习 OR 阿拉伯语)',
+      'title:(现代汉语 OR 教学 OR 翻译学 OR 语音学 OR 文学史)',
     ],
     enQueries: ['subject:(education linguistics rhetoric) AND format:("Text PDF")'],
-    defaultThemes: ['汉语语言学、说文训诂与中华治学教育全书', '辞书文法、修辞写作与博雅教育精选', '跨语种学习与经典蒙学原版文献'],
+    defaultThemes: ['现代语言学、外语学习与博雅教育全书', '辞书文法、修辞写作与跨文化交流精选', '双语学习与现代实用工具书典藏'],
   },
   {
     id: 'computer_science',
@@ -271,14 +312,14 @@ const EXHIBITION_SPECS: ExhibitionSpec[] = [
   },
   {
     id: 'exhibition_world_aesthetics',
-    title: '世界文学、诗学与艺术典藏',
-    subtitle: '中华诗词散文、书画美学与世界文学名著 PDF 馆',
+    title: '现代言情与浪漫小说精装馆',
+    subtitle: '正规出版现代言情、浪漫爱情与成长治愈小说专馆',
     bannerKey: 'world_aesthetics',
-    arQuery: 'title:(شعر OR ديوان OR رواية OR أدب OR قصيدة)',
-    zhQuery: 'title:(诗词 OR 文学 OR 小说 OR 散文 OR 艺术 OR 书画 OR 红楼 OR 唐诗)',
-    enQuery: 'subject:(poetry aesthetics) AND format:("Text PDF")',
-    category: 'literature',
-    defaultNote: '每日自动策展汉语诗词散文与世界美学名著原版 PDF，带来不重样的审美阅读体验。',
+    arQuery: 'title:(رواية حب OR رومانسية OR قصة حب OR رواية)',
+    zhQuery: 'title:(言情小说 OR 爱情小说 OR 现代小说 OR 青春小说 OR 浪漫 OR 都市小说)',
+    enQuery: 'subject:(romance novels modern fiction) AND format:("Text PDF")',
+    category: 'romance',
+    defaultNote: '精选正规出版渠道的现代言情与浪漫小说全本，搭配精装封面与精准中文译读，点开即读。',
   },
 ];
 
@@ -342,27 +383,11 @@ export function buildIaPdfStreamUrl(identifier: string, file?: string, title?: s
 const resolvedIaPdfFileCache = new Map<string, string>();
 
 function selectBestPdfFilename(files: any[]): string | null {
-  const allPdfs = files.filter(
-    (f) =>
-      typeof f?.name === 'string' &&
-      /\.pdf$/i.test(f.name) &&
-      !/encrypted/i.test(String(f.format || '')) &&
-      Number(f.size || 0) > 20 * 1024
-  );
+  const allPdfs = files.filter((f) => isFormalArchivePdfFile(f));
   if (allPdfs.length === 0) return null;
-
-  const isCoverLike = (name: string): boolean => {
-    const base = name.split('/').pop() || name;
-    return (
-      /^0{2,}[_\-.\s]/i.test(base) ||
-      /^0+\.pdf$/i.test(base) ||
-      /(^|[_\-.\s])(cover|ghilaf|front|titlepage|wagheha|fihris_00|00_cover)([_\-.\s.]|$)/i.test(base)
-    );
-  };
 
   const maxPdfSize = Math.max(...allPdfs.map((f) => Number(f.size || 0)));
   const contentPdfs = allPdfs.filter((f) => {
-    if (isCoverLike(String(f.name || ''))) return false;
     if (maxPdfSize > 2.5 * 1024 * 1024 && Number(f.size || 0) < 600 * 1024) return false;
     return true;
   });
@@ -426,7 +451,7 @@ async function fetchArchivePdfCandidates(
   dailyThemeTag?: string
 ): Promise<DailyCuratedBookItem[]> {
   try {
-    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(fullQuery)}&fl[]=identifier,title,creator,year,language,description,subject&sort[]=${encodeURIComponent(sortMode)}&rows=${Math.min(80, rows)}&page=${Math.max(1, page)}&output=json`;
+    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(fullQuery)}&fl[]=identifier,title,creator,year,language,description,subject,collection&sort[]=${encodeURIComponent(sortMode)}&rows=${Math.min(80, rows)}&page=${Math.max(1, page)}&output=json`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'EarthOne/1.0 (world-library-curator)', Accept: 'application/json' },
       signal: AbortSignal.timeout(11000),
@@ -434,16 +459,34 @@ async function fetchArchivePdfCandidates(
     if (!res.ok) return [];
     const data: any = await res.json();
     const docs: any[] = Array.isArray(data?.response?.docs) ? data.response.docs : [];
-    const out: DailyCuratedBookItem[] = [];
+    const scoredOut: Array<{ item: DailyCuratedBookItem; quality: number }> = [];
     for (const d of docs) {
       const identifier = String(d?.identifier || '').trim();
       if (!/^[A-Za-z0-9._-]+$/.test(identifier)) continue;
       const rawTitle = Array.isArray(d?.title) ? d.title[0] : d?.title;
-      const title = String(rawTitle || '').trim();
+      const title = cleanFormalBookTitle(String(rawTitle || '').trim());
       if (!isReadableTitle(title)) continue;
+
+      const authorRaw = Array.isArray(d?.creator) ? d.creator[0] : d?.creator;
+      const descRaw = Array.isArray(d?.description) ? d.description[0] : d?.description;
+      const cleanDesc = descRaw ? String(descRaw).replace(/<[^>]+>/g, '').trim() : '';
+
+      // Enforce strict formal published-book gate (reject magazines, journals, newspapers, theses, exams, flyers, raw files)
+      if (
+        !isFormalPublishedBook({
+          title,
+          author: authorRaw ? String(authorRaw) : '',
+          description: cleanDesc,
+          subject: d?.subject,
+          collection: d?.collection,
+          source: 'archive',
+        })
+      ) {
+        continue;
+      }
+
       const detectedLang = detectDocLanguage(title, d?.language, forcedLang);
       if (forcedLang === 'ar' && detectedLang !== 'ar' && !/[\u0600-\u06FF]/.test(title)) {
-        // Still allow if metadata genuinely says Arabic, otherwise skip noise
         const rawL = String(Array.isArray(d?.language) ? d.language[0] : d?.language || '').toLowerCase();
         if (!/arab|ara/.test(rawL)) continue;
       }
@@ -452,46 +495,56 @@ async function fetchArchivePdfCandidates(
         if (!/chin|chi|zho/.test(rawL)) continue;
       }
 
-      const authorRaw = Array.isArray(d?.creator) ? d.creator[0] : d?.creator;
       const coverImage = `https://archive.org/services/img/${encodeURIComponent(identifier)}`;
       const subj = Array.isArray(d?.subject)
         ? d.subject.slice(0, 3).join(' · ')
         : typeof d?.subject === 'string'
           ? d.subject.slice(0, 90)
           : '';
-      const descRaw = Array.isArray(d?.description) ? d.description[0] : d?.description;
-      out.push({
-        id: `daily_ia_${identifier}`,
+      const resolvedAuthor = authorRaw
+        ? String(authorRaw).trim()
+        : detectedLang === 'ar'
+          ? 'مكتبة العالم الرقمية'
+          : detectedLang === 'zh'
+            ? '世界数字图书馆藏'
+            : 'Internet Archive';
+
+      const quality = scoreFormalBookQuality({
         title,
-        author: authorRaw
-          ? String(authorRaw).trim()
-          : detectedLang === 'ar'
-            ? 'مكتبة العالم الرقمية'
-            : detectedLang === 'zh'
-              ? '世界数字图书馆藏'
-              : 'Internet Archive',
-        category,
-        language: detectedLang,
-        year: d?.year ? String(d.year).slice(0, 12) : undefined,
-        coverImage,
-        description: descRaw
-          ? String(descRaw).replace(/<[^>]+>/g, '').trim().slice(0, 180)
-          : subj
-            ? `主题：${subj}`
-            : '原版扫描 PDF 全书，点击即可在站内 PDF 阅读器直接打开阅读。',
-        source: 'Internet Archive',
-        sourceUrl: `https://archive.org/details/${encodeURIComponent(identifier)}`,
-        pdfUrl: buildIaPdfStreamUrl(identifier, undefined, title),
-        embedUrl: `https://archive.org/embed/${encodeURIComponent(identifier)}`,
-        identifier,
-        externalId: identifier,
-        connectorId: 'archive',
-        canImport: true,
-        dailyThemeTag,
-        dailyDateKey: dateKey,
+        author: resolvedAuthor,
+        source: 'archive',
+      });
+
+      scoredOut.push({
+        quality,
+        item: {
+          id: `daily_ia_${identifier}`,
+          title,
+          author: resolvedAuthor,
+          category,
+          language: detectedLang,
+          year: d?.year ? String(d.year).slice(0, 12) : undefined,
+          coverImage,
+          description: cleanDesc
+            ? cleanDesc.slice(0, 180)
+            : subj
+              ? `主题：${subj}`
+              : '原版出版书籍 PDF 全本，支持站内精准排版阅读与逐页精确翻译。',
+          source: 'Internet Archive',
+          sourceUrl: `https://archive.org/details/${encodeURIComponent(identifier)}`,
+          pdfUrl: buildIaPdfStreamUrl(identifier, undefined, title),
+          embedUrl: `https://archive.org/embed/${encodeURIComponent(identifier)}`,
+          identifier,
+          externalId: identifier,
+          connectorId: 'archive',
+          canImport: true,
+          dailyThemeTag,
+          dailyDateKey: dateKey,
+        },
       });
     }
-    return out;
+    scoredOut.sort((a, b) => b.quality - a.quality);
+    return scoredOut.map((x) => x.item);
   } catch {
     return [];
   }

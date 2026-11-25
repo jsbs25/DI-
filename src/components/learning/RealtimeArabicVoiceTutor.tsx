@@ -1,0 +1,1614 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Globe,
+  Hand,
+  Heart,
+  Loader2,
+  MessageSquareQuote,
+  Mic,
+  MicOff,
+  PhoneCall,
+  PhoneOff,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
+import type { Language } from '../../types/index.ts';
+import { AudioLiveClient } from '../ai/audioLiveClient.ts';
+import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
+
+interface LiveCorrectionCard {
+  hasError: boolean;
+  userSaid: string;
+  correctedAr: string;
+  correctedWithHarakat: string;
+  romanization?: string;
+  meaningZh: string;
+  gentleTipZh: string;
+  praiseZh: string;
+}
+
+interface NextReplySuggestion {
+  targetText: string;
+  vocalizedText: string;
+  romanization: string;
+  translationZh: string;
+  toneTagZh: string;
+}
+
+interface TutorTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  vocalizedText?: string;
+  romanization?: string;
+  translationZh?: string;
+  nextReplySuggestions?: NextReplySuggestion[];
+  coachingLoading?: boolean;
+  correction?: LiveCorrectionCard | null;
+  analyzing?: boolean;
+  timestamp: string;
+}
+
+type TutorLevel = 'beginner' | 'intermediate' | 'advanced';
+type SessionStatus = 'idle' | 'connecting' | 'listening' | 'speaking' | 'thinking' | 'fallback_ready';
+
+interface WorldLanguagePreset {
+  code: string;
+  nameZh: string;
+  nativeName: string;
+  speechLocale: string;
+  isRtl?: boolean;
+  greetingText: string;
+  greetingVocalized: string;
+  greetingRomanization: string;
+  greetingZh: string;
+  initialSuggestions: NextReplySuggestion[];
+}
+
+const WORLD_LANGUAGES: WorldLanguagePreset[] = [
+  {
+    code: 'ar',
+    nameZh: '阿拉伯语',
+    nativeName: 'العربية',
+    speechLocale: 'ar-SA',
+    isRtl: true,
+    greetingText: 'السلام عليكم، أهلاً بك يا صديقي! كيف حالك اليوم؟',
+    greetingVocalized: 'السَّلَامُ عَلَيْكُمْ، أَهْلاً بِكَ يَا صَدِيقِي! كَيْفَ حَالُكَ الْيَوْمَ؟',
+    greetingRomanization: 'As-salamu alaykum, ahlan bika ya sadiqi! Kayfa haluka al-yawm?',
+    greetingZh: '你好呀（愿你平安），欢迎你朋友！你今天过得怎么样？',
+    initialSuggestions: [
+      {
+        targetText: 'وعليكم السلام، أنا بخير والحمد لله، وأنت؟',
+        vocalizedText: 'وَعَلَيْكُمُ السَّلَامُ، أَنَا بِخَيْرٍ وَالْحَمْدُ لِلَّهِ، وَأَنْتَ؟',
+        romanization: 'Wa alaykum as-salam, ana bi-khayr wal-hamdulillah, wa anta?',
+        translationZh: '你也好，我很好，谢谢，你呢？',
+        toneTagZh: '最自然接话',
+      },
+      {
+        targetText: 'وعليكم السلام، أنا سعيد جداً بالتحدث معك اليوم',
+        vocalizedText: 'وَعَلَيْكُمُ السَّلَامُ، أَنَا سَعِيدٌ جِدّاً بِالتَّحَدُّثِ مَعَكَ الْيَوْمَ',
+        romanization: 'Wa alaykum as-salam, ana saidun jiddan bit-tahadduthi maaka al-yawm',
+        translationZh: '你也好，今天能和你聊天我特别开心。',
+        toneTagZh: '温柔回应',
+      },
+      {
+        targetText: 'أهلاً بك، أريد أن أتدرب على اللغة العربية معك',
+        vocalizedText: 'أَهْلاً بِكَ، أُرِيدُ أَنْ أَتَدَرَّبَ عَلَى اللُّغَةِ الْعَرَبِيَّةِ مَعَكَ',
+        romanization: 'Ahlan bika, uridu an atadarraba ala al-lughatil-arabiyyati maaka',
+        translationZh: '你好呀，我想和你一起练习阿拉伯语。',
+        toneTagZh: '开启练习',
+      },
+    ],
+  },
+  {
+    code: 'en',
+    nameZh: '英语',
+    nativeName: 'English',
+    speechLocale: 'en-US',
+    greetingText: 'Hey there! It is so lovely to talk with you today. How are you feeling?',
+    greetingVocalized: 'Hey there! It is so lovely to talk with you today. How are you feeling?',
+    greetingRomanization: 'Hey there · so lovely to talk with you today',
+    greetingZh: '嗨，今天能和你聊天真开心！你现在感觉怎么样？',
+    initialSuggestions: [
+      {
+        targetText: 'I am doing great, thank you! How has your day been?',
+        vocalizedText: 'I am doing great, thank you! How has your day been?',
+        romanization: 'I’m doing great, thank you! How’s your day been?',
+        translationZh: '我挺好的，谢谢你！你今天过得怎么样？',
+        toneTagZh: '最自然接话',
+      },
+      {
+        targetText: 'I feel relaxed today and I want to practice speaking with you.',
+        vocalizedText: 'I feel relaxed today and I want to practice speaking with you.',
+        romanization: 'I feel relaxed today / practice speaking with you',
+        translationZh: '我今天很放松，想和你一起练练口语。',
+        toneTagZh: '温柔回应',
+      },
+    ],
+  },
+  {
+    code: 'fr',
+    nameZh: '法语',
+    nativeName: 'Français',
+    speechLocale: 'fr-FR',
+    greetingText: 'Bonjour ! Je suis ravi de discuter avec toi aujourd’hui. Comment ça va ?',
+    greetingVocalized: 'Bonjour ! Je suis ravi de discuter avec toi aujourd’hui. Comment ça va ?',
+    greetingRomanization: 'Bon-zhoor! Zhe swee ra-vee de dis-ku-tay a-vek twa. Ko-man sa va?',
+    greetingZh: '你好呀！今天能和你聊天我好开心，你过得怎么样？',
+    initialSuggestions: [
+      {
+        targetText: 'Bonjour ! Ça va très bien, merci, et toi ?',
+        vocalizedText: 'Bonjour ! Ça va très bien, merci, et toi ?',
+        romanization: 'Bon-zhoor! Sa va tray byan, mer-see, ay twa?',
+        translationZh: '你好！我非常好，谢谢，你呢？',
+        toneTagZh: '最自然接话',
+      },
+      {
+        targetText: 'Je suis très content de pratiquer le français avec toi.',
+        vocalizedText: 'Je suis très content de pratiquer le français avec toi.',
+        romanization: 'Zhe swee tray kon-tan de pra-tee-kay le fran-say a-vek twa',
+        translationZh: '我很高兴能和你一起练习法语。',
+        toneTagZh: '温柔回应',
+      },
+    ],
+  },
+  {
+    code: 'es',
+    nameZh: '西班牙语',
+    nativeName: 'Español',
+    speechLocale: 'es-ES',
+    greetingText: '¡Hola! Qué alegría hablar contigo hoy. ¿Cómo estás?',
+    greetingVocalized: '¡Hola! Qué alegría hablar contigo hoy. ¿Cómo estás?',
+    greetingRomanization: 'O-la! Kay a-le-gree-a a-blar kon-tee-go oy. Ko-mo es-tas?',
+    greetingZh: '你好呀！今天能和你聊天真开心，你怎么样？',
+    initialSuggestions: [
+      {
+        targetText: '¡Hola! Estoy muy bien, gracias. ¿Y tú cómo estás?',
+        vocalizedText: '¡Hola! Estoy muy bien, gracias. ¿Y tú cómo estás?',
+        romanization: 'O-la! Es-toy mwee byen, gra-syas. Ee too ko-mo es-tas?',
+        translationZh: '你好！我很好，谢谢。你怎么样？',
+        toneTagZh: '最自然接话',
+      },
+    ],
+  },
+  {
+    code: 'ja',
+    nameZh: '日语',
+    nativeName: '日本語',
+    speechLocale: 'ja-JP',
+    greetingText: 'こんにちは！今日もお話しできて嬉しいです。お元気ですか？',
+    greetingVocalized: 'こんにちは！今日（きょう）もお話（はな）しできて嬉（うれ）しいです。お元気（げんき）ですか？',
+    greetingRomanization: 'Konnichiwa! Kyou mo ohanashi dekite ureshii desu. Ogenki desu ka?',
+    greetingZh: '你好呀！今天也能和你聊天真开心，你最近好吗？',
+    initialSuggestions: [
+      {
+        targetText: 'こんにちは、元気ですよ。ありがとうございます。',
+        vocalizedText: 'こんにちは、元気（げんき）ですよ。ありがとうございます。',
+        romanization: 'Konnichiwa, genki desu yo. Arigatou gozaimasu.',
+        translationZh: '你好，我很好哦，谢谢你。',
+        toneTagZh: '最自然接话',
+      },
+    ],
+  },
+  {
+    code: 'ko',
+    nameZh: '韩语',
+    nativeName: '한국어',
+    speechLocale: 'ko-KR',
+    greetingText: '안녕하세요! 오늘 같이 이야기해서 정말 반가워요. 잘 지내셨어요?',
+    greetingVocalized: '안녕하세요! 오늘 같이 이야기해서 정말 반가워요. 잘 지내셨어요?',
+    greetingRomanization: 'Annyeonghaseyo! Oneul gachi iyagihaeseo jeongmal bangawoyo. Jal jinaesyeosseoyo?',
+    greetingZh: '你好呀！今天能一起聊天真的好开心，你最近过得好吗？',
+    initialSuggestions: [
+      {
+        targetText: '안녕하세요! 네, 잘 지내고 있어요. 오늘 기분이 좋아요.',
+        vocalizedText: '안녕하세요! 네, 잘 지내고 있어요. 오늘 기분이 좋아요.',
+        romanization: 'Annyeonghaseyo! Ne, jal jinaego isseoyo. Oneul gibuni joayo.',
+        translationZh: '你好！嗯，我过得很好，今天心情很不错。',
+        toneTagZh: '最自然接话',
+      },
+    ],
+  },
+  {
+    code: 'ru',
+    nameZh: '俄语',
+    nativeName: 'Русский',
+    speechLocale: 'ru-RU',
+    greetingText: 'Привет! Очень приятно поговорить с тобой сегодня. Как твои дела?',
+    greetingVocalized: 'Привет! Очень приятно поговорить с тобой сегодня. Как твои дела?',
+    greetingRomanization: 'Privet! Ochen priyatno pogovorit s toboy segodnya. Kak tvoi dela?',
+    greetingZh: '你好呀！今天和你聊天真开心，你近来怎么样？',
+    initialSuggestions: [
+      {
+        targetText: 'Привет! У меня всё хорошо, спасибо. А как у тебя?',
+        vocalizedText: 'Привет! У меня всё хорошо, спасибо. А как у тебя?',
+        romanization: 'Privet! U menya vsyo khorosho, spasibo. A kak u tebya?',
+        translationZh: '你好！我一切都很好，谢谢。你呢？',
+        toneTagZh: '最自然接话',
+      },
+    ],
+  },
+  {
+    code: 'de',
+    nameZh: '德语',
+    nativeName: 'Deutsch',
+    speechLocale: 'de-DE',
+    greetingText: 'Hallo! Schön, heute mit dir zu sprechen. Wie geht es dir?',
+    greetingVocalized: 'Hallo! Schön, heute mit dir zu sprechen. Wie geht es dir?',
+    greetingRomanization: 'Ha-lo! Shoen, hoy-te mit deer tsu shpre-khen. Vee gayt es deer?',
+    greetingZh: '你好呀！今天能和你聊天真好，你过得怎么样？',
+    initialSuggestions: [
+      {
+        targetText: 'Hallo! Mir geht es gut, danke. Und wie geht es dir?',
+        vocalizedText: 'Hallo! Mir geht es gut, danke. Und wie geht es dir?',
+        romanization: 'Ha-lo! Meer gayt es goot, dan-ke. Unt vee gayt es deer?',
+        translationZh: '你好！我很好，谢谢。你呢？',
+        toneTagZh: '最自然接话',
+      },
+    ],
+  },
+  {
+    code: 'it',
+    nameZh: '意大利语',
+    nativeName: 'Italiano',
+    speechLocale: 'it-IT',
+    greetingText: 'Ciao! Che piacere parlare con te oggi. Come stai?',
+    greetingVocalized: 'Ciao! Che piacere parlare con te oggi. Come stai?',
+    greetingRomanization: 'Chao! Ke pya-che-re par-la-re kon te o-jee. Ko-me sta-ee?',
+    greetingZh: '你好呀！今天能和你聊天太开心了，你怎么样？',
+    initialSuggestions: [
+      {
+        targetText: 'Ciao! Sto molto bene, grazie. E tu come stai?',
+        vocalizedText: 'Ciao! Sto molto bene, grazie. E tu come stai?',
+        romanization: 'Chao! Sto mol-to be-ne, gra-tsye. E too ko-me sta-ee?',
+        translationZh: '你好！我非常好，谢谢。你怎么样？',
+        toneTagZh: '最自然接话',
+      },
+    ],
+  },
+  {
+    code: 'zh',
+    nameZh: '中文',
+    nativeName: '普通话',
+    speechLocale: 'zh-CN',
+    greetingText: '你好呀，今天过得轻松吗？想和我聊聊什么呢？',
+    greetingVocalized: '你好呀，今天过得轻松吗？想和我聊聊什么呢？',
+    greetingRomanization: 'Nǐ hǎo ya, jīntiān guò de qīngsōng ma?',
+    greetingZh: '温柔中文自由聊天与表达润色',
+    initialSuggestions: [
+      {
+        targetText: '今天心情挺不错的，刚忙完想轻松聊聊天。',
+        vocalizedText: '今天心情挺不错的，刚忙完想轻松聊聊天。',
+        romanization: 'Jīntiān xīnqíng tǐng bùcuò de',
+        translationZh: '自然放松开场',
+        toneTagZh: '温柔回应',
+      },
+    ],
+  },
+];
+
+const SCENARIOS = [
+  { id: 'daily', labelZh: '日常温柔聊天', labelEn: 'Warm Daily Chat' },
+  { id: 'cafe', labelZh: '咖啡馆邂逅', labelEn: 'At the Cafe' },
+  { id: 'travel', labelZh: '旅行问路点餐', labelEn: 'Travel & Dining' },
+  { id: 'books', labelZh: '聊小说与生活', labelEn: 'Books & Life' },
+  { id: 'intro', labelZh: '交友自我介绍', labelEn: 'Making Friends' },
+];
+
+const LEVELS: Array<{ id: TutorLevel; labelZh: string; labelEn: string }> = [
+  { id: 'beginner', labelZh: '入门慢速', labelEn: 'Gentle Slow' },
+  { id: 'intermediate', labelZh: '日常自然', labelEn: 'Natural Daily' },
+  { id: 'advanced', labelZh: '母语流利', labelEn: 'Fluent' },
+];
+
+function formatClock(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang }) => {
+  const isZh = lang === 'zh';
+  const [targetLangCode, setTargetLangCode] = useState<string>('ar');
+  const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
+  const [level, setLevel] = useState<TutorLevel>('beginner');
+  const [status, setStatus] = useState<SessionStatus>('idle');
+  const [liveMode, setLiveMode] = useState<'gemini_live' | 'fallback_voice'>('gemini_live');
+  const [notice, setNotice] = useState<string>('');
+  const [turns, setTurns] = useState<TutorTurn[]>([]);
+  const [liveUserDraft, setLiveUserDraft] = useState<string>('');
+  const [liveTutorDraft, setLiveTutorDraft] = useState<string>('');
+  const [textInput, setTextInput] = useState<string>('');
+  const [fallbackListening, setFallbackListening] = useState<boolean>(false);
+  const [sendingText, setSendingText] = useState<boolean>(false);
+  const [waveBars, setWaveBars] = useState<number[]>([0.14, 0.22, 0.3, 0.18, 0.26, 0.2, 0.14]);
+  const [encouragementCount, setEncouragementCount] = useState<number>(0);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const audioClientRef = useRef<AudioLiveClient | null>(null);
+  const recognitionRef = useRef<any>(null);
+  const liveUserTextRef = useRef<string>('');
+  const liveTutorTextRef = useRef<string>('');
+  const dropAudioUntilRef = useRef<number>(0);
+  const waveTimerRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const activeSessionRef = useRef<boolean>(false);
+
+  const langPreset = useMemo(
+    () => WORLD_LANGUAGES.find((item) => item.code === targetLangCode) || WORLD_LANGUAGES[0],
+    [targetLangCode]
+  );
+
+  const scenario = useMemo(
+    () => SCENARIOS.find((s) => s.id === scenarioId) || SCENARIOS[0],
+    [scenarioId]
+  );
+
+  // Latest next-sentence suggestions (from the most recent AI turn, or language preset starter)
+  const activeNextSuggestions = useMemo<NextReplySuggestion[]>(() => {
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const t = turns[i];
+      if (t.role === 'assistant' && t.nextReplySuggestions && t.nextReplySuggestions.length > 0) {
+        return t.nextReplySuggestions;
+      }
+    }
+    return langPreset.initialSuggestions;
+  }, [langPreset.initialSuggestions, turns]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  }, [turns, liveUserDraft, liveTutorDraft]);
+
+  const speakHumanVoice = useCallback(
+    (text: string, overrideLang?: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      void speakExpressively({
+        text: clean,
+        lang: overrideLang || targetLangCode,
+        module: 'language',
+        emotion: 'warm_tutor',
+        voiceName: 'Kore',
+      });
+    },
+    [targetLangCode]
+  );
+
+  // Enrich any live-streamed AI turn with Chinese translation, romanization, vocalization, AND "what to say next" suggestions
+  const coachTutorUtteranceInBackground = useCallback(
+    async (turnId: string, tutorText: string) => {
+      const clean = tutorText.trim();
+      if (!clean) return;
+      try {
+        const res = await fetch('/api/learning/world-live/coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tutorText: clean,
+            targetLang: targetLangCode,
+            scenario: scenario.labelZh,
+            level,
+          }),
+        });
+        const data = await res.json();
+        if (data?.success && data.coach) {
+          setTurns((prev) =>
+            prev.map((item) =>
+              item.id === turnId
+                ? {
+                    ...item,
+                    coachingLoading: false,
+                    vocalizedText: data.coach.vocalizedText || item.text,
+                    romanization: data.coach.romanization || '',
+                    translationZh: data.coach.translationZh || '',
+                    nextReplySuggestions: Array.isArray(data.coach.nextReplySuggestions)
+                      ? data.coach.nextReplySuggestions
+                      : [],
+                  }
+                : item
+            )
+          );
+          return;
+        }
+      } catch {
+        // Keep clean UI on transient error
+      }
+      setTurns((prev) =>
+        prev.map((item) => (item.id === turnId ? { ...item, coachingLoading: false } : item))
+      );
+    },
+    [level, scenario.labelZh, targetLangCode]
+  );
+
+  // Review any user utterance to celebrate with warm encouragement + gentle refinement card
+  const analyzeUtteranceInBackground = useCallback(
+    async (turnId: string, userText: string) => {
+      const clean = userText.trim();
+      if (!clean) return;
+      try {
+        const res = await fetch('/api/learning/world-live/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userText: clean,
+            targetLang: targetLangCode,
+            scenario: scenario.labelZh,
+            level,
+          }),
+        });
+        const data = await res.json();
+        if (data?.success && data.correction) {
+          setEncouragementCount((c) => c + 1);
+          setTurns((prev) =>
+            prev.map((item) =>
+              item.id === turnId
+                ? { ...item, analyzing: false, correction: data.correction as LiveCorrectionCard }
+                : item
+            )
+          );
+          return;
+        }
+      } catch {
+        // ignore transient error
+      }
+      setTurns((prev) =>
+        prev.map((item) => (item.id === turnId ? { ...item, analyzing: false } : item))
+      );
+    },
+    [level, scenario.labelZh, targetLangCode]
+  );
+
+  const flushUserDraftToTurns = useCallback(() => {
+    const finalized = liveUserTextRef.current.trim();
+    if (!finalized) return;
+    liveUserTextRef.current = '';
+    setLiveUserDraft('');
+    const id = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setTurns((prev) => [
+      ...prev,
+      {
+        id,
+        role: 'user',
+        text: finalized,
+        analyzing: true,
+        timestamp: formatClock(),
+      },
+    ]);
+    void analyzeUtteranceInBackground(id, finalized);
+  }, [analyzeUtteranceInBackground]);
+
+  const flushTutorDraftToTurns = useCallback(() => {
+    const finalized = liveTutorTextRef.current.trim();
+    if (!finalized) return;
+    liveTutorTextRef.current = '';
+    setLiveTutorDraft('');
+    const id = `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setTurns((prev) => [
+      ...prev,
+      {
+        id,
+        role: 'assistant',
+        text: finalized,
+        coachingLoading: true,
+        timestamp: formatClock(),
+      },
+    ]);
+    void coachTutorUtteranceInBackground(id, finalized);
+  }, [coachTutorUtteranceInBackground]);
+
+  const stopAll = useCallback(() => {
+    activeSessionRef.current = false;
+    dropAudioUntilRef.current = 0;
+    if (waveTimerRef.current) {
+      window.clearInterval(waveTimerRef.current);
+      waveTimerRef.current = null;
+    }
+    try {
+      wsRef.current?.close();
+    } catch {}
+    wsRef.current = null;
+
+    if (audioClientRef.current) {
+      try {
+        audioClientRef.current.dispose();
+      } catch {}
+      audioClientRef.current = null;
+    }
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.stop();
+      } catch {}
+      recognitionRef.current = null;
+    }
+
+    stopExpressiveSpeech();
+    flushUserDraftToTurns();
+    flushTutorDraftToTurns();
+    setFallbackListening(false);
+    setWaveBars([0.14, 0.22, 0.3, 0.18, 0.26, 0.2, 0.14]);
+    setStatus('idle');
+  }, [flushTutorDraftToTurns, flushUserDraftToTurns]);
+
+  useEffect(() => {
+    return () => {
+      stopAll();
+    };
+  }, [stopAll]);
+
+  const handleLanguageChange = useCallback(
+    (code: string) => {
+      if (code === targetLangCode) return;
+      stopAll();
+      setTargetLangCode(code);
+      setTurns([]);
+      setNotice('');
+    },
+    [stopAll, targetLangCode]
+  );
+
+  const handleInterruptNow = useCallback(() => {
+    dropAudioUntilRef.current = Date.now() + 950;
+    audioClientRef.current?.flushOutput();
+    stopExpressiveSpeech();
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
+      } catch {}
+    }
+    flushTutorDraftToTurns();
+    setStatus(liveMode === 'gemini_live' ? 'listening' : 'fallback_ready');
+    setNotice(isZh ? '已立刻停下，我在认真温柔听你说哦。' : 'Paused right away — listening gently.');
+  }, [flushTutorDraftToTurns, isZh, liveMode]);
+
+  const sendFallbackTurn = useCallback(
+    async (spokenText: string, autoSpeak = true) => {
+      const clean = spokenText.trim();
+      if (!clean || sendingText) return;
+      stopExpressiveSpeech();
+      setSendingText(true);
+      setStatus('thinking');
+      setNotice('');
+
+      const userTurnId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setTurns((prev) => [
+        ...prev,
+        {
+          id: userTurnId,
+          role: 'user',
+          text: clean,
+          analyzing: true,
+          timestamp: formatClock(),
+        },
+      ]);
+
+      try {
+        const recentHistory = turns.slice(-8).map((item) => ({
+          role: item.role,
+          text: item.text,
+        }));
+        const res = await fetch('/api/learning/world-live/turn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userText: clean,
+            targetLang: targetLangCode,
+            history: recentHistory,
+            scenario: scenario.labelZh,
+            level,
+          }),
+        });
+        const data = await res.json();
+        if (!data?.success || !data.turn) {
+          throw new Error(data?.error || '真人语伴暂时繁忙，请再试一次。');
+        }
+        const turn = data.turn;
+        const correction = turn.correction as LiveCorrectionCard | undefined;
+        setEncouragementCount((c) => c + 1);
+
+        setTurns((prev) => [
+          ...prev.map((item) =>
+            item.id === userTurnId ? { ...item, analyzing: false, correction: correction || null } : item
+          ),
+          {
+            id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            role: 'assistant',
+            text: turn.replyAr,
+            vocalizedText: turn.replyWithHarakat,
+            romanization: turn.replyRomanization,
+            translationZh: turn.replyZh,
+            nextReplySuggestions: Array.isArray(turn.nextReplySuggestions) ? turn.nextReplySuggestions : [],
+            timestamp: formatClock(),
+          },
+        ]);
+
+        if (autoSpeak && turn.replyAr) {
+          setStatus('speaking');
+          await speakExpressively({
+            text: turn.replyAr,
+            lang: targetLangCode,
+            module: 'language',
+            emotion: 'warm_tutor',
+            voiceName: 'Kore',
+            onEnd: () => {
+              setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+            },
+            onError: () => {
+              setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+            },
+          });
+        } else {
+          setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+        }
+      } catch (err: any) {
+        setTurns((prev) =>
+          prev.map((item) => (item.id === userTurnId ? { ...item, analyzing: false } : item))
+        );
+        setNotice(err?.message || (isZh ? '网络稍微波动，再试一次就好。' : 'Temporary connection issue.'));
+        setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+      } finally {
+        setSendingText(false);
+      }
+    },
+    [isZh, level, scenario.labelZh, sendingText, targetLangCode, turns]
+  );
+
+  const startBrowserSpeechRecognition = useCallback(() => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setNotice(
+        isZh
+          ? `当前浏览器未启用语音识别，你可以点击下方“下一句提示”或直接输入${langPreset.nameZh}练习，我一样会用真人级声音回复并鼓励你。`
+          : 'Browser speech recognition unavailable; tap a guided reply or type below.'
+      );
+      setStatus('fallback_ready');
+      return;
+    }
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+    }
+
+    stopExpressiveSpeech();
+    const rec = new SpeechRec();
+    rec.lang = langPreset.speechLocale;
+    rec.continuous = false;
+    rec.interimResults = true;
+    recognitionRef.current = rec;
+
+    let finalTranscript = '';
+    setFallbackListening(true);
+    setStatus('listening');
+    setNotice(
+      isZh
+        ? `正在温柔倾听你说${langPreset.nameZh}…说完会自动鼓励你并给出中文翻译与下一句提示`
+        : `Listening to your ${langPreset.nativeName} gently...`
+    );
+
+    rec.onresult = (event: any) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const piece = event.results[i][0]?.transcript || '';
+        if (event.results[i].isFinal) {
+          finalTranscript += piece;
+        } else {
+          interim += piece;
+        }
+      }
+      setLiveUserDraft((finalTranscript + interim).trim());
+    };
+
+    rec.onerror = () => {
+      setFallbackListening(false);
+      setStatus('fallback_ready');
+    };
+
+    rec.onend = () => {
+      setFallbackListening(false);
+      const text = finalTranscript.trim();
+      setLiveUserDraft('');
+      if (text) {
+        void sendFallbackTurn(text, true);
+      } else {
+        setStatus('fallback_ready');
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {
+      setFallbackListening(false);
+      setStatus('fallback_ready');
+    }
+  }, [isZh, langPreset.nameZh, langPreset.nativeName, langPreset.speechLocale, sendFallbackTurn]);
+
+  const startLiveSession = useCallback(async () => {
+    stopAll();
+    activeSessionRef.current = true;
+    setStatus('connecting');
+    setLiveMode('gemini_live');
+    setNotice(
+      isZh
+        ? `正在为你接通真人级${langPreset.nameZh}实时语音好友…`
+        : `Connecting your lifelike ${langPreset.nativeName} voice friend...`
+    );
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/ai-live`);
+    wsRef.current = ws;
+
+    const activateFallback = (reasonZh: string) => {
+      try {
+        ws.close();
+      } catch {}
+      wsRef.current = null;
+      if (audioClientRef.current) {
+        audioClientRef.current.dispose();
+        audioClientRef.current = null;
+      }
+      setLiveMode('fallback_voice');
+      setStatus('fallback_ready');
+      setNotice(reasonZh);
+      setTurns((prev) =>
+        prev.length > 0
+          ? prev
+          : [
+              {
+                id: `welcome_${Date.now()}`,
+                role: 'assistant',
+                text: langPreset.greetingText,
+                vocalizedText: langPreset.greetingVocalized,
+                romanization: langPreset.greetingRomanization,
+                translationZh: langPreset.greetingZh,
+                nextReplySuggestions: langPreset.initialSuggestions,
+                timestamp: formatClock(),
+              },
+            ]
+      );
+      speakHumanVoice(langPreset.greetingText, langPreset.code);
+    };
+
+    const connectTimeout = window.setTimeout(() => {
+      if (activeSessionRef.current && ws.readyState !== WebSocket.OPEN) {
+        activateFallback(
+          isZh
+            ? `已为你开启真人级${langPreset.nameZh}温柔语音对练：听完示范后，点“开口说”或下方“下一句提示”即可自然接话。`
+            : 'Switched to lifelike voice turn mode.'
+        );
+      }
+    }, 6500);
+
+    ws.onopen = () => {
+      ws.send(
+        JSON.stringify({
+          type: 'init',
+          sessionMode: 'world-tutor',
+          tutorLang: langPreset.code,
+          voiceName: 'Kore',
+          tutorScenario: scenario.labelZh,
+          tutorLevel: level,
+          lang: langPreset.code,
+        })
+      );
+    };
+
+    ws.onmessage = async (event) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'live_unavailable') {
+        window.clearTimeout(connectTimeout);
+        activateFallback(
+          isZh
+            ? `已自动切换到真人级${langPreset.nameZh}语音对练模式，每句都会附中文翻译、下一句提示和温柔鼓励。`
+            : 'Switched seamlessly to lifelike voice mode.'
+        );
+        return;
+      }
+
+      if (msg.type === 'ready') {
+        window.clearTimeout(connectTimeout);
+        setNotice(
+          isZh
+            ? `已接通真人级${langPreset.nameZh}实时语音对话 · 直接开口聊天，每句自动配中文翻译与下一句提示`
+            : `Live ${langPreset.nativeName} connected — speak anytime.`
+        );
+        try {
+          const client = new AudioLiveClient();
+          await client.startMic({
+            onMicPcmBase64: (pcmBase64: string) => {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'audio', data: pcmBase64 }));
+              }
+            },
+            onLocalBargeIn: () => {
+              dropAudioUntilRef.current = Date.now() + 950;
+              client.flushOutput();
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'interrupt' }));
+              }
+              flushTutorDraftToTurns();
+              setStatus('listening');
+              setNotice(isZh ? '我在温柔听你说，慢慢说就好…' : 'Listening gently...');
+            },
+          });
+          audioClientRef.current = client;
+          setStatus('listening');
+
+          waveTimerRef.current = window.setInterval(() => {
+            const c = audioClientRef.current;
+            if (!c) return;
+            const { input, output } = c.getEnergies();
+            const playing = c.isPlayingOutput();
+            if (activeSessionRef.current) {
+              setStatus((prev) =>
+                prev === 'speaking' || prev === 'listening' ? (playing ? 'speaking' : 'listening') : prev
+              );
+            }
+            const energy = Math.max(input, output);
+            const base = Math.min(1, 0.14 + energy * 1.4);
+            setWaveBars([
+              Math.max(0.12, base * 0.55),
+              Math.max(0.16, base * 0.82),
+              Math.max(0.2, base * 1.0),
+              Math.max(0.18, base * 0.76),
+              Math.max(0.22, base * 0.94),
+              Math.max(0.15, base * 0.68),
+              Math.max(0.12, base * 0.48),
+            ]);
+          }, 90);
+
+          ws.send(
+            JSON.stringify({
+              type: 'text',
+              text: `请现在就像一个真实温暖的好朋友坐在我身边聊天一样，用特别温柔、自然、带微笑感的真人语气，先用${langPreset.nameZh}（${langPreset.nativeName}，例如「${langPreset.greetingText}」）跟我亲切打招呼并开启「${scenario.labelZh}」对话（1到2句简短地道口语即可）。`,
+            })
+          );
+        } catch {
+          activateFallback(
+            isZh
+              ? `未开启麦克风权限，已切换为真人级${langPreset.nameZh}语音对话：你可以点击下方“下一句提示”听示范并直接练习。`
+              : 'Microphone unavailable — switched to lifelike voice & guided reply mode.'
+          );
+        }
+        return;
+      }
+
+      if (msg.type === 'audio' && msg.data) {
+        if (Date.now() < dropAudioUntilRef.current) return;
+        audioClientRef.current?.setAssistantOutputting(true);
+        audioClientRef.current?.enqueuePcm24k(msg.data);
+        setStatus('speaking');
+        return;
+      }
+
+      if (msg.type === 'input_transcript' && msg.text) {
+        dropAudioUntilRef.current = 0;
+        liveUserTextRef.current = `${liveUserTextRef.current} ${String(msg.text)}`.replace(/\s+/g, ' ').trim();
+        setLiveUserDraft(liveUserTextRef.current);
+        return;
+      }
+
+      if (msg.type === 'output_transcript' && msg.text) {
+        if (Date.now() < dropAudioUntilRef.current) return;
+        if (liveUserTextRef.current.trim()) {
+          flushUserDraftToTurns();
+        }
+        liveTutorTextRef.current = `${liveTutorTextRef.current} ${String(msg.text)}`.replace(/\s+/g, ' ').trim();
+        setLiveTutorDraft(liveTutorTextRef.current);
+        return;
+      }
+
+      if (msg.type === 'interrupted') {
+        dropAudioUntilRef.current = 0;
+        audioClientRef.current?.flushOutput();
+        flushTutorDraftToTurns();
+        setStatus('listening');
+        return;
+      }
+
+      if (msg.type === 'turn_complete') {
+        dropAudioUntilRef.current = 0;
+        audioClientRef.current?.setAssistantOutputting(false);
+        if (liveUserTextRef.current.trim()) {
+          flushUserDraftToTurns();
+        }
+        flushTutorDraftToTurns();
+        setStatus('listening');
+        return;
+      }
+    };
+
+    ws.onerror = () => {
+      window.clearTimeout(connectTimeout);
+      if (activeSessionRef.current && liveMode === 'gemini_live') {
+        activateFallback(
+          isZh
+            ? `已自动切换为真人级${langPreset.nameZh}温柔对话模式，继续语音说话即可获得中文翻译、下一句提示和鼓励。`
+            : 'Switched to lifelike voice mode.'
+        );
+      }
+    };
+
+    ws.onclose = () => {
+      window.clearTimeout(connectTimeout);
+      if (activeSessionRef.current && liveMode === 'gemini_live' && status === 'connecting') {
+        activateFallback(
+          isZh
+            ? `已为你准备好真人级${langPreset.nameZh}对话模式，点击麦克风或下方提示句即可开始。`
+            : 'Switched to lifelike voice mode.'
+        );
+      }
+    };
+  }, [
+    flushTutorDraftToTurns,
+    flushUserDraftToTurns,
+    isZh,
+    langPreset,
+    level,
+    liveMode,
+    scenario.labelZh,
+    speakHumanVoice,
+    status,
+    stopAll,
+  ]);
+
+  const handleSendTextMessage = useCallback(
+    async (overrideText?: string) => {
+      const value = (overrideText ?? textInput).trim();
+      if (!value) return;
+      if (!overrideText) setTextInput('');
+
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && liveMode === 'gemini_live') {
+        dropAudioUntilRef.current = 0;
+        const turnId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        setTurns((prev) => [
+          ...prev,
+          {
+            id: turnId,
+            role: 'user',
+            text: value,
+            analyzing: true,
+            timestamp: formatClock(),
+          },
+        ]);
+        wsRef.current.send(JSON.stringify({ type: 'text', text: value }));
+        void analyzeUtteranceInBackground(turnId, value);
+        return;
+      }
+
+      await sendFallbackTurn(value, true);
+    },
+    [analyzeUtteranceInBackground, liveMode, sendFallbackTurn, textInput]
+  );
+
+  const isConnected = status !== 'idle';
+
+  const statusLabel = useMemo(() => {
+    if (status === 'connecting') return isZh ? '正在接通真人级温柔语伴…' : 'Connecting...';
+    if (status === 'speaking')
+      return isZh ? `真人语伴正在用${langPreset.nameZh}回应 · 随时开口可打断` : 'Partner speaking — interrupt anytime';
+    if (status === 'listening')
+      return isZh ? `正在温柔倾听你的${langPreset.nameZh}…` : 'Listening gently...';
+    if (status === 'thinking')
+      return isZh ? '正在为你组织温柔回复、中文翻译与下一句提示…' : 'Preparing gentle reply...';
+    if (status === 'fallback_ready')
+      return isZh ? `真人级${langPreset.nameZh}语伴已就绪 · 开口说或点下方提示句接话` : 'Lifelike voice partner ready';
+    return isZh ? `一键开启真人级${langPreset.nameZh}实时语音聊天` : `Start live ${langPreset.nativeName} voice chat`;
+  }, [isZh, langPreset.nameZh, langPreset.nativeName, status]);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* WORLD LANGUAGES BAR — Arabic first by default, instant switch across 10 world languages */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-one-border)] pb-3.5">
+        <div className="flex items-center gap-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+          <Globe className="h-4 w-4 text-sky-500" />
+          <span>{isZh ? '世界语言实时对话' : 'World Languages Live'}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {WORLD_LANGUAGES.map((item) => {
+            const active = item.code === targetLangCode;
+            return (
+              <button
+                key={item.code}
+                type="button"
+                onClick={() => handleLanguageChange(item.code)}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'border-sky-500 bg-sky-500/12 text-[color:var(--color-one-text)]'
+                    : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--color-one-border-strong)] hover:text-[color:var(--color-one-text)]'
+                }`}
+              >
+                <span>{item.nameZh}</span>
+                <span className="opacity-70">{item.nativeName}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* LEFT STAGE: Lifelike Human Voice Orb, Controls & Scenarios */}
+        <div className="flex flex-col gap-5 lg:col-span-5">
+          <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/70 p-6 backdrop-blur-sm">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--color-one-border)] pb-4">
+              <div>
+                <div className="flex items-center gap-2 text-xs text-rose-500 dark:text-rose-300">
+                  <Heart className="h-3.5 w-3.5 fill-current" />
+                  <span>{isZh ? '真人质感语音 · 中文翻译 · 下一句引导 · 温柔鼓励' : 'Lifelike Voice · Translation · Guided Replies'}</span>
+                </div>
+                <h2 className="mt-1 text-lg font-semibold tracking-tight text-[color:var(--color-one-text)]">
+                  {isZh ? `${langPreset.nameZh}实时语音对话` : `${langPreset.nativeName} Live Voice Chat`}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">
+                  {isZh
+                    ? `像和真实温暖的母语好友面对面聊天一样：对方每说一句${langPreset.nameZh}，下方都会即时给出中文翻译和“下一句该怎么说”；你开口接话后，还会真诚鼓励并温柔纠错。`
+                    : 'Chat like real friends face-to-face. Every reply includes Chinese translation, pronunciation, next-sentence prompts, and warm encouragement.'}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <div className="text-[11px] text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '收获鼓励' : 'Cheers'}
+                </div>
+                <div className="text-lg font-semibold tabular-nums text-[color:var(--color-one-text)]">
+                  {encouragementCount}
+                </div>
+              </div>
+            </div>
+
+            {/* Acoustic Voice Stage */}
+            <div className="my-6 flex flex-col items-center justify-center">
+              <div
+                className={`relative flex h-32 w-32 items-center justify-center rounded-full border transition-all duration-300 ${
+                  status === 'speaking'
+                    ? 'border-rose-400/70 bg-rose-500/10 shadow-[0_0_40px_-8px_rgba(244,63,94,0.38)]'
+                    : status === 'listening'
+                    ? 'border-sky-400/70 bg-sky-500/10 shadow-[0_0_40px_-8px_rgba(14,165,233,0.38)]'
+                    : 'border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/60'
+                }`}
+              >
+                <div className="flex h-12 items-center gap-1.5">
+                  {waveBars.map((val, idx) => (
+                    <span
+                      key={idx}
+                      className={`w-1.5 rounded-full transition-all duration-150 ${
+                        status === 'speaking'
+                          ? 'bg-rose-500 dark:bg-rose-300'
+                          : status === 'listening'
+                          ? 'bg-sky-500 dark:bg-cyan-300'
+                          : 'bg-[var(--color-one-text-dim)]/45'
+                      }`}
+                      style={{
+                        height: `${Math.round(Math.max(18, Math.min(100, val * 100)))}%`,
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 text-center">
+                <div className="text-sm font-medium text-[color:var(--color-one-text)]">{statusLabel}</div>
+                <div
+                  dir={langPreset.isRtl ? 'rtl' : 'ltr'}
+                  className="mt-1 text-base font-medium text-[color:var(--color-one-text-muted)]"
+                  style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                >
+                  {langPreset.nativeName} · {scenario.labelZh}
+                </div>
+                {notice && (
+                  <p className="mt-2 max-w-sm text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">
+                    {notice}
+                  </p>
+                )}
+              </div>
+
+              {/* Primary Controls */}
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                {!isConnected ? (
+                  <button
+                    type="button"
+                    onClick={() => void startLiveSession()}
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-sky-600 px-5 text-sm font-medium text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+                  >
+                    <PhoneCall className="h-4 w-4" />
+                    <span>{isZh ? `开始${langPreset.nameZh}真人对话` : `Start ${langPreset.nativeName} Live`}</span>
+                  </button>
+                ) : (
+                  <>
+                    {liveMode === 'fallback_voice' && (
+                      <button
+                        type="button"
+                        onClick={startBrowserSpeechRecognition}
+                        disabled={sendingText}
+                        className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 text-sm font-medium text-white transition cursor-pointer whitespace-nowrap ${
+                          fallbackListening ? 'bg-rose-500 hover:bg-rose-400' : 'bg-sky-600 hover:bg-sky-500'
+                        }`}
+                      >
+                        {fallbackListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        <span>
+                          {fallbackListening
+                            ? isZh
+                              ? '正在听你说…'
+                              : 'Listening...'
+                            : isZh
+                            ? `开口说${langPreset.nameZh}`
+                            : 'Speak Now'}
+                        </span>
+                      </button>
+                    )}
+
+                    {status === 'speaking' && (
+                      <button
+                        type="button"
+                        onClick={handleInterruptNow}
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 text-sm font-medium text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer whitespace-nowrap"
+                      >
+                        <Hand className="h-4 w-4" />
+                        <span>{isZh ? '轻声打断' : 'Interrupt'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={stopAll}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-4 text-sm font-medium text-[color:var(--color-one-text)] transition hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-300 cursor-pointer whitespace-nowrap"
+                    >
+                      <PhoneOff className="h-4 w-4" />
+                      <span>{isZh ? '结束对话' : 'End Call'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Scenario & Pace Selectors */}
+            <div className="space-y-4 border-t border-[var(--color-one-border)] pt-4">
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '聊天情境' : 'Conversation Scenario'}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {SCENARIOS.map((item) => {
+                    const active = item.id === scenarioId;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setScenarioId(item.id)}
+                        className={`rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-sky-500 bg-sky-500/10 text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? item.labelZh : item.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '语速与表达难度' : 'Pace & Level'}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {LEVELS.map((lv) => {
+                    const active = lv.id === level;
+                    return (
+                      <button
+                        key={lv.id}
+                        type="button"
+                        onClick={() => setLevel(lv.id)}
+                        className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-sky-500 bg-sky-500/10 text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? lv.labelZh : lv.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Warm Sample Greeting Preview */}
+          <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                {isZh ? `先听听真人级${langPreset.nameZh}问候` : 'Hear lifelike greeting'}
+              </span>
+              <button
+                type="button"
+                onClick={() => speakHumanVoice(langPreset.greetingText)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-one-border)] px-2.5 py-1 text-xs text-[color:var(--color-one-text)] hover:border-sky-500 cursor-pointer"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                <span>{isZh ? '听真人发音' : 'Listen'}</span>
+              </button>
+            </div>
+            <div
+              dir={langPreset.isRtl ? 'rtl' : 'ltr'}
+              className={`mt-2 text-base leading-relaxed text-[color:var(--color-one-text)] ${langPreset.isRtl ? 'text-right' : 'text-left'}`}
+              style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+            >
+              {langPreset.greetingVocalized}
+            </div>
+            <div className="mt-1 text-xs text-sky-600 dark:text-cyan-300">{langPreset.greetingRomanization}</div>
+            <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
+              {isZh ? '中文翻译：' : 'Meaning: '}
+              {langPreset.greetingZh}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT STREAM: Live Dialogue + Chinese Translations + Next-Sentence Coach + Encouragement */}
+        <div className="flex min-h-[580px] flex-col rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/70 backdrop-blur-sm lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-[var(--color-one-border)] px-5 py-3.5">
+            <div>
+              <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+                {isZh
+                  ? `${langPreset.nameZh}实时对话 · 中文翻译与下一句引导`
+                  : `${langPreset.nativeName} Live Dialogue & Coach`}
+              </h3>
+              <p className="text-xs text-[color:var(--color-one-text-dim)]">
+                {isZh
+                  ? '每句外语下方自带中文翻译与读音，并实时提示你下一句该说什么'
+                  : 'Instant Chinese translation, pronunciation, next-reply prompts, and warm praise'}
+              </p>
+            </div>
+            {turns.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTurns([]);
+                  setEncouragementCount(0);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-one-border)] px-2.5 py-1.5 text-xs text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>{isZh ? '清空对话' : 'Clear'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Conversation Scroll Stream */}
+          <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-4 max-h-[430px]">
+            {turns.length === 0 && !liveUserDraft && !liveTutorDraft && (
+              <div className="flex h-full min-h-[220px] flex-col items-center justify-center text-center">
+                <div
+                  dir={langPreset.isRtl ? 'rtl' : 'ltr'}
+                  className="text-2xl font-medium text-[color:var(--color-one-text)]"
+                  style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+                >
+                  {langPreset.greetingVocalized}
+                </div>
+                <div className="mt-1.5 text-xs text-sky-600 dark:text-cyan-300">
+                  {langPreset.greetingRomanization}
+                </div>
+                <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
+                  {langPreset.greetingZh}
+                </div>
+                <p className="mt-3 max-w-md text-xs leading-relaxed text-[color:var(--color-one-text-dim)]">
+                  {isZh
+                    ? `点左侧「开始${langPreset.nameZh}真人对话」，或直接点下方“下一句你可以这样说”里的句子，立刻开始像真人聊天一样的温柔对话。`
+                    : 'Tap Start Live on the left or pick a guided reply below to start chatting right away.'}
+                </p>
+              </div>
+            )}
+
+            {turns.map((turn) => (
+              <div
+                key={turn.id}
+                className={`flex flex-col gap-2 ${turn.role === 'user' ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`max-w-[92%] rounded-2xl px-4 py-3 ${
+                    turn.role === 'user'
+                      ? 'bg-sky-600 text-white'
+                      : 'border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/85 text-[color:var(--color-one-text)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-4 text-[11px] opacity-75">
+                    <span>
+                      {turn.role === 'user'
+                        ? isZh
+                          ? '你说'
+                          : 'You'
+                        : isZh
+                        ? `真人级${langPreset.nameZh}语伴`
+                        : `${langPreset.nativeName} Friend`}
+                    </span>
+                    <span className="tabular-nums">{turn.timestamp}</span>
+                  </div>
+
+                  <div
+                    dir="auto"
+                    className="mt-1.5 text-base leading-relaxed"
+                    style={
+                      /[\u0600-\u06FF]/.test(turn.vocalizedText || turn.text)
+                        ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                        : undefined
+                    }
+                  >
+                    {turn.vocalizedText || turn.text}
+                  </div>
+
+                  {/* Romanization / Pronunciation directly below AI speech */}
+                  {turn.role === 'assistant' && turn.romanization && (
+                    <div className="mt-1 text-xs text-sky-600 dark:text-cyan-300">{turn.romanization}</div>
+                  )}
+
+                  {/* Chinese Translation directly below AI speech */}
+                  {turn.role === 'assistant' && turn.coachingLoading && (
+                    <div className="mt-2 flex items-center gap-1.5 border-t border-[var(--color-one-border)] pt-2 text-xs text-[color:var(--color-one-text-dim)]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>{isZh ? '正在同步中文翻译与下一句提示…' : 'Loading Chinese translation & next reply hints...'}</span>
+                    </div>
+                  )}
+
+                  {turn.role === 'assistant' && turn.translationZh && (
+                    <div className="mt-2 border-t border-[var(--color-one-border)] pt-2 text-xs leading-relaxed text-[color:var(--color-one-text)]">
+                      <span className="mr-1.5 font-medium text-[color:var(--color-one-text-dim)]">
+                        {isZh ? '中文翻译' : 'Chinese'}
+                      </span>
+                      <span>{turn.translationZh}</span>
+                    </div>
+                  )}
+
+                  {turn.role === 'assistant' && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => speakHumanVoice(turn.text)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-1 text-[11px] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
+                      >
+                        <Volume2 className="h-3 w-3" />
+                        <span>{isZh ? '再听真人发音' : 'Replay'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Warm Encouragement + Gentle Correction Card right beneath user's utterance */}
+                {turn.role === 'user' && turn.analyzing && (
+                  <div className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>{isZh ? '正在认真倾听你的表达…' : 'Reviewing warmly...'}</span>
+                  </div>
+                )}
+
+                {turn.role === 'user' && turn.correction && (
+                  <div
+                    className={`w-full max-w-[92%] rounded-xl border border-[var(--color-one-border)] border-l-2 px-4 py-3 text-xs ${
+                      turn.correction.hasError
+                        ? 'border-l-amber-500 bg-amber-500/[0.06]'
+                        : 'border-l-emerald-500 bg-emerald-500/[0.07]'
+                    }`}
+                  >
+                    {/* Always lead with heartfelt encouragement! */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-1.5 font-medium text-[color:var(--color-one-text)]">
+                        {turn.correction.hasError ? (
+                          <Heart className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-rose-500 text-rose-500" />
+                        ) : (
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                        )}
+                        <span className="leading-relaxed">
+                          {turn.correction.praiseZh || (isZh ? '说得太棒啦！接话特别自然温柔，给你大大的赞！' : 'Wonderful job!')}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => speakHumanVoice(turn.correction!.correctedAr)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text)] hover:bg-[var(--color-one-surface-elevated)] cursor-pointer"
+                      >
+                        <Volume2 className="h-3 w-3" />
+                        <span>{isZh ? '听示范' : 'Hear'}</span>
+                      </button>
+                    </div>
+
+                    {/* Show vocalized/polished form + romanization + Chinese meaning + gentle tip */}
+                    <div
+                      dir="auto"
+                      className="mt-2 text-base leading-relaxed text-[color:var(--color-one-text)]"
+                      style={
+                        /[\u0600-\u06FF]/.test(turn.correction.correctedWithHarakat || turn.correction.correctedAr)
+                          ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                          : undefined
+                      }
+                    >
+                      {turn.correction.correctedWithHarakat || turn.correction.correctedAr}
+                    </div>
+
+                    {turn.correction.romanization && (
+                      <div className="mt-0.5 text-[11px] text-sky-600 dark:text-cyan-300">
+                        {turn.correction.romanization}
+                      </div>
+                    )}
+
+                    {turn.correction.meaningZh && (
+                      <div className="mt-1 text-[color:var(--color-one-text-muted)]">
+                        {isZh ? '中文意思：' : 'Meaning: '}
+                        {turn.correction.meaningZh}
+                      </div>
+                    )}
+
+                    {turn.correction.gentleTipZh && (
+                      <div className="mt-1 leading-relaxed text-[color:var(--color-one-text)]">
+                        {turn.correction.hasError ? (isZh ? '温柔小建议：' : 'Gentle tip: ') : ''}
+                        {turn.correction.gentleTipZh}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {/* Live streaming transcripts */}
+            {liveUserDraft && (
+              <div className="flex justify-end">
+                <div className="max-w-[85%] rounded-2xl bg-sky-600/75 px-4 py-2.5 text-sm text-white">
+                  <div className="text-[11px] opacity-80">{isZh ? '正在听你说…' : 'Hearing you...'}</div>
+                  <div dir="auto" className="mt-1">
+                    {liveUserDraft}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {liveTutorDraft && (
+              <div className="flex justify-start">
+                <div className="max-w-[85%] rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/70 px-4 py-2.5 text-sm text-[color:var(--color-one-text)]">
+                  <div className="text-[11px] text-rose-500 dark:text-rose-300">
+                    {isZh ? `真人级${langPreset.nameZh}语伴回应中…` : 'Friend replying...'}
+                  </div>
+                  <div
+                    dir="auto"
+                    className="mt-1 text-base leading-relaxed"
+                    style={
+                      /[\u0600-\u06FF]/.test(liveTutorDraft)
+                        ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                        : undefined
+                    }
+                  >
+                    {liveTutorDraft}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* GUIDED NEXT-SENTENCE COACH STRIP ("下一句你可以这样说") — ALWAYS VISIBLE! */}
+          {activeNextSuggestions.length > 0 && (
+            <div className="border-t border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/45 px-4 py-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text)]">
+                  <MessageSquareQuote className="h-3.5 w-3.5 text-sky-500" />
+                  <span>{isZh ? '下一句你可以这样说（跟着读或直接点选，说完我会鼓励你）' : 'What you can say next'}</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {activeNextSuggestions.slice(0, 3).map((sug, idx) => (
+                  <div
+                    key={`${sug.targetText}_${idx}`}
+                    className="flex flex-col justify-between rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/80 p-3 transition hover:border-sky-500/60"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-sky-600 dark:text-cyan-300">
+                          {sug.toneTagZh}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => speakHumanVoice(sug.targetText)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] px-2 py-0.5 text-[11px] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
+                          >
+                            <Volume2 className="h-3 w-3" />
+                            <span>{isZh ? '听真人读' : 'Hear'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sendingText}
+                            onClick={() => void handleSendTextMessage(sug.targetText)}
+                            className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            <span>{isZh ? '我就说这句' : 'Say this'}</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div
+                        dir="auto"
+                        className="mt-1.5 text-sm font-medium leading-relaxed text-[color:var(--color-one-text)]"
+                        style={
+                          /[\u0600-\u06FF]/.test(sug.vocalizedText || sug.targetText)
+                            ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
+                            : undefined
+                        }
+                      >
+                        {sug.vocalizedText || sug.targetText}
+                      </div>
+                      {sug.romanization && (
+                        <div className="mt-0.5 text-[11px] text-[color:var(--color-one-text-dim)]">
+                          {sug.romanization}
+                        </div>
+                      )}
+                      {sug.translationZh && (
+                        <div className="mt-0.5 text-xs text-[color:var(--color-one-text-muted)]">
+                          {sug.translationZh}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Voice + Text Input Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSendTextMessage();
+            }}
+            className="flex items-center gap-2 border-t border-[var(--color-one-border)] px-4 py-3"
+          >
+            <button
+              type="button"
+              onClick={
+                isConnected && liveMode === 'gemini_live' ? handleInterruptNow : startBrowserSpeechRecognition
+              }
+              title={isZh ? `点击说一句${langPreset.nameZh}` : 'Speak'}
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
+                fallbackListening
+                  ? 'border-rose-500 bg-rose-500 text-white'
+                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text)] hover:border-sky-500'
+              }`}
+            >
+              <Mic className="h-4 w-4" />
+            </button>
+            <input
+              type="text"
+              dir="auto"
+              value={textInput}
+              onChange={(e) => setTextInput(e.target.value)}
+              placeholder={
+                isZh
+                  ? `用${langPreset.nameZh}或中文回复（例如直接跟着上面提示说一句）…`
+                  : `Reply in ${langPreset.nativeName} or Chinese...`
+              }
+              className="h-10 flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] placeholder:text-[color:var(--color-one-text-dim)] focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!textInput.trim() || sendingText}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+            >
+              {sendingText ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              <span>{isZh ? '发送' : 'Send'}</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const WorldRealtimeVoiceTutor = RealtimeArabicVoiceTutor;

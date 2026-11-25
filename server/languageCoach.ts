@@ -704,14 +704,17 @@ async function generateStructuredJson<T>(opts: {
   }
 
   if (ai) {
+    const sanitizeModel = (m: string | null | undefined): string | null => {
+      if (!m || m === 'one-ai-router' || m === 'gemini-3-flash-preview') return null;
+      return m;
+    };
     const geminiCandidates = Array.from(
       new Set(
         [
-          langCfg.primaryModel !== 'one-ai-router' ? langCfg.primaryModel : null,
-          langCfg.fallbackModel !== 'one-ai-router' ? langCfg.fallbackModel : null,
-          'gemini-3.1-flash-lite',
+          sanitizeModel(langCfg.primaryModel),
+          sanitizeModel(langCfg.fallbackModel),
           'gemini-4-hydrogen',
-          'gemini-3-flash-preview',
+          'gemini-3.1-flash-lite',
         ].filter(Boolean) as string[]
       )
     );
@@ -1163,4 +1166,348 @@ function normalizeRescueCards(raw: any): SpokenRescueCard[] {
       };
     })
     .filter((c) => Boolean(c.targetText));
+}
+
+export interface ArabicLiveCorrectionResult {
+  hasError: boolean;
+  userSaid: string;
+  correctedAr: string;
+  correctedWithHarakat: string;
+  romanization?: string;
+  meaningZh: string;
+  gentleTipZh: string;
+  praiseZh: string;
+}
+
+export interface WorldNextReplySuggestion {
+  targetText: string;
+  vocalizedText: string;
+  romanization: string;
+  translationZh: string;
+  toneTagZh: string;
+}
+
+export interface WorldTutorCoachResult {
+  vocalizedText: string;
+  romanization: string;
+  translationZh: string;
+  nextReplySuggestions: WorldNextReplySuggestion[];
+}
+
+const WORLD_LANG_LABELS: Record<string, { nameEn: string; nameZh: string; nativeName: string }> = {
+  ar: { nameEn: 'Modern Standard Arabic', nameZh: '阿拉伯语', nativeName: 'العربية' },
+  en: { nameEn: 'English', nameZh: '英语', nativeName: 'English' },
+  fr: { nameEn: 'French', nameZh: '法语', nativeName: 'Français' },
+  es: { nameEn: 'Spanish', nameZh: '西班牙语', nativeName: 'Español' },
+  ja: { nameEn: 'Japanese', nameZh: '日语', nativeName: '日本語' },
+  ko: { nameEn: 'Korean', nameZh: '韩语', nativeName: '한국어' },
+  ru: { nameEn: 'Russian', nameZh: '俄语', nativeName: 'Русский' },
+  de: { nameEn: 'German', nameZh: '德语', nativeName: 'Deutsch' },
+  it: { nameEn: 'Italian', nameZh: '意大利语', nativeName: 'Italiano' },
+  zh: { nameEn: 'Mandarin Chinese', nameZh: '中文', nativeName: '中文' },
+};
+
+function getWorldLangLabel(code?: string) {
+  const k = String(code || 'ar').toLowerCase().slice(0, 2);
+  return { code: k, ...(WORLD_LANG_LABELS[k] || WORLD_LANG_LABELS.ar) };
+}
+
+/**
+ * Given what the AI language partner just said aloud in any world language
+ * (e.g. Arabic "السلام عليكم، كيف حالك اليوم؟"), immediately produces:
+ * - Vocalized script (full harakat for Arabic) + romanized pronunciation guide
+ * - Warm natural Chinese translation to show directly below the speech
+ * - 2–3 natural "What you can say next" (下一句你可以这样说) guided reply prompts!
+ */
+export async function coachWorldTutorUtterance(params: {
+  tutorText: string;
+  targetLang?: string;
+  scenario?: string;
+  level?: StudyLevel;
+}): Promise<WorldTutorCoachResult> {
+  const tutorText = String(params.tutorText || '').trim();
+  const langInfo = getWorldLangLabel(params.targetLang);
+  const level = params.level || 'beginner';
+  const scenario = params.scenario || '日常轻松聊天';
+
+  const systemInstruction = `You are a warm, caring real-time ${langInfo.nameEn} (${langInfo.nameZh}) conversation companion helping a Chinese speaker chat naturally like real friends.
+Given what the ${langInfo.nameEn} partner just said aloud (scenario: ${scenario}, level: ${level}):
+1. Provide vocalizedText: the exact ${langInfo.nameEn} sentence (for Arabic, include full harakat vowel marks; for other languages, clean natural native text).
+2. Provide romanization: clear, easy-to-read phonetic/romanized guide (e.g. for Arabic "As-salamu alaykum, kayfa haluka al-yawm?"; for Japanese romaji; for Korean romanization; for English clear rhythm/IPA hint).
+3. Provide translationZh: a warm, natural, accurate Chinese translation of what the partner just said.
+4. Provide nextReplySuggestions: an array of 3 natural, practical things the learner can say NEXT to reply to this exact utterance!
+   - For example, if the partner greeted with "السلام عليكم", suggestion 1 MUST be the classic natural reply "وعليكم السلام، أنا بخير والحمد لله" (Wa alaykum as-salam, ana bi-khayr wal-hamdulillah — 你也好，我很好，谢谢), suggestion 2 a warm personal response, suggestion 3 a friendly follow-up question back.
+   - Each suggestion must include: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and a short Chinese toneTagZh (like "最自然接话", "温柔回应", "顺势反问").
+5. Plain text only, zero Markdown or emojis.`;
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      vocalizedText: { type: Type.STRING },
+      romanization: { type: Type.STRING },
+      translationZh: { type: Type.STRING },
+      nextReplySuggestions: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            targetText: { type: Type.STRING },
+            vocalizedText: { type: Type.STRING },
+            romanization: { type: Type.STRING },
+            translationZh: { type: Type.STRING },
+            toneTagZh: { type: Type.STRING },
+          },
+          required: ['targetText', 'vocalizedText', 'romanization', 'translationZh', 'toneTagZh'],
+        },
+      },
+    },
+    required: ['vocalizedText', 'romanization', 'translationZh', 'nextReplySuggestions'],
+  };
+
+  try {
+    const out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt: `Partner just said in ${langInfo.nameEn}: "${tutorText}"`,
+      responseSchema: schema,
+    });
+    const rawSuggestions = Array.isArray(out?.nextReplySuggestions) ? out.nextReplySuggestions : [];
+    const nextReplySuggestions: WorldNextReplySuggestion[] = rawSuggestions
+      .slice(0, 3)
+      .map((item: any, idx: number) => ({
+        targetText: String(item?.targetText || '').trim(),
+        vocalizedText: String(item?.vocalizedText || item?.targetText || '').trim(),
+        romanization: String(item?.romanization || '').trim(),
+        translationZh: String(item?.translationZh || '').trim(),
+        toneTagZh: String(item?.toneTagZh || (idx === 0 ? '最自然接话' : idx === 1 ? '温柔回应' : '顺势反问')).trim(),
+      }))
+      .filter((s: WorldNextReplySuggestion) => Boolean(s.targetText));
+
+    return {
+      vocalizedText: String(out?.vocalizedText || tutorText).trim(),
+      romanization: String(out?.romanization || '').trim(),
+      translationZh: String(out?.translationZh || '').trim(),
+      nextReplySuggestions,
+    };
+  } catch {
+    return {
+      vocalizedText: tutorText,
+      romanization: '',
+      translationZh: '',
+      nextReplySuggestions: [],
+    };
+  }
+}
+
+/**
+ * Gently analyzes a learner's spoken utterance in any world language during real-time
+ * conversation, giving warm heartfelt encouragement AND a gentle correction card
+ * whenever there is a pronunciation, grammar, gender, or word-choice tweak.
+ */
+export async function analyzeWorldLiveUtterance(params: {
+  userText: string;
+  targetLang?: string;
+  scenario?: string;
+  level?: StudyLevel;
+}): Promise<ArabicLiveCorrectionResult> {
+  const userText = String(params.userText || '').trim();
+  const langInfo = getWorldLangLabel(params.targetLang);
+  const level = params.level || 'intermediate';
+  const scenario = params.scenario || '日常轻松聊天';
+
+  const systemInstruction = `You are an extraordinarily warm, gentle, encouraging real human ${langInfo.nameEn} (${langInfo.nameZh}) friend reviewing what a Chinese learner just said aloud in a live voice chat (scenario: ${scenario}, level: ${level}).
+Rules:
+1. ALWAYS celebrate and genuinely encourage the learner in praiseZh like a proud, caring close friend (1 warm, sincere Chinese sentence—never robotic!).
+2. If the learner spoke ${langInfo.nameEn} (or mixed ${langInfo.nameEn}/Chinese) with ANY grammar, gender agreement, verb conjugation, preposition, pronunciation/spelling, or unnatural phrasing mistake: set hasError=true, provide the natural native sentence in correctedAr, the full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear pronunciation guide in romanization, warm Chinese meaning in meaningZh, and a super-gentle encouraging Chinese tip in gentleTipZh.
+3. If the learner's ${langInfo.nameEn} is already correct and natural: set hasError=false, put their clean sentence in correctedAr, vocalized form in correctedWithHarakat, clear romanization, meaningZh, enthusiastic heartfelt praiseZh, and a brief warm gentleTipZh cheering them on.
+4. If the learner spoke pure Chinese (asking how to say something), set hasError=false, translate what they wanted into natural ${langInfo.nameEn} (correctedAr + correctedWithHarakat + romanization), and give a warm gentleTipZh inviting them to try saying it aloud.
+5. Plain text only, zero Markdown or emojis.`;
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      hasError: { type: Type.BOOLEAN },
+      correctedAr: { type: Type.STRING },
+      correctedWithHarakat: { type: Type.STRING },
+      romanization: { type: Type.STRING },
+      meaningZh: { type: Type.STRING },
+      gentleTipZh: { type: Type.STRING },
+      praiseZh: { type: Type.STRING },
+    },
+    required: ['hasError', 'correctedAr', 'correctedWithHarakat', 'romanization', 'meaningZh', 'gentleTipZh', 'praiseZh'],
+  };
+
+  try {
+    const out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt: `Learner just said aloud (${langInfo.nameEn}): "${userText}"`,
+      responseSchema: schema,
+    });
+    return {
+      hasError: Boolean(out?.hasError),
+      userSaid: userText,
+      correctedAr: String(out?.correctedAr || userText).trim(),
+      correctedWithHarakat: String(out?.correctedWithHarakat || out?.correctedAr || userText).trim(),
+      romanization: String(out?.romanization || '').trim(),
+      meaningZh: String(out?.meaningZh || '').trim(),
+      gentleTipZh: String(out?.gentleTipZh || '').trim(),
+      praiseZh: String(out?.praiseZh || '说得太棒啦！这句话接得又自然又温柔，继续大胆说下去哦。').trim(),
+    };
+  } catch {
+    return {
+      hasError: false,
+      userSaid: userText,
+      correctedAr: userText,
+      correctedWithHarakat: userText,
+      romanization: '',
+      meaningZh: '',
+      gentleTipZh: '我听得清清楚楚，我们继续像老朋友一样轻松聊下去吧。',
+      praiseZh: '敢于开口说出来就已经特别棒啦，给你大大的鼓励！',
+    };
+  }
+}
+
+export async function analyzeArabicLiveUtterance(params: {
+  userText: string;
+  scenario?: string;
+  level?: StudyLevel;
+}): Promise<ArabicLiveCorrectionResult> {
+  return analyzeWorldLiveUtterance({ ...params, targetLang: 'ar' });
+}
+
+export interface ArabicLiveFallbackTurnResult {
+  replyAr: string;
+  replyWithHarakat: string;
+  replyRomanization: string;
+  replyZh: string;
+  correction: ArabicLiveCorrectionResult;
+  nextReplySuggestions: WorldNextReplySuggestion[];
+}
+
+/**
+ * Turn-based lifelike gentle World Language voice companion (used seamlessly when
+ * full-duplex WebSocket is offline or when learner taps/types a sentence).
+ * Returns natural spoken target-language reply + vocalization + romanization +
+ * Chinese translation + warm encouragement/correction + next-sentence prompt cards!
+ */
+export async function runWorldLiveFallbackTurn(params: {
+  userText: string;
+  targetLang?: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  scenario?: string;
+  level?: StudyLevel;
+}): Promise<ArabicLiveFallbackTurnResult> {
+  const userText = String(params.userText || '').trim();
+  const langInfo = getWorldLangLabel(params.targetLang);
+  const level = params.level || 'beginner';
+  const scenario = params.scenario || '日常轻松聊天';
+  const historyStr = (params.history || [])
+    .slice(-8)
+    .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
+    .join('\n');
+
+  const systemInstruction = `You are a real, deeply warm, gentle, caring native ${langInfo.nameEn} (${langInfo.nameZh}) friend having a cozy real-time voice conversation with a Chinese learner (scenario: "${scenario}", level: ${level}).
+Rules:
+1. Sound 100% like a real affectionate human friend — first warmly acknowledge & praise what the learner just said right inside your spoken replyAr (e.g. a brief warm praise in ${langInfo.nameEn}), then reply naturally in 1–2 warm everyday ${langInfo.nameEn} sentences ending with an easy, inviting question!
+2. Provide:
+   - replyAr: your natural spoken ${langInfo.nameEn} reply
+   - replyWithHarakat: vocalized form (full harakat for Arabic; clean native script for other languages)
+   - replyRomanization: clear easy-to-read pronunciation/romanization guide (e.g. "Wa alaykum as-salam! Ahlan bika...")
+   - replyZh: warm, natural Chinese translation of your reply so the learner understands every word immediately!
+3. Review the learner's sentence carefully:
+   - ALWAYS write heartfelt, genuine encouragement in praiseZh (like a proud close friend celebrating them!).
+   - If the learner made ANY grammar, gender, conjugation, or phrasing mistake, set hasError=true, provide correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a super-gentle encouraging gentleTipZh.
+4. Provide nextReplySuggestions: 3 natural, practical replies the learner can say NEXT to answer your new question! Each with targetText, vocalizedText, romanization, translationZh, and toneTagZh ("最自然接话", "温柔回应", "顺势反问").
+5. Plain text only, zero Markdown or emojis.`;
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      replyAr: { type: Type.STRING },
+      replyWithHarakat: { type: Type.STRING },
+      replyRomanization: { type: Type.STRING },
+      replyZh: { type: Type.STRING },
+      hasError: { type: Type.BOOLEAN },
+      correctedAr: { type: Type.STRING },
+      correctedWithHarakat: { type: Type.STRING },
+      correctionRomanization: { type: Type.STRING },
+      meaningZh: { type: Type.STRING },
+      gentleTipZh: { type: Type.STRING },
+      praiseZh: { type: Type.STRING },
+      nextReplySuggestions: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            targetText: { type: Type.STRING },
+            vocalizedText: { type: Type.STRING },
+            romanization: { type: Type.STRING },
+            translationZh: { type: Type.STRING },
+            toneTagZh: { type: Type.STRING },
+          },
+          required: ['targetText', 'vocalizedText', 'romanization', 'translationZh', 'toneTagZh'],
+        },
+      },
+    },
+    required: [
+      'replyAr',
+      'replyWithHarakat',
+      'replyRomanization',
+      'replyZh',
+      'hasError',
+      'correctedAr',
+      'correctedWithHarakat',
+      'correctionRomanization',
+      'meaningZh',
+      'gentleTipZh',
+      'praiseZh',
+      'nextReplySuggestions',
+    ],
+  };
+
+  const out = await generateStructuredJson<any>({
+    systemInstruction,
+    prompt: `${historyStr ? `Recent dialogue:\n${historyStr}\n\n` : ''}Learner just said (${langInfo.nameEn}): "${userText}"`,
+    responseSchema: schema,
+  });
+
+  const rawSuggestions = Array.isArray(out?.nextReplySuggestions) ? out.nextReplySuggestions : [];
+  const nextReplySuggestions: WorldNextReplySuggestion[] = rawSuggestions
+    .slice(0, 3)
+    .map((item: any, idx: number) => ({
+      targetText: String(item?.targetText || '').trim(),
+      vocalizedText: String(item?.vocalizedText || item?.targetText || '').trim(),
+      romanization: String(item?.romanization || '').trim(),
+      translationZh: String(item?.translationZh || '').trim(),
+      toneTagZh: String(item?.toneTagZh || (idx === 0 ? '最自然接话' : idx === 1 ? '温柔回应' : '顺势反问')).trim(),
+    }))
+    .filter((s: WorldNextReplySuggestion) => Boolean(s.targetText));
+
+  return {
+    replyAr: String(out?.replyAr || 'أهلاً بك يا صديقي، حديثك جميل جداً. كيف حالك اليوم؟').trim(),
+    replyWithHarakat: String(
+      out?.replyWithHarakat || out?.replyAr || 'أَهْلاً بِكَ يَا صَدِيقِي، حَدِيثُكَ جَمِيلٌ جِدّاً. كَيْفَ حَالُكَ الْيَوْمَ؟'
+    ).trim(),
+    replyRomanization: String(out?.replyRomanization || '').trim(),
+    replyZh: String(out?.replyZh || '你好呀，你说得真好，今天过得怎么样呢？').trim(),
+    correction: {
+      hasError: Boolean(out?.hasError),
+      userSaid: userText,
+      correctedAr: String(out?.correctedAr || userText).trim(),
+      correctedWithHarakat: String(out?.correctedWithHarakat || out?.correctedAr || userText).trim(),
+      romanization: String(out?.correctionRomanization || '').trim(),
+      meaningZh: String(out?.meaningZh || '').trim(),
+      gentleTipZh: String(out?.gentleTipZh || '').trim(),
+      praiseZh: String(out?.praiseZh || '说得太棒啦！语气特别自然，继续加油哦。').trim(),
+    },
+    nextReplySuggestions,
+  };
+}
+
+export async function runArabicLiveFallbackTurn(params: {
+  userText: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  scenario?: string;
+  level?: StudyLevel;
+}): Promise<ArabicLiveFallbackTurnResult> {
+  return runWorldLiveFallbackTurn({ ...params, targetLang: 'ar' });
 }

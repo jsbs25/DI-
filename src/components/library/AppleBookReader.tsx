@@ -36,6 +36,11 @@ import {
 import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, Language } from '../../types/index.ts';
 import { isRtlLanguage } from './bookEmbedUrl.ts';
 import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
+import {
+  PrecisionTranslationPanel,
+  type PrecisionPageTranslationState,
+  type PrecisionTargetLang,
+} from './PrecisionTranslationPanel.tsx';
 import { speakSpiritReply, stopSpiritSpeech } from '../../agent/agentClient.ts';
 import { streamLibraryAi } from '../../utils/libraryAiStream.ts';
 
@@ -367,16 +372,17 @@ function paginateChapter(
   }
 
   // Dynamically calibrate page capacity from typography settings AND available viewport height
-  const heightScale = Math.min(1.42, Math.max(0.68, (viewportHeight - 170) / 590));
+  // Slightly conservative factor prevents vertical clipping/scrollbars on paginated sheets
+  const heightScale = Math.min(1.36, Math.max(0.64, (viewportHeight - 196) / 600));
   const sizeScale = (19 / fontSize) * (1.85 / lineHeight) * heightScale;
-  const baseCapacity = compact ? 375 : 485;
-  const maxUnits = Math.max(165, Math.round(baseCapacity * sizeScale));
+  const baseCapacity = compact ? 350 : 448;
+  const maxUnits = Math.max(155, Math.round(baseCapacity * sizeScale));
 
   const measureUnits = (para: string): number => {
-    // CJK chars count ~1.35 units, Latin chars ~0.7 units, plus line/block gap cost
-    let units = para.startsWith('```') ? 48 : 28;
+    // CJK chars count ~1.35 units, Latin chars ~0.68 units, plus line/block gap cost
+    let units = para.startsWith('```') ? 52 : 30;
     const newlines = (para.match(/\n/g) || []).length;
-    units += newlines * 14;
+    units += newlines * 16;
     for (let i = 0; i < para.length; i++) {
       units += para.charCodeAt(i) > 255 ? 1.35 : 0.68;
     }
@@ -386,7 +392,7 @@ function paginateChapter(
   // Split overly long blocks cleanly (preserving fenced code syntax and list lines)
   const normalizedParagraphs: string[] = [];
   for (const para of rawParagraphs) {
-    if (measureUnits(para) <= maxUnits * 0.92) {
+    if (measureUnits(para) <= maxUnits * 0.9) {
       normalizedParagraphs.push(para);
       continue;
     }
@@ -400,7 +406,7 @@ function paginateChapter(
       let chunk: string[] = [];
       for (const cl of innerLines) {
         chunk.push(cl);
-        if (measureUnits(`${openFence}\n${chunk.join('\n')}\n\`\`\``) > maxUnits * 0.84) {
+        if (measureUnits(`${openFence}\n${chunk.join('\n')}\n\`\`\``) > maxUnits * 0.82) {
           normalizedParagraphs.push(`${openFence}\n${chunk.join('\n')}\n\`\`\``);
           chunk = [];
         }
@@ -417,7 +423,7 @@ function paginateChapter(
       let bufLines: string[] = [];
       for (const l of rawLines) {
         const cand = [...bufLines, l].join('\n');
-        if (bufLines.length > 0 && measureUnits(cand) > maxUnits * 0.85) {
+        if (bufLines.length > 0 && measureUnits(cand) > maxUnits * 0.84) {
           normalizedParagraphs.push(bufLines.join('\n'));
           bufLines = [l];
         } else {
@@ -433,8 +439,7 @@ function paginateChapter(
       .map((s) => s.trim())
       .filter(Boolean);
     if (sentences.length <= 1) {
-      // Hard chunk very long unbroken text safely
-      const chunkLen = Math.max(140, Math.round(maxUnits * 0.62));
+      const chunkLen = Math.max(135, Math.round(maxUnits * 0.6));
       for (let i = 0; i < para.length; i += chunkLen) {
         normalizedParagraphs.push(para.slice(i, i + chunkLen));
       }
@@ -443,7 +448,7 @@ function paginateChapter(
     let buf = '';
     for (const sent of sentences) {
       const candidate = buf ? `${buf} ${sent}` : sent;
-      if (buf && measureUnits(candidate) > maxUnits * 0.85) {
+      if (buf && measureUnits(candidate) > maxUnits * 0.84) {
         normalizedParagraphs.push(buf);
         buf = sent;
       } else {
@@ -458,11 +463,17 @@ function paginateChapter(
   let used = 0;
   let isFirst = true;
 
-  for (const para of normalizedParagraphs) {
-    const cap = isFirst ? Math.round(maxUnits * 0.78) : maxUnits;
+  for (let i = 0; i < normalizedParagraphs.length; i++) {
+    const para = normalizedParagraphs[i];
+    const cap = isFirst ? Math.round(maxUnits * 0.76) : maxUnits;
     const cost = measureUnits(para);
+    const isHeading = /^#{1,4}\s+/.test(para.trim());
+    const nextPara = normalizedParagraphs[i + 1];
+    // Prevent orphan headings stranded at the bottom of a page without their following paragraph
+    const orphanHeadingOverflow =
+      isHeading && nextPara && current.length > 0 && used + cost + Math.min(measureUnits(nextPara), maxUnits * 0.35) > cap;
 
-    if (current.length > 0 && used + cost > cap) {
+    if (current.length > 0 && (used + cost > cap || orphanHeadingOverflow)) {
       pages.push({ index: pages.length, isChapterStart: isFirst, paragraphs: current });
       current = [para];
       used = cost;
@@ -2173,6 +2184,123 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     [activeChapter.content, activeChapter.title, beginPageAiStream, book.author, book.id, book.title, chapterIndex, currentVisiblePageText, isZh, quizHistory]
   );
 
+  // Precision Page-by-Page 1-to-1 Aligned Translation (cached per page + target language)
+  const [precisionTranslateActive, setPrecisionTranslateActive] = useState(false);
+  const [precisionTargetLang, setPrecisionTargetLang] = useState<PrecisionTargetLang>(() => (isZh ? 'zh' : 'en'));
+  const [precisionPageMap, setPrecisionPageMap] = useState<Record<string, PrecisionPageTranslationState>>({});
+  const precisionInFlightRef = useRef<Set<string>>(new Set());
+
+  const fetchPrecisionPageTranslation = useCallback(
+    async (
+      chIdx: number,
+      pgIdx: number,
+      paragraphs: string[],
+      pageNum: number,
+      targetLangOverride?: PrecisionTargetLang,
+      forceRefresh = false
+    ) => {
+      const cleanParas = paragraphs.map((p) => p.trim()).filter(Boolean);
+      if (cleanParas.length === 0) return;
+      const tLang = targetLangOverride || precisionTargetLang;
+      const cacheKey = `${chIdx}_${pgIdx}_${tLang}`;
+      if (!forceRefresh && precisionInFlightRef.current.has(cacheKey)) return;
+
+      precisionInFlightRef.current.add(cacheKey);
+      setPrecisionPageMap((prev) => ({
+        ...prev,
+        [cacheKey]: {
+          loading: true,
+          targetLang: tLang,
+          pageNumber: pageNum,
+          segments: prev[cacheKey]?.segments || [],
+          glossary: prev[cacheKey]?.glossary || [],
+        },
+      }));
+
+      try {
+        const res = await fetch('/api/library/ai/translate-page', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bookId: book.id,
+            bookTitle: book.title,
+            author: book.author,
+            chapterTitle: chapters[chIdx]?.title || activeChapter.title,
+            pageNumber: pageNum,
+            targetLang: tLang,
+            paragraphs: cleanParas,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || '本页精确翻译暂时不可用');
+        }
+        setPrecisionPageMap((prev) => ({
+          ...prev,
+          [cacheKey]: {
+            loading: false,
+            cached: Boolean(data.cached),
+            pageNumber: pageNum,
+            targetLang: tLang,
+            sourceLanguage: data.sourceLanguage,
+            segments: Array.isArray(data.segments) ? data.segments : [],
+            glossary: Array.isArray(data.glossary) ? data.glossary : [],
+            fullTranslation: data.fullTranslation || '',
+          },
+        }));
+      } catch (err: any) {
+        setPrecisionPageMap((prev) => ({
+          ...prev,
+          [cacheKey]: {
+            loading: false,
+            error: err?.message || '精确翻译请求失败，请稍后重试。',
+            pageNumber: pageNum,
+            targetLang: tLang,
+            segments: [],
+            glossary: [],
+          },
+        }));
+      } finally {
+        precisionInFlightRef.current.delete(cacheKey);
+      }
+    },
+    [activeChapter.title, book.author, book.id, book.title, chapters, precisionTargetLang]
+  );
+
+  // Auto-sync precision translation whenever the reader flips pages or switches language while active
+  useEffect(() => {
+    if (!precisionTranslateActive) return;
+    if (effectiveLayout === 'scroll') {
+      const chParas = splitContentPreservingCodeBlocks(activeChapter.content || '').slice(0, 22);
+      const key = `${chapterIndex}_-1_${precisionTargetLang}`;
+      if (!precisionPageMap[key] && chParas.length > 0) {
+        void fetchPrecisionPageTranslation(chapterIndex, -1, chParas, globalPageIndex + 1, precisionTargetLang);
+      }
+      return;
+    }
+    const leftKey = `${chapterIndex}_${leftPage.index}_${precisionTargetLang}`;
+    if (!precisionPageMap[leftKey] && leftPage.paragraphs.some((p) => p.trim())) {
+      void fetchPrecisionPageTranslation(chapterIndex, leftPage.index, leftPage.paragraphs, globalPageIndex + 1, precisionTargetLang);
+    }
+    if (effectiveLayout === 'spread' && rightPage) {
+      const rightKey = `${chapterIndex}_${rightPage.index}_${precisionTargetLang}`;
+      if (!precisionPageMap[rightKey] && rightPage.paragraphs.some((p) => p.trim())) {
+        void fetchPrecisionPageTranslation(chapterIndex, rightPage.index, rightPage.paragraphs, globalPageIndex + 2, precisionTargetLang);
+      }
+    }
+  }, [
+    precisionTranslateActive,
+    precisionTargetLang,
+    effectiveLayout,
+    chapterIndex,
+    leftPage,
+    rightPage,
+    globalPageIndex,
+    activeChapter.content,
+    precisionPageMap,
+    fetchPrecisionPageTranslation,
+  ]);
+
   const handleInlineTranslate = useCallback(
     async (text: string) => {
       const clean = text.trim();
@@ -2185,8 +2313,11 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           body: JSON.stringify({
             bookId: book.id,
             text: clean,
-            targetLang: isZh ? 'zh' : 'en',
+            targetLang: precisionTargetLang,
             bookTitle: book.title,
+            author: book.author,
+            chapterTitle: activeChapter.title,
+            pageNumber: globalPageIndex + 1,
           }),
         });
         const data = await res.json();
@@ -2198,7 +2329,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         setInlineTranslation({ loading: false, text: '网络波动，请稍后重试。' });
       }
     },
-    [book.id, book.title, isZh]
+    [activeChapter.title, book.author, book.id, book.title, globalPageIndex, precisionTargetLang]
   );
 
   const handleSaveToVocabulary = useCallback(async () => {
@@ -2523,108 +2654,246 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   };
 
 
-  const renderPageColumn = (page: PaginatedPage, pageNumLabel: number, runningHeader: string) => (
-    <div
-      className={`flex h-full flex-col justify-between px-6 py-7 sm:px-11 sm:py-9 lg:px-12 lg:py-10 ${rtl ? 'notranslate' : ''}`}
-      dir={rtl ? 'rtl' : 'ltr'}
-      lang={rtl ? 'ar' : book.language || undefined}
-      translate={rtl ? 'no' : undefined}
-    >
-      {/* Classical 3-column Sepia Running Header matching physical book spread */}
-      <div
-        className="mb-5 grid grid-cols-3 items-center border-b pb-2.5 text-[11px] tracking-wide select-none"
-        style={{ color: theme.muted, borderColor: `${theme.border}` }}
-      >
-        <span className="truncate text-start">{runningHeader}</span>
-        <span className="text-center font-mono text-[10.5px] opacity-85">{pageNumLabel}</span>
-        <span className="truncate text-end font-mono text-[10.5px] opacity-85">
-          {isZh ? `第 ${chapterIndex + 1} 章` : `Ch. ${chapterIndex + 1}`}
-        </span>
-      </div>
+  const renderPageColumn = (page: PaginatedPage, pageNumLabel: number, runningHeader: string) => {
+    const pageTrKey = `${chapterIndex}_${page.index}_${precisionTargetLang}`;
+    const pageTr = precisionTranslateActive ? precisionPageMap[pageTrKey] : undefined;
+    const nonEmptyIndexMap = new Map<number, number>();
+    let nonEmptyCursor = 0;
+    page.paragraphs.forEach((rawP, rawI) => {
+      if (rawP.trim()) {
+        nonEmptyIndexMap.set(rawI, nonEmptyCursor++);
+      }
+    });
+    const isTargetRtl = precisionTargetLang === 'ar';
+    const exactProgressPct = Math.min(100, Math.max(1, Math.round((pageNumLabel / Math.max(1, flatBookPages.length)) * 100)));
 
-      {/* Main Book Prose (single-click any word for instant AI dictionary lookup) */}
+    return (
       <div
-        onMouseUp={handleTextSelection}
-        onTouchEnd={handleTextSelection}
-        onClick={handleTapWordLookup}
-        className="flex-1 overflow-y-auto pr-1 cursor-text"
-        style={{
-          fontFamily:
-            rtl && !isArabicAppleFont(prefs.font)
-              ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", "Traditional Arabic", serif'
-              : fontMeta.family,
-          fontSize: `${rtl ? Math.max(prefs.fontSize + 4, 22) : prefs.fontSize}px`,
-          lineHeight: rtl ? Math.max(prefs.lineHeight, 2.3) : prefs.lineHeight,
-          wordSpacing: rtl ? '0.05em' : undefined,
-          letterSpacing: rtl ? '0' : prefs.letterSpacing ? `${prefs.letterSpacing}em` : undefined,
-          fontFeatureSettings: rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1',
-          unicodeBidi: rtl ? 'plaintext' : undefined,
-          color: theme.ink,
-        }}
+        className={`flex h-full flex-col justify-between px-6 py-7 sm:px-11 sm:py-9 lg:px-12 lg:py-10 ${rtl ? 'notranslate' : ''}`}
+        dir={rtl ? 'rtl' : 'ltr'}
+        lang={rtl ? 'ar' : book.language || undefined}
+        translate={rtl ? 'no' : undefined}
       >
-        {page.isChapterStart && (
-          <header className="mb-7 pb-5" style={{ borderBottom: `1px solid ${theme.border}` }}>
-            <div
-              className="mb-1.5 flex items-center justify-between text-[11px] uppercase tracking-[0.16em]"
-              style={{ color: theme.muted }}
-            >
-              <span>{isZh ? `第 ${chapterIndex + 1} 章` : `Chapter ${chapterIndex + 1}`}</span>
-              {chapterIndex === 0 && book.author && (
-                <span className="truncate max-w-[60%] normal-case tracking-normal opacity-85">{book.author}</span>
+        {/* Classical 3-column Book Running Header with exact page & chapter precision */}
+        <div
+          className="mb-5 grid grid-cols-3 items-center border-b pb-2.5 text-[11px] tracking-wide select-none"
+          style={{ color: theme.muted, borderColor: `${theme.border}` }}
+        >
+          <span className="truncate text-start">{runningHeader}</span>
+          <span className="text-center font-mono text-[10.5px] tabular-nums opacity-90">
+            {pageNumLabel} / {flatBookPages.length}
+          </span>
+          <span className="truncate text-end font-mono text-[10.5px] tabular-nums opacity-85">
+            {isZh ? `第 ${chapterIndex + 1} 章 · ${page.index + 1}/${pages.length}` : `Ch. ${chapterIndex + 1} · ${page.index + 1}/${pages.length}`}
+          </span>
+        </div>
+
+        {/* Inline Precision Translation Status Bar when active */}
+        {precisionTranslateActive && (
+          <div
+            dir="ltr"
+            onClick={(e) => e.stopPropagation()}
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-[11px] font-sans select-none"
+            style={{ borderColor: theme.border, color: theme.muted }}
+          >
+            <div className="flex items-center gap-1.5">
+              {pageTr?.loading ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin text-[#0284c7]" />
+                  <span>{isZh ? `正在逐段精确翻译第 ${pageNumLabel} 页…` : `Translating page ${pageNumLabel}…`}</span>
+                </>
+              ) : pageTr?.error ? (
+                <span className="text-rose-500">{pageTr.error}</span>
+              ) : (
+                <span className="tabular-nums">
+                  {isZh
+                    ? `逐段精确对照 · 第 ${pageNumLabel} 页${pageTr?.cached ? ' · 已缓存' : ''}`
+                    : `Exact 1:1 Translation · P.${pageNumLabel}`}
+                </span>
               )}
             </div>
-            <h1
-              className={`font-semibold ${
-                rtl || containsArabic(activeChapter.title)
-                  ? 'text-2xl sm:text-[28px] leading-[1.85]'
-                  : 'text-2xl sm:text-[26px] tracking-tight leading-snug'
-              }`}
-              style={{ color: theme.ink }}
-            >
-              {containsArabic(activeChapter.title) ? normalizeArabicProse(activeChapter.title) : activeChapter.title}
-            </h1>
-          </header>
+            <div className="flex items-center gap-1.5">
+              {(['zh', 'en', 'ar'] as PrecisionTargetLang[]).map((tl) => (
+                <button
+                  key={tl}
+                  type="button"
+                  onClick={() => setPrecisionTargetLang(tl)}
+                  className="rounded px-1.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer whitespace-nowrap"
+                  style={
+                    precisionTargetLang === tl
+                      ? { backgroundColor: theme.accent, color: '#ffffff' }
+                      : { color: theme.muted }
+                  }
+                >
+                  {tl === 'zh' ? '中文' : tl === 'en' ? 'EN' : 'العربية'}
+                </button>
+              ))}
+              {pageTr?.error && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void fetchPrecisionPageTranslation(
+                      chapterIndex,
+                      page.index,
+                      page.paragraphs,
+                      pageNumLabel,
+                      precisionTargetLang,
+                      true
+                    )
+                  }
+                  className="underline underline-offset-2 cursor-pointer"
+                  style={{ color: theme.accent }}
+                >
+                  {isZh ? '重试' : 'Retry'}
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: `${prefs.paragraphSpacing}px` }}>
-          {page.paragraphs.map((rawPara, idx) =>
-            renderEditorialBlock(rawPara, `${activeChapter.id}_${page.index}_${idx}`, currentChapterAnnotations)
+        {/* Main Book Prose (single-click any word for instant AI dictionary lookup) */}
+        <div
+          onMouseUp={handleTextSelection}
+          onTouchEnd={handleTextSelection}
+          onClick={handleTapWordLookup}
+          className="flex-1 overflow-y-auto pr-1 cursor-text"
+          style={{
+            fontFamily:
+              rtl && !isArabicAppleFont(prefs.font)
+                ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", "Traditional Arabic", serif'
+                : fontMeta.family,
+            fontSize: `${rtl ? Math.max(prefs.fontSize + 4, 22) : prefs.fontSize}px`,
+            lineHeight: rtl ? Math.max(prefs.lineHeight, 2.3) : prefs.lineHeight,
+            wordSpacing: rtl ? '0.05em' : undefined,
+            letterSpacing: rtl ? '0' : prefs.letterSpacing ? `${prefs.letterSpacing}em` : undefined,
+            fontFeatureSettings: rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1',
+            unicodeBidi: rtl ? 'plaintext' : undefined,
+            color: theme.ink,
+          }}
+        >
+          {page.isChapterStart && (
+            <header className="mb-7 pb-5 break-inside-avoid" style={{ borderBottom: `1px solid ${theme.border}` }}>
+              <div
+                className="mb-1.5 flex items-center justify-between text-[11px] uppercase tracking-[0.16em]"
+                style={{ color: theme.muted }}
+              >
+                <span>{isZh ? `第 ${chapterIndex + 1} 章` : `Chapter ${chapterIndex + 1}`}</span>
+                {chapterIndex === 0 && book.author && (
+                  <span className="truncate max-w-[60%] normal-case tracking-normal opacity-85">{book.author}</span>
+                )}
+              </div>
+              <h1
+                className={`font-semibold ${
+                  rtl || containsArabic(activeChapter.title)
+                    ? 'text-2xl sm:text-[28px] leading-[1.85]'
+                    : 'text-2xl sm:text-[26px] tracking-tight leading-snug'
+                }`}
+                style={{ color: theme.ink, textWrap: 'balance' }}
+              >
+                {containsArabic(activeChapter.title) ? normalizeArabicProse(activeChapter.title) : activeChapter.title}
+              </h1>
+            </header>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: `${prefs.paragraphSpacing}px` }}>
+            {page.paragraphs.map((rawPara, idx) => {
+              const blockEl = renderEditorialBlock(rawPara, `${activeChapter.id}_${page.index}_${idx}`, currentChapterAnnotations);
+              if (!blockEl) return null;
+              const segIdx = nonEmptyIndexMap.get(idx);
+              const matchedSeg =
+                precisionTranslateActive && pageTr && !pageTr.loading && segIdx !== undefined
+                  ? pageTr.segments[segIdx]
+                  : undefined;
+
+              if (!precisionTranslateActive || !matchedSeg?.translation) {
+                return blockEl;
+              }
+
+              return (
+                <div key={`bi_${activeChapter.id}_${page.index}_${idx}`} className="space-y-1.5">
+                  {blockEl}
+                  <p
+                    dir={isTargetRtl ? 'rtl' : 'ltr'}
+                    lang={isTargetRtl ? 'ar' : precisionTargetLang === 'zh' ? 'zh-Hans' : 'en'}
+                    onClick={(e) => e.stopPropagation()}
+                    className="m-0 rounded-lg px-3 py-2 break-words whitespace-pre-line font-sans"
+                    style={{
+                      backgroundColor: theme.isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.055)',
+                      color: theme.muted,
+                      fontSize: `${Math.max(13.5, Math.round(prefs.fontSize * 0.86))}px`,
+                      lineHeight: isTargetRtl ? 2.1 : 1.78,
+                      fontFamily: isTargetRtl
+                        ? '"Amiri", "Noto Naskh Arabic", serif'
+                        : precisionTargetLang === 'zh'
+                          ? '"Noto Serif SC", "PingFang SC", serif'
+                          : '"Lora", Georgia, serif',
+                    }}
+                  >
+                    {matchedSeg.translation}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Concise Terminology Notes at Page Foot when Precision Translation is Active */}
+          {precisionTranslateActive && pageTr && !pageTr.loading && pageTr.glossary.length > 0 && (
+            <div
+              dir="ltr"
+              onClick={(e) => e.stopPropagation()}
+              className="mt-6 pt-3 border-t font-sans text-[11.5px] space-y-1"
+              style={{ borderColor: theme.border, color: theme.muted }}
+            >
+              <div className="font-semibold text-[10.5px] uppercase tracking-wider opacity-85">
+                {isZh ? '本页校注' : 'Page Notes'}
+              </div>
+              {pageTr.glossary.map((g, gi) => (
+                <div key={gi} className="leading-relaxed">
+                  <span className="font-medium" style={{ color: theme.ink }}>{g.term}</span>
+                  <span className="mx-1.5 opacity-60">→</span>
+                  <span style={{ color: theme.ink }}>{g.translation}</span>
+                  {g.note ? <span className="ml-1 opacity-80">· {g.note}</span> : null}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* End-of-book return banner in single-page mode on final page of final chapter */}
+          {effectiveLayout === 'single' && chapterIndex >= chapters.length - 1 && page.index >= pages.length - 1 && (
+            <div
+              className="mt-8 rounded-2xl p-5 text-center select-none"
+              style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}` }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <CheckCircle2 className="mx-auto mb-2 h-7 w-7 text-sky-400" />
+              <div className="text-sm font-semibold">{isZh ? '全书已读完' : 'Finished Reading'}</div>
+              <button
+                type="button"
+                onClick={() => {
+                  handleCloseWithSummary();
+                }}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white cursor-pointer"
+                style={{ backgroundColor: theme.accent }}
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span>{isZh ? '返回书架' : 'Back to Library'}</span>
+              </button>
+            </div>
           )}
         </div>
 
-        {/* End-of-book return banner in single-page mode on final page of final chapter */}
-        {effectiveLayout === 'single' && chapterIndex >= chapters.length - 1 && page.index >= pages.length - 1 && (
-          <div
-            className="mt-8 rounded-2xl p-5 text-center select-none"
-            style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}` }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <CheckCircle2 className="mx-auto mb-2 h-7 w-7 text-sky-400" />
-            <div className="text-sm font-semibold">{isZh ? '全书已读完' : 'Finished Reading'}</div>
-            <button
-              type="button"
-              onClick={() => {
-                handleCloseWithSummary();
-              }}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white cursor-pointer"
-              style={{ backgroundColor: theme.accent }}
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span>{isZh ? '返回书架' : 'Back to Library'}</span>
-            </button>
-          </div>
-        )}
+        {/* Crisp Precision Book Page Folio */}
+        <div
+          className="mt-5 flex items-center justify-between text-[11px] font-medium tabular-nums select-none"
+          style={{ color: theme.muted }}
+        >
+          <span className="opacity-70">{exactProgressPct}%</span>
+          <span>{isZh ? `第 ${pageNumLabel} 页` : `Page ${pageNumLabel}`}</span>
+          <span className="opacity-70">{pageNumLabel}/{flatBookPages.length}</span>
+        </div>
       </div>
-
-      {/* Quiet Apple Books Page Folio */}
-      <div
-        className="mt-5 flex items-center justify-center text-[11px] font-medium tabular-nums select-none"
-        style={{ color: theme.muted }}
-      >
-        <span>{pageNumLabel}</span>
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div
@@ -2727,8 +2996,31 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           </div>
         </div>
 
-        {/* Right: AI Explain Page, Read Aloud, Auto-Scroll (when in scroll), Search, aA Typography, Bookmark Ribbon, Fullscreen */}
+        {/* Right: Precision Page Translation, AI Explain Page, Read Aloud, Auto-Scroll (when in scroll), Search, aA Typography, Bookmark Ribbon, Fullscreen */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPrecisionTranslateActive((v) => !v)}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 sm:px-3 text-xs font-semibold transition cursor-pointer"
+            style={
+              precisionTranslateActive
+                ? {
+                    backgroundColor: theme.accent,
+                    borderColor: theme.accent,
+                    color: '#ffffff',
+                  }
+                : {
+                    backgroundColor: theme.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+                    borderColor: theme.border,
+                    color: theme.ink,
+                  }
+            }
+            title={isZh ? '开启逐段精确双语对照翻译' : 'Toggle precision page translation'}
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{isZh ? '精确译文' : 'Translate'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -3826,6 +4118,35 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               >
                 <ChevronRight className="h-6 w-6" />
               </button>
+            </div>
+          )}
+
+          {/* Scroll Mode Side Precision Translation Panel */}
+          {precisionTranslateActive && effectiveLayout === 'scroll' && (
+            <div className="fixed inset-y-14 right-0 z-30 w-[min(92vw,440px)] shadow-2xl">
+              <PrecisionTranslationPanel
+                title={book.title}
+                pageLabel={activeChapter.title || (isZh ? `第 ${chapterIndex + 1} 章` : `Ch. ${chapterIndex + 1}`)}
+                state={precisionPageMap[`${chapterIndex}_-1_${precisionTargetLang}`] || null}
+                targetLang={precisionTargetLang}
+                onChangeTargetLang={(tl) => setPrecisionTargetLang(tl)}
+                onRetry={() => {
+                  const chParas = splitContentPreservingCodeBlocks(activeChapter.content || '').slice(0, 22);
+                  void fetchPrecisionPageTranslation(chapterIndex, -1, chParas, globalPageIndex + 1, precisionTargetLang, true);
+                }}
+                onClose={() => setPrecisionTranslateActive(false)}
+                isZh={isZh}
+                palette={{
+                  bg: theme.bg,
+                  paper: theme.pageBg,
+                  surface: theme.popoverBg,
+                  ink: theme.ink,
+                  muted: theme.muted,
+                  border: theme.border,
+                  isDark: theme.isDark,
+                }}
+                fontSize={prefs.fontSize}
+              />
             </div>
           )}
 
