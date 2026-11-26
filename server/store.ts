@@ -713,6 +713,8 @@ class DataStore {
   };
   // Fish Audio 克隆声音配置（Boss 后台填写，存服务器数据文件；环境变量优先）
   fishVoiceSettings: { apiKey: string; voiceId: string } = { apiKey: '', voiceId: '' };
+  // OpenRouter 免费模型配置（Boss 后台填写，存服务器数据文件；环境变量优先）
+  openrouterSettings: { apiKey: string; enabled: boolean } = { apiKey: '', enabled: true };
 
   // Notifications & preferences
   notifications: any[] = [];
@@ -849,6 +851,7 @@ class DataStore {
       bossPasswordRevision: this.bossPasswordRevision,
       fixedAccountSettings: this.fixedAccountSettings,
       fishVoiceSettings: this.fishVoiceSettings,
+      openrouterSettings: this.openrouterSettings,
       lastSavedAt: new Date().toISOString()
     };
 
@@ -998,6 +1001,10 @@ class DataStore {
       const fvs = (data as any).fishVoiceSettings;
       if (fvs && typeof fvs === 'object') {
         this.fishVoiceSettings = { apiKey: String(fvs.apiKey || ''), voiceId: String(fvs.voiceId || '') };
+      }
+      const ors = (data as any).openrouterSettings;
+      if (ors && typeof ors === 'object') {
+        this.openrouterSettings = { apiKey: String(ors.apiKey || ''), enabled: ors.enabled !== false };
       }
       const fas = (data as any).fixedAccountSettings;
       if (fas && typeof fas === 'object') {
@@ -1745,6 +1752,26 @@ class DataStore {
 
   getFishVoiceSettingsMasked() {
     return { hasApiKey: Boolean(this.fishVoiceConfig().apiKey), voiceId: this.fishVoiceSettings.voiceId };
+  }
+
+  openrouterConfig() {
+    return {
+      apiKey: (process.env.OPENROUTER_API_KEY || '').trim() || this.openrouterSettings.apiKey.trim(),
+      enabled: this.openrouterSettings.enabled !== false,
+    };
+  }
+
+  getOpenrouterSettingsMasked() {
+    return { hasApiKey: Boolean(this.openrouterConfig().apiKey), enabled: this.openrouterSettings.enabled !== false };
+  }
+
+  setOpenrouterSettings(partial: Partial<{ apiKey: string; enabled: boolean }>) {
+    const next = { ...this.openrouterSettings };
+    if (typeof partial.apiKey === 'string' && partial.apiKey.trim()) next.apiKey = partial.apiKey.trim().slice(0, 256);
+    if (typeof partial.enabled === 'boolean') next.enabled = partial.enabled;
+    this.openrouterSettings = next;
+    this.persist();
+    return this.getOpenrouterSettingsMasked();
   }
 
   setFishVoiceSettings(partial: Partial<{ apiKey: string; voiceId: string }>) {

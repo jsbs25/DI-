@@ -888,6 +888,28 @@ app.get('/api/boss/fish-voice', (req, res) => {
   res.json({ success: true, settings: store.getFishVoiceSettingsMasked() });
 });
 
+app.get('/api/boss/openrouter', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getOpenrouterSettingsMasked() });
+});
+
+app.post('/api/boss/openrouter', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setOpenrouterSettings(req.body || {});
+      store.addAudit(boss.id, 'openrouter_update', 'OpenRouter free model settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
 app.post('/api/boss/fish-voice', async (req, res) => {
   if (!verifyMutationOrigin(req, res)) return;
   const boss = requireBossUser(req, res);
