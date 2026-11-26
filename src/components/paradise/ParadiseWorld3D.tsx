@@ -96,8 +96,8 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
     en: 'Daily Study Score',
     ar: 'إنجاز اليوم',
     world: [0.0, 4.95, 8.2],
-    camPos: [0.0, 3.3, 14.8],
-    camTarget: [0.0, 2.2, 8.2],
+    camPos: [0.0, 4.6, 20.5],
+    camTarget: [0.0, 2.6, 8.2],
   },
   {
     id: 'library',
@@ -1217,7 +1217,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         // 悬浮 AI 伴侣坐在每日学习成绩牌子屋顶上（投影跟随）
         const pcEl = plaqueCompanionRef.current;
         if (pcEl) {
-          tmpKeyWorld.set(0.0, 5.7, 8.2);
+          tmpKeyWorld.set(0.0, 4.95, 8.2);
           tmpKeyWorld.project(camera);
           if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
             pcEl.style.opacity = '0';
@@ -1534,6 +1534,22 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     };
   }, []);
 
+  // 牌面聊天记录：语音对话进行时牌子玻璃上显示最近对话，结束恢复学习成绩
+  useEffect(() => {
+    const onPlaqueChat = (e: Event) => {
+      const detail = (e as CustomEvent<{ active?: boolean; messages?: Array<{ role: string; text: string }>; companionName?: string }>).detail;
+      const arch = architectureRef.current;
+      if (!arch) return;
+      if (detail?.active) {
+        arch.updatePlaqueChat(detail.messages ?? [], detail.companionName ?? '');
+      } else {
+        arch.updateStudyBoard(getLocalDailyStudySnapshot());
+      }
+    };
+    window.addEventListener('one-plaque-chat', onPlaqueChat);
+    return () => window.removeEventListener('one-plaque-chat', onPlaqueChat);
+  }, []);
+
   const WeatherGlyph =
     activeWeather === 'light-rain' || activeWeather === 'heavy-rain' || activeWeather === 'thunderstorm'
       ? CloudRain
@@ -1702,10 +1718,20 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               ref={plaqueCompanionRef}
               type="button"
               onClick={() => {
-                // 点伴侣：镜头稍微靠近牌子，牌子面板打开变成聊天框
+                // 点伴侣：镜头稍微靠近牌子（不弹学习面板），直接开语音对话，牌面变聊天记录
                 const board = SPATIAL_ANCHORS.find((a) => a.id === 'study-board');
-                if (board) handleSpatialAnchorClick(board);
-                else onOpenStudyBoardRef.current?.();
+                if (board) {
+                  const el = stageRef.current;
+                  const aspect = el && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : window.innerWidth / Math.max(1, window.innerHeight);
+                  const { distScale } = getResponsiveCameraConfig(aspect);
+                  const look = new THREE.Vector3(...board.camTarget);
+                  const pos = new THREE.Vector3(...board.camPos);
+                  pos.sub(look).multiplyScalar(distScale).add(look);
+                  cameraMoveRef.current.targetPos.copy(pos);
+                  cameraMoveRef.current.targetLook.copy(look);
+                  cameraMoveRef.current.active = true;
+                }
+                window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'));
               }}
               style={{ opacity: 0 }}
               className="pointer-events-none absolute left-0 top-0 cursor-pointer transition-[opacity] duration-200 active:scale-[0.96]"
