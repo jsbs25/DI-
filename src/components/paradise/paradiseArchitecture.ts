@@ -1000,7 +1000,6 @@ export function createParadiseArchitecture(
 
     // 4 slim wooden directional arrow arms pointing cleanly toward the 4 core pillars
     const armDefs: Array<{ label: string; y: number; targetX: number; targetZ: number }> = [
-      { label: 'AI 中心', y: 2.34, targetX: 0.0, targetZ: -10.8 },
       { label: '通讯中心', y: 2.02, targetX: -7.2, targetZ: 8.6 },
       { label: '语言中心', y: 1.7, targetX: 8.2, targetZ: 6.8 },
       { label: '图书馆', y: 1.38, targetX: -9.8, targetZ: -0.8 },
@@ -1769,7 +1768,7 @@ export function createParadiseArchitecture(
   });
   const aiPortalGroup = new THREE.Group();
   aiPortalGroup.add(aiHouseGroup, aiSign.group);
-  group.add(aiPortalGroup);
+  // AI 中心建筑已按主人要求移除（不再加入场景）
 
   // =========================================================================
   // 8. High-Tech Frosted-Glass Holo-Comm Pavilion (通讯中心)
@@ -2637,15 +2636,6 @@ export function createParadiseArchitecture(
       group: languagePortalGroup,
       signMat: languageSign.faceMat,
       worldPos: LANGUAGE_HOUSE_WORLD_POS.clone(),
-    },
-    {
-      id: 'aihub',
-      labelZh: 'AI 中心',
-      labelEn: 'AI Center',
-      labelAr: 'مركز الذكاء',
-      group: aiPortalGroup,
-      signMat: aiSign.faceMat,
-      worldPos: AI_HOUSE_WORLD_POS.clone(),
     },
     {
       id: 'chat',

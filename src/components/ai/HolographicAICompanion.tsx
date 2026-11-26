@@ -30,7 +30,7 @@ import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
-import { getCompanionEdition } from './companionEditions.ts';
+import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
@@ -403,8 +403,27 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isZh = lang === 'zh';
   const player = useOptionalPlayerContext();
   const agentSnap = useAgentUiState();
-  // 定制款伴侣：仅会员编号 00001（晓晓）与 00002（成成）有，其他会员为 null
-  const companionEdition = getCompanionEdition(props.memberNumber, props.isBoss);
+  // 定制款伴侣：仅会员编号 00001（晓晓）与 00002（成成）有；
+  // 其他普通会员用大众款（女生款奶团/男生款胖达），性别存 localStorage，默认女生款；Boss 没有伴侣
+  const exclusiveEdition = getCompanionEdition(props.memberNumber, props.isBoss);
+  const [memberGender, setMemberGender] = useState<MemberCompanionGender>(() => {
+    try {
+      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
+      return saved === 'boy' ? 'boy' : 'girl';
+    } catch {
+      return 'girl';
+    }
+  });
+  const companionEdition = exclusiveEdition ?? (props.isBoss ? null : getMemberCompanionEdition(memberGender));
+  const toggleMemberGender = useCallback(() => {
+    setMemberGender((g) => {
+      const next: MemberCompanionGender = g === 'girl' ? 'boy' : 'girl';
+      try {
+        localStorage.setItem('eo-member-companion-gender', next);
+      } catch {}
+      return next;
+    });
+  }, []);
   // 伴侣生活系统：作息（吃饭/睡觉）+ 按天气与日期换装
   const companionLife = useCompanionLife(companionEdition, agentSnap.liveWeather ?? null);
   const prevActivityRef = useRef(companionLife.activity);
@@ -529,6 +548,18 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       : currentTab === 'library' || currentTab === 'arabic-learning'
         ? 'studying'
         : 'normal';
+  // 伙伴不能一直睡觉：没事时可以睡，但用户需要它时（面板打开/聊天说话/学习/放歌）必须醒着
+  const companionNeeded = hudOpen || phase !== 'idle' || companionBehavior !== 'normal';
+  const effectiveActivity = companionLife.activity === 'sleep' && companionNeeded
+    ? 'study'
+    : companionLife.activity;
+  const effectiveOutfitKey = effectiveActivity !== companionLife.activity
+    ? (companionLife.isBaseOutfit ? 'base' : 'daily')
+    : companionLife.outfitKey;
+  // 被叫醒时不用睡觉图，穿当日轮换套
+  const effectiveAvatarSrc = effectiveActivity !== companionLife.activity
+    ? companionLife.dailyAvatarSrc
+    : companionLife.avatarSrc;
   const canRunAudioSession = Boolean(
     isAuthenticated && player?.sessionActivated && !player?.userStopped && currentTrack
   );
@@ -1931,22 +1962,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     const maxX = Math.max(minX, vw - ORB_SIZE - 10);
     const minY = 66;
     const maxY = Math.max(minY, vh - ORB_SIZE - (vw < 768 ? 92 : 82));
+    // 悬浮 AI 固定坐在每日学习成绩牌上方（屏幕底部中央），不再拖动
     const defaultPos = {
-      x: Math.max(minX, vw - ORB_SIZE - (vw < 768 ? 14 : 22)),
-      y: Math.max(minY, vh - ORB_SIZE - (vw < 768 ? 96 : 86)),
+      x: Math.max(minX, Math.round((vw - ORB_SIZE) / 2)),
+      y: Math.max(minY, vh - ORB_SIZE - (vw < 768 ? 108 : 96)),
     };
-    try {
-      const saved = localStorage.getItem(POS_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
-          return {
-            x: Math.min(Math.max(parsed.x, minX), maxX),
-            y: Math.min(Math.max(parsed.y, minY), maxY),
-          };
-        }
-      }
-    } catch {}
+    return defaultPos;
     return defaultPos;
   });
 
@@ -2003,6 +2024,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   };
 
   const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    // 固定坐在学习成绩牌上，不再拖动（点击仍可打开聊天）
+    return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -2333,7 +2356,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                   className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer transition hover:scale-105 active:scale-95"
                 >
-                  <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
+                  <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
                 </button>
               ) : (
                 <div
@@ -2356,7 +2379,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                       className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
                     >
-                      <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
+                      <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
                     </button>
                   </div>
                 </div>
@@ -2391,9 +2414,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   phase={phase}
                   energy={activeLevel}
                 />
-                <span className="max-w-[155px] truncate text-xs font-semibold tracking-[0.06em]">
-                  {activePillLabel}
-                </span>
               </button>
               {showUnifiedMusicControls && (
                 <>
@@ -2515,7 +2535,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} behavior={companionBehavior} />
+                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -2621,7 +2641,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition} size={46} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} behavior={companionBehavior} />
+                <CompanionAvatar edition={companionEdition} size={46} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
@@ -2652,12 +2672,24 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 </div>
                 <div className={`text-[11px] truncate ${isDarkSurface ? 'text-sky-200/70' : 'text-slate-500'}`}>
                   {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
-                  {companionEdition ? ` · ${activityLabel(companionLife.activity, isZh)}` : ''}
+                  {companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              {!exclusiveEdition && companionEdition && (
+                <button
+                  type="button"
+                  onClick={toggleMemberGender}
+                  title={memberGender === 'girl' ? (isZh ? '伙伴性别：女生（点按切换男生）' : 'Companion: girl (tap to switch)') : (isZh ? '伙伴性别：男生（点按切换女生）' : 'Companion: boy (tap to switch)')}
+                  className={`flex h-8 items-center justify-center rounded-lg px-2 text-[12px] font-medium leading-none transition-colors cursor-pointer ${
+                    isDarkSurface ? 'text-sky-200/75 hover:bg-sky-300/[0.12] hover:text-white' : 'text-slate-600 hover:bg-sky-900/[0.08] hover:text-slate-900'
+                  }`}
+                >
+                  {memberGender === 'girl' ? (isZh ? '女生' : 'Girl') : (isZh ? '男生' : 'Boy')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setMutedOutput((v) => !v)}

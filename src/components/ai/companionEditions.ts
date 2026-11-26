@@ -30,12 +30,26 @@ import chengchengWalkBB64 from '../../assets/companions/chengcheng-walk-b.b64.tx
 import chengchengStudyB64 from '../../assets/companions/chengcheng-study.b64.txt?raw';
 import chengchengDanceAB64 from '../../assets/companions/chengcheng-dance-a.b64.txt?raw';
 import chengchengDanceBB64 from '../../assets/companions/chengcheng-dance-b.b64.txt?raw';
-
+import memberGirlNeutralB64 from '../../assets/companions/member-girl-neutral.b64.txt?raw';
+import memberGirlBlinkB64 from '../../assets/companions/member-girl-blink.b64.txt?raw';
+import memberGirlTalkB64 from '../../assets/companions/member-girl-talk.b64.txt?raw';
+import memberGirlWaveB64 from '../../assets/companions/member-girl-wave.b64.txt?raw';
+import memberGirlStudyB64 from '../../assets/companions/member-girl-study.b64.txt?raw';
+import memberGirlDanceB64 from '../../assets/companions/member-girl-dance.b64.txt?raw';
+import memberGirlB64 from '../../assets/companions/member-girl.b64.txt?raw';
+import memberPandaNeutralB64 from '../../assets/companions/member-panda-neutral.b64.txt?raw';
+import memberPandaBlinkB64 from '../../assets/companions/member-panda-blink.b64.txt?raw';
+import memberPandaTalkB64 from '../../assets/companions/member-panda-talk.b64.txt?raw';
+import memberPandaWaveB64 from '../../assets/companions/member-panda-wave.b64.txt?raw';
+import memberPandaStudyB64 from '../../assets/companions/member-panda-study.b64.txt?raw';
+import memberPandaOutfitAB64 from '../../assets/companions/member-panda-outfit-a.b64.txt?raw';
+import memberPandaDanceAB64 from '../../assets/companions/member-panda-dance-a.b64.txt?raw';
+import memberPandaDanceBB64 from '../../assets/companions/member-panda-dance-b.b64.txt?raw';
 const png = (b64: string) => `data:image/png;base64,${b64.trim()}`;
 
 export interface CompanionEdition {
-  id: 'xiaoxiao' | 'chengcheng';
-  editionNo: 1 | 2;
+  id: 'xiaoxiao' | 'chengcheng' | 'member-girl' | 'member-panda';
+  editionNo: number;
   memberNumber: string;
   name: string;
   nameEn: string;
@@ -43,6 +57,13 @@ export interface CompanionEdition {
   taglineEn: string;
   voiceName: string;
   avatarSrc: string;
+  // 十套日常衣服：outfits[0] 是基准套（= avatarSrc，同步可用）；
+  // 其余九套用 outfitLoaders 懒加载（避免主包过大），companionLife 加载后拼成完整十套
+  outfits: string[];
+  outfitLoaders: Array<(() => Promise<{ default: string }>) | null>;
+  // outfits 里雨天/冷天专用套的下标（定制款有，大众款没有则雨天冷天仍穿当日日常套）
+  rainOutfitIndex?: number;
+  coldOutfitIndex?: number;
   // 分层活体动画用的表情/动作帧（常态脸、眨眼、说话、挥手），调皮眨眼吐舌帧就是 avatarSrc 本身
   faceSrcs: {
     neutral: string;
@@ -85,6 +106,21 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     taglineEn: 'Sandy-gold hair, here to read and learn with you',
     voiceName: 'Zephyr',
     avatarSrc: png(xiaoxiaoB64),
+    outfits: [png(xiaoxiaoB64)],
+    outfitLoaders: [
+      null,
+      () => import('../../assets/companions/xiaoxiao-alt.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-outfit3.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-outfit4.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-outfit5.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-outfit6.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-outfit7.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-outfit8.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-rain.b64.txt?raw'),
+      () => import('../../assets/companions/xiaoxiao-cold.b64.txt?raw'),
+    ],
+    rainOutfitIndex: 8,
+    coldOutfitIndex: 9,
     faceSrcs: {
       neutral: png(xiaoxiaoNeutralB64),
       blink: png(xiaoxiaoBlinkB64),
@@ -135,6 +171,21 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     taglineEn: 'Chubby and cheerful, here for check-ins, music and games',
     voiceName: 'Puck',
     avatarSrc: png(chengchengB64),
+    outfits: [png(chengchengB64)],
+    outfitLoaders: [
+      null,
+      () => import('../../assets/companions/chengcheng-alt.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-outfit3.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-outfit4.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-outfit5.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-outfit6.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-outfit7.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-outfit8.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-rain.b64.txt?raw'),
+      () => import('../../assets/companions/chengcheng-cold.b64.txt?raw'),
+    ],
+    rainOutfitIndex: 8,
+    coldOutfitIndex: 9,
     faceSrcs: {
       neutral: png(chengchengNeutralB64),
       blink: png(chengchengBlinkB64),
@@ -185,4 +236,143 @@ export function getCompanionEdition(
   const normalized = (memberNumber || '').trim();
   if (!normalized) return null;
   return COMPANION_EDITIONS.find((e) => e.memberNumber === normalized) || null;
+}
+
+// 大众款伴侣：全体普通会员共用，进来可选男生/女生（存 localStorage）。
+// 女生款=奶团（奶油白圆身子+浅蓝卫衣），男生款=胖达（黑白大熊猫）。
+// 只有常态/眨眼/说话/挥手/学习/跳舞帧，缺的帧（目光/走路）用常态/基准图兜底；
+// 十套衣服每天自动轮换一套（见 companionLife）。
+export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
+  {
+    id: 'member-girl',
+    editionNo: 0,
+    memberNumber: '',
+    name: '奶团',
+    nameEn: 'Naituan',
+    taglineZh: '圆滚滚的小伙伴，陪你读书学语言',
+    taglineEn: 'A round little buddy, here to read and learn with you',
+    voiceName: 'Zephyr',
+    avatarSrc: png(memberGirlB64),
+    outfits: [png(memberGirlB64)],
+    outfitLoaders: [
+      null,
+      () => import('../../assets/companions/member-girl-outfit-b.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-c.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-d.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-e.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-f.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-g.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-h.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-i.b64.txt?raw'),
+      () => import('../../assets/companions/member-girl-outfit-j.b64.txt?raw'),
+    ],
+    faceSrcs: {
+      neutral: png(memberGirlNeutralB64),
+      blink: png(memberGirlBlinkB64),
+      talk: png(memberGirlTalkB64),
+      wave: png(memberGirlWaveB64),
+      lookLeft: png(memberGirlNeutralB64),
+      lookRight: png(memberGirlNeutralB64),
+      lookUp: png(memberGirlNeutralB64),
+    },
+    activitySrcs: {
+      walkA: png(memberGirlB64),
+      walkMid: png(memberGirlB64),
+      walkB: png(memberGirlB64),
+      study: png(memberGirlStudyB64),
+      danceA: png(memberGirlDanceB64),
+      danceB: png(memberGirlDanceB64),
+    },
+    theme: {
+      from: '#A8D8F0',
+      to: '#F6C6D8',
+      ring: 'rgba(168, 216, 240, 0.65)',
+      text: '#2E5A78',
+    },
+    cheerPhrasesZh: [
+      '学累了吧？伸个懒腰，奶团给你加油！',
+      '你认真学习的样子最棒了，继续冲呀！',
+      '喝口水休息一下眼睛，我陪着你呢。',
+      '刚才那一页学得真棒，给你一个大拇指！',
+      '别皱眉啦，笑一个，奶团最喜欢看你笑。',
+      '学完这一段我们就放松一下，好不好？',
+    ],
+    cheerPhrasesEn: [
+      'Tired? Stretch a little, Naituan is cheering for you!',
+      'You look great when you focus. Keep going!',
+      'Take a sip of water and rest your eyes. I am right here.',
+      'That page was awesome. Thumbs up for you!',
+      'No frowning! Smile for me, please?',
+      'Finish this part and we take a little break, okay?',
+    ],
+  },
+  {
+    id: 'member-panda',
+    editionNo: 0,
+    memberNumber: '',
+    name: '胖达',
+    nameEn: 'Pangda',
+    taglineZh: '圆滚滚的大熊猫，陪你读书学语言',
+    taglineEn: 'A chubby panda buddy, here to read and learn with you',
+    voiceName: 'Puck',
+    avatarSrc: png(memberPandaOutfitAB64),
+    outfits: [png(memberPandaOutfitAB64)],
+    outfitLoaders: [
+      null,
+      () => import('../../assets/companions/member-panda-outfit-b.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda-outfit-c.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda-outfit-d.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda-outfit-e.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda-outfit-f.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda-outfit-g.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda-outfit-h.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda-outfit-i.b64.txt?raw'),
+      () => import('../../assets/companions/member-panda.b64.txt?raw'),
+    ],
+    faceSrcs: {
+      neutral: png(memberPandaNeutralB64),
+      blink: png(memberPandaBlinkB64),
+      talk: png(memberPandaTalkB64),
+      wave: png(memberPandaWaveB64),
+      lookLeft: png(memberPandaNeutralB64),
+      lookRight: png(memberPandaNeutralB64),
+      lookUp: png(memberPandaNeutralB64),
+    },
+    activitySrcs: {
+      walkA: png(memberPandaOutfitAB64),
+      walkMid: png(memberPandaOutfitAB64),
+      walkB: png(memberPandaOutfitAB64),
+      study: png(memberPandaStudyB64),
+      danceA: png(memberPandaDanceAB64),
+      danceB: png(memberPandaDanceBB64),
+    },
+    theme: {
+      from: '#8FC97F',
+      to: '#A8D8F0',
+      ring: 'rgba(143, 201, 127, 0.65)',
+      text: '#2E5A2E',
+    },
+    cheerPhrasesZh: [
+      '学累了吧？伸个懒腰，胖达给你加油！',
+      '你认真学习的样子最棒了，继续冲呀！',
+      '喝口水休息一下眼睛，我陪着你呢。',
+      '刚才那一页学得真棒，给你一个大拇指！',
+      '别皱眉啦，笑一个，胖达最喜欢看你笑。',
+      '学完这一段我们就放松一下，好不好？',
+    ],
+    cheerPhrasesEn: [
+      'Tired? Stretch a little, Pangda is cheering for you!',
+      'You look great when you focus. Keep going!',
+      'Take a sip of water and rest your eyes. I am right here.',
+      'That page was awesome. Thumbs up for you!',
+      'No frowning! Smile for me, please?',
+      'Finish this part and we take a little break, okay?',
+    ],
+  },
+];
+
+export type MemberCompanionGender = 'girl' | 'boy';
+
+export function getMemberCompanionEdition(gender?: MemberCompanionGender | null): CompanionEdition {
+  return gender === 'boy' ? MEMBER_COMPANION_EDITIONS[1] : MEMBER_COMPANION_EDITIONS[0];
 }
