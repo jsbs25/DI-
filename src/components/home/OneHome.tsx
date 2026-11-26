@@ -63,7 +63,7 @@ export const OneHome: React.FC<Props> = ({
           immersive={immersive}
           onImmersiveChange={onImmersiveChange}
           pinkTheme={pinkTheme}
-          companionId={companionEdition?.id ?? null}
+          companionId={null}
         />
       </div>
       <DailyStudyPlaque
