@@ -23,7 +23,6 @@ import {
   Crown,
   MessageCircle,
 } from 'lucide-react';
-import { CORE_PILLAR_NAV } from '../globe/globeNav.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
@@ -275,7 +274,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {/* Column 2 (Center): Live Clock/Weather Slot on Home; Unified 4-Pillar Nav Bar (Desktop) & Crisp Title (Mobile) inside Sub-Modules */}
+          {/* Column 2 (Center): Live Clock/Weather Slot on Home; Crisp Title inside Sub-Modules */}
           <div className="flex min-w-0 items-center justify-center justify-self-center">
             {isGardenHome ? (
               <div
@@ -284,35 +283,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               />
             ) : (
               <>
-                <nav
-                  aria-label={lang === 'zh' ? '核心功能导航' : 'Primary feature navigation'}
-                  className="hidden md:flex items-center gap-1 rounded-xl border border-sky-900/10 dark:border-sky-300/18 bg-white/55 dark:bg-[#071428]/70 p-1"
-                >
-                  {CORE_PILLAR_NAV.map((item) => {
-                    const Icon = item.icon;
-                    const active = currentTab === item.tab;
-                    const labelText =
-                      lang === 'ar' ? item.labelAr : lang === 'en' ? item.labelEn : item.labelZh;
-                    return (
-                      <button
-                        key={item.tab}
-                        type="button"
-                        onClick={() => onSelectTab(item.tab)}
-                        aria-current={active ? 'page' : undefined}
-                        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-sky-600 text-white dark:bg-sky-400/22 dark:text-sky-200 shadow-xs'
-                            : 'text-[#28405c] dark:text-slate-300 hover:bg-sky-500/10 dark:hover:bg-sky-300/10 hover:text-[#0b192c] dark:hover:text-white'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span>{labelText}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
                 {SUBPAGE_TITLES[currentTab] && (
-                  <h1 className="md:hidden truncate max-w-[9.5rem] sm:max-w-[14rem] text-center text-[13.5px] font-semibold tracking-tight text-[#0b192c] dark:text-[#eef6ff]">
+                  <h1 className="truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[#0b192c] dark:text-[#eef6ff]">
                     {lang === 'ar'
                       ? SUBPAGE_TITLES[currentTab].ar
                       : lang === 'en'

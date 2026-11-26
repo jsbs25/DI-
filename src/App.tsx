@@ -3,7 +3,8 @@ import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, Creator
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 import { CommandPalette } from './components/layout/CommandPalette.tsx';
-import { AppDock } from './components/layout/AppDock.tsx';
+import { DesktopSidebar } from './components/layout/DesktopSidebar.tsx';
+import { MobileTabBar } from './components/layout/MobileTabBar.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
@@ -723,11 +724,24 @@ export default function App() {
     );
   }
 
+  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'globe';
+  const showMobileTabBar = !isBossSession && !immersive && !isViewportWorkspace;
+
   return (
     <PlayerProvider>
     <div className="min-h-[100dvh] w-full max-w-full bg-[var(--color-one-bg)] text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {welcomeToast && <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
 
+      <DesktopSidebar
+        currentTab={currentTab}
+        onSelectTab={navigateToTab}
+        lang={lang}
+        collapsed={showGlobeTools ? false : true}
+        onToggleCollapsed={() => setShowGlobeTools((v) => !v)}
+        hidden={!showDesktopSidebar}
+      />
+
+      <div className={showDesktopSidebar ? 'lg:pl-[72px]' : ''}>
       {currentTab !== 'library' && (
         <Navbar
           currentTab={currentTab}
@@ -1160,14 +1174,6 @@ export default function App() {
         onQuickCall={handleQuickCall}
       />
 
-      <AppDock
-        currentTab={currentTab}
-        onSelectTab={navigateToTab}
-        lang={lang}
-        hidden={currentTab === 'globe' || immersive}
-        hideMobileDock={isNarrowViewport && currentTab === 'chat' && mobileChatOpen}
-      />
-
       {!isSpaceExperience && (
         <footer className="w-full border-t border-sky-400/18 bg-white/65 dark:bg-[#061122]/78 backdrop-blur-xl py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -1186,6 +1192,17 @@ export default function App() {
       />
 
       <OfflineIndicator lang={lang} />
+      </div>
+      <MobileTabBar
+        currentTab={currentTab}
+        onSelectTab={navigateToTab}
+        lang={lang}
+        hidden={!showMobileTabBar || (isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
+        unreadCount={Math.max(
+          conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+          unreadSummary.totalBadge
+        )}
+      />
     </div>
     </PlayerProvider>
   );
