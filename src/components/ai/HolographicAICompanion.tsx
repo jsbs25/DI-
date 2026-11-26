@@ -2687,6 +2687,21 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 } w-[calc(100vw-1.5rem)] max-w-[368px] max-h-[66dvh]`
           }`}
         >
+          {fullscreenChat && (
+            <button
+              type="button"
+              onClick={() => { setHudOpen(false); setFullscreenChat(false); }}
+              className={`absolute left-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-10 flex items-center gap-1 rounded-full border px-3.5 py-2 text-[13px] font-semibold shadow-lg transition active:scale-95 ${
+                isDarkSurface
+                  ? 'border-sky-300/35 bg-[#061020]/85 text-[#eef6ff] hover:bg-[#0a1c38]/90'
+                  : 'border-sky-900/15 bg-white/92 text-[#0b192c] hover:bg-white'
+              }`}
+              aria-label={isZh ? '返回庭院' : 'Back to garden'}
+            >
+              <span aria-hidden="true" className="text-[15px] leading-none">‹</span>
+              {isZh ? '返回庭院' : 'Back'}
+            </button>
+          )}
           {/* Header with Unified ONE Glass Orb + Clean Status + Controls */}
           <div
             className={`flex ${fullscreenChat ? 'flex-col items-center gap-2 px-3.5 pt-6 pb-3' : 'items-center justify-between gap-2 px-3.5 py-2.5'} border-b ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}
