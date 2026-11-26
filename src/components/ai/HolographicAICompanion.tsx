@@ -30,6 +30,8 @@ import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
+import { getCompanionEdition } from './companionEditions.ts';
+import { CompanionAvatar } from './CompanionAvatar.tsx';
 import {
   collectLivePageContext,
   type LivePageContextSummary,
@@ -92,6 +94,8 @@ export interface HolographicAICompanionProps {
   lang: Language;
   theme?: 'light' | 'dark';
   isAuthenticated?: boolean;
+  memberNumber?: string;
+  isBoss?: boolean;
   userName?: string;
   userCity?: string;
   currentTab?: string;
@@ -398,7 +402,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isZh = lang === 'zh';
   const player = useOptionalPlayerContext();
   const agentSnap = useAgentUiState();
-  const aiName = agentSnap.aiName || 'ONE';
+  // 定制款伴侣：仅会员编号 00001（晓晓）与 00002（成成）有，其他会员为 null
+  const companionEdition = getCompanionEdition(props.memberNumber, props.isBoss);
+  const aiName = companionEdition ? companionEdition.name : (agentSnap.aiName || 'ONE');
   const isGardenHome = currentTab === 'globe';
   const isGardenDay = isGardenHome && agentSnap.gardenDaylight > 0.44;
 
@@ -425,7 +431,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       const saved = localStorage.getItem(VOICE_PREF_KEY);
       if (saved && VOICE_OPTIONS.some((v) => v.id === saved)) return saved;
     } catch {}
-    return 'Kore';
+    // 定制款会员默认用其形象的声音（晓晓 Zephyr / 成成 Puck），仍可在声线设置里改
+    return companionEdition?.voiceName || 'Kore';
   });
 
   const [textInput, setTextInput] = useState('');
@@ -2306,15 +2313,19 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     : 'cursor-pointer hover:scale-105 active:scale-95'
                 }`}
               >
-                <GardenSpiritEmblem
-                  size={34}
-                  isGardenHome={isGardenHome}
-                  isGardenDay={isGardenDay}
-                  isDarkSurface={isDarkSurface}
-                  voiceActive={voiceActive}
-                  phase={phase}
-                  energy={activeLevel}
-                />
+                {companionEdition ? (
+                  <CompanionAvatar edition={companionEdition} size={40} phase={phase} />
+                ) : (
+                  <GardenSpiritEmblem
+                    size={34}
+                    isGardenHome={isGardenHome}
+                    isGardenDay={isGardenDay}
+                    isDarkSurface={isDarkSurface}
+                    voiceActive={voiceActive}
+                    phase={phase}
+                    energy={activeLevel}
+                  />
+                )}
               </button>
               {showUnifiedMusicControls && (
                 <>
@@ -2395,23 +2406,27 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           {/* Header with Unified ONE Glass Orb + Clean Status + Controls */}
           <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
-                  isDarkSurface
-                    ? 'border-sky-300/35 bg-gradient-to-br from-sky-400/25 via-cyan-500/15 to-[#091830]/90'
-                    : 'border-sky-500/25 bg-sky-500/10'
-                }`}
-              >
-                <GardenSpiritEmblem
-                  size={26}
-                  isGardenHome={isGardenHome}
-                  isGardenDay={isGardenDay}
-                  isDarkSurface={isDarkSurface}
-                  voiceActive={voiceActive}
-                  phase={phase}
-                  energy={activeLevel}
-                />
-              </div>
+              {companionEdition ? (
+                <CompanionAvatar edition={companionEdition} size={34} phase={phase} />
+              ) : (
+                <div
+                  className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
+                    isDarkSurface
+                      ? 'border-sky-300/35 bg-gradient-to-br from-sky-400/25 via-cyan-500/15 to-[#091830]/90'
+                      : 'border-sky-500/25 bg-sky-500/10'
+                  }`}
+                >
+                  <GardenSpiritEmblem
+                    size={26}
+                    isGardenHome={isGardenHome}
+                    isGardenDay={isGardenDay}
+                    isDarkSurface={isDarkSurface}
+                    voiceActive={voiceActive}
+                    phase={phase}
+                    energy={activeLevel}
+                  />
+                </div>
+              )}
               <div className="min-w-0">
                 <div className={`flex items-center gap-1.5 text-xs font-semibold tracking-wide ${isDarkSurface ? 'text-[#eef6ff]' : 'text-[#0b192c]'}`}>
                   <span>{aiName}</span>
