@@ -47,7 +47,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
   const baseOutfit = outfitKey === undefined || outfitKey === 'base';
-  const layered = !sleeping && !eating && baseOutfit;
+  // 说话时无论穿哪套衣服都要有口型帧（嘴必须动）；平时基础装才走表情帧，换装时显示衣服图
+  const layered = !sleeping && !eating && (baseOutfit || speaking);
 
   // 像真人一样：每隔一会儿自己蹦一下、转个身，永远不会死气沉沉
   useEffect(() => {
@@ -67,7 +68,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     return () => { alive = false; window.clearTimeout(t1); window.clearTimeout(t2); };
   }, [sleeping, eating]);
   // 真人行为帧：走路/跳舞双帧交替，学习单帧；睡觉吃饭说话时不触发
-  const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking && baseOutfit;
+  const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking;
 
   useEffect(() => {
     if (!behaviorActive || behavior === 'studying') return;

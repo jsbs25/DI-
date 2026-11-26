@@ -2410,7 +2410,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </div>
           )}
       {/* Scene-Integrated Floating Sakura Lantern / Botanical Medallion AI Launcher */}
-      {showLauncher && !(isGardenHome && companionEdition && !hudOpen) && (
+      {showLauncher && (
         placement === 'center-bottom' ? (
           <div
             id="globe-ai-launcher"
@@ -2636,7 +2636,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       )}
 
       {/* Expandable Floating Companion HUD — Rose-Pink Glass for 00002 / Obsidian-Sapphire Glass otherwise */}
-      {(showLauncher || isGardenHome) && hudOpen && (
+      {(showLauncher || isGardenHome) && hudOpen && !(isGardenHome && companionEdition) && (
         <section
           id="one-ai-hud"
           aria-label={`${aiName} Living AI Companion`}
