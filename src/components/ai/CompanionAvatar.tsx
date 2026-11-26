@@ -32,8 +32,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({ edition, size 
     >
       <style>{`
         @keyframes eo-companion-idle-kf {
-          0%, 100% { transform: translateY(0) rotate(-2deg); }
-          50% { transform: translateY(-6%) rotate(2deg); }
+          0%, 100% { transform: translate(0, 0) rotate(-2deg) scale(1, 1); }
+          12% { transform: translate(3%, -5%) rotate(3deg) scale(1, 1); }
+          24% { transform: translate(-3%, -2%) rotate(-4deg) scale(1.03, 0.97); }
+          36% { transform: translate(0, -9%) rotate(0deg) scale(0.98, 1.04); }
+          48% { transform: translate(-4%, -4%) rotate(-3deg) scale(1, 1); }
+          60% { transform: translate(4%, -6%) rotate(4deg) scale(1.02, 0.98); }
+          72% { transform: translate(1%, -1%) rotate(-1deg) scale(1, 0.94); }
+          84% { transform: translate(-2%, -7%) rotate(2deg) scale(1, 1); }
         }
         @keyframes eo-companion-talk-kf {
           0%, 100% { transform: translateY(0) scale(1); }
@@ -45,7 +51,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({ edition, size 
           0%, 100% { opacity: 0.25; transform: scale(0.92); }
           50% { opacity: 0.7; transform: scale(1.08); }
         }
-        .eo-companion-idle { animation: eo-companion-idle-kf 3.2s ease-in-out infinite; }
+        .eo-companion-idle { animation: eo-companion-idle-kf 7.5s ease-in-out infinite; }
         .eo-companion-talk { animation: eo-companion-talk-kf 0.7s ease-in-out infinite; }
         .eo-companion-ring { animation: eo-companion-ring-kf 1.6s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) {
