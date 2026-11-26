@@ -27,6 +27,7 @@ import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { getCompanionEdition, getMemberCompanionEdition } from '../ai/companionEditions.ts';
+import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import {
   enableBackgroundPushNotifications,
   getNotificationPermissionState,
@@ -107,9 +108,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   // 定制账号的个人头像用对方的伴侣形象（001 头像=成成、AI=晓晓；002 头像=晓晓、AI=成成）
   const crossAvatarMember = currentUser?.memberNumber === '00001' ? '00002' : currentUser?.memberNumber === '00002' ? '00001' : undefined;
   const memberGender = (() => { try { return localStorage.getItem('eo-member-companion-gender') === 'boy' ? 'boy' as const : 'girl' as const; } catch { return 'girl' as const; } })();
-  const companionAvatarSrc = crossAvatarMember
-    ? getCompanionEdition(crossAvatarMember)?.avatarSrc
-    : (!currentUser?.isBoss ? getMemberCompanionEdition(memberGender)?.avatarSrc : undefined);
+  const companionEdition = crossAvatarMember
+    ? getCompanionEdition(crossAvatarMember)
+    : (!currentUser?.isBoss ? getMemberCompanionEdition(memberGender) : null);
+  const companionAvatarSrc = companionEdition?.avatarSrc;
   const displayAvatar = companionAvatarSrc || currentUser?.avatar;
   const agentSnap = useAgentUiState();
   const isGardenDay = agentSnap.gardenDaylight > 0.44;
@@ -460,7 +462,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   title={currentUser.displayName}
                 >
                   <span className="relative h-6 w-6 sm:h-7 sm:w-7 shrink-0">
-                    <img src={displayAvatar} alt={currentUser.displayName} className="h-full w-full rounded-full object-cover ring-1 ring-sky-300/35" />
+                    {companionEdition ? (
+                      <CompanionAvatar edition={companionEdition} size={28} phase="idle" />
+                    ) : (
+                      <img src={displayAvatar} alt={currentUser.displayName} className="h-full w-full rounded-full object-cover ring-1 ring-sky-300/35" />
+                    )}
                   </span>
                   <span className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} max-w-[84px] truncate text-xs font-medium`}>
                     {currentUser.displayName}
@@ -470,7 +476,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {userDropdownOpen && (
                   <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-sky-300/22 bg-[#eef6ff]/92 dark:bg-[#071326]/92 backdrop-blur-2xl py-2 text-xs shadow-2xl">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-sky-900/10 dark:border-sky-300/14 px-3.5 py-2.5">
-                      <img src={displayAvatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0 ring-1 ring-sky-300/35" />
+                      {companionEdition ? (
+                        <CompanionAvatar edition={companionEdition} size={36} phase="idle" />
+                      ) : (
+                        <img src={displayAvatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0 ring-1 ring-sky-300/35" />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="block font-semibold text-[#0b192c] dark:text-white truncate">{currentUser.displayName}</span>
