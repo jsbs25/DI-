@@ -200,6 +200,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const agentSnap = useAgentUiState();
   const [webglReady, setWebglReady] = useState<boolean>(() => detectWebGLSupport());
   const [contextLost, setContextLost] = useState(false);
+  const [firstFrameReady, setFirstFrameReady] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
 
   // Synced display HUD state (throttled updates so React never churns every animation frame)
@@ -493,6 +494,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
     let disposed = false;
     let frameId = 0;
+    let firstFrameDone = false;
+    setFirstFrameReady(false);
 
     const width = Math.max(300, container.clientWidth || 640);
     const height = Math.max(300, container.clientHeight || 480);
@@ -531,7 +534,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const fog = new THREE.FogExp2(0xbce0f7, 0.0042);
+    const fog = new THREE.FogExp2(0xbce0f7, 0.0048);
     scene.fog = fog;
     scene.background = new THREE.Color(0xbce0f7);
 
@@ -936,7 +939,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               postPipeline?.setOptions({ enableDOF: false });
             } else if (governorStage <= 1 && activePixelRatio > 1.05) {
               governorStage = 2;
-              activePixelRatio = Math.max(1.0, quality.pixelRatio * 0.8);
+              activePixelRatio = Math.max(1.0, quality.pixelRatio * 0.9);
               handleResize();
             }
           }
@@ -1002,7 +1005,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
       hemiLight.color.copy(st.hemiSkyColor);
       hemiLight.groundColor.copy(st.hemiGroundColor);
-      hemiLight.intensity = THREE.MathUtils.lerp(0.24, 0.64, st.dayFactor) * THREE.MathUtils.lerp(1, 0.76, st.cloudDarkness);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.38, 0.68, st.dayFactor) * THREE.MathUtils.lerp(1, 0.76, st.cloudDarkness);
 
       // Storm lightning illumination
       lightningLight.intensity = st.lightningFlash * 3.4;
@@ -1248,6 +1251,10 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         postPipeline.render();
       } else {
         renderer.render(scene, camera);
+      }
+      if (!firstFrameDone) {
+        firstFrameDone = true;
+        setFirstFrameReady(true);
       }
 
       // Throttled UI clock & weather state sync (~4 Hz)
@@ -1595,6 +1602,19 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           <p className="text-lg font-semibold tracking-tight text-white">EARTH ONE</p>
           <p className="mt-1.5 text-xs text-white/80">
             {isZh ? '3D 实时花园环境（需要启用 WebGL 渲染支持）' : 'Interactive 3D Paradise Garden (WebGL required)'}
+          </p>
+        </div>
+      )}
+
+      {/* First-frame loading state: avoid a blank solid-colour garden while the 3D scene builds */}
+      {webglReady && !contextLost && !firstFrameReady && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#0e1928] text-sky-100"
+          aria-label={isZh ? '庭院加载中' : 'Garden loading'}
+        >
+          <Loader2 className="h-6 w-6 animate-spin text-sky-300" />
+          <p className="text-xs font-medium tracking-wide text-sky-100/85">
+            {isZh ? '正在进入庭院…' : 'Entering the garden…'}
           </p>
         </div>
       )}

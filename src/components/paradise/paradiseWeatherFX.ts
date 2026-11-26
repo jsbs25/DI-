@@ -587,7 +587,7 @@ export function createParadiseWeatherFX(
     );
 
     // 3. Soft Morning Fog, Light Mist & Waterfall Plunge Spray
-    const mistStrength = THREE.MathUtils.clamp((fogDensity - 0.004) * 55, 0.08, 1.0);
+    const mistStrength = THREE.MathUtils.clamp((fogDensity - 0.0045) * 45, 0.02, 1.0);
     for (const m of mistPuffs) {
       const sp = m.sprite;
       const mat = sp.material as THREE.SpriteMaterial;
