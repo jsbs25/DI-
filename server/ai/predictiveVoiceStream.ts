@@ -590,7 +590,7 @@ export function createPredictiveTutorController(
       Date.now() - activeSpeculation.startedAt < 18_000
     ) {
       const sim = computeDraftSimilarity(activeSpeculation.draftText, draft);
-      if (sim >= 0.82 && !activeSpeculation.error) {
+      if (sim >= 0.88 && !activeSpeculation.error) {
         return;
       }
     }
@@ -637,7 +637,8 @@ export function createPredictiveTutorController(
       Date.now() - activeSpeculation.startedAt < 20_000
     ) {
       const sim = computeDraftSimilarity(activeSpeculation.draftText, finalText);
-      if (sim >= 0.72) {
+      // 提高复用门槛：最终句与预生成草稿足够接近才复用，避免按半句话的意思答错
+      if (sim >= 0.82) {
         pipe = activeSpeculation;
         activeSpeculation = null;
         speculativeHit = true;

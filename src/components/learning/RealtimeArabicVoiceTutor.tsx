@@ -1554,8 +1554,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       if (combined) armSilenceTimer();
       // PREDICTIVE PRE-GENERATION: Start preparing the AI friend's opening response & 24kHz PCM voice
       // WHILE the learner is still finishing their sentence!
-      if (combined.length >= 5) {
-        schedulePredictiveSpeculation(combined, combined.length >= 12 ? 180 : 260);
+      if (combined.length >= 8) {
+        schedulePredictiveSpeculation(combined, combined.length >= 14 ? 220 : 320);
       }
     };
 
