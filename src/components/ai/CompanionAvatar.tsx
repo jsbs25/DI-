@@ -69,6 +69,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   }, [sleeping, eating]);
   // 真人行为帧：走路/跳舞双帧交替，学习单帧；睡觉吃饭说话时不触发
   const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking;
+  // 像 Pip 头像一样：圆圈里默认坐桌前用笔记本电脑（study 图），不全身站着、不露脚
+  const deskMode = !frameless && !speaking && !sleeping && !eating && behavior === 'normal' && !walking;
 
   useEffect(() => {
     if (!behaviorActive || behavior === 'studying') return;
@@ -268,9 +270,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         ...(frameless
           ? {}
           : {
-              // 单层白色圆圈（不要双层边框），只有一层柔和投影
-              boxShadow: '0 4px 14px rgba(0,0,0,0.22)',
-              background: '#ffffff',
+              // 单层红白圆圈（白底带一点红，不要双层边框），只有一层柔和投影
+              boxShadow: '0 4px 14px rgba(0,0,0,0.22), inset 0 0 0 2px rgba(214,69,69,0.28)',
+              background: 'linear-gradient(180deg, #ffffff 55%, #ffecec 100%)',
             }),
       }}
       aria-label={edition.name}
@@ -396,7 +398,18 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       <span className="eo-alive-tilt block h-full w-full" style={{ transform: `rotate(${tilt}deg)` }}>
       <span className="eo-alive-breath relative block h-full w-full">
       {!imgFailed ? (
-        behaviorActive ? (
+        deskMode ? (
+          <span className="eo-alive-study relative block h-full w-full">
+            <img
+              src={edition.activitySrcs.study}
+              alt={edition.name}
+              draggable={false}
+              onError={() => setImgFailed(true)}
+              className="eo-alive-face absolute inset-0 h-full w-full object-cover"
+              style={{ transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
+            />
+          </span>
+        ) : behaviorActive ? (
           <span className={`${animClass} relative block h-full w-full`}>
             {activityFrames.map((src, i) => (
               <img
