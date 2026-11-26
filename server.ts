@@ -79,6 +79,7 @@ import {
   generateContextAwareFallbackReply,
   persistTurnAndExtractMemories,
   prepareDialogueContext,
+  companionPersonaForMemberNumber,
   stripAiControlTags,
 } from './server/ai/contextOrchestrator.ts';
 import { solvePrecisionQuery } from './src/utils/precisionSolver.ts';
@@ -705,7 +706,7 @@ app.post('/api/auth/boss/forgot/reset', async (req, res) => {
 });
 
 app.post('/api/auth/unlock', async (req, res) => {
-  const { code, key, unlockCode, displayName, deviceId } = req.body || {};
+  const { code, key, unlockCode, displayName, deviceId, password } = req.body || {};
   const rawCode =
     typeof code === 'string'
       ? code
@@ -722,9 +723,9 @@ app.post('/api/auth/unlock', async (req, res) => {
     return res.status(429).json({ success: false, error: '解锁尝试过于频繁，请稍后再试。' });
   }
   try {
-    let result!: { user: any; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string };
+    let result!: { user: any; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string; welcomePhrases?: string[]; fixedMemberNumber?: string };
     await store.mutate(async () => {
-      result = store.unlockWithAccessKey(rawCode, typeof displayName === 'string' ? displayName : undefined, typeof deviceId === 'string' ? deviceId : undefined);
+      result = store.unlockWithAccessKey(rawCode, typeof displayName === 'string' ? displayName : undefined, typeof deviceId === 'string' ? deviceId : undefined, typeof password === 'string' ? password : undefined);
       store.addAudit(result.user.id, 'access_key_unlock', `key=${result.key.id} duration=${result.key.duration} kicked=${result.kickedOtherDevice ? 1 : 0} switches=${result.key.deviceSwitchCount || 0}`, req.ip);
     });
     setSessionCookie(req, res, result.token);
@@ -735,9 +736,14 @@ app.post('/api/auth/unlock', async (req, res) => {
       accessKey: serializeAccessKeyForBoss(result.key),
       kickedOtherDevice: result.kickedOtherDevice,
       deviceWarning: result.deviceWarning,
+      welcomePhrases: result.welcomePhrases,
+      fixedMemberNumber: result.fixedMemberNumber,
     });
   } catch (err: any) {
     store.addAudit(undefined, 'access_key_unlock_failed', `len=${rawCode.trim().length}`, req.ip);
+    if (err?.code === 'NEED_PASSWORD') {
+      return res.status(401).json({ success: false, needPassword: true, error: err?.message || '该固定账号需要输入密码。' });
+    }
     return res.status(401).json({ success: false, error: err?.message || '钥匙码无效或已过期。' });
   }
 });
@@ -4356,6 +4362,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     clientHistory: conversationHistory,
     requestedMaxTokens,
     pageContext: formattedPageContext,
+    companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
   const abortController = new AbortController();
@@ -5443,6 +5450,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     mode: 'voice-agent',
     clientHistory: histArray,
     pageContext: formattedPageContext,
+    companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
   const isZh = lang === 'zh' || ctx.intent.isZh;
@@ -5905,6 +5913,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     mode: 'voice-agent',
     clientHistory: histArray,
     pageContext: formattedPageContext,
+    companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
   const isZh = lang === 'zh' || ctx.intent.isZh;

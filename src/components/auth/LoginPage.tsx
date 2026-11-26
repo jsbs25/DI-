@@ -71,6 +71,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const [unlockCode, setUnlockCode] = useState('');
   const [memberName, setMemberName] = useState('');
+  // 固定账号（001/002）：解锁码之外还要输密码；解锁后先展示欢迎语
+  const [fixedPassword, setFixedPassword] = useState('');
+  const [needFixedPassword, setNeedFixedPassword] = useState(false);
+  const [welcomePhrases, setWelcomePhrases] = useState<string[] | null>(null);
+  const [pendingAuth, setPendingAuth] = useState<{ user: User; token: string } | null>(null);
+  const [phraseIdx, setPhraseIdx] = useState(0);
+
+  useEffect(() => {
+    if (!welcomePhrases || welcomePhrases.length <= 1) return;
+    const t = window.setInterval(() => setPhraseIdx((i) => (i + 1) % welcomePhrases.length), 2600);
+    return () => window.clearInterval(t);
+  }, [welcomePhrases]);
   const [bossPassword, setBossPassword] = useState('');
   const [bossPasswordConfirm, setBossPasswordConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -399,14 +411,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             code: cleanCode,
             displayName: memberName.trim() || undefined,
             deviceId: getClientDeviceId(),
+            password: needFixedPassword ? fixedPassword : undefined,
           }),
         });
         const data = await parseJsonSafe(res);
+        if (data?.needPassword) {
+          setNeedFixedPassword(true);
+          setInfoMsg(L('该固定账号需要输入密码，请输入后再解锁。', 'This fixed account requires a password.'));
+          return;
+        }
         if (res.ok && data?.success && data?.user) {
           if (data?.deviceWarning) {
             setInfoMsg(data.deviceWarning);
           }
-          completeWithTransition(data.user, data.token || '');
+          if (Array.isArray(data?.welcomePhrases) && data.welcomePhrases.length > 0) {
+            setWelcomePhrases(data.welcomePhrases);
+            setPendingAuth({ user: data.user, token: data.token || '' });
+            setPhraseIdx(0);
+          } else {
+            completeWithTransition(data.user, data.token || '');
+          }
         } else {
           setErrorMsg(data?.error || L('钥匙码无效或已过期，请核对后重试。', 'Invalid or expired unlock key.'));
         }
@@ -479,7 +503,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     !loading &&
     !isTransitioning &&
     (!isBossMode
-      ? unlockCode.trim().length >= 8
+      ? unlockCode.trim().length >= 8 && (!needFixedPassword || fixedPassword.length > 0)
       : bossPassword.length >= 6 && (!needsBossFirstSetup || bossPasswordConfirm.length >= 6));
 
   // =========================================================================
@@ -1172,6 +1196,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               />
             </label>
 
+            {needFixedPassword && (
+              <label className="block space-y-1.5">
+                <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-slate-700' : 'text-sky-100/80'}`}>
+                  <span>{L('固定账号密码', 'Fixed Account Password')}</span>
+                  <span className={`text-[11px] font-normal ${isLight ? 'text-slate-500' : 'text-sky-200/55'}`}>{L('001 / 002 专属', 'For 001 / 002')}</span>
+                </span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={fixedPassword}
+                  onChange={(e) => setFixedPassword(e.target.value)}
+                  disabled={loading}
+                  placeholder={L('请输入密码', 'Enter password')}
+                  className={`w-full h-11 rounded-xl border px-3.5 text-sm outline-none transition disabled:opacity-50 ${
+                    isLight
+                      ? 'border-rose-200 bg-rose-50/70 text-slate-900 placeholder:text-slate-400 focus:border-rose-400 focus:ring-2 focus:ring-rose-500/15'
+                      : 'border-rose-300/25 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-rose-300 focus:ring-2 focus:ring-rose-400/20'
+                  }`}
+                />
+              </label>
+            )}
+
             <label className="block space-y-1.5">
               <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-slate-700' : 'text-sky-100/80'}`}>
                 <span>{L('您的称呼（选填）', 'Display Name (optional)')}</span>
@@ -1222,6 +1269,32 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </span>
           </div>
         </div>
+
+        {welcomePhrases && pendingAuth && (
+          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-[#040b18]/96 px-6 text-center backdrop-blur-xl">
+            <div key={phraseIdx} className="max-w-[520px] text-[26px] font-semibold leading-relaxed text-rose-100 sm:text-[32px]">
+              {welcomePhrases[phraseIdx % welcomePhrases.length]}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {welcomePhrases.map((_, i) => (
+                <span key={i} className={`h-1.5 rounded-full transition-all ${i === phraseIdx % welcomePhrases.length ? 'w-5 bg-rose-300' : 'w-1.5 bg-rose-300/35'}`} />
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const auth = pendingAuth;
+                setWelcomePhrases(null);
+                setPendingAuth(null);
+                if (auth) completeWithTransition(auth.user, auth.token);
+              }}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-rose-400 to-pink-300 px-6 text-sm font-semibold text-slate-950 shadow-[0_8px_28px_rgba(251,113,133,0.4)] transition hover:brightness-110 cursor-pointer"
+            >
+              <span>{L('进入庭院', 'Enter the Garden')}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {onOpenBrand && (
           <div className="mt-5 flex justify-center">

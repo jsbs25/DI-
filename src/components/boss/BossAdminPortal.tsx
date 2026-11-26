@@ -674,7 +674,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
         <div className={`rounded-lg border px-3 py-2.5 ${t.subCard}`}>
           <div className={`text-[11px] ${t.muted}`}>{L('当前管理员', 'Signed In Administrator')}</div>
           <div className={`mt-0.5 truncate font-mono text-xs font-semibold tabular-nums ${t.accentText}`}>
-            NO. {currentUser.memberNumber || currentUser.earthId || '00001'}
+            {currentUser.memberNumber || currentUser.earthId ? `NO. ${currentUser.memberNumber || currentUser.earthId}` : 'BOSS'}
           </div>
           <div className={`mt-1 text-[11px] ${t.muted}`}>
             {L('权限等级：Boss 总控全局治理（账号隐私保护）', 'Role: Sovereign Boss (Protected ID)')}
@@ -1268,12 +1268,12 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-2">
                                   <span className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${u.isBoss ? (isLight ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-amber-400/40 bg-amber-500/15 text-amber-200') : (isLight ? 'border-slate-200 bg-slate-100 text-slate-700' : 'border-slate-700 bg-slate-800 text-slate-200')}`}>
-                                    {u.memberNumber || u.earthId || (u.isBoss ? '00001' : '—')}
+                                    {u.memberNumber || u.earthId || (u.isBoss ? 'BOSS' : '—')}
                                   </span>
                                   <span className={`font-medium ${t.heading}`}>{u.displayName || u.username}</span>
                                 </div>
                                 <div className={`mt-0.5 text-[11px] font-mono tabular-nums ${t.muted}`}>
-                                  NO. {u.memberNumber || u.earthId || u.id}
+                                  {u.isBoss ? 'BOSS' : `NO. ${u.memberNumber || u.earthId || u.id}`}
                                   {!u.isBoss && u.email ? ` · ${u.email}` : ''}
                                 </div>
                               </td>
@@ -1287,7 +1287,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                                 )}
                                 {u.accessExpiresAt && (
                                   <div className={`text-[11px] tabular-nums ${t.muted}`}>
-                                    {L('到期 ', 'Exp ')}{formatDateTime(u.accessExpiresAt)}
+                                    {new Date(u.accessExpiresAt).getFullYear() >= 9999
+                                      ? L('永久账号', 'Permanent')
+                                      : `${L('到期 ', 'Exp ')}${formatDateTime(u.accessExpiresAt)}`}
                                   </div>
                                 )}
                               </td>
