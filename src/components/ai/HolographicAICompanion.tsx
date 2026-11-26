@@ -2336,7 +2336,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                   className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer transition hover:scale-105 active:scale-95"
                 >
-                  <CompanionAvatar edition={companionEdition} size={58} phase="idle" outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking />
+                  <CompanionAvatar edition={companionEdition} size={58} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking />
                 </button>
               ) : (
                 <div
@@ -2359,7 +2359,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                       className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
                     >
-                      <CompanionAvatar edition={companionEdition} size={58} phase="idle" outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking />
+                      <CompanionAvatar edition={companionEdition} size={58} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking />
                     </button>
                   </div>
                 </div>
@@ -2518,7 +2518,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={40} phase={cheerSpeaking ? 'speaking' : phase} outfitKey={companionLife.outfitKey} activity={companionLife.activity} />
+                    <CompanionAvatar edition={companionEdition} size={40} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -2620,7 +2620,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : phase} outfitKey={companionLife.outfitKey} activity={companionLife.activity} />
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${

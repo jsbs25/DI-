@@ -19,7 +19,6 @@ import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
-import { LiveCompanion } from '../ai/LiveCompanion.tsx';
 import { getCompanionEdition } from '../ai/companionEditions.ts';
 
 interface LoginPageProps {
@@ -1463,7 +1462,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               @media (prefers-reduced-motion: reduce) { .eo-login-shake, .eo-login-bubble, .eo-login-hop { animation: none; } }
             `}</style>
             <div className="eo-login-hop">
-              <LiveCompanion edition={loginEdition} size={170} phase={greetSpeaking ? 'speaking' : 'idle'} />
+              <CompanionAvatar edition={loginEdition} size={170} phase={greetSpeaking ? 'speaking' : 'idle'} />
             </div>
             <div
               key={errorMsg ? `err-${errorMsg}` : greetIdx}
