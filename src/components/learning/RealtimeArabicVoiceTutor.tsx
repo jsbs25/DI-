@@ -353,6 +353,12 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
   const wsRef = useRef<WebSocket | null>(null);
   const audioClientRef = useRef<AudioLiveClient | null>(null);
   const recognitionRef = useRef<any>(null);
+  // Fallback 语音识别「等用户说完」状态机：连续聆听，停顿满 1.2 秒才提交，绝不抢话
+  const fallbackWantListeningRef = useRef<boolean>(false);
+  const fallbackSubmittedRef = useRef<boolean>(false);
+  const fallbackSilenceTimerRef = useRef<number | null>(null);
+  const fallbackTranscriptRef = useRef<string>('');
+  const finishFallbackUtteranceRef = useRef<() => void>(() => {});
   const liveUserTextRef = useRef<string>('');
   const liveTutorTextRef = useRef<string>('');
   const dropAudioUntilRef = useRef<number>(0);
@@ -857,6 +863,12 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       audioClientRef.current = null;
     }
 
+    fallbackWantListeningRef.current = false;
+    fallbackSubmittedRef.current = true;
+    if (fallbackSilenceTimerRef.current) {
+      window.clearTimeout(fallbackSilenceTimerRef.current);
+      fallbackSilenceTimerRef.current = null;
+    }
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onend = null;
@@ -1410,7 +1422,47 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     ]
   );
 
+  // 用户说完一句话（停顿满 1.2 秒或手动点「说完了」）后才提交，绝不抢话
+  const finishFallbackUtterance = useCallback(() => {
+    if (fallbackSubmittedRef.current) return;
+    fallbackSubmittedRef.current = true;
+    fallbackWantListeningRef.current = false;
+    if (fallbackSilenceTimerRef.current) {
+      window.clearTimeout(fallbackSilenceTimerRef.current);
+      fallbackSilenceTimerRef.current = null;
+    }
+    clearSpeculateTimer();
+    const rec = recognitionRef.current;
+    if (rec) {
+      try {
+        rec.onend = null;
+        rec.onerror = null;
+        rec.stop();
+      } catch {}
+      recognitionRef.current = null;
+    }
+    setFallbackListening(false);
+    const text = fallbackTranscriptRef.current.trim();
+    fallbackTranscriptRef.current = '';
+    setLiveUserDraft('');
+    if (text) {
+      void sendFallbackTurn(text, true);
+    } else {
+      setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+    }
+  }, [clearSpeculateTimer, sendFallbackTurn]);
+
+  useEffect(() => {
+    finishFallbackUtteranceRef.current = finishFallbackUtterance;
+  }, [finishFallbackUtterance]);
+
   const startBrowserSpeechRecognition = useCallback(() => {
+    // 正在聆听时再点一次 = 「说完了」，立刻发送当前这句
+    if (fallbackWantListeningRef.current) {
+      finishFallbackUtteranceRef.current();
+      return;
+    }
+
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
       setNotice(
@@ -1424,8 +1476,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
     if (recognitionRef.current) {
       try {
+        recognitionRef.current.onend = null;
         recognitionRef.current.stop();
       } catch {}
+      recognitionRef.current = null;
     }
 
     // Unlock WebAudio 24kHz PCM playback + pre-warm WebSocket inside user gesture!
@@ -1439,19 +1493,32 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
     const rec = new SpeechRec();
     rec.lang = langPreset.speechLocale;
-    rec.continuous = false;
+    // 连续聆听：用户中途停顿思考不会被切断，等停顿满 1.2 秒才判定说完
+    rec.continuous = true;
     rec.interimResults = true;
     recognitionRef.current = rec;
 
+    fallbackWantListeningRef.current = true;
+    fallbackSubmittedRef.current = false;
+    fallbackTranscriptRef.current = '';
     let finalTranscript = '';
-    let latestCombinedTranscript = '';
     setFallbackListening(true);
     setStatus('listening');
     setNotice(
       isZh
-        ? `正在温柔倾听你说${langPreset.nameZh}…话音刚落就会秒级用真人声音暖心回应你`
-        : `Listening to your ${langPreset.nativeName} gently...`
+        ? `正在认真听你说${langPreset.nameZh}，慢慢说不着急…说完停顿一下我就会回应你，也可以点「说完了」立刻发送`
+        : `Listening to your ${langPreset.nativeName} — take your time, I will reply after you finish...`
     );
+
+    const armSilenceTimer = () => {
+      if (fallbackSilenceTimerRef.current) {
+        window.clearTimeout(fallbackSilenceTimerRef.current);
+      }
+      fallbackSilenceTimerRef.current = window.setTimeout(() => {
+        fallbackSilenceTimerRef.current = null;
+        finishFallbackUtteranceRef.current();
+      }, 1200);
+    };
 
     rec.onresult = (event: any) => {
       let interim = '';
@@ -1464,8 +1531,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
         }
       }
       const combined = (finalTranscript + interim).trim();
-      latestCombinedTranscript = combined;
+      fallbackTranscriptRef.current = combined;
       setLiveUserDraft(combined);
+      // 每次有新识别结果就重置静默计时：停顿满 1.2 秒才提交
+      if (combined) armSilenceTimer();
       // PREDICTIVE PRE-GENERATION: Start preparing the AI friend's opening response & 24kHz PCM voice
       // WHILE the learner is still finishing their sentence!
       if (combined.length >= 5) {
@@ -1473,27 +1542,37 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       }
     };
 
-    rec.onerror = () => {
+    rec.onerror = (event: any) => {
+      const err = String(event?.error || '');
+      // no-speech / aborted 是连续模式下的常态，交给 onend 自动续听，不算失败
+      if (err === 'no-speech' || err === 'aborted') return;
+      fallbackWantListeningRef.current = false;
+      if (fallbackSilenceTimerRef.current) {
+        window.clearTimeout(fallbackSilenceTimerRef.current);
+        fallbackSilenceTimerRef.current = null;
+      }
       clearSpeculateTimer();
       setFallbackListening(false);
       setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
     };
 
     rec.onend = () => {
-      clearSpeculateTimer();
-      setFallbackListening(false);
-      const text = (finalTranscript || latestCombinedTranscript).trim();
-      setLiveUserDraft('');
-      if (text) {
-        void sendFallbackTurn(text, true);
-      } else {
-        setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+      // 浏览器会自动结束一轮识别；用户还没说完就自动续听，直到停顿判定或手动发送
+      if (fallbackWantListeningRef.current && !fallbackSubmittedRef.current) {
+        try {
+          rec.start();
+          return;
+        } catch {}
+      }
+      if (!fallbackSubmittedRef.current) {
+        finishFallbackUtteranceRef.current();
       }
     };
 
     try {
       rec.start();
     } catch {
+      fallbackWantListeningRef.current = false;
       setFallbackListening(false);
       setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
     }
@@ -1506,7 +1585,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     langPreset.nativeName,
     langPreset.speechLocale,
     schedulePredictiveSpeculation,
-    sendFallbackTurn,
   ]);
 
   const startLiveSession = useCallback(async () => {
@@ -1992,12 +2070,12 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                           fallbackListening ? 'bg-rose-500 hover:bg-rose-400' : 'bg-sky-600 hover:bg-sky-500'
                         }`}
                       >
-                        {fallbackListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        {fallbackListening ? <Send className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                         <span>
                           {fallbackListening
                             ? isZh
-                              ? '正在听你说…'
-                              : 'Listening...'
+                              ? '说完了，发送'
+                              : 'Done — Send'
                             : isZh
                             ? `开口说${langPreset.nameZh}`
                             : 'Speak Now'}

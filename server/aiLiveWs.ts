@@ -455,9 +455,10 @@ export function attachAiLiveWs(
                 ? {
                     disabled: false,
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-                    prefixPaddingMs: 120,
-                    silenceDurationMs: 280,
+                    // 教学对话要耐心等学员把一句话说完：静默满 1 秒才判定说完，避免抢话
+                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                    prefixPaddingMs: 200,
+                    silenceDurationMs: 1000,
                   }
                 : {
                     disabled: false,
