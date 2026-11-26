@@ -41,6 +41,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
   const [hopping, setHopping] = useState(false);
+  const [tilt, setTilt] = useState(0);
   const speaking = phase === 'speaking';
   const thinking = phase === 'thinking';
   const sleeping = activity === 'sleep' && !speaking;
@@ -76,6 +77,33 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const t = window.setInterval(() => setActFrame((f) => (f + 1) % total), ms);
     return () => window.clearInterval(t);
   }, [behaviorActive, behavior]);
+
+  // 空闲小动作：偶尔歪一下头，像活人一样有小动作（CSS transition 平滑，不每帧 setState）
+  useEffect(() => {
+    if (sleeping || eating || speaking || behaviorActive) {
+      setTilt(0);
+      return;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let alive = true;
+    let t1 = 0;
+    let t2 = 0;
+    const loop = () => {
+      t1 = window.setTimeout(() => {
+        if (!alive) return;
+        setTilt((Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 2));
+        t2 = window.setTimeout(() => { if (alive) setTilt(0); }, 1400 + Math.random() * 1000);
+        loop();
+      }, 9000 + Math.random() * 9000);
+    };
+    loop();
+    return () => {
+      alive = false;
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      setTilt(0);
+    };
+  }, [sleeping, eating, speaking, behaviorActive]);
   const faceRef = useRef<FaceFrame>('neutral');
   faceRef.current = face;
 
@@ -91,22 +119,47 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
     if (speaking) {
-      // 说话：嘴巴开合
+      // 说话：嘴巴开合节奏有快有慢，偶尔停顿分句，说话时也会自然眨眼
       let open = false;
+      let blinking = false;
       const tick = () => {
-        open = !open;
-        setFace(open ? 'talk' : 'neutral');
-        later(tick, rand(120, 190));
+        if (blinking) {
+          setFace('blink');
+        } else {
+          open = !open;
+          setFace(open ? 'talk' : 'neutral');
+        }
+        const pause = !open && Math.random() < 0.14;
+        later(tick, pause ? rand(320, 560) : rand(95, 240));
       };
       tick();
+      const speakBlink = () => {
+        later(() => {
+          blinking = true;
+          setFace('blink');
+          later(() => { blinking = false; }, 130);
+          speakBlink();
+        }, rand(2400, 5200));
+      };
+      speakBlink();
     } else {
       setFace('neutral');
-      // 眨眼
+      // 眨眼（偶尔连眨两次，更像真人）
+      const blinkOnce = (done?: () => void) => {
+        setFace('blink');
+        later(() => {
+          if (faceRef.current === 'blink') setFace('neutral');
+          done?.();
+        }, 140);
+      };
       const blinkLoop = () => {
         later(() => {
           if (faceRef.current === 'neutral') {
-            setFace('blink');
-            later(() => { if (faceRef.current === 'blink') setFace('neutral'); }, 150);
+            blinkOnce(() => {
+              if (Math.random() < 0.25) {
+                later(() => { if (faceRef.current === 'neutral') blinkOnce(); }, 110);
+              }
+            });
           }
           blinkLoop();
         }, rand(2200, 5200));
@@ -138,17 +191,27 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         }, rand(26000, 42000));
       };
       waveLoop();
-      // 目光自由游走：他是自由自在的人，不用一直盯着屏幕
+      // 目光自由游走：他是自由自在的人，不用一直盯着屏幕；偶尔连着看两个方向
       const gazeLoop = () => {
         later(() => {
           if (faceRef.current === 'neutral') {
             const dirs: FaceFrame[] = ['lookLeft', 'lookRight', 'lookUp'];
             const dir = dirs[Math.floor(Math.random() * dirs.length)];
             setFace(dir);
-            later(() => { if (faceRef.current === dir) setFace('neutral'); }, rand(1200, 2600));
+            later(() => {
+              if (faceRef.current !== dir) return;
+              if (Math.random() < 0.3) {
+                const rest = dirs.filter((d) => d !== dir);
+                const dir2 = rest[Math.floor(Math.random() * rest.length)];
+                setFace(dir2);
+                later(() => { if (faceRef.current === dir2) setFace('neutral'); }, rand(1000, 2200));
+              } else {
+                setFace('neutral');
+              }
+            }, rand(1200, 2600));
           }
           gazeLoop();
-        }, rand(4000, 9000));
+        }, rand(3500, 8000));
       };
       gazeLoop();
     }
@@ -213,17 +276,19 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     >
       <style>{`
         @keyframes eo-alive-idle-kf {
-          0%, 100% { transform: translateY(0) rotate(-2deg) scale(1, 1); }
-          18% { transform: translateY(-4%) rotate(2deg) scale(1.03, 0.97); }
-          36% { transform: translateY(1%) rotate(-1.6deg) scale(0.97, 1.03); }
-          54% { transform: translateY(-6.5%) rotate(2.4deg) scale(1.04, 0.96); }
-          64% { transform: translateY(1.2%) rotate(-2deg) scale(0.965, 1.035); }
-          82% { transform: translateY(-3%) rotate(1.4deg) scale(1.015, 0.985); }
+          0%, 100% { transform: translateY(0) rotate(-1.1deg); }
+          25% { transform: translateY(-2.2%) rotate(0.7deg); }
+          50% { transform: translateY(-0.6%) rotate(1.2deg); }
+          75% { transform: translateY(-2.8%) rotate(-0.5deg); }
+        }
+        @keyframes eo-alive-breath-kf {
+          0%, 100% { transform: scale(1, 1); }
+          50% { transform: scale(1.014, 0.99); }
         }
         @keyframes eo-alive-talk-kf {
           0%, 100% { transform: translateY(0) scale(1, 1); }
-          30% { transform: translateY(-6%) scale(1.04, 0.965); }
-          60% { transform: translateY(1%) scale(0.975, 1.03); }
+          35% { transform: translateY(-3.2%) scale(1.02, 0.985); }
+          65% { transform: translateY(0.6%) scale(0.99, 1.012); }
         }
         @keyframes eo-alive-hop-kf {
           0% { transform: translateY(0) rotate(0deg) scale(1, 1); }
@@ -271,7 +336,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           82% { opacity: 0.9; }
           100% { opacity: 0; transform: translate(-4px, -120%) rotate(-6deg) scale(1.1); }
         }
-        .eo-alive-idle { animation: eo-alive-idle-kf 3.4s ease-in-out infinite; }
+        .eo-alive-idle { animation: eo-alive-idle-kf 5.2s ease-in-out infinite; }
+        .eo-alive-breath { animation: eo-alive-breath-kf 3.8s ease-in-out infinite; transform-origin: 50% 88%; }
+        .eo-alive-tilt { transition: transform 0.7s cubic-bezier(0.34, 1.2, 0.64, 1); transform-origin: 50% 28%; }
         .eo-alive-talk { animation: eo-alive-talk-kf 0.62s ease-in-out infinite; }
         .eo-alive-hop { animation: eo-alive-hop-kf 0.9s ease-in-out 1; }
         .eo-alive-walk { animation: eo-alive-walk-kf 0.88s ease-in-out infinite; }
@@ -284,7 +351,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         .eo-alive-note { animation: eo-note-float-kf 2.2s ease-in-out infinite; }
         .eo-alive-face { transition: opacity 0.07s linear; }
         @media (prefers-reduced-motion: reduce) {
-          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-dance, .eo-alive-study, .eo-alive-ring, .eo-alive-zzz, .eo-alive-note { animation: none; }
+          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-dance, .eo-alive-study, .eo-alive-ring, .eo-alive-zzz, .eo-alive-note, .eo-alive-breath { animation: none; }
+          .eo-alive-tilt { transition: none; }
         }
       `}</style>
       {thinking && (
@@ -329,6 +397,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           ))}
         </>
       )}
+      <span className="eo-alive-tilt block h-full w-full" style={{ transform: `rotate(${tilt}deg)` }}>
+      <span className="eo-alive-breath relative block h-full w-full">
       {!imgFailed ? (
         behaviorActive ? (
           <span className={`${animClass} relative block h-full w-full`}>
@@ -379,6 +449,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           {edition.name.slice(0, 1)}
         </span>
       )}
+      </span>
+      </span>
     </span>
   );
 };
