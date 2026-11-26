@@ -49,6 +49,25 @@ import {
 export const BOSS_ACCOUNT_ID = '3218884729';
 export const BOSS_EMAIL = '3218884729@qq.com';
 export const BOSS_PUBLIC_NUMBER = '00001';
+
+// 永久账号：会员编号 00001（Boss 本人）与 00002 永不过期。
+export const PERMANENT_MEMBER_NUMBERS = new Set(['00001', '00002']);
+export const PERMANENT_EXPIRES_AT = '9999-12-31T00:00:00.000Z';
+
+export function isPermanentMemberNumber(memberNumber?: string | null): boolean {
+  return PERMANENT_MEMBER_NUMBERS.has(String(memberNumber || '').trim());
+}
+
+export function isPermanentUserRecord(user: any): boolean {
+  if (!user) return false;
+  if (isBossUser(user)) return true;
+  return isPermanentMemberNumber(user.memberNumber || user.earthId);
+}
+
+export function isPermanentKeyRecord(key: any): boolean {
+  if (!key) return false;
+  return isPermanentMemberNumber(key.boundMemberNumber);
+}
 export const BOSS_USER_ID = 'user_boss_00001';
 const LEGACY_BOSS_USER_ID = 'user_boss_3218884729';
 const BOSS_PASSWORD_REVISION = 'v2026_boss_rev2';
@@ -1603,6 +1622,25 @@ class DataStore {
     }
     const baseNext = Number.isFinite(this.nextEarthSequence) && this.nextEarthSequence < 100000 ? this.nextEarthSequence : 2;
     this.nextEarthSequence = Math.max(baseNext, maxSeq + 1, 2);
+    this.applyPermanentMemberships();
+  }
+
+  // 永久账号（00001/00002）：用户与所绑钥匙码的到期时间统一置为永久。
+  private applyPermanentMemberships() {
+    for (const u of this.users) {
+      if (isPermanentUserRecord(u)) {
+        (u as any).accessExpiresAt = PERMANENT_EXPIRES_AT;
+      }
+    }
+    for (const k of this.accessKeys) {
+      const boundUser = k.boundUserId ? this.users.find(x => x.id === k.boundUserId) : null;
+      if (isPermanentKeyRecord(k) || (boundUser && isPermanentUserRecord(boundUser))) {
+        k.expiresAt = PERMANENT_EXPIRES_AT;
+        if (!k.boundMemberNumber && boundUser) {
+          k.boundMemberNumber = (boundUser as any).memberNumber || (boundUser as any).earthId;
+        }
+      }
+    }
   }
 
   getFirstRegisteredUserId(): string | null {
@@ -2070,11 +2108,12 @@ class DataStore {
         this.sessions.delete(token);
         return null;
       }
-      if (key.expiresAt && Date.now() > new Date(key.expiresAt).getTime()) {
+      const permanent = isPermanentUserRecord(u) || isPermanentKeyRecord(key);
+      if (!permanent && key.expiresAt && Date.now() > new Date(key.expiresAt).getTime()) {
         this.sessions.delete(token);
         return null;
       }
-      u.accessExpiresAt = key.expiresAt;
+      u.accessExpiresAt = permanent ? PERMANENT_EXPIRES_AT : key.expiresAt;
       u.accessKeyDuration = key.duration;
     }
     return u;
@@ -2639,7 +2678,11 @@ class DataStore {
     }
 
     const nowMs = Date.now();
-    if (key.activatedAt && key.expiresAt) {
+    if (isPermanentKeyRecord(key)) {
+      // 永久账号的钥匙码永不过期
+      if (!key.activatedAt) key.activatedAt = new Date(nowMs).toISOString();
+      key.expiresAt = PERMANENT_EXPIRES_AT;
+    } else if (key.activatedAt && key.expiresAt) {
       if (nowMs > new Date(key.expiresAt).getTime()) {
         throw new Error('该钥匙码已过期，请联系 Boss 获取新的解锁码。');
       }
@@ -2741,6 +2784,10 @@ class DataStore {
     key.boundUserId = user.id;
     key.boundDisplayName = user.displayName;
     key.boundMemberNumber = user.memberNumber || user.earthId;
+    if (isPermanentUserRecord(user)) {
+      key.expiresAt = PERMANENT_EXPIRES_AT;
+      user.accessExpiresAt = PERMANENT_EXPIRES_AT;
+    }
     key.lastUsedAt = new Date(nowMs).toISOString();
     key.usageCount = (key.usageCount || 0) + 1;
 

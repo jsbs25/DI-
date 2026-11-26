@@ -1287,7 +1287,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                                 )}
                                 {u.accessExpiresAt && (
                                   <div className={`text-[11px] tabular-nums ${t.muted}`}>
-                                    {L('到期 ', 'Exp ')}{formatDateTime(u.accessExpiresAt)}
+                                    {new Date(u.accessExpiresAt).getFullYear() >= 9999
+                                      ? L('永久账号', 'Permanent')
+                                      : `${L('到期 ', 'Exp ')}${formatDateTime(u.accessExpiresAt)}`}
                                   </div>
                                 )}
                               </td>

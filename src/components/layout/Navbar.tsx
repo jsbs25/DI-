@@ -470,7 +470,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                             ? 'NO. 00001 · 主控账号'
                             : `NO. ${currentUser.memberNumber || currentUser.earthId || '00002'}${
                                 currentUser.accessExpiresAt
-                                  ? ` · ${lang === 'en' ? 'Valid until' : '有效期至'} ${new Date(currentUser.accessExpiresAt).toLocaleDateString()}`
+                                  ? new Date(currentUser.accessExpiresAt).getFullYear() >= 9999
+                                    ? ` · ${lang === 'en' ? 'Permanent' : '永久账号'}`
+                                    : ` · ${lang === 'en' ? 'Valid until' : '有效期至'} ${new Date(currentUser.accessExpiresAt).toLocaleDateString()}`
                                   : ''
                               }`}
                         </span>
