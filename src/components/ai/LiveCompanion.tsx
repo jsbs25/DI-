@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import type { CompanionEdition } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 
-// 活体伴侣：不是图片，是用 SVG 画出来、能动的角色。
-// 会眨眼、眼珠转、呼吸、说话时嘴动、走路时摆腿摆手、吃饭嚼、睡觉闭眼冒 Zzz，
-// 还会偶尔调皮地眨一只眼吐舌头。换装 = 换衣服颜色与配件（雨伞/围巾/耳罩/睡衣）。
+// 活体伴侣：按设计图的样子用 SVG 画出来、能动的角色（不是图片）。
+// 晓晓：沙金色头巾（月牙别针）、黄色连帽衫（星星贴）、大眼睛长睫毛、雀斑、调皮眨眼吐舌。
+// 成成：胖胖圆脸、反戴鸭舌帽、橙色连帽衫、调皮眨眼吐舌。
+// 会眨眼、眼珠转、呼吸、说话嘴动、走路摆腿、吃饭嚼、睡觉闭眼冒 Zzz；换装换色+配件。
 
 interface LiveCompanionProps {
   edition: CompanionEdition;
@@ -41,6 +42,8 @@ const PALETTES: Record<string, Partial<Record<CompanionOutfitKey, Palette>>> = {
   },
 };
 
+const OUTLINE = 'rgba(96,64,32,0.28)';
+
 export const LiveCompanion: React.FC<LiveCompanionProps> = ({
   edition,
   size = 40,
@@ -55,8 +58,8 @@ export const LiveCompanion: React.FC<LiveCompanionProps> = ({
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
   const palette = (PALETTES[edition.id] ?? PALETTES.xiaoxiao)[outfitKey] ?? (PALETTES[edition.id] ?? PALETTES.xiaoxiao).base!;
+  const uid = edition.id;
 
-  // 调皮时刻：每 8-14 秒眨一只眼吐一下舌头
   const [playful, setPlayful] = useState(false);
   useEffect(() => {
     if (sleeping) return;
@@ -65,18 +68,18 @@ export const LiveCompanion: React.FC<LiveCompanionProps> = ({
     const cycle = () => {
       onTimer = window.setTimeout(() => {
         setPlayful(true);
-        offTimer = window.setTimeout(() => { setPlayful(false); cycle(); }, 1400);
-      }, 8000 + Math.random() * 6000);
+        offTimer = window.setTimeout(() => { setPlayful(false); cycle(); }, 1500);
+      }, 7000 + Math.random() * 6000);
     };
     cycle();
     return () => { window.clearTimeout(onTimer); window.clearTimeout(offTimer); };
   }, [sleeping]);
 
-  const skin = isXiaoxiao ? '#F6C9A0' : '#F8D2AE';
-  const eyeColor = isXiaoxiao ? '#6B4226' : '#3B2F2F';
-  const hijab = '#E8C88A';
-  const hijabDark = '#D9B26E';
+  const skin = isXiaoxiao ? '#F7CD9F' : '#F9D5B0';
+  const skinShade = isXiaoxiao ? '#EFB98A' : '#F2C294';
+  const eyeColor = isXiaoxiao ? '#7A4A21' : '#43302B';
   const capColor = outfitKey === 'alt' ? '#F2C14E' : '#2E4A6B';
+  const capDark = outfitKey === 'alt' ? '#D9A62E' : '#223A56';
 
   const rootClass = [
     'eo-live',
@@ -86,32 +89,56 @@ export const LiveCompanion: React.FC<LiveCompanionProps> = ({
     speaking ? 'eo-live-speaking' : '',
   ].join(' ');
 
+  // 头像里用肖像取景（头+肩膀，和设计图一样），走路时才全身
+  const viewBox = walking ? '0 0 200 232' : '12 -2 176 196';
+  const height = walking ? Math.round(size * 1.16) : Math.round(size * 1.11);
+
   return (
     <svg
-      viewBox="0 0 200 230"
+      viewBox={viewBox}
       width={size}
-      height={Math.round(size * 1.15)}
+      height={height}
       className={rootClass}
       role="img"
       aria-label={edition.name}
       style={{ display: 'block', overflow: 'visible' }}
     >
+      <defs>
+        <radialGradient id={`skin-${uid}`} cx="50%" cy="38%" r="72%">
+          <stop offset="0%" stopColor="#FFE3C2" />
+          <stop offset="70%" stopColor={skin} />
+          <stop offset="100%" stopColor={skinShade} />
+        </radialGradient>
+        <linearGradient id={`hijab-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F2D492" />
+          <stop offset="55%" stopColor="#E8C88A" />
+          <stop offset="100%" stopColor="#D9B26E" />
+        </linearGradient>
+        <linearGradient id={`torso-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={palette.torso} />
+          <stop offset="100%" stopColor={palette.torsoDark} />
+        </linearGradient>
+        <radialGradient id={`cheek-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#F79D9D" stopOpacity="0.85" />
+          <stop offset="100%" stopColor="#F79D9D" stopOpacity="0" />
+        </radialGradient>
+      </defs>
       <style>{`
         .eo-live .eo-body { transform-origin: 100px 205px; animation: eo-breathe 3.2s ease-in-out infinite; }
         .eo-live-sleeping .eo-body { animation-duration: 4.6s; }
         @keyframes eo-breathe { 0%,100% { transform: scale(1,1); } 50% { transform: scale(1.015,1.03); } }
-        .eo-live .eo-head { transform-origin: 100px 105px; animation: eo-headbob 4.4s ease-in-out infinite; }
+        .eo-live .eo-head { transform-origin: 100px 108px; animation: eo-headbob 4.4s ease-in-out infinite; }
         @keyframes eo-headbob { 0%,100% { transform: rotate(-2deg) translateY(0); } 50% { transform: rotate(2deg) translateY(1.5px); } }
         .eo-live .eo-eyelid { transform-origin: center top; transform-box: fill-box; animation: eo-blink 4.3s ease-in-out infinite; }
         @keyframes eo-blink { 0%,92%,100% { transform: scaleY(0); } 95% { transform: scaleY(1); } }
         .eo-live .eo-pupils { animation: eo-look 7s ease-in-out infinite; }
-        @keyframes eo-look { 0%,100% { transform: translate(0,0); } 20% { transform: translate(-2.4px,0.4px); } 45% { transform: translate(2.4px,0.4px); } 70% { transform: translate(0,-1.4px); } }
+        @keyframes eo-look { 0%,100% { transform: translate(0,0); } 20% { transform: translate(-2.6px,0.4px); } 45% { transform: translate(2.6px,0.4px); } 70% { transform: translate(0,-1.6px); } }
         .eo-live-speaking .eo-mouth-open { transform-origin: center; transform-box: fill-box; animation: eo-talk 0.22s ease-in-out infinite alternate; }
         @keyframes eo-talk { from { transform: scaleY(0.25); } to { transform: scaleY(1.15); } }
         .eo-live-eating .eo-mouth-open { transform-origin: center; transform-box: fill-box; animation: eo-chew 0.45s ease-in-out infinite alternate; }
         @keyframes eo-chew { from { transform: scaleY(0.4); } to { transform: scaleY(0.95); } }
-        .eo-live .eo-arm-r { transform-origin: 138px 138px; }
-        .eo-live .eo-arm-l { transform-origin: 62px 138px; }
+        .eo-live .eo-arm-r { transform-origin: 140px 140px; }
+        .eo-live .eo-arm-l { transform-origin: 60px 140px; }
         .eo-live-walking .eo-leg-l { transform-origin: 84px 196px; animation: eo-step 0.55s ease-in-out infinite alternate; }
         .eo-live-walking .eo-leg-r { transform-origin: 116px 196px; animation: eo-step 0.55s ease-in-out infinite alternate-reverse; }
         @keyframes eo-step { from { transform: rotate(-17deg); } to { transform: rotate(17deg); } }
@@ -120,9 +147,9 @@ export const LiveCompanion: React.FC<LiveCompanionProps> = ({
         @keyframes eo-swing { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
         .eo-live-walking .eo-body { animation: eo-breathe 3.2s ease-in-out infinite, eo-bob 0.55s ease-in-out infinite alternate; }
         @keyframes eo-bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
-        .eo-live .eo-arm-wave { transform-origin: 138px 138px; animation: eo-wave 9s ease-in-out infinite; }
+        .eo-live .eo-arm-wave { transform-origin: 140px 140px; animation: eo-wave 9s ease-in-out infinite; }
         @keyframes eo-wave { 0%,86%,100% { transform: rotate(0deg); } 89% { transform: rotate(-38deg); } 92% { transform: rotate(-24deg); } 95% { transform: rotate(-38deg); } 98% { transform: rotate(-24deg); } }
-        .eo-live-eating .eo-spoon-arm { transform-origin: 138px 138px; animation: eo-spoon 1.1s ease-in-out infinite; }
+        .eo-live-eating .eo-spoon-arm { transform-origin: 140px 140px; animation: eo-spoon 1.1s ease-in-out infinite; }
         @keyframes eo-spoon { 0%,100% { transform: rotate(0deg); } 45% { transform: rotate(-26deg); } 70% { transform: rotate(-30deg); } }
         .eo-live .eo-steam { animation: eo-steam 1.8s ease-out infinite; }
         @keyframes eo-steam { 0% { opacity: 0; transform: translateY(3px); } 35% { opacity: 0.75; } 100% { opacity: 0; transform: translateY(-7px); } }
@@ -131,71 +158,82 @@ export const LiveCompanion: React.FC<LiveCompanionProps> = ({
         @media (prefers-reduced-motion: reduce) { .eo-live * { animation: none !important; } }
       `}</style>
 
-      {/* 雨伞（雨天） */}
       {outfitKey === 'rain' && (
         <g>
-          <path d="M100 8 Q150 8 162 44 Q150 36 140 44 Q128 34 116 44 Q104 34 92 44 Q80 34 68 44 Q56 36 38 44 Q50 8 100 8 Z" fill={isXiaoxiao ? '#F6A8C1' : '#5B8DEF'} stroke="rgba(0,0,0,0.12)" />
-          <line x1="100" y1="8" x2="100" y2="4" stroke="#8A6D3B" strokeWidth="3" strokeLinecap="round" />
-          <path d="M100 44 L100 92 q0 8 8 8" fill="none" stroke="#8A6D3B" strokeWidth="3.5" strokeLinecap="round" />
+          <path d="M100 6 Q152 6 164 44 Q152 35 141 44 Q129 33 117 44 Q105 33 93 44 Q81 33 69 44 Q57 35 36 44 Q48 6 100 6 Z" fill={isXiaoxiao ? '#F6A8C1' : '#5B8DEF'} stroke={OUTLINE} strokeWidth="1.5" />
+          <line x1="100" y1="6" x2="100" y2="1" stroke="#8A6D3B" strokeWidth="3" strokeLinecap="round" />
+          <path d="M100 44 L100 94 q0 8 8 8" fill="none" stroke="#8A6D3B" strokeWidth="3.5" strokeLinecap="round" />
         </g>
       )}
 
       <g className="eo-body">
         {/* 腿 */}
         <g className="eo-leg-l">
-          <rect x="72" y="192" width="20" height="30" rx="9" fill={palette.pants} />
-          <ellipse cx="82" cy="223" rx="13" ry="6" fill="#FFFFFF" stroke="rgba(0,0,0,0.12)" />
+          <rect x="72" y="192" width="20" height="30" rx="9" fill={palette.pants} stroke={OUTLINE} />
+          <ellipse cx="82" cy="224" rx="13" ry="6" fill="#FFFFFF" stroke={OUTLINE} />
         </g>
         <g className="eo-leg-r">
-          <rect x="108" y="192" width="20" height="30" rx="9" fill={palette.pants} />
-          <ellipse cx="118" cy="223" rx="13" ry="6" fill="#FFFFFF" stroke="rgba(0,0,0,0.12)" />
+          <rect x="108" y="192" width="20" height="30" rx="9" fill={palette.pants} stroke={OUTLINE} />
+          <ellipse cx="118" cy="224" rx="13" ry="6" fill="#FFFFFF" stroke={OUTLINE} />
         </g>
+
+        {/* 连帽衫的帽子（脑后） */}
+        <path d="M64 138 Q100 118 136 138 Q128 152 100 150 Q72 152 64 138 Z" fill={palette.torsoDark} />
 
         {/* 左臂 */}
         <g className="eo-arm-l">
-          <path d="M64 140 Q44 156 46 182 Q47 192 56 191 Q64 190 66 176 L70 148 Z" fill={palette.sleeve} />
-          <circle cx="55" cy="189" r="8" fill={skin} />
+          <path d="M62 140 Q40 158 43 184 Q45 194 55 193 Q64 192 66 178 L70 148 Z" fill={`url(#torso-${uid})`} stroke={OUTLINE} />
+          <circle cx="54" cy="191" r="8.5" fill={skin} stroke={OUTLINE} />
         </g>
 
         {/* 躯干 */}
-        <path d="M62 132 Q100 120 138 132 L144 196 Q100 208 56 196 Z" fill={palette.torso} />
-        <path d="M62 132 Q100 120 138 132 L140 152 Q100 142 60 152 Z" fill={palette.torsoDark} opacity="0.55" />
+        <path d="M60 132 Q100 119 140 132 L146 197 Q100 210 54 197 Z" fill={`url(#torso-${uid})`} stroke={OUTLINE} strokeWidth="1.5" />
+        <path d="M92 140 l-3 14 M108 140 l3 14" stroke={palette.torsoDark} strokeWidth="2.6" strokeLinecap="round" />
+        <circle cx="89" cy="156" r="2.6" fill="#FFFFFF" />
+        <circle cx="111" cy="156" r="2.6" fill="#FFFFFF" />
         {outfitKey === 'sleep' ? (
-          <g fill="#FFFFFF" opacity="0.85">
-            <path d="M84 164 l3 6 6 1 -4.5 4 1 6.5 -5.5 -3 -5.5 3 1 -6.5 -4.5 -4 6 -1 Z" />
-            <path d="M116 176 l2.4 4.8 5 .8 -3.6 3.2 .8 5.2 -4.6 -2.4 -4.6 2.4 .8 -5.2 -3.6 -3.2 5 -.8 Z" />
+          <g fill="#FFFFFF" opacity="0.9">
+            <path d="M84 166 l3 6 6 1 -4.5 4 1 6.5 -5.5 -3 -5.5 3 1 -6.5 -4.5 -4 6 -1 Z" />
+            <path d="M117 178 l2.4 4.8 5 .8 -3.6 3.2 .8 5.2 -4.6 -2.4 -4.6 2.4 .8 -5.2 -3.6 -3.2 5 -.8 Z" />
           </g>
         ) : (
           <g>
-            <rect x="84" y="172" width="32" height="20" rx="5" fill="none" stroke={palette.torsoDark} strokeWidth="2.5" />
+            <path d="M82 174 L118 174 L114 196 Q100 200 86 196 Z" fill="none" stroke={palette.torsoDark} strokeWidth="2.6" />
             {isXiaoxiao ? (
-              <path d="M124 152 l2.6 5.2 5.6 .8 -4 3.9 1 5.6 -5.2 -2.7 -5.2 2.7 1 -5.6 -4 -3.9 5.6 -.8 Z" fill="#FFF3C4" stroke="#E3A93B" strokeWidth="1.2" />
+              <g>
+                <path d="M126 154 l3 6.2 6.6 1 -4.8 4.6 1.2 6.6 -6 -3.2 -6 3.2 1.2 -6.6 -4.8 -4.6 6.6 -1 Z" fill="#FFF3C4" stroke="#E3A93B" strokeWidth="1.4" />
+                <circle cx="123.6" cy="162" r="1" fill="#8C6A1E" /><circle cx="128.4" cy="162" r="1" fill="#8C6A1E" />
+                <path d="M123.8 165 Q126 167 128.2 165" fill="none" stroke="#8C6A1E" strokeWidth="1.1" strokeLinecap="round" />
+              </g>
             ) : (
-              <circle cx="124" cy="160" r="7" fill="#FFD93B" stroke="#E3A93B" strokeWidth="1.4" />
+              <g>
+                <circle cx="126" cy="163" r="7.5" fill="#FFD93B" stroke="#E3A93B" strokeWidth="1.5" />
+                <circle cx="123.8" cy="162" r="1" fill="#8C6A1E" /><circle cx="128.2" cy="162" r="1" fill="#8C6A1E" />
+                <path d="M123.8 165.4 Q126 167.4 128.2 165.4" fill="none" stroke="#8C6A1E" strokeWidth="1.1" strokeLinecap="round" />
+              </g>
             )}
           </g>
         )}
 
-        {/* 右臂（吃饭时拿勺子，其余偶尔挥手） */}
+        {/* 右臂 */}
         <g className={eating ? 'eo-spoon-arm' : 'eo-arm-r eo-arm-wave'}>
-          <path d="M136 140 Q156 156 154 182 Q153 192 144 191 Q136 190 134 176 L130 148 Z" fill={palette.sleeve} />
-          <circle cx="145" cy="189" r="8" fill={skin} />
+          <path d="M138 140 Q160 158 157 184 Q155 194 145 193 Q136 192 134 178 L130 148 Z" fill={`url(#torso-${uid})`} stroke={OUTLINE} />
+          <circle cx="146" cy="191" r="8.5" fill={skin} stroke={OUTLINE} />
           {eating && (
             <g>
-              <line x1="145" y1="189" x2="128" y2="168" stroke="#9AA5B1" strokeWidth="3" strokeLinecap="round" />
+              <line x1="146" y1="191" x2="128" y2="168" stroke="#9AA5B1" strokeWidth="3" strokeLinecap="round" />
               <ellipse cx="126" cy="165" rx="7" ry="5" fill="#C7D0DA" transform="rotate(-38 126 165)" />
             </g>
           )}
         </g>
 
-        {/* 吃饭的碗 */}
         {eating && (
           <g>
-            <path d="M74 182 Q100 196 126 182 L120 200 Q100 208 80 200 Z" fill="#FFFFFF" stroke="rgba(0,0,0,0.14)" />
-            <ellipse cx="100" cy="182" rx="26" ry="6" fill={isXiaoxiao ? '#F7D774' : '#FFFFFF'} stroke="rgba(0,0,0,0.1)" />
-            <path className="eo-steam" d="M90 172 q3 -6 0 -11" fill="none" stroke="#B8C4CE" strokeWidth="2.4" strokeLinecap="round" />
-            <path className="eo-steam" style={{ animationDelay: '0.6s' }} d="M102 172 q3 -6 0 -11" fill="none" stroke="#B8C4CE" strokeWidth="2.4" strokeLinecap="round" />
-            <path className="eo-steam" style={{ animationDelay: '1.2s' }} d="M112 172 q3 -6 0 -11" fill="none" stroke="#B8C4CE" strokeWidth="2.4" strokeLinecap="round" />
+            <path d="M72 184 Q100 199 128 184 L121 203 Q100 211 79 203 Z" fill="#FFFFFF" stroke={OUTLINE} />
+            <ellipse cx="100" cy="184" rx="28" ry="6.5" fill={isXiaoxiao ? '#F7D774' : '#FFFFFF'} stroke={OUTLINE} />
+            <path className="eo-steam" d="M89 174 q3 -6 0 -11" fill="none" stroke="#B8C4CE" strokeWidth="2.4" strokeLinecap="round" />
+            <path className="eo-steam" style={{ animationDelay: '0.6s' }} d="M101 174 q3 -6 0 -11" fill="none" stroke="#B8C4CE" strokeWidth="2.4" strokeLinecap="round" />
+            <path className="eo-steam" style={{ animationDelay: '1.2s' }} d="M112 174 q3 -6 0 -11" fill="none" stroke="#B8C4CE" strokeWidth="2.4" strokeLinecap="round" />
           </g>
         )}
 
@@ -203,110 +241,112 @@ export const LiveCompanion: React.FC<LiveCompanionProps> = ({
         <g className="eo-head">
           {isXiaoxiao ? (
             <g>
-              <path d="M100 18 C58 18 42 52 44 88 C45 118 58 140 100 142 C142 140 155 118 156 88 C158 52 142 18 100 18 Z" fill={hijab} />
-              <path d="M100 30 C68 30 55 56 56 86 C57 110 68 128 100 130 C132 128 143 110 144 86 C145 56 132 30 100 30 Z" fill={hijabDark} opacity="0.5" />
-              <circle cx="100" cy="84" r="40" fill={skin} />
-              <path d="M138 58 q7 6 2 13 q-6 -2 -7 -8 q0 -4 5 -5 Z" fill="#FFF3C4" stroke="#E3A93B" strokeWidth="1" />
+              <path d="M100 12 C54 12 38 50 40 90 C41 124 56 148 100 150 C144 148 159 124 160 90 C162 50 146 12 100 12 Z" fill={`url(#hijab-${uid})`} stroke={OUTLINE} strokeWidth="1.5" />
+              <path d="M100 24 C64 24 51 54 52 88 C53 116 66 136 100 138 C134 136 147 116 148 88 C149 54 136 24 100 24 Z" fill="#D9B26E" opacity="0.45" />
+              <path d="M52 74 Q58 44 84 30 M148 74 Q142 44 116 30" fill="none" stroke="#C9A254" strokeWidth="2.2" opacity="0.6" strokeLinecap="round" />
+              <circle cx="100" cy="86" r="43" fill={`url(#skin-${uid})`} />
+              <path d="M100 43 C76 43 61 60 58 84 C64 62 80 52 100 52 C120 52 136 62 142 84 C139 60 124 43 100 43 Z" fill="#E8C88A" />
+              <path d="M141 60 q8 7 2 15 q-7 -2 -8 -9 q0 -5 6 -6 Z" fill="#FFF3C4" stroke="#D9A62E" strokeWidth="1.2" />
             </g>
           ) : (
             <g>
-              <circle cx="100" cy="82" r="42" fill={skin} />
-              <path d="M62 66 Q66 38 100 36 Q134 38 138 66 Q120 52 100 54 Q80 52 62 66 Z" fill="#3B2F2F" />
-              <path d="M100 30 q4 -10 12 -11 q-2 8 -8 12 Z" fill="#3B2F2F" />
-              <path d="M58 62 Q60 34 100 32 Q140 34 142 62 L128 58 Q100 48 72 58 Z" fill={capColor} />
-              <path d="M142 58 Q162 54 168 62 Q156 70 140 66 Z" fill={capColor} />
-              <circle cx="100" cy="33" r="4.5" fill={capColor} />
+              <ellipse cx="100" cy="86" rx="46" ry="44" fill={`url(#skin-${uid})`} />
+              <path d="M58 72 Q62 40 100 38 Q138 40 142 72 Q122 56 100 58 Q78 56 58 72 Z" fill="#3B2F2F" />
+              <path d="M100 32 q4 -11 13 -12 q-2 9 -9 13 Z" fill="#3B2F2F" />
+              <path d="M56 66 Q58 34 100 32 Q142 34 144 66 L129 61 Q100 50 71 61 Z" fill={capColor} stroke={OUTLINE} strokeWidth="1.5" />
+              <path d="M144 61 Q166 56 173 65 Q160 74 142 69 Z" fill={capDark} stroke={OUTLINE} strokeWidth="1.5" />
+              <circle cx="100" cy="33" r="5" fill={capDark} />
+              <path d="M100 34 L100 56 M74 38 Q86 48 88 58 M126 38 Q114 48 112 58" stroke={capDark} strokeWidth="1.8" fill="none" opacity="0.7" />
             </g>
           )}
 
-          {/* 冷天耳罩 */}
           {outfitKey === 'cold' && (
             <g>
-              <path d="M56 74 Q100 30 144 74" fill="none" stroke={isXiaoxiao ? '#E88CA9' : '#C0392B'} strokeWidth="5" />
-              <circle cx="56" cy="80" r="11" fill={isXiaoxiao ? '#F6A8C1' : '#E74C3C'} />
-              <circle cx="144" cy="80" r="11" fill={isXiaoxiao ? '#F6A8C1' : '#E74C3C'} />
+              <path d="M54 76 Q100 28 146 76" fill="none" stroke={isXiaoxiao ? '#E88CA9' : '#C0392B'} strokeWidth="5" />
+              <circle cx="54" cy="83" r="12" fill={isXiaoxiao ? '#F6A8C1' : '#E74C3C'} stroke={OUTLINE} />
+              <circle cx="146" cy="83" r="12" fill={isXiaoxiao ? '#F6A8C1' : '#E74C3C'} stroke={OUTLINE} />
             </g>
           )}
 
-          {/* 眉毛 */}
-          <path d="M72 76 Q80 71 88 75" fill="none" stroke="#5B4232" strokeWidth="2.6" strokeLinecap="round" />
-          <path d="M112 75 Q120 71 128 76" fill="none" stroke="#5B4232" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M69 78 Q79 72 89 77" fill="none" stroke="#5B4232" strokeWidth="3" strokeLinecap="round" />
+          <path d="M111 77 Q121 72 131 78" fill="none" stroke="#5B4232" strokeWidth="3" strokeLinecap="round" />
 
-          {/* 眼睛 */}
           {sleeping ? (
-            <g stroke="#5B4232" strokeWidth="3" strokeLinecap="round" fill="none">
-              <path d="M72 88 Q80 93 88 88" />
-              <path d="M112 88 Q120 93 128 88" />
+            <g stroke="#5B4232" strokeWidth="3.4" strokeLinecap="round" fill="none">
+              <path d="M69 91 Q79 97 89 91" />
+              <path d="M111 91 Q121 97 131 91" />
             </g>
           ) : (
             <g>
               <g>
-                <ellipse cx="80" cy="88" rx="9" ry="11" fill="#FFFFFF" />
+                <ellipse cx="79" cy="91" rx="10.5" ry="13" fill="#FFFFFF" />
                 <g className="eo-pupils">
-                  <circle cx="80" cy={thinking ? 84 : 89} r="5.6" fill={eyeColor} />
-                  <circle cx="82" cy={thinking ? 82 : 87} r="1.9" fill="#FFFFFF" />
+                  <circle cx="79" cy={thinking ? 86 : 92} r="6.8" fill={eyeColor} />
+                  <circle cx="79" cy={thinking ? 86 : 92} r="3.2" fill="#2B1C12" />
+                  <circle cx="81.6" cy={thinking ? 83.4 : 89.4} r="2.2" fill="#FFFFFF" />
+                  <circle cx="76.8" cy={thinking ? 89 : 95} r="1.2" fill="#FFFFFF" opacity="0.9" />
                 </g>
-                <rect className="eo-eyelid" x="70" y="76" width="20" height="24" rx="9" fill={skin} />
-                <path d="M71 84 Q80 76 89 84" fill="none" stroke="#3B2F2F" strokeWidth="2.2" strokeLinecap="round" />
+                <rect className="eo-eyelid" x="67" y="77" width="24" height="28" rx="11" fill={skin} />
+                <path d="M68 87 Q79 77 90 87" fill="none" stroke="#3B2F2F" strokeWidth="2.8" strokeLinecap="round" />
+                <path d="M68 87 l-4 -3 M70 82 l-4 -4" stroke="#3B2F2F" strokeWidth="2.2" strokeLinecap="round" />
               </g>
               <g>
-                <ellipse cx="120" cy="88" rx="9" ry="11" fill="#FFFFFF" />
+                <ellipse cx="121" cy="91" rx="10.5" ry="13" fill="#FFFFFF" />
                 <g className="eo-pupils">
-                  <circle cx="120" cy={thinking ? 84 : 89} r="5.6" fill={eyeColor} />
-                  <circle cx="122" cy={thinking ? 82 : 87} r="1.9" fill="#FFFFFF" />
+                  <circle cx="121" cy={thinking ? 86 : 92} r="6.8" fill={eyeColor} />
+                  <circle cx="121" cy={thinking ? 86 : 92} r="3.2" fill="#2B1C12" />
+                  <circle cx="123.6" cy={thinking ? 83.4 : 89.4} r="2.2" fill="#FFFFFF" />
+                  <circle cx="118.8" cy={thinking ? 89 : 95} r="1.2" fill="#FFFFFF" opacity="0.9" />
                 </g>
                 {playful ? (
-                  <path d="M111 88 Q120 93 129 88" fill="none" stroke="#5B4232" strokeWidth="3" strokeLinecap="round" />
+                  <path d="M110 91 Q121 97 132 91" fill="none" stroke="#5B4232" strokeWidth="3.4" strokeLinecap="round" />
                 ) : (
                   <>
-                    <rect className="eo-eyelid" x="110" y="76" width="20" height="24" rx="9" fill={skin} />
-                    <path d="M111 84 Q120 76 129 84" fill="none" stroke="#3B2F2F" strokeWidth="2.2" strokeLinecap="round" />
+                    <rect className="eo-eyelid" x="109" y="77" width="24" height="28" rx="11" fill={skin} />
+                    <path d="M110 87 Q121 77 132 87" fill="none" stroke="#3B2F2F" strokeWidth="2.8" strokeLinecap="round" />
+                    <path d="M132 87 l4 -3 M130 82 l4 -4" stroke="#3B2F2F" strokeWidth="2.2" strokeLinecap="round" />
                   </>
                 )}
               </g>
             </g>
           )}
 
-          {/* 鼻子 / 脸颊 / 雀斑 */}
-          <ellipse cx="100" cy="99" rx="3.4" ry="2.4" fill="#E8A87C" />
-          <ellipse cx="70" cy="102" rx="8" ry="5" fill="#F6A8A8" opacity="0.65" />
-          <ellipse cx="130" cy="102" rx="8" ry="5" fill="#F6A8A8" opacity="0.65" />
+          <ellipse cx="100" cy="103" rx="3.6" ry="2.6" fill="#E8A87C" />
+          <ellipse cx="66" cy="106" rx="11" ry="7" fill={`url(#cheek-${uid})`} />
+          <ellipse cx="134" cy="106" rx="11" ry="7" fill={`url(#cheek-${uid})`} />
           {isXiaoxiao && (
             <g fill="#D99A6C">
-              <circle cx="88" cy="98" r="1.3" /><circle cx="94" cy="100" r="1.3" /><circle cx="106" cy="100" r="1.3" /><circle cx="112" cy="98" r="1.3" />
+              <circle cx="86" cy="101" r="1.4" /><circle cx="92" cy="103" r="1.4" /><circle cx="108" cy="103" r="1.4" /><circle cx="114" cy="101" r="1.4" /><circle cx="100" cy="99" r="1.2" />
             </g>
           )}
 
-          {/* 嘴 */}
           {speaking || eating ? (
-            <ellipse className="eo-mouth-open" cx="100" cy="110" rx="7" ry="6" fill="#8C4A3A" />
+            <ellipse className="eo-mouth-open" cx="100" cy="114" rx="7.5" ry="6.5" fill="#8C4A3A" />
           ) : sleeping ? (
-            <ellipse cx="100" cy="110" rx="3.4" ry="2.6" fill="#B06A52" />
+            <ellipse cx="100" cy="114" rx="3.6" ry="2.8" fill="#B06A52" />
           ) : (
-            <path d="M90 107 Q100 116 110 107" fill="none" stroke="#8C4A3A" strokeWidth="3" strokeLinecap="round" />
+            <path d="M89 111 Q100 121 111 111" fill="none" stroke="#8C4A3A" strokeWidth="3.2" strokeLinecap="round" />
           )}
           {playful && !speaking && !sleeping && (
-            <path d="M102 112 q6 2 5 9 q-1 6 -7 5 q-4 -1 -3 -7 q1 -5 5 -7 Z" fill="#F28BA8" stroke="#D96C8C" strokeWidth="1" />
+            <path d="M102 116 q7 2 6 10 q-1 7 -8 6 q-5 -1 -4 -8 q1 -6 6 -8 Z" fill="#F28BA8" stroke="#D96C8C" strokeWidth="1.2" />
           )}
         </g>
 
-        {/* 冷天围巾 */}
         {outfitKey === 'cold' && (
           <g>
-            <rect x="66" y="124" width="68" height="16" rx="8" fill={isXiaoxiao ? '#F6A8C1' : '#C0392B'} />
-            <rect x="112" y="136" width="14" height="26" rx="6" fill={isXiaoxiao ? '#F6A8C1' : '#C0392B'} />
-            <line x1="114" y1="162" x2="114" y2="168" stroke={isXiaoxiao ? '#F6A8C1' : '#C0392B'} strokeWidth="2.4" />
-            <line x1="119" y1="162" x2="119" y2="168" stroke={isXiaoxiao ? '#F6A8C1' : '#C0392B'} strokeWidth="2.4" />
-            <line x1="124" y1="162" x2="124" y2="168" stroke={isXiaoxiao ? '#F6A8C1' : '#C0392B'} strokeWidth="2.4" />
+            <rect x="64" y="126" width="72" height="17" rx="8.5" fill={isXiaoxiao ? '#F6A8C1' : '#C0392B'} stroke={OUTLINE} />
+            <rect x="113" y="139" width="15" height="27" rx="6" fill={isXiaoxiao ? '#F6A8C1' : '#C0392B'} stroke={OUTLINE} />
+            <line x1="116" y1="166" x2="116" y2="172" stroke={isXiaoxiao ? '#F6A8C1' : '#C0392B'} strokeWidth="2.6" />
+            <line x1="121" y1="166" x2="121" y2="172" stroke={isXiaoxiao ? '#F6A8C1' : '#C0392B'} strokeWidth="2.6" />
+            <line x1="126" y1="166" x2="126" y2="172" stroke={isXiaoxiao ? '#F6A8C1' : '#C0392B'} strokeWidth="2.6" />
           </g>
         )}
 
-        {/* 睡觉 Zzz */}
         {sleeping && (
           <g fill={isXiaoxiao ? '#B98A2E' : '#5B8DEF'} fontWeight="bold" fontFamily="sans-serif">
-            <text className="eo-zzz" x="140" y="52" fontSize="17">Z</text>
-            <text className="eo-zzz" style={{ animationDelay: '0.9s' }} x="150" y="40" fontSize="13">Z</text>
-            <text className="eo-zzz" style={{ animationDelay: '1.8s' }} x="158" y="30" fontSize="10">Z</text>
+            <text className="eo-zzz" x="142" y="54" fontSize="18">Z</text>
+            <text className="eo-zzz" style={{ animationDelay: '0.9s' }} x="152" y="42" fontSize="14">Z</text>
+            <text className="eo-zzz" style={{ animationDelay: '1.8s' }} x="160" y="32" fontSize="11">Z</text>
           </g>
         )}
       </g>
