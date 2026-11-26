@@ -114,7 +114,7 @@ import {
 import { getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
-import { startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
+import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
   searchKnowledge,
   getAllKnowledgeNodes,
@@ -6980,7 +6980,16 @@ app.get('/api/library/epub-proxy', async (req, res) => {
   if (!bookId || typeof bookId !== 'string') {
     return res.status(400).json({ success: false, code: 'EPUB_BOOK_REQUIRED', error: 'bookId is required' });
   }
-  const book = store.books.find(b => b.id === bookId);
+  const dailySnapshot = loadDailyLibraryCatalogFromDisk() || loadAnyDailyLibraryCatalogFromDisk();
+  const dailyBook = dailySnapshot
+    ? (Object.values(dailySnapshot.disciplines || {})
+        .flatMap((d) => d.books || [])
+        .find((b) => b.id === bookId) ||
+      Object.values(dailySnapshot.exhibitions || {})
+        .flatMap((ex) => ex.books || [])
+        .find((b) => b.id === bookId))
+    : undefined;
+  const book = store.books.find(b => b.id === bookId) || dailyBook;
   if (!book) {
     return res.status(404).json({ success: false, code: 'EPUB_BOOK_NOT_FOUND', error: 'Book not found' });
   }

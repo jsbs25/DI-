@@ -48,16 +48,15 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
         }
       `}</style>
 
-      {/* 氛围光晕（001 暖金；002 不铺粉色光晕，粉色只给建筑和导航） */}
-      {!romantic && (
-        <div
-          className="eo-love-glow absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(240,205,140,0.20), transparent 60%), radial-gradient(ellipse 120% 70% at 50% 115%, rgba(64,160,150,0.16), transparent 65%)',
-          }}
-        />
-      )}
+      {/* 氛围光晕（001 暖金；002 柔粉浪漫光晕） */}
+      <div
+        className="eo-love-glow absolute inset-0"
+        style={{
+          background: romantic
+            ? 'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(255,143,177,0.18), transparent 60%), radial-gradient(ellipse 120% 70% at 50% 115%, rgba(244,114,182,0.14), transparent 65%)'
+            : 'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(240,205,140,0.20), transparent 60%), radial-gradient(ellipse 120% 70% at 50% 115%, rgba(64,160,150,0.16), transparent 65%)',
+        }}
+      />
 
       {/* 漂浮爱心 */}
       {hearts.map((h, i) => (

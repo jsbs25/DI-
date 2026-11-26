@@ -237,7 +237,7 @@ function dailyItemToLibraryBook(item: DailyCuratedBookItem): CuratedLibraryBook 
     readProgress: 0,
     chapters: [],
     copyrightStatus: 'open_access',
-    formatType: item.pdfUrl ? 'pdf' : item.epubUrl ? 'epub' : undefined,
+    formatType: item.epubUrl ? 'epub' : item.pdfUrl ? 'pdf' : undefined,
     externalReadUrl: item.pdfUrl || item.embedUrl || item.sourceUrl,
     epubUrl: item.epubUrl,
     connectorId: item.connectorId,

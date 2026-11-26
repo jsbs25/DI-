@@ -243,8 +243,10 @@ function createGableTriangleGeo(halfWidth: number, peakHeight: number, thickness
 
 export function createParadiseArchitecture(
   quality: ParadiseQualityProfile,
-  textures: ProceduralTextureSet
+  textures: ProceduralTextureSet,
+  options?: { pinkTheme?: boolean }
 ): ParadiseArchitectureHandle {
+  const isPink = Boolean(options?.pinkTheme);
   const group = new THREE.Group();
   const wettableMaterials: THREE.MeshStandardMaterial[] = [];
   const geometries: THREE.BufferGeometry[] = [];
@@ -268,7 +270,7 @@ export function createParadiseArchitecture(
   };
 
   // Distinct high-definition PBR material library with AO + Roughness + Normal maps
-  const graniteMat = trackMat(
+  const shoreBoulderMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x918c83,
       roughness: 0.88,
@@ -281,9 +283,22 @@ export function createParadiseArchitecture(
     })
   );
 
+  const graniteMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isPink ? 0xd99ab3 : 0x918c83,
+      roughness: 0.88,
+      metalness: 0.04,
+      map: textures.rockColorMap,
+      normalMap: textures.rockNormalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      aoMap: textures.plasterAoMap,
+      aoMapIntensity: 0.55,
+    })
+  );
+
   const plinthStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xa49e93,
+      color: isPink ? 0xf0bfd1 : 0xa49e93,
       roughness: 0.82,
       metalness: 0.04,
       map: textures.terrainDetail,
@@ -296,7 +311,7 @@ export function createParadiseArchitecture(
 
   const rosewoodMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x51271c,
+      color: isPink ? 0xb44f76 : 0x51271c,
       roughness: 0.78,
       metalness: 0.05,
       map: textures.sakuraBarkMap,
@@ -310,7 +325,7 @@ export function createParadiseArchitecture(
 
   const cedarDeckMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x926848,
+      color: isPink ? 0xe48dad : 0x926848,
       roughness: 0.88,
       metalness: 0.02,
       map: textures.timberPlankMap,
@@ -324,7 +339,7 @@ export function createParadiseArchitecture(
 
   const charredCedarMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x352923,
+      color: isPink ? 0x9c3e64 : 0x352923,
       roughness: 0.92,
       metalness: 0.03,
       map: textures.timberPlankMap,
@@ -338,7 +353,7 @@ export function createParadiseArchitecture(
 
   const plasterWallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe6eff8,
+      color: isPink ? 0xffc6dc : 0xe6eff8,
       roughness: 0.42,
       metalness: 0.14,
       map: textures.plasterWallMap,
@@ -351,9 +366,9 @@ export function createParadiseArchitecture(
 
   const ceramicTileMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x263547,
+      color: isPink ? 0xdb4c82 : 0x263547,
       roughness: 0.46,
-      metalness: 0.42,
+      metalness: isPink ? 0.24 : 0.42,
       map: textures.slateRoofMap,
       normalMap: textures.slateNormalMap,
       normalScale: new THREE.Vector2(0.75, 0.75),
@@ -366,9 +381,9 @@ export function createParadiseArchitecture(
 
   const ridgeStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1d2b3b,
+      color: isPink ? 0xb03062 : 0x1d2b3b,
       roughness: 0.38,
-      metalness: 0.48,
+      metalness: isPink ? 0.28 : 0.48,
       normalMap: textures.slateNormalMap,
       normalScale: new THREE.Vector2(0.35, 0.35),
       aoMap: textures.slateAoMap,
@@ -378,16 +393,16 @@ export function createParadiseArchitecture(
 
   const bronzeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xa9c3d9,
+      color: isPink ? 0xf4b2c9 : 0xa9c3d9,
       roughness: 0.22,
       metalness: 0.88,
     })
   );
 
   const lanternGlassMat = new THREE.MeshStandardMaterial({
-    color: 0xdff5ff,
-    emissive: new THREE.Color(0x52c8ff),
-    emissiveIntensity: 0.36,
+    color: isPink ? 0xffe4f0 : 0xdff5ff,
+    emissive: new THREE.Color(isPink ? 0xff7eb3 : 0x52c8ff),
+    emissiveIntensity: isPink ? 0.44 : 0.36,
     roughness: 0.18,
     metalness: 0.16,
   });
@@ -943,7 +958,7 @@ export function createParadiseArchitecture(
       rp.setXYZ(i, vx * rw * strata, vy * rh * (vy < 0 ? 0.65 : strata), vz * rw * strata);
     }
     rockGeo.computeVertexNormals();
-    const rock = new THREE.Mesh(rockGeo, graniteMat);
+    const rock = new THREE.Mesh(rockGeo, shoreBoulderMat);
     const groundY = terrainHeightAt(rx, rz);
     rock.position.set(rx, Math.max(-0.25, groundY) + rh * 0.24, rz);
     rock.rotation.y = rot;
@@ -1074,9 +1089,9 @@ export function createParadiseArchitecture(
   restHouseGroup.scale.setScalar(rhScale);
 
   const restWindowMat = new THREE.MeshStandardMaterial({
-    color: 0xd8f3ff,
-    emissive: new THREE.Color(0x4bc8ff),
-    emissiveIntensity: 0.34,
+    color: isPink ? 0xffe2ef : 0xd8f3ff,
+    emissive: new THREE.Color(isPink ? 0xff7eb3 : 0x4bc8ff),
+    emissiveIntensity: isPink ? 0.44 : 0.34,
     roughness: 0.16,
     metalness: 0.18,
   });
@@ -1360,7 +1375,7 @@ export function createParadiseArchitecture(
   rhPorchLantern.position.set(0.84, 1.88, 1.66);
   restHouseGroup.add(rhPorchLantern);
 
-  const restHouseLight = new THREE.PointLight(0x6bd5ff, 0.34, 11, 1.55);
+  const restHouseLight = new THREE.PointLight(isPink ? 0xff85b8 : 0x6bd5ff, isPink ? 0.42 : 0.34, 11, 1.55);
   restHouseLight.position.set(0, 1.35, 1.35);
   restHouseGroup.add(restHouseLight);
 
@@ -1400,9 +1415,9 @@ export function createParadiseArchitecture(
 
   const terracottaTileMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1e2e42,
+      color: isPink ? 0xe0548a : 0x1e2e42,
       roughness: 0.42,
-      metalness: 0.46,
+      metalness: isPink ? 0.24 : 0.46,
       map: textures.slateRoofMap,
       normalMap: textures.slateNormalMap,
       normalScale: new THREE.Vector2(0.65, 0.65),
@@ -1413,7 +1428,7 @@ export function createParadiseArchitecture(
   );
   const warmSandWallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe3eef8,
+      color: isPink ? 0xffd0e3 : 0xe3eef8,
       roughness: 0.34,
       metalness: 0.16,
       map: textures.plasterWallMap,
@@ -1425,15 +1440,15 @@ export function createParadiseArchitecture(
   );
   const emeraldTrimMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x162b42,
+      color: isPink ? 0xb84070 : 0x162b42,
       roughness: 0.34,
-      metalness: 0.56,
+      metalness: isPink ? 0.36 : 0.56,
     })
   );
   const langWindowMat = new THREE.MeshStandardMaterial({
-    color: 0xd8f3ff,
-    emissive: new THREE.Color(0x38bdf8),
-    emissiveIntensity: 0.36,
+    color: isPink ? 0xffe0ee : 0xd8f3ff,
+    emissive: new THREE.Color(isPink ? 0xff73ad : 0x38bdf8),
+    emissiveIntensity: isPink ? 0.44 : 0.36,
     roughness: 0.16,
     metalness: 0.18,
   });
@@ -1547,7 +1562,7 @@ export function createParadiseArchitecture(
   lhFinial.scale.setScalar(0.82);
   langHouseGroup.add(lhFinial);
 
-  const langHouseLight = new THREE.PointLight(0x52c8ff, 0.36, 11, 1.55);
+  const langHouseLight = new THREE.PointLight(isPink ? 0xff7cb4 : 0x52c8ff, isPink ? 0.44 : 0.36, 11, 1.55);
   langHouseLight.position.set(0, 1.7, 1.45);
   langHouseGroup.add(langHouseLight);
   extraLights.push(langHouseLight);
@@ -1585,29 +1600,29 @@ export function createParadiseArchitecture(
 
   const aiTitaniumMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb8cfe4,
+      color: isPink ? 0xf4bfd4 : 0xb8cfe4,
       roughness: 0.22,
       metalness: 0.86,
     })
   );
   const aiObsidianMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x0e1929,
+      color: isPink ? 0x8d325b : 0x0e1929,
       roughness: 0.28,
-      metalness: 0.72,
+      metalness: isPink ? 0.45 : 0.72,
     })
   );
   const aiCyanNeonMat = new THREE.MeshStandardMaterial({
-    color: 0xbff0ff,
-    emissive: new THREE.Color(0x22d3ee),
+    color: isPink ? 0xffd6e8 : 0xbff0ff,
+    emissive: new THREE.Color(isPink ? 0xff62a8 : 0x22d3ee),
     emissiveIntensity: 1.35,
     roughness: 0.14,
     metalness: 0.2,
   });
   const aiGlassMat = new THREE.MeshStandardMaterial({
-    color: 0xd8f3ff,
-    emissive: new THREE.Color(0x38bdf8),
-    emissiveIntensity: 0.48,
+    color: isPink ? 0xffd9eb : 0xd8f3ff,
+    emissive: new THREE.Color(isPink ? 0xff70b0 : 0x38bdf8),
+    emissiveIntensity: isPink ? 0.52 : 0.48,
     roughness: 0.1,
     metalness: 0.28,
     transparent: true,
@@ -1615,9 +1630,9 @@ export function createParadiseArchitecture(
   });
   const aiDomeGlassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xcbeeff,
-      emissive: new THREE.Color(0x2563eb),
-      emissiveIntensity: 0.3,
+      color: isPink ? 0xffcfe5 : 0xcbeeff,
+      emissive: new THREE.Color(isPink ? 0xff549e : 0x2563eb),
+      emissiveIntensity: isPink ? 0.34 : 0.3,
       roughness: 0.08,
       metalness: 0.35,
       transparent: true,
@@ -1734,7 +1749,7 @@ export function createParadiseArchitecture(
   aiCrownGroup.add(ring1, ring2, starCore);
   aiHouseGroup.add(aiCrownGroup);
 
-  const aiHouseLight = new THREE.PointLight(0x38bdf8, 0.62, 16, 1.45);
+  const aiHouseLight = new THREE.PointLight(isPink ? 0xff6eb0 : 0x38bdf8, 0.62, 16, 1.45);
   aiHouseLight.position.set(0, 2.6, 1.6);
   aiHouseGroup.add(aiHouseLight);
   extraLights.push(aiHouseLight);
@@ -1771,23 +1786,23 @@ export function createParadiseArchitecture(
 
   const commObsidianMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x101e30,
+      color: isPink ? 0x943660 : 0x101e30,
       roughness: 0.3,
-      metalness: 0.72,
+      metalness: isPink ? 0.45 : 0.72,
     })
   );
   const commTitaniumMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb2cce2,
+      color: isPink ? 0xf2adc5 : 0xb2cce2,
       roughness: 0.24,
       metalness: 0.86,
     })
   );
   const boothGlassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd6f2ff,
-      emissive: new THREE.Color(0x38bdf8),
-      emissiveIntensity: 0.34,
+      color: isPink ? 0xffd9eb : 0xd6f2ff,
+      emissive: new THREE.Color(isPink ? 0xff6aa8 : 0x38bdf8),
+      emissiveIntensity: isPink ? 0.38 : 0.34,
       roughness: 0.1,
       metalness: 0.24,
       transparent: true,
@@ -1795,8 +1810,8 @@ export function createParadiseArchitecture(
     })
   );
   const boothLampMat = new THREE.MeshStandardMaterial({
-    color: 0xc8f4ff,
-    emissive: new THREE.Color(0x22d3ee),
+    color: isPink ? 0xffe0f0 : 0xc8f4ff,
+    emissive: new THREE.Color(isPink ? 0xff5fa2 : 0x22d3ee),
     emissiveIntensity: 1.15,
     roughness: 0.16,
     metalness: 0.16,
@@ -1876,7 +1891,7 @@ export function createParadiseArchitecture(
   holoRing.rotation.x = Math.PI * 0.42;
   phoneBoothGroup.add(holoRing);
 
-  const phoneBoothLight = new THREE.PointLight(0x38bdf8, 0.48, 11, 1.5);
+  const phoneBoothLight = new THREE.PointLight(isPink ? 0xff6ca8 : 0x38bdf8, 0.48, 11, 1.5);
   phoneBoothLight.position.set(0, 2.24, 0.2);
   phoneBoothGroup.add(phoneBoothLight);
   extraLights.push(phoneBoothLight);
@@ -1930,14 +1945,14 @@ export function createParadiseArchitecture(
 
   const sbGoldMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd9ba78,
+      color: isPink ? 0xf5b6cc : 0xd9ba78,
       roughness: 0.24,
       metalness: 0.84,
     })
   );
   const sbGoldGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xfae6b8,
-    emissive: new THREE.Color(0xf3c56b),
+    color: isPink ? 0xffe2f0 : 0xfae6b8,
+    emissive: new THREE.Color(isPink ? 0xff80b5 : 0xf3c56b),
     emissiveIntensity: 0.95,
     roughness: 0.22,
     metalness: 0.2,
@@ -2053,8 +2068,8 @@ export function createParadiseArchitecture(
 
   // Subtle holographic optical emitter strip along bottom & top rails + faint additive light veil
   const sbHoloEmitterMat = new THREE.MeshStandardMaterial({
-    color: 0xbae6fd,
-    emissive: new THREE.Color(0x7dd3fc),
+    color: isPink ? 0xffcce2 : 0xbae6fd,
+    emissive: new THREE.Color(isPink ? 0xff70ae : 0x7dd3fc),
     emissiveIntensity: 0.9,
     roughness: 0.2,
     metalness: 0.1,
@@ -2069,7 +2084,7 @@ export function createParadiseArchitecture(
   sbDisplayTiltGroup.add(sbBotHoloBar, sbTopHoloBar);
 
   const sbHoloVeilMat = new THREE.MeshBasicMaterial({
-    color: 0x7dd3fc,
+    color: isPink ? 0xff80b8 : 0x7dd3fc,
     transparent: true,
     opacity: 0.075,
     blending: THREE.AdditiveBlending,
@@ -2161,7 +2176,7 @@ export function createParadiseArchitecture(
     studyBoardGroup.add(cord, cap, body, tail);
   }
 
-  const studyBoardLight = new THREE.PointLight(0xffcf82, 0.58, 13, 1.5);
+  const studyBoardLight = new THREE.PointLight(isPink ? 0xff8dbb : 0xffcf82, 0.58, 13, 1.5);
   studyBoardLight.position.set(0, 3.15, 1.5);
   studyBoardGroup.add(studyBoardLight);
   extraLights.push(studyBoardLight);
@@ -2180,7 +2195,7 @@ export function createParadiseArchitecture(
 
   // Translucent double-sided holographic projection glass — real 3D garden shines right through!
   const studyBoardScreenMat = new THREE.MeshStandardMaterial({
-    color: 0x051428,
+    color: isPink ? 0x3b0f26 : 0x051428,
     map: studyBoardTex,
     emissiveMap: studyBoardTex,
     emissive: new THREE.Color(0xffffff),
@@ -2278,29 +2293,29 @@ export function createParadiseArchitecture(
     // 1. Ultra-transparent optical holographic crystal glass field (real sky & trees stay visible behind it)
     ctx.clearRect(0, 0, W, H);
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, 'rgba(5, 22, 42, 0.34)');
-    bgGrad.addColorStop(0.5, 'rgba(6, 28, 52, 0.24)');
-    bgGrad.addColorStop(1, 'rgba(4, 18, 36, 0.36)');
+    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 0.36)' : 'rgba(5, 22, 42, 0.34)');
+    bgGrad.addColorStop(0.5, isPink ? 'rgba(88, 26, 56, 0.26)' : 'rgba(6, 28, 52, 0.24)');
+    bgGrad.addColorStop(1, isPink ? 'rgba(62, 14, 38, 0.38)' : 'rgba(4, 18, 36, 0.36)');
     drawRoundedRect(ctx, 18, 18, W - 36, H - 36, 44);
     ctx.fillStyle = bgGrad;
     ctx.fill();
 
-    // Soft optical sky-gold specular shimmer wash
+    // Soft optical specular shimmer wash
     const sheenGrad = ctx.createRadialGradient(420, 180, 24, 420, 180, 760);
-    sheenGrad.addColorStop(0, 'rgba(186, 230, 253, 0.14)');
-    sheenGrad.addColorStop(0.55, 'rgba(248, 223, 160, 0.08)');
-    sheenGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+    sheenGrad.addColorStop(0, isPink ? 'rgba(255, 198, 224, 0.16)' : 'rgba(186, 230, 253, 0.14)');
+    sheenGrad.addColorStop(0.55, isPink ? 'rgba(255, 155, 198, 0.10)' : 'rgba(248, 223, 160, 0.08)');
+    sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = sheenGrad;
     ctx.fill();
 
     // Optical refractive outer rim & subtle holographic corner brackets
     drawRoundedRect(ctx, 26, 26, W - 52, H - 52, 40);
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.58)';
+    ctx.strokeStyle = isPink ? 'rgba(255, 190, 220, 0.68)' : 'rgba(186, 230, 253, 0.58)';
     ctx.lineWidth = 4;
     ctx.stroke();
 
     const bracketLen = 72;
-    ctx.strokeStyle = 'rgba(248, 223, 160, 0.88)';
+    ctx.strokeStyle = isPink ? 'rgba(255, 155, 198, 0.92)' : 'rgba(248, 223, 160, 0.88)';
     ctx.lineWidth = 6;
     const corners: Array<[number, number, number, number]> = [
       [56, 56, 1, 1],
@@ -2320,22 +2335,22 @@ export function createParadiseArchitecture(
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.font = '800 72px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    drawCrispText(ctx, '每日学习成绩', 92, 132, '#fff0c4', 9);
+    drawCrispText(ctx, '每日学习成绩', 92, 132, isPink ? '#ffe0ee' : '#fff0c4', 9);
 
     ctx.font = '700 48px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    drawCrispText(ctx, '·  AI 实时光影投影', 546, 136, '#d8f3ff', 8);
+    drawCrispText(ctx, '·  AI 实时光影投影', 546, 136, isPink ? '#ffc2de' : '#d8f3ff', 8);
 
     // Right Date & Realm Title (Unboxed architectural typography)
     const statusText = `${snapshot.dateLabelZh} · ${snapshot.realmTitleZh}`;
     ctx.font = '700 44px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'right';
-    drawCrispText(ctx, statusText, W - 96, 132, '#fff4d2', 7);
+    drawCrispText(ctx, statusText, W - 96, 132, isPink ? '#ffe6f2' : '#fff4d2', 7);
 
     // Crisp Luminous Hairline Divider
     const divGrad = ctx.createLinearGradient(92, 0, W - 92, 0);
-    divGrad.addColorStop(0, 'rgba(248, 223, 160, 0.72)');
-    divGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.65)');
-    divGrad.addColorStop(1, 'rgba(248, 223, 160, 0.25)');
+    divGrad.addColorStop(0, isPink ? 'rgba(255, 168, 206, 0.78)' : 'rgba(248, 223, 160, 0.72)');
+    divGrad.addColorStop(0.5, isPink ? 'rgba(255, 210, 232, 0.72)' : 'rgba(186, 230, 253, 0.65)');
+    divGrad.addColorStop(1, isPink ? 'rgba(255, 168, 206, 0.30)' : 'rgba(248, 223, 160, 0.25)');
     ctx.strokeStyle = divGrad;
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -2345,9 +2360,9 @@ export function createParadiseArchitecture(
 
     // 3. Left Hero Column: Translucent Engraved Astrolabe Zone
     drawRoundedRect(ctx, 92, 260, 588, 840, 38);
-    ctx.fillStyle = 'rgba(4, 18, 36, 0.28)';
+    ctx.fillStyle = isPink ? 'rgba(64, 16, 40, 0.30)' : 'rgba(4, 18, 36, 0.28)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.36)';
+    ctx.strokeStyle = isPink ? 'rgba(255, 182, 216, 0.42)' : 'rgba(186, 230, 253, 0.36)';
     ctx.lineWidth = 3;
     ctx.stroke();
 
@@ -2363,7 +2378,10 @@ export function createParadiseArchitecture(
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
       ctx.lineTo(cx + Math.cos(ang) * rOut, cy + Math.sin(ang) * rOut);
-      ctx.strokeStyle = t % 6 === 0 ? 'rgba(255, 240, 196, 0.85)' : 'rgba(186, 230, 253, 0.42)';
+      ctx.strokeStyle =
+        t % 6 === 0
+          ? isPink ? 'rgba(255, 224, 238, 0.88)' : 'rgba(255, 240, 196, 0.85)'
+          : isPink ? 'rgba(255, 175, 212, 0.45)' : 'rgba(186, 230, 253, 0.42)';
       ctx.lineWidth = t % 6 === 0 ? 4.5 : 2.5;
       ctx.stroke();
     }
@@ -2375,12 +2393,12 @@ export function createParadiseArchitecture(
     ctx.lineWidth = 24;
     ctx.stroke();
 
-    // Active progress arc (champagne gold -> luminous ice cyan)
+    // Active progress arc
     const pct = snapshot.score > 0 ? Math.max(0.08, Math.min(1, snapshot.score / 100)) : 0.08;
     const arcGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-    arcGrad.addColorStop(0, '#fff2c6');
-    arcGrad.addColorStop(0.55, '#f0c975');
-    arcGrad.addColorStop(1, '#7dd3fc');
+    arcGrad.addColorStop(0, isPink ? '#ffd1e4' : '#fff2c6');
+    arcGrad.addColorStop(0.55, isPink ? '#ff99c4' : '#f0c975');
+    arcGrad.addColorStop(1, isPink ? '#ff69a8' : '#7dd3fc');
     ctx.beginPath();
     ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
     ctx.strokeStyle = arcGrad;
@@ -2395,12 +2413,12 @@ export function createParadiseArchitecture(
       ctx.font = '900 164px Georgia, "Songti SC", "PingFang SC", serif';
       drawCrispText(ctx, String(snapshot.score), cx, cy - 16, '#ffffff', 12);
       ctx.font = '800 44px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, `${snapshot.realmTitleZh} · ${snapshot.grade} 级`, cx, cy + 96, '#fff0c4', 8);
+      drawCrispText(ctx, `${snapshot.realmTitleZh} · ${snapshot.grade} 级`, cx, cy + 96, isPink ? '#ffd1e4' : '#fff0c4', 8);
     } else {
       ctx.font = '900 96px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, snapshot.realmTitleZh, cx, cy - 14, '#fff6d8', 10);
+      drawCrispText(ctx, snapshot.realmTitleZh, cx, cy - 14, isPink ? '#ffe2f0' : '#fff6d8', 10);
       ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, '静候今日第一卷', cx, cy + 78, '#e2f2ff', 7);
+      drawCrispText(ctx, '静候今日第一卷', cx, cy + 78, isPink ? '#ffc2de' : '#e2f2ff', 7);
     }
 
     // Four Ceremonial Knowledge Lamps inside Left Hero Zone
@@ -2413,15 +2431,15 @@ export function createParadiseArchitecture(
       ctx.save();
       ctx.translate(lx, lampY);
       ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = lamp.lit ? '#fde39a' : 'rgba(255, 255, 255, 0.16)';
-      ctx.strokeStyle = lamp.lit ? '#ffffff' : 'rgba(186, 230, 253, 0.45)';
+      ctx.fillStyle = lamp.lit ? (isPink ? '#ff9ec6' : '#fde39a') : 'rgba(255, 255, 255, 0.16)';
+      ctx.strokeStyle = lamp.lit ? '#ffffff' : isPink ? 'rgba(255, 190, 220, 0.5)' : 'rgba(186, 230, 253, 0.45)';
       ctx.lineWidth = 3;
       ctx.fillRect(-16, -16, 32, 32);
       ctx.strokeRect(-16, -16, 32, 32);
       ctx.restore();
 
       ctx.font = '700 34px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, lamp.labelZh, lx, lampY + 62, lamp.lit ? '#fff0c4' : '#cbd5e1', 6);
+      drawCrispText(ctx, lamp.labelZh, lx, lampY + 62, lamp.lit ? (isPink ? '#ffd1e4' : '#fff0c4') : '#e2e8f0', 6);
     });
 
     ctx.font = '700 34px "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -2430,7 +2448,7 @@ export function createParadiseArchitecture(
       `知识四灯已点亮 ${snapshot.litLampCount} / 4`,
       cx,
       1048,
-      '#e0f2fe',
+      isPink ? '#ffd6e8' : '#e0f2fe',
       6
     );
 
@@ -2449,21 +2467,21 @@ export function createParadiseArchitecture(
     metrics.forEach((m, idx) => {
       const tx = tileStartX + idx * (tileW + tileGap);
       drawRoundedRect(ctx, tx, tileY, tileW, tileH, 34);
-      ctx.fillStyle = 'rgba(4, 18, 36, 0.26)';
+      ctx.fillStyle = isPink ? 'rgba(64, 16, 40, 0.28)' : 'rgba(4, 18, 36, 0.26)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.36)';
+      ctx.strokeStyle = isPink ? 'rgba(255, 182, 216, 0.42)' : 'rgba(186, 230, 253, 0.36)';
       ctx.lineWidth = 2.8;
       ctx.stroke();
 
       ctx.textAlign = 'left';
       ctx.font = '700 42px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, m.label, tx + 38, tileY + 68, '#d8f3ff', 7);
+      drawCrispText(ctx, m.label, tx + 38, tileY + 68, isPink ? '#ffd1e4' : '#d8f3ff', 7);
 
       ctx.font = '900 108px Georgia, "Songti SC", "PingFang SC", serif';
       drawCrispText(ctx, m.value, tx + 38, tileY + 182, '#ffffff', 10);
       const valW = ctx.measureText(m.value).width;
       ctx.font = '800 44px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, m.unit, tx + 52 + valW, tileY + 200, '#fff0c4', 7);
+      drawCrispText(ctx, m.unit, tx + 52 + valW, tileY + 200, isPink ? '#ff9ec6' : '#fff0c4', 7);
     });
 
     // 5. Right Bottom Zone: Translucent Today's Book Summary Display
@@ -2473,20 +2491,20 @@ export function createParadiseArchitecture(
     const sumH = 536;
 
     drawRoundedRect(ctx, sumX, sumY, sumW, sumH, 38);
-    ctx.fillStyle = 'rgba(4, 18, 36, 0.28)';
+    ctx.fillStyle = isPink ? 'rgba(64, 16, 40, 0.30)' : 'rgba(4, 18, 36, 0.28)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(248, 223, 160, 0.48)';
+    ctx.strokeStyle = isPink ? 'rgba(255, 162, 204, 0.54)' : 'rgba(248, 223, 160, 0.48)';
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.textAlign = 'left';
     ctx.font = '800 46px "PingFang SC", "Microsoft YaHei", sans-serif';
-    drawCrispText(ctx, '今日书籍智能总结', sumX + 46, sumY + 74, '#fff0c4', 8);
+    drawCrispText(ctx, '今日书籍智能总结', sumX + 46, sumY + 74, isPink ? '#ffd1e4' : '#fff0c4', 8);
 
     if (snapshot.latestBookRange) {
       ctx.textAlign = 'right';
       ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, snapshot.latestBookRange, sumX + sumW - 46, sumY + 74, '#bae6fd', 7);
+      drawCrispText(ctx, snapshot.latestBookRange, sumX + sumW - 46, sumY + 74, isPink ? '#ffc2de' : '#bae6fd', 7);
     }
 
     ctx.textAlign = 'left';
@@ -2522,7 +2540,7 @@ export function createParadiseArchitecture(
     // 6. Crisp Interactive Footer Callout
     ctx.textAlign = 'center';
     ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
-    drawCrispText(ctx, '轻触即刻唤出透明全息学习成绩', W * 0.5, H - 88, '#fff0c4', 7);
+    drawCrispText(ctx, '轻触即刻唤出透明全息学习成绩', W * 0.5, H - 88, isPink ? '#ffd1e4' : '#fff0c4', 7);
 
     studyBoardTex.needsUpdate = true;
   };
@@ -2538,6 +2556,68 @@ export function createParadiseArchitecture(
   sbDisplayTiltGroup.add(sbScreenMesh);
 
   group.add(studyBoardGroup);
+
+  // 10. All-Pink Architectural Romantic Flourishes for 00002 (Sakura Flower Planters + Warm Rose Hanging Lanterns)
+  if (isPink) {
+    const planterBoxGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.22, 0.34));
+    const flowerClusterGeo = trackGeo(new THREE.SphereGeometry(0.11, 8, 6));
+    const lanternGlobeGeo = trackGeo(new THREE.SphereGeometry(0.11, 10, 8));
+    const cordGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6));
+    const sakuraFlowerMats = [0xff8dbb, 0xffb3d1, 0xffe4f0, 0xf472b6].map((hex) =>
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: hex,
+          emissive: new THREE.Color(hex),
+          emissiveIntensity: 0.12,
+          roughness: 0.6,
+        })
+      )
+    );
+
+    const addSakuraPlanter = (parent: THREE.Object3D, x: number, y: number, z: number, rotY = 0) => {
+      const box = new THREE.Mesh(planterBoxGeo, rosewoodMat);
+      box.position.set(x, y, z);
+      box.rotation.y = rotY;
+      box.castShadow = quality.enableShadows;
+      parent.add(box);
+      for (let i = 0; i < 4; i++) {
+        const blossom = new THREE.Mesh(flowerClusterGeo, sakuraFlowerMats[i % sakuraFlowerMats.length]);
+        const ox = (i - 1.5) * 0.2;
+        const oz = (i % 2 === 0 ? 1 : -1) * 0.04;
+        blossom.position.set(
+          x + Math.cos(rotY) * ox - Math.sin(rotY) * oz,
+          y + 0.14,
+          z + Math.sin(rotY) * ox + Math.cos(rotY) * oz
+        );
+        parent.add(blossom);
+      }
+    };
+
+    const addPinkHangingLantern = (parent: THREE.Object3D, x: number, y: number, z: number) => {
+      const cord = new THREE.Mesh(cordGeo, bronzeMat);
+      cord.position.set(x, y + 0.12, z);
+      const cap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.12, 0.05, 8)), rosewoodMat);
+      cap.position.set(x, y, z);
+      const globe = new THREE.Mesh(lanternGlobeGeo, lanternGlassMat);
+      globe.position.set(x, y - 0.11, z);
+      parent.add(cord, cap, globe);
+    };
+
+    // Library Cottage veranda sakura boxes & twin pink porch lanterns
+    addSakuraPlanter(restHouseGroup, -1.16, 0.42, 1.88);
+    addSakuraPlanter(restHouseGroup, 1.16, 0.42, 1.88);
+    addPinkHangingLantern(restHouseGroup, -0.84, 2.1, 1.66);
+
+    // Language Hall front veranda planters & porch lanterns
+    addSakuraPlanter(langHouseGroup, -1.25, 0.44, 1.72);
+    addSakuraPlanter(langHouseGroup, 1.25, 0.44, 1.72);
+    addPinkHangingLantern(langHouseGroup, -1.18, 2.38, 1.56);
+    addPinkHangingLantern(langHouseGroup, 1.18, 2.38, 1.56);
+
+    // Comm Pavilion deck sakura floral accents
+    addSakuraPlanter(phoneBoothGroup, -1.32, 0.3, 0.95, 0.3);
+    addSakuraPlanter(phoneBoothGroup, 1.32, 0.3, 0.95, -0.3);
+  }
 
   const portals: ArchitecturePortal[] = [
     {

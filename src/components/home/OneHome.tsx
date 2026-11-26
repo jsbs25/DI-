@@ -46,14 +46,15 @@ export const OneHome: React.FC<Props> = ({
   onImmersiveChange,
   unreadCommCount,
 }) => {
-  // 002（妻子）专属粉色庭院 + 粉色导航
-  const pinkTheme = getCompanionEdition(currentUser?.memberNumber)?.id === 'chengcheng';
+  // 001/002 专属 3D 散步伴侣 + 002 专属粉色庭院与粉色导航
+  const companionEdition = getCompanionEdition(currentUser?.memberNumber);
+  const pinkTheme = companionEdition?.id === 'chengcheng';
   const [studyBoardOpen, setStudyBoardOpen] = useState(false);
   const convUnread = conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0);
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
 
   return (
-    <main className="relative h-[var(--one-vvh,100dvh)] min-h-[100lvh] w-full overflow-hidden bg-[#0a1320]">
+    <main className={`relative h-[var(--one-vvh,100dvh)] min-h-[100lvh] w-full overflow-hidden ${pinkTheme ? 'bg-[#2a0c1c]' : 'bg-[#0a1320]'}`}>
       <div className="absolute inset-0 h-full w-full overflow-hidden">
         <ParadiseWorld3D
           lang={lang}
@@ -62,6 +63,7 @@ export const OneHome: React.FC<Props> = ({
           immersive={immersive}
           onImmersiveChange={onImmersiveChange}
           pinkTheme={pinkTheme}
+          companionId={companionEdition?.id ?? null}
         />
       </div>
       <DailyStudyPlaque

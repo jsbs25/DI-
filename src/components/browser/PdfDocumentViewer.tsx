@@ -16,7 +16,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Download,
   ExternalLink,
   Eye,
   FileText,
@@ -29,6 +28,7 @@ import {
   Minus,
   Plus,
   RotateCcw,
+  RotateCw,
   ScanText,
   Search,
   Send,
@@ -143,7 +143,7 @@ export interface PdfDocumentViewerProps {
 
 function resolveProxyPdfUrl(rawUrl: string, title: string, download = false): string {
   if (!rawUrl) return rawUrl;
-  if (rawUrl.startsWith('/api/library/pdf-stream')) {
+  if (rawUrl.startsWith('/api/library/pdf-stream') || rawUrl.startsWith('/api/library/ia-pdf-stream')) {
     if (!download) return rawUrl;
     return rawUrl.includes('download=') ? rawUrl : `${rawUrl}&download=1`;
   }
@@ -333,7 +333,6 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 }) => {
   const isZh = lang === 'zh';
   const streamUrl = resolveProxyPdfUrl(sourceUrl, title, false);
-  const downloadUrl = resolveProxyPdfUrl(sourceUrl, title, true);
   const bookKey = useMemo(() => (bookId ? `book:${bookId}` : `pdf:${sourceUrl || title}`), [bookId, sourceUrl, title]);
 
   // Core PDF state
@@ -343,6 +342,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
   const [toc, setToc] = useState<PdfTocItem[]>([]);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [reloadSeq, setReloadSeq] = useState(0);
 
   // Reflowable Ebook Typography Mode (default — zero manual switching) vs Original PDF fallback
   const [viewMode, setViewMode] = useState<'reflow' | 'original'>('reflow');
@@ -648,8 +648,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         const msg = reason instanceof Error ? reason.message : String(reason);
         setError(
           isZh
-            ? `PDF 载入未完成：${msg}。你仍可点击右上角「下载原 PDF」保存到本地阅读。`
-            : `Could not load PDF: ${msg}. You can still download the original PDF.`
+            ? `直读载入遇到网络波动（${msg}），请点击下方「重新载入」重试站内直接阅读。`
+            : `Direct reading hit a network hiccup (${msg}). Click Reload below to retry.`
         );
         setStatus('');
       });
@@ -658,7 +658,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       cancelled = true;
       void task.destroy();
     };
-  }, [streamUrl, isZh, title]);
+  }, [streamUrl, isZh, title, reloadSeq]);
 
   // Sync fullscreen state with browser document.fullscreenElement
   useEffect(() => {
@@ -2241,15 +2241,15 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             <span className="hidden lg:inline">AI</span>
           </button>
 
-          <a
-            href={downloadUrl}
-            download
-            className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-80"
+          <button
+            type="button"
+            onClick={() => setReloadSeq((n) => n + 1)}
+            className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:opacity-80 cursor-pointer"
             style={{ backgroundColor: palette.surface, color: palette.ink }}
-            title={isZh ? '下载原始 PDF' : 'Download Original PDF'}
+            title={isZh ? '重新载入书籍' : 'Reload Book'}
           >
-            <Download className="h-3.5 w-3.5" />
-          </a>
+            <RotateCw className="h-3.5 w-3.5" />
+          </button>
         </div>
       </header>
 
@@ -2897,14 +2897,18 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               <FileText className="mx-auto h-10 w-10 opacity-45" />
               <p className="text-sm leading-relaxed">{error}</p>
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <a
-                  href={downloadUrl}
-                  download
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284c7] px-4 py-2 text-xs font-medium text-white"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setStatus(isZh ? '正在重新载入书籍…' : 'Reloading book…');
+                    setReloadSeq((n) => n + 1);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284c7] px-4 py-2 text-xs font-medium text-white cursor-pointer hover:brightness-110"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>{isZh ? '下载原始 PDF' : 'Download PDF'}</span>
-                </a>
+                  <RotateCw className="h-3.5 w-3.5" />
+                  <span>{isZh ? '重新载入阅读' : 'Reload & Read'}</span>
+                </button>
                 {originPageUrl && (
                   <a
                     href={originPageUrl}

@@ -36,6 +36,7 @@ import { createParadiseFauna } from './paradiseFauna.ts';
 import { createParadiseWeatherFX } from './paradiseWeatherFX.ts';
 import { createParadisePostPipeline, type ParadisePostPipeline } from './paradisePost.ts';
 import { createParadiseSpirit } from './paradiseSpirit.ts';
+import type { CompanionWalkerEditionId } from './paradiseCompanionWalker.ts';
 import { createParadiseCat } from './paradiseCat.ts';
 import { triggerImageDownload } from './SpiritSpeechBubble.tsx';
 import { LiveLanguageStudio } from '../learning/LiveLanguageStudio.tsx';
@@ -178,8 +179,10 @@ interface ParadiseWorld3DProps {
   onOpenStudyBoard?: () => void;
   immersive?: boolean;
   onImmersiveChange?: (v: boolean) => void;
-  // 002 专属粉色庭院：建筑/天空/光照整体粉色少女感
+  // 002 专属粉色庭院：建筑/家具/灯效/HUD 整体粉色少女感
   pinkTheme?: boolean;
+  // 001 (晓晓) / 002 (成成) 专属 3D 散步伴侣
+  companionId?: CompanionWalkerEditionId | null;
 }
 
 export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
@@ -189,6 +192,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   immersive = false,
   onImmersiveChange,
   pinkTheme = false,
+  companionId = null,
 }) => {
   const pinkThemeRef = useRef(pinkTheme);
   pinkThemeRef.current = pinkTheme;
@@ -637,7 +641,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const terrain = createParadiseTerrain(quality, textures);
     scene.add(terrain.group);
 
-    const architecture = createParadiseArchitecture(quality, textures);
+    const architecture = createParadiseArchitecture(quality, textures, {
+      pinkTheme: pinkThemeRef.current,
+    });
     architectureRef.current = architecture;
     architecture.updateStudyBoard(getLocalDailyStudySnapshot());
     scene.add(architecture.group);
@@ -648,7 +654,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const fauna = createParadiseFauna(quality, textures, flora.flowerSpots);
     scene.add(fauna.group);
 
-    const spirit = createParadiseSpirit(quality);
+    const spirit = createParadiseSpirit(quality, companionId);
     scene.add(spirit.group);
 
     const cat = createParadiseCat(quality);
@@ -656,76 +662,6 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
     const weatherFX = createParadiseWeatherFX(quality, textures, flora.treeCanopies);
     scene.add(weatherFX.group);
-
-    // 002 建筑改善（设计B 梦幻少女风）：不是平涂粉色，而是按材质类别重新配色——
-    // 屋顶柔和粉瓦、墙面奶白、木作暖原木、石材暖浅灰、金属件柔金，并加灯笼与花盒细节。
-    // 天空/草地/树木保持原样。
-    if (pinkThemeRef.current) {
-      const improveMat = (mat: THREE.MeshStandardMaterial) => {
-        const c = mat.color;
-        if (!c || !c.isColor) return;
-        const hsl = { h: 0, s: 0, l: 0 };
-        c.getHSL(hsl);
-        const metal = typeof mat.metalness === 'number' ? mat.metalness : 0;
-        if (metal > 0.7) {
-          c.setHSL(0.11, 0.5, 0.66); // 金属件 -> 柔金
-        } else if (hsl.l < 0.3 && hsl.h > 0.5) {
-          c.setHSL(0.96, 0.58, 0.58); // 深色瓦屋顶 -> 柔和粉瓦（加深，避免被贴图冲成白色）
-        } else if (hsl.l > 0.78) {
-          c.setHSL(0.09, 0.32, 0.87); // 浅色墙面 -> 奶白
-        } else if (hsl.h > 0.02 && hsl.h < 0.13 && hsl.s > 0.15) {
-          c.setHSL(0.07, 0.45, Math.min(0.55, hsl.l + 0.2)); // 木作 -> 暖原木
-        } else if (hsl.s < 0.16) {
-          c.setHSL(0.08, 0.14, Math.min(0.76, hsl.l + 0.08)); // 石材 -> 暖浅灰
-        } else {
-          c.setHSL(0.95, Math.min(0.45, hsl.s * 0.6), hsl.l); // 其余 -> 轻粉点缀
-        }
-        // 灯笼/窗光：冷青光改为暖粉白光
-        if (mat.emissive && mat.emissive.isColor && mat.emissiveIntensity > 0) {
-          mat.emissive.setHSL(0.08, 0.55, 0.72);
-        }
-      };
-      const seen = new WeakSet<object>();
-      architecture.group.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) {
-          if (!m || seen.has(m)) continue;
-          seen.add(m);
-          const mat = m as THREE.MeshStandardMaterial;
-          if ((mat as { vertexColors?: boolean }).vertexColors) continue;
-          improveMat(mat);
-        }
-      });
-      // 细节：每个入口挂两盏小灯笼、基座摆一簇小花
-      const decor = new THREE.Group();
-      const lanternGeo = new THREE.SphereGeometry(0.09, 12, 10);
-      const lanternMat = new THREE.MeshStandardMaterial({
-        color: 0xfff6e8,
-        emissive: new THREE.Color(0xffc98a),
-        emissiveIntensity: 0.85,
-        roughness: 0.4,
-      });
-      const flowerGeo = new THREE.SphereGeometry(0.055, 8, 6);
-      const flowerMats = [0xf9a8c9, 0xffffff, 0xf472b6].map(
-        (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.7 })
-      );
-      for (const portal of architecture.portals) {
-        const p = portal.worldPos;
-        for (const dx of [-0.85, 0.85]) {
-          const lantern = new THREE.Mesh(lanternGeo, lanternMat);
-          lantern.position.set(p.x + dx, p.y + 1.55, p.z + 0.35);
-          decor.add(lantern);
-        }
-        for (let i = 0; i < 5; i++) {
-          const flower = new THREE.Mesh(flowerGeo, flowerMats[i % flowerMats.length]);
-          flower.position.set(p.x + (i - 2) * 0.16, p.y + 0.12, p.z + 0.55);
-          decor.add(flower);
-        }
-      }
-      architecture.group.add(decor);
-    }
 
     // 4. Volumetric God-Rays + Depth-Aware DOF + Subtle Bloom Post-Processing
     // Skip HalfFloat EffectComposer on touch devices (phones/tablets) & when all post FX are off:
@@ -1385,7 +1321,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       renderer?.dispose();
       envRef.current = null;
     };
-  }, [webglReady, userQuality]);
+  }, [webglReady, userQuality, companionId, pinkTheme]);
 
   // Live-sync the 3D central courtyard Study Board CanvasTexture whenever reading progress or summaries change
   useEffect(() => {
@@ -1524,14 +1460,24 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const currentClockLabel = formatClockTime(timeOfDay);
   const activeWeatherMeta = WEATHER_OPTIONS.find((w) => w.id === activeWeather) || WEATHER_OPTIONS[0];
   const isDayUi = agentSnap.gardenDaylight > 0.44;
-  // High-tech cool translucent glassmorphic shells harmonizing with sky, dome & night stars
-  const dockShellCls = isDayUi
-    ? 'border-sky-300/24 bg-[#071426]/66 backdrop-blur-2xl text-sky-50 shadow-[0_14px_38px_rgba(3,10,24,0.38)]'
-    : 'border-sky-300/20 bg-[#060f1e]/76 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,20,0.58)]';
-  const dockBorderCls = 'border-sky-200/16';
-  const dockPillCls = 'bg-sky-200/[0.08] text-sky-100 hover:bg-sky-300/[0.18]';
-  const dockActiveCls = 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(56,189,248,0.35)]';
-  const inlineHoverCls = 'text-sky-50 hover:bg-sky-200/[0.12]';
+  // Pink sakura frosted glass shell for 00002 vs obsidian-sapphire glassmorphic shells
+  const dockShellCls = pinkTheme
+    ? isDayUi
+      ? 'border-pink-200/65 bg-[#46112d]/76 backdrop-blur-2xl text-pink-50 shadow-[0_14px_38px_rgba(190,24,93,0.34)]'
+      : 'border-pink-300/35 bg-[#330b20]/84 backdrop-blur-2xl text-pink-50 shadow-[0_16px_42px_rgba(131,24,67,0.48)]'
+    : isDayUi
+      ? 'border-sky-300/24 bg-[#071426]/66 backdrop-blur-2xl text-sky-50 shadow-[0_14px_38px_rgba(3,10,24,0.38)]'
+      : 'border-sky-300/20 bg-[#060f1e]/76 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,20,0.58)]';
+  const dockBorderCls = pinkTheme ? 'border-pink-200/25' : 'border-sky-200/16';
+  const dockPillCls = pinkTheme
+    ? 'bg-pink-200/[0.12] text-pink-50 hover:bg-pink-300/[0.24]'
+    : 'bg-sky-200/[0.08] text-sky-100 hover:bg-sky-300/[0.18]';
+  const dockActiveCls = pinkTheme
+    ? 'bg-gradient-to-r from-pink-400 to-rose-300 text-rose-950 font-semibold shadow-[0_0_16px_rgba(244,114,182,0.42)]'
+    : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(56,189,248,0.35)]';
+  const inlineHoverCls = pinkTheme
+    ? 'text-pink-50 hover:bg-pink-200/[0.16]'
+    : 'text-sky-50 hover:bg-sky-200/[0.12]';
 
   const handleSpatialAnchorClick = (anchor: SpatialAnchorDef) => {
     const el = stageRef.current;
@@ -1660,7 +1606,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#0e1928] text-[#F7F5F0] select-none">
+    <div className={`relative h-full w-full overflow-hidden text-[#F7F5F0] select-none ${pinkTheme ? 'bg-[#2a0c1c]' : 'bg-[#0e1928]'}`}>
       {webglReady && !contextLost ? (
         <div
           ref={stageRef}
@@ -1671,7 +1617,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <div
           className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center"
           style={{
-            background: 'linear-gradient(180deg, #2b4c6f 0%, #5b89a6 45%, #2f4f38 100%)',
+            background: pinkTheme
+              ? 'linear-gradient(180deg, #6d1f49 0%, #c05288 45%, #8c2d5c 100%)'
+              : 'linear-gradient(180deg, #2b4c6f 0%, #5b89a6 45%, #2f4f38 100%)',
           }}
         >
           <p className="text-lg font-semibold tracking-tight text-white">EARTH ONE</p>
@@ -1684,11 +1632,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       {/* First-frame loading state: avoid a blank solid-colour garden while the 3D scene builds */}
       {webglReady && !contextLost && !firstFrameReady && (
         <div
-          className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#0e1928] text-sky-100"
+          className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 ${
+            pinkTheme ? 'bg-[#2a0c1c] text-pink-100' : 'bg-[#0e1928] text-sky-100'
+          }`}
           aria-label={isZh ? '庭院加载中' : 'Garden loading'}
         >
-          <Loader2 className="h-6 w-6 animate-spin text-sky-300" />
-          <p className="text-xs font-medium tracking-wide text-sky-100/85">
+          <Loader2 className={`h-6 w-6 animate-spin ${pinkTheme ? 'text-pink-300' : 'text-sky-300'}`} />
+          <p className={`text-xs font-medium tracking-wide ${pinkTheme ? 'text-pink-100/85' : 'text-sky-100/85'}`}>
             {isZh ? '正在进入庭院…' : 'Entering the garden…'}
           </p>
         </div>

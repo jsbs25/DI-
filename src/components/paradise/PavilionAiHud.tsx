@@ -40,9 +40,10 @@ const SPIRIT_VOICE_OPTIONS = [
 
 interface PavilionAiHudProps {
   lang: Language;
+  pinkTheme?: boolean;
 }
 
-export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
+export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang, pinkTheme = false }) => {
   const isZh = lang === 'zh';
   const snap = useAgentUiState();
   const isDay = snap.gardenDaylight > 0.44;
@@ -125,28 +126,44 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang }) => {
     uiStateManager.setPavilionHudOpen(false);
   };
 
-  const cardCls = isDay
-    ? 'border-sky-900/15 bg-[#f4f9ff]/80 backdrop-blur-2xl text-slate-900 shadow-[0_14px_38px_rgba(10,30,64,0.16)]'
-    : 'border-sky-300/22 bg-[#071326]/78 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,23,0.52)]';
+  const cardCls = pinkTheme
+    ? isDay
+      ? 'border-pink-200/80 bg-[#fff2f7]/88 backdrop-blur-2xl text-rose-950 shadow-[0_14px_38px_rgba(244,114,182,0.22)]'
+      : 'border-pink-300/35 bg-[#3a0f25]/86 backdrop-blur-2xl text-pink-50 shadow-[0_16px_42px_rgba(157,23,77,0.52)]'
+    : isDay
+      ? 'border-sky-900/15 bg-[#f4f9ff]/80 backdrop-blur-2xl text-slate-900 shadow-[0_14px_38px_rgba(10,30,64,0.16)]'
+      : 'border-sky-300/22 bg-[#071326]/78 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,23,0.52)]';
 
-  const subtleBtnCls = isDay
-    ? 'text-slate-600 hover:bg-sky-500/10 hover:text-slate-900'
-    : 'text-sky-100/80 hover:bg-sky-400/15 hover:text-white';
+  const subtleBtnCls = pinkTheme
+    ? isDay
+      ? 'text-rose-700 hover:bg-pink-500/10 hover:text-rose-950'
+      : 'text-pink-100/80 hover:bg-pink-400/20 hover:text-white'
+    : isDay
+      ? 'text-slate-600 hover:bg-sky-500/10 hover:text-slate-900'
+      : 'text-sky-100/80 hover:bg-sky-400/15 hover:text-white';
 
-  const userBubbleCls = isDay
-    ? 'bg-sky-500/14 border border-sky-500/20 text-slate-900'
-    : 'bg-sky-400/18 border border-sky-300/20 text-sky-50';
+  const userBubbleCls = pinkTheme
+    ? isDay
+      ? 'bg-pink-500/14 border border-pink-400/30 text-rose-950'
+      : 'bg-pink-400/20 border border-pink-300/25 text-pink-50'
+    : isDay
+      ? 'bg-sky-500/14 border border-sky-500/20 text-slate-900'
+      : 'bg-sky-400/18 border border-sky-300/20 text-sky-50';
 
-  const aiBubbleCls = isDay
-    ? 'bg-white/70 border border-sky-900/10 text-slate-800'
-    : 'bg-white/[0.06] border border-sky-300/14 text-slate-100';
+  const aiBubbleCls = pinkTheme
+    ? isDay
+      ? 'bg-white/75 border border-pink-200/70 text-rose-900'
+      : 'bg-white/[0.07] border border-pink-300/20 text-pink-50'
+    : isDay
+      ? 'bg-white/70 border border-sky-900/10 text-slate-800'
+      : 'bg-white/[0.06] border border-sky-300/14 text-slate-100';
 
   return (
     <div
       className={`pointer-events-auto fixed left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-3.5 top-[calc(6.55rem+var(--one-safe-top))] lg:top-[calc(3.85rem+var(--one-safe-top))] z-30 w-[min(92vw,328px)] max-h-[calc(100dvh-13.5rem)] overflow-y-auto overscroll-contain rounded-2xl border p-3 transition-colors ${cardCls}`}
       data-testid="pavilion-ai-hud"
     >
-      <div className={`flex items-center justify-between gap-1.5 border-b pb-2 ${isDay ? 'border-sky-900/10' : 'border-sky-300/14'}`}>
+      <div className={`flex items-center justify-between gap-1.5 border-b pb-2 ${pinkTheme ? (isDay ? 'border-pink-200/70' : 'border-pink-300/20') : isDay ? 'border-sky-900/10' : 'border-sky-300/14'}`}>
         <div className="flex items-center gap-1.5 min-w-0">
           {editingName ? (
             <div className="flex items-center gap-1">

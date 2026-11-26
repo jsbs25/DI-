@@ -88,7 +88,7 @@ export const TARGET_BOOKS_PER_EXHIBITION = 24;
 const MAX_ENGLISH_PER_DISCIPLINE = 4;
 const MAX_ENGLISH_PER_EXHIBITION = 2;
 
-const PDF_FORMAT_FILTER = `format:("Text PDF" OR "Additional Text PDF" OR "Image Container PDF") AND mediatype:(texts) AND ${ARCHIVE_FORMAL_BOOK_EXCLUSION}`;
+const PDF_FORMAT_FILTER = `format:("Text PDF" OR "Additional Text PDF" OR "Image Container PDF") AND mediatype:(texts) AND -access-restricted-item:true AND item_size:[40000 TO 45000000] AND ${ARCHIVE_FORMAL_BOOK_EXCLUSION}`;
 const AR_LANG_FILTER = 'language:(Arabic OR ara)';
 const ZH_LANG_FILTER = 'language:(Chinese OR chi OR zho)';
 
@@ -399,13 +399,16 @@ function selectBestPdfFilename(files: any[]): string | null {
     String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' })
   );
 
+  const fastStreamPdfs = pool.filter((f) => Number(f.size || 0) <= 45 * 1024 * 1024);
+  const sizePool = fastStreamPdfs.length > 0 ? fastStreamPdfs : pool;
+
   const hasNumberedVolumes =
-    pool.length > 1 &&
-    pool.some((f) => /^(0?1|vol|juz|part|p0?1)[_\-.\s]/i.test(String(f.name || '').split('/').pop() || ''));
+    sizePool.length > 1 &&
+    sizePool.some((f) => /^(0?1|vol|juz|part|p0?1)[_\-.\s]/i.test(String(f.name || '').split('/').pop() || ''));
 
   const chosen = hasNumberedVolumes
-    ? pool[0]
-    : [...pool].sort((a, b) => Number(b.size || 0) - Number(a.size || 0))[0];
+    ? sizePool[0]
+    : [...sizePool].sort((a, b) => Number(b.size || 0) - Number(a.size || 0))[0];
 
   return chosen?.name ? String(chosen.name) : null;
 }
@@ -938,6 +941,23 @@ export function loadDailyLibraryCatalogFromDisk(): DailyLibraryCatalogSnapshot |
     const parsed = JSON.parse(raw) as DailyLibraryCatalogSnapshot;
     if (parsed && parsed.version === CATALOG_VERSION && parsed.disciplines && parsed.exhibitions) {
       inMemoryCatalog = parsed;
+      return parsed;
+    }
+  } catch {
+    // Non-fatal
+  }
+  return null;
+}
+
+export function loadAnyDailyLibraryCatalogFromDisk(): DailyLibraryCatalogSnapshot | null {
+  if (inMemoryCatalog && inMemoryCatalog.disciplines && inMemoryCatalog.exhibitions) {
+    return inMemoryCatalog;
+  }
+  try {
+    if (!fs.existsSync(DAILY_CATALOG_PATH)) return null;
+    const raw = fs.readFileSync(DAILY_CATALOG_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as DailyLibraryCatalogSnapshot;
+    if (parsed && parsed.disciplines && parsed.exhibitions && Object.keys(parsed.disciplines).length > 0) {
       return parsed;
     }
   } catch {

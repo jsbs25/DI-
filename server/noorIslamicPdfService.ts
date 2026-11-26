@@ -13,8 +13,10 @@ import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/u
 import {
   enrichBooksWithRealCovers,
   getTodayDateKey,
+  loadAnyDailyLibraryCatalogFromDisk,
   loadDailyLibraryCatalogFromDisk,
   refreshDailyLibraryCatalog,
+  resolveBestArchivePdfFile,
   resolveRealBookCoverUrl,
 } from './dailyLibraryCurator.ts';
 import {
@@ -1482,17 +1484,47 @@ export function registerNoorIslamicLibraryRoutes(
   fs.mkdirSync(PDF_VAULT_DIR, { recursive: true });
 
   // Daily AI-Rotated Library Catalog (50+ real-cover books/discipline + distinct daily exhibitions)
-  app.get('/api/library/daily-catalog', async (req: Request, res: Response) => {
+  app.get('/api/library/daily-catalog', async (_req: Request, res: Response) => {
     try {
       const dateKey = getTodayDateKey();
       const cached = loadDailyLibraryCatalogFromDisk();
       if (cached && cached.dateKey === dateKey) {
         return res.json({ success: true, ...cached });
       }
-      const fresh = await refreshDailyLibraryCatalog(store, false);
-      return res.json({ success: true, ...fresh });
+
+      const fallback = loadAnyDailyLibraryCatalogFromDisk();
+      const refreshPromise = refreshDailyLibraryCatalog(store, false);
+      refreshPromise.catch(() => {});
+
+      if (fallback) {
+        const quickFresh = await Promise.race([
+          refreshPromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]);
+        if (quickFresh) {
+          return res.json({ success: true, ...quickFresh });
+        }
+        return res.json({
+          success: true,
+          ...fallback,
+          stale: fallback.dateKey !== dateKey,
+          refreshing: true,
+        });
+      }
+
+      const fresh = await Promise.race([
+        refreshPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 18000)),
+      ]);
+      if (fresh) {
+        return res.json({ success: true, ...fresh });
+      }
+      return res.status(503).json({
+        success: false,
+        error: '每日馆藏编目正在同步中，请稍候刷新。',
+      });
     } catch (err: any) {
-      const fallback = loadDailyLibraryCatalogFromDisk();
+      const fallback = loadAnyDailyLibraryCatalogFromDisk();
       if (fallback) {
         return res.json({ success: true, ...fallback, stale: true });
       }
@@ -1737,6 +1769,128 @@ export function registerNoorIslamicLibraryRoutes(
         res.status(502).json({
           success: false,
           error: `文件读取超时或连接中断：${err?.message || '未知错误'}`,
+        });
+      } else {
+        res.end();
+      }
+    }
+  });
+
+  // 2b. Direct Same-Origin Archive.org PDF Range Streamer (/api/library/ia-pdf-stream)
+  app.all('/api/library/ia-pdf-stream', async (req: Request, res: Response) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return res.status(405).json({ success: false, error: 'Method not allowed' });
+    }
+    const identifier = typeof req.query.identifier === 'string' ? req.query.identifier.trim() : '';
+    const requestedFile = typeof req.query.file === 'string' ? req.query.file.trim() : '';
+    const rawTitle = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+    const wantsDownload = req.query.download === '1' || req.query.download === 'true';
+
+    if (!identifier || !/^[A-Za-z0-9._-]+$/.test(identifier)) {
+      return res.status(400).json({ success: false, error: 'Invalid Archive.org identifier' });
+    }
+
+    const sanitizeArchiveFilePath = (f: string): string | null => {
+      const clean = String(f || '').replace(/^\/+/, '').trim();
+      if (!clean || clean.includes('..') || !/\.pdf$/i.test(clean)) return null;
+      return clean;
+    };
+
+    let targetFile = sanitizeArchiveFilePath(requestedFile);
+    if (!targetFile) {
+      targetFile = await resolveBestArchivePdfFile(identifier);
+    }
+    if (!targetFile) {
+      return res.status(404).json({
+        success: false,
+        error: '该馆藏暂无可直读的公开 PDF 全本文件。',
+      });
+    }
+
+    const buildArchiveDownloadUrl = (filePath: string) => {
+      const encodedPath = filePath
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+      return `https://archive.org/download/${encodeURIComponent(identifier)}/${encodedPath}`;
+    };
+
+    const fetchArchivePdf = async (filePath: string) => {
+      const reqHeaders: Record<string, string> = {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'application/pdf,*/*',
+      };
+      if (typeof req.headers.range === 'string' && req.method === 'GET') {
+        reqHeaders.Range = req.headers.range;
+      }
+      return fetch(buildArchiveDownloadUrl(filePath), {
+        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+        headers: reqHeaders,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(25000),
+      });
+    };
+
+    try {
+      let upstream = await fetchArchivePdf(targetFile);
+      const initialCt = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (
+        (upstream.status === 404 || upstream.status === 410 || initialCt.includes('text/html')) &&
+        requestedFile
+      ) {
+        const resolvedFallback = await resolveBestArchivePdfFile(identifier);
+        if (resolvedFallback && resolvedFallback !== targetFile) {
+          targetFile = resolvedFallback;
+          upstream = await fetchArchivePdf(targetFile);
+        }
+      }
+
+      if (!upstream.ok && upstream.status !== 206) {
+        return res.status(upstream.status === 404 ? 404 : 502).json({
+          success: false,
+          error: `远程馆藏响应 ${upstream.status}，请稍后重试。`,
+        });
+      }
+
+      const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        return res.status(422).json({
+          success: false,
+          error: '该卷册暂受来源借阅限制，无法直接流式加载。',
+        });
+      }
+
+      res.status(upstream.status);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Accept-Ranges', 'bytes');
+
+      const contentLen = upstream.headers.get('content-length');
+      if (contentLen) res.setHeader('Content-Length', contentLen);
+      const contentRange = upstream.headers.get('content-range');
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+
+      const fallbackBase = path.basename(targetFile) || `${identifier}.pdf`;
+      res.setHeader('Content-Disposition', buildContentDisposition(rawTitle || fallbackBase, wantsDownload, 'pdf'));
+
+      if (req.method === 'HEAD' || !upstream.body) {
+        if (req.method === 'HEAD') return res.end();
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        return res.end(buf);
+      }
+
+      const reader = upstream.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) res.write(Buffer.from(value));
+      }
+      res.end();
+    } catch (err: any) {
+      if (!res.headersSent) {
+        res.status(502).json({
+          success: false,
+          error: `PDF 流式载入超时：${err?.message || '网络波动'}`,
         });
       } else {
         res.end();

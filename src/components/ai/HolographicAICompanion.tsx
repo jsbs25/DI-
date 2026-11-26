@@ -1848,28 +1848,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const wakeCompanionRef = useRef(wakeCompanion);
   wakeCompanionRef.current = wakeCompanion;
 
-  // 自由自在：进庭院 3-4 秒后自己滑下来在花园里转；离开庭院或打开聊天时才回来（睡觉时间不闹）
+  // 3D 庭院内已由真 3D 人物伴侣自主沿小路与石桥散步；非庭院页面保持停留在悬浮头像框内不遮挡阅读与对话
   useEffect(() => {
     if (!companionEdition) return;
-    let startTimer = 0;
-    let downTimer = 0;
-    let upTimer = 0;
-    const shouldRoam = isGardenHome && !hudOpen && companionLife.activity !== 'sleep';
-    if (shouldRoam && roamPhaseRef.current === 'in') {
-      startTimer = window.setTimeout(() => {
-        if (roamPhaseRef.current !== 'in') return;
-        setRoamPhase('sliding-down');
-        downTimer = window.setTimeout(() => setRoamPhase('roaming'), 1500);
-      }, 3000 + Math.random() * 1000);
-    } else if (!shouldRoam && roamPhaseRef.current === 'roaming') {
-      setRoamPhase('sliding-up');
-      upTimer = window.setTimeout(() => setRoamPhase('in'), 1100);
+    if (roamPhaseRef.current !== 'in') {
+      setRoamPhase('in');
     }
-    return () => {
-      window.clearTimeout(startTimer);
-      window.clearTimeout(downTimer);
-      window.clearTimeout(upTimer);
-    };
   }, [companionEdition, isGardenHome, hudOpen, companionLife.activity]);
 
   // 定制伴侣：学习时定时逗对方开心（面板开着就说话，关着就冒气泡）
@@ -2081,22 +2065,33 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   if (!showLauncher && !canRunAudioSession) return null;
 
   const emotionInfo = EMOTION_META[emotion] || EMOTION_META.calm;
-  // Home screen always uses deep obsidian-sapphire frosted glass matching Navbar & HomeBottomNav
+  const isPinkTheme = companionEdition?.id === 'chengcheng';
+  // Home screen always uses deep frosted glass matching Navbar & HomeBottomNav (rose-pink for 00002, obsidian-sapphire otherwise)
   const isDarkSurface = isGardenHome ? true : theme === 'dark';
-  const launcherShellClass = isGardenHome
-    ? voiceActive || phase === 'thinking'
-      ? 'border-sky-300/55 bg-[#061020]/82 text-[#eef6ff] shadow-[0_14px_38px_rgba(2,8,22,0.62),0_0_22px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(186,230,253,0.22)]'
-      : 'border-sky-300/26 bg-[#061020]/74 text-[#eef6ff] shadow-[0_14px_36px_rgba(2,8,22,0.56),inset_0_1px_0_rgba(186,230,253,0.16)] hover:border-sky-300/48'
-    : isDarkSurface
+  const launcherShellClass = isPinkTheme
+    ? isGardenHome || isDarkSurface
       ? voiceActive || phase === 'thinking'
-        ? 'border-sky-300/50 bg-[#071326]/90 text-[#eef6ff] shadow-[0_14px_34px_rgba(2,8,22,0.58),0_0_20px_rgba(56,189,248,0.28)]'
-        : 'border-sky-300/22 bg-[#071326]/86 text-[#eef6ff] shadow-[0_10px_28px_rgba(2,8,22,0.48)] hover:border-sky-300/42'
-      : voiceActive || phase === 'thinking'
-        ? 'border-sky-500/45 bg-white/92 text-[#0b192c] shadow-[0_12px_30px_rgba(14,116,144,0.20)]'
-        : 'border-sky-900/14 bg-white/88 text-[#0b192c] shadow-[0_8px_24px_rgba(10,30,64,0.12)] hover:border-sky-500/35';
-  const musicCtrlBtnClass = isDarkSurface
-    ? 'bg-sky-300/[0.12] text-[#eef6ff] hover:bg-sky-300/[0.22]'
-    : 'bg-sky-900/[0.06] text-[#0b192c] hover:bg-sky-900/[0.12]';
+        ? 'border-pink-300/65 bg-[#46112d]/86 text-pink-50 shadow-[0_14px_38px_rgba(190,24,93,0.48),0_0_22px_rgba(244,114,182,0.42),inset_0_1px_0_rgba(255,228,240,0.28)]'
+        : 'border-pink-300/40 bg-[#46112d]/76 text-pink-50 shadow-[0_14px_36px_rgba(157,23,77,0.42),inset_0_1px_0_rgba(255,228,240,0.2)] hover:border-pink-200/65'
+      : 'border-pink-300/75 bg-pink-50/92 text-rose-950 shadow-[0_10px_28px_rgba(244,114,182,0.22)] hover:border-pink-400'
+    : isGardenHome
+      ? voiceActive || phase === 'thinking'
+        ? 'border-sky-300/55 bg-[#061020]/82 text-[#eef6ff] shadow-[0_14px_38px_rgba(2,8,22,0.62),0_0_22px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(186,230,253,0.22)]'
+        : 'border-sky-300/26 bg-[#061020]/74 text-[#eef6ff] shadow-[0_14px_36px_rgba(2,8,22,0.56),inset_0_1px_0_rgba(186,230,253,0.16)] hover:border-sky-300/48'
+      : isDarkSurface
+        ? voiceActive || phase === 'thinking'
+          ? 'border-sky-300/50 bg-[#071326]/90 text-[#eef6ff] shadow-[0_14px_34px_rgba(2,8,22,0.58),0_0_20px_rgba(56,189,248,0.28)]'
+          : 'border-sky-300/22 bg-[#071326]/86 text-[#eef6ff] shadow-[0_10px_28px_rgba(2,8,22,0.48)] hover:border-sky-300/42'
+        : voiceActive || phase === 'thinking'
+          ? 'border-sky-500/45 bg-white/92 text-[#0b192c] shadow-[0_12px_30px_rgba(14,116,144,0.20)]'
+          : 'border-sky-900/14 bg-white/88 text-[#0b192c] shadow-[0_8px_24px_rgba(10,30,64,0.12)] hover:border-sky-500/35';
+  const musicCtrlBtnClass = isPinkTheme
+    ? isDarkSurface
+      ? 'bg-pink-300/[0.16] text-pink-50 hover:bg-pink-300/[0.28]'
+      : 'bg-pink-500/[0.10] text-rose-900 hover:bg-pink-500/[0.18]'
+    : isDarkSurface
+      ? 'bg-sky-300/[0.12] text-[#eef6ff] hover:bg-sky-300/[0.22]'
+      : 'bg-sky-900/[0.06] text-[#0b192c] hover:bg-sky-900/[0.12]';
   const activeBorderClass = launcherShellClass;
 
   const phaseLabel = (() => {
@@ -2597,16 +2592,20 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         )
       )}
 
-      {/* Expandable Floating Companion HUD — Unified Obsidian-Sapphire Frosted Glass */}
+      {/* Expandable Floating Companion HUD — Rose-Pink Glass for 00002 / Obsidian-Sapphire Glass otherwise */}
       {(showLauncher || isGardenHome) && hudOpen && (
         <section
           id="one-ai-hud"
           aria-label={`${aiName} Living AI Companion`}
           style={{ WebkitBackdropFilter: 'blur(24px)' }}
           className={`fixed z-[65] flex flex-col overflow-hidden rounded-[22px] border backdrop-blur-2xl transition-all duration-200 ${
-            isDarkSurface
-              ? 'border-sky-300/24 bg-[#061020]/84 text-[#eef6ff] shadow-[0_22px_58px_rgba(2,8,22,0.68),inset_0_1px_0_rgba(186,230,253,0.16)]'
-              : 'border-sky-900/14 bg-[#f5faff]/90 text-[#0b192c] shadow-[0_18px_50px_rgba(10,30,64,0.18)]'
+            isPinkTheme
+              ? isDarkSurface
+                ? 'border-pink-300/40 bg-[#3a0f25]/88 text-pink-50 shadow-[0_22px_58px_rgba(157,23,77,0.56),inset_0_1px_0_rgba(255,224,238,0.22)]'
+                : 'border-pink-300/75 bg-pink-50/94 text-rose-950 shadow-[0_18px_50px_rgba(244,114,182,0.25)]'
+              : isDarkSurface
+                ? 'border-sky-300/24 bg-[#061020]/84 text-[#eef6ff] shadow-[0_22px_58px_rgba(2,8,22,0.68),inset_0_1px_0_rgba(186,230,253,0.16)]'
+                : 'border-sky-900/14 bg-[#f5faff]/90 text-[#0b192c] shadow-[0_18px_50px_rgba(10,30,64,0.18)]'
           } ${
             placement === 'center-bottom'
               ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-[4.5rem] left-1/2 -translate-x-1/2'
