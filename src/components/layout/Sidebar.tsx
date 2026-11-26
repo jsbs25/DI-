@@ -46,7 +46,6 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { tab: 'globe', icon: Home, label: { zh: '首页 · 数字地球', en: 'HOME · GLOBE' } },
   { tab: 'universe', icon: Orbit, label: { zh: '探索 · 3D宇宙', en: 'EXPLORE · UNIVERSE' } },
-  { tab: 'browser', icon: Search, label: { zh: '智能浏览器', en: 'BROWSER' } },
   { tab: 'saturn', icon: Film, label: { zh: '影视中心', en: 'CINEMA' } },
   { tab: 'venus', icon: Music2, label: { zh: '音乐馆', en: 'MUSIC' } },
   { tab: 'library', icon: BookOpen, label: { zh: '燃灯同学的书库', en: "RANDENG'S LIBRARY" } },

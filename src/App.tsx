@@ -38,7 +38,6 @@ const AIHub = lazy(() => import('./components/ai/AIHub.tsx').then(m => ({ defaul
 const DigitalLibrary = lazy(() => import('./components/library/DigitalLibrary.tsx').then(m => ({ default: m.DigitalLibrary })));
 const ArabicLearningHub = lazy(() => import('./components/learning/ArabicLearningHub.tsx').then(m => ({ default: m.ArabicLearningHub })));
 const VenusMusicSpace = lazy(() => import('./universe/VenusMusicSpace.tsx').then(m => ({ default: m.VenusMusicSpace })));
-const WebBrowser = lazy(() => import('./components/browser/WebBrowser.tsx').then(m => ({ default: m.WebBrowser })));
 const SaturnSpace = lazy(() => import('./universe/SaturnSpace.tsx').then(m => ({ default: m.SaturnSpace })));
 const MercurySearch = lazy(() => import('./components/search/MercurySearch.tsx').then(m => ({ default: m.MercurySearch })));
 const MoonSpaceObservatory = lazy(() => import('./universe/MoonSpaceObservatory.tsx').then(m => ({ default: m.MoonSpaceObservatory })));
@@ -88,7 +87,7 @@ export default function App() {
   const t = translations[lang] || translations.zh;
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'venus', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'network', proxy: 'network' };
+    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'venus', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'network', proxy: 'network', browser: 'globe' };
     return alias[raw] || raw || 'globe';
   };
   const [currentTab, setCurrentTab] = useState<string>(() => {
@@ -96,13 +95,15 @@ export default function App() {
     const mod = params.get('module');
     if (mod) return normalizeModule(mod);
     if (params.get('conv')) return 'chat';
-    if (window.location.pathname.startsWith('/jupiter/')) return 'browser';
+    if (window.location.pathname.startsWith('/jupiter/')) {
+      // 站内浏览器已去掉：旧搜索链接直接跳到手机/电脑的外部浏览器搜索
+      const q = new URLSearchParams(window.location.search).get('q') || '';
+      window.location.replace(`https://www.google.com/search?q=${encodeURIComponent(q)}`);
+      return 'globe';
+    }
     return 'globe';
   });
   const [searchQuery, setSearchQuery] = useState('');
-  const [browserInitialQuery, setBrowserInitialQuery] = useState<string | null>(() =>
-    window.location.pathname === '/jupiter/search' ? new URLSearchParams(window.location.search).get('q') : null
-  );
   const [showGlobeTools, setShowGlobeTools] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [immersive, setImmersive] = useState(false);
@@ -163,13 +164,11 @@ export default function App() {
     }
   });
   const [messengerQuickAction, setMessengerQuickAction] = useState<MessengerQuickAction | null>(null);
-  const [browserOpenProxySeq, setBrowserOpenProxySeq] = useState(0);
   const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [venusQuickAction, setVenusQuickAction] = useState<VenusAgentAction | null>(null);
   const [saturnQuickAction, setSaturnQuickAction] = useState<SaturnAgentAction | null>(null);
   const [libraryQuickAction, setLibraryQuickAction] = useState<LibraryAgentAction | null>(null);
   const [learningQuickAction, setLearningQuickAction] = useState<LearningAgentAction | null>(null);
-  const [browserQuickSearch, setBrowserQuickSearch] = useState<{ seq: number; query: string } | null>(null);
   const [aiHubSelfDevGoal, setAiHubSelfDevGoal] = useState<string>('');
   const [aiHubSelfDevSeq, setAiHubSelfDevSeq] = useState<number>(0);
   const [unreadSummary, setUnreadSummary] = useState<MessengerUnreadSummary>({
@@ -190,7 +189,6 @@ export default function App() {
 
   const navigateToTab = useCallback((nextTab: string) => {
     const normalized = normalizeModule(nextTab);
-    if (normalized !== 'browser') setBrowserInitialQuery(null);
     if (normalized !== 'globe' && uiStateManager.getSnapshot().commDrawerOpen) {
       uiStateManager.setCommDrawerOpen(false);
     }
@@ -353,7 +351,7 @@ export default function App() {
     };
   }, []);
 
-  const isViewportWorkspace = ['chat', 'browser'].includes(currentTab);
+  const isViewportWorkspace = ['chat'].includes(currentTab);
   const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'saturn', 'venus', 'mercury', 'moon', 'academy', 'library', 'arabic-learning', 'knowledge', 'network', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
   useEffect(() => { initWebVitalsMonitor(); }, []);
@@ -549,8 +547,7 @@ export default function App() {
         navigateToTab('arabic-learning');
       },
       onBrowserSearchAction: (query) => {
-        setBrowserQuickSearch({ seq: Date.now(), query });
-        navigateToTab('browser');
+        window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
       },
       onGlobalSearchAction: (query) => {
         setSearchQuery(query);
@@ -1111,13 +1108,11 @@ export default function App() {
           </div>
         )}
         {currentTab === 'knowledge' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><KnowledgeUniverse lang={lang} focusNodeId={knowledgeFocusNodeId} onOpenLibrary={() => navigateToTab('library')} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} /></div>}
-        <div className={currentTab === 'browser' ? 'block h-full' : 'hidden'} aria-hidden={currentTab !== 'browser'}><div className="h-full w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex flex-col min-h-0 bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><WebBrowser lang={lang} initialQuery={browserInitialQuery ?? undefined} quickSearchRequest={browserQuickSearch} openProxySeq={browserOpenProxySeq} onBackToUniverse={() => navigateToTab('globe')} onBackToGlobe={() => navigateToTab('globe')} /></div></div>
         {currentTab === 'network' && (
           <OneNetworkCenter
             lang={lang}
             onOpenBrowserProxy={() => {
-              setBrowserOpenProxySeq((s) => s + 1);
-              navigateToTab('browser');
+              window.open('https://www.google.com', '_blank', 'noopener,noreferrer');
             }}
             onOpenCalls={() => navigateToTab('chat')}
           />
@@ -1217,8 +1212,7 @@ export default function App() {
           navigateToTab('saturn');
         }}
         onBrowserSearchAction={(query) => {
-          setBrowserQuickSearch({ seq: Date.now(), query });
-          navigateToTab('browser');
+          window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
         }}
         onGlobalSearchAction={(query) => {
           setSearchQuery(query);

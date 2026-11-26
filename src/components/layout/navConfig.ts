@@ -36,7 +36,6 @@ export const PRIMARY_NAV: NavItem[] = [
 ];
 
 export const EXPLORE_NAV: NavItem[] = [
-  { id: 'browser', tab: 'browser', icon: Search, label: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' }, desktopPrimary: true },
   { id: 'saturn', tab: 'saturn', icon: Film, label: { zh: '影音', en: 'Cinema', ar: 'السينما' }, desktopPrimary: true },
   { id: 'venus', tab: 'venus', icon: Music2, label: { zh: '音乐', en: 'Music', ar: 'الموسيقى' }, desktopPrimary: true },
   { id: 'moon', tab: 'moon', icon: Moon, label: { zh: '观星', en: 'Observatory', ar: 'المرصد' }, desktopPrimary: true },
