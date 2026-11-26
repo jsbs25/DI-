@@ -59,14 +59,10 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
 
 export function getCompanionEdition(
   memberNumber?: string | null,
-  isBoss?: boolean,
+  _isBoss?: boolean,
 ): CompanionEdition | null {
+  // Boss 不占编号、没有定制款；定制款只属于固定账号 00001（晓晓）与 00002（成成）。
   const normalized = (memberNumber || '').trim();
-  if (normalized) {
-    const hit = COMPANION_EDITIONS.find((e) => e.memberNumber === normalized);
-    if (hit) return hit;
-  }
-  // Boss 的公开编号固定为 00001（见 server/store.ts BOSS_PUBLIC_NUMBER）
-  if (isBoss) return COMPANION_EDITIONS[0];
-  return null;
+  if (!normalized) return null;
+  return COMPANION_EDITIONS.find((e) => e.memberNumber === normalized) || null;
 }

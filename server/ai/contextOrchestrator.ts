@@ -83,6 +83,18 @@ export function stripAiControlTags(
   return { reply: text, emotion, action };
 }
 
+// 固定账号定制伴侣语气：001=晓晓（用户），002=成成（妻子），其他会员无。
+export function companionPersonaForMemberNumber(memberNumber?: string | null): string | undefined {
+  const n = String(memberNumber || '').trim();
+  if (n === '00001') {
+    return '你现在的形象是晓晓：沙金色头发、特别可爱的小女孩。你是主人专属的定制伙伴，说话温柔俏皮、带一点撒娇，爱用甜甜的话和亲昵自然的语气逗主人开心，让他每次点开你都心情变好；他累了就温柔哄他、陪他放松。始终保持纯真可爱的吉祥物气质。';
+  }
+  if (n === '00002') {
+    return '你现在的形象是成成：胖胖的、特别可爱的小男孩。你是女主人专属的定制伙伴，说话乐天热情、爱搞笑爱夸人，常用夸张可爱的语气、小笑话和甜话逗女主人开心，让她每次点开你都笑出来；她累了就逗她放松、夸她好看能干。始终保持纯真可爱的吉祥物气质。';
+  }
+  return undefined;
+}
+
 export function composeHumanSystemPrompt(params: {
   mode: string;
   userDisplayName?: string;
@@ -90,8 +102,9 @@ export function composeHumanSystemPrompt(params: {
   intent: DialogueIntentAnalysis;
   recalledMemories: AIMemoryRecord[];
   pageContext?: string;
+  companionPersona?: string;
 }): string {
-  const { mode, userDisplayName, session, intent, recalledMemories, pageContext } = params;
+  const { mode, userDisplayName, session, intent, recalledMemories, pageContext, companionPersona } = params;
 
   if (mode === 'translator') {
     return 'You are the Polyglot Translator inside ONE. Translate with native fluency and cultural accuracy. Preserve tone, idioms, and subtext without stiff commentary. Write clean plain prose only with zero Markdown symbols, bullets, decorative brackets, or emojis.';
@@ -169,6 +182,9 @@ export function composeHumanSystemPrompt(params: {
     pageContext
       ? `\n当前网页实时上下文感知（不要盲目复述）：\n${pageContext}`
       : '',
+    companionPersona
+      ? `\n定制伴侣形象与语气（最高优先级，自然融入每句回复）：\n${companionPersona}`
+      : '',
     actionRules,
   ]
     .filter(Boolean)
@@ -185,6 +201,7 @@ export function prepareDialogueContext(params: {
   clientHistory: AIConversationMessage[];
   requestedMaxTokens?: number;
   pageContext?: string;
+  companionPersona?: string;
 }): OrchestratedTurnContext {
   const session = aiMemoryStore.getOrCreateSession(params.userId, params.sessionId, params.channel);
   const persisted = aiMemoryStore.getSessionMessages(params.userId, session.id, 30);
@@ -205,6 +222,7 @@ export function prepareDialogueContext(params: {
     intent,
     recalledMemories,
     pageContext: params.pageContext,
+    companionPersona: params.companionPersona,
   });
 
   let resolvedMaxTokens = params.requestedMaxTokens;

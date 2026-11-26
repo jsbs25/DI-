@@ -12,6 +12,7 @@ import { isConversationalFramingNotCommand } from '../ai/intentAnalyzer.ts';
 import {
   persistTurnAndExtractMemories,
   prepareDialogueContext,
+  companionPersonaForMemberNumber,
   stripAiControlTags,
 } from '../ai/contextOrchestrator.ts';
 import { normalizeConversationHistory } from '../aiConversation.ts';
@@ -1627,6 +1628,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       prompt: cleanPrompt,
       mode: 'general',
       clientHistory: histArray,
+      companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
     });
 
     const unifiedMessages: UnifiedMessage[] = [

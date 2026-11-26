@@ -41,6 +41,12 @@ export interface AccessKeyRecord {
   boundDisplayName?: string;
   /** Independent 5-digit sequential member number (e.g. 00002, 00003). */
   boundMemberNumber?: string;
+  /** Fixed custom account: this key always unlocks into this member number (00001/00002). */
+  fixedMemberNumber?: string;
+  /** Fixed custom account: unlock also requires the fixed-account password. */
+  requiresPassword?: boolean;
+  /** Fixed custom account: welcome phrases shown right after unlock. */
+  welcomePhrases?: string[];
   lastUsedAt?: string;
   usageCount: number;
   /** Single-device binding: first device that activated/used the key. */

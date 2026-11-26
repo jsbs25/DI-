@@ -48,12 +48,13 @@ export function isBossLikeUser(user: Partial<User> | undefined | null): boolean 
 export function toPublicUser(user: User, opts?: { privacy?: Partial<PrivacySettings> | null }): PublicUser {
   const priv = normalizePrivacySettings(opts?.privacy || (user as any)?.__privacy || {});
   const bossFlag = isBossLikeUser(user);
-  const memberNumber = bossFlag ? '00001' : ((user as any).memberNumber || (user as any).earthId || undefined);
+  // Boss 不占会员编号，对外只显示 Boss
+  const memberNumber = bossFlag ? undefined : ((user as any).memberNumber || (user as any).earthId || undefined);
   const safeUsername = bossFlag
-    ? (sanitizePublicIdentityText(user.username, '00001') === 'Boss' ? '00001' : sanitizePublicIdentityText(user.username, '00001'))
+    ? 'Boss'
     : sanitizePublicIdentityText(user.username, memberNumber || 'member');
   const safeDisplayName = bossFlag
-    ? sanitizePublicIdentityText(user.displayName, 'EARTH ONE · 00001')
+    ? sanitizePublicIdentityText(user.displayName, 'EARTH ONE · Boss')
     : sanitizePublicIdentityText(user.displayName, safeUsername);
   const safeBio = sanitizePublicIdentityText(user.bio, '');
   const loc = user.location
@@ -69,7 +70,7 @@ export function toPublicUser(user: User, opts?: { privacy?: Partial<PrivacySetti
   return {
     id: bossFlag ? 'user_boss_00001' : user.id,
     memberNumber,
-    earthId: memberNumber || (user as any).earthId,
+    earthId: bossFlag ? undefined : (memberNumber || (user as any).earthId),
     username: safeUsername,
     displayName: safeDisplayName,
     avatar: user.avatar,

@@ -49,6 +49,47 @@ import {
 export const BOSS_ACCOUNT_ID = '3218884729';
 export const BOSS_EMAIL = '3218884729@qq.com';
 export const BOSS_PUBLIC_NUMBER = '00001';
+// Boss 公开标识：Boss 账号不占会员编号，对外只显示 Boss。
+export const BOSS_PUBLIC_LABEL = 'Boss';
+// 固定账号：001/002 为特定定制账号，永久有效；解锁码与密码只从服务器环境变量读取，不写进代码。
+export const FIXED_MEMBER_NUMBERS = ['00001', '00002'] as const;
+export const PERMANENT_MEMBER_NUMBERS = new Set<string>(FIXED_MEMBER_NUMBERS);
+export const PERMANENT_EXPIRES_AT = '9999-12-31T00:00:00.000Z';
+
+export function isPermanentMemberNumber(memberNumber?: string | null): boolean {
+  return PERMANENT_MEMBER_NUMBERS.has(String(memberNumber || '').trim());
+}
+
+export function isPermanentUserRecord(user: any): boolean {
+  if (!user) return false;
+  return isPermanentMemberNumber(user.memberNumber || user.earthId);
+}
+
+export function isPermanentKeyRecord(key: any): boolean {
+  if (!key) return false;
+  return isPermanentMemberNumber(key.boundMemberNumber) || isPermanentMemberNumber(key.fixedMemberNumber);
+}
+
+const DEFAULT_FIXED2_WELCOME = [
+  '一生一世，只爱你一个',
+  '往后余生，都是你',
+  '你是我所有温柔的来源',
+  '1314521，一生一世我爱你',
+];
+
+function splitEnvPhrases(raw?: string): string[] {
+  return String(raw || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 12);
+}
+
+function fixedAccountEnv() {
+  return {
+    code1: String(process.env.EARTH_ONE_FIXED1_CODE || '').trim(),
+    code2: String(process.env.EARTH_ONE_FIXED2_CODE || '').trim(),
+    password: String(process.env.EARTH_ONE_FIXED_PASSWORD || '').trim(),
+    welcome1: splitEnvPhrases(process.env.EARTH_ONE_FIXED1_WELCOME),
+    welcome2: splitEnvPhrases(process.env.EARTH_ONE_FIXED2_WELCOME),
+  };
+}
 export const BOSS_USER_ID = 'user_boss_00001';
 const LEGACY_BOSS_USER_ID = 'user_boss_3218884729';
 const BOSS_PASSWORD_REVISION = 'v2026_boss_rev2';
@@ -1004,8 +1045,8 @@ class DataStore {
       }
       if (p.author && (p.author.id === LEGACY_BOSS_USER_ID || String(p.author.username || '').includes(BOSS_ACCOUNT_ID) || String(p.author.displayName || '').includes(BOSS_ACCOUNT_ID))) {
         p.author.id = BOSS_USER_ID;
-        p.author.username = BOSS_PUBLIC_NUMBER;
-        p.author.displayName = scrubBossSecret(p.author.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`);
+        p.author.username = BOSS_PUBLIC_LABEL;
+        p.author.displayName = scrubBossSecret(p.author.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`);
         changed = true;
       }
     }
@@ -1052,17 +1093,18 @@ class DataStore {
           changed = true;
         }
         // Public username and displayName MUST NEVER expose 3218884729
-        if (!u.username || u.username.includes(BOSS_ACCOUNT_ID)) {
-          u.username = BOSS_PUBLIC_NUMBER;
+        if (!u.username || u.username.includes(BOSS_ACCOUNT_ID) || u.username === BOSS_PUBLIC_NUMBER) {
+          u.username = BOSS_PUBLIC_LABEL;
           changed = true;
         }
-        if (!u.displayName || u.displayName.includes(BOSS_ACCOUNT_ID) || u.displayName === 'Boss') {
-          u.displayName = `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`;
+        if (!u.displayName || u.displayName.includes(BOSS_ACCOUNT_ID) || u.displayName === 'Boss' || u.displayName === `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) {
+          u.displayName = `EARTH ONE · ${BOSS_PUBLIC_LABEL}`;
           changed = true;
         }
-        if ((u as any).memberNumber !== BOSS_PUBLIC_NUMBER || (u as any).earthId !== BOSS_PUBLIC_NUMBER) {
-          (u as any).memberNumber = BOSS_PUBLIC_NUMBER;
-          (u as any).earthId = BOSS_PUBLIC_NUMBER;
+        // Boss 账号不占会员编号（001/002 是固定定制账号）
+        if ((u as any).memberNumber || (u as any).earthId) {
+          (u as any).memberNumber = undefined;
+          (u as any).earthId = undefined;
           changed = true;
         }
         if (!u.isBoss || u.role !== 'boss') {
@@ -1564,18 +1606,18 @@ class DataStore {
   }
 
   private rebuildEarthIdIndex() {
-    // 00001 is permanently reserved for Boss; members start at 00002.
-    let maxSeq = 1;
-    const used = new Set<string>([BOSS_PUBLIC_NUMBER]);
+    // Boss 不占编号；会员编号从 00001 开始（00001/00002 为固定定制账号）。
+    let maxSeq = 0;
+    const used = new Set<string>();
     for (const u of this.users) {
       if (isBossUser(u)) {
-        (u as any).earthId = BOSS_PUBLIC_NUMBER;
-        (u as any).memberNumber = BOSS_PUBLIC_NUMBER;
-        if (u.id) this.earthIdMap[u.id] = BOSS_PUBLIC_NUMBER;
+        (u as any).earthId = undefined;
+        (u as any).memberNumber = undefined;
+        if (u.id) delete this.earthIdMap[u.id];
         continue;
       }
       const eid = this.normalizeEarthId((u as any).memberNumber || (u as any).earthId);
-      if (eid && eid !== BOSS_PUBLIC_NUMBER && !used.has(eid)) {
+      if (eid && !used.has(eid)) {
         (u as any).earthId = eid;
         (u as any).memberNumber = eid;
         const seq = this.earthSequenceFromId(eid);
@@ -1590,7 +1632,7 @@ class DataStore {
     if (this.earthIdMap && typeof this.earthIdMap === 'object') {
       for (const [uid, val] of Object.entries(this.earthIdMap)) {
         const eid = this.normalizeEarthId(val);
-        if (!eid || eid === BOSS_PUBLIC_NUMBER || used.has(eid)) continue;
+        if (!eid || used.has(eid)) continue;
         const u = this.users.find(x => x.id === uid);
         if (u && !isBossUser(u) && !(u as any).earthId) {
           (u as any).earthId = eid;
@@ -1601,8 +1643,73 @@ class DataStore {
         }
       }
     }
-    const baseNext = Number.isFinite(this.nextEarthSequence) && this.nextEarthSequence < 100000 ? this.nextEarthSequence : 2;
-    this.nextEarthSequence = Math.max(baseNext, maxSeq + 1, 2);
+    const baseNext = Number.isFinite(this.nextEarthSequence) && this.nextEarthSequence < 100000 ? this.nextEarthSequence : 1;
+    this.nextEarthSequence = Math.max(baseNext, maxSeq + 1, 1);
+    this.applyPermanentMemberships();
+  }
+
+  // 固定账号（00001/00002）：用户与所绑钥匙码的到期时间统一置为永久。
+  private applyPermanentMemberships() {
+    for (const u of this.users) {
+      if (isPermanentUserRecord(u)) {
+        (u as any).accessExpiresAt = PERMANENT_EXPIRES_AT;
+      }
+    }
+    for (const k of this.accessKeys) {
+      const boundUser = k.boundUserId ? this.users.find(x => x.id === k.boundUserId) : null;
+      if (isPermanentKeyRecord(k) || (boundUser && isPermanentUserRecord(boundUser))) {
+        k.expiresAt = PERMANENT_EXPIRES_AT;
+        if (!k.boundMemberNumber && boundUser) {
+          k.boundMemberNumber = (boundUser as any).memberNumber || (boundUser as any).earthId;
+        }
+      }
+    }
+  }
+
+  // 固定账号种子：解锁码只从环境变量读取（EARTH_ONE_FIXED1_CODE / EARTH_ONE_FIXED2_CODE），
+  // 密码 EARTH_ONE_FIXED_PASSWORD；未配置则不创建。001=晓晓（用户），002=成成（妻子）。
+  private ensureFixedAccounts() {
+    const env = fixedAccountEnv();
+    const specs = [
+      { code: env.code1, memberNumber: '00001', welcome: env.welcome1, note: '固定账号 001' },
+      { code: env.code2, memberNumber: '00002', welcome: env.welcome2.length ? env.welcome2 : DEFAULT_FIXED2_WELCOME, note: '固定账号 002' },
+    ];
+    let changed = false;
+    for (const spec of specs) {
+      if (!spec.code) continue;
+      let key = this.accessKeys.find(k => normalizeKeyCode(k.code) === normalizeKeyCode(spec.code));
+      if (!key) {
+        key = {
+          id: `key_fixed_${spec.memberNumber}`,
+          code: spec.code,
+          duration: '1y',
+          durationDays: 365,
+          durationLabel: '永久',
+          note: spec.note,
+          createdAt: new Date().toISOString(),
+          createdBy: BOSS_USER_ID,
+          usageCount: 0,
+          deviceSwitchCount: 0,
+        } as AccessKeyRecord;
+        this.accessKeys.unshift(key);
+        changed = true;
+      }
+      if (key.fixedMemberNumber !== spec.memberNumber) { key.fixedMemberNumber = spec.memberNumber; changed = true; }
+      if (!key.requiresPassword) { key.requiresPassword = true; changed = true; }
+      if (key.expiresAt !== PERMANENT_EXPIRES_AT) { key.expiresAt = PERMANENT_EXPIRES_AT; changed = true; }
+      if (key.durationLabel !== '永久') { key.durationLabel = '永久'; changed = true; }
+      const welcomeJson = JSON.stringify(spec.welcome);
+      if (JSON.stringify(key.welcomePhrases || []) !== welcomeJson) { key.welcomePhrases = spec.welcome; changed = true; }
+      const existing = this.users.find(u => !isBossUser(u) && this.normalizeEarthId((u as any).memberNumber || (u as any).earthId) === spec.memberNumber);
+      if (existing && key.boundUserId !== existing.id) {
+        key.boundUserId = existing.id;
+        key.boundMemberNumber = spec.memberNumber;
+        (existing as any).accessKeyId = key.id;
+        (existing as any).accessExpiresAt = PERMANENT_EXPIRES_AT;
+        changed = true;
+      }
+    }
+    if (changed) this.persist();
   }
 
   getFirstRegisteredUserId(): string | null {
@@ -1625,7 +1732,6 @@ class DataStore {
     const before = JSON.stringify({ map: this.earthIdMap, next: this.nextEarthSequence, ids: this.users.map(u => ({ id: u.id, earthId: (u as any).earthId, memberNumber: (u as any).memberNumber })) });
     this.rebuildEarthIdIndex();
     const used = new Set<string>([
-      BOSS_PUBLIC_NUMBER,
       ...(this.users.map(u => this.normalizeEarthId((u as any).memberNumber || (u as any).earthId)).filter(Boolean) as string[]),
     ]);
     const missing = this.users.filter(u => !isBossUser(u) && !this.normalizeEarthId((u as any).memberNumber || (u as any).earthId));
@@ -1635,20 +1741,26 @@ class DataStore {
       if (ta !== tb) return ta - tb;
       return String(a.id).localeCompare(String(b.id));
     });
-    let seq = Math.max(2, this.nextEarthSequence < 100000 ? this.nextEarthSequence : 2);
+    let seq = Math.max(1, this.nextEarthSequence < 100000 ? this.nextEarthSequence : 1);
     const assigned: Array<{ id: string; earthId: string }> = [];
     for (const u of missing) {
       let eid = formatMemberNumber(seq++);
-      while (used.has(eid)) eid = formatMemberNumber(seq++);
+      while (used.has(eid) || PERMANENT_MEMBER_NUMBERS.has(eid)) eid = formatMemberNumber(seq++);
       (u as any).earthId = eid;
       (u as any).memberNumber = eid;
       used.add(eid);
       this.earthIdMap[u.id] = eid;
       assigned.push({ id: u.id, earthId: eid });
     }
-    this.nextEarthSequence = Math.max(2, seq);
+    this.nextEarthSequence = Math.max(1, seq);
     for (const u of this.users) {
-      const eid = isBossUser(u) ? BOSS_PUBLIC_NUMBER : this.normalizeEarthId((u as any).memberNumber || (u as any).earthId);
+      if (isBossUser(u)) {
+        (u as any).earthId = undefined;
+        (u as any).memberNumber = undefined;
+        if (u.id) delete this.earthIdMap[u.id];
+        continue;
+      }
+      const eid = this.normalizeEarthId((u as any).memberNumber || (u as any).earthId);
       if (eid) {
         (u as any).earthId = eid;
         (u as any).memberNumber = eid;
@@ -1690,6 +1802,7 @@ class DataStore {
       if ((u as any).accountStatus !== st) { (u as any).accountStatus = st; changed = true; }
     }
     this.rebuildEarthIdIndex();
+    this.ensureFixedAccounts();
     let migration: any = { changed: false, assignedCount: 0 };
     if (assignMissingEarthIds) {
       migration = this.ensureEarthIdsForAll({ persist: false });
@@ -1714,12 +1827,11 @@ class DataStore {
   allocateEarthId(): string {
     this.rebuildEarthIdIndex();
     const used = new Set<string>([
-      BOSS_PUBLIC_NUMBER,
       ...(this.users.map(u => this.normalizeEarthId((u as any).memberNumber || (u as any).earthId)).filter(Boolean) as string[]),
     ]);
-    let seq = Math.max(2, this.nextEarthSequence < 100000 ? this.nextEarthSequence : 2);
+    let seq = Math.max(1, this.nextEarthSequence < 100000 ? this.nextEarthSequence : 1);
     let eid = formatMemberNumber(seq++);
-    while (used.has(eid)) eid = formatMemberNumber(seq++);
+    while (used.has(eid) || PERMANENT_MEMBER_NUMBERS.has(eid)) eid = formatMemberNumber(seq++);
     this.nextEarthSequence = seq;
     return eid;
   }
@@ -1734,13 +1846,13 @@ class DataStore {
     const u = this.users.find(x => x.id === userId);
     if (!u) return null;
     const boss = isBossUser(u);
-    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
+    const num = boss ? undefined : ((u as any).memberNumber || (u as any).earthId);
     return {
       id: boss ? BOSS_USER_ID : u.id,
       memberNumber: num,
       earthId: num,
-      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : scrubBossSecret(u.username, num || 'member'),
-      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : scrubBossSecret(u.displayName, u.username),
+      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_LABEL) : scrubBossSecret(u.username, num || 'member'),
+      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`) : scrubBossSecret(u.displayName, u.username),
       avatar: u.avatar,
       accountStatus: this.getAccountStatus(u),
       joinedAt: u.joinedAt,
@@ -1752,7 +1864,7 @@ class DataStore {
     const u = this.users.find(x => x.id === userId);
     if (!u) return null;
     const boss = isBossUser(u);
-    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
+    const num = boss ? undefined : ((u as any).memberNumber || (u as any).earthId);
     const linked = Array.isArray(u.linkedIdentities) ? u.linkedIdentities.map(i => ({
       provider: i.provider,
       linked: !!i.providerUserId,
@@ -1765,8 +1877,8 @@ class DataStore {
       id: u.id,
       memberNumber: num,
       earthId: num,
-      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username,
-      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName,
+      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_LABEL) : u.username,
+      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`) : u.displayName,
       avatar: u.avatar,
       accountStatus: this.getAccountStatus(u),
       createdAt: u.joinedAt,
@@ -1783,7 +1895,7 @@ class DataStore {
     const u = this.users.find(x => x.id === userId);
     if (!u) return null;
     const boss = isBossUser(u);
-    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
+    const num = boss ? undefined : ((u as any).memberNumber || (u as any).earthId);
     const acc = this.accounts.get(userId);
     const linked = Array.isArray(u.linkedIdentities) ? u.linkedIdentities.map(i => ({
       provider: i.provider,
@@ -1797,8 +1909,8 @@ class DataStore {
       id: u.id,
       memberNumber: num,
       earthId: num,
-      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username,
-      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName,
+      username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_LABEL) : u.username,
+      displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`) : u.displayName,
       avatar: u.avatar,
       banner: u.banner,
       bio: scrubBossSecret(u.bio, ''),
@@ -1833,9 +1945,9 @@ class DataStore {
     const isSelf = viewerId === targetId;
     if (isSelf) return this.getSelfProfileView(targetId);
     const boss = isBossUser(u);
-    const num = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId);
-    const safeUsername = boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : scrubBossSecret(u.username, num || 'member');
-    const safeDisplayName = boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : scrubBossSecret(u.displayName, safeUsername);
+    const num = boss ? undefined : ((u as any).memberNumber || (u as any).earthId);
+    const safeUsername = boss ? scrubBossSecret(u.username, BOSS_PUBLIC_LABEL) : scrubBossSecret(u.username, num || 'member');
+    const safeDisplayName = boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`) : scrubBossSecret(u.displayName, safeUsername);
     const isFriend = this.getFriendIds(viewerId).includes(targetId);
     const blockedEither = (this.blockedBy[viewerId]||[]).includes(targetId) || (this.blockedBy[targetId]||[]).includes(viewerId);
     const priv = this.getPrivacySettings(targetId);
@@ -2070,11 +2182,12 @@ class DataStore {
         this.sessions.delete(token);
         return null;
       }
-      if (key.expiresAt && Date.now() > new Date(key.expiresAt).getTime()) {
+      const permanent = isPermanentUserRecord(u) || isPermanentKeyRecord(key);
+      if (!permanent && key.expiresAt && Date.now() > new Date(key.expiresAt).getTime()) {
         this.sessions.delete(token);
         return null;
       }
-      u.accessExpiresAt = key.expiresAt;
+      u.accessExpiresAt = permanent ? PERMANENT_EXPIRES_AT : key.expiresAt;
       u.accessKeyDuration = key.duration;
     }
     return u;
@@ -2101,12 +2214,10 @@ class DataStore {
     if (!boss) {
       boss = {
         id: BOSS_USER_ID,
-        memberNumber: BOSS_PUBLIC_NUMBER,
-        earthId: BOSS_PUBLIC_NUMBER,
         accountStatus: 'active',
         email: BOSS_EMAIL,
-        username: BOSS_PUBLIC_NUMBER,
-        displayName: safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`,
+        username: BOSS_PUBLIC_LABEL,
+        displayName: safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_LABEL}`,
         avatar: '/earth-one-icon.png',
         banner: '/earth-one-cover.jpg',
         bio: 'EARTH ONE Founder',
@@ -2130,25 +2241,25 @@ class DataStore {
         role: 'boss',
       };
       this.users.unshift(boss);
-      this.earthIdMap[boss.id] = BOSS_PUBLIC_NUMBER;
+      delete this.earthIdMap[boss.id];
     } else {
       boss.id = BOSS_USER_ID;
-      boss.memberNumber = BOSS_PUBLIC_NUMBER;
-      boss.earthId = BOSS_PUBLIC_NUMBER;
+      boss.memberNumber = undefined;
+      boss.earthId = undefined;
       boss.isBoss = true;
       boss.role = 'boss';
       boss.verified = true;
       boss.email = BOSS_EMAIL;
-      if (!boss.username || boss.username.includes(BOSS_ACCOUNT_ID)) {
-        boss.username = BOSS_PUBLIC_NUMBER;
+      if (!boss.username || boss.username.includes(BOSS_ACCOUNT_ID) || boss.username === BOSS_PUBLIC_NUMBER) {
+        boss.username = BOSS_PUBLIC_LABEL;
       }
       if (!boss.displayName || boss.displayName.includes(BOSS_ACCOUNT_ID)) {
-        boss.displayName = safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`;
+        boss.displayName = safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_LABEL}`;
       } else if (safeCustomName) {
         boss.displayName = safeCustomName.slice(0, 40);
       }
       boss.hasCompletedOnboarding = true;
-      this.earthIdMap[boss.id] = BOSS_PUBLIC_NUMBER;
+      delete this.earthIdMap[boss.id];
     }
     return boss;
   }
@@ -2488,13 +2599,13 @@ class DataStore {
     return this.users.map(u => {
       const key = u.accessKeyId ? this.accessKeys.find(k => k.id === u.accessKeyId) : undefined;
       const boss = isBossUser(u);
-      const memberNumber = boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || u.earthId);
+      const memberNumber = boss ? undefined : ((u as any).memberNumber || u.earthId);
       return {
         id: u.id,
         memberNumber,
         earthId: memberNumber,
-        username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username,
-        displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName,
+        username: boss ? scrubBossSecret(u.username, BOSS_PUBLIC_LABEL) : u.username,
+        displayName: boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`) : u.displayName,
         email: boss ? undefined : u.email,
         avatar: u.avatar,
         isBoss: boss,
@@ -2622,7 +2733,7 @@ class DataStore {
     };
   }
 
-  unlockWithAccessKey(rawCode: string, displayName?: string, deviceId?: string): { user: User; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string } {
+  unlockWithAccessKey(rawCode: string, displayName?: string, deviceId?: string, password?: string): { user: User; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string; welcomePhrases?: string[]; fixedMemberNumber?: string } {
     const normalizedInput = normalizeKeyCode(rawCode);
     if (normalizedInput.length < 8) {
       throw new Error('请输入完整的钥匙码（例如 ONE-XXXX-XXXX-XXXX-XXXX）。');
@@ -2638,8 +2749,27 @@ class DataStore {
       throw new Error('该钥匙码因多设备异常登录已被自动锁定，请联系 Boss 重新解锁。');
     }
 
+    // 固定账号：解锁码之外还要输入固定密码
+    if (key.requiresPassword) {
+      const expected = fixedAccountEnv().password;
+      if (!expected) {
+        throw new Error('该固定账号尚未配置密码，请联系 Boss。');
+      }
+      if (!password) {
+        const err: any = new Error('该固定账号需要输入密码。');
+        err.code = 'NEED_PASSWORD';
+        throw err;
+      }
+      if (password !== expected) {
+        throw new Error('密码不正确，请核对后重试。');
+      }
+    }
+
     const nowMs = Date.now();
-    if (key.activatedAt && key.expiresAt) {
+    if (isPermanentKeyRecord(key)) {
+      if (!key.activatedAt) key.activatedAt = new Date(nowMs).toISOString();
+      key.expiresAt = PERMANENT_EXPIRES_AT;
+    } else if (key.activatedAt && key.expiresAt) {
       if (nowMs > new Date(key.expiresAt).getTime()) {
         throw new Error('该钥匙码已过期，请联系 Boss 获取新的解锁码。');
       }
@@ -2680,9 +2810,12 @@ class DataStore {
 
     const cleanName = typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 40) : '';
     let user = key.boundUserId ? this.users.find(u => u.id === key.boundUserId) : undefined;
+    if (!user && key.fixedMemberNumber) {
+      user = this.users.find(u => !isBossUser(u) && this.normalizeEarthId((u as any).memberNumber || (u as any).earthId) === key.fixedMemberNumber);
+    }
     if (!user) {
       const userId = `user_key_${key.id}`;
-      const memberNumber = this.allocateEarthId();
+      const memberNumber = key.fixedMemberNumber || this.allocateEarthId();
       const resolvedName = cleanName || key.note?.trim() || `成员 · ${memberNumber}`;
       user = {
         id: userId,
@@ -2722,7 +2855,12 @@ class DataStore {
       if (cleanName) {
         user.displayName = cleanName;
       }
-      if (!user.memberNumber || !this.normalizeEarthId(user.memberNumber)) {
+      if (key.fixedMemberNumber) {
+        // 固定账号：编号固定为 001/002
+        user.memberNumber = key.fixedMemberNumber;
+        user.earthId = key.fixedMemberNumber;
+        this.earthIdMap[user.id] = key.fixedMemberNumber;
+      } else if (!user.memberNumber || !this.normalizeEarthId(user.memberNumber)) {
         const allocated = this.normalizeEarthId(user.earthId) || this.allocateEarthId();
         user.memberNumber = allocated;
         user.earthId = allocated;
@@ -2744,10 +2882,23 @@ class DataStore {
     key.lastUsedAt = new Date(nowMs).toISOString();
     key.usageCount = (key.usageCount || 0) + 1;
 
+    if (isPermanentUserRecord(user) || isPermanentKeyRecord(key)) {
+      key.expiresAt = PERMANENT_EXPIRES_AT;
+      user.accessExpiresAt = PERMANENT_EXPIRES_AT;
+    }
+
     const token = crypto.randomBytes(32).toString('hex');
     this.sessions.set(token, user.id);
     this.persist();
-    return { user, token, key, kickedOtherDevice, deviceWarning };
+    return {
+      user,
+      token,
+      key,
+      kickedOtherDevice,
+      deviceWarning,
+      welcomePhrases: key.welcomePhrases && key.welcomePhrases.length ? key.welcomePhrases : undefined,
+      fixedMemberNumber: key.fixedMemberNumber,
+    };
   }
 
   // Complete profile onboarding wizard
@@ -3032,11 +3183,11 @@ class DataStore {
       if (st === 'deleted') return false;
       const boss = isBossUser(u);
       const priv = this.getPrivacySettings(u.id);
-      const memberNum = String(boss ? BOSS_PUBLIC_NUMBER : ((u as any).memberNumber || (u as any).earthId || '')).toLowerCase();
+      const memberNum = String(boss ? '' : ((u as any).memberNumber || (u as any).earthId || '')).toLowerCase();
       const email = boss ? '' : String((u as any).email || '').toLowerCase();
       const phone = boss ? '' : String((u as any).phone || '').replace(/\D/g, '');
-      const safeUsername = boss ? scrubBossSecret(u.username, BOSS_PUBLIC_NUMBER) : u.username;
-      const safeDisplayName = boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) : u.displayName;
+      const safeUsername = boss ? scrubBossSecret(u.username, BOSS_PUBLIC_LABEL) : u.username;
+      const safeDisplayName = boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`) : u.displayName;
       const byField = canSearchByField(q, { id: u.id, username: safeUsername, displayName: safeDisplayName }, priv);
       const byEarthId = !!memberNum && !!cleanQ && (memberNum === cleanQ || memberNum.includes(cleanQ));
       const byEmail = !boss && q.includes('@') && !q.startsWith('@') && !!email && email === q;
