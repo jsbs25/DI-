@@ -1,8 +1,6 @@
 // 定制款 AI 伴侣（限量两份，绑定会员编号，其他会员没有）
 // No.1（会员编号 00001，用户本人）= 晓晓；No.2（会员编号 00002，用户妻子）= 成成。
-// 形象图以 base64 文本存放在 src/assets/companions/ 并以 data URL 内嵌（仓库推送通道只支持文本文件）。
-import xiaoxiaoB64 from '../../assets/companions/xiaoxiao.b64.txt?raw';
-import chengchengB64 from '../../assets/companions/chengcheng.b64.txt?raw';
+// 形象是活体角色（LiveCompanion 用 SVG 画出并动画），不是图片。
 
 export interface CompanionEdition {
   id: 'xiaoxiao' | 'chengcheng';
@@ -12,7 +10,6 @@ export interface CompanionEdition {
   nameEn: string;
   taglineZh: string;
   taglineEn: string;
-  avatarSrc: string;
   voiceName: string;
   theme: {
     from: string;
@@ -34,7 +31,6 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     nameEn: 'Xiaoxiao',
     taglineZh: '沙金色头发的小女孩，陪你读书学语言',
     taglineEn: 'Sandy-gold hair, here to read and learn with you',
-    avatarSrc: `data:image/png;base64,${xiaoxiaoB64.trim()}`,
     voiceName: 'Zephyr',
     theme: {
       from: '#E8C88A',
@@ -67,7 +63,6 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     nameEn: 'Chengcheng',
     taglineZh: '胖胖的小男孩，陪你打卡、听音乐、玩游戏',
     taglineEn: 'Chubby and cheerful, here for check-ins, music and games',
-    avatarSrc: `data:image/png;base64,${chengchengB64.trim()}`,
     voiceName: 'Puck',
     theme: {
       from: '#F2C14E',
