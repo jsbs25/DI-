@@ -443,7 +443,7 @@ class SpiritLiveVoiceController {
       silenceTimer = window.setTimeout(() => {
         silenceTimer = null;
         try { rec.stop(); } catch {}
-      }, 1600);
+      }, 1200);
     };
 
     rec.onerror = (ev: any) => {
