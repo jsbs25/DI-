@@ -695,6 +695,8 @@ class DataStore {
   fixedAccountSettings: { code1: string; code2: string; password: string; welcome1: string; welcome2: string } = {
     code1: '', code2: '', password: '', welcome1: '', welcome2: '',
   };
+  // Fish Audio 克隆声音配置（Boss 后台填写，存服务器数据文件；环境变量优先）
+  fishVoiceSettings: { apiKey: string; voiceId: string } = { apiKey: '', voiceId: '' };
 
   // Notifications & preferences
   notifications: any[] = [];
@@ -830,6 +832,7 @@ class DataStore {
       bossRecovery: this.bossRecovery,
       bossPasswordRevision: this.bossPasswordRevision,
       fixedAccountSettings: this.fixedAccountSettings,
+      fishVoiceSettings: this.fishVoiceSettings,
       lastSavedAt: new Date().toISOString()
     };
 
@@ -976,6 +979,10 @@ class DataStore {
             }
           : null;
       this.bossPasswordRevision = typeof data.bossPasswordRevision === 'string' ? data.bossPasswordRevision : '';
+      const fvs = (data as any).fishVoiceSettings;
+      if (fvs && typeof fvs === 'object') {
+        this.fishVoiceSettings = { apiKey: String(fvs.apiKey || ''), voiceId: String(fvs.voiceId || '') };
+      }
       const fas = (data as any).fixedAccountSettings;
       if (fas && typeof fas === 'object') {
         this.fixedAccountSettings = {
@@ -1710,6 +1717,27 @@ class DataStore {
     this.persist();
     this.ensureFixedAccounts();
     return this.getFixedAccountSettings();
+  }
+
+  fishVoiceConfig() {
+    return {
+      apiKey: (process.env.FISH_API_KEY || '').trim() || this.fishVoiceSettings.apiKey.trim(),
+      voiceId: (process.env.FISH_VOICE_ID || '').trim() || this.fishVoiceSettings.voiceId.trim(),
+    };
+  }
+
+  getFishVoiceSettingsMasked() {
+    return { hasApiKey: Boolean(this.fishVoiceConfig().apiKey), voiceId: this.fishVoiceSettings.voiceId };
+  }
+
+  setFishVoiceSettings(partial: Partial<{ apiKey: string; voiceId: string }>) {
+    const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+    const next = { ...this.fishVoiceSettings };
+    const k = clean(partial.apiKey, 256); if (k) next.apiKey = k;
+    const v = clean(partial.voiceId, 128); if (v !== undefined) next.voiceId = v;
+    this.fishVoiceSettings = next;
+    this.persist();
+    return this.getFishVoiceSettingsMasked();
   }
 
   // 固定账号种子：解锁码来自环境变量或 Boss 后台设置，未配置则不创建。001=晓晓（用户），002=成成（妻子）。

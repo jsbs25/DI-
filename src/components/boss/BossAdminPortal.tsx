@@ -177,6 +177,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [keyNote, setKeyNote] = useState('');
   const [creatingKey, setCreatingKey] = useState(false);
   const [fixedSettings, setFixedSettings] = useState({ code1: '', code2: '', password: '', welcome1: '', welcome2: '' });
+  const [fishSettings, setFishSettings] = useState({ apiKey: '', voiceId: '', hasApiKey: false });
+  const [savingFish, setSavingFish] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
@@ -234,6 +236,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const fres = await fetch('/api/boss/fixed-accounts');
           const fdata = await fres.json().catch(() => ({}));
           if (fres.ok && fdata?.success && fdata.settings) setFixedSettings(fdata.settings);
+          const vres = await fetch('/api/boss/fish-voice');
+          const vdata = await vres.json().catch(() => ({}));
+          if (vres.ok && vdata?.success && vdata.settings) setFishSettings((prev) => ({ ...prev, voiceId: vdata.settings.voiceId || '', hasApiKey: Boolean(vdata.settings.hasApiKey) }));
         } else if (targetSection === 'users') {
           const res = await fetch('/api/boss/users');
           const data = await res.json();
@@ -313,6 +318,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingFixed(false);
+    }
+  };
+
+  const handleSaveFishVoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingFish) return;
+    setSavingFish(true);
+    try {
+      const res = await fetch('/api/boss/fish-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: fishSettings.apiKey, voiceId: fishSettings.voiceId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setFishSettings((prev) => ({ ...prev, apiKey: '', hasApiKey: Boolean(data.settings?.hasApiKey), voiceId: data.settings?.voiceId || prev.voiceId }));
+        flashBanner('ok', L('克隆声音设置已保存，全站 AI 语音立即生效。', 'Cloned voice saved and active site-wide.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingFish(false);
     }
   };
 
@@ -1035,6 +1064,29 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingFixed} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingFixed ? L('保存中…', 'Saving…') : L('保存固定账号设置', 'Save Fixed Accounts')}
+                  </button>
+                </form>
+
+                {/* Fish Audio Cloned Voice */}
+                <form onSubmit={handleSaveFishVoice} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('我的克隆声音（Fish Audio）', 'My Cloned Voice (Fish Audio)')}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('填好 Fish Audio 的 API 密钥和你的克隆声音 ID，保存后全站 AI 都用你的声音说话；留空则用原来的合成音。', 'Fill in your Fish Audio API key and cloned voice ID; the whole site AI will speak in your voice.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('Fish Audio API 密钥', 'Fish Audio API Key')}{fishSettings.hasApiKey ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={fishSettings.apiKey} onChange={(e) => setFishSettings({ ...fishSettings, apiKey: e.target.value })} placeholder="sk-fish-..." className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('克隆声音 ID', 'Cloned Voice ID')}</span>
+                      <input type="text" value={fishSettings.voiceId} onChange={(e) => setFishSettings({ ...fishSettings, voiceId: e.target.value })} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingFish} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingFish ? L('保存中…', 'Saving…') : L('保存克隆声音设置', 'Save Voice Settings')}
                   </button>
                 </form>
 
