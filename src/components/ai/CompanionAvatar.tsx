@@ -4,6 +4,8 @@ import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
+export type CompanionBehavior = 'normal' | 'walking' | 'studying' | 'dancing';
+
 interface CompanionAvatarProps {
   edition: CompanionEdition;
   size?: number;
@@ -14,9 +16,11 @@ interface CompanionAvatarProps {
   srcOverride?: string;
   // 无框模式：庭院散步/漫游/陪读时只显示角色本身，不带圆形头像框
   frameless?: boolean;
+  // 像真人一样的行为：真走路（迈步帧）、坐着用笔记本电脑学习、听歌跳舞
+  behavior?: CompanionBehavior;
 }
 
-type FaceFrame = 'neutral' | 'blink' | 'talk' | 'wave' | 'playful';
+type FaceFrame = 'neutral' | 'blink' | 'talk' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
 
 // 真活体伴侣：角色本身在动，不是整张图片晃。
 // 基础装扮时用分层表情帧动画：常态脸、定时眨眼、说话时嘴巴开合、
@@ -31,14 +35,26 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   walking = false,
   srcOverride,
   frameless = false,
+  behavior = 'normal',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
+  const [actFrame, setActFrame] = useState(0);
   const speaking = phase === 'speaking';
   const thinking = phase === 'thinking';
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
-  const layered = !sleeping && !eating && (outfitKey === undefined || outfitKey === 'base');
+  const baseOutfit = outfitKey === undefined || outfitKey === 'base';
+  const layered = !sleeping && !eating && baseOutfit;
+  // 真人行为帧：走路/跳舞双帧交替，学习单帧；睡觉吃饭说话时不触发
+  const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking && baseOutfit;
+
+  useEffect(() => {
+    if (!behaviorActive || behavior === 'studying') return;
+    const ms = behavior === 'walking' ? 300 : 380;
+    const t = window.setInterval(() => setActFrame((f) => (f + 1) % 2), ms);
+    return () => window.clearInterval(t);
+  }, [behaviorActive, behavior]);
   const faceRef = useRef<FaceFrame>('neutral');
   faceRef.current = face;
 
@@ -101,6 +117,19 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         }, rand(26000, 42000));
       };
       waveLoop();
+      // 目光自由游走：他是自由自在的人，不用一直盯着屏幕
+      const gazeLoop = () => {
+        later(() => {
+          if (faceRef.current === 'neutral') {
+            const dirs: FaceFrame[] = ['lookLeft', 'lookRight', 'lookUp'];
+            const dir = dirs[Math.floor(Math.random() * dirs.length)];
+            setFace(dir);
+            later(() => { if (faceRef.current === dir) setFace('neutral'); }, rand(1200, 2600));
+          }
+          gazeLoop();
+        }, rand(4000, 9000));
+      };
+      gazeLoop();
     }
     return () => {
       alive = false;
@@ -108,15 +137,27 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     };
   }, [layered, speaking, edition.id]);
 
-  const animClass = speaking
-    ? 'eo-alive-talk'
-    : walking
-      ? 'eo-alive-walk'
-      : sleeping
-        ? 'eo-alive-sleep'
-        : eating
-          ? 'eo-alive-eat'
-          : 'eo-alive-idle';
+  const animClass = behaviorActive
+    ? behavior === 'dancing'
+      ? 'eo-alive-dance'
+      : behavior === 'studying'
+        ? 'eo-alive-study'
+        : 'eo-alive-walk'
+    : speaking
+      ? 'eo-alive-talk'
+      : walking
+        ? 'eo-alive-walk'
+        : sleeping
+          ? 'eo-alive-sleep'
+          : eating
+            ? 'eo-alive-eat'
+            : 'eo-alive-idle';
+  const activityFrames: string[] =
+    behavior === 'walking'
+      ? [edition.activitySrcs.walkA, edition.activitySrcs.walkB]
+      : behavior === 'dancing'
+        ? [edition.activitySrcs.danceA, edition.activitySrcs.danceB]
+        : [edition.activitySrcs.study];
   const imgSrc = srcOverride || edition.avatarSrc;
   const faceSrc: Record<FaceFrame, string> = {
     neutral: edition.faceSrcs.neutral,
@@ -124,6 +165,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     talk: edition.faceSrcs.talk,
     wave: edition.faceSrcs.wave,
     playful: edition.avatarSrc,
+    lookLeft: edition.faceSrcs.lookLeft,
+    lookRight: edition.faceSrcs.lookRight,
+    lookUp: edition.faceSrcs.lookUp,
   };
 
   return (
@@ -177,16 +221,28 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           30% { opacity: 0.95; }
           100% { opacity: 0; transform: translate(38%, -110%) scale(1.2); }
         }
+        @keyframes eo-alive-dance-kf {
+          0%, 100% { transform: translateY(0) rotate(-2.5deg); }
+          25% { transform: translateY(-7%) rotate(2.5deg); }
+          50% { transform: translateY(0) rotate(-2.5deg); }
+          75% { transform: translateY(-7%) rotate(2.5deg); }
+        }
+        @keyframes eo-alive-study-kf {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-1.6%); }
+        }
         .eo-alive-idle { animation: eo-alive-idle-kf 5.5s ease-in-out infinite; }
         .eo-alive-talk { animation: eo-alive-talk-kf 0.8s ease-in-out infinite; }
         .eo-alive-walk { animation: eo-alive-walk-kf 0.6s ease-in-out infinite; }
         .eo-alive-sleep { animation: eo-alive-sleep-kf 3.8s ease-in-out infinite; }
         .eo-alive-eat { animation: eo-alive-eat-kf 1.1s ease-in-out infinite; }
+        .eo-alive-dance { animation: eo-alive-dance-kf 0.76s ease-in-out infinite; }
+        .eo-alive-study { animation: eo-alive-study-kf 2.4s ease-in-out infinite; }
         .eo-alive-ring { animation: eo-alive-ring-kf 1.6s ease-in-out infinite; }
         .eo-alive-zzz { animation: eo-alive-zzz-kf 2.8s ease-out infinite; }
         .eo-alive-face { transition: opacity 0.07s linear; }
         @media (prefers-reduced-motion: reduce) {
-          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-ring, .eo-alive-zzz { animation: none; }
+          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-dance, .eo-alive-study, .eo-alive-ring, .eo-alive-zzz { animation: none; }
         }
       `}</style>
       {thinking && (
@@ -206,7 +262,22 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         </span>
       )}
       {!imgFailed ? (
-        layered ? (
+        behaviorActive ? (
+          <span className={`${animClass} relative block h-full w-full`}>
+            {activityFrames.map((src, i) => (
+              <img
+                key={i}
+                src={src}
+                alt={i === 0 ? edition.name : ''}
+                aria-hidden={i !== 0}
+                draggable={false}
+                onError={() => setImgFailed(true)}
+                className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
+                style={{ opacity: actFrame === i ? 1 : 0 }}
+              />
+            ))}
+          </span>
+        ) : layered ? (
           <span className={`${animClass} relative block h-full w-full`}>
             {(Object.keys(faceSrc) as FaceFrame[]).map((key) => (
               <img

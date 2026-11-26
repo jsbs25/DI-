@@ -47,7 +47,7 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
 import { EpubReader } from './EpubReader.tsx';
 import { AppleBookReader, type ReadingProgressDetail } from './AppleBookReader.tsx';
-import { ReadingCompanion } from './ReadingCompanion.tsx';
+
 import { getCompanionEdition } from '../ai/companionEditions.ts';
 import { PdfDocumentViewer } from '../browser/PdfDocumentViewer.tsx';
 import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
@@ -4599,9 +4599,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ===================================================================== */}
       {/* APPLE BOOKS FULL-SCREEN READER                                       */}
       {/* ===================================================================== */}
-      {readingBook && getCompanionEdition(currentUser?.memberNumber || '') && (
-        <ReadingCompanion edition={getCompanionEdition(currentUser?.memberNumber || '')!} lang={lang} />
-      )}
+      {/* 伴侣只有一个（悬浮 AI 里的那个）：读书时他在悬浮入口坐着用笔记本电脑陪学，这里不放第二个 */}
       {readingBook && activeChapter && (
         <AppleBookReader
           key={`apple_reader_${readerSessionId}`}

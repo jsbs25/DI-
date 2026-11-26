@@ -1,17 +1,13 @@
 import React, { useMemo } from 'react';
 import type { Language } from '../../types/index.ts';
 import type { CompanionEdition } from '../ai/companionEditions.ts';
-import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
-import { useCompanionLife } from '../ai/companionLife.ts';
 
 // 001/002 专属主界面氛围层：只留氛围，不挡庭院。
-// 002（妻子）全粉色少女感：粉色光晕、漂浮爱心、成成在庭院里散步；
-// 001（本人）暖金光晕、漂浮爱心、晓晓散步。普通会员看不到这一层。
+// 002（妻子）：漂浮爱心；001（本人）暖金光晕、漂浮爱心。普通会员看不到这一层。
+// 伴侣只有一个（悬浮 AI 里的那个），进庭院后自己下来逛花园，这里不放第二个。
 
 export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language }> = ({ edition, lang }) => {
-  const isZh = lang !== 'en';
   const romantic = edition.id === 'chengcheng';
-  const life = useCompanionLife(edition, null);
 
   const hearts = useMemo(
     () =>
@@ -25,7 +21,6 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
     [romantic],
   );
 
-  const wake = () => window.dispatchEvent(new Event('one-open-live-companion'));
   const accent = romantic ? '#FF8FB1' : '#F0CD8C';
 
   return (
@@ -85,17 +80,7 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
         </svg>
       ))}
 
-      {/* 伴侣在庭院里散步（无框真角色） */}
-      <div className="absolute bottom-[calc(5.4rem+var(--one-safe-bottom))] left-3">
-        <button
-          type="button"
-          onClick={wake}
-          className="eo-love-walk pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
-          aria-label={isZh ? `和${edition.name}聊天` : `Chat with ${edition.nameEn}`}
-        >
-          <CompanionAvatar edition={edition} size={84} phase="idle" activity={life.activity} outfitKey={life.outfitKey} srcOverride={life.avatarSrc} walking frameless />
-        </button>
-      </div>
+      {/* 伴侣只有一个（悬浮 AI 里的那个，进庭院后自己下来逛花园），这里不再放第二个 */}
     </div>
   );
 };
