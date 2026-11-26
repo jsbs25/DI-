@@ -742,7 +742,7 @@ app.post('/api/auth/unlock', async (req, res) => {
   } catch (err: any) {
     store.addAudit(undefined, 'access_key_unlock_failed', `len=${rawCode.trim().length}`, req.ip);
     if (err?.code === 'NEED_PASSWORD') {
-      return res.status(401).json({ success: false, needPassword: true, error: err?.message || '该固定账号需要输入密码。' });
+      return res.status(401).json({ success: false, needPassword: true, fixedMemberNumber: err?.fixedMemberNumber, error: err?.message || '该固定账号需要输入密码。' });
     }
     return res.status(401).json({ success: false, error: err?.message || '钥匙码无效或已过期。' });
   }
