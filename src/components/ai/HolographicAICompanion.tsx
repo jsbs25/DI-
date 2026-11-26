@@ -521,6 +521,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isMusicPlaying = Boolean(player?.state.isPlaying);
   isMusicPlayingRef.current = isMusicPlaying;
   const isOnVenus = currentTab === 'venus';
+  // 像真人一样：需要他聊天时坐下拿笔记本电脑、听歌时跳舞、学习时坐着用笔记本电脑陪学
+  const companionBehavior: 'normal' | 'studying' | 'dancing' = hudOpen
+    ? 'studying'
+    : isMusicPlaying && currentTrack
+      ? 'dancing'
+      : currentTab === 'library' || currentTab === 'arabic-learning'
+        ? 'studying'
+        : 'normal';
   const canRunAudioSession = Boolean(
     isAuthenticated && player?.sessionActivated && !player?.userStopped && currentTrack
   );
@@ -1840,35 +1848,29 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const wakeCompanionRef = useRef(wakeCompanion);
   wakeCompanionRef.current = wakeCompanion;
 
-  // 自由活动：待久了就滑下来到处转一会儿（睡觉时间不闹）
+  // 自由自在：进庭院 3-4 秒后自己滑下来在花园里转；离开庭院或打开聊天时才回来（睡觉时间不闹）
   useEffect(() => {
     if (!companionEdition) return;
     let startTimer = 0;
     let downTimer = 0;
-    let roamTimer = 0;
     let upTimer = 0;
-    const cycle = () => {
+    const shouldRoam = isGardenHome && !hudOpen && companionLife.activity !== 'sleep';
+    if (shouldRoam && roamPhaseRef.current === 'in') {
       startTimer = window.setTimeout(() => {
-        if (hudOpenRef.current || roamPhaseRef.current !== 'in') { cycle(); return; }
+        if (roamPhaseRef.current !== 'in') return;
         setRoamPhase('sliding-down');
-        downTimer = window.setTimeout(() => {
-          setRoamPhase('roaming');
-          roamTimer = window.setTimeout(() => {
-            if (roamPhaseRef.current !== 'roaming') return;
-            setRoamPhase('sliding-up');
-            upTimer = window.setTimeout(() => { setRoamPhase('in'); cycle(); }, 1100);
-          }, (90 + Math.random() * 60) * 1000);
-        }, 1500);
-      }, (6 + Math.random() * 6) * 60 * 1000);
-    };
-    cycle();
+        downTimer = window.setTimeout(() => setRoamPhase('roaming'), 1500);
+      }, 3000 + Math.random() * 1000);
+    } else if (!shouldRoam && roamPhaseRef.current === 'roaming') {
+      setRoamPhase('sliding-up');
+      upTimer = window.setTimeout(() => setRoamPhase('in'), 1100);
+    }
     return () => {
       window.clearTimeout(startTimer);
       window.clearTimeout(downTimer);
-      window.clearTimeout(roamTimer);
       window.clearTimeout(upTimer);
     };
-  }, [companionEdition]);
+  }, [companionEdition, isGardenHome, hudOpen, companionLife.activity]);
 
   // 定制伴侣：学习时定时逗对方开心（面板开着就说话，关着就冒气泡）
   useEffect(() => {
@@ -2336,7 +2338,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                   className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer transition hover:scale-105 active:scale-95"
                 >
-                  <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless />
+                  <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
                 </button>
               ) : (
                 <div
@@ -2359,7 +2361,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                       className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
                     >
-                      <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless />
+                      <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
                     </button>
                   </div>
                 </div>
@@ -2518,7 +2520,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={40} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} />
+                    <CompanionAvatar edition={companionEdition} size={40} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} behavior={companionBehavior} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -2620,7 +2622,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} />
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} behavior={companionBehavior} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${

@@ -657,14 +657,33 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const weatherFX = createParadiseWeatherFX(quality, textures, flora.treeCanopies);
     scene.add(weatherFX.group);
 
-    // 002 粉色庭院：只把建筑材质染成粉色系（保留明暗层次），天空/草地/树木保持原样
+    // 002 建筑改善（设计B 梦幻少女风）：不是平涂粉色，而是按材质类别重新配色——
+    // 屋顶柔和粉瓦、墙面奶白、木作暖原木、石材暖浅灰、金属件柔金，并加灯笼与花盒细节。
+    // 天空/草地/树木保持原样。
     if (pinkThemeRef.current) {
-      const pinkify = (c: THREE.Color) => {
+      const improveMat = (mat: THREE.MeshStandardMaterial) => {
+        const c = mat.color;
+        if (!c || !c.isColor) return;
         const hsl = { h: 0, s: 0, l: 0 };
         c.getHSL(hsl);
-        const s = hsl.s < 0.08 ? 0.28 : Math.min(0.72, Math.max(0.32, hsl.s * 0.7 + 0.22));
-        const l = hsl.l < 0.12 ? 0.17 : hsl.l;
-        c.setHSL(0.94, s, l);
+        const metal = typeof mat.metalness === 'number' ? mat.metalness : 0;
+        if (metal > 0.7) {
+          c.setHSL(0.11, 0.5, 0.7); // 金属件 -> 柔金
+        } else if (hsl.l < 0.3 && hsl.h > 0.5) {
+          c.setHSL(0.96, 0.48, 0.74); // 深色瓦屋顶 -> 柔和粉瓦
+        } else if (hsl.l > 0.78) {
+          c.setHSL(0.09, 0.3, 0.93); // 浅色墙面 -> 奶白
+        } else if (hsl.h > 0.02 && hsl.h < 0.13 && hsl.s > 0.15) {
+          c.setHSL(0.07, 0.42, Math.min(0.52, hsl.l + 0.14)); // 木作 -> 暖原木
+        } else if (hsl.s < 0.16) {
+          c.setHSL(0.08, 0.14, Math.min(0.8, hsl.l + 0.08)); // 石材 -> 暖浅灰
+        } else {
+          c.setHSL(0.95, Math.min(0.4, hsl.s * 0.55), hsl.l); // 其余 -> 轻粉点缀
+        }
+        // 灯笼/窗光：冷青光改为暖粉白光
+        if (mat.emissive && mat.emissive.isColor && mat.emissiveIntensity > 0) {
+          mat.emissive.setHSL(0.08, 0.55, 0.72);
+        }
       };
       const seen = new WeakSet<object>();
       architecture.group.traverse((obj) => {
@@ -676,10 +695,36 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           seen.add(m);
           const mat = m as THREE.MeshStandardMaterial;
           if ((mat as { vertexColors?: boolean }).vertexColors) continue;
-          if (mat.color && mat.color.isColor) pinkify(mat.color);
-          if (mat.emissive && mat.emissive.isColor && mat.emissiveIntensity > 0) pinkify(mat.emissive);
+          improveMat(mat);
         }
       });
+      // 细节：每个入口挂两盏小灯笼、基座摆一簇小花
+      const decor = new THREE.Group();
+      const lanternGeo = new THREE.SphereGeometry(0.09, 12, 10);
+      const lanternMat = new THREE.MeshStandardMaterial({
+        color: 0xfff6e8,
+        emissive: new THREE.Color(0xffc98a),
+        emissiveIntensity: 0.85,
+        roughness: 0.4,
+      });
+      const flowerGeo = new THREE.SphereGeometry(0.055, 8, 6);
+      const flowerMats = [0xf9a8c9, 0xffffff, 0xf472b6].map(
+        (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.7 })
+      );
+      for (const portal of architecture.portals) {
+        const p = portal.worldPos;
+        for (const dx of [-0.85, 0.85]) {
+          const lantern = new THREE.Mesh(lanternGeo, lanternMat);
+          lantern.position.set(p.x + dx, p.y + 1.55, p.z + 0.35);
+          decor.add(lantern);
+        }
+        for (let i = 0; i < 5; i++) {
+          const flower = new THREE.Mesh(flowerGeo, flowerMats[i % flowerMats.length]);
+          flower.position.set(p.x + (i - 2) * 0.16, p.y + 0.12, p.z + 0.55);
+          decor.add(flower);
+        }
+      }
+      architecture.group.add(decor);
     }
 
     // 4. Volumetric God-Rays + Depth-Aware DOF + Subtle Bloom Post-Processing
@@ -1669,7 +1714,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                 }}
                 className={`pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] backdrop-blur-xl transition-[opacity,background-color,border-color] duration-200 active:scale-[0.96] cursor-pointer whitespace-nowrap ${
                   pinkTheme
-                    ? 'border-pink-300/55 bg-[#5c1f3d]/72 text-pink-50 shadow-[0_6px_22px_rgba(120,20,70,0.45),inset_0_1px_0_rgba(255,200,225,0.35)] hover:border-pink-300/85 hover:bg-[#6d2749]/85'
+                    ? 'border-pink-200/80 bg-white/85 text-rose-600 shadow-[0_6px_22px_rgba(244,114,182,0.25),inset_0_1px_0_rgba(255,255,255,0.6)] hover:border-pink-300 hover:bg-pink-50/95'
                     : isStudyBoard
                       ? 'border-[#e6c786]/45 bg-[#081526]/74 text-[#f8e6bd] shadow-[0_8px_24px_rgba(3,10,24,0.52),inset_0_1px_0_rgba(230,199,134,0.28)] hover:border-[#e6c786]/80 hover:bg-[#0d1f38]/88'
                       : 'border-sky-300/28 bg-[#061224]/64 text-sky-50 shadow-[0_6px_22px_rgba(3,10,24,0.46),inset_0_1px_0_rgba(186,230,253,0.2)] hover:border-cyan-300/65 hover:bg-[#0b1f3b]/82'

@@ -12,6 +12,22 @@ import chengchengNeutralB64 from '../../assets/companions/chengcheng-neutral.b64
 import chengchengBlinkB64 from '../../assets/companions/chengcheng-blink.b64.txt?raw';
 import chengchengTalkB64 from '../../assets/companions/chengcheng-talk.b64.txt?raw';
 import chengchengWaveB64 from '../../assets/companions/chengcheng-wave.b64.txt?raw';
+import xiaoxiaoWalkAB64 from '../../assets/companions/xiaoxiao-walk-a.b64.txt?raw';
+import xiaoxiaoWalkBB64 from '../../assets/companions/xiaoxiao-walk-b.b64.txt?raw';
+import xiaoxiaoStudyB64 from '../../assets/companions/xiaoxiao-study.b64.txt?raw';
+import xiaoxiaoDanceAB64 from '../../assets/companions/xiaoxiao-dance-a.b64.txt?raw';
+import xiaoxiaoDanceBB64 from '../../assets/companions/xiaoxiao-dance-b.b64.txt?raw';
+import xiaoxiaoLookLeftB64 from '../../assets/companions/xiaoxiao-look-left.b64.txt?raw';
+import xiaoxiaoLookRightB64 from '../../assets/companions/xiaoxiao-look-right.b64.txt?raw';
+import xiaoxiaoLookUpB64 from '../../assets/companions/xiaoxiao-look-up.b64.txt?raw';
+import chengchengLookLeftB64 from '../../assets/companions/chengcheng-look-left.b64.txt?raw';
+import chengchengLookRightB64 from '../../assets/companions/chengcheng-look-right.b64.txt?raw';
+import chengchengLookUpB64 from '../../assets/companions/chengcheng-look-up.b64.txt?raw';
+import chengchengWalkAB64 from '../../assets/companions/chengcheng-walk-a.b64.txt?raw';
+import chengchengWalkBB64 from '../../assets/companions/chengcheng-walk-b.b64.txt?raw';
+import chengchengStudyB64 from '../../assets/companions/chengcheng-study.b64.txt?raw';
+import chengchengDanceAB64 from '../../assets/companions/chengcheng-dance-a.b64.txt?raw';
+import chengchengDanceBB64 from '../../assets/companions/chengcheng-dance-b.b64.txt?raw';
 
 const png = (b64: string) => `data:image/png;base64,${b64.trim()}`;
 
@@ -31,6 +47,18 @@ export interface CompanionEdition {
     blink: string;
     talk: string;
     wave: string;
+    // 目光自由游走：不用一直盯着屏幕，可以看左/看右/看上
+    lookLeft: string;
+    lookRight: string;
+    lookUp: string;
+  };
+  // 像真人一样生活的活动帧：真走路（两帧迈步）、坐着用笔记本电脑学习、跳舞（两帧）
+  activitySrcs: {
+    walkA: string;
+    walkB: string;
+    study: string;
+    danceA: string;
+    danceB: string;
   };
   theme: {
     from: string;
@@ -59,6 +87,16 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       blink: png(xiaoxiaoBlinkB64),
       talk: png(xiaoxiaoTalkB64),
       wave: png(xiaoxiaoWaveB64),
+      lookLeft: png(xiaoxiaoLookLeftB64),
+      lookRight: png(xiaoxiaoLookRightB64),
+      lookUp: png(xiaoxiaoLookUpB64),
+    },
+    activitySrcs: {
+      walkA: png(xiaoxiaoWalkAB64),
+      walkB: png(xiaoxiaoWalkBB64),
+      study: png(xiaoxiaoStudyB64),
+      danceA: png(xiaoxiaoDanceAB64),
+      danceB: png(xiaoxiaoDanceBB64),
     },
     theme: {
       from: '#E8C88A',
@@ -98,6 +136,16 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       blink: png(chengchengBlinkB64),
       talk: png(chengchengTalkB64),
       wave: png(chengchengWaveB64),
+      lookLeft: png(chengchengLookLeftB64),
+      lookRight: png(chengchengLookRightB64),
+      lookUp: png(chengchengLookUpB64),
+    },
+    activitySrcs: {
+      walkA: png(chengchengWalkAB64),
+      walkB: png(chengchengWalkBB64),
+      study: png(chengchengStudyB64),
+      danceA: png(chengchengDanceAB64),
+      danceB: png(chengchengDanceBB64),
     },
     theme: {
       from: '#F2C14E',
