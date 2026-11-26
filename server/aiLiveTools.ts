@@ -324,6 +324,25 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'web_research',
+    description:
+      'Search the live web and read page content to answer with fresh, sourced facts. Use whenever the user asks about recent/current events, news, prices, schedules, specific facts you are unsure of, or gives a link to look at. Returns search results plus extracted page text; summarize it in your own words and mention sources naturally.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        query: {
+          type: Type.STRING,
+          description: 'Search query in the user language (keywords, not a full sentence).',
+        },
+        url: {
+          type: Type.STRING,
+          description: 'Optional exact URL the user shared; when given, that page is fetched and read directly.',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'start_language_studio',
     description:
       'Launch the interactive Language Learning Studio with real-world situational spoken roleplay (English, Arabic, Japanese, French, Spanish, Korean) or multi-question interactive quizzes right inside the 3D Paradise World.',
@@ -490,6 +509,7 @@ INSTANT INTERRUPTION & ATTENTIVE LISTENING:
 ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - CRITICAL: Distinguish REAL ACTION COMMANDS ("放首歌", "去图书馆", "切换深色模式", "帮我点开...") from QUESTIONS / DISCUSSIONS ("多邻国是什么", "宇宙引擎怎么用", "我想做一个..."). NEVER invoke navigation or media tools during pure Q&A or discussion.
 - When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`control_music_player\`, \`watch_cinema_video\`, \`open_book_action\`, \`open_game\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
+- WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
 
 LONG-TERM MEMORY ABOUT THIS USER:
 ${memBlock}
