@@ -195,6 +195,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const anchorRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const plaqueCompanionRef = useRef<HTMLButtonElement | null>(null);
+  const plaqueZoomRef = useRef<{ pos: THREE.Vector3; look: THREE.Vector3 } | null>(null);
   const anchorNavTimerRef = useRef<number | null>(null);
   const onSelectTabRef = useRef(onSelectTab);
   onSelectTabRef.current = onSelectTab;
@@ -1217,7 +1218,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         // 唯一的悬浮 AI：挂在学习牌屋檐上（投影跟随，挂点在牌子前檐）
         const pcEl = plaqueCompanionRef.current;
         if (pcEl) {
-          tmpKeyWorld.set(0.0, 4.62, 8.78);
+          tmpKeyWorld.set(-2.05, 4.62, 8.78);
           tmpKeyWorld.project(camera);
           if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
             pcEl.style.opacity = '0';
@@ -1536,20 +1537,14 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   }, []);
 
   const [plaquePhase, setPlaquePhase] = useState<string>('idle');
+  const [plaqueBehavior, setPlaqueBehavior] = useState<'normal' | 'studying' | 'dancing'>('normal');
   useEffect(() => {
     const onPhase = (e: Event) => {
-      const p = (e as CustomEvent<{ phase?: string }>).detail?.phase;
-      if (p) setPlaquePhase(p);
-    };
-    window.addEventListener('one-companion-phase', onPhase);
-    return () => window.removeEventListener('one-companion-phase', onPhase);
-  }, []);
-
-  const [plaquePhase, setPlaquePhase] = useState<string>('idle');
-  useEffect(() => {
-    const onPhase = (e: Event) => {
-      const p = (e as CustomEvent<{ phase?: string }>).detail?.phase;
-      if (p) setPlaquePhase(p);
+      const d = (e as CustomEvent<{ phase?: string; behavior?: string }>).detail;
+      if (d?.phase) setPlaquePhase(d.phase);
+      if (d?.behavior === 'studying' || d?.behavior === 'dancing' || d?.behavior === 'normal') {
+        setPlaqueBehavior(d.behavior);
+      }
     };
     window.addEventListener('one-companion-phase', onPhase);
     return () => window.removeEventListener('one-companion-phase', onPhase);
@@ -1562,6 +1557,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       const arch = architectureRef.current;
       if (!arch) return;
       if (detail?.active) {
+        arch.updatePlaqueChat(detail.messages ?? [], detail.companionName ?? '');
+      } else if ((detail?.messages ?? []).length > 0) {
+        // 聊天结束也保留聊天记录在牌面上，不删
         arch.updatePlaqueChat(detail.messages ?? [], detail.companionName ?? '');
       } else {
         arch.updateStudyBoard(getLocalDailyStudySnapshot());
@@ -1737,7 +1735,33 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
             <button
               ref={plaqueCompanionRef}
               type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'))}
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'));
+                // 点一下靠近牌子，再点一下退回原来的视角
+                if (!plaqueZoomRef.current) {
+                  plaqueZoomRef.current = {
+                    pos: persistedRef.current.camPos.clone(),
+                    look: persistedRef.current.camTarget.clone(),
+                  };
+                  const el = stageRef.current;
+                  const aspectNow =
+                    el && el.clientHeight > 0
+                      ? el.clientWidth / el.clientHeight
+                      : window.innerWidth / Math.max(1, window.innerHeight);
+                  const { distScale } = getResponsiveCameraConfig(aspectNow);
+                  const look = new THREE.Vector3(0.0, 2.2, 8.2);
+                  const pos = new THREE.Vector3(0.0, 3.3, 14.8);
+                  pos.sub(look).multiplyScalar(distScale).add(look);
+                  cameraMoveRef.current.targetPos.copy(pos);
+                  cameraMoveRef.current.targetLook.copy(look);
+                  cameraMoveRef.current.active = true;
+                } else {
+                  cameraMoveRef.current.targetPos.copy(plaqueZoomRef.current.pos);
+                  cameraMoveRef.current.targetLook.copy(plaqueZoomRef.current.look);
+                  cameraMoveRef.current.active = true;
+                  plaqueZoomRef.current = null;
+                }
+              }}
               style={{ opacity: 0 }}
               className="pointer-events-none absolute left-0 top-0 cursor-pointer transition-[opacity] duration-200 active:scale-[0.96]"
               aria-label={isZh ? `和${plaqueCompanion.name}聊天` : `Chat with ${plaqueCompanion.nameEn}`}
@@ -1745,7 +1769,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
             >
               <span className="eo-hang-sway block">
                 <span aria-hidden="true" className="mx-auto block h-5 w-px bg-white/55" />
-                <CompanionAvatar edition={plaqueCompanion} size={76} phase={plaquePhase} />
+                <span className="block overflow-hidden rounded-full bg-white shadow-[0_6px_20px_rgba(3,10,24,0.45)] ring-2 ring-white/90">
+                  <CompanionAvatar edition={plaqueCompanion} size={64} phase={plaquePhase} behavior={plaqueBehavior} />
+                </span>
               </span>
             </button>
           )}

@@ -85,6 +85,8 @@ import {
 import { renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
 import { parseFileForInstantLibrary } from '../../utils/universalFileImporter.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
+import { ReadingCompanion } from './ReadingCompanion.tsx';
+import { getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -303,6 +305,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   quickAction,
   headerCommSlot,
 }) => {
+  // 图书馆陪读 AI：001 晓晓 / 002 成成，普通会员按已选性别的大众款（胖达/奶团）
+  const libraryCompanionEdition = useMemo(() => {
+    const exclusive = getCompanionEdition(currentUser?.memberNumber);
+    if (exclusive) return exclusive;
+    let gender: MemberCompanionGender | null = null;
+    try {
+      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
+      if (saved === 'boy' || saved === 'girl') gender = saved;
+    } catch { /* ignore */ }
+    return getMemberCompanionEdition(gender);
+  }, [currentUser?.memberNumber]);
+
   // ---- View routing ----
   const [view, setView] = useState<'home' | 'category' | 'exhibition' | 'detail' | 'shelf' | 'vocab' | 'research' | 'admin'>('home');
   const [activeCategory, setActiveCategory] = useState<string>('all');
@@ -2666,6 +2680,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       }}
       onDrop={handleDropPdf}
     >
+      <ReadingCompanion edition={libraryCompanionEdition} lang={lang} />
       {/* Subtle architectural frosted-glass atmospheric glow */}
       <div
         aria-hidden="true"
