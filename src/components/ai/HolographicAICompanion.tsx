@@ -1128,6 +1128,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       setIsSendingText(true);
       setPhase('thinking');
       appendEntry('user', clean);
+      // 文字聊天要查资料时，打开小浏览器框显示过程
+      if (/(查一下|查一查|搜一下|搜索|上网|浏览器|最新|新闻|帮我找|找一下|https?:\/\/)/.test(clean)) {
+        setIsResearching(true);
+        setWorkPanel({
+          query: clean.slice(0, 80),
+          steps: [isZh ? `正在搜索「${clean.slice(0, 40)}」…` : `Searching "${clean.slice(0, 40)}"…`],
+          results: [],
+          done: false,
+        });
+      }
 
       const recentHistory = transcript
         .filter((t) => t.role === 'user' || t.role === 'assistant')
@@ -1212,6 +1222,19 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       });
 
       const finalizeCompanionPayload = async (data: any, streamedEntryId: string | null) => {
+        // 查资料完成：把来源填进小浏览器框
+        if (Array.isArray(data?.researchSources) && data.researchSources.length > 0) {
+          setWorkPanel((prev) => ({
+            query: prev?.query || clean.slice(0, 80),
+            steps: [...(prev?.steps || []), isZh ? `找到 ${data.researchSources.length} 个结果，读完了` : `Found ${data.researchSources.length} results`],
+            results: data.researchSources,
+            done: true,
+          }));
+          setIsResearching(false);
+        } else {
+          setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
+          setIsResearching(false);
+        }
         if (typeof data?.sessionId === 'string' && data.sessionId.trim()) {
           voiceSessionIdRef.current = data.sessionId.trim();
           try {
@@ -1407,6 +1430,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         }
       } finally {
         setIsSendingText(false);
+        setIsResearching(false);
+        setWorkPanel((prev) => (prev && !prev.done ? { ...prev, done: true, steps: [...prev.steps, isZh ? '查完了' : 'Done'] } : prev));
       }
     },
     [appendEntry, getPageContext, isZh, lang, speakFallbackReply, stopAllOutputImmediately, transcript]

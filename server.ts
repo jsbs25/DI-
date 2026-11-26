@@ -4377,6 +4377,57 @@ function resolveAiMemoryOwnerId(authUserId?: string, rawProfileKey?: string): st
   return cleanKey && cleanKey !== 'default' ? cleanKey : 'guest';
 }
 
+// 文字聊天上网查资料：命中查/搜/链接/最新等意图时先真查，返回给模型的资料上下文（查不到返回空）
+async function buildTextResearchContext(promptText: string): Promise<{ context: string; sources: Array<{ title: string; url: string }> }> {
+  const empty = { context: '', sources: [] as Array<{ title: string; url: string }> };
+  const urlMatch = promptText.match(/https?:\/\/[^\s"'<>，。]+/i);
+  const wantsResearch =
+    Boolean(urlMatch) ||
+    /(查一下|查一查|搜一下|搜索|上网|打开浏览器|浏览器|最新|新闻|今天|现在.*(价格|多少钱|天气)|帮我找|找一下|看看这个链接|这个链接)/.test(promptText);
+  if (!wantsResearch) return empty;
+  try {
+    const research = await Promise.race([
+      (async () => {
+        if (urlMatch) {
+          const doc = await fetchAndExtract(urlMatch[0]);
+          return {
+            results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
+            pageText: String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400),
+            pageTitle: doc.title,
+          };
+        }
+        const hits = await searchWebProviders(promptText.slice(0, 120), 5, 'zh');
+        let pageText = '';
+        let pageTitle = '';
+        if (hits[0]?.url) {
+          try {
+            const doc = await fetchAndExtract(hits[0].url);
+            pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
+            pageTitle = doc.title || hits[0].title;
+          } catch {}
+        }
+        return {
+          results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url, snippet: h.snippet })),
+          pageText,
+          pageTitle,
+        };
+      })(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
+    ]);
+    if (!research || (research.results.length === 0 && !research.pageText)) return empty;
+    return {
+      context: [
+        '【你刚刚已经上网查过资料了，以下是查到的真实结果，请根据这些结果用自己的话回答，并自然地提到来源。不要说你打不开浏览器或不能上网——你刚刚已经查过了。】',
+        ...research.results.map((r, i) => `${i + 1}. 《${r.title}》 ${r.url}${r.snippet ? ` — ${r.snippet}` : ''}`),
+        research.pageText ? `页面正文摘录（《${research.pageTitle}》）：${research.pageText}` : '',
+      ].filter(Boolean).join('\n'),
+      sources: research.results.map((r) => ({ title: r.title, url: r.url })),
+    };
+  } catch {
+    return empty;
+  }
+}
+
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {
     prompt,
@@ -4488,6 +4539,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
     : undefined;
 
+  // 文字聊天查资料：用户要查/搜/打开链接/问最新消息时，先真的上网查，再让模型根据结果回答
+  const { context: researchContext, sources: researchSources } = cleanAttachments.length === 0 ? await buildTextResearchContext(userPrompt) : { context: '', sources: [] as Array<{ title: string; url: string }> };
+
   const ctx = prepareDialogueContext({
     userId,
     userDisplayName: authUser?.displayName || authUser?.username,
@@ -4497,7 +4551,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     mode,
     clientHistory: conversationHistory,
     requestedMaxTokens,
-    pageContext: formattedPageContext,
+    pageContext: [formattedPageContext, researchContext].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
@@ -4538,6 +4592,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           sessionId: ctx.session.id,
           intent: ctx.intent.kind,
           recalledMemories: recalledPayload,
+          researchSources,
           savedMemories,
         })}\n`
       );
@@ -4549,6 +4604,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       sessionId: ctx.session.id,
       intent: ctx.intent.kind,
       recalledMemories: recalledPayload,
+      researchSources,
       savedMemories,
       message: {
         role: 'assistant',
@@ -4758,6 +4814,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
                 category: m.category,
                 summary: m.summary,
               })),
+              researchSources,
               savedMemories,
             })}\n`
           );
@@ -4790,6 +4847,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
                 category: m.category,
                 summary: m.summary,
               })),
+              researchSources,
               savedMemories,
             })}\n`
           );
@@ -5577,6 +5635,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
     : undefined;
 
+  const companionResearchContext = (await buildTextResearchContext(cleanPrompt)).context;
   const ctx = prepareDialogueContext({
     userId,
     userDisplayName: authUser?.displayName || authUser?.username,
@@ -5585,7 +5644,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     prompt: cleanPrompt,
     mode: 'voice-agent',
     clientHistory: histArray,
-    pageContext: formattedPageContext,
+    pageContext: [formattedPageContext, companionResearchContext].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
@@ -6040,6 +6099,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
     : undefined;
 
+  const streamResearchContext = (await buildTextResearchContext(cleanPrompt)).context;
   const ctx = prepareDialogueContext({
     userId,
     userDisplayName: authUser?.displayName || authUser?.username,
@@ -6048,7 +6108,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     prompt: cleanPrompt,
     mode: 'voice-agent',
     clientHistory: histArray,
-    pageContext: formattedPageContext,
+    pageContext: [formattedPageContext, streamResearchContext].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
