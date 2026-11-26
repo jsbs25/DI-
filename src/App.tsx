@@ -1154,6 +1154,8 @@ export default function App() {
         lang={lang}
         theme={theme}
         isAuthenticated={true}
+        memberNumber={currentUser.memberNumber || currentUser.earthId}
+        isBoss={currentUser.isBoss === true || currentUser.role === 'boss'}
         currentTab={currentTab}
         userName={currentUser.displayName || currentUser.username}
         userCity={currentUser.location?.cityName}
