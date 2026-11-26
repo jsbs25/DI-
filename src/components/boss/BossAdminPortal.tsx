@@ -179,6 +179,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [fixedSettings, setFixedSettings] = useState({ code1: '', code2: '', password: '', welcome1: '', welcome2: '' });
   const [fishSettings, setFishSettings] = useState({ apiKey: '', voiceId: '', hasApiKey: false });
   const [savingFish, setSavingFish] = useState(false);
+  const [openrouterSettings, setOpenrouterSettings] = useState({ apiKey: '', enabled: true, hasApiKey: false });
+  const [savingOpenrouter, setSavingOpenrouter] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
@@ -239,6 +241,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const vres = await fetch('/api/boss/fish-voice');
           const vdata = await vres.json().catch(() => ({}));
           if (vres.ok && vdata?.success && vdata.settings) setFishSettings((prev) => ({ ...prev, voiceId: vdata.settings.voiceId || '', hasApiKey: Boolean(vdata.settings.hasApiKey) }));
+          const ores = await fetch('/api/boss/openrouter');
+          const odata = await ores.json().catch(() => ({}));
+          if (ores.ok && odata?.success && odata.settings) setOpenrouterSettings((prev) => ({ ...prev, enabled: odata.settings.enabled !== false, hasApiKey: Boolean(odata.settings.hasApiKey) }));
         } else if (targetSection === 'users') {
           const res = await fetch('/api/boss/users');
           const data = await res.json();
@@ -342,6 +347,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingFish(false);
+    }
+  };
+
+  const handleSaveOpenrouter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingOpenrouter) return;
+    setSavingOpenrouter(true);
+    try {
+      const res = await fetch('/api/boss/openrouter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: openrouterSettings.apiKey, enabled: openrouterSettings.enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setOpenrouterSettings((prev) => ({ ...prev, apiKey: '', hasApiKey: Boolean(data.settings?.hasApiKey), enabled: data.settings?.enabled !== false }));
+        flashBanner('ok', L('免费模型设置已保存，全站 AI 优先走免费模型。', 'Free model settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingOpenrouter(false);
     }
   };
 
@@ -1087,6 +1116,29 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingFish} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingFish ? L('保存中…', 'Saving…') : L('保存克隆声音设置', 'Save Voice Settings')}
+                  </button>
+                </form>
+
+                {/* OpenRouter Free Models */}
+                <form onSubmit={handleSaveOpenrouter} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('免费 AI 模型（OpenRouter）', 'Free AI Models (OpenRouter)')}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('填好 OpenRouter 的 API 密钥，保存后全站 AI 优先用免费模型回答（只用免费的，绝不碰收费模型）；免费模型忙不过来时自动切回原来的 AI，不会中断。去 openrouter.ai 注册就能免费拿密钥，不用充钱。', 'Fill in your OpenRouter API key; site AI will prefer free models (free only, never paid) and fall back automatically.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('OpenRouter API 密钥', 'OpenRouter API Key')}{openrouterSettings.hasApiKey ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={openrouterSettings.apiKey} onChange={(e) => setOpenrouterSettings({ ...openrouterSettings, apiKey: e.target.value })} placeholder="sk-or-..." className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="flex items-center gap-2 pt-6">
+                      <input type="checkbox" checked={openrouterSettings.enabled} onChange={(e) => setOpenrouterSettings({ ...openrouterSettings, enabled: e.target.checked })} className="h-4 w-4" />
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('开启免费模型优先', 'Prefer free models')}</span>
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingOpenrouter} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingOpenrouter ? L('保存中…', 'Saving…') : L('保存免费模型设置', 'Save Free Model Settings')}
                   </button>
                 </form>
 

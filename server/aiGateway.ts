@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import { OpenAICompatibleProvider, type OpenAICompatibleMessage } from './ai/providers/openAICompatibleProvider.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { getOllamaContextWindow, getOllamaTokenBudget, type AIConversationMessage } from './aiConversation.ts';
+import { openrouterFreeChat } from './openrouterClient.ts';
 
 // Load .env here as well — ESM imports are hoisted above `dotenv.config()`
 // in server.ts, so the gateway (instantiated at import time) must load env itself.
@@ -467,6 +468,40 @@ ${page.content.slice(0, 4500)}
     const signal = resolvedOptions.signal;
     const temperature = resolvedOptions.temperature;
     const mode = resolvedOptions.mode || 'general';
+
+    // OpenRouter 免费模型优先（Boss 后台配置了密钥且开启时）：只走 :free 免费模型，
+    // 失败自动回退到下面的原有链路，绝不碰收费模型。
+    if (!modelId.startsWith('ollama:') && modelId !== 'custom') {
+      try {
+        const { store } = await import('./store.ts');
+        const orCfg = store.openrouterConfig();
+        if (orCfg.enabled && orCfg.apiKey) {
+          const messages = [
+            ...(systemInstruction ? [{ role: 'system' as const, content: systemInstruction }] : []),
+            ...(history || []).filter(h => h?.content).map(h => ({ role: h.role as 'user' | 'assistant', content: h.content })),
+            { role: 'user' as const, content: prompt },
+          ];
+          const orResult = await openrouterFreeChat({
+            apiKey: orCfg.apiKey,
+            messages,
+            temperature,
+            maxTokens,
+            signal,
+          });
+          if (onToken && orResult.content) {
+            // 非流式结果按小块推送，保持前端打字机效果
+            const text = orResult.content;
+            for (let i = 0; i < text.length; i += 24) {
+              if (signal?.aborted) break;
+              onToken(text.slice(i, i + 24));
+            }
+          }
+          return { success: true, content: orResult.content, tokens: orResult.tokens };
+        }
+      } catch {
+        // 免费模型不可用：静默回退原有链路
+      }
+    }
 
     if (!modelId.startsWith('ollama:') && modelId !== 'custom' && oneAiRouter.hasAnyUsableEngine()) {
       const messages = [
