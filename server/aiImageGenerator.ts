@@ -2,6 +2,7 @@ import { ThinkingLevel, Type } from '@google/genai';
 import { getGeminiClient } from './geminiClient.ts';
 import { oneAiDb } from './oneAi/db.ts';
 import { oneAiRouter } from './oneAi/router.ts';
+import { isGeminiModelInCooldown, recordGeminiModelFailure } from './ai/unifiedAiCore.ts';
 
 export type ImageAspectRatio = '1:1' | '16:9' | '4:3' | '3:4';
 export type ImageGenMode = 'standalone' | 'dialogue_scene';
@@ -515,11 +516,15 @@ async function generateSceneBlueprintFast(params: {
             subject: (validSubjects.has(p.subject) ? p.subject : fallback.subject) as SceneArtBlueprint['subject'],
           };
         })
-        .catch(() => null),
+        .catch((err) => {
+          recordGeminiModelFailure(model, err);
+          return null;
+        }),
       3200
     );
 
-  for (const model of ['gemini-3.1-flash-lite', 'gemini-4-hydrogen', 'gemini-3-flash-preview']) {
+  for (const model of ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']) {
+    if (isGeminiModelInCooldown(model)) continue;
     const out = await callModel(model);
     if (out) return out;
   }

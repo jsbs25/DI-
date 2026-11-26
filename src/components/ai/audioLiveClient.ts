@@ -63,9 +63,17 @@ export class AudioLiveClient {
   private echoSuppressUntil = 0;
   private preRollFrames: string[] = [];
   private analyserData = new Uint8Array(32);
+  private onOutputIdleCallback: (() => void) | null = null;
+
+  public setOnOutputIdle(cb: (() => void) | null) {
+    this.onOutputIdleCallback = cb;
+  }
 
   public setAssistantOutputting(active: boolean) {
     this.isAssistantOutputting = active;
+    if (!active && this.activeSources.size === 0) {
+      this.onOutputIdleCallback?.();
+    }
   }
 
   public isPlayingOutput(): boolean {
@@ -271,7 +279,8 @@ export class AudioLiveClient {
     src.connect(this.outputGain);
 
     const now = this.outputCtx.currentTime;
-    const startAt = Math.max(now + 0.015, this.nextStartTime);
+    const isFreshStart = this.nextStartTime <= now + 0.004;
+    const startAt = isFreshStart ? now + 0.008 : Math.max(now + 0.008, this.nextStartTime);
     this.nextStartTime = startAt + audioBuffer.duration;
 
     this.activeSources.add(src);
@@ -279,6 +288,7 @@ export class AudioLiveClient {
       this.activeSources.delete(src);
       if (this.activeSources.size === 0 && !this.isAssistantOutputting) {
         this.echoSuppressUntil = Date.now() + 200;
+        this.onOutputIdleCallback?.();
       }
       try {
         src.disconnect();

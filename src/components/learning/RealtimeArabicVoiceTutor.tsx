@@ -373,6 +373,27 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
   const lastFastNextPromptKeyRef = useRef<string>('');
   const liveTutorPartialZhRef = useRef<string>('');
 
+  // Predictive WebSocket Streaming PCM state (sub-second emotional voice replies in ALL modes)
+  const speculateTimerRef = useRef<number | null>(null);
+  const lastSpeculatedDraftRef = useRef<string>('');
+  const liveModeRef = useRef<'gemini_live' | 'fallback_voice'>('gemini_live');
+  const activePredictiveTurnRef = useRef<{
+    turnId: string;
+    userTurnId: string;
+    assistantTurnId: string | null;
+    userText: string;
+    accumulatedText: string;
+    speculativeHit: boolean;
+    receivedAudio: boolean;
+    autoSpeak: boolean;
+    reqSeq: number;
+  } | null>(null);
+  const handlePredictiveWsMessageRef = useRef<(msg: any) => boolean>(() => false);
+
+  useEffect(() => {
+    liveModeRef.current = liveMode;
+  }, [liveMode]);
+
   useEffect(() => {
     turnsRef.current = turns;
   }, [turns]);
@@ -755,16 +776,76 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     });
   }, [coachTutorUtteranceInBackground, resetEarlyCoachState]);
 
+  const clearSpeculateTimer = useCallback(() => {
+    if (speculateTimerRef.current) {
+      window.clearTimeout(speculateTimerRef.current);
+      speculateTimerRef.current = null;
+    }
+  }, []);
+
+  const startWaveLoopForOutput = useCallback(() => {
+    if (waveTimerRef.current) return;
+    waveTimerRef.current = window.setInterval(() => {
+      const c = audioClientRef.current;
+      if (!c) return;
+      const { input, output } = c.getEnergies();
+      const playing = c.isPlayingOutput();
+      if (activeSessionRef.current && liveModeRef.current === 'gemini_live') {
+        setStatus((prev) =>
+          prev === 'speaking' || prev === 'listening' ? (playing ? 'speaking' : 'listening') : prev
+        );
+      }
+      const energy = Math.max(input, output);
+      const base = Math.min(1, 0.14 + energy * 1.45);
+      setWaveBars([
+        Math.max(0.12, base * 0.55),
+        Math.max(0.16, base * 0.82),
+        Math.max(0.2, base * 1.0),
+        Math.max(0.18, base * 0.76),
+        Math.max(0.22, base * 0.94),
+        Math.max(0.15, base * 0.68),
+        Math.max(0.12, base * 0.48),
+      ]);
+    }, 90);
+  }, []);
+
+  const ensureAudioOutputReady = useCallback(async () => {
+    if (!audioClientRef.current) {
+      const client = new AudioLiveClient();
+      client.setOnOutputIdle(() => {
+        if (liveModeRef.current !== 'gemini_live') {
+          setStatus((prev) =>
+            prev === 'speaking' ? (activeSessionRef.current ? 'fallback_ready' : 'idle') : prev
+          );
+        }
+      });
+      audioClientRef.current = client;
+    }
+    try {
+      await audioClientRef.current.ensureOutputReady();
+      startWaveLoopForOutput();
+    } catch {
+      // Browser may defer AudioContext resume until gesture
+    }
+    return audioClientRef.current;
+  }, [startWaveLoopForOutput]);
+
   const stopAll = useCallback(() => {
     activeSessionRef.current = false;
     liveReadyHandledRef.current = false;
     dropAudioUntilRef.current = 0;
+    activePredictiveTurnRef.current = null;
+    lastSpeculatedDraftRef.current = '';
+    clearSpeculateTimer();
     resetEarlyCoachState();
     if (waveTimerRef.current) {
       window.clearInterval(waveTimerRef.current);
       waveTimerRef.current = null;
     }
     try {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'tutor_cancel' }));
+      }
       wsRef.current?.close();
     } catch {}
     wsRef.current = null;
@@ -788,9 +869,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     flushUserDraftToTurns();
     flushTutorDraftToTurns();
     setFallbackListening(false);
+    setSendingText(false);
     setWaveBars([0.14, 0.22, 0.3, 0.18, 0.26, 0.2, 0.14]);
     setStatus('idle');
-  }, [flushTutorDraftToTurns, flushUserDraftToTurns, resetEarlyCoachState]);
+  }, [clearSpeculateTimer, flushTutorDraftToTurns, flushUserDraftToTurns, resetEarlyCoachState]);
 
   const stopAllRef = useRef(stopAll);
   useEffect(() => {
@@ -821,6 +903,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
   const handleInterruptNow = useCallback(() => {
     dropAudioUntilRef.current = Date.now() + 950;
+    activePredictiveTurnRef.current = null;
+    clearSpeculateTimer();
     audioClientRef.current?.flushOutput();
     stopExpressiveSpeech();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -829,37 +913,50 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       } catch {}
     }
     flushTutorDraftToTurns();
-    setStatus(liveMode === 'gemini_live' ? 'listening' : 'fallback_ready');
+    setSendingText(false);
+    setStatus(liveMode === 'gemini_live' ? 'listening' : activeSessionRef.current ? 'fallback_ready' : 'idle');
     setNotice(isZh ? '已立刻停下，我在认真温柔听你说哦。' : 'Paused right away — listening gently.');
-  }, [flushTutorDraftToTurns, isZh, liveMode]);
+  }, [clearSpeculateTimer, flushTutorDraftToTurns, isZh, liveMode]);
 
-  const sendFallbackTurn = useCallback(
-    async (spokenText: string, autoSpeak = true) => {
+  // Last-resort unary HTTP fallback (only used if WebSocket itself cannot connect)
+  const sendHttpFallbackTurn = useCallback(
+    async (
+      spokenText: string,
+      autoSpeak = true,
+      existingUserTurnId?: string,
+      existingReqSeq?: number
+    ) => {
       const clean = spokenText.trim();
-      if (!clean || sendingText) return;
+      if (!clean) return;
       stopExpressiveSpeech();
       setSendingText(true);
       setStatus('thinking');
       setNotice('');
-      const reqSeq = ++suggestionSeqRef.current;
+      const reqSeq = existingReqSeq ?? ++suggestionSeqRef.current;
       setSuggestionsLoading(true);
       setSuggestionsError('');
 
-      const userTurnId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const userTurn: TutorTurn = {
-        id: userTurnId,
-        role: 'user',
-        text: clean,
-        analyzing: true,
-        timestamp: formatClock(),
-      };
-      const recentHistory = turnsRef.current.slice(-10).map((item) => ({
-        role: item.role,
-        text: item.text,
-      }));
+      const userTurnId = existingUserTurnId || `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const recentHistory = turnsRef.current
+        .filter((item) => item.id !== userTurnId)
+        .slice(-10)
+        .map((item) => ({
+          role: item.role,
+          text: item.text,
+        }));
       const previousSuggestions = getPreviousSuggestionTexts();
-      turnsRef.current = [...turnsRef.current, userTurn];
-      setTurns((prev) => [...prev, userTurn]);
+
+      if (!existingUserTurnId) {
+        const userTurn: TutorTurn = {
+          id: userTurnId,
+          role: 'user',
+          text: clean,
+          analyzing: true,
+          timestamp: formatClock(),
+        };
+        turnsRef.current = [...turnsRef.current, userTurn];
+        setTurns((prev) => [...prev, userTurn]);
+      }
 
       try {
         const res = await fetch('/api/learning/world-live/turn', {
@@ -896,8 +993,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           timestamp: formatClock(),
         };
 
-        // Synchronously commit aiTurn into turnsRef BEFORE unlocking input so immediate next turns
-        // ALWAYS see 100% complete conversation history with zero logical lag!
         turnsRef.current = [
           ...turnsRef.current.map((item) =>
             item.id === userTurnId ? { ...item, analyzing: false, correction: correction || null } : item
@@ -911,8 +1006,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           aiTurn,
         ]);
 
-        // Cancel any lingering speculative request and immediately display the exact reply-matched next suggestions
-        // BEFORE audio starts speaking so the learner ALREADY sees what to say next while listening!
         if (earlyCoachAbortRef.current) {
           try {
             earlyCoachAbortRef.current.abort();
@@ -932,7 +1025,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           setSuggestionsError(isZh ? '本次未能生成新的下一句提示，点击“换一批教我”即可重试。' : 'No new prompts generated — tap refresh.');
         }
         setSuggestionsLoading(false);
-        // Unlock text/suggestion taps immediately — NEVER block until TTS finishes!
         setSendingText(false);
 
         if (autoSpeak && turn.replyAr) {
@@ -968,7 +1060,354 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
         setSendingText(false);
       }
     },
-    [getPreviousSuggestionTexts, isZh, level, scenario.labelZh, sendingText, targetLangCode, triggerEarlyFastNextSuggestions]
+    [getPreviousSuggestionTexts, isZh, level, scenario.labelZh, targetLangCode]
+  );
+
+  // Keep predictive WS message handler always fresh (zero stale closures)
+  useEffect(() => {
+    handlePredictiveWsMessageRef.current = (msg: any): boolean => {
+      if (!msg || typeof msg !== 'object') return false;
+      const active = activePredictiveTurnRef.current;
+
+      if (msg.type === 'tutor_stream_start') {
+        if (!active || msg.turnId !== active.turnId) return true;
+        active.speculativeHit = Boolean(msg.speculativeHit);
+        liveTutorTextRef.current = '';
+        setLiveTutorDraft('');
+        audioClientRef.current?.setAssistantOutputting(true);
+        return true;
+      }
+
+      if (msg.type === 'tutor_text_delta') {
+        if (!active || msg.turnId !== active.turnId) return true;
+        const delta = String(msg.delta || '');
+        if (delta) {
+          active.accumulatedText += delta;
+          liveTutorTextRef.current = active.accumulatedText;
+          setLiveTutorDraft(active.accumulatedText.trim());
+        }
+        return true;
+      }
+
+      if (msg.type === 'audio' && msg.source === 'predictive_tts' && msg.data) {
+        if (!active || (msg.turnId && msg.turnId !== active.turnId)) return true;
+        if (Date.now() < dropAudioUntilRef.current) return true;
+        active.receivedAudio = true;
+        audioClientRef.current?.setAssistantOutputting(true);
+        audioClientRef.current?.enqueuePcm24k(msg.data);
+        setStatus('speaking');
+        return true;
+      }
+
+      if (msg.type === 'tutor_text_done') {
+        if (!active || msg.turnId !== active.turnId) return true;
+        const finalReply = String(msg.text || active.accumulatedText || '').trim();
+        liveTutorTextRef.current = '';
+        setLiveTutorDraft('');
+        if (finalReply) {
+          active.accumulatedText = finalReply;
+          const aiId = `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          active.assistantTurnId = aiId;
+          const aiTurn: TutorTurn = {
+            id: aiId,
+            role: 'assistant',
+            text: finalReply,
+            coachingLoading: true,
+            timestamp: formatClock(),
+          };
+          turnsRef.current = [...turnsRef.current, aiTurn];
+          setTurns((prev) => [...prev, aiTurn]);
+        }
+        // Unlock user input immediately as soon as spoken reply text streams in
+        setSendingText(false);
+        return true;
+      }
+
+      if (msg.type === 'tutor_turn_meta') {
+        if (!active || msg.turnId !== active.turnId) return true;
+        const correction = msg.correction as LiveCorrectionCard | undefined;
+        const freshSuggestions: NextReplySuggestion[] = Array.isArray(msg.nextReplySuggestions)
+          ? msg.nextReplySuggestions
+          : [];
+        setEncouragementCount((c) => c + 1);
+
+        const patchList = (list: TutorTurn[]) =>
+          list.map((item) => {
+            if (item.id === active.userTurnId) {
+              return { ...item, analyzing: false, correction: correction || null };
+            }
+            if (active.assistantTurnId && item.id === active.assistantTurnId) {
+              return {
+                ...item,
+                coachingLoading: false,
+                vocalizedText: msg.vocalizedText || item.text,
+                romanization: msg.romanization || '',
+                translationZh: msg.translationZh || '',
+                nextReplySuggestions: freshSuggestions,
+              };
+            }
+            return item;
+          });
+
+        turnsRef.current = patchList(turnsRef.current);
+        setTurns(patchList);
+
+        if (freshSuggestions.length > 0 && active.reqSeq === suggestionSeqRef.current) {
+          setDynamicSuggestions(freshSuggestions);
+          const preview = String(msg.translationZh || active.accumulatedText || '').slice(0, 22);
+          setSuggestionsContextZh(
+            isZh
+              ? `对方回应同时已同步备好下一句（紧扣“${preview}${preview.length >= 22 ? '…' : ''}”）`
+              : 'Synced while your partner replies'
+          );
+          setSuggestionsError('');
+        }
+        if (active.reqSeq === suggestionSeqRef.current) {
+          setSuggestionsLoading(false);
+        }
+        return true;
+      }
+
+      if (msg.type === 'tutor_audio_end') {
+        if (!active || msg.turnId !== active.turnId) return true;
+        audioClientRef.current?.setAssistantOutputting(false);
+        const hasAudio = Boolean(msg.hasAudio || active.receivedAudio);
+        if (!hasAudio && active.autoSpeak && active.accumulatedText.trim()) {
+          setStatus('speaking');
+          void speakExpressively({
+            text: active.accumulatedText.trim(),
+            lang: targetLangCode,
+            module: 'language',
+            emotion: 'warm_tutor',
+            voiceName: 'Kore',
+            onEnd: () => {
+              setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+            },
+            onError: () => {
+              setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+            },
+          });
+        } else if (!audioClientRef.current?.isPlayingOutput()) {
+          setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+        }
+        return true;
+      }
+
+      if (msg.type === 'tutor_stream_error') {
+        if (!active || msg.turnId !== active.turnId) return true;
+        audioClientRef.current?.setAssistantOutputting(false);
+        const userText = active.userText;
+        const userTurnId = active.userTurnId;
+        const autoSpeak = active.autoSpeak;
+        const reqSeq = active.reqSeq;
+        const alreadyHasAssistant = Boolean(active.assistantTurnId);
+        activePredictiveTurnRef.current = null;
+        if (!alreadyHasAssistant) {
+          // Transparently recover via HTTP endpoint if streaming pipe failed before emitting text
+          void sendHttpFallbackTurn(userText, autoSpeak, userTurnId, reqSeq);
+        } else {
+          setSendingText(false);
+          setSuggestionsLoading(false);
+          setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
+        }
+        return true;
+      }
+
+      return false;
+    };
+  }, [isZh, sendHttpFallbackTurn, targetLangCode]);
+
+  // Lazily open/reuse `/ws/ai-live` as a persistent low-latency predictive streaming voice socket
+  const ensurePredictiveWs = useCallback(async (): Promise<WebSocket | null> => {
+    const existing = wsRef.current;
+    if (existing && existing.readyState === WebSocket.OPEN) {
+      return existing;
+    }
+    if (existing && existing.readyState === WebSocket.CONNECTING) {
+      return new Promise((resolve) => {
+        const deadline = window.setTimeout(() => resolve(null), 1500);
+        const onOpen = () => {
+          window.clearTimeout(deadline);
+          existing.removeEventListener('open', onOpen);
+          resolve(existing);
+        };
+        existing.addEventListener('open', onOpen);
+      });
+    }
+
+    try {
+      const { wsUrl } = await import('../../apiBase.ts');
+      const ws = new WebSocket(wsUrl('/ws/ai-live'));
+      wsRef.current = ws;
+
+      ws.onmessage = (event) => {
+        let msg: any;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        handlePredictiveWsMessageRef.current(msg);
+      };
+
+      ws.onclose = () => {
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+      };
+
+      return await new Promise((resolve) => {
+        const deadline = window.setTimeout(() => resolve(null), 1500);
+        ws.addEventListener(
+          'open',
+          () => {
+            window.clearTimeout(deadline);
+            resolve(ws);
+          },
+          { once: true }
+        );
+        ws.addEventListener(
+          'error',
+          () => {
+            window.clearTimeout(deadline);
+            resolve(null);
+          },
+          { once: true }
+        );
+      });
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Speculative pre-generation trigger ("预测性回答"): warms AI reply + opening 24kHz PCM chunks
+  // WHILE the learner is still speaking, typing, or hovering a reply card!
+  const schedulePredictiveSpeculation = useCallback(
+    (rawDraft: string, delayMs = 200) => {
+      if (liveModeRef.current === 'gemini_live' && activeSessionRef.current) return;
+      const draft = rawDraft.trim();
+      if (draft.length < 4) return;
+      if (draft === lastSpeculatedDraftRef.current) return;
+
+      clearSpeculateTimer();
+      speculateTimerRef.current = window.setTimeout(() => {
+        speculateTimerRef.current = null;
+        const latest = draft.trim();
+        if (latest.length < 4 || latest === lastSpeculatedDraftRef.current) return;
+        lastSpeculatedDraftRef.current = latest;
+
+        void ensurePredictiveWs().then((ws) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          const recentHistory = turnsRef.current.slice(-10).map((item) => ({
+            role: item.role,
+            text: item.text,
+          }));
+          try {
+            ws.send(
+              JSON.stringify({
+                type: 'tutor_speculate',
+                draftText: latest,
+                targetLang: targetLangCode,
+                scenario: scenario.labelZh,
+                level,
+                history: recentHistory,
+                voiceName: 'Kore',
+              })
+            );
+          } catch {}
+        });
+      }, delayMs);
+    },
+    [clearSpeculateTimer, ensurePredictiveWs, level, scenario.labelZh, targetLangCode]
+  );
+
+  // Primary WebSocket Streaming Predictive Voice Turn: flushes pre-synthesized opening 24kHz PCM
+  // within milliseconds of end-of-speech (falls back seamlessly to HTTP only if WS is unavailable).
+  const sendFallbackTurn = useCallback(
+    async (spokenText: string, autoSpeak = true) => {
+      const clean = spokenText.trim();
+      if (!clean || sendingText) return;
+      clearSpeculateTimer();
+      lastSpeculatedDraftRef.current = '';
+      dropAudioUntilRef.current = 0;
+      stopExpressiveSpeech();
+      audioClientRef.current?.flushOutput();
+
+      setSendingText(true);
+      setStatus('thinking');
+      setNotice('');
+      const reqSeq = ++suggestionSeqRef.current;
+      setSuggestionsLoading(true);
+      setSuggestionsError('');
+
+      const userTurnId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const recentHistory = turnsRef.current.slice(-10).map((item) => ({
+        role: item.role,
+        text: item.text,
+      }));
+      const previousSuggestions = getPreviousSuggestionTexts();
+
+      const userTurn: TutorTurn = {
+        id: userTurnId,
+        role: 'user',
+        text: clean,
+        analyzing: true,
+        timestamp: formatClock(),
+      };
+      turnsRef.current = [...turnsRef.current, userTurn];
+      setTurns((prev) => [...prev, userTurn]);
+
+      if (autoSpeak) {
+        await ensureAudioOutputReady();
+      }
+
+      const ws = await ensurePredictiveWs();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        const turnId = `pt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        activePredictiveTurnRef.current = {
+          turnId,
+          userTurnId,
+          assistantTurnId: null,
+          userText: clean,
+          accumulatedText: '',
+          speculativeHit: false,
+          receivedAudio: false,
+          autoSpeak,
+          reqSeq,
+        };
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'tutor_commit',
+              turnId,
+              text: clean,
+              targetLang: targetLangCode,
+              scenario: scenario.labelZh,
+              level,
+              history: recentHistory,
+              previousSuggestions,
+              voiceName: 'Kore',
+            })
+          );
+          return;
+        } catch {
+          activePredictiveTurnRef.current = null;
+        }
+      }
+
+      await sendHttpFallbackTurn(clean, autoSpeak, userTurnId, reqSeq);
+    },
+    [
+      clearSpeculateTimer,
+      ensureAudioOutputReady,
+      ensurePredictiveWs,
+      getPreviousSuggestionTexts,
+      level,
+      scenario.labelZh,
+      sendHttpFallbackTurn,
+      sendingText,
+      targetLangCode,
+    ]
   );
 
   const startBrowserSpeechRecognition = useCallback(() => {
@@ -989,7 +1428,15 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       } catch {}
     }
 
+    // Unlock WebAudio 24kHz PCM playback + pre-warm WebSocket inside user gesture!
+    void ensureAudioOutputReady();
+    void ensurePredictiveWs();
+
     stopExpressiveSpeech();
+    audioClientRef.current?.flushOutput();
+    clearSpeculateTimer();
+    lastSpeculatedDraftRef.current = '';
+
     const rec = new SpeechRec();
     rec.lang = langPreset.speechLocale;
     rec.continuous = false;
@@ -997,11 +1444,12 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     recognitionRef.current = rec;
 
     let finalTranscript = '';
+    let latestCombinedTranscript = '';
     setFallbackListening(true);
     setStatus('listening');
     setNotice(
       isZh
-        ? `正在温柔倾听你说${langPreset.nameZh}…说完会自动鼓励你并给出中文翻译与下一句提示`
+        ? `正在温柔倾听你说${langPreset.nameZh}…话音刚落就会秒级用真人声音暖心回应你`
         : `Listening to your ${langPreset.nativeName} gently...`
     );
 
@@ -1015,22 +1463,31 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           interim += piece;
         }
       }
-      setLiveUserDraft((finalTranscript + interim).trim());
+      const combined = (finalTranscript + interim).trim();
+      latestCombinedTranscript = combined;
+      setLiveUserDraft(combined);
+      // PREDICTIVE PRE-GENERATION: Start preparing the AI friend's opening response & 24kHz PCM voice
+      // WHILE the learner is still finishing their sentence!
+      if (combined.length >= 5) {
+        schedulePredictiveSpeculation(combined, combined.length >= 12 ? 180 : 260);
+      }
     };
 
     rec.onerror = () => {
+      clearSpeculateTimer();
       setFallbackListening(false);
-      setStatus('fallback_ready');
+      setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
     };
 
     rec.onend = () => {
+      clearSpeculateTimer();
       setFallbackListening(false);
-      const text = finalTranscript.trim();
+      const text = (finalTranscript || latestCombinedTranscript).trim();
       setLiveUserDraft('');
       if (text) {
         void sendFallbackTurn(text, true);
       } else {
-        setStatus('fallback_ready');
+        setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
       }
     };
 
@@ -1038,13 +1495,24 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       rec.start();
     } catch {
       setFallbackListening(false);
-      setStatus('fallback_ready');
+      setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
     }
-  }, [isZh, langPreset.nameZh, langPreset.nativeName, langPreset.speechLocale, sendFallbackTurn]);
+  }, [
+    clearSpeculateTimer,
+    ensureAudioOutputReady,
+    ensurePredictiveWs,
+    isZh,
+    langPreset.nameZh,
+    langPreset.nativeName,
+    langPreset.speechLocale,
+    schedulePredictiveSpeculation,
+    sendFallbackTurn,
+  ]);
 
   const startLiveSession = useCallback(async () => {
     stopAll();
     activeSessionRef.current = true;
+    liveModeRef.current = 'gemini_live';
     setStatus('connecting');
     setLiveMode('gemini_live');
     setNotice(
@@ -1057,15 +1525,18 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     const ws = new WebSocket(wsUrl('/ws/ai-live'));
     wsRef.current = ws;
 
-    const activateFallback = (reasonZh: string) => {
-      try {
-        ws.close();
-      } catch {}
-      wsRef.current = null;
-      if (audioClientRef.current) {
-        audioClientRef.current.dispose();
-        audioClientRef.current = null;
+    const activateFallback = (reasonZh: string, keepWsOpen = true) => {
+      if (!keepWsOpen) {
+        try {
+          ws.close();
+        } catch {}
+        if (wsRef.current === ws) wsRef.current = null;
       }
+      if (audioClientRef.current) {
+        audioClientRef.current.stopMic();
+      }
+      void ensureAudioOutputReady();
+      liveModeRef.current = 'fallback_voice';
       setLiveMode('fallback_voice');
       setStatus('fallback_ready');
       setNotice(reasonZh);
@@ -1094,8 +1565,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       if (activeSessionRef.current && !liveReadyHandledRef.current) {
         activateFallback(
           isZh
-            ? `已为你开启真人级${langPreset.nameZh}温柔语音对练：听完示范后，点“开口说”或下方“下一句提示”即可自然接话。`
-            : 'Switched to lifelike voice turn mode.'
+            ? `已为你开启 WebSocket 极速预测语音对练：说完话音刚落即可秒级真人回应，并同步中文翻译与下一句提示。`
+            : 'Switched to predictive streaming voice mode.',
+          ws.readyState === WebSocket.OPEN
         );
       }
     }, 6500);
@@ -1122,12 +1594,17 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
         return;
       }
 
+      if (handlePredictiveWsMessageRef.current(msg)) {
+        return;
+      }
+
       if (msg.type === 'live_unavailable') {
         window.clearTimeout(connectTimeout);
         activateFallback(
           isZh
-            ? `已自动切换到真人级${langPreset.nameZh}语音对练模式，每句都会附中文翻译、下一句提示和温柔鼓励。`
-            : 'Switched seamlessly to lifelike voice mode.'
+            ? `已自动切换到 WebSocket 极速预测语音对练：边说边预生成回应，每句都配中文翻译、下一句提示和温柔鼓励。`
+            : 'Switched seamlessly to predictive streaming voice mode.',
+          true
         );
         return;
       }
@@ -1295,35 +1772,39 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
     ws.onerror = () => {
       window.clearTimeout(connectTimeout);
-      if (activeSessionRef.current && liveMode === 'gemini_live') {
+      if (activeSessionRef.current && liveModeRef.current === 'gemini_live') {
         activateFallback(
           isZh
             ? `已自动切换为真人级${langPreset.nameZh}温柔对话模式，继续语音说话即可获得中文翻译、下一句提示和鼓励。`
-            : 'Switched to lifelike voice mode.'
+            : 'Switched to lifelike voice mode.',
+          false
         );
       }
     };
 
     ws.onclose = () => {
       window.clearTimeout(connectTimeout);
-      if (activeSessionRef.current && liveMode === 'gemini_live' && status === 'connecting') {
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
+      if (activeSessionRef.current && liveModeRef.current === 'gemini_live' && !liveReadyHandledRef.current) {
         activateFallback(
           isZh
             ? `已为你准备好真人级${langPreset.nameZh}对话模式，点击麦克风或下方提示句即可开始。`
-            : 'Switched to lifelike voice mode.'
+            : 'Switched to lifelike voice mode.',
+          false
         );
       }
     };
   }, [
+    ensureAudioOutputReady,
     flushTutorDraftToTurns,
     flushUserDraftToTurns,
     isZh,
     langPreset,
     level,
-    liveMode,
     scenario.labelZh,
     speakHumanVoice,
-    status,
     stopAll,
     triggerEarlyFastNextSuggestions,
   ]);
@@ -1334,7 +1815,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       if (!value) return;
       if (!overrideText) setTextInput('');
 
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && liveMode === 'gemini_live') {
+      if (
+        activeSessionRef.current &&
+        liveReadyHandledRef.current &&
+        wsRef.current &&
+        wsRef.current.readyState === WebSocket.OPEN &&
+        liveModeRef.current === 'gemini_live'
+      ) {
         dropAudioUntilRef.current = 0;
         // Flush any in-progress tutor transcript BEFORE appending the learner's new reply
         // so turn chronology in turnsRef stays 100% logically ordered!
@@ -1360,7 +1847,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
       await sendFallbackTurn(value, true);
     },
-    [analyzeUtteranceInBackground, flushTutorDraftToTurns, liveMode, resetEarlyCoachState, sendFallbackTurn, textInput]
+    [analyzeUtteranceInBackground, flushTutorDraftToTurns, resetEarlyCoachState, sendFallbackTurn, textInput]
   );
 
   const isConnected = status !== 'idle';
@@ -1964,6 +2451,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                           <button
                             type="button"
                             disabled={sendingText}
+                            onMouseEnter={() => schedulePredictiveSpeculation(sug.targetText, 160)}
+                            onFocus={() => schedulePredictiveSpeculation(sug.targetText, 160)}
                             onClick={() => void handleSendTextMessage(sug.targetText)}
                             className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer"
                           >
@@ -2032,7 +2521,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
               type="text"
               dir="auto"
               value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setTextInput(nextVal);
+                if (nextVal.trim().length >= 8) {
+                  schedulePredictiveSpeculation(nextVal, 360);
+                }
+              }}
               placeholder={
                 isZh
                   ? `用${langPreset.nameZh}或中文回复（例如直接跟着上面提示说一句）…`

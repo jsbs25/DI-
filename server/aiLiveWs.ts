@@ -7,6 +7,7 @@
  */
 import {
   ActivityHandling,
+  EndSensitivity,
   Modality,
   StartSensitivity,
   type LiveServerMessage,
@@ -37,6 +38,7 @@ import { answerWithLiveKnowledge } from './liveKnowledge.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
+import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -52,7 +54,10 @@ interface WsIncomingMessage {
     | 'context'
     | 'tool_response'
     | 'interrupt'
-    | 'ping';
+    | 'ping'
+    | 'tutor_speculate'
+    | 'tutor_commit'
+    | 'tutor_cancel';
   turnId?: string;
   sessionId?: string;
   prompt?: string;
@@ -68,6 +73,11 @@ interface WsIncomingMessage {
   tutorLang?: string;
   tutorScenario?: string;
   tutorLevel?: 'beginner' | 'intermediate' | 'advanced';
+  draftText?: string;
+  targetLang?: string;
+  scenario?: string;
+  level?: 'beginner' | 'intermediate' | 'advanced';
+  previousSuggestions?: string[];
   profileKey?: string;
   pageContext?: LivePageContextSummary | string;
   data?: string;
@@ -125,10 +135,16 @@ export function attachAiLiveWs(
     let suppressAudioUntilNextTurn = false;
     let suppressAudioUntilMs = 0;
 
+    // Predictive clause-pipelined 24kHz PCM voice stream controller for World Language Live Tutor
+    const predictiveTutor = createPredictiveTutorController((payload) => {
+      if (!isClosing) safeSend(clientWs, payload);
+    });
+
     safeSend(clientWs, {
       type: 'ready',
       engine: getGeminiLiveClient() ? 'hybrid-live' : 'deepseek',
       streaming: true,
+      predictiveVoice: true,
       userId: resolveMemoryUserId(),
     });
 
@@ -435,10 +451,18 @@ export function attachAiLiveWs(
               },
             },
             realtimeInputConfig: {
-              automaticActivityDetection: {
-                disabled: false,
-                startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-              },
+              automaticActivityDetection: isTutorMode
+                ? {
+                    disabled: false,
+                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+                    prefixPaddingMs: 120,
+                    silenceDurationMs: 280,
+                  }
+                : {
+                    disabled: false,
+                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                  },
               activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
             },
             inputAudioTranscription: {},
@@ -715,6 +739,7 @@ export function attachAiLiveWs(
 
     clientWs.on('close', () => {
       isClosing = true;
+      predictiveTutor.cancel();
       cancelActiveTurn('socket_closed');
       flushAudioUserTurnMemory();
       closeGeminiSession();
@@ -722,6 +747,7 @@ export function attachAiLiveWs(
 
     clientWs.on('error', () => {
       isClosing = true;
+      predictiveTutor.cancel();
       cancelActiveTurn('socket_error');
       closeGeminiSession();
     });
@@ -748,8 +774,66 @@ export function attachAiLiveWs(
         currentAssistantSpeech = '';
         suppressAudioUntilNextTurn = true;
         suppressAudioUntilMs = Date.now() + 1800;
+        predictiveTutor.cancel();
         cancelActiveTurn('client_barge_in');
         safeSend(clientWs, { type: 'interrupted', reason: 'client_barge_in' });
+        return;
+      }
+
+      if (msg.type === 'tutor_cancel') {
+        predictiveTutor.cancel();
+        return;
+      }
+
+      if (msg.type === 'tutor_speculate') {
+        const draftText = typeof msg.draftText === 'string' ? msg.draftText.trim() : '';
+        if (draftText.length >= 4) {
+          const hist = Array.isArray(msg.history)
+            ? (msg.history as Array<{ role?: string; text?: string }>)
+                .filter((h) => h && typeof h.text === 'string' && h.text.trim())
+                .map((h) => ({
+                  role: (h.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+                  text: String(h.text).trim(),
+                }))
+            : [];
+          predictiveTutor.speculate({
+            draftText,
+            targetLang: msg.targetLang || msg.tutorLang || latestTutorLang,
+            scenario: msg.scenario || msg.tutorScenario || latestTutorScenario,
+            level: msg.level || msg.tutorLevel || latestTutorLevel,
+            history: hist,
+            voiceName: msg.voiceName || latestVoice || 'Kore',
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'tutor_commit') {
+        const finalText = typeof msg.text === 'string' ? msg.text.trim() : '';
+        if (!finalText) return;
+        suppressAudioUntilNextTurn = false;
+        suppressAudioUntilMs = 0;
+        const hist = Array.isArray(msg.history)
+          ? (msg.history as Array<{ role?: string; text?: string }>)
+              .filter((h) => h && typeof h.text === 'string' && h.text.trim())
+              .map((h) => ({
+                role: (h.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+                text: String(h.text).trim(),
+              }))
+          : [];
+        const prevSugs = Array.isArray(msg.previousSuggestions)
+          ? msg.previousSuggestions.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+          : [];
+        void predictiveTutor.commit({
+          turnId: typeof msg.turnId === 'string' && msg.turnId ? msg.turnId : `pt_${Date.now()}`,
+          finalText,
+          targetLang: msg.targetLang || msg.tutorLang || latestTutorLang,
+          scenario: msg.scenario || msg.tutorScenario || latestTutorScenario,
+          level: msg.level || msg.tutorLevel || latestTutorLevel,
+          history: hist,
+          previousSuggestions: prevSugs,
+          voiceName: msg.voiceName || latestVoice || 'Kore',
+        });
         return;
       }
 

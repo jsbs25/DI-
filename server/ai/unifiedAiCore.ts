@@ -39,24 +39,38 @@ export const UNIFIED_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const UNIFIED_LITE_MODEL = 'gemini-3.1-flash-lite';
 const UNIFIED_FALLBACK_MODELS = [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL] as const;
 
-// In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED or 404 NOT_FOUND models
+// In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED (daily or per-minute) or 404 NOT_FOUND models
 // are skipped gracefully instead of spamming upstream errors on every turn.
-const modelCooldownUntil = new Map<string, number>();
+interface GeminiCooldownEntry {
+  until: number;
+  reason: 'daily_quota' | 'rpm_quota' | 'not_found' | 'transient';
+}
+const modelCooldownUntil = new Map<string, GeminiCooldownEntry>();
 
 export function isGeminiModelInCooldown(model: string): boolean {
-  const until = modelCooldownUntil.get(model);
-  if (!until) return false;
-  if (Date.now() >= until) {
+  const entry = modelCooldownUntil.get(model);
+  if (!entry) return false;
+  if (Date.now() >= entry.until) {
     modelCooldownUntil.delete(model);
     return false;
   }
   return true;
 }
 
+export function isGeminiModelDailyExhausted(model: string): boolean {
+  const entry = modelCooldownUntil.get(model);
+  if (!entry) return false;
+  if (Date.now() >= entry.until) {
+    modelCooldownUntil.delete(model);
+    return false;
+  }
+  return entry.reason === 'daily_quota' || entry.reason === 'not_found';
+}
+
 export function recordGeminiModelFailure(
   model: string,
   err: any
-): { isQuotaError: boolean; isNotFound: boolean; isTransient: boolean } {
+): { isQuotaError: boolean; isDailyQuota: boolean; isNotFound: boolean; isTransient: boolean; cooldownSec: number } {
   const msg = String(err?.message || err || '');
   const status = Number(err?.status || err?.code || 0);
   const isQuotaError =
@@ -76,19 +90,32 @@ export function recordGeminiModelFailure(
     msg.includes('DEADLINE_EXCEEDED') ||
     msg.includes('Gemini timeout');
 
-  if (isQuotaError) {
-    // Parse retryDelay if provided, capped between 25s and 3m so key upgrades / quota windows recover swiftly
-    const retryMatch = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
-    const parsedSec = retryMatch ? Number(retryMatch[1]) : 45;
-    const cooldownMs = Math.min(3 * 60 * 1000, Math.max(25 * 1000, parsedSec * 1000));
-    modelCooldownUntil.set(model, Date.now() + cooldownMs);
+  const retryMatch = msg.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+  const parsedSec = retryMatch ? Math.ceil(Number(retryMatch[1])) : 0;
+  const isDailyQuota =
+    isQuotaError &&
+    (msg.includes('PerDay') ||
+      msg.toLowerCase().includes('per day') ||
+      msg.includes('Please retry in ') && /\d+h\d+m/i.test(msg) ||
+      parsedSec > 600);
+
+  let cooldownMs = 0;
+  if (isDailyQuota) {
+    // Respect daily quota exhaustion so we NEVER hammer an exhausted 20/day free-tier model every 30s
+    cooldownMs = Math.min(6 * 60 * 60 * 1000, Math.max(30 * 60 * 1000, (parsedSec || 3600) * 1000));
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'daily_quota' });
+  } else if (isQuotaError) {
+    cooldownMs = Math.min(3 * 60 * 1000, Math.max(30 * 1000, (parsedSec || 45) * 1000));
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'rpm_quota' });
   } else if (isNotFound) {
-    modelCooldownUntil.set(model, Date.now() + 60 * 60 * 1000);
+    cooldownMs = 12 * 60 * 60 * 1000;
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'not_found' });
   } else if (isTransient) {
-    modelCooldownUntil.set(model, Date.now() + 20 * 1000);
+    cooldownMs = 20 * 1000;
+    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'transient' });
   }
 
-  return { isQuotaError, isNotFound, isTransient };
+  return { isQuotaError, isDailyQuota, isNotFound, isTransient, cooldownSec: Math.round(cooldownMs / 1000) };
 }
 
 export function hasUnifiedLiveEngine(): boolean {
@@ -251,20 +278,22 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
 
   if (gemini && !forceRouterFirst) {
     const contents = buildGeminiContents(req);
-    const isUltraFastTask =
-      !isDeepOrAuto ||
+    const isAutonomousTask = req.speed === 'autonomous';
+    const isLiteFirstTask =
+      !isAutonomousTask ||
       req.mode === 'library-ocr' ||
       req.mode === 'library-fast' ||
-      req.speed === 'fast';
+      req.speed === 'fast' ||
+      req.speed === 'deep';
 
-    // Route ALL interactive/standard/conversational/library-fast/language/floating turns to
-    // ultra-fast, high-quota gemini-3.1-flash-lite (ThinkingLevel.MINIMAL) FIRST (~0.5–1.1s TTFT),
-    // reserving gemini-4-hydrogen for explicit deep/autonomous requests and seamless fallback.
-    const defaultOrder = isUltraFastTask
+    // Route interactive, library, translation, search, language, and floating turns to
+    // ultra-fast, high-quota gemini-3.1-flash-lite FIRST (ThinkingLevel.MINIMAL / LOW),
+    // reserving low-free-tier-quota gemini-4-hydrogen for explicit autonomous tasks or fallback.
+    const defaultOrder = isLiteFirstTask
       ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
       : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
 
-    const configuredPrimary = isUltraFastTask
+    const configuredPrimary = isLiteFirstTask
       ? UNIFIED_LITE_MODEL
       : bossModuleId === 'library'
         ? bossCfg.library.deepModel
@@ -273,7 +302,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           : bossModuleId === 'floating'
             ? bossCfg.floating.textModel
             : undefined;
-    const configuredFallback = isUltraFastTask
+    const configuredFallback = isLiteFirstTask
       ? UNIFIED_PRIMARY_MODEL
       : bossModuleId === 'library'
         ? bossCfg.library.fallbackModel
@@ -305,7 +334,11 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     const modelsToTry =
       preferredAvailable.length > 0
         ? [...preferredAvailable, ...fallbackAvailable]
-        : [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL];
+        : preferredOrder.filter((m) => !isGeminiModelDailyExhausted(m));
+
+    if (modelsToTry.length === 0) {
+      sawQuotaExhausted = true;
+    }
 
     for (const model of modelsToTry) {
       if (req.signal?.aborted) {
@@ -388,13 +421,17 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         const effectiveErr = attemptController.signal.aborted
           ? new Error(timedOutReason || `Gemini timeout (${idleTimeoutMs}ms)`)
           : err;
-        const { isQuotaError } = recordGeminiModelFailure(model, effectiveErr);
+        const { isQuotaError, isDailyQuota, cooldownSec } = recordGeminiModelFailure(model, effectiveErr);
         if (isQuotaError) sawQuotaExhausted = true;
         const isLast = model === modelsToTry[modelsToTry.length - 1];
-        if (isLast) {
+        if (isQuotaError) {
+          console.info(
+            `[UnifiedAI:${model}] ${isDailyQuota ? 'daily' : 'rpm'} quota reached; cooling down ${cooldownSec}s and failing over.`
+          );
+        } else if (isLast) {
           console.warn(
-            `[UnifiedAI:${model}] failover (${isQuotaError ? 'quota-cooldown' : 'error'}):`,
-            effectiveErr?.message || effectiveErr
+            `[UnifiedAI:${model}] failover (error):`,
+            String(effectiveErr?.message || effectiveErr).slice(0, 220)
           );
         }
       } finally {
@@ -541,7 +578,7 @@ export async function runStructuredEngineeringTurn<T = Record<string, any>>(opts
   errorMessage?: string;
 }> {
   const gemini = getGeminiClient();
-  if (gemini && !isGeminiModelInCooldown(UNIFIED_PRIMARY_MODEL)) {
+  if (gemini && (!isGeminiModelInCooldown(UNIFIED_PRIMARY_MODEL) || !isGeminiModelInCooldown(UNIFIED_LITE_MODEL))) {
     const res = await runUnifiedAiTurn({
       prompt: opts.prompt,
       systemInstruction: opts.systemInstruction,
@@ -561,7 +598,7 @@ export async function runStructuredEngineeringTurn<T = Record<string, any>>(opts
           parsed,
           rawText: res.content,
           tokens: res.tokens,
-          providerUsed: UNIFIED_PRIMARY_MODEL,
+          providerUsed: res.modelLabel || UNIFIED_PRIMARY_MODEL,
         };
       }
     }

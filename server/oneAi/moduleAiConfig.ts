@@ -101,7 +101,7 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
   library: {
     provider: 'auto',
     primaryModel: 'gemini-3.1-flash-lite',
-    deepModel: 'gemini-4-hydrogen',
+    deepModel: 'gemini-3.1-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     readingVoice: 'Zephyr',
     readingEmotion: 'storyteller',
