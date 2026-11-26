@@ -456,10 +456,10 @@ export function attachAiLiveWs(
                 ? {
                     disabled: false,
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                    // 教学对话要耐心等学员把一句话说完：静默满 1 秒才判定说完，避免抢话
+                    // 教学对话要耐心等学员把一句话说完：静默满 1.3 秒才判定说完（学员常停顿想词），避免抢话
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
                     prefixPaddingMs: 200,
-                    silenceDurationMs: 1000,
+                    silenceDurationMs: 1300,
                   }
                 : {
                     disabled: false,
