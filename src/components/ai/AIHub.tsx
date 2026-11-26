@@ -11,7 +11,6 @@ import {
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
-import { SelfDevStudio } from './SelfDevStudio.tsx';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
@@ -39,17 +38,14 @@ import {
   Trash2,
   Volume2,
   VolumeX,
-  Wrench,
   X,
 } from 'lucide-react';
 
 interface AIHubProps {
   lang: Language;
-  initialSelfDevGoal?: string;
-  selfDevSeq?: number;
 }
 
-type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate' | 'self-dev';
+type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate';
 
 interface Message {
   id: string;
@@ -142,7 +138,7 @@ const FormattedMessageContent: React.FC<{ text: string; isZh: boolean }> = ({ te
   );
 };
 
-export const AIHub: React.FC<AIHubProps> = ({ lang, initialSelfDevGoal, selfDevSeq }) => {
+export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
   const isZh = lang === 'zh';
 
   const [sessionId, setSessionId] = useState<string>(() => {
@@ -158,11 +154,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, initialSelfDevGoal, selfDevS
   });
 
   const [capabilityMode, setCapabilityMode] = useState<AiCapabilityMode>('general');
-  useEffect(() => {
-    if (selfDevSeq && selfDevSeq > 0) {
-      setCapabilityMode('self-dev');
-    }
-  }, [selfDevSeq]);
   const [promptInput, setPromptInput] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
@@ -409,13 +400,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, initialSelfDevGoal, selfDevS
       timestamp: nowTime,
     };
 
-    const modePrefixMap: Record<Exclude<AiCapabilityMode, 'self-dev'>, string> = {
+    const modePrefixMap: Record<AiCapabilityMode, string> = {
       general: '',
-      deep: isZh ? '请先梳理核心问题与前提，再给出结构清晰、有深度的结论与可执行建议：\n' : 'Analyze step-by-step and provide structured, actionable conclusions:\n',
-      code: isZh ? '请以资深工程师标准提供准确、可直接运行的方案与代码，并说明关键边界条件：\n' : 'Respond as a senior software engineer with accurate code and edge-case notes:\n',
-      translate: isZh ? '请给出自然地道的专业翻译或润色表达，并简明解释关键用词差异：\n' : 'Provide natural, publication-grade translation or refinement with concise word-choice notes:\n',
+      deep: isZh ? '请进行深度思考并给出结构化、可执行的结论：\n' : 'Think deeply and provide a structured, actionable answer:\n',
+      code: isZh ? '请作为资深架构师给出严谨的技术方案与代码示例：\n' : 'Act as a senior architect and provide a rigorous technical solution with code examples:\n',
+      translate: isZh ? '请进行高质量翻译/润色，并在需要时解释关键用词：\n' : 'Provide high-quality translation/polish and explain key wording when needed:\n',
     };
-    const promptPrefix = activeMode === 'self-dev' ? modePrefixMap.code : modePrefixMap[activeMode];
+    const promptPrefix = modePrefixMap[activeMode];
 
     const priorMessages = messages.slice(-16);
     setMessages((prev) => [...prev, userMsg]);
@@ -559,7 +550,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, initialSelfDevGoal, selfDevS
     { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Brain },
     { id: 'code', label: isZh ? '代码架构' : 'Code', icon: Code2 },
     { id: 'translate', label: isZh ? '翻译写作' : 'Write', icon: Languages },
-    { id: 'self-dev', label: isZh ? '自我开发' : 'Self-Dev', icon: Wrench },
   ];
 
   const starters: Array<{ title: string; desc: string; prompt: string; mode: AiCapabilityMode; icon: React.ComponentType<{ className?: string }> }> = [
@@ -758,19 +748,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, initialSelfDevGoal, selfDevS
         </div>
       )}
 
-      {capabilityMode === 'self-dev' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
-          <div className="mx-auto w-full max-w-[1060px]">
-            <SelfDevStudio
-              isZh={isZh}
-              initialGoal={initialSelfDevGoal}
-              onOpenAdminConsole={() => setShowAdminConsole(true)}
-            />
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* Main Scrollable Conversation Stage */}
+      <>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6">
             <div className="mx-auto flex w-full max-w-[780px] flex-col py-4 sm:py-6">
               {messages.length === 0 ? (
@@ -1001,8 +979,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, initialSelfDevGoal, selfDevS
             </div>
           </div>
         </>
-      )}
-
+      
       {showAdminConsole && (
         <OneAiAdminConsole isZh={isZh} onClose={() => setShowAdminConsole(false)} />
       )}
