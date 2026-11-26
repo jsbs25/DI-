@@ -1592,6 +1592,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     setVoiceActive(true);
     setHudOpen(true);
     setPhase('connecting');
+    // 点头像立刻有回应：先出声打招呼，避免用户以为没反应
+    window.setTimeout(() => {
+      if (voiceActiveRef.current && phaseRef.current === 'connecting') {
+        void speakFallbackReply(isZh ? '我在呢，你说吧。' : "I'm here, go ahead.", 'happy');
+      }
+    }, 2500);
     setEmotion('curious');
     setEmotionReason(isZh ? '正在建立实时全双工语音' : 'Connecting live duplex voice');
 
