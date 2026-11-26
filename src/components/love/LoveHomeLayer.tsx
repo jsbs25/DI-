@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import type { CompanionEdition } from '../ai/companionEditions.ts';
-import { LiveCompanion } from '../ai/LiveCompanion.tsx';
+import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { useCompanionLife } from '../ai/companionLife.ts';
 
 // 001/002 专属主界面：拥有爱情的庭院。
@@ -145,7 +145,7 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
           aria-label={isZh ? `和${edition.name}聊天` : `Chat with ${edition.nameEn}`}
         >
           <span className="flex h-10 w-10 shrink-0 items-end justify-center overflow-hidden rounded-full" style={{ background: `linear-gradient(160deg, ${edition.theme.from}66, ${edition.theme.to}66)` }}>
-            <LiveCompanion edition={edition} size={36} phase="idle" activity={life.activity} outfitKey={life.outfitKey} />
+            <CompanionAvatar edition={edition} size={40} phase="idle" activity={life.activity} outfitKey={life.outfitKey} srcOverride={life.avatarSrc} />
           </span>
           <span className="min-w-0 text-left">
             <span
@@ -180,7 +180,7 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
           className="eo-love-walk pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
           aria-label={isZh ? `和${edition.name}聊天` : `Chat with ${edition.nameEn}`}
         >
-          <LiveCompanion edition={edition} size={72} phase="idle" activity={life.activity} outfitKey={life.outfitKey} walking />
+          <CompanionAvatar edition={edition} size={72} phase="idle" activity={life.activity} outfitKey={life.outfitKey} srcOverride={life.avatarSrc} walking />
         </button>
       </div>
     </div>

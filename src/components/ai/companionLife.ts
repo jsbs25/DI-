@@ -48,9 +48,47 @@ export function activityLabel(activity: CompanionActivity, isZh: boolean): strin
   }
 }
 
+type VariantLoader = () => Promise<{ default: string }>;
+const VARIANT_LOADERS: Record<string, Partial<Record<Exclude<CompanionOutfitKey, 'base'>, VariantLoader>>> = {
+  xiaoxiao: {
+    alt: () => import('../../assets/companions/xiaoxiao-alt.b64.txt?raw'),
+    rain: () => import('../../assets/companions/xiaoxiao-rain.b64.txt?raw'),
+    cold: () => import('../../assets/companions/xiaoxiao-cold.b64.txt?raw'),
+    eating: () => import('../../assets/companions/xiaoxiao-eating.b64.txt?raw'),
+    sleep: () => import('../../assets/companions/xiaoxiao-sleep.b64.txt?raw'),
+  },
+  chengcheng: {
+    alt: () => import('../../assets/companions/chengcheng-alt.b64.txt?raw'),
+    rain: () => import('../../assets/companions/chengcheng-rain.b64.txt?raw'),
+    cold: () => import('../../assets/companions/chengcheng-cold.b64.txt?raw'),
+    eating: () => import('../../assets/companions/chengcheng-eating.b64.txt?raw'),
+    sleep: () => import('../../assets/companions/chengcheng-sleep.b64.txt?raw'),
+  },
+};
+
+const variantCache = new Map<string, string>();
+
+export async function loadOutfitSrc(editionId: string, key: CompanionOutfitKey): Promise<string | null> {
+  if (key === 'base') return null;
+  const cacheKey = `${editionId}:${key}`;
+  const cached = variantCache.get(cacheKey);
+  if (cached) return cached;
+  const loader = VARIANT_LOADERS[editionId]?.[key];
+  if (!loader) return null;
+  try {
+    const mod = await loader();
+    const src = `data:image/png;base64,${mod.default.trim()}`;
+    variantCache.set(cacheKey, src);
+    return src;
+  } catch {
+    return null;
+  }
+}
+
 export interface CompanionLife {
   activity: CompanionActivity;
   outfitKey: CompanionOutfitKey;
+  avatarSrc: string;
 }
 
 export function useCompanionLife(
@@ -59,6 +97,7 @@ export function useCompanionLife(
 ): CompanionLife {
   const [activity, setActivity] = useState<CompanionActivity>(() => getCompanionActivity());
   const [outfitKey, setOutfitKey] = useState<CompanionOutfitKey>('base');
+  const [variantSrc, setVariantSrc] = useState<string | null>(null);
   const weatherRef = useRef(weather);
   weatherRef.current = weather;
 
@@ -75,9 +114,25 @@ export function useCompanionLife(
     return () => window.clearInterval(id);
   }, [edition]);
 
+  useEffect(() => {
+    if (!edition) return;
+    let cancelled = false;
+    if (outfitKey === 'base') {
+      setVariantSrc(null);
+      return;
+    }
+    void loadOutfitSrc(edition.id, outfitKey).then((src) => {
+      if (!cancelled) setVariantSrc(src);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [edition, outfitKey]);
+
   return {
     activity,
     outfitKey,
+    avatarSrc: variantSrc ?? edition?.avatarSrc ?? '',
   };
 }
 

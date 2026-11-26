@@ -77,7 +77,7 @@ export const ReadingCompanion: React.FC<{ edition: CompanionEdition; lang: Langu
           aria-label={isZh ? `和${edition.name}聊天` : `Chat with ${edition.nameEn}`}
           className="eo-read-walk pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
         >
-          <CompanionAvatar edition={edition} size={54} phase="idle" outfitKey={life.outfitKey} activity={life.activity} walking />
+          <CompanionAvatar edition={edition} size={54} phase="idle" srcOverride={life.avatarSrc} outfitKey={life.outfitKey} activity={life.activity} walking />
         </button>
         <button
           type="button"
