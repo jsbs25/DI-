@@ -463,6 +463,10 @@ export function attachAiLiveWs(
                 : {
                     disabled: false,
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                    // 等用户把话说完：静默满 1.1 秒才判定说完，避免抢话/自问自答
+                    endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                    prefixPaddingMs: 200,
+                    silenceDurationMs: 1100,
                   },
               activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
             },
