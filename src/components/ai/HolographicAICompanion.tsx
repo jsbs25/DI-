@@ -32,6 +32,7 @@ import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { getCompanionEdition } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
+import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
   collectLivePageContext,
   type LivePageContextSummary,
@@ -404,6 +405,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const agentSnap = useAgentUiState();
   // 定制款伴侣：仅会员编号 00001（晓晓）与 00002（成成）有，其他会员为 null
   const companionEdition = getCompanionEdition(props.memberNumber, props.isBoss);
+  // 伴侣生活系统：作息（吃饭/睡觉）+ 按天气与日期换装
+  const companionLife = useCompanionLife(companionEdition, agentSnap.liveWeather ?? null);
+  const prevActivityRef = useRef(companionLife.activity);
+  // 悬浮 AI 不是牢笼：伴侣会顺着绳子滑下来到处转，喊名字或点它就回来
+  const [roamPhase, setRoamPhase] = useState<'in' | 'sliding-down' | 'roaming' | 'sliding-up'>('in');
+  const roamPhaseRef = useRef(roamPhase);
+  roamPhaseRef.current = roamPhase;
   const aiName = companionEdition ? companionEdition.name : (agentSnap.aiName || 'ONE');
   const isGardenHome = currentTab === 'globe';
   const isGardenDay = isGardenHome && agentSnap.gardenDaylight > 0.44;
@@ -1388,6 +1396,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             else interimText += e.results[i][0].transcript;
           }
           const heard = interimText.trim() || finalText.trim();
+          // 喊名字唤醒在外面玩的伴侣
+          if (heard && companionEdition && roamPhaseRef.current !== 'in') {
+            const lower = heard.toLowerCase();
+            if (heard.includes(companionEdition.name) || lower.includes(companionEdition.nameEn.toLowerCase())) {
+              wakeCompanionRef.current();
+            }
+          }
           // While AI is speaking, mic/SR will often pick up speaker output as "echo". Never treat it as a user turn.
           if (heard && phaseRef.current === 'speaking') {
             suppressUserSpeechUntilRef.current = Math.max(
@@ -1784,6 +1799,77 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   }, [voiceActive, hudOpen]);
 
   // Send text prompt (works in Live WS mode OR Companion HTTP mode; interrupts audio immediately!)
+  // 伴侣主动说话：面板开着就语音说，关着就冒气泡
+  const showCompanionLine = useCallback((phrase: string) => {
+    appendEntry('assistant', phrase, { emotion: 'happy' });
+    if (hudOpenRef.current) {
+      void speakFallbackReply(phrase, 'happy');
+    } else {
+      setCheerBubble(phrase);
+      setCheerSpeaking(true);
+      window.setTimeout(() => setCheerSpeaking(false), 3600);
+      window.setTimeout(() => setCheerBubble(null), 14000);
+    }
+  }, [appendEntry, speakFallbackReply]);
+
+  // 作息切换时打招呼（吃饭/睡觉/放松）
+  useEffect(() => {
+    if (!companionEdition) return;
+    const prev = prevActivityRef.current;
+    prevActivityRef.current = companionLife.activity;
+    if (prev === companionLife.activity) return;
+    const phrase = getActivityPhrase(companionEdition.id, companionLife.activity, isZh);
+    if (phrase) showCompanionLine(phrase);
+  }, [companionEdition, companionLife.activity, isZh, showCompanionLine]);
+
+  // 唤醒伴侣：喊名字 / 点它 / 点悬浮入口 → 顺着绳子爬回来并打开聊天
+  const wakeCompanion = useCallback(() => {
+    if (roamPhaseRef.current === 'in') return;
+    setRoamPhase('sliding-up');
+    window.setTimeout(() => {
+      setRoamPhase('in');
+      handleLauncherClick();
+      if (companionEdition) {
+        const greet = isZh
+          ? `${companionEdition.name}回来啦！想我了没？`
+          : `${companionEdition.nameEn} is back! Miss me?`;
+        showCompanionLine(greet);
+      }
+    }, 1100);
+  }, [companionEdition, isZh, showCompanionLine]);
+  const wakeCompanionRef = useRef(wakeCompanion);
+  wakeCompanionRef.current = wakeCompanion;
+
+  // 自由活动：待久了就滑下来到处转一会儿（睡觉时间不闹）
+  useEffect(() => {
+    if (!companionEdition) return;
+    let startTimer = 0;
+    let downTimer = 0;
+    let roamTimer = 0;
+    let upTimer = 0;
+    const cycle = () => {
+      startTimer = window.setTimeout(() => {
+        if (hudOpenRef.current || roamPhaseRef.current !== 'in') { cycle(); return; }
+        setRoamPhase('sliding-down');
+        downTimer = window.setTimeout(() => {
+          setRoamPhase('roaming');
+          roamTimer = window.setTimeout(() => {
+            if (roamPhaseRef.current !== 'roaming') return;
+            setRoamPhase('sliding-up');
+            upTimer = window.setTimeout(() => { setRoamPhase('in'); cycle(); }, 1100);
+          }, (90 + Math.random() * 60) * 1000);
+        }, 1500);
+      }, (6 + Math.random() * 6) * 60 * 1000);
+    };
+    cycle();
+    return () => {
+      window.clearTimeout(startTimer);
+      window.clearTimeout(downTimer);
+      window.clearTimeout(roamTimer);
+      window.clearTimeout(upTimer);
+    };
+  }, [companionEdition]);
+
   // 定制伴侣：学习时定时逗对方开心（面板开着就说话，关着就冒气泡）
   useEffect(() => {
     if (!companionEdition) return;
@@ -1801,15 +1887,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       if (pool.length > 0) {
         const phrase = pool[cheerIdxRef.current % pool.length];
         cheerIdxRef.current += 1;
-        appendEntry('assistant', phrase, { emotion: 'happy' });
-        if (hudOpenRef.current) {
-          void speakFallbackReply(phrase, 'happy');
-        } else {
-          setCheerBubble(phrase);
-          setCheerSpeaking(true);
-          speakTimer = window.setTimeout(() => setCheerSpeaking(false), 3600);
-          bubbleTimer = window.setTimeout(() => setCheerBubble(null), 14000);
-        }
+        showCompanionLine(phrase);
       }
       schedule(false);
     };
@@ -1819,7 +1897,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       window.clearTimeout(bubbleTimer);
       window.clearTimeout(speakTimer);
     };
-  }, [companionEdition, isZh, appendEntry, speakFallbackReply]);
+  }, [companionEdition, isZh, showCompanionLine]);
 
   const handleSendText = useCallback(
     async (overrideText?: string) => {
@@ -2222,6 +2300,72 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         </div>
       )}
 
+          {companionEdition && roamPhase !== 'in' && (
+            <div className="pointer-events-none fixed inset-0 z-40">
+              <style>{`
+                @keyframes eo-rope-down-kf {
+                  0% { transform: translateY(0) rotate(0deg); }
+                  30% { transform: translateY(calc(var(--eo-drop) * 0.4)) rotate(4deg); }
+                  60% { transform: translateY(calc(var(--eo-drop) * 0.75)) rotate(-3deg); }
+                  100% { transform: translateY(var(--eo-drop)) rotate(0deg); }
+                }
+                @keyframes eo-rope-up-kf {
+                  0% { transform: translateY(var(--eo-drop)) rotate(0deg); }
+                  100% { transform: translateY(0) rotate(0deg); }
+                }
+                @keyframes eo-roam-walk-kf {
+                  0%, 100% { transform: translateX(2vw) translateY(0) scaleX(1); }
+                  24% { transform: translateX(34vw) translateY(-4px) scaleX(1); }
+                  28% { transform: translateX(36vw) translateY(0) scaleX(-1); }
+                  52% { transform: translateX(68vw) translateY(-4px) scaleX(-1); }
+                  56% { transform: translateX(70vw) translateY(0) scaleX(1); }
+                  80% { transform: translateX(36vw) translateY(-4px) scaleX(1); }
+                  84% { transform: translateX(34vw) translateY(0) scaleX(-1); }
+                }
+                .eo-rope-down { animation: eo-rope-down-kf 1.5s ease-in forwards; }
+                .eo-rope-up { animation: eo-rope-up-kf 1.1s ease-out forwards; }
+                .eo-roam-walk { animation: eo-roam-walk-kf 24s ease-in-out infinite; }
+                @media (prefers-reduced-motion: reduce) {
+                  .eo-rope-down, .eo-rope-up, .eo-roam-walk { animation-duration: 0.01s; }
+                }
+              `}</style>
+              {roamPhase === 'roaming' ? (
+                <button
+                  type="button"
+                  onClick={() => wakeCompanionRef.current()}
+                  aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
+                  className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer transition hover:scale-105 active:scale-95"
+                >
+                  <CompanionAvatar edition={companionEdition} size={58} phase="idle" srcOverride={companionLife.avatarSrc} activity={companionLife.activity} />
+                </button>
+              ) : (
+                <div
+                  className="absolute"
+                  style={{
+                    left: `${displayCornerLeft}px`,
+                    top: `${launcherPos.y}px`,
+                    ['--eo-drop' as string]: `${Math.max(120, (typeof window !== 'undefined' ? window.innerHeight : 800) - launcherPos.y - 190)}px`,
+                  }}
+                >
+                  <div className={roamPhase === 'sliding-down' ? 'eo-rope-down relative' : 'eo-rope-up relative'}>
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-full left-1/2 w-px -translate-x-1/2 bg-white/45"
+                      style={{ height: 'calc(var(--eo-drop) + 80px)' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => wakeCompanionRef.current()}
+                      aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
+                      className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
+                    >
+                      <CompanionAvatar edition={companionEdition} size={58} phase="idle" srcOverride={companionLife.avatarSrc} activity={companionLife.activity} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
       {/* Scene-Integrated Floating Sakura Lantern / Botanical Medallion AI Launcher */}
       {showLauncher && (
         placement === 'center-bottom' ? (
@@ -2359,7 +2503,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 onPointerCancel={finishOrbDrag}
                 onClick={() => {
                   setFabHintVisible(false);
-                  handleLauncherClick();
+                  if (roamPhaseRef.current !== 'in') wakeCompanionRef.current();
+                  else handleLauncherClick();
                 }}
                 style={{ touchAction: 'none' }}
                 aria-label={isZh ? '唤醒 ONE AI 伴侣' : 'Wake ONE AI Companion'}
@@ -2372,7 +2517,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 }`}
               >
                 {companionEdition ? (
-                  <CompanionAvatar edition={companionEdition} size={40} phase={cheerSpeaking ? 'speaking' : phase} />
+                  roamPhase === 'in' ? (
+                    <CompanionAvatar edition={companionEdition} size={40} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} activity={companionLife.activity} />
+                  ) : (
+                    <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
+                      <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
+                      <span className="absolute left-1/2 top-full h-6 w-px -translate-x-1/2 bg-white/50" />
+                    </span>
+                  )
                 ) : (
                   <GardenSpiritEmblem
                     size={34}
@@ -2468,7 +2620,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : phase} />
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={companionLife.avatarSrc} activity={companionLife.activity} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
@@ -2499,6 +2651,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 </div>
                 <div className={`text-[11px] truncate ${isDarkSurface ? 'text-sky-200/70' : 'text-slate-500'}`}>
                   {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
+                  {companionEdition ? ` · ${activityLabel(companionLife.activity, isZh)}` : ''}
                 </div>
               </div>
             </div>
