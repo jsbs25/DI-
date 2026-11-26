@@ -229,7 +229,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       ? isGardenDay
         ? 'border-b border-sky-300/20 bg-[#061122]/95 text-[#eef6ff]'
         : 'border-b border-sky-300/18 bg-[#050c1a]/96 text-[#eef6ff]'
-      : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd]/76 dark:bg-[#061020]/68 backdrop-blur-2xl text-[#0b192c] dark:text-[#eef6ff]';
+      : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd] dark:bg-[#061020] text-[#0b192c] dark:text-[#eef6ff]';
 
   const navItemHover = pinkTheme
     ? 'hover:bg-pink-300/[0.18] text-pink-50'
