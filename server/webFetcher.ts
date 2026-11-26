@@ -356,8 +356,16 @@ export async function searchWebProviders(
         return false;
       }
       const terms = q.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [q.toLocaleLowerCase()];
+      // 中文查询没有空格，整句当一个词永远匹配不上英文标题：拆成双字片段再匹配
+      const expanded = new Set<string>();
+      for (const t of terms) {
+        expanded.add(t);
+        if (/[\u4e00-\u9fff]/.test(t) && t.length > 2) {
+          for (let i = 0; i + 2 <= t.length; i++) expanded.add(t.slice(i, i + 2));
+        }
+      }
       const searchableText = `${result.title} ${result.snippet}`.toLocaleLowerCase();
-      return terms.some(term => searchableText.includes(term));
+      return [...expanded].some(term => searchableText.includes(term));
     });
 
   if (relevantResults.length) return relevantResults.slice(0, limit * 3);
@@ -365,8 +373,15 @@ export async function searchWebProviders(
   return wikipedia
     .filter(result => {
       const terms = q.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [q.toLocaleLowerCase()];
+      const expanded = new Set<string>();
+      for (const t of terms) {
+        expanded.add(t);
+        if (/[\u4e00-\u9fff]/.test(t) && t.length > 2) {
+          for (let i = 0; i + 2 <= t.length; i++) expanded.add(t.slice(i, i + 2));
+        }
+      }
       const searchableText = `${result.title} ${result.snippet}`.toLocaleLowerCase();
-      return terms.some(term => searchableText.includes(term));
+      return [...expanded].some(term => searchableText.includes(term));
     })
     .map(result => ({ ...result, source: 'web' as const }));
 }
