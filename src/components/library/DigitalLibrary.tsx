@@ -47,6 +47,8 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
 import { EpubReader } from './EpubReader.tsx';
 import { AppleBookReader, type ReadingProgressDetail } from './AppleBookReader.tsx';
+import { ReadingCompanion } from './ReadingCompanion.tsx';
+import { getCompanionEdition } from '../ai/companionEditions.ts';
 import { PdfDocumentViewer } from '../browser/PdfDocumentViewer.tsx';
 import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
 import { getBookEmbedUrl, getBookPdfUrl, isRtlLanguage } from './bookEmbedUrl.ts';
@@ -88,7 +90,7 @@ GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', i
 
 interface DigitalLibraryProps {
   lang: Language;
-  currentUser?: { id: string } | null;
+  currentUser?: { id: string; memberNumber?: string } | null;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
   onBackToApp?: () => void;
@@ -4597,6 +4599,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ===================================================================== */}
       {/* APPLE BOOKS FULL-SCREEN READER                                       */}
       {/* ===================================================================== */}
+      {readingBook && getCompanionEdition(currentUser?.memberNumber || '') && (
+        <ReadingCompanion edition={getCompanionEdition(currentUser?.memberNumber || '')!} lang={lang} />
+      )}
       {readingBook && activeChapter && (
         <AppleBookReader
           key={`apple_reader_${readerSessionId}`}
