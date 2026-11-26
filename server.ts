@@ -882,6 +882,28 @@ app.post('/api/boss/fixed-accounts', async (req, res) => {
   }
 });
 
+app.get('/api/boss/fish-voice', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getFishVoiceSettingsMasked() });
+});
+
+app.post('/api/boss/fish-voice', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setFishVoiceSettings(req.body || {});
+      store.addAudit(boss.id, 'fish_voice_update', 'Fish Audio voice settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
 app.get('/api/boss/overview', (req, res) => {
   const boss = requireBossUser(req, res);
   if (!boss) return;
@@ -6346,6 +6368,37 @@ app.post('/api/ai/tts', async (req, res) => {
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
+  }
+  // Fish Audio 克隆声音（主人本人的声音）：配置后全站 AI 语音优先用它，失败自动回退 Gemini
+  const fishCfg = store.fishVoiceConfig();
+  if (fishCfg.apiKey && fishCfg.voiceId) {
+    const fishCacheKey = `fish:${fishCfg.voiceId}:${cleanText}`;
+    const fishCached = geminiTtsWavCache.get(fishCacheKey);
+    if (fishCached) {
+      return res.json({ success: true, mimeType: 'audio/mpeg', model: fishCached.model, voiceName: fishCached.voice, audioBase64: fishCached.audioBase64, cached: true });
+    }
+    try {
+      const fishStartedAt = Date.now();
+      const fishRes = await fetch('https://api.fish.audio/v1/tts', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${fishCfg.apiKey}`, model: 's2.1-pro-free', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: cleanText, format: 'mp3', reference_id: fishCfg.voiceId, latency: 'normal', temperature: 0.5, top_p: 0.6 }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (fishRes.ok) {
+        const buf = Buffer.from(await fishRes.arrayBuffer());
+        const audioBase64 = buf.toString('base64');
+        if (geminiTtsWavCache.size >= 96) {
+          const oldest = geminiTtsWavCache.keys().next().value;
+          if (oldest) geminiTtsWavCache.delete(oldest);
+        }
+        geminiTtsWavCache.set(fishCacheKey, { audioBase64, model: 's2.1-pro-free', voice: 'fish-clone' });
+        recordBossModuleAiEvent('voice', { provider: 'Fish Audio Clone', model: 's2.1-pro-free', voice: 'fish-clone', latencyMs: Date.now() - fishStartedAt, status: 'ok' });
+        return res.json({ success: true, mimeType: 'audio/mpeg', model: 's2.1-pro-free', voiceName: 'fish-clone', audioBase64 });
+      }
+    } catch {
+      // Fish 失败则继续走 Gemini
+    }
   }
   const ai = getGeminiTtsClient();
   if (!ai) {
