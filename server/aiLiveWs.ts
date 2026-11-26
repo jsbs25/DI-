@@ -671,11 +671,12 @@ export function attachAiLiveWs(
                     } else if (name === 'web_research') {
                       const q = String(args.query || '').trim();
                       const directUrl = String(args.url || '').trim();
-                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start' });
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: q, url: directUrl });
                       try {
                         const research = await Promise.race([
                           (async () => {
                             if (/^https?:\/\//i.test(directUrl)) {
+                              safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: directUrl, title: directUrl });
                               const doc = await fetchAndExtract(directUrl);
                               return {
                                 results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
@@ -684,9 +685,14 @@ export function attachAiLiveWs(
                               };
                             }
                             const hits = await searchWebProviders(q, 5, lang === 'zh' ? 'zh' : 'en');
+                            safeSend(clientWs, {
+                              type: 'tool_activity', activity: 'web_research', status: 'step', step: 'results',
+                              results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url })),
+                            });
                             let pageText = '';
                             let pageTitle = '';
                             if (hits[0]?.url) {
+                              safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: hits[0].url, title: hits[0].title });
                               try {
                                 const doc = await fetchAndExtract(hits[0].url);
                                 pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
@@ -701,6 +707,12 @@ export function attachAiLiveWs(
                           })(),
                           new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
                         ]);
+                        if (research) {
+                          safeSend(clientWs, {
+                            type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read',
+                            title: research.pageTitle || '', results: research.results.map((r: any) => ({ title: r.title, url: r.url })),
+                          });
+                        }
                         immediateResponses.push({
                           id: call.id,
                           name,
