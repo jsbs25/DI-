@@ -6,6 +6,8 @@ import { CommandPalette } from './components/layout/CommandPalette.tsx';
 import { DesktopSidebar } from './components/layout/DesktopSidebar.tsx';
 import { MobileTabBar } from './components/layout/MobileTabBar.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
+import { LoveHomeLayer } from './components/love/LoveHomeLayer.tsx';
+import { getCompanionEdition } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
 import { UserProfileModal } from './components/profile/UserProfileModal.tsx';
@@ -107,6 +109,8 @@ export default function App() {
   );
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  // 001/002 专属：拥有爱情的主界面（普通会员没有）
+  const loveEdition = getCompanionEdition(currentUser?.memberNumber);
   const [nodes, setNodes] = useState<GlobeUserNode[]>([]);
   const [countries, setCountries] = useState<GlobeCountryStat[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -976,6 +980,7 @@ export default function App() {
             )}
           />
         )}
+        {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} />}
 
         {currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
         {currentTab === 'venus' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} /></div>}
