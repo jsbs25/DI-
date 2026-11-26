@@ -8,9 +8,9 @@ import {
 
 export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -11.4) + 0.44, -11.4);
 export const PAVILION_WORLD_POS = AI_HOUSE_WORLD_POS.clone();
-export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-10.0, terrainHeightAt(-10.0, -0.8) + 0.38, -0.8);
-export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(7.2, terrainHeightAt(7.2, 8.6) + 0.38, 8.6);
-export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-7.2, terrainHeightAt(-7.2, 8.6) + 0.26, 8.6);
+export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-12.0, terrainHeightAt(-12.0, -3.5) + 0.38, -3.5);
+export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(10.5, terrainHeightAt(10.5, 5.5) + 0.38, 5.5);
+export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-10.5, terrainHeightAt(-10.5, 5.5) + 0.26, 5.5);
 export const STUDY_BOARD_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, 8.2), 8.2);
 
 export type ArchitecturePortalId =
@@ -1001,9 +1001,9 @@ export function createParadiseArchitecture(
 
     // 4 slim wooden directional arrow arms pointing cleanly toward the 4 core pillars
     const armDefs: Array<{ label: string; y: number; targetX: number; targetZ: number }> = [
-      { label: '通讯中心', y: 2.02, targetX: -7.2, targetZ: 8.6 },
-      { label: '语言中心', y: 1.7, targetX: 8.2, targetZ: 6.8 },
-      { label: '图书馆', y: 1.38, targetX: -9.8, targetZ: -0.8 },
+      { label: '通讯中心', y: 2.02, targetX: -10.5, targetZ: 5.5 },
+      { label: '语言中心', y: 1.7, targetX: 10.5, targetZ: 5.5 },
+      { label: '图书馆', y: 1.38, targetX: -12.0, targetZ: -3.5 },
     ];
 
     for (const arm of armDefs) {
@@ -1080,8 +1080,8 @@ export function createParadiseArchitecture(
   // 5. Architectural Glass & Slate Library Pavilion (图书馆) at (-10.0, y, -0.8)
   // =========================================================================
   const restHouseGroup = new THREE.Group();
-  const rhX = -10.0;
-  const rhZ = -0.8;
+  const rhX = -12.0;
+  const rhZ = -3.5;
   const rhScale = 1.15;
   const rhBaseY = terrainHeightAt(rhX, rhZ);
   restHouseGroup.position.set(rhX, rhBaseY, rhZ);
@@ -1383,8 +1383,8 @@ export function createParadiseArchitecture(
   const librarySign = createStandingSignpost({
     title: '燃灯同学的书库',
     icon: 'library',
-    worldX: -7.2,
-    worldZ: 1.0,
+    worldX: -9.2,
+    worldZ: -1.7,
     boardW: 2.2,
     boardH: 0.76,
     postH: 2.1,
@@ -1405,8 +1405,8 @@ export function createParadiseArchitecture(
   //    at (7.2, y, 8.6) — symmetric front-east pavilion mirroring Communication Hub
   // =========================================================================
   const langHouseGroup = new THREE.Group();
-  const lhX = 7.2;
-  const lhZ = 8.6;
+  const lhX = 10.5;
+  const lhZ = 5.5;
   const lhScale = 1.14;
   const lhBaseY = terrainHeightAt(lhX, lhZ);
   langHouseGroup.position.set(lhX, lhBaseY, lhZ);
@@ -1571,8 +1571,8 @@ export function createParadiseArchitecture(
   const languageSign = createStandingSignpost({
     title: '语言中心',
     icon: 'language',
-    worldX: 5.0,
-    worldZ: 9.8,
+    worldX: 8.3,
+    worldZ: 6.7,
     boardW: 2.3,
     boardH: 0.76,
     postH: 2.02,
@@ -1776,8 +1776,8 @@ export function createParadiseArchitecture(
   //    at (-7.2, y, 8.6) — exact front-west mirror symmetry with Language Center
   // =========================================================================
   const phoneBoothGroup = new THREE.Group();
-  const pbX = -7.2;
-  const pbZ = 8.6;
+  const pbX = -10.5;
+  const pbZ = 5.5;
   const pbScale = 1.16;
   const pbBaseY = terrainHeightAt(pbX, pbZ);
   phoneBoothGroup.position.set(pbX, pbBaseY, pbZ);
@@ -1918,8 +1918,8 @@ export function createParadiseArchitecture(
   const phoneSign = createStandingSignpost({
     title: '通讯',
     icon: 'phone',
-    worldX: -5.0,
-    worldZ: 9.8,
+    worldX: -8.3,
+    worldZ: 6.7,
     boardW: 1.72,
     boardH: 0.66,
     postH: 1.82,
