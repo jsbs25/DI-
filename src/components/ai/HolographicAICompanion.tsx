@@ -445,6 +445,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [cheerBubble, setCheerBubble] = useState<string | null>(null);
   const [cheerSpeaking, setCheerSpeaking] = useState(false);
   const [isResearching, setIsResearching] = useState(false);
+  const [workPanel, setWorkPanel] = useState<null | {
+    query: string;
+    steps: string[];
+    results: Array<{ title: string; url: string }>;
+    done: boolean;
+  }>(null);
   const researchingTimerRef = useRef<number | null>(null);
   const cheerIdxRef = useRef(0);
   const [showVoiceMenu, setShowVoiceMenu] = useState(false);
@@ -1751,12 +1757,37 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
       if (msg.type === 'tool_activity' && msg.activity === 'web_research') {
         // 查资料时伴侣拿电脑打字（studying 动作）；done 或超时自动恢复
+        // 同时在聊天里打开一个小浏览器框，把查资料的过程一步步显示出来
         if (msg.status === 'start') {
           setIsResearching(true);
+          const q = String(msg.query || msg.url || '').trim();
+          setWorkPanel({
+            query: q,
+            steps: [isZh ? `正在搜索「${q}」…` : `Searching "${q}"…`],
+            results: [],
+            done: false,
+          });
           if (researchingTimerRef.current) window.clearTimeout(researchingTimerRef.current);
           researchingTimerRef.current = window.setTimeout(() => setIsResearching(false), 20000);
+        } else if (msg.status === 'step') {
+          setWorkPanel((prev) => {
+            const base = prev || { query: '', steps: [], results: [], done: false };
+            const steps = [...base.steps];
+            let results = base.results;
+            if (msg.step === 'results' && Array.isArray(msg.results)) {
+              results = msg.results;
+              steps.push(isZh ? `找到 ${msg.results.length} 个结果` : `Found ${msg.results.length} results`);
+            } else if (msg.step === 'open') {
+              steps.push(isZh ? `正在打开《${String(msg.title || msg.url || '')}》…` : `Opening "${String(msg.title || msg.url || '')}"…`);
+            } else if (msg.step === 'read') {
+              if (Array.isArray(msg.results) && msg.results.length) results = msg.results;
+              steps.push(isZh ? '读完了，正在整理回答…' : 'Done reading, preparing the answer…');
+            }
+            return { ...base, steps, results };
+          });
         } else {
           setIsResearching(false);
+          setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
           if (researchingTimerRef.current) {
             window.clearTimeout(researchingTimerRef.current);
             researchingTimerRef.current = null;
@@ -2980,6 +3011,47 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 >
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
                   <span>{isZh ? '正在极速思考…' : 'Thinking…'}</span>
+                </div>
+              </div>
+            )}
+            {workPanel && (
+              <div className={`overflow-hidden rounded-xl border ${isDarkSurface ? 'border-sky-300/25 bg-[#071326]' : 'border-sky-500/25 bg-white'}`}>
+                <div className={`flex items-center gap-2 border-b px-3 py-2 ${isDarkSurface ? 'border-sky-300/15 bg-white/[0.04]' : 'border-sky-900/10 bg-sky-50'}`}>
+                  <span className="flex gap-1">
+                    <span className="h-2 w-2 rounded-full bg-rose-400/80" />
+                    <span className="h-2 w-2 rounded-full bg-amber-300/80" />
+                    <span className="h-2 w-2 rounded-full bg-emerald-400/80" />
+                  </span>
+                  <span className={`min-w-0 flex-1 truncate rounded-md px-2 py-0.5 text-[11px] ${isDarkSurface ? 'bg-white/[0.06] text-sky-100' : 'bg-white text-slate-600'}`}>
+                    {workPanel.query || (isZh ? '正在查资料' : 'Researching')}
+                  </span>
+                  {!workPanel.done && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />}
+                  <button type="button" onClick={() => setWorkPanel(null)} className={`shrink-0 text-[11px] ${isDarkSurface ? 'text-sky-300/70 hover:text-sky-100' : 'text-slate-400 hover:text-slate-700'}`}>
+                    {isZh ? '收起' : 'Hide'}
+                  </button>
+                </div>
+                <div className="space-y-1.5 px-3 py-2.5">
+                  {workPanel.steps.map((s, i) => (
+                    <div key={i} className={`flex items-start gap-1.5 text-[11px] leading-relaxed ${isDarkSurface ? 'text-sky-100/85' : 'text-slate-600'}`}>
+                      <span className={`mt-0.5 shrink-0 ${i === workPanel.steps.length - 1 && !workPanel.done ? 'text-sky-400' : 'text-emerald-400'}`}>●</span>
+                      <span>{s}</span>
+                    </div>
+                  ))}
+                  {workPanel.results.length > 0 && (
+                    <div className="space-y-1 pt-1">
+                      {workPanel.results.map((r, i) => (
+                        <a
+                          key={i}
+                          href={r.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={`block truncate rounded-lg border px-2.5 py-1.5 text-[11px] transition ${isDarkSurface ? 'border-sky-300/18 bg-sky-400/[0.06] text-sky-100 hover:bg-sky-400/[0.14]' : 'border-sky-900/10 bg-sky-50/70 text-sky-800 hover:bg-sky-100'}`}
+                        >
+                          {r.title || r.url}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
