@@ -102,17 +102,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [needFixedPassword, setNeedFixedPassword] = useState(false);
   const [welcomePhrases, setWelcomePhrases] = useState<string[] | null>(null);
   const [enteringLayer, setEnteringLayer] = useState(false);
-  const [payTier, setPayTier] = useState<{ label: string; value: string } | null>(null);
-  const [payQrUrl, setPayQrUrl] = useState<string>('');
-  const openPayTier = (tier: { label: string; value: string }) => {
-    setPayTier(tier);
-    if (!payQrUrl) {
-      fetch('/api/site/pay-qr')
-        .then((r) => r.json())
-        .then((j) => { if (j?.qrDataUrl) setPayQrUrl(j.qrDataUrl); })
-        .catch(() => {});
-    }
-  };
   const [pendingAuth, setPendingAuth] = useState<{ user: User; token: string } | null>(null);
   const [phraseIdx, setPhraseIdx] = useState(0);
 
@@ -1753,39 +1742,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           {L('EARTH ONE · 00001 ❤ 00002 夫妻专属永久定制空间', 'EARTH ONE · 00001 ❤ 00002 Permanent Couple Sanctuary')}
         </footer>
 
-        {payTier && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4" onClick={() => setPayTier(null)}>
-            <div
-              className={`w-full max-w-[320px] rounded-3xl border p-5 text-center shadow-2xl ${
-                isLight ? 'border-sky-200 bg-white' : 'border-sky-300/20 bg-[#0a1628]'
-              }`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className={`text-[13px] ${isLight ? 'text-slate-500' : 'text-sky-200/65'}`}>{payTier.label}</div>
-              <div className={`mt-1 text-[26px] font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>{payTier.value}</div>
-              {payQrUrl ? (
-                <img src={payQrUrl} alt={L('微信收款码', 'WeChat payment QR')} className="mx-auto mt-4 w-[230px] rounded-2xl bg-white p-2" />
-              ) : (
-                <p className={`mt-4 text-[13px] ${isLight ? 'text-slate-500' : 'text-sky-200/65'}`}>
-                  {L('收款码准备中，请联系站长购买。', 'Payment QR coming soon — please contact the owner.')}
-                </p>
-              )}
-              <p className={`mt-3 text-[12px] leading-relaxed ${isLight ? 'text-slate-500' : 'text-sky-200/60'}`}>
-                {L('微信扫码付款后，联系站长领取钥匙码。', 'Pay with WeChat, then contact the owner for your key.')}
-              </p>
-              <button
-                type="button"
-                onClick={() => setPayTier(null)}
-                className={`mt-4 w-full rounded-full py-2.5 text-[13px] font-medium ${
-                  isLight ? 'bg-slate-900 text-white' : 'bg-sky-400/90 text-slate-950'
-                }`}
-              >
-                {L('关闭', 'Close')}
-              </button>
-            </div>
-          </div>
-        )}
-
         {couplePostAuthOverlays}
       </div>
     );
@@ -2034,24 +1990,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               { label: L('3 个月', '3 months'), value: siteIntro.prices.month3 },
               { label: L('1 年', '1 year'), value: siteIntro.prices.year },
             ].map((tier) => (
-              <button
+              <div
                 key={tier.label}
-                type="button"
-                onClick={() => tier.value && openPayTier(tier)}
-                className={`rounded-2xl border px-3.5 py-3 text-center transition active:scale-[0.97] ${
-                  isLight ? 'border-sky-200/90 bg-sky-50/70 hover:bg-sky-100/80' : 'border-sky-300/16 bg-slate-950/50 hover:bg-slate-900/70'
+                className={`rounded-2xl border px-3.5 py-3 text-center ${
+                  isLight ? 'border-sky-200/90 bg-sky-50/70' : 'border-sky-300/16 bg-slate-950/50'
                 }`}
               >
                 <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-sky-200/60'}`}>{tier.label}</div>
                 <div className={`mt-0.5 text-[15px] font-semibold ${isLight ? 'text-sky-700' : 'text-sky-200'}`}>
                   {tier.value || L('联系获取', 'Contact us')}
                 </div>
-                {tier.value && (
-                  <div className={`mt-0.5 text-[10px] ${isLight ? 'text-slate-400' : 'text-sky-200/45'}`}>
-                    {L('点我扫码购买', 'Tap to buy')}
-                  </div>
-                )}
-              </button>
+              </div>
             ))}
           </div>
 
