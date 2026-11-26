@@ -77,7 +77,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       const tick = () => {
         open = !open;
         setFace(open ? 'talk' : 'neutral');
-        later(tick, rand(140, 230));
+        later(tick, rand(120, 190));
       };
       tick();
     } else {
