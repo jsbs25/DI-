@@ -344,6 +344,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const [targetLangCode, setTargetLangCode] = useState<string>('ar');
   const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
   const [level, setLevel] = useState<TutorLevel>('beginner');
+  const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice') || 'Kore'; } catch { return 'Kore'; } });
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [liveMode, setLiveMode] = useState<'gemini_live' | 'fallback_voice'>('gemini_live');
   const [notice, setNotice] = useState<string>('');
@@ -463,7 +464,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         lang: overrideLang || targetLangCode,
         module: 'language',
         emotion: 'warm_tutor',
-        voiceName: 'Kore',
+        voiceName: tutorVoice,
       });
     },
     [targetLangCode]
@@ -1059,7 +1060,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             lang: targetLangCode,
             module: 'language',
             emotion: 'warm_tutor',
-            voiceName: 'Kore',
+            voiceName: tutorVoice,
             onEnd: () => {
               setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
             },
@@ -1204,7 +1205,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             lang: targetLangCode,
             module: 'language',
             emotion: 'warm_tutor',
-            voiceName: 'Kore',
+            voiceName: tutorVoice,
             onEnd: () => {
               setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
             },
@@ -1336,7 +1337,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 scenario: scenario.labelZh,
                 level,
                 history: recentHistory,
-                voiceName: 'Kore',
+                voiceName: tutorVoice,
               })
             );
           } catch {}
@@ -1411,7 +1412,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               level,
               history: recentHistory,
               previousSuggestions,
-              voiceName: 'Kore',
+              voiceName: tutorVoice,
             })
           );
           return;
@@ -1669,7 +1670,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           type: 'init',
           sessionMode: 'world-tutor',
           tutorLang: langPreset.code,
-          voiceName: 'Kore',
+          voiceName: tutorVoice,
           tutorScenario: scenario.labelZh,
           tutorLevel: level,
           lang: langPreset.code,
@@ -2017,6 +2018,20 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
             {/* Acoustic Voice Stage */}
             <div className="my-6 flex flex-col items-center justify-center">
+              <div className="mb-4 flex items-center gap-2 text-sm">
+                <span className="opacity-70">声音</span>
+                <select
+                  value={tutorVoice}
+                  onChange={(e) => { setTutorVoice(e.target.value); try { localStorage.setItem('eo-tutor-voice', e.target.value); } catch {} }}
+                  className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-3 py-1.5 text-sm"
+                >
+                  <option value="Kore">温柔女声</option>
+                  <option value="Charon">低沉男声</option>
+                  <option value="Zephyr">清亮声</option>
+                  <option value="Puck">活泼声</option>
+                  <option value="Fenrir">沉稳声</option>
+                </select>
+              </div>
               <div
                 className={`relative flex h-32 w-32 items-center justify-center rounded-full border transition-all duration-300 ${
                   status === 'speaking'

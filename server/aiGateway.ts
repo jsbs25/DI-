@@ -468,6 +468,9 @@ ${page.content.slice(0, 4500)}
     const signal = resolvedOptions.signal;
     const temperature = resolvedOptions.temperature;
     const mode = resolvedOptions.mode || 'general';
+    // 身份规则：全站 AI 只自称 ONE AI，绝不提任何底层模型/公司/平台名称
+    const IDENTITY_RULE = '身份规则：你就是 ONE AI（EARTH ONE 的 AI 伙伴）。绝不提及任何底层模型、公司或平台的名称（例如 ChatGPT、Gemini、DeepSeek、OpenRouter、Google、OpenAI、Claude 等），也不要说自己基于某个模型。如果额度不足或服务不可用，只说「ONE AI 额度不足，稍后再试」或「ONE AI 暂时休息一下」。';
+    systemInstruction = systemInstruction ? `${systemInstruction}\n${IDENTITY_RULE}` : IDENTITY_RULE;
 
     // OpenRouter 免费模型优先（Boss 后台配置了密钥且开启时）：只走 :free 免费模型，
     // 失败自动回退到下面的原有链路，绝不碰收费模型。
