@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Post, User, Language, GlobeCountryStat } from '../../types/index.ts';
 import { translations } from '../../i18n/translations.ts';
 import { TrendingTopicsWidget, TrendingTopic } from './TrendingTopicsWidget.tsx';
@@ -15,10 +15,18 @@ interface GlobalFeedProps {
   onCreatePost: (postData: { content: string; mediaUrl?: string; category: any }) => void;
   onSelectUser: (user: any) => void;
   onFlyToCoordinates?: (lat: number, lng: number) => void;
+  onOpenLibrary?: () => void;
   lang: Language;
 }
 
-export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, activeCountry, onSelectCountry, currentUser, onLikePost, onAddComment, onCreatePost, onSelectUser, onFlyToCoordinates, lang }) => {
+interface SiteActivity {
+  catalogDate: string;
+  books: Array<{ id: string; title: string; author: string; label: string; theme: string; dateKey: string; coverImage: string }>;
+  latestPosts: Array<{ id: string; authorName: string; content: string; createdAt: string; likesCount: number; commentsCount: number }>;
+  postsCount: number;
+}
+
+export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, activeCountry, onSelectCountry, currentUser, onLikePost, onAddComment, onCreatePost, onSelectUser, onFlyToCoordinates, onOpenLibrary, lang }) => {
   const t = translations[lang];
   const isZh = lang === 'zh';
   const [feedType, setFeedType] = useState<'global' | 'trending' | 'latest' | 'following'>('global');
@@ -32,6 +40,16 @@ export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, active
   const [showMediaInput, setShowMediaInput] = useState(false);
   const [commentInputPostId, setCommentInputPostId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
+  const [activity, setActivity] = useState<SiteActivity | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/site/activity')
+      .then(r => r.json())
+      .then(d => { if (!cancelled && d.success) setActivity(d); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   let filteredPosts = [...posts];
   if (activeCountry && activeCountry !== 'ALL') filteredPosts = filteredPosts.filter(p => p.countryCode.toLowerCase() === activeCountry.toLowerCase());
@@ -145,6 +163,42 @@ export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, active
               </div>
             </form>
           </div>
+
+          {activity && (activity.books.length > 0 || activity.latestPosts.length > 0) && (
+            <div className="space-y-3 rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 shadow-[var(--shadow-one-sm)] sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{isZh ? '站内动态' : 'Site Activity'}</h3>
+                {activity.catalogDate && <span className="text-[11px] text-[var(--color-one-text-muted)]">{isZh ? `书库 ${activity.catalogDate} 更新` : `Library updated ${activity.catalogDate}`}</span>}
+              </div>
+              {activity.books.length > 0 && (
+                <div>
+                  <p className="mb-2 text-xs font-medium text-[var(--color-one-text-muted)]">{isZh ? '📚 书库上新' : '📚 New in the library'}</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {activity.books.slice(0, 6).map(b => (
+                      <button key={b.id} type="button" onClick={() => onOpenLibrary?.()} className="flex min-w-0 items-start gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-2 text-left transition hover:border-sky-400/60 cursor-pointer">
+                        {b.coverImage ? <img src={b.coverImage} alt="" className="h-11 w-8 shrink-0 rounded object-cover" loading="lazy" /> : null}
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-semibold text-slate-900 dark:text-white">{b.title}</span>
+                          <span className="block truncate text-[10.5px] text-[var(--color-one-text-muted)]">{b.author}</span>
+                          <span className="block truncate text-[10px] text-sky-600 dark:text-sky-300">{b.label}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {activity.latestPosts.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-[var(--color-one-text-muted)]">{isZh ? `💬 最新帖子（共 ${activity.postsCount} 条）` : `💬 Latest posts (${activity.postsCount} total)`}</p>
+                  <ul className="space-y-1">
+                    {activity.latestPosts.map(p => (
+                      <li key={p.id} className="truncate text-xs text-[var(--color-one-text)]"><span className="font-medium text-slate-900 dark:text-white">{p.authorName}</span>：{p.content}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-5">
             {filteredPosts.length === 0 ? (

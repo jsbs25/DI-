@@ -3714,6 +3714,48 @@ app.get('/api/posts', (req, res) => {
   res.json({ success: true, posts: list });
 });
 
+// 站内真实动态（世界动态页用）：今日书库上新 + 最新帖子，全部来自站内真实数据
+app.get('/api/site/activity', (_req, res) => {
+  let books: Array<{ id: string; title: string; author: string; label: string; theme: string; dateKey: string; coverImage: string }> = [];
+  let catalogDate = '';
+  try {
+    const snap = loadAnyDailyLibraryCatalogFromDisk();
+    if (snap) {
+      catalogDate = snap.dateKey;
+      const all: typeof books = [];
+      for (const disc of Object.values(snap.disciplines)) {
+        for (const b of disc.books) {
+          all.push({
+            id: b.id,
+            title: b.title,
+            author: b.author,
+            label: disc.label,
+            theme: disc.dailyTheme,
+            dateKey: b.dailyDateKey,
+            coverImage: b.coverImage,
+          });
+        }
+      }
+      all.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      books = all.slice(0, 12);
+    }
+  } catch {
+    books = [];
+  }
+  const latestPosts = [...store.posts]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 5)
+    .map(p => ({
+      id: p.id,
+      authorName: p.author?.displayName ?? '',
+      content: String(p.content ?? '').slice(0, 120),
+      createdAt: p.createdAt,
+      likesCount: p.likesCount,
+      commentsCount: p.commentsCount,
+    }));
+  res.json({ success: true, catalogDate, books, latestPosts, postsCount: store.posts.length });
+});
+
 app.post('/api/posts', (req, res) => {
   const { content, mediaUrl, mediaType, category } = req.body;
   if (!content || !content.trim()) {
