@@ -40,16 +40,31 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
+  const [hopping, setHopping] = useState(false);
   const speaking = phase === 'speaking';
   const thinking = phase === 'thinking';
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
-  // 分层表情帧只在穿基准套（outfits[0]）时启用；当日轮换到其他套时用单图+身体动画
-  const baseOutfit =
-    outfitKey === undefined ||
-    outfitKey === 'base' ||
-    (srcOverride !== undefined && srcOverride === edition.outfits[0]);
+  const baseOutfit = outfitKey === undefined || outfitKey === 'base';
   const layered = !sleeping && !eating && baseOutfit;
+
+  // 像真人一样：每隔一会儿自己蹦一下、转个身，永远不会死气沉沉
+  useEffect(() => {
+    if (sleeping || eating) return;
+    let alive = true;
+    let t1 = 0;
+    let t2 = 0;
+    const loop = () => {
+      t1 = window.setTimeout(() => {
+        if (!alive) return;
+        setHopping(true);
+        t2 = window.setTimeout(() => { if (alive) setHopping(false); }, 920);
+        loop();
+      }, 8000 + Math.random() * 8000);
+    };
+    loop();
+    return () => { alive = false; window.clearTimeout(t1); window.clearTimeout(t2); };
+  }, [sleeping, eating]);
   // 真人行为帧：走路/跳舞双帧交替，学习单帧；睡觉吃饭说话时不触发
   const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking && baseOutfit;
 
@@ -157,7 +172,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           ? 'eo-alive-sleep'
           : eating
             ? 'eo-alive-eat'
-            : 'eo-alive-idle';
+            : behavior === 'dancing'
+              ? 'eo-alive-dance'
+              : behavior === 'studying'
+                ? 'eo-alive-study'
+                : 'eo-alive-idle';
   const activityFrames: string[] =
     behavior === 'walking'
       ? [edition.activitySrcs.walkA, edition.activitySrcs.walkMid, edition.activitySrcs.walkB, edition.activitySrcs.walkMid]
@@ -178,7 +197,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
 
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center ${frameless ? '' : 'overflow-hidden rounded-full'}`}
+      className={`relative inline-flex shrink-0 items-center justify-center ${hopping ? 'eo-alive-hop' : ''} ${frameless ? '' : 'overflow-hidden rounded-full'}`}
       style={{
         width: size,
         height: size,
@@ -194,16 +213,24 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     >
       <style>{`
         @keyframes eo-alive-idle-kf {
-          0%, 100% { transform: translateY(0) rotate(-1.2deg) scale(1, 1); }
-          30% { transform: translateY(-2.5%) rotate(1.2deg) scale(1.008, 0.995); }
-          55% { transform: translateY(-5%) rotate(1.6deg) scale(1.02, 0.975); }
-          62% { transform: translateY(0.8%) rotate(-1.4deg) scale(0.985, 1.02); }
-          80% { transform: translateY(-1.5%) rotate(-1deg) scale(1, 1); }
+          0%, 100% { transform: translateY(0) rotate(-2deg) scale(1, 1); }
+          18% { transform: translateY(-4%) rotate(2deg) scale(1.03, 0.97); }
+          36% { transform: translateY(1%) rotate(-1.6deg) scale(0.97, 1.03); }
+          54% { transform: translateY(-6.5%) rotate(2.4deg) scale(1.04, 0.96); }
+          64% { transform: translateY(1.2%) rotate(-2deg) scale(0.965, 1.035); }
+          82% { transform: translateY(-3%) rotate(1.4deg) scale(1.015, 0.985); }
         }
         @keyframes eo-alive-talk-kf {
           0%, 100% { transform: translateY(0) scale(1, 1); }
-          30% { transform: translateY(-3.5%) scale(1.02, 0.985); }
-          60% { transform: translateY(0.6%) scale(0.99, 1.015); }
+          30% { transform: translateY(-6%) scale(1.04, 0.965); }
+          60% { transform: translateY(1%) scale(0.975, 1.03); }
+        }
+        @keyframes eo-alive-hop-kf {
+          0% { transform: translateY(0) rotate(0deg) scale(1, 1); }
+          22% { transform: translateY(3%) rotate(-3deg) scale(0.94, 1.06); }
+          48% { transform: translateY(-16%) rotate(7deg) scale(1.05, 0.94); }
+          72% { transform: translateY(0) rotate(-4deg) scale(0.96, 1.04); }
+          100% { transform: translateY(0) rotate(0deg) scale(1, 1); }
         }
         @keyframes eo-alive-walk-kf {
           0%, 100% { transform: translateY(0) rotate(-0.8deg); }
@@ -244,8 +271,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           82% { opacity: 0.9; }
           100% { opacity: 0; transform: translate(-4px, -120%) rotate(-6deg) scale(1.1); }
         }
-        .eo-alive-idle { animation: eo-alive-idle-kf 5.5s ease-in-out infinite; }
-        .eo-alive-talk { animation: eo-alive-talk-kf 0.8s ease-in-out infinite; }
+        .eo-alive-idle { animation: eo-alive-idle-kf 3.4s ease-in-out infinite; }
+        .eo-alive-talk { animation: eo-alive-talk-kf 0.62s ease-in-out infinite; }
+        .eo-alive-hop { animation: eo-alive-hop-kf 0.9s ease-in-out 1; }
         .eo-alive-walk { animation: eo-alive-walk-kf 0.88s ease-in-out infinite; }
         .eo-alive-sleep { animation: eo-alive-sleep-kf 3.8s ease-in-out infinite; }
         .eo-alive-eat { animation: eo-alive-eat-kf 1.1s ease-in-out infinite; }
@@ -275,7 +303,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           Z
         </span>
       )}
-      {behaviorActive && behavior === 'dancing' && (
+      {behavior === 'dancing' && !sleeping && !eating && (
         <>
           {[
             { note: '♪', left: '10%', bottom: '18%', delay: '0s', scale: 0.3 },
