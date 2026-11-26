@@ -1417,6 +1417,7 @@ app.get('/api/auth/status', (_req, res) => {
     bossEnvConfigured,
     bossRecoveryConfigured: bossRecovery.configured,
     bossRecoveryHint: bossRecovery.hint,
+    fixedPortalHashes: store.getFixedPortalHashes(),
     durations: Object.entries(ACCESS_KEY_DURATIONS).map(([id, meta]) => ({
       id,
       days: meta.days,

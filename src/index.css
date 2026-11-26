@@ -133,6 +133,97 @@ html.dark {
   --shadow-one-lg: 0 24px 68px rgba(1, 6, 18, 0.64), inset 0 1px 0 rgba(186, 230, 253, 0.2);
 }
 
+/* Wife Exclusive 00002 Environment — Soft Rose & Blush Pink Theme */
+.pink-theme {
+  --pink-soft-rose: #f472b6;
+  --pink-blush: #fbcfe8;
+  --pink-petal: #fda4af;
+  --pink-rose-glow: rgba(244, 114, 182, 0.28);
+
+  --color-one-bg: #fff1f5;
+  --color-one-bg-deep: #ffe4ec;
+  --color-one-surface: rgba(255, 241, 246, 0.78);
+  --color-one-surface-soft: rgba(255, 228, 238, 0.68);
+  --color-one-surface-elevated: rgba(255, 248, 251, 0.9);
+  --color-one-text: #4a102a;
+  --color-one-text-muted: #883256;
+  --color-one-text-dim: #b45a7f;
+  --color-one-accent: #ec4899;
+  --color-one-accent-soft: rgba(236, 72, 153, 0.14);
+  --color-one-gold: #f472b6;
+  --color-one-gold-soft: rgba(244, 114, 182, 0.16);
+  --color-one-border: rgba(236, 72, 153, 0.2);
+  --color-one-border-strong: rgba(219, 39, 119, 0.34);
+  --color-one-success: #f472b6;
+  --color-one-warning: #fb7185;
+  --color-one-danger: #e11d48;
+
+  --color-space-bg: #fff1f5;
+  --color-space-bg-soft: rgba(255, 241, 246, 0.8);
+  --color-hud-surface: rgba(255, 236, 244, 0.76);
+  --color-hud-surface-strong: rgba(255, 246, 250, 0.92);
+  --color-hud-border: rgba(236, 72, 153, 0.22);
+  --color-accent: #ec4899;
+  --color-accent-soft: #f472b6;
+  --color-text-primary: rgba(74, 16, 42, 0.96);
+  --color-text-secondary: rgba(136, 50, 86, 0.88);
+  --color-status-ok: #f472b6;
+
+  --shadow-one-sm: 0 4px 16px rgba(190, 24, 93, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --shadow-one-md: 0 14px 36px rgba(190, 24, 93, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --shadow-one-lg: 0 24px 58px rgba(190, 24, 93, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+  --one-bg: var(--color-one-bg);
+  --one-surface: var(--color-one-surface);
+  --one-surface-soft: var(--color-one-surface-soft);
+  --one-text: var(--color-one-text);
+  --one-text-muted: var(--color-one-text-muted);
+  --one-accent: var(--color-one-accent);
+  --one-gold: var(--color-one-gold);
+  --one-border: var(--color-one-border);
+}
+
+html.dark .pink-theme,
+html.dark.pink-theme {
+  --pink-soft-rose: #f472b6;
+  --pink-blush: #fbcfe8;
+  --pink-petal: #fda4af;
+  --pink-rose-glow: rgba(244, 114, 182, 0.34);
+
+  --color-one-bg: #260a18;
+  --color-one-bg-deep: #1a0610;
+  --color-one-surface: rgba(58, 16, 38, 0.66);
+  --color-one-surface-soft: rgba(74, 22, 49, 0.56);
+  --color-one-surface-elevated: rgba(70, 20, 46, 0.84);
+  --color-one-text: #fff1f6;
+  --color-one-text-muted: #f9b4cf;
+  --color-one-text-dim: #d47a9e;
+  --color-one-accent: #f472b6;
+  --color-one-accent-soft: rgba(244, 114, 182, 0.2);
+  --color-one-gold: #f9a8d4;
+  --color-one-gold-soft: rgba(249, 168, 212, 0.18);
+  --color-one-border: rgba(249, 168, 212, 0.24);
+  --color-one-border-strong: rgba(244, 114, 182, 0.42);
+  --color-one-success: #f472b6;
+  --color-one-warning: #fda4af;
+  --color-one-danger: #fb7185;
+
+  --color-space-bg: #260a18;
+  --color-space-bg-soft: rgba(58, 16, 38, 0.72);
+  --color-hud-surface: rgba(48, 13, 31, 0.72);
+  --color-hud-surface-strong: rgba(66, 18, 43, 0.88);
+  --color-hud-border: rgba(249, 168, 212, 0.26);
+  --color-accent: #f472b6;
+  --color-accent-soft: #f9a8d4;
+  --color-text-primary: rgba(255, 241, 246, 0.98);
+  --color-text-secondary: rgba(249, 180, 207, 0.9);
+  --color-status-ok: #f472b6;
+
+  --shadow-one-sm: 0 2px 12px rgba(32, 4, 18, 0.42), inset 0 1px 0 rgba(251, 207, 232, 0.16);
+  --shadow-one-md: 0 14px 40px rgba(32, 4, 18, 0.54), inset 0 1px 0 rgba(251, 207, 232, 0.22);
+  --shadow-one-lg: 0 24px 68px rgba(24, 2, 14, 0.68), inset 0 1px 0 rgba(251, 207, 232, 0.26);
+}
+
 @layer base {
   *, *::before, *::after {
     box-sizing: border-box;
@@ -206,6 +297,24 @@ html.dark {
       radial-gradient(ellipse 64% 48% at 50% 96%, rgba(6, 182, 212, 0.12), transparent 62%);
     background-attachment: fixed;
   }
+  html.pink-theme body {
+    background-color: #fff1f5;
+    color: #4a102a;
+    background-image:
+      radial-gradient(ellipse 78% 58% at 16% 8%, rgba(244, 114, 182, 0.2), transparent 60%),
+      radial-gradient(ellipse 70% 54% at 86% 18%, rgba(251, 113, 133, 0.14), transparent 58%),
+      radial-gradient(ellipse 64% 48% at 50% 96%, rgba(251, 207, 232, 0.24), transparent 64%);
+    background-attachment: fixed;
+  }
+  html.dark.pink-theme body {
+    background-color: #260a18;
+    color: #fff1f6;
+    background-image:
+      radial-gradient(ellipse 78% 58% at 15% 6%, rgba(244, 114, 182, 0.24), transparent 58%),
+      radial-gradient(ellipse 70% 54% at 86% 16%, rgba(251, 113, 133, 0.18), transparent 58%),
+      radial-gradient(ellipse 64% 48% at 50% 96%, rgba(249, 168, 212, 0.14), transparent 62%);
+    background-attachment: fixed;
+  }
   html.pwa-standalone,
   html.pwa-standalone body,
   html.pwa-standalone #root {
@@ -243,6 +352,11 @@ html.dark {
     background: rgba(56, 189, 248, 0.32);
     color: var(--color-one-text);
   }
+  .pink-theme ::selection,
+  html.pink-theme ::selection {
+    background: rgba(244, 114, 182, 0.34);
+    color: var(--color-one-text);
+  }
 }
 
 @layer components {
@@ -259,6 +373,14 @@ html.dark {
     -webkit-backdrop-filter: blur(24px) saturate(155%);
     border: 1px solid rgba(148, 210, 255, 0.26);
     box-shadow: var(--shadow-one-md);
+  }
+  .pink-theme .eo-glass {
+    background: var(--color-hud-surface);
+    border-color: var(--color-hud-border);
+  }
+  .pink-theme .eo-glass-strong {
+    background: var(--color-hud-surface-strong);
+    border-color: var(--color-one-border-strong);
   }
   @keyframes eo-orb-breathe {
     0%, 100% {
@@ -328,6 +450,17 @@ html.dark {
     color: #04101f;
   }
   html.dark .one-btn-primary:hover { filter: brightness(1.1); }
+  .pink-theme .one-btn-primary {
+    background: linear-gradient(135deg, #ec4899, #f472b6);
+    color: #fff5f8;
+    box-shadow: 0 6px 20px rgba(236, 72, 153, 0.32);
+  }
+  html.dark .pink-theme .one-btn-primary,
+  html.dark.pink-theme .one-btn-primary {
+    background: linear-gradient(135deg, #f472b6, #f9a8d4);
+    color: #3a081e;
+    box-shadow: 0 6px 22px rgba(244, 114, 182, 0.38);
+  }
   .one-btn-secondary {
     background: var(--color-one-surface-soft);
     backdrop-filter: blur(14px);

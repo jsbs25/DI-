@@ -10,6 +10,7 @@ import {
   Lock,
   ArrowRight,
   CheckCircle2,
+  Heart,
 } from 'lucide-react';
 import type { User, Language } from '../../types/index.ts';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
@@ -68,9 +69,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [showPwd, setShowPwd] = useState(false);
+  const [fixedPassword, setFixedPassword] = useState('');
+  const [needFixedPassword, setNeedFixedPassword] = useState(false);
+  const [fixedPortalHashes, setFixedPortalHashes] = useState<{ c1: string | null; c2: string | null } | null>(null);
   const pwdRef = useRef<HTMLInputElement | null>(null);
+  const fixedPwdRef = useRef<HTMLInputElement | null>(null);
 
   const isBossMode = isBossTriggerInput(unlockCode);
+  const coupleMember = (() => {
+    if (isBossMode || !fixedPortalHashes) return null;
+    const clean = unlockCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length < 4) return null;
+    const h = fnv1aHex(clean);
+    if (fixedPortalHashes.c1 && h === fixedPortalHashes.c1) return '00001' as const;
+    if (fixedPortalHashes.c2 && h === fixedPortalHashes.c2) return '00002' as const;
+    return null;
+  })();
+  const isCoupleMode = coupleMember !== null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -84,6 +99,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setBossEnvConfigured(Boolean(data?.bossEnvConfigured));
         setSmtpConfigured(smtp);
         setBossRecoveryHint(data?.bossRecoveryHint || null);
+        setFixedPortalHashes(data?.fixedPortalHashes || null);
         setResetMethod(smtp ? 'email_otp' : 'recovery_key');
       })
       .catch(() => {});
@@ -190,8 +206,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setInfoMsg(null);
 
     if (!isBossMode) {
-      if (unlockCode.trim().length < 8) {
+      if (!isCoupleMode && unlockCode.trim().length < 8) {
         setErrorMsg(isZh ? '请输入完整的钥匙码。' : 'Enter a valid unlock key.');
+        return;
+      }
+      if ((isCoupleMode || needFixedPassword) && !fixedPassword.trim()) {
+        setErrorMsg(isZh ? '请输入夫妻专属私密口令。' : 'Enter fixed account password.');
+        fixedPwdRef.current?.focus();
         return;
       }
       setIsLoading(true);
@@ -200,9 +221,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ code: unlockCode.trim().toUpperCase(), deviceId: getClientDeviceId() }),
+          body: JSON.stringify({
+            code: unlockCode.trim().toUpperCase(),
+            deviceId: getClientDeviceId(),
+            password: (isCoupleMode || needFixedPassword) ? fixedPassword.trim() : undefined,
+          }),
         });
         const data = await res.json().catch(() => ({}));
+        if (data?.needPassword) {
+          setNeedFixedPassword(true);
+          setInfoMsg(isZh ? '该固定账号需要输入密码。' : 'Password required.');
+          return;
+        }
         if (res.ok && data?.success && data?.user) {
           if (data?.deviceWarning) setInfoMsg(data.deviceWarning);
           onAuthSuccess(data.user, data.token || '', false);
@@ -258,21 +288,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     ? isLight
       ? 'border-amber-300 bg-white text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.18)]'
       : 'border-amber-500/40 bg-[#090C12] text-slate-100 shadow-2xl'
-    : isLight
-      ? 'border-sky-200 bg-white text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.16)]'
-      : 'border-sky-300/24 bg-[#071224] text-white shadow-2xl';
+    : isCoupleMode
+      ? isLight
+        ? 'border-pink-200 bg-[#fff5f8] text-[#4a102a] shadow-[0_24px_60px_rgba(236,72,153,0.18)]'
+        : 'border-pink-300/32 bg-[#2c0c1d] text-pink-50 shadow-2xl'
+      : isLight
+        ? 'border-sky-200 bg-white text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.16)]'
+        : 'border-sky-300/24 bg-[#071224] text-white shadow-2xl';
 
   const inputBase = isBossMode
     ? isLight
       ? 'border-amber-300 bg-amber-50/40 text-amber-900 focus:border-amber-500'
       : 'border-amber-500/45 bg-[#06080D] text-amber-200 focus:border-amber-400'
-    : isLight
-      ? 'border-sky-200 bg-slate-50 text-slate-900 focus:border-sky-500'
-      : 'border-sky-300/24 bg-slate-950/70 text-white focus:border-sky-400';
+    : isCoupleMode
+      ? isLight
+        ? 'border-pink-200 bg-white text-[#4a102a] focus:border-pink-400'
+        : 'border-pink-300/30 bg-[#200814] text-pink-50 focus:border-pink-400'
+      : isLight
+        ? 'border-sky-200 bg-slate-50 text-slate-900 focus:border-sky-500'
+        : 'border-sky-300/24 bg-slate-950/70 text-white focus:border-sky-400';
 
   return (
     <div
       className={`fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-md ${
+        coupleMember === '00002' ? 'pink-theme ' : ''
+      }${
         isLight ? 'bg-slate-900/40' : 'bg-black/75'
       }`}
     >
@@ -612,17 +652,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </>
             )}
 
+            {(isCoupleMode || needFixedPassword) && !isBossMode && (
+              <label className="block space-y-1.5">
+                <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-[#4a102a]' : 'text-pink-100'}`}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Heart className="w-3.5 h-3.5 fill-pink-400 text-pink-400" />
+                    <span>{isZh ? `夫妻专属私密口令 (${coupleMember || '001/002'})` : 'Couple Fixed Password'}</span>
+                  </span>
+                </span>
+                <input
+                  ref={fixedPwdRef}
+                  type="password"
+                  autoComplete="off"
+                  value={fixedPassword}
+                  onChange={(e) => setFixedPassword(e.target.value)}
+                  placeholder={isZh ? '请输入固定账号密码' : 'Enter fixed password'}
+                  className={`w-full h-11 rounded-lg border px-3 text-sm outline-none transition ${inputBase}`}
+                />
+              </label>
+            )}
+
             <button
               type="submit"
-              disabled={isLoading || (!isBossMode ? unlockCode.trim().length < 8 : bossPassword.length < 6)}
+              disabled={isLoading || (!isBossMode ? (isCoupleMode ? !fixedPassword.trim() : unlockCode.trim().length < 8) : bossPassword.length < 6)}
               className={`w-full h-11 rounded-lg text-sm font-semibold transition inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                 isBossMode
                   ? isLight
                     ? 'bg-amber-600 text-white hover:bg-amber-500'
                     : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                  : isLight
-                    ? 'bg-sky-600 text-white hover:bg-sky-500'
-                    : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+                  : isCoupleMode
+                    ? 'bg-gradient-to-r from-pink-500 to-rose-400 text-white hover:brightness-110'
+                    : isLight
+                      ? 'bg-sky-600 text-white hover:bg-sky-500'
+                      : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
               }`}
             >
               {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -631,9 +693,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ? isZh
                     ? '进入 Boss 管理后台'
                     : 'Enter Management Console'
-                  : isZh
-                    ? '验证钥匙码'
-                    : 'Unlock'}
+                  : isCoupleMode
+                    ? isZh
+                      ? '开启夫妻专属花园'
+                      : 'Enter Couple Garden'
+                    : isZh
+                      ? '验证钥匙码'
+                      : 'Unlock'}
               </span>
               {!isLoading && <ArrowRight className="w-4 h-4" />}
             </button>

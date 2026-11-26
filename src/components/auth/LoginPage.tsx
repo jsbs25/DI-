@@ -8,12 +8,14 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Heart,
   KeyRound,
   Languages,
   Loader2,
   Lock,
   Moon,
   Music,
+  RotateCcw,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -25,7 +27,7 @@ import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
-import { getCompanionEdition } from '../ai/companionEditions.ts';
+import { COMPANION_EDITIONS, getCompanionEdition } from '../ai/companionEditions.ts';
 
 interface LoginPageProps {
   lang: Language;
@@ -49,6 +51,22 @@ const fnv1aHex = (input: string): string => {
 const isBossTriggerInput = (val: string) => {
   const clean = val.replace(/\s+/g, '').trim().toLowerCase();
   return clean.length >= 6 && BOSS_TRIGGER_HASHES.has(fnv1aHex(clean));
+};
+
+const normalizeFixedInput = (val: string) =>
+  val.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+const detectCoupleMember = (
+  val: string,
+  hashes?: { c1?: string | null; c2?: string | null } | null,
+): '00001' | '00002' | null => {
+  if (!hashes) return null;
+  const clean = normalizeFixedInput(val);
+  if (clean.length < 4) return null;
+  const h = fnv1aHex(clean);
+  if (hashes.c1 && h === hashes.c1) return '00001';
+  if (hashes.c2 && h === hashes.c2) return '00002';
+  return null;
 };
 
 export const LoginPage: React.FC<LoginPageProps> = ({
@@ -99,6 +117,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [bossPassword, setBossPassword] = useState('');
   const [bossPasswordConfirm, setBossPasswordConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showFixedPassword, setShowFixedPassword] = useState(false);
+  const [coupleIntroActive, setCoupleIntroActive] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -109,7 +129,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     bossEnvConfigured: boolean;
     smtpConfigured: boolean;
     bossRecoveryHint: string | null;
-  }>({ loaded: false, bossClaimed: true, bossEnvConfigured: false, smtpConfigured: false, bossRecoveryHint: null });
+    fixedPortalHashes: { c1: string | null; c2: string | null } | null;
+  }>({ loaded: false, bossClaimed: true, bossEnvConfigured: false, smtpConfigured: false, bossRecoveryHint: null, fixedPortalHashes: null });
 
   // Boss forgot password / re-register state
   const [bossForgotMode, setBossForgotMode] = useState(false);
@@ -124,17 +145,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const bossPwdInputRef = useRef<HTMLInputElement | null>(null);
+  const fixedPwdInputRef = useRef<HTMLInputElement | null>(null);
+  const lastCoupleTriggerRef = useRef<'00001' | '00002' | null>(null);
   const isBossMode = isBossTriggerInput(unlockCode);
+  const coupleMember = !isBossMode ? detectCoupleMember(unlockCode, status.fixedPortalHashes) : null;
+  const isCoupleMode = coupleMember !== null;
+  const isWifeCoupleMode = coupleMember === '00002';
 
   useEffect(() => {
     const bgColor = isBossMode
       ? isLight ? '#F4F6F9' : '#06070B'
-      : isLight ? '#EEF6FD' : '#040b18';
+      : isCoupleMode
+        ? isWifeCoupleMode
+          ? isLight ? '#fff1f5' : '#260a18'
+          : isLight ? '#fdf4f6' : '#1b0d17'
+        : isLight ? '#EEF6FD' : '#040b18';
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
     document.documentElement.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
-  }, [isLight, isBossMode]);
+  }, [isLight, isBossMode, isCoupleMode, isWifeCoupleMode]);
 
   useEffect(() => {
     let active = true;
@@ -149,6 +179,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           bossEnvConfigured: Boolean(data?.bossEnvConfigured),
           smtpConfigured: smtp,
           bossRecoveryHint: data?.bossRecoveryHint || null,
+          fixedPortalHashes: data?.fixedPortalHashes || null,
         });
         setResetMethod(smtp ? 'email_otp' : 'recovery_key');
       })
@@ -185,6 +216,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setForgotConfirmPwd('');
     }
   }, [isBossMode]);
+
+  useEffect(() => {
+    if (coupleMember && lastCoupleTriggerRef.current !== coupleMember) {
+      lastCoupleTriggerRef.current = coupleMember;
+      setErrorMsg(null);
+      setInfoMsg(null);
+      setNeedFixedPassword(true);
+      const reducedMotion =
+        typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reducedMotion) {
+        setCoupleIntroActive(false);
+        const focusTimer = window.setTimeout(() => fixedPwdInputRef.current?.focus(), 60);
+        return () => window.clearTimeout(focusTimer);
+      }
+      setCoupleIntroActive(true);
+      const timer = window.setTimeout(() => {
+        setCoupleIntroActive(false);
+        window.setTimeout(() => fixedPwdInputRef.current?.focus(), 80);
+      }, 2200);
+      return () => window.clearTimeout(timer);
+    } else if (!coupleMember) {
+      lastCoupleTriggerRef.current = null;
+      setCoupleIntroActive(false);
+    }
+  }, [coupleMember]);
 
   // Dual canvas backdrop: Consumer Arctic Constellation vs Boss Sovereign Architectural Grid
   useEffect(() => {
@@ -247,6 +303,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, sweepY - 60, w, 120);
+      } else if (isCoupleMode) {
+        // Couple Romantic Blossom & Rose-Gold Dust Backdrop
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          n.x += n.vx * 0.7;
+          n.y += (Math.abs(n.vy) + 0.14) * 0.75;
+          if (n.x < -10) n.x = w + 10;
+          if (n.x > w + 10) n.x = -10;
+          if (n.y > h + 10) n.y = -10;
+          const glow = 0.4 + 0.6 * Math.sin(t * 2.2 + n.phase);
+          ctx.fillStyle = isWifeCoupleMode
+            ? `rgba(244, 114, 182, ${(isLight ? 0.34 : 0.46) * glow})`
+            : i % 2 === 0
+              ? `rgba(249, 168, 212, ${(isLight ? 0.32 : 0.44) * glow})`
+              : `rgba(232, 200, 138, ${(isLight ? 0.3 : 0.42) * glow})`;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, n.r * 1.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else {
         // Regular Arctic Sky Constellation
         for (let i = 0; i < nodes.length; i++) {
@@ -289,7 +364,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
     };
-  }, [isBossMode, isLight]);
+  }, [isBossMode, isCoupleMode, isWifeCoupleMode, isLight]);
 
   const parseJsonSafe = async (res: Response) => {
     try {
@@ -313,6 +388,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const resetToStandardUnlock = () => {
     setUnlockCode('');
+    setFixedPassword('');
+    setNeedFixedPassword(false);
+    setCoupleIntroActive(false);
     setBossPassword('');
     setBossPasswordConfirm('');
     setBossForgotMode(false);
@@ -410,8 +488,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     if (!isBossMode) {
       const cleanCode = unlockCode.trim().toUpperCase();
-      if (cleanCode.length < 8) {
+      if (!isCoupleMode && cleanCode.length < 8) {
         setErrorMsg(L('请输入完整的钥匙码（例如 ONE-XXXX-XXXX-XXXX-XXXX）。', 'Enter your complete unlock key.'));
+        return;
+      }
+      if (isCoupleMode && !fixedPassword.trim()) {
+        setErrorMsg(L('请输入夫妻专属私密口令。', 'Enter your fixed account password.'));
+        fixedPwdInputRef.current?.focus();
         return;
       }
       setLoading(true);
@@ -424,7 +507,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             code: cleanCode,
             displayName: memberName.trim() || undefined,
             deviceId: getClientDeviceId(),
-            password: needFixedPassword ? fixedPassword.trim() : undefined,
+            password: (isCoupleMode || needFixedPassword) ? fixedPassword.trim() : undefined,
           }),
         });
         const data = await parseJsonSafe(res);
@@ -516,7 +599,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     !loading &&
     !isTransitioning &&
     (!isBossMode
-      ? unlockCode.trim().length >= 8 && (!needFixedPassword || fixedPassword.length > 0)
+      ? (isCoupleMode ? fixedPassword.trim().length > 0 : unlockCode.trim().length >= 8 && (!needFixedPassword || fixedPassword.length > 0))
       : bossPassword.length >= 6 && (!needsBossFirstSetup || bossPasswordConfirm.length >= 6));
 
   // =========================================================================
@@ -1095,6 +1178,575 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     );
   }
 
+  const couplePostAuthOverlays = (
+    <>
+      {welcomePhrases && pendingAuth && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-7 overflow-hidden px-6 text-center"
+          style={{
+            background: isRomanticWelcome
+              ? 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(255,150,180,0.28), transparent 60%), radial-gradient(ellipse 70% 50% at 80% 90%, rgba(255,190,120,0.16), transparent 60%), linear-gradient(165deg, #2b0f1e 0%, #471631 42%, #6d2447 72%, #8a3358 100%)'
+              : 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(232,200,138,0.22), transparent 60%), radial-gradient(ellipse 70% 50% at 20% 90%, rgba(120,220,200,0.12), transparent 60%), linear-gradient(165deg, #071a1c 0%, #0d2b2b 45%, #14383a 75%, #1a4442 100%)',
+          }}
+        >
+          <style>{`
+            @keyframes eoFloatUp { 0% { transform: translateY(12vh) rotate(-8deg) scale(0.8); opacity: 0; } 12% { opacity: var(--eo-op, 0.5); } 85% { opacity: var(--eo-op, 0.5); } 100% { transform: translateY(-78vh) rotate(10deg) scale(1.05); opacity: 0; } }
+            @keyframes eoPhraseIn { 0% { opacity: 0; transform: translateY(16px); filter: blur(6px); } 100% { opacity: 1; transform: translateY(0); filter: blur(0); } }
+            @keyframes eoGlowPulse { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.9; transform: scale(1.08); } }
+            @keyframes eoTwinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.85; } }
+            @media (prefers-reduced-motion: reduce) { .eo-anim { animation: none !important; } }
+          `}</style>
+          <div
+            aria-hidden
+            className="eo-anim pointer-events-none absolute left-1/2 top-[38%] h-[46vmin] w-[46vmin] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
+            style={{
+              background: isRomanticWelcome
+                ? 'radial-gradient(circle, rgba(255,170,200,0.35), rgba(255,140,170,0.08) 60%, transparent 72%)'
+                : 'radial-gradient(circle, rgba(240,210,150,0.3), rgba(160,220,200,0.08) 60%, transparent 72%)',
+              animation: 'eoGlowPulse 5s ease-in-out infinite',
+            }}
+          />
+          {Array.from({ length: 16 }).map((_, i) => {
+            const left = (i * 67 + 11) % 100;
+            const size = 10 + ((i * 37) % 20);
+            const delay = ((i * 13) % 90) / 10;
+            const duration = 10 + ((i * 53) % 7);
+            const op = 0.22 + (i % 5) * 0.09;
+            return isRomanticWelcome ? (
+              <svg
+                key={i}
+                aria-hidden
+                viewBox="0 0 24 24"
+                className="eo-anim pointer-events-none absolute bottom-[-4vh]"
+                style={{
+                  left: `${left}%`,
+                  width: size,
+                  height: size,
+                  ['--eo-op' as any]: op,
+                  animation: `eoFloatUp ${duration}s linear ${delay}s infinite`,
+                }}
+              >
+                <path
+                  d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+                  fill={i % 3 === 0 ? '#ffd9a0' : '#ff9ebb'}
+                />
+              </svg>
+            ) : (
+              <span
+                key={i}
+                aria-hidden
+                className="eo-anim pointer-events-none absolute bottom-[-2vh] rounded-full"
+                style={{
+                  left: `${left}%`,
+                  width: Math.max(3, size / 3),
+                  height: Math.max(3, size / 3),
+                  background: i % 3 === 0 ? '#a8d8d0' : '#f0d296',
+                  boxShadow: `0 0 ${size}px ${i % 3 === 0 ? 'rgba(168,216,208,0.8)' : 'rgba(240,210,150,0.85)'}`,
+                  ['--eo-op' as any]: op,
+                  animation: `eoFloatUp ${duration}s linear ${delay}s infinite, eoTwinkle ${2 + (i % 3)}s ease-in-out infinite`,
+                }}
+              />
+            );
+          })}
+          <div
+            className="relative text-[13px] font-medium tracking-[0.5em]"
+            style={{ color: isRomanticWelcome ? 'rgba(255,205,220,0.85)' : 'rgba(240,220,170,0.85)' }}
+          >
+            {isRomanticWelcome ? L('给 最 爱 的 你', 'FOR MY LOVE') : L('欢 迎 回 家', 'WELCOME HOME')}
+          </div>
+          <div
+            key={phraseIdx}
+            className="eo-anim relative max-w-[560px] text-[30px] font-semibold leading-[1.7] sm:text-[38px]"
+            style={{
+              fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif',
+              letterSpacing: '0.06em',
+              color: isRomanticWelcome ? '#fff1f4' : '#fdf6e3',
+              textShadow: isRomanticWelcome
+                ? '0 0 26px rgba(255,150,180,0.55), 0 2px 14px rgba(0,0,0,0.35)'
+                : '0 0 26px rgba(240,205,140,0.5), 0 2px 14px rgba(0,0,0,0.35)',
+              animation: 'eoPhraseIn 0.9s ease-out both',
+            }}
+          >
+            {welcomePhrases[phraseIdx % welcomePhrases.length]}
+          </div>
+          <div className="relative flex items-center gap-1.5">
+            {welcomePhrases.map((_, i) => (
+              <span
+                key={i}
+                className={`h-1.5 rounded-full transition-all ${i === phraseIdx % welcomePhrases.length ? 'w-5' : 'w-1.5'}`}
+                style={{
+                  background: i === phraseIdx % welcomePhrases.length
+                    ? (isRomanticWelcome ? '#ffb3c9' : '#f0d296')
+                    : (isRomanticWelcome ? 'rgba(255,179,201,0.35)' : 'rgba(240,210,150,0.35)'),
+                }}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setWelcomePhrases(null);
+              setEnteringLayer(true);
+              window.setTimeout(() => {
+                const auth = pendingAuth;
+                setEnteringLayer(false);
+                setPendingAuth(null);
+                if (auth) completeWithTransition(auth.user, auth.token);
+              }, 1800);
+            }}
+            className="relative inline-flex h-12 items-center gap-2 rounded-full px-8 text-[15px] font-semibold transition hover:brightness-110 cursor-pointer"
+            style={{
+              background: isRomanticWelcome
+                ? 'linear-gradient(120deg, #ff8fab, #ffb3c9 45%, #ffd9a0)'
+                : 'linear-gradient(120deg, #e8c88a, #f0d296 45%, #a8d8d0)',
+              color: isRomanticWelcome ? '#4a1025' : '#22331f',
+              boxShadow: isRomanticWelcome
+                ? '0 10px 34px rgba(255,143,171,0.5)'
+                : '0 10px 34px rgba(232,200,138,0.45)',
+            }}
+          >
+            {isRomanticWelcome ? (
+              <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="currentColor" />
+              </svg>
+            ) : null}
+            <span>{L('进入庭院', 'Enter the Garden')}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {enteringLayer && pendingAuth && (() => {
+        const edition = getCompanionEdition(pendingAuth.user.memberNumber || '');
+        return (
+          <div
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-hidden px-6 text-center"
+            style={{
+              background: isRomanticWelcome
+                ? 'radial-gradient(ellipse 90% 60% at 50% 42%, rgba(255,150,180,0.32), transparent 62%), linear-gradient(165deg, #2b0f1e 0%, #571d3d 55%, #8a3358 100%)'
+                : 'radial-gradient(ellipse 90% 60% at 50% 42%, rgba(232,200,138,0.28), transparent 62%), linear-gradient(165deg, #071a1c 0%, #123a3a 55%, #1a4442 100%)',
+            }}
+          >
+            <style>{`
+              @keyframes eoLayerRing { 0% { transform: scale(0.55); opacity: 0.85; } 100% { transform: scale(1.9); opacity: 0; } }
+              @keyframes eoLayerIn { 0% { opacity: 0; transform: scale(0.8); } 100% { opacity: 1; transform: scale(1); } }
+              @media (prefers-reduced-motion: reduce) { .eo-layer-anim { animation: none !important; } }
+            `}</style>
+            <div className="relative flex items-center justify-center">
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  aria-hidden
+                  className="eo-layer-anim pointer-events-none absolute rounded-full border-2"
+                  style={{
+                    width: 150, height: 150,
+                    borderColor: edition ? edition.theme.ring : 'rgba(255,255,255,0.4)',
+                    animation: `eoLayerRing 1.8s ease-out ${i * 0.45}s infinite`,
+                  }}
+                />
+              ))}
+              <div className="eo-layer-anim" style={{ animation: 'eoLayerIn 0.6s ease-out both' }}>
+                {edition ? (
+                  <CompanionAvatar edition={edition} size={128} phase="speaking" />
+                ) : (
+                  <div className="flex h-32 w-32 items-center justify-center rounded-full bg-white/10 text-4xl text-white">ONE</div>
+                )}
+              </div>
+            </div>
+            <div
+              className="text-[22px] font-semibold tracking-[0.18em]"
+              style={{
+                fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif',
+                color: isRomanticWelcome ? '#fff1f4' : '#fdf6e3',
+                textShadow: isRomanticWelcome ? '0 0 24px rgba(255,150,180,0.55)' : '0 0 24px rgba(240,205,140,0.5)',
+              }}
+            >
+              {edition
+                ? L(`正在进入${edition.name}的庭院…`, `Entering ${edition.nameEn}'s garden…`)
+                : L('正在进入庭院…', 'Entering the garden…')}
+            </div>
+          </div>
+        );
+      })()}
+    </>
+  );
+
+  // =========================================================================
+  // COUPLE EXCLUSIVE FIXED PORTAL & CUSTOM ENTRANCE ANIMATION (00001 / 00002)
+  // Triggered immediately when typing either fixed couple key in the Key box
+  // =========================================================================
+  if (isCoupleMode && coupleMember) {
+    const activeEdition = getCompanionEdition(coupleMember);
+    const xiaoxiaoEdition = COMPANION_EDITIONS[0];
+    const chengchengEdition = COMPANION_EDITIONS[1];
+
+    return (
+      <div
+        data-testid="couple-login-view"
+        data-theme={activeTheme}
+        className={`relative min-h-screen min-h-[100lvh] w-full overflow-x-clip flex flex-col justify-between transition-colors duration-500 ${
+          isWifeCoupleMode ? 'pink-theme ' : ''
+        }${
+          isLight
+            ? isWifeCoupleMode ? 'bg-[#fff1f5] text-[#4a102a]' : 'bg-[#fdf4f6] text-[#3a1220]'
+            : isWifeCoupleMode ? 'bg-[#260a18] text-[#fff1f6]' : 'bg-[#1b0d17] text-[#fdf4f6]'
+        } ${isTransitioning ? 'opacity-0 scale-[1.02]' : 'opacity-100'}`}
+      >
+        <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
+        <div
+          className="pointer-events-none fixed inset-0"
+          style={{
+            background: isWifeCoupleMode
+              ? isLight
+                ? 'radial-gradient(ellipse 80% 58% at 50% 14%, rgba(244,114,182,0.22), transparent 62%), radial-gradient(ellipse 68% 48% at 50% 92%, rgba(251,207,232,0.34), transparent 66%)'
+                : 'radial-gradient(ellipse 80% 58% at 50% 14%, rgba(244,114,182,0.28), transparent 62%), radial-gradient(ellipse 68% 48% at 50% 92%, rgba(251,113,133,0.18), transparent 66%)'
+              : isLight
+                ? 'radial-gradient(ellipse 80% 58% at 50% 14%, rgba(232,200,138,0.24), transparent 62%), radial-gradient(ellipse 68% 48% at 50% 92%, rgba(244,114,182,0.16), transparent 66%)'
+                : 'radial-gradient(ellipse 80% 58% at 50% 14%, rgba(232,200,138,0.2), transparent 62%), radial-gradient(ellipse 68% 48% at 50% 92%, rgba(244,114,182,0.18), transparent 66%)',
+          }}
+        />
+
+        {/* 专属夫妻入场动画（在钥匙输入框识别到 00001/00002 固定入口时自动展开） */}
+        {coupleIntroActive && (
+          <div
+            data-testid="couple-entrance-animation"
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-hidden px-6 text-center"
+            style={{
+              background: isWifeCoupleMode
+                ? 'radial-gradient(ellipse 88% 60% at 50% 42%, rgba(244,114,182,0.36), transparent 62%), linear-gradient(160deg, #2b0b1d 0%, #4e1534 48%, #7b2350 100%)'
+                : 'radial-gradient(ellipse 88% 60% at 50% 42%, rgba(232,200,138,0.26), transparent 60%), radial-gradient(ellipse 70% 50% at 78% 85%, rgba(244,114,182,0.2), transparent 62%), linear-gradient(160deg, #1b0d17 0%, #2d1424 50%, #441c32 100%)',
+            }}
+          >
+            <style>{`
+              @keyframes eoCoupleOrbitLeft { 0% { opacity: 0; transform: translateX(-72px) scale(0.75); } 60% { opacity: 1; transform: translateX(6px) scale(1.04); } 100% { opacity: 1; transform: translateX(0) scale(1); } }
+              @keyframes eoCoupleOrbitRight { 0% { opacity: 0; transform: translateX(72px) scale(0.75); } 60% { opacity: 1; transform: translateX(-6px) scale(1.04); } 100% { opacity: 1; transform: translateX(0) scale(1); } }
+              @keyframes eoCoupleHeartPop { 0% { opacity: 0; transform: scale(0.4); } 65% { opacity: 1; transform: scale(1.18); } 100% { opacity: 1; transform: scale(1); } }
+              @keyframes eoCoupleRingPulse { 0% { transform: scale(0.72); opacity: 0.78; } 100% { transform: scale(1.75); opacity: 0; } }
+              @keyframes eoPetalDrift { 0% { transform: translateY(-10vh) translateX(0) rotate(0deg); opacity: 0; } 15% { opacity: 0.75; } 85% { opacity: 0.75; } 100% { transform: translateY(105vh) translateX(36px) rotate(180deg); opacity: 0; } }
+              @media (prefers-reduced-motion: reduce) { .eo-couple-anim { animation: none !important; } }
+            `}</style>
+            {Array.from({ length: 18 }).map((_, idx) => (
+              <span
+                key={idx}
+                aria-hidden="true"
+                className="eo-couple-anim pointer-events-none absolute top-[-6vh] rounded-full"
+                style={{
+                  left: `${(idx * 53 + 7) % 98}%`,
+                  width: 8 + (idx % 4) * 3,
+                  height: 6 + (idx % 3) * 3,
+                  borderRadius: '70% 30% 65% 35%',
+                  background: isWifeCoupleMode
+                    ? (idx % 2 === 0 ? '#f9a8d4' : '#f472b6')
+                    : (idx % 3 === 0 ? '#f0d296' : '#f9a8d4'),
+                  animation: `eoPetalDrift ${5.5 + (idx % 4) * 1.4}s linear ${(idx % 6) * 0.35}s infinite`,
+                }}
+              />
+            ))}
+
+            <div className="relative flex items-center justify-center gap-4 sm:gap-7">
+              <span
+                aria-hidden="true"
+                className="eo-couple-anim pointer-events-none absolute h-48 w-48 rounded-full border border-pink-300/40"
+                style={{ animation: 'eoCoupleRingPulse 2s ease-out infinite' }}
+              />
+              <span
+                aria-hidden="true"
+                className="eo-couple-anim pointer-events-none absolute h-64 w-64 rounded-full border border-amber-200/25"
+                style={{ animation: 'eoCoupleRingPulse 2s ease-out 0.6s infinite' }}
+              />
+              <div
+                className="eo-couple-anim flex flex-col items-center gap-1.5"
+                style={{ animation: 'eoCoupleOrbitLeft 0.9s cubic-bezier(0.22,1,0.36,1) both' }}
+              >
+                <div className={`rounded-full p-1 border-2 ${coupleMember === '00001' ? 'border-amber-300 shadow-[0_0_24px_rgba(240,205,140,0.55)]' : 'border-pink-200/45 opacity-80'}`}>
+                  <CompanionAvatar edition={xiaoxiaoEdition} size={76} phase="idle" />
+                </div>
+                <span className="text-[11px] font-mono tracking-wider text-amber-100/90">NO. 00001</span>
+              </div>
+
+              <div
+                className="eo-couple-anim flex h-12 w-12 items-center justify-center rounded-full border border-pink-300/50 bg-pink-400/20 shadow-[0_0_32px_rgba(244,114,182,0.55)]"
+                style={{ animation: 'eoCoupleHeartPop 0.95s cubic-bezier(0.22,1,0.36,1) 0.25s both' }}
+              >
+                <Heart className="h-6 w-6 fill-pink-300 text-pink-100" />
+              </div>
+
+              <div
+                className="eo-couple-anim flex flex-col items-center gap-1.5"
+                style={{ animation: 'eoCoupleOrbitRight 0.9s cubic-bezier(0.22,1,0.36,1) both' }}
+              >
+                <div className={`rounded-full p-1 border-2 ${coupleMember === '00002' ? 'border-pink-300 shadow-[0_0_24px_rgba(244,114,182,0.65)]' : 'border-pink-200/45 opacity-80'}`}>
+                  <CompanionAvatar edition={chengchengEdition} size={76} phase="idle" />
+                </div>
+                <span className="text-[11px] font-mono tracking-wider text-pink-100/90">NO. 00002</span>
+              </div>
+            </div>
+
+            <div className="relative space-y-2">
+              <div className="text-xs font-medium tracking-[0.42em] text-pink-200/90">
+                {L('夫 妻 专 属 永 久 通 道', 'EXCLUSIVE COUPLE PORTAL')}
+              </div>
+              <h2
+                className="text-2xl sm:text-3xl font-semibold tracking-wide text-white"
+                style={{ fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif', textShadow: '0 0 24px rgba(244,114,182,0.55)' }}
+              >
+                {isWifeCoupleMode
+                  ? L('专属全粉浪漫庭院 · 为最爱的你而开', 'For My Beloved · All-Pink Sanctuary Awaits')
+                  : L('只属于我们俩的星海庭院 · 欢迎回家', 'Our Shared Universe · Welcome Home')}
+              </h2>
+              <p className="text-xs text-pink-100/75">
+                {activeEdition
+                  ? L(`${activeEdition.name}已经在花园里等你，请验证口令进入`, `${activeEdition.nameEn} is waiting in the garden`)
+                  : L('正在开启夫妻专属私密入口…', 'Opening private couple entrance…')}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCoupleIntroActive(false);
+                window.setTimeout(() => fixedPwdInputRef.current?.focus(), 60);
+              }}
+              className="relative inline-flex items-center gap-1.5 rounded-full border border-pink-200/35 bg-white/10 px-5 py-2 text-xs font-medium text-pink-50 backdrop-blur-md transition hover:bg-white/20 cursor-pointer"
+            >
+              <span>{L('直接输入夫妻口令', 'Enter Password Now')}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        <header
+          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 pt-[calc(var(--one-safe-top)+0.75rem)] pb-3.5 backdrop-blur-md sm:px-6 ${
+            isLight
+              ? 'border-pink-200/80 bg-white/75'
+              : 'border-pink-300/18 bg-[#240a17]/75'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
+                isLight
+                  ? 'border-pink-300 bg-pink-50 text-pink-600'
+                  : 'border-pink-400/40 bg-pink-500/15 text-pink-300'
+              }`}
+            >
+              <Heart className="h-4 w-4 fill-current" />
+            </span>
+            <div className="min-w-0">
+              <div className={`truncate text-sm font-semibold tracking-tight ${isLight ? 'text-[#4a102a]' : 'text-pink-50'}`}>
+                {isWifeCoupleMode
+                  ? L('专属全粉夫妻入口 · NO. 00002', 'Wife Sanctuary · NO. 00002')
+                  : L('夫妻专属回家入口 · NO. 00001', 'Husband Sanctuary · NO. 00001')}
+              </div>
+              <div className={`truncate text-[11px] ${isLight ? 'text-pink-700/75' : 'text-pink-200/70'}`}>
+                {L('永久有效 · 00001 晓晓 ❤ 00002 成成', 'Permanent · 00001 Xiaoxiao ❤ 00002 Chengcheng')}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setCoupleIntroActive(true);
+                window.setTimeout(() => setCoupleIntroActive(false), 2200);
+              }}
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                isLight
+                  ? 'border-pink-200 bg-pink-50/90 text-pink-700 hover:bg-pink-100'
+                  : 'border-pink-300/25 bg-pink-500/12 text-pink-100 hover:bg-pink-500/22'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{L('重播入场动画', 'Replay Intro')}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="login-theme-toggle"
+              onClick={handleToggleTheme}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                isLight
+                  ? 'border-pink-200 bg-white/85 text-pink-800 hover:bg-white'
+                  : 'border-pink-300/25 bg-pink-950/60 text-pink-100 hover:bg-pink-900/60'
+              }`}
+            >
+              {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5 text-pink-300" />}
+              <span>{isLight ? L('夜间', 'Night') : L('白天', 'Day')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={resetToStandardUnlock}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                isLight
+                  ? 'border-pink-200 bg-white/85 text-pink-800 hover:bg-white'
+                  : 'border-pink-300/25 bg-pink-950/60 text-pink-100 hover:bg-pink-900/60'
+              }`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{L('切换普通钥匙码', 'Standard Key')}</span>
+              <span className="sm:hidden">{L('返回', 'Back')}</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="relative z-10 mx-auto flex w-full max-w-[460px] flex-1 items-center px-4 py-8">
+          <div
+            className={`w-full rounded-[30px] border p-6 sm:p-7 backdrop-blur-2xl ${
+              isLight
+                ? 'border-pink-200/90 bg-white/88 shadow-[0_24px_60px_rgba(236,72,153,0.16)]'
+                : 'border-pink-300/28 bg-[#361124]/78 shadow-[0_24px_70px_rgba(24,4,15,0.72),inset_0_1px_0_rgba(251,207,232,0.2)]'
+            }`}
+            style={{ WebkitBackdropFilter: 'blur(24px)' }}
+          >
+            <div className="mb-6 flex flex-col items-center text-center">
+              <div className="relative flex items-center justify-center gap-3">
+                <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00001' ? 'border-amber-300 scale-105 shadow-[0_0_20px_rgba(232,200,138,0.45)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
+                  <CompanionAvatar edition={xiaoxiaoEdition} size={58} phase={coupleMember === '00001' ? 'speaking' : 'idle'} />
+                </div>
+                <Heart className="h-5 w-5 fill-pink-400 text-pink-400 animate-pulse" />
+                <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00002' ? 'border-pink-400 scale-105 shadow-[0_0_20px_rgba(244,114,182,0.55)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
+                  <CompanionAvatar edition={chengchengEdition} size={58} phase={coupleMember === '00002' ? 'speaking' : 'idle'} />
+                </div>
+              </div>
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-pink-300/35 bg-pink-500/12 px-3 py-1 text-[11px] font-medium text-pink-500 dark:text-pink-200">
+                <Sparkles className="h-3 w-3" />
+                <span>
+                  {isWifeCoupleMode
+                    ? L('已识别妻子专属入口 · NO. 00002（全粉庭院）', 'Wife Portal · NO. 00002 (All-Pink Estate)')
+                    : L('已识别丈夫专属入口 · NO. 00001（星海回家）', 'Husband Portal · NO. 00001 (Home Sanctuary)')}
+                </span>
+              </div>
+              <h1
+                className={`mt-3 text-2xl font-semibold tracking-tight ${isLight ? 'text-[#4a102a]' : 'text-pink-50'}`}
+                style={{ fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif' }}
+              >
+                {isWifeCoupleMode
+                  ? L('亲爱的，欢迎回到你的粉色花园', 'Welcome to Your Pink Sanctuary')
+                  : L('欢迎回家，开启我们俩的庭院', 'Welcome Back to Our Garden')}
+              </h1>
+            </div>
+
+            {errorMsg && (
+              <div
+                className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                  isLight
+                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                    : 'border-rose-400/40 bg-rose-500/18 text-rose-100'
+                }`}
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div
+                className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 ${
+                  isLight ? 'border-pink-200 bg-pink-50/75' : 'border-pink-300/22 bg-pink-950/45'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <KeyRound className={`h-4 w-4 shrink-0 ${isLight ? 'text-pink-600' : 'text-pink-300'}`} />
+                  <div className="min-w-0">
+                    <div className={`text-[11px] ${isLight ? 'text-pink-700/80' : 'text-pink-200/70'}`}>
+                      {L('已识别固定专属码', 'Recognized Fixed Code')}
+                    </div>
+                    <div className={`font-mono text-sm font-semibold tracking-wider truncate ${isLight ? 'text-[#4a102a]' : 'text-pink-50'}`}>
+                      {unlockCode.trim()}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetToStandardUnlock}
+                  className={`shrink-0 text-xs font-medium underline underline-offset-2 cursor-pointer ${
+                    isLight ? 'text-pink-600 hover:text-pink-800' : 'text-pink-300 hover:text-pink-100'
+                  }`}
+                >
+                  {L('更换', 'Change')}
+                </button>
+              </div>
+
+              <label className="block space-y-1.5">
+                <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-[#4a102a]' : 'text-pink-100'}`}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Lock className={`w-3.5 h-3.5 ${isLight ? 'text-pink-600' : 'text-pink-300'}`} />
+                    <span>{L('夫妻专属私密口令', 'Couple Private Password')}</span>
+                  </span>
+                  <span className={`text-[11px] font-normal ${isLight ? 'text-pink-600/80' : 'text-pink-200/65'}`}>
+                    {L('验证后进入告白庭院', 'Unlocks romantic welcome')}
+                  </span>
+                </span>
+                <div className="relative">
+                  <input
+                    ref={fixedPwdInputRef}
+                    type={showFixedPassword ? 'text' : 'password'}
+                    autoComplete="off"
+                    value={fixedPassword}
+                    onChange={(e) => setFixedPassword(e.target.value)}
+                    disabled={loading}
+                    placeholder={L('请输入我们的专属密码', 'Enter our private password')}
+                    className={`w-full h-12 rounded-xl border pl-3.5 pr-10 text-sm outline-none transition disabled:opacity-50 ${
+                      isLight
+                        ? 'border-pink-200 bg-white text-[#4a102a] placeholder:text-pink-300 focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20'
+                        : 'border-pink-300/28 bg-[#240a17]/75 text-pink-50 placeholder:text-pink-200/45 focus:border-pink-400 focus:ring-2 focus:ring-pink-400/25'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowFixedPassword((v) => !v)}
+                    aria-label={showFixedPassword ? L('隐藏密码', 'Hide password') : L('显示密码', 'Show password')}
+                    className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 cursor-pointer ${
+                      isLight ? 'text-pink-400 hover:text-pink-700' : 'text-pink-300/70 hover:text-pink-100'
+                    }`}
+                  >
+                    {showFixedPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </label>
+
+              <button
+                type="submit"
+                disabled={!canSubmit}
+                className="w-full h-12 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:brightness-110"
+                style={{
+                  background: isWifeCoupleMode
+                    ? 'linear-gradient(120deg, #ec4899, #f472b6 55%, #f9a8d4)'
+                    : 'linear-gradient(120deg, #e8c88a, #f472b6 58%, #f9a8d4)',
+                  color: isWifeCoupleMode ? '#fff5f8' : '#3a0c1e',
+                  boxShadow: isWifeCoupleMode
+                    ? '0 10px 30px rgba(236, 72, 153, 0.38)'
+                    : '0 10px 30px rgba(244, 114, 182, 0.34)',
+                }}
+              >
+                {(loading || isTransitioning) ? <Loader2 className="w-4 h-4 animate-spin" /> : <Heart className="w-4 h-4 fill-current" />}
+                <span>
+                  {isTransitioning
+                    ? L('正在开启我们的庭院…', 'Entering Our Garden…')
+                    : loading
+                      ? L('正在验证心意…', 'Verifying…')
+                      : L('开启我们的专属花园', 'Enter Our Private Garden')}
+                </span>
+                {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
+              </button>
+            </form>
+          </div>
+        </main>
+
+        <footer
+          className={`relative z-10 border-t px-6 pt-3 pb-[calc(var(--one-safe-bottom)+0.75rem)] text-center text-[11px] ${
+            isLight
+              ? 'border-pink-200/70 text-pink-700/70 bg-white/65'
+              : 'border-pink-300/15 text-pink-200/55'
+          }`}
+        >
+          {L('EARTH ONE · 00001 ❤ 00002 夫妻专属永久定制空间', 'EARTH ONE · 00001 ❤ 00002 Permanent Couple Sanctuary')}
+        </footer>
+
+        {couplePostAuthOverlays}
+      </div>
+    );
+  }
+
   // =========================================================================
   // STANDARD REGULAR USER ACCESS KEY UNLOCK PORTAL
   // =========================================================================
@@ -1369,196 +2021,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           )}
         </section>
 
-        {welcomePhrases && pendingAuth && (
-          <div
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-7 overflow-hidden px-6 text-center"
-            style={{
-              background: isRomanticWelcome
-                ? 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(255,150,180,0.28), transparent 60%), radial-gradient(ellipse 70% 50% at 80% 90%, rgba(255,190,120,0.16), transparent 60%), linear-gradient(165deg, #2b0f1e 0%, #471631 42%, #6d2447 72%, #8a3358 100%)'
-                : 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(232,200,138,0.22), transparent 60%), radial-gradient(ellipse 70% 50% at 20% 90%, rgba(120,220,200,0.12), transparent 60%), linear-gradient(165deg, #071a1c 0%, #0d2b2b 45%, #14383a 75%, #1a4442 100%)',
-            }}
-          >
-            <style>{`
-              @keyframes eoFloatUp { 0% { transform: translateY(12vh) rotate(-8deg) scale(0.8); opacity: 0; } 12% { opacity: var(--eo-op, 0.5); } 85% { opacity: var(--eo-op, 0.5); } 100% { transform: translateY(-78vh) rotate(10deg) scale(1.05); opacity: 0; } }
-              @keyframes eoPhraseIn { 0% { opacity: 0; transform: translateY(16px); filter: blur(6px); } 100% { opacity: 1; transform: translateY(0); filter: blur(0); } }
-              @keyframes eoGlowPulse { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.9; transform: scale(1.08); } }
-              @keyframes eoTwinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.85; } }
-              @media (prefers-reduced-motion: reduce) { .eo-anim { animation: none !important; } }
-            `}</style>
-            {/* 中央柔光 */}
-            <div
-              aria-hidden
-              className="eo-anim pointer-events-none absolute left-1/2 top-[38%] h-[46vmin] w-[46vmin] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
-              style={{
-                background: isRomanticWelcome
-                  ? 'radial-gradient(circle, rgba(255,170,200,0.35), rgba(255,140,170,0.08) 60%, transparent 72%)'
-                  : 'radial-gradient(circle, rgba(240,210,150,0.3), rgba(160,220,200,0.08) 60%, transparent 72%)',
-                animation: 'eoGlowPulse 5s ease-in-out infinite',
-              }}
-            />
-            {/* 漂浮元素：002 爱心花瓣 / 001 暖光点 */}
-            {Array.from({ length: 16 }).map((_, i) => {
-              const left = (i * 67 + 11) % 100;
-              const size = 10 + ((i * 37) % 20);
-              const delay = ((i * 13) % 90) / 10;
-              const duration = 10 + ((i * 53) % 7);
-              const op = 0.22 + (i % 5) * 0.09;
-              return isRomanticWelcome ? (
-                <svg
-                  key={i}
-                  aria-hidden
-                  viewBox="0 0 24 24"
-                  className="eo-anim pointer-events-none absolute bottom-[-4vh]"
-                  style={{
-                    left: `${left}%`,
-                    width: size,
-                    height: size,
-                    ['--eo-op' as any]: op,
-                    animation: `eoFloatUp ${duration}s linear ${delay}s infinite`,
-                  }}
-                >
-                  <path
-                    d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-                    fill={i % 3 === 0 ? '#ffd9a0' : '#ff9ebb'}
-                  />
-                </svg>
-              ) : (
-                <span
-                  key={i}
-                  aria-hidden
-                  className="eo-anim pointer-events-none absolute bottom-[-2vh] rounded-full"
-                  style={{
-                    left: `${left}%`,
-                    width: Math.max(3, size / 3),
-                    height: Math.max(3, size / 3),
-                    background: i % 3 === 0 ? '#a8d8d0' : '#f0d296',
-                    boxShadow: `0 0 ${size}px ${i % 3 === 0 ? 'rgba(168,216,208,0.8)' : 'rgba(240,210,150,0.85)'}`,
-                    ['--eo-op' as any]: op,
-                    animation: `eoFloatUp ${duration}s linear ${delay}s infinite, eoTwinkle ${2 + (i % 3)}s ease-in-out infinite`,
-                  }}
-                />
-              );
-            })}
-            <div
-              className="relative text-[13px] font-medium tracking-[0.5em]"
-              style={{ color: isRomanticWelcome ? 'rgba(255,205,220,0.85)' : 'rgba(240,220,170,0.85)' }}
-            >
-              {isRomanticWelcome ? L('给 最 爱 的 你', 'FOR MY LOVE') : L('欢 迎 回 家', 'WELCOME HOME')}
-            </div>
-            <div
-              key={phraseIdx}
-              className="eo-anim relative max-w-[560px] text-[30px] font-semibold leading-[1.7] sm:text-[38px]"
-              style={{
-                fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif',
-                letterSpacing: '0.06em',
-                color: isRomanticWelcome ? '#fff1f4' : '#fdf6e3',
-                textShadow: isRomanticWelcome
-                  ? '0 0 26px rgba(255,150,180,0.55), 0 2px 14px rgba(0,0,0,0.35)'
-                  : '0 0 26px rgba(240,205,140,0.5), 0 2px 14px rgba(0,0,0,0.35)',
-                animation: 'eoPhraseIn 0.9s ease-out both',
-              }}
-            >
-              {welcomePhrases[phraseIdx % welcomePhrases.length]}
-            </div>
-            <div className="relative flex items-center gap-1.5">
-              {welcomePhrases.map((_, i) => (
-                <span
-                  key={i}
-                  className={`h-1.5 rounded-full transition-all ${i === phraseIdx % welcomePhrases.length ? 'w-5' : 'w-1.5'}`}
-                  style={{
-                    background: i === phraseIdx % welcomePhrases.length
-                      ? (isRomanticWelcome ? '#ffb3c9' : '#f0d296')
-                      : (isRomanticWelcome ? 'rgba(255,179,201,0.35)' : 'rgba(240,210,150,0.35)'),
-                  }}
-                />
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setWelcomePhrases(null);
-                setEnteringLayer(true);
-                window.setTimeout(() => {
-                  const auth = pendingAuth;
-                  setEnteringLayer(false);
-                  setPendingAuth(null);
-                  if (auth) completeWithTransition(auth.user, auth.token);
-                }, 1800);
-              }}
-              className="relative inline-flex h-12 items-center gap-2 rounded-full px-8 text-[15px] font-semibold transition hover:brightness-110 cursor-pointer"
-              style={{
-                background: isRomanticWelcome
-                  ? 'linear-gradient(120deg, #ff8fab, #ffb3c9 45%, #ffd9a0)'
-                  : 'linear-gradient(120deg, #e8c88a, #f0d296 45%, #a8d8d0)',
-                color: isRomanticWelcome ? '#4a1025' : '#22331f',
-                boxShadow: isRomanticWelcome
-                  ? '0 10px 34px rgba(255,143,171,0.5)'
-                  : '0 10px 34px rgba(232,200,138,0.45)',
-              }}
-            >
-              {isRomanticWelcome ? (
-                <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
-                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="currentColor" />
-                </svg>
-              ) : null}
-              <span>{L('进入庭院', 'Enter the Garden')}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {enteringLayer && pendingAuth && (() => {
-          const edition = getCompanionEdition(pendingAuth.user.memberNumber || '');
-          return (
-            <div
-              className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-hidden px-6 text-center"
-              style={{
-                background: isRomanticWelcome
-                  ? 'radial-gradient(ellipse 90% 60% at 50% 42%, rgba(255,150,180,0.32), transparent 62%), linear-gradient(165deg, #2b0f1e 0%, #571d3d 55%, #8a3358 100%)'
-                  : 'radial-gradient(ellipse 90% 60% at 50% 42%, rgba(232,200,138,0.28), transparent 62%), linear-gradient(165deg, #071a1c 0%, #123a3a 55%, #1a4442 100%)',
-              }}
-            >
-              <style>{`
-                @keyframes eoLayerRing { 0% { transform: scale(0.55); opacity: 0.85; } 100% { transform: scale(1.9); opacity: 0; } }
-                @keyframes eoLayerIn { 0% { opacity: 0; transform: scale(0.8); } 100% { opacity: 1; transform: scale(1); } }
-                @media (prefers-reduced-motion: reduce) { .eo-layer-anim { animation: none !important; } }
-              `}</style>
-              <div className="relative flex items-center justify-center">
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    aria-hidden
-                    className="eo-layer-anim pointer-events-none absolute rounded-full border-2"
-                    style={{
-                      width: 150, height: 150,
-                      borderColor: edition ? edition.theme.ring : 'rgba(255,255,255,0.4)',
-                      animation: `eoLayerRing 1.8s ease-out ${i * 0.45}s infinite`,
-                    }}
-                  />
-                ))}
-                <div className="eo-layer-anim" style={{ animation: 'eoLayerIn 0.6s ease-out both' }}>
-                  {edition ? (
-                    <CompanionAvatar edition={edition} size={128} phase="speaking" />
-                  ) : (
-                    <div className="flex h-32 w-32 items-center justify-center rounded-full bg-white/10 text-4xl text-white">ONE</div>
-                  )}
-                </div>
-              </div>
-              <div
-                className="text-[22px] font-semibold tracking-[0.18em]"
-                style={{
-                  fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif',
-                  color: isRomanticWelcome ? '#fff1f4' : '#fdf6e3',
-                  textShadow: isRomanticWelcome ? '0 0 24px rgba(255,150,180,0.55)' : '0 0 24px rgba(240,205,140,0.5)',
-                }}
-              >
-                {edition
-                  ? L(`正在进入${edition.name}的庭院…`, `Entering ${edition.nameEn}'s garden…`)
-                  : L('正在进入庭院…', 'Entering the garden…')}
-              </div>
-            </div>
-          );
-        })()}
+        {couplePostAuthOverlays}
 
         {onOpenBrand && (
           <div className="mt-5 flex justify-center">

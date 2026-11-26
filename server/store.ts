@@ -70,6 +70,13 @@ export function isPermanentKeyRecord(key: any): boolean {
   return isPermanentMemberNumber(key.boundMemberNumber) || isPermanentMemberNumber(key.fixedMemberNumber);
 }
 
+const DEFAULT_FIXED1_WELCOME = [
+  '欢迎回家 · 00001 ❤ 00002',
+  '不管世界多大，这里永远是只属于我们俩的星海庭院',
+  '晓晓与成成都在花园里等你，一切温柔如初',
+  '一生一世，携手同行',
+];
+
 const DEFAULT_FIXED2_WELCOME = [
   '一生一世，只爱你一个',
   '往后余生，都是你',
@@ -142,6 +149,15 @@ export function isBossUser(user: User | undefined | null): boolean {
 
 function normalizeKeyCode(raw: string): string {
   return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function fnv1aHex(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16);
 }
 
 function generateSecureAccessCode(): string {
@@ -1740,11 +1756,21 @@ class DataStore {
     return this.getFishVoiceSettingsMasked();
   }
 
+  getFixedPortalHashes(): { c1: string | null; c2: string | null } {
+    const cfg = this.fixedAccountConfig();
+    const n1 = normalizeKeyCode(cfg.code1);
+    const n2 = normalizeKeyCode(cfg.code2);
+    return {
+      c1: n1.length >= 4 ? fnv1aHex(n1) : null,
+      c2: n2.length >= 4 ? fnv1aHex(n2) : null,
+    };
+  }
+
   // 固定账号种子：解锁码来自环境变量或 Boss 后台设置，未配置则不创建。001=晓晓（用户），002=成成（妻子）。
   private ensureFixedAccounts() {
     const env = this.fixedAccountConfig();
     const specs = [
-      { code: env.code1, memberNumber: '00001', welcome: env.welcome1, note: '固定账号 001' },
+      { code: env.code1, memberNumber: '00001', welcome: env.welcome1.length ? env.welcome1 : DEFAULT_FIXED1_WELCOME, note: '固定账号 001' },
       { code: env.code2, memberNumber: '00002', welcome: env.welcome2.length ? env.welcome2 : DEFAULT_FIXED2_WELCOME, note: '固定账号 002' },
     ];
     let changed = false;
@@ -2814,10 +2840,12 @@ class DataStore {
 
   unlockWithAccessKey(rawCode: string, displayName?: string, deviceId?: string, password?: string): { user: User; token: string; key: AccessKeyRecord; kickedOtherDevice: boolean; deviceWarning?: string; welcomePhrases?: string[]; fixedMemberNumber?: string } {
     const normalizedInput = normalizeKeyCode(rawCode);
-    if (normalizedInput.length < 8) {
+    const key = normalizedInput.length >= 4
+      ? this.accessKeys.find(k => normalizeKeyCode(k.code) === normalizedInput)
+      : undefined;
+    if (!key && normalizedInput.length < 8) {
       throw new Error('请输入完整的钥匙码（例如 ONE-XXXX-XXXX-XXXX-XXXX）。');
     }
-    const key = this.accessKeys.find(k => normalizeKeyCode(k.code) === normalizedInput);
     if (!key) {
       throw new Error('钥匙码无效，请核对后重试或联系 Boss 获取。');
     }

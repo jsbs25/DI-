@@ -73,7 +73,10 @@ export default function App() {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
     root.style.colorScheme = theme;
-    const bgColor = theme === 'dark' ? '#050b16' : '#e8f1fb';
+    const isPink = root.classList.contains('pink-theme');
+    const bgColor = isPink
+      ? theme === 'dark' ? '#260a18' : '#fff1f5'
+      : theme === 'dark' ? '#050b16' : '#e8f1fb';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -111,6 +114,21 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   // 001/002 专属：拥有爱情的主界面（普通会员没有）
   const loveEdition = getCompanionEdition(currentUser?.memberNumber);
+  const isWifePinkTheme = loveEdition?.id === 'chengcheng';
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('pink-theme', isWifePinkTheme);
+    const bgColor = isWifePinkTheme
+      ? theme === 'dark' ? '#260a18' : '#fff1f5'
+      : theme === 'dark' ? '#050b16' : '#e8f1fb';
+    root.style.backgroundColor = bgColor;
+    document.body.style.backgroundColor = bgColor;
+    const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+    metaTags.forEach((m) => m.setAttribute('content', bgColor));
+    return () => {
+      root.classList.remove('pink-theme');
+    };
+  }, [isWifePinkTheme, theme]);
   const [nodes, setNodes] = useState<GlobeUserNode[]>([]);
   const [countries, setCountries] = useState<GlobeCountryStat[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);

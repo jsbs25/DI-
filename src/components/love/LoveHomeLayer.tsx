@@ -21,10 +21,14 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
     [romantic],
   );
 
-  const accent = romantic ? '#FF8FB1' : '#F0CD8C';
+  const accent = romantic ? 'var(--pink-soft-rose, #FF8FB1)' : '#F0CD8C';
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden" aria-hidden={false}>
+    <div
+      className={`pointer-events-none fixed inset-0 z-20 overflow-hidden${romantic ? ' pink-theme' : ''}`}
+      data-pink-theme={romantic ? 'true' : undefined}
+      aria-hidden={false}
+    >
       <style>{`
         @keyframes eo-love-float-kf {
           0% { transform: translateY(12vh) rotate(-8deg) scale(0.8); opacity: 0; }
@@ -53,7 +57,7 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
         className="eo-love-glow absolute inset-0"
         style={{
           background: romantic
-            ? 'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(255,143,177,0.18), transparent 60%), radial-gradient(ellipse 120% 70% at 50% 115%, rgba(244,114,182,0.14), transparent 65%)'
+            ? 'radial-gradient(ellipse 90% 55% at 50% 0%, var(--pink-rose-glow, rgba(244,114,182,0.24)), transparent 60%), radial-gradient(ellipse 120% 70% at 50% 115%, rgba(251,207,232,0.18), transparent 65%)'
             : 'radial-gradient(ellipse 90% 55% at 50% 0%, rgba(240,205,140,0.20), transparent 60%), radial-gradient(ellipse 120% 70% at 50% 115%, rgba(64,160,150,0.16), transparent 65%)',
         }}
       />
@@ -72,7 +76,7 @@ export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language
             ['--eo-love-o' as string]: h.opacity,
           }}
           viewBox="0 0 24 24"
-          fill={accent}
+          fill={romantic && i % 3 === 0 ? 'var(--pink-blush, #fbcfe8)' : accent}
           aria-hidden="true"
         >
           <path d="M12 21s-7.5-4.9-10-9.3C.4 8.6 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.4 5c3.4 0 5.3 3.6 3.7 6.7C19.5 16.1 12 21 12 21z" transform="scale(0.92) translate(1,0)" />
