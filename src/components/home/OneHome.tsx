@@ -48,7 +48,7 @@ export const OneHome: React.FC<Props> = ({
 }) => {
   // 001/002 专属 3D 散步伴侣 + 002 专属粉色庭院与粉色导航
   const companionEdition = getCompanionEdition(currentUser?.memberNumber);
-  const pinkTheme = companionEdition?.id === 'chengcheng';
+  const pinkTheme = false; // 用户要求去掉 002 粉色主题，改回原样
   const [studyBoardOpen, setStudyBoardOpen] = useState(false);
   const convUnread = conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0);
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
