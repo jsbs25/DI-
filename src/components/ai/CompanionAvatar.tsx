@@ -51,8 +51,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
 
   useEffect(() => {
     if (!behaviorActive || behavior === 'studying') return;
-    const ms = behavior === 'walking' ? 300 : 380;
-    const t = window.setInterval(() => setActFrame((f) => (f + 1) % 2), ms);
+    // 走路四步循环（左脚-并拢-右脚-并拢）像真人迈步；跳舞双帧
+    const ms = behavior === 'walking' ? 220 : 380;
+    const total = behavior === 'walking' ? 4 : 2;
+    const t = window.setInterval(() => setActFrame((f) => (f + 1) % total), ms);
     return () => window.clearInterval(t);
   }, [behaviorActive, behavior]);
   const faceRef = useRef<FaceFrame>('neutral');
@@ -154,7 +156,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             : 'eo-alive-idle';
   const activityFrames: string[] =
     behavior === 'walking'
-      ? [edition.activitySrcs.walkA, edition.activitySrcs.walkB]
+      ? [edition.activitySrcs.walkA, edition.activitySrcs.walkMid, edition.activitySrcs.walkB, edition.activitySrcs.walkMid]
       : behavior === 'dancing'
         ? [edition.activitySrcs.danceA, edition.activitySrcs.danceB]
         : [edition.activitySrcs.study];
@@ -200,8 +202,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           60% { transform: translateY(0.6%) scale(0.99, 1.015); }
         }
         @keyframes eo-alive-walk-kf {
-          0%, 100% { transform: translateY(0) rotate(-3.4deg); }
-          50% { transform: translateY(-6%) rotate(3.4deg); }
+          0%, 100% { transform: translateY(0) rotate(-0.8deg); }
+          50% { transform: translateY(-2.5%) rotate(0.8deg); }
         }
         @keyframes eo-alive-sleep-kf {
           0%, 100% { transform: scale(1, 1); }
@@ -233,7 +235,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         }
         .eo-alive-idle { animation: eo-alive-idle-kf 5.5s ease-in-out infinite; }
         .eo-alive-talk { animation: eo-alive-talk-kf 0.8s ease-in-out infinite; }
-        .eo-alive-walk { animation: eo-alive-walk-kf 0.6s ease-in-out infinite; }
+        .eo-alive-walk { animation: eo-alive-walk-kf 0.88s ease-in-out infinite; }
         .eo-alive-sleep { animation: eo-alive-sleep-kf 3.8s ease-in-out infinite; }
         .eo-alive-eat { animation: eo-alive-eat-kf 1.1s ease-in-out infinite; }
         .eo-alive-dance { animation: eo-alive-dance-kf 0.76s ease-in-out infinite; }
