@@ -127,7 +127,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           title={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
           className="group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 transition-transform duration-150 cursor-pointer active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60"
         >
-          <span className="block -mt-3 overflow-hidden rounded-full bg-white shadow-[0_8px_22px_rgba(3,10,24,0.5)] ring-2 ring-white/90 transition-transform duration-200 group-hover:scale-[1.06]">
+          <span className="block -mt-3 transition-transform duration-200 group-hover:scale-[1.06]">
             {companionEdition ? (
               <CompanionAvatar edition={companionEdition} size={44} phase={aiPhase} />
             ) : (
