@@ -213,8 +213,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const headerSurface = isGardenHome
     ? isGardenDay
-      ? 'border-b border-sky-300/20 bg-[#061122]/88 text-[#eef6ff] backdrop-blur-md'
-      : 'border-b border-sky-300/18 bg-[#050c1a]/90 text-[#eef6ff] backdrop-blur-md'
+      ? 'border-b border-sky-300/20 bg-[#061122]/95 text-[#eef6ff]'
+      : 'border-b border-sky-300/18 bg-[#050c1a]/96 text-[#eef6ff]'
     : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd]/76 dark:bg-[#061020]/68 backdrop-blur-2xl text-[#0b192c] dark:text-[#eef6ff]';
 
   const navItemHover = isGardenHome
@@ -235,7 +235,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Unified Floating Cool Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
         className={`fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[var(--one-safe-top)] ${headerSurface}`}
-        style={{ WebkitBackdropFilter: 'blur(12px)' }}
+        style={{ WebkitBackdropFilter: isGardenHome ? 'none' : 'blur(12px)' }}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5">
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}

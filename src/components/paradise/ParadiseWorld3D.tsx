@@ -1512,7 +1512,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       <button
         type="button"
         onClick={() => setControlsOpen((o) => !o)}
-        className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 text-[12px] sm:text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${inlineHoverCls}`}
+        className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 text-[13px] sm:text-[14px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${inlineHoverCls}`}
         title={isZh ? '实时定位、昼夜与天气控制' : 'Live location, daylight & weather'}
       >
         <WeatherGlyph className="h-3.5 w-3.5 shrink-0 text-sky-300" />
