@@ -1738,7 +1738,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               aria-label={isZh ? `和${plaqueCompanion.name}聊天` : `Chat with ${plaqueCompanion.nameEn}`}
               title={isZh ? `点我和${plaqueCompanion.name}聊天` : `Tap to chat with ${plaqueCompanion.nameEn}`}
             >
-              <CompanionAvatar edition={plaqueCompanion} size={88} />
+              <CompanionAvatar edition={plaqueCompanion} size={70} />
             </button>
           )}
         </div>
