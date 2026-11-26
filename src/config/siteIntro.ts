@@ -5,10 +5,10 @@
 export const siteIntro = {
   // 钥匙码价格（留空 = 显示「联系获取」）
   prices: {
-    month1: '',
-    month2: '',
-    month3: '',
-    year: '',
+    month1: '¥20',
+    month2: '¥40',
+    month3: '¥60',
+    year: '¥240',
   },
   // 如何获取钥匙码（留空 = 显示「联系站长获取」）
   howToGet: '',
