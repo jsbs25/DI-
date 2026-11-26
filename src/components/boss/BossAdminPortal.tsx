@@ -176,6 +176,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [keyCount, setKeyCount] = useState<number>(1);
   const [keyNote, setKeyNote] = useState('');
   const [creatingKey, setCreatingKey] = useState(false);
+  const [fixedSettings, setFixedSettings] = useState({ code1: '', code2: '', password: '', welcome1: '', welcome2: '' });
+  const [savingFixed, setSavingFixed] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
 
@@ -229,6 +231,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const res = await fetch('/api/boss/keys');
           const data = await res.json();
           if (res.ok && data?.success) setKeys(data.keys || []);
+          const fres = await fetch('/api/boss/fixed-accounts');
+          const fdata = await fres.json().catch(() => ({}));
+          if (fres.ok && fdata?.success && fdata.settings) setFixedSettings(fdata.settings);
         } else if (targetSection === 'users') {
           const res = await fetch('/api/boss/users');
           const data = await res.json();
@@ -283,6 +288,31 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       window.setTimeout(() => setCopiedId((prev) => (prev === labelId ? null : prev)), 2000);
     } catch {
       flashBanner('err', L('剪贴板复制失败，请手动选中复制。', 'Clipboard copy failed.'));
+    }
+  };
+
+  const handleSaveFixedAccounts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingFixed) return;
+    setSavingFixed(true);
+    try {
+      const res = await fetch('/api/boss/fixed-accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fixedSettings),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        if (data.settings) setFixedSettings(data.settings);
+        flashBanner('ok', L('固定账号设置已保存，001/002 立即生效。', 'Fixed account settings saved and active.'));
+        await loadSectionData('keys');
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingFixed(false);
     }
   };
 
@@ -970,6 +1000,43 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                     {L('签发 1月 / 2月 / 3月 / 1年解锁钥匙码，支持批量生成、续期、吊销与绑定成员查看。', 'Mint, extend, revoke and track access keys bound to standard member accounts.')}
                   </p>
                 </div>
+
+                {/* Fixed Accounts 001/002 */}
+                <form onSubmit={handleSaveFixedAccounts} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('固定账号 001 / 002（永久定制）', 'Fixed Accounts 001 / 002')}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('001 是你的账号（晓晓），002 是妻子的账号（成成）。填好解锁码和密码保存后立即生效，不用改服务器配置。欢迎语用 | 分隔多句，002 会在解锁后全屏轮播。', '001 is yours (Xiaoxiao), 002 is your wife’s (Chengcheng). Save to activate instantly. Separate welcome phrases with |.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('001 解锁码（你的）', '001 Unlock Code')}</span>
+                      <input type="text" value={fixedSettings.code1} onChange={(e) => setFixedSettings({ ...fixedSettings, code1: e.target.value })} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('002 解锁码（妻子的）', '002 Unlock Code')}</span>
+                      <input type="text" value={fixedSettings.code2} onChange={(e) => setFixedSettings({ ...fixedSettings, code2: e.target.value })} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('两个账号的密码', 'Shared Password')}</span>
+                      <input type="text" value={fixedSettings.password} onChange={(e) => setFixedSettings({ ...fixedSettings, password: e.target.value })} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('001 欢迎语（选填，| 分隔）', '001 Welcome (optional)')}</span>
+                      <input type="text" value={fixedSettings.welcome1} onChange={(e) => setFixedSettings({ ...fixedSettings, welcome1: e.target.value })} className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('002 爱情句欢迎语（| 分隔）', '002 Love Phrases')}</span>
+                      <input type="text" value={fixedSettings.welcome2} onChange={(e) => setFixedSettings({ ...fixedSettings, welcome2: e.target.value })} placeholder={L('例如：某某我爱你|一生一世都是你', 'e.g. I love you|Forever yours')} className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingFixed} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingFixed ? L('保存中…', 'Saving…') : L('保存固定账号设置', 'Save Fixed Accounts')}
+                  </button>
+                </form>
 
                 {/* Batch Mint Form */}
                 <form

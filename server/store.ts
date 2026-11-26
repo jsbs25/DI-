@@ -691,6 +691,10 @@ class DataStore {
   loginFailures: Record<string, { count: number; lockedUntil?: number; lastAt: number }> = {};
   bossRecovery: { hash: string; salt: string; hint: string; updatedAt: string } | null = null;
   bossPasswordRevision: string = '';
+  // 固定账号 001/002 配置（Boss 后台填写，存服务器数据文件；环境变量优先）
+  fixedAccountSettings: { code1: string; code2: string; password: string; welcome1: string; welcome2: string } = {
+    code1: '', code2: '', password: '', welcome1: '', welcome2: '',
+  };
 
   // Notifications & preferences
   notifications: any[] = [];
@@ -825,6 +829,7 @@ class DataStore {
       accessKeys: this.accessKeys,
       bossRecovery: this.bossRecovery,
       bossPasswordRevision: this.bossPasswordRevision,
+      fixedAccountSettings: this.fixedAccountSettings,
       lastSavedAt: new Date().toISOString()
     };
 
@@ -971,6 +976,16 @@ class DataStore {
             }
           : null;
       this.bossPasswordRevision = typeof data.bossPasswordRevision === 'string' ? data.bossPasswordRevision : '';
+      const fas = (data as any).fixedAccountSettings;
+      if (fas && typeof fas === 'object') {
+        this.fixedAccountSettings = {
+          code1: String(fas.code1 || ''),
+          code2: String(fas.code2 || ''),
+          password: String(fas.password || ''),
+          welcome1: String(fas.welcome1 || ''),
+          welcome2: String(fas.welcome2 || ''),
+        };
+      }
 
       const purged = this.purgeVirtualAndTestAccounts();
       const bossPwdMigrated = this.ensureBossPasswordRevision();
@@ -1666,10 +1681,40 @@ class DataStore {
     }
   }
 
-  // 固定账号种子：解锁码只从环境变量读取（EARTH_ONE_FIXED1_CODE / EARTH_ONE_FIXED2_CODE），
-  // 密码 EARTH_ONE_FIXED_PASSWORD；未配置则不创建。001=晓晓（用户），002=成成（妻子）。
-  private ensureFixedAccounts() {
+  // 固定账号配置：环境变量优先，其次 Boss 后台填写的设置（存服务器数据文件）。
+  fixedAccountConfig() {
     const env = fixedAccountEnv();
+    const st = this.fixedAccountSettings;
+    return {
+      code1: env.code1 || st.code1.trim(),
+      code2: env.code2 || st.code2.trim(),
+      password: env.password || st.password.trim(),
+      welcome1: env.welcome1.length ? env.welcome1 : splitEnvPhrases(st.welcome1),
+      welcome2: env.welcome2.length ? env.welcome2 : splitEnvPhrases(st.welcome2),
+    };
+  }
+
+  getFixedAccountSettings() {
+    return { ...this.fixedAccountSettings };
+  }
+
+  setFixedAccountSettings(partial: Partial<{ code1: string; code2: string; password: string; welcome1: string; welcome2: string }>) {
+    const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+    const next = { ...this.fixedAccountSettings };
+    const c1 = clean(partial.code1, 64); if (c1 !== undefined) next.code1 = c1;
+    const c2 = clean(partial.code2, 64); if (c2 !== undefined) next.code2 = c2;
+    const pw = clean(partial.password, 64); if (pw !== undefined) next.password = pw;
+    const w1 = clean(partial.welcome1, 600); if (w1 !== undefined) next.welcome1 = w1;
+    const w2 = clean(partial.welcome2, 600); if (w2 !== undefined) next.welcome2 = w2;
+    this.fixedAccountSettings = next;
+    this.persist();
+    this.ensureFixedAccounts();
+    return this.getFixedAccountSettings();
+  }
+
+  // 固定账号种子：解锁码来自环境变量或 Boss 后台设置，未配置则不创建。001=晓晓（用户），002=成成（妻子）。
+  private ensureFixedAccounts() {
+    const env = this.fixedAccountConfig();
     const specs = [
       { code: env.code1, memberNumber: '00001', welcome: env.welcome1, note: '固定账号 001' },
       { code: env.code2, memberNumber: '00002', welcome: env.welcome2.length ? env.welcome2 : DEFAULT_FIXED2_WELCOME, note: '固定账号 002' },
@@ -1677,7 +1722,12 @@ class DataStore {
     let changed = false;
     for (const spec of specs) {
       if (!spec.code) continue;
-      let key = this.accessKeys.find(k => normalizeKeyCode(k.code) === normalizeKeyCode(spec.code));
+      let key = this.accessKeys.find(k => k.fixedMemberNumber === spec.memberNumber)
+        || this.accessKeys.find(k => normalizeKeyCode(k.code) === normalizeKeyCode(spec.code));
+      if (key && normalizeKeyCode(key.code) !== normalizeKeyCode(spec.code)) {
+        key.code = spec.code;
+        changed = true;
+      }
       if (!key) {
         key = {
           id: `key_fixed_${spec.memberNumber}`,
@@ -2751,7 +2801,7 @@ class DataStore {
 
     // 固定账号：解锁码之外还要输入固定密码
     if (key.requiresPassword) {
-      const expected = fixedAccountEnv().password;
+      const expected = this.fixedAccountConfig().password;
       if (!expected) {
         throw new Error('该固定账号尚未配置密码，请联系 Boss。');
       }

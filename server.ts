@@ -860,6 +860,28 @@ app.post('/api/boss/keys/:id/extend', async (req, res) => {
 // -------------------------------------------------------------
 // 1B. BOSS MANAGEMENT BACKEND ROUTES (strictly Boss 3218884729 only)
 // -------------------------------------------------------------
+app.get('/api/boss/fixed-accounts', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getFixedAccountSettings() });
+});
+
+app.post('/api/boss/fixed-accounts', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setFixedAccountSettings(req.body || {});
+      store.addAudit(boss.id, 'fixed_accounts_update', '001/002 fixed account settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
 app.get('/api/boss/overview', (req, res) => {
   const boss = requireBossUser(req, res);
   if (!boss) return;
