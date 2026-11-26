@@ -6528,7 +6528,8 @@ app.post('/api/ai/tts', async (req, res) => {
   const hasExplicitLanguageVoice =
     String(speechModule || '') === 'language' &&
     ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName);
-  if (false && !hasExplicitLanguageVoice && fishCfg.apiKey && fishCfg.voiceId) {
+  const useFishVoice: boolean = false;
+  if (useFishVoice && !hasExplicitLanguageVoice && fishCfg.apiKey && fishCfg.voiceId) {
     const fishCacheKey = `fish:${fishCfg.voiceId}:${cleanText}`;
     const fishCached = geminiTtsWavCache.get(fishCacheKey);
     if (fishCached) {
