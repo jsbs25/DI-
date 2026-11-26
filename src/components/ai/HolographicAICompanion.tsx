@@ -1510,15 +1510,27 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     launch();
   }, [appendEntry, isZh, runCompanionTurnApi, speakFallbackReply, stopAllOutputImmediately]);
 
-  // 点牌子上的伴侣：直接开语音对话（头像在 HUD 里说话，牌面同步聊天记录）
+  // 点牌子上的伴侣：开/关语音对话（牌面同步聊天记录，伴侣头像同步口型）
   useEffect(() => {
     const onOpenVoice = () => {
-      void startLiveVoiceSession();
+      if (voiceActiveRef.current) {
+        stopVoiceSession();
+        setHudOpen(false);
+      } else {
+        void startLiveVoiceSession();
+      }
     };
     window.addEventListener('one-open-live-companion-voice', onOpenVoice);
     return () => window.removeEventListener('one-open-live-companion-voice', onOpenVoice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 把说话状态同步给挂在牌子上的伴侣头像（口型/聆听/思考）
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('one-companion-phase', {
+      detail: { phase: phase === 'connecting' ? 'thinking' : phase === 'error' ? 'idle' : phase },
+    }));
+  }, [phase]);
 
   // 庭院里对话时，把最近几条同步到学习牌牌面上显示
   useEffect(() => {
@@ -2410,7 +2422,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </div>
           )}
       {/* Scene-Integrated Floating Sakura Lantern / Botanical Medallion AI Launcher */}
-      {showLauncher && (
+      {showLauncher && !(isGardenHome && companionEdition) && (
         placement === 'center-bottom' ? (
           <div
             id="globe-ai-launcher"

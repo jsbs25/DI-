@@ -1214,6 +1214,30 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           el.style.opacity = '1';
           el.style.pointerEvents = 'auto';
         }
+        // 唯一的悬浮 AI：挂在学习牌屋檐上（投影跟随，挂点在牌子前檐）
+        const pcEl = plaqueCompanionRef.current;
+        if (pcEl) {
+          tmpKeyWorld.set(0.0, 4.62, 8.78);
+          tmpKeyWorld.project(camera);
+          if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
+            pcEl.style.opacity = '0';
+            pcEl.style.pointerEvents = 'none';
+          } else {
+            const rawX = (tmpKeyWorld.x * 0.5 + 0.5) * vw;
+            const rawY = (-tmpKeyWorld.y * 0.5 + 0.5) * vh;
+            const inFrame = rawX > -20 && rawX < vw + 20 && rawY > topEdge - 24 && rawY < botEdge + 24;
+            if (!inFrame) {
+              pcEl.style.opacity = '0';
+              pcEl.style.pointerEvents = 'none';
+            } else {
+              const clampedX = Math.max(padX, Math.min(vw - padX, rawX));
+              const clampedY = Math.max(topEdge, Math.min(botEdge, rawY));
+              pcEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, 0)`;
+              pcEl.style.opacity = '1';
+              pcEl.style.pointerEvents = 'auto';
+            }
+          }
+        }
 
       }
 
@@ -1511,6 +1535,26 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     };
   }, []);
 
+  const [plaquePhase, setPlaquePhase] = useState<string>('idle');
+  useEffect(() => {
+    const onPhase = (e: Event) => {
+      const p = (e as CustomEvent<{ phase?: string }>).detail?.phase;
+      if (p) setPlaquePhase(p);
+    };
+    window.addEventListener('one-companion-phase', onPhase);
+    return () => window.removeEventListener('one-companion-phase', onPhase);
+  }, []);
+
+  const [plaquePhase, setPlaquePhase] = useState<string>('idle');
+  useEffect(() => {
+    const onPhase = (e: Event) => {
+      const p = (e as CustomEvent<{ phase?: string }>).detail?.phase;
+      if (p) setPlaquePhase(p);
+    };
+    window.addEventListener('one-companion-phase', onPhase);
+    return () => window.removeEventListener('one-companion-phase', onPhase);
+  }, []);
+
   // 牌面聊天记录：语音对话进行时牌子玻璃上显示最近对话，结束恢复学习成绩
   useEffect(() => {
     const onPlaqueChat = (e: Event) => {
@@ -1689,6 +1733,23 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               </button>
             );
           })}
+          {plaqueCompanion && (
+            <button
+              ref={plaqueCompanionRef}
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'))}
+              style={{ opacity: 0 }}
+              className="pointer-events-none absolute left-0 top-0 cursor-pointer transition-[opacity] duration-200 active:scale-[0.96]"
+              aria-label={isZh ? `和${plaqueCompanion.name}聊天` : `Chat with ${plaqueCompanion.nameEn}`}
+              title={isZh ? `点我和${plaqueCompanion.name}聊天` : `Tap to chat with ${plaqueCompanion.nameEn}`}
+            >
+              <span className="eo-hang-sway block">
+                <span aria-hidden="true" className="mx-auto block h-5 w-px bg-white/55" />
+                <CompanionAvatar edition={plaqueCompanion} size={76} phase={plaquePhase} />
+              </span>
+            </button>
+          )}
+          <style>{`@keyframes eo-hang-sway-kf { 0%,100% { transform: rotate(2.6deg); } 50% { transform: rotate(-2.6deg); } } .eo-hang-sway { transform-origin: 50% 0; animation: eo-hang-sway-kf 3.6s ease-in-out infinite; }`}</style>
 
         </div>
       )}
