@@ -17,7 +17,7 @@ export const MobileTabBar: React.FC<Props> = ({ currentTab, onSelectTab, lang, h
   return (
     <nav
       aria-label={lang === 'en' ? 'Primary navigation' : '主导航'}
-      className="lg:hidden fixed inset-x-0 bottom-0 z-[55] px-3 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1 pointer-events-none"
+      className="lg:hidden fixed inset-x-0 bottom-0 z-[55] px-3 pb-[max(0.45rem,var(--one-safe-bottom))] pt-1 pointer-events-none"
     >
       <div
         className="pointer-events-auto mx-auto grid max-w-[560px] grid-cols-5 items-end rounded-[24px] border border-sky-300/18 bg-[#061020]/78 px-1.5 py-1.5 shadow-[0_12px_36px_rgba(2,8,22,0.45)] backdrop-blur-2xl"

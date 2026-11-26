@@ -284,8 +284,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         ? '#1e4f94'
         : '#091322'
       : isGardenDayTheme
-        ? '#f7f4ec'
-        : '#0e1620';
+        ? '#0c1b30'
+        : '#091322';
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     const prevMetaValues = metaTags.map((m) => m.getAttribute('content'));
     metaTags.forEach((m) => m.setAttribute('content', barColor));
@@ -1682,7 +1682,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       {!immersive && navbarCenterSlot
         ? createPortal(topCenterNavControl, navbarCenterSlot)
         : (
-          <div className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(0.5rem,env(safe-area-inset-top))] z-[56] flex flex-col items-center">
+          <div className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[max(0.5rem,var(--one-safe-top))] z-[56] flex flex-col items-center">
             <div className="pointer-events-auto">{topCenterNavControl}</div>
           </div>
         )}
@@ -1692,8 +1692,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <div
           className={`fixed left-1/2 -translate-x-1/2 z-[58] pointer-events-auto w-[min(92vw,372px)] max-h-[calc(100dvh-10.5rem)] overflow-y-auto overscroll-contain rounded-2xl border p-3.5 text-xs transition-colors ${
             immersive
-              ? 'top-[calc(3.2rem+env(safe-area-inset-top))]'
-              : 'top-[calc(3.55rem+env(safe-area-inset-top))] sm:top-[calc(3.8rem+env(safe-area-inset-top))]'
+              ? 'top-[calc(3.2rem+var(--one-safe-top))]'
+              : 'top-[calc(3.55rem+var(--one-safe-top))] sm:top-[calc(3.8rem+var(--one-safe-top))]'
           } ${dockShellCls}`}
           style={{ WebkitBackdropFilter: 'blur(20px)' }}
         >

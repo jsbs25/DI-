@@ -46,7 +46,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   return (
     <nav
       aria-label={lang === 'zh' ? '底部主导航' : 'Bottom primary navigation'}
-      className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none px-3 pb-[max(0.55rem,env(safe-area-inset-bottom))] pt-1 sm:px-6 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none px-3 pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:px-6 sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
     >
       <div
         className="pointer-events-auto mx-auto grid w-full max-w-[440px] grid-cols-4 items-center rounded-[24px] border border-sky-300/22 bg-[#061020]/70 px-2 py-1 text-slate-100 shadow-[0_14px_40px_rgba(2,8,22,0.58),inset_0_1px_0_rgba(186,230,253,0.16)] backdrop-blur-2xl"

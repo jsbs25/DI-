@@ -2684,7 +2684,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ===================================================================== */}
       {/* REFINED APPLE-STYLE LIBRARY HEADER                                    */}
       {/* ===================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[var(--one-safe-top)]">
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           {/* Left: Back to Main Interface + Wordmark */}
           <div className="flex min-w-0 shrink-0 items-center gap-2.5">

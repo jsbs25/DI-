@@ -3823,7 +3823,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         const callerAvatar = callerUser?.avatar || '/earth-one-icon.png?v=duyi';
         const isVideoInvite = incomingCall.kind === 'video';
         return (
-          <div className="fixed inset-x-3 top-14 sm:top-20 sm:left-auto sm:right-6 sm:w-[400px] z-[85] rounded-2xl border border-cyan-400/30 bg-[#071020]/95 p-4 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl space-y-3">
+          <div className="fixed inset-x-3 top-[calc(3.5rem+var(--one-safe-top))] sm:top-[calc(4.5rem+var(--one-safe-top))] sm:left-auto sm:right-6 sm:w-[400px] z-[85] rounded-2xl border border-cyan-400/30 bg-[#071020]/95 p-4 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85)] backdrop-blur-xl space-y-3">
             <div className="flex items-center gap-3">
               <img src={callerAvatar} alt={callerName} className="w-12 h-12 rounded-full object-cover ring-2 ring-cyan-400/50 shrink-0" />
               <div className="min-w-0 flex-1">
@@ -3918,7 +3918,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {persistentAudioRenderers}
               <div
                 onPointerDown={() => { void unlockCallAudioContext(); }}
-                className="fixed top-16 right-3 sm:top-20 sm:right-5 z-[90] rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/95 px-3 py-2 shadow-xl backdrop-blur-xl flex items-center gap-2.5"
+                className="fixed top-[calc(3.75rem+var(--one-safe-top))] right-3 sm:top-[calc(4.5rem+var(--one-safe-top))] sm:right-5 z-[90] rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/95 px-3 py-2 shadow-xl backdrop-blur-xl flex items-center gap-2.5"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />

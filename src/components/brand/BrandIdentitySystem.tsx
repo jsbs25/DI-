@@ -195,7 +195,7 @@ export const BrandIdentitySystem: React.FC<BrandIdentitySystemProps> = ({ lang, 
     <div className="min-h-screen bg-[#0B0C0E] text-[#F7F5F0] pb-24">
       {/* Museum / Institutional Editorial Header */}
       <div className="border-b border-white/10 bg-[#0B0C0E]/95">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 pt-8 pb-6">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 pt-[calc(var(--one-safe-top)+1.5rem)] pb-6">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#A7ADB6] tracking-wider">

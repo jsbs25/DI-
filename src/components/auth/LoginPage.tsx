@@ -102,6 +102,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const isBossMode = isBossTriggerInput(unlockCode);
 
   useEffect(() => {
+    const bgColor = isBossMode
+      ? isLight ? '#F4F6F9' : '#06070B'
+      : isLight ? '#EEF6FD' : '#040b18';
+    const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+    metaTags.forEach((m) => m.setAttribute('content', bgColor));
+    document.documentElement.style.backgroundColor = bgColor;
+    document.body.style.backgroundColor = bgColor;
+  }, [isLight, isBossMode]);
+
+  useEffect(() => {
     let active = true;
     fetch('/api/auth/status')
       .then((r) => r.json())
@@ -480,7 +490,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       <div
         data-testid="boss-login-view"
         data-theme={activeTheme}
-        className={`relative min-h-[100dvh] w-full overflow-x-clip flex flex-col justify-between transition-colors duration-300 ${
+        className={`relative min-h-screen min-h-[100lvh] w-full overflow-x-clip flex flex-col justify-between transition-colors duration-300 ${
           isLight ? 'bg-[#F4F6F9] text-slate-900' : 'bg-[#06070B] text-slate-100'
         } ${isTransitioning ? 'opacity-0 scale-[1.01]' : 'opacity-100'}`}
       >
@@ -496,7 +506,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
         {/* Minimal Sovereign Console Top Header */}
         <header
-          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 py-4 backdrop-blur-md sm:px-6 ${
+          className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 pt-[calc(var(--one-safe-top)+0.75rem)] pb-3.5 backdrop-blur-md sm:px-6 ${
             isLight
               ? 'border-slate-200 bg-white/88'
               : 'border-slate-800/80 bg-[#06070B]/85'
@@ -1036,7 +1046,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         </main>
 
         <footer
-          className={`relative z-10 border-t px-6 py-3 text-center text-[11px] ${
+          className={`relative z-10 border-t px-6 pt-3 pb-[calc(var(--one-safe-bottom)+0.75rem)] text-center text-[11px] ${
             isLight
               ? 'border-slate-200 text-slate-500 bg-white/75'
               : 'border-slate-800/70 text-slate-500'
@@ -1055,7 +1065,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     <div
       data-testid="standard-login-view"
       data-theme={activeTheme}
-      className={`relative min-h-[100dvh] w-full overflow-x-clip flex items-center justify-center p-4 sm:p-6 transition-colors duration-300 ${
+      className={`relative min-h-screen min-h-[100lvh] w-full overflow-x-clip flex items-center justify-center px-4 sm:px-6 pt-[calc(var(--one-safe-top)+4rem)] pb-[calc(var(--one-safe-bottom)+2rem)] transition-colors duration-300 ${
         isLight ? 'bg-[#EEF6FD] text-slate-900' : 'bg-[#040b18] text-slate-100'
       } ${isTransitioning ? 'opacity-0 scale-[1.02]' : 'opacity-100'}`}
     >
@@ -1069,7 +1079,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         }}
       />
 
-      <div className="fixed top-4 right-4 z-30 flex items-center gap-2">
+      <div className="fixed right-4 top-[calc(var(--one-safe-top)+0.75rem)] z-30 flex items-center gap-2">
         <button
           type="button"
           data-testid="login-theme-toggle"

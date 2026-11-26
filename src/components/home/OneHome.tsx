@@ -49,7 +49,7 @@ export const OneHome: React.FC<Props> = ({
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
 
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#0a1320]">
+    <main className="relative h-[var(--one-vvh,100dvh)] min-h-[100lvh] w-full overflow-hidden bg-[#0a1320]">
       <div className="absolute inset-0 h-full w-full overflow-hidden">
         <ParadiseWorld3D
           lang={lang}

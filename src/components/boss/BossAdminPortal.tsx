@@ -711,7 +711,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       {/* Mobile Drawer Sidebar */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className={`w-64 shrink-0 border-r ${t.railBorder} ${t.rail}`}>{renderSidebarContent()}</div>
+          <div className={`w-64 shrink-0 border-r pt-[var(--one-safe-top)] pb-[var(--one-safe-bottom)] ${t.railBorder} ${t.rail}`}>{renderSidebarContent()}</div>
           <div className="flex-1 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
         </div>
       )}
@@ -719,8 +719,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       {/* Main Content Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Clean 3-Zone Top Bar */}
-        <header className={`sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b px-4 backdrop-blur-md sm:px-6 ${t.topbar}`}>
-          <div className="flex items-center gap-3 min-w-0">
+        <header className={`sticky top-0 z-30 flex min-h-14 items-center justify-between gap-4 border-b px-4 pt-[var(--one-safe-top)] backdrop-blur-md sm:px-6 ${t.topbar}`}>
+          <div className="flex h-14 items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
