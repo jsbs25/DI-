@@ -2028,44 +2028,62 @@ export function createParadiseArchitecture(
   sbLowerGoldBar.position.set(0, 0.9, 0);
   studyBoardGroup.add(sbLowerGoldBar);
 
-  // 9c. Monumental Double-Beveled Smart Display Frame (angled subtly toward Overlook camera for razor-sharp reading)
+  // 9c. Open Architectural Crystal-Glass Holographic Display Frame (see-through pavilion aperture matching surrounding houses)
   const sbBoardW = 3.92;
   const sbBoardH = 2.4;
   const sbBoardY = 2.18;
 
   const sbDisplayTiltGroup = new THREE.Group();
   sbDisplayTiltGroup.position.set(0, sbBoardY, 0.04);
-  sbDisplayTiltGroup.rotation.x = -0.11; // ~6.3° upward tilt eliminates grazing-angle blur from Overlook
+  sbDisplayTiltGroup.rotation.x = -0.09; // Subtle upward angle for crisp viewing from Overlook
   studyBoardGroup.add(sbDisplayTiltGroup);
 
-  const sbOuterHousing = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(sbBoardW + 0.16, sbBoardH + 0.16, 0.22)),
-    commObsidianMat
-  );
-  sbOuterHousing.castShadow = quality.enableShadows;
-  sbOuterHousing.receiveShadow = quality.enableShadows;
-  sbDisplayTiltGroup.add(sbOuterHousing);
-
-  // Chamfered brushed champagne-gold bezel rails framing the live smart display
-  const sbBezelH = trackGeo(new THREE.BoxGeometry(sbBoardW + 0.08, 0.06, 0.245));
-  const sbBezelV = trackGeo(new THREE.BoxGeometry(0.06, sbBoardH + 0.08, 0.245));
+  // Slim chamfered brushed champagne-gold glass-clamp rails (open center so real garden & sky shine right through)
+  const sbBezelH = trackGeo(new THREE.BoxGeometry(sbBoardW + 0.08, 0.052, 0.056));
+  const sbBezelV = trackGeo(new THREE.BoxGeometry(0.052, sbBoardH + 0.08, 0.056));
   const sbTopBezel = new THREE.Mesh(sbBezelH, sbGoldMat);
-  sbTopBezel.position.set(0, sbBoardH * 0.5 + 0.025, 0.01);
+  sbTopBezel.position.set(0, sbBoardH * 0.5 + 0.026, 0);
   const sbBotBezel = new THREE.Mesh(sbBezelH, sbGoldMat);
-  sbBotBezel.position.set(0, -(sbBoardH * 0.5 + 0.025), 0.01);
+  sbBotBezel.position.set(0, -(sbBoardH * 0.5 + 0.026), 0);
   const sbLeftBezel = new THREE.Mesh(sbBezelV, sbGoldMat);
-  sbLeftBezel.position.set(-(sbBoardW * 0.5 + 0.025), 0, 0.01);
+  sbLeftBezel.position.set(-(sbBoardW * 0.5 + 0.026), 0, 0);
   const sbRightBezel = new THREE.Mesh(sbBezelV, sbGoldMat);
-  sbRightBezel.position.set(sbBoardW * 0.5 + 0.025, 0, 0.01);
+  sbRightBezel.position.set(sbBoardW * 0.5 + 0.026, 0, 0);
   sbDisplayTiltGroup.add(sbTopBezel, sbBotBezel, sbLeftBezel, sbRightBezel);
 
-  // Rear architectural titanium vertical louver fins (clean 360° orbit craftsmanship)
-  const sbBackFinGeo = trackGeo(new THREE.BoxGeometry(0.06, sbBoardH - 0.18, 0.045));
-  for (let i = -5; i <= 5; i++) {
-    const fin = new THREE.Mesh(sbBackFinGeo, i % 2 === 0 ? commTitaniumMat : sbGoldMat);
-    fin.position.set(i * 0.34, 0, -0.125);
-    sbDisplayTiltGroup.add(fin);
-  }
+  // Subtle holographic optical emitter strip along bottom & top rails + faint additive light veil
+  const sbHoloEmitterMat = new THREE.MeshStandardMaterial({
+    color: 0xbae6fd,
+    emissive: new THREE.Color(0x7dd3fc),
+    emissiveIntensity: 0.9,
+    roughness: 0.2,
+    metalness: 0.1,
+  });
+  materials.push(sbHoloEmitterMat);
+
+  const sbHoloBarGeo = trackGeo(new THREE.BoxGeometry(sbBoardW - 0.12, 0.018, 0.024));
+  const sbBotHoloBar = new THREE.Mesh(sbHoloBarGeo, sbHoloEmitterMat);
+  sbBotHoloBar.position.set(0, -sbBoardH * 0.5 + 0.012, 0);
+  const sbTopHoloBar = new THREE.Mesh(sbHoloBarGeo, sbHoloEmitterMat);
+  sbTopHoloBar.position.set(0, sbBoardH * 0.5 - 0.012, 0);
+  sbDisplayTiltGroup.add(sbBotHoloBar, sbTopHoloBar);
+
+  const sbHoloVeilMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.075,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  materials.push(sbHoloVeilMat);
+  const sbHoloVeil = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(sbBoardW - 0.04, sbBoardH - 0.04)),
+    sbHoloVeilMat
+  );
+  sbHoloVeil.position.set(0, 0, -0.008);
+  sbDisplayTiltGroup.add(sbHoloVeil);
 
   // 9d. Sweeping Concave Architectural Pavilion Canopy Roof matching surrounding houses
   const sbCanopyBaseY = 3.58;
@@ -2110,7 +2128,7 @@ export function createParadiseArchitecture(
   sbCrownFinial.position.set(0, sbCanopyBaseY + 0.73, 0);
   studyBoardGroup.add(sbCrownFinial);
 
-  // Warm recessed soffit wash bar under the front eave illuminating the smart screen
+  // Warm recessed soffit wash bar under the front eave illuminating the glass pavilion
   const sbSoffitLightBar = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(3.84, 0.032, 0.045)),
     sbGoldGlowMat
@@ -2143,12 +2161,12 @@ export function createParadiseArchitecture(
     studyBoardGroup.add(cord, cap, body, tail);
   }
 
-  const studyBoardLight = new THREE.PointLight(0xffcf82, 0.62, 13, 1.5);
+  const studyBoardLight = new THREE.PointLight(0xffcf82, 0.58, 13, 1.5);
   studyBoardLight.position.set(0, 3.15, 1.5);
   studyBoardGroup.add(studyBoardLight);
   extraLights.push(studyBoardLight);
 
-  // 9e. Ultra-Sharp 2048 x 1280 Glare-Free Smart Display CanvasTexture
+  // 9e. Ultra-Sharp 2048 x 1280 Transparent Holographic Crystal Glass CanvasTexture
   const studyBoardCanvas = document.createElement('canvas');
   studyBoardCanvas.width = 2048;
   studyBoardCanvas.height = 1280;
@@ -2160,14 +2178,18 @@ export function createParadiseArchitecture(
   studyBoardTex.magFilter = THREE.LinearFilter;
   signTextures.push(studyBoardTex);
 
-  // Zero-glare, tone-mapped-free OLED display material so letters stay razor-sharp in sun & night
+  // Translucent double-sided holographic projection glass — real 3D garden shines right through!
   const studyBoardScreenMat = new THREE.MeshStandardMaterial({
-    color: 0x050b16,
+    color: 0x051428,
     map: studyBoardTex,
     emissiveMap: studyBoardTex,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.92,
-    roughness: 0.96,
+    emissiveIntensity: 0.9,
+    transparent: true,
+    opacity: 0.96,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    roughness: 0.95,
     metalness: 0.0,
     envMapIntensity: 0.0,
     toneMapped: false,
@@ -2237,11 +2259,11 @@ export function createParadiseArchitecture(
     x: number,
     y: number,
     fillStyle: string,
-    strokeWidth = 6
+    strokeWidth = 7
   ) => {
     ctx.lineJoin = 'round';
     ctx.lineWidth = strokeWidth;
-    ctx.strokeStyle = 'rgba(2, 8, 18, 0.88)';
+    ctx.strokeStyle = 'rgba(2, 10, 22, 0.92)';
     ctx.strokeText(text, x, y);
     ctx.fillStyle = fillStyle;
     ctx.fillText(text, x, y);
@@ -2253,84 +2275,116 @@ export function createParadiseArchitecture(
     const W = studyBoardCanvas.width;
     const H = studyBoardCanvas.height;
 
-    // 1. Deep high-contrast matte midnight-sapphire OLED panel (>16:1 text contrast)
+    // 1. Ultra-transparent optical holographic crystal glass field (real sky & trees stay visible behind it)
+    ctx.clearRect(0, 0, W, H);
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, '#040c18');
-    bgGrad.addColorStop(0.5, '#071426');
-    bgGrad.addColorStop(1, '#040c18');
+    bgGrad.addColorStop(0, 'rgba(5, 22, 42, 0.34)');
+    bgGrad.addColorStop(0.5, 'rgba(6, 28, 52, 0.24)');
+    bgGrad.addColorStop(1, 'rgba(4, 18, 36, 0.36)');
+    drawRoundedRect(ctx, 18, 18, W - 36, H - 36, 44);
     ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fill();
 
-    const glowTopLeft = ctx.createRadialGradient(380, 190, 20, 380, 190, 620);
-    glowTopLeft.addColorStop(0, 'rgba(240, 205, 130, 0.14)');
-    glowTopLeft.addColorStop(1, 'rgba(240, 205, 130, 0)');
-    ctx.fillStyle = glowTopLeft;
-    ctx.fillRect(0, 0, W, H);
+    // Soft optical sky-gold specular shimmer wash
+    const sheenGrad = ctx.createRadialGradient(420, 180, 24, 420, 180, 760);
+    sheenGrad.addColorStop(0, 'rgba(186, 230, 253, 0.14)');
+    sheenGrad.addColorStop(0.55, 'rgba(248, 223, 160, 0.08)');
+    sheenGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+    ctx.fillStyle = sheenGrad;
+    ctx.fill();
 
-    // Engraved champagne-gold inner border frame
-    drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 42);
-    ctx.strokeStyle = 'rgba(242, 212, 146, 0.65)';
+    // Optical refractive outer rim & subtle holographic corner brackets
+    drawRoundedRect(ctx, 26, 26, W - 52, H - 52, 40);
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.58)';
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // 2. Top Header Bar (Ultra-legible bold display lockup)
+    const bracketLen = 72;
+    ctx.strokeStyle = 'rgba(248, 223, 160, 0.88)';
+    ctx.lineWidth = 6;
+    const corners: Array<[number, number, number, number]> = [
+      [56, 56, 1, 1],
+      [W - 56, 56, -1, 1],
+      [56, H - 56, 1, -1],
+      [W - 56, H - 56, -1, -1],
+    ];
+    for (const [cx0, cy0, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx0 + dx * bracketLen, cy0);
+      ctx.lineTo(cx0, cy0);
+      ctx.lineTo(cx0, cy0 + dy * bracketLen);
+      ctx.stroke();
+    }
+
+    // 2. Top Header Bar (Ultra-legible bold display lockup floating directly on glass)
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.font = '800 72px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    drawCrispText(ctx, '每日学习成绩', 92, 132, '#f8dfa0', 8);
+    drawCrispText(ctx, '每日学习成绩', 92, 132, '#fff0c4', 9);
 
-    ctx.font = '700 50px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    drawCrispText(ctx, '·  燃灯同学', 548, 136, '#e2f0ff', 7);
+    ctx.font = '700 48px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+    drawCrispText(ctx, '·  AI 实时光影投影', 546, 136, '#d8f3ff', 8);
 
-    // Right Date & Status Pill
-    const statusText = `${snapshot.dateLabelZh} · ${snapshot.labelZh}`;
+    // Right Date & Realm Title (Unboxed architectural typography)
+    const statusText = `${snapshot.dateLabelZh} · ${snapshot.realmTitleZh}`;
     ctx.font = '700 44px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-    const badgeW = Math.max(380, ctx.measureText(statusText).width + 88);
-    drawRoundedRect(ctx, W - 92 - badgeW, 86, badgeW, 90, 45);
-    ctx.fillStyle = 'rgba(242, 212, 146, 0.16)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(242, 212, 146, 0.72)';
+    ctx.textAlign = 'right';
+    drawCrispText(ctx, statusText, W - 96, 132, '#fff4d2', 7);
+
+    // Crisp Luminous Hairline Divider
+    const divGrad = ctx.createLinearGradient(92, 0, W - 92, 0);
+    divGrad.addColorStop(0, 'rgba(248, 223, 160, 0.72)');
+    divGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.65)');
+    divGrad.addColorStop(1, 'rgba(248, 223, 160, 0.25)');
+    ctx.strokeStyle = divGrad;
     ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    drawCrispText(ctx, statusText, W - 92 - badgeW * 0.5, 132, '#fff0c8', 6);
-
-    // Crisp Header Divider
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(92, 216);
-    ctx.lineTo(W - 92, 216);
+    ctx.moveTo(92, 214);
+    ctx.lineTo(W - 92, 214);
     ctx.stroke();
 
-    // 3. Left Hero Column: Sculpted Radial Score Gauge Card
-    drawRoundedRect(ctx, 92, 260, 588, 840, 40);
-    ctx.fillStyle = 'rgba(12, 28, 52, 0.85)';
+    // 3. Left Hero Column: Translucent Engraved Astrolabe Zone
+    drawRoundedRect(ctx, 92, 260, 588, 840, 38);
+    ctx.fillStyle = 'rgba(4, 18, 36, 0.28)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(242, 212, 146, 0.36)';
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.36)';
     ctx.lineWidth = 3;
     ctx.stroke();
 
     const cx = 92 + 294;
-    const cy = 590;
-    const radius = 212;
+    const cy = 544;
+    const radius = 192;
+
+    // Outer Engraved Astrolabe Degree Ticks
+    for (let t = 0; t < 24; t++) {
+      const ang = (t / 24) * Math.PI * 2;
+      const rIn = radius + 24;
+      const rOut = t % 6 === 0 ? radius + 44 : radius + 34;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
+      ctx.lineTo(cx + Math.cos(ang) * rOut, cy + Math.sin(ang) * rOut);
+      ctx.strokeStyle = t % 6 === 0 ? 'rgba(255, 240, 196, 0.85)' : 'rgba(186, 230, 253, 0.42)';
+      ctx.lineWidth = t % 6 === 0 ? 4.5 : 2.5;
+      ctx.stroke();
+    }
 
     // Background track ring
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 30;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 24;
     ctx.stroke();
 
-    // Active progress arc (gold -> bright sky cyan)
+    // Active progress arc (champagne gold -> luminous ice cyan)
     const pct = snapshot.score > 0 ? Math.max(0.08, Math.min(1, snapshot.score / 100)) : 0.08;
     const arcGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-    arcGrad.addColorStop(0, '#f8dfa0');
-    arcGrad.addColorStop(1, '#38bdf8');
+    arcGrad.addColorStop(0, '#fff2c6');
+    arcGrad.addColorStop(0.55, '#f0c975');
+    arcGrad.addColorStop(1, '#7dd3fc');
     ctx.beginPath();
     ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
     ctx.strokeStyle = arcGrad;
-    ctx.lineWidth = 30;
+    ctx.lineWidth = 24;
     ctx.lineCap = 'round';
     ctx.stroke();
 
@@ -2338,28 +2392,49 @@ export function createParadiseArchitecture(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (snapshot.score > 0) {
-      ctx.font = '900 176px Georgia, "Songti SC", "PingFang SC", serif';
-      drawCrispText(ctx, String(snapshot.score), cx, cy - 18, '#ffffff', 10);
-      ctx.font = '800 46px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, `评分 · ${snapshot.grade} 级`, cx, cy + 104, '#f8dfa0', 7);
+      ctx.font = '900 164px Georgia, "Songti SC", "PingFang SC", serif';
+      drawCrispText(ctx, String(snapshot.score), cx, cy - 16, '#ffffff', 12);
+      ctx.font = '800 44px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, `${snapshot.realmTitleZh} · ${snapshot.grade} 级`, cx, cy + 96, '#fff0c4', 8);
     } else {
-      ctx.font = '900 104px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, '待开启', cx, cy - 16, '#fff3d1', 9);
-      ctx.font = '700 42px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, '今日阅读计分', cx, cy + 84, '#cbd5e1', 6);
+      ctx.font = '900 96px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, snapshot.realmTitleZh, cx, cy - 14, '#fff6d8', 10);
+      ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, '静候今日第一卷', cx, cy + 78, '#e2f2ff', 7);
     }
 
-    ctx.font = '700 42px "PingFang SC", "Microsoft YaHei", sans-serif';
+    // Four Ceremonial Knowledge Lamps inside Left Hero Zone
+    const lampLabels = snapshot.lamps || [];
+    const lampY = 918;
+    const lampStartX = 166;
+    const lampStepX = 146;
+    lampLabels.slice(0, 4).forEach((lamp, i) => {
+      const lx = lampStartX + i * lampStepX;
+      ctx.save();
+      ctx.translate(lx, lampY);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = lamp.lit ? '#fde39a' : 'rgba(255, 255, 255, 0.16)';
+      ctx.strokeStyle = lamp.lit ? '#ffffff' : 'rgba(186, 230, 253, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.fillRect(-16, -16, 32, 32);
+      ctx.strokeRect(-16, -16, 32, 32);
+      ctx.restore();
+
+      ctx.font = '700 34px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, lamp.labelZh, lx, lampY + 62, lamp.lit ? '#fff0c4' : '#cbd5e1', 6);
+    });
+
+    ctx.font = '700 34px "PingFang SC", "Microsoft YaHei", sans-serif';
     drawCrispText(
       ctx,
-      snapshot.score > 0 ? `学习等级：${snapshot.labelZh}` : '开始阅读自动点亮成绩',
+      `知识四灯已点亮 ${snapshot.litLampCount} / 4`,
       cx,
-      988,
-      '#dbeafe',
+      1048,
+      '#e0f2fe',
       6
     );
 
-    // 4. Right Top Row: 3 High-Contrast Metric Tiles
+    // 4. Right Top Row: 3 Translucent Crystal Metric Zones
     const metrics = [
       { label: '今日阅读', value: String(snapshot.pagesRead), unit: '页' },
       { label: '在读书籍', value: String(snapshot.bookCount), unit: '本' },
@@ -2367,70 +2442,70 @@ export function createParadiseArchitecture(
     ];
     const tileStartX = 724;
     const tileGap = 32;
-    const tileW = Math.floor((W - 92 - tileStartX - tileGap * 2) / 3); // 388px each
+    const tileW = Math.floor((W - 92 - tileStartX - tileGap * 2) / 3);
     const tileY = 260;
     const tileH = 268;
 
     metrics.forEach((m, idx) => {
       const tx = tileStartX + idx * (tileW + tileGap);
-      drawRoundedRect(ctx, tx, tileY, tileW, tileH, 36);
-      ctx.fillStyle = 'rgba(12, 28, 52, 0.85)';
+      drawRoundedRect(ctx, tx, tileY, tileW, tileH, 34);
+      ctx.fillStyle = 'rgba(4, 18, 36, 0.26)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.36)';
       ctx.lineWidth = 2.8;
       ctx.stroke();
 
       ctx.textAlign = 'left';
       ctx.font = '700 42px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, m.label, tx + 38, tileY + 68, '#bae6fd', 6);
+      drawCrispText(ctx, m.label, tx + 38, tileY + 68, '#d8f3ff', 7);
 
       ctx.font = '900 108px Georgia, "Songti SC", "PingFang SC", serif';
-      drawCrispText(ctx, m.value, tx + 38, tileY + 182, '#ffffff', 9);
+      drawCrispText(ctx, m.value, tx + 38, tileY + 182, '#ffffff', 10);
       const valW = ctx.measureText(m.value).width;
       ctx.font = '800 44px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, m.unit, tx + 52 + valW, tileY + 200, '#f8dfa0', 6);
+      drawCrispText(ctx, m.unit, tx + 52 + valW, tileY + 200, '#fff0c4', 7);
     });
 
-    // 5. Right Bottom Card: Ultra-Sharp Intelligent Today's Book Summary Display
+    // 5. Right Bottom Zone: Translucent Today's Book Summary Display
     const sumX = tileStartX;
     const sumY = 564;
-    const sumW = W - 92 - sumX; // 1232px
+    const sumW = W - 92 - sumX;
     const sumH = 536;
 
-    drawRoundedRect(ctx, sumX, sumY, sumW, sumH, 40);
-    ctx.fillStyle = 'rgba(12, 28, 52, 0.88)';
+    drawRoundedRect(ctx, sumX, sumY, sumW, sumH, 38);
+    ctx.fillStyle = 'rgba(4, 18, 36, 0.28)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(242, 212, 146, 0.52)';
+    ctx.strokeStyle = 'rgba(248, 223, 160, 0.48)';
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.textAlign = 'left';
     ctx.font = '800 46px "PingFang SC", "Microsoft YaHei", sans-serif';
-    drawCrispText(ctx, '今日书籍智能总结', sumX + 46, sumY + 74, '#f8dfa0', 7);
+    drawCrispText(ctx, '今日书籍智能总结', sumX + 46, sumY + 74, '#fff0c4', 8);
 
     if (snapshot.latestBookRange) {
       ctx.textAlign = 'right';
       ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, snapshot.latestBookRange, sumX + sumW - 46, sumY + 74, '#93e2ff', 6);
+      drawCrispText(ctx, snapshot.latestBookRange, sumX + sumW - 46, sumY + 74, '#bae6fd', 7);
     }
 
     ctx.textAlign = 'left';
     if (snapshot.latestBookTitle) {
       ctx.font = '800 62px "PingFang SC", "Songti SC", "Microsoft YaHei", serif';
       const titleLines = wrapCanvasLines(ctx, `《${snapshot.latestBookTitle}》`, sumW - 92, 1);
-      drawCrispText(ctx, titleLines[0] || snapshot.latestBookTitle, sumX + 46, sumY + 178, '#ffffff', 8);
+      drawCrispText(ctx, titleLines[0] || snapshot.latestBookTitle, sumX + 46, sumY + 178, '#ffffff', 9);
 
       const summaryBody =
         snapshot.latestSummaryText ||
-        '已记录今日阅读进度，点击此牌匾即可展开完整今日书籍总结并语音朗读。';
+        '已记录今日阅读进度，点击即可在眼前展开全透明学习成就投影并语音朗读。';
       ctx.font = '600 46px "PingFang SC", "Microsoft YaHei", sans-serif';
       const bodyLines = wrapCanvasLines(ctx, summaryBody, sumW - 92, 3);
       bodyLines.forEach((line, i) => {
-        drawCrispText(ctx, line, sumX + 46, sumY + 286 + i * 74, '#f1f5f9', 6);
+        drawCrispText(ctx, line, sumX + 46, sumY + 286 + i * 74, '#f8fafc', 7);
       });
     } else {
       ctx.font = '800 58px "PingFang SC", "Microsoft YaHei", sans-serif';
-      drawCrispText(ctx, '静候今日第一卷书香', sumX + 46, sumY + 190, '#ffffff', 8);
+      drawCrispText(ctx, '静候今日第一卷书香', sumX + 46, sumY + 190, '#ffffff', 9);
 
       ctx.font = '600 46px "PingFang SC", "Microsoft YaHei", sans-serif';
       const idleLines = wrapCanvasLines(
@@ -2440,14 +2515,14 @@ export function createParadiseArchitecture(
         3
       );
       idleLines.forEach((line, i) => {
-        drawCrispText(ctx, line, sumX + 46, sumY + 296 + i * 74, '#e2e8f0', 6);
+        drawCrispText(ctx, line, sumX + 46, sumY + 296 + i * 74, '#f1f5f9', 7);
       });
     }
 
     // 6. Crisp Interactive Footer Callout
     ctx.textAlign = 'center';
     ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
-    drawCrispText(ctx, '点击成绩牌查看完整今日总结与语音朗读', W * 0.5, H - 88, '#f8dfa0', 6);
+    drawCrispText(ctx, '轻触即刻唤出透明全息学习成绩', W * 0.5, H - 88, '#fff0c4', 7);
 
     studyBoardTex.needsUpdate = true;
   };
@@ -2456,10 +2531,10 @@ export function createParadiseArchitecture(
   drawStudyBoardCanvas(getLocalDailyStudySnapshot());
 
   const sbScreenMesh = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(sbBoardW - 0.06, sbBoardH - 0.06)),
+    trackGeo(new THREE.PlaneGeometry(sbBoardW - 0.04, sbBoardH - 0.04)),
     studyBoardScreenMat
   );
-  sbScreenMesh.position.set(0, 0, 0.122);
+  sbScreenMesh.position.set(0, 0, 0.008);
   sbDisplayTiltGroup.add(sbScreenMesh);
 
   group.add(studyBoardGroup);

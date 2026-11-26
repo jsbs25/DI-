@@ -1468,13 +1468,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     if (anchorNavTimerRef.current) {
       window.clearTimeout(anchorNavTimerRef.current);
     }
-    const delayMs = prefersReducedMotion() ? 0 : anchor.id === 'study-board' ? 240 : 380;
+    if (anchor.id === 'study-board') {
+      onOpenStudyBoardRef.current?.();
+      return;
+    }
+    const delayMs = prefersReducedMotion() ? 0 : 380;
     anchorNavTimerRef.current = window.setTimeout(() => {
-      if (anchor.id === 'study-board') {
-        onOpenStudyBoardRef.current?.();
-      } else {
-        onSelectTabRef.current?.(anchor.id);
-      }
+      onSelectTabRef.current?.(anchor.id);
     }, delayMs);
   };
 
