@@ -182,7 +182,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           ? {}
           : {
               boxShadow: `0 0 0 2px ${edition.theme.ring}, 0 4px 14px rgba(0,0,0,0.28)`,
-              background: `linear-gradient(135deg, ${edition.theme.from}, ${edition.theme.to})`,
+              background: '#ffffff',
             }),
       }}
       aria-label={edition.name}
