@@ -350,53 +350,6 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
     }
   };
 
-  const [payQrSaving, setPayQrSaving] = useState(false);
-  const handlePayQrFile = async (file: File | null) => {
-    if (!file || payQrSaving) return;
-    setPayQrSaving(true);
-    try {
-      const rawUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      // 压缩到最长边 800px 的 JPEG，避免图片太大保存失败（二维码仍清晰可扫）
-      const dataUrl = await new Promise<string>((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          const scale = Math.min(1, 800 / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          if (!ctx) { resolve(rawUrl); return; }
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.92));
-        };
-        img.onerror = () => resolve(rawUrl);
-        img.src = rawUrl;
-      });
-      const res = await fetch('/api/boss/pay-qr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ qrDataUrl: dataUrl }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.success) {
-        flashBanner('ok', L('微信收款码已保存，首页点价格就会弹出。', 'WeChat pay QR saved.'));
-      } else {
-        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
-      }
-    } catch {
-      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
-    } finally {
-      setPayQrSaving(false);
-    }
-  };
-
   const handleSaveOpenrouter = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingOpenrouter) return;
@@ -1165,20 +1118,6 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                     {savingFish ? L('保存中…', 'Saving…') : L('保存克隆声音设置', 'Save Voice Settings')}
                   </button>
                 </form>
-
-                {/* WeChat Pay QR */}
-                <div className={`${t.card} space-y-3 p-4`}>
-                  <div>
-                    <div className={`text-sm font-semibold ${t.heading}`}>{L('微信收款码', 'WeChat Pay QR')}</div>
-                    <p className={`mt-1 text-xs ${t.muted}`}>
-                      {L('上传你的微信收款码图片，保存后首页点价格（¥20/¥40/¥60/¥240）就会弹出这个码让访客扫。码只存服务器，不进公开代码。', 'Upload your WeChat payment QR; homepage price taps will show it. Stored on server only.')}
-                    </p>
-                  </div>
-                  <label className={`inline-flex h-10 cursor-pointer items-center rounded-lg px-4 text-xs font-semibold transition ${payQrSaving ? 'opacity-50' : ''} ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
-                    {payQrSaving ? L('保存中…', 'Saving…') : L('选择收款码图片上传', 'Upload QR Image')}
-                    <input type="file" accept="image/*" className="hidden" disabled={payQrSaving} onChange={(e) => { void handlePayQrFile(e.target.files?.[0] || null); e.target.value = ''; }} />
-                  </label>
-                </div>
 
                 {/* OpenRouter Free Models */}
                 <form onSubmit={handleSaveOpenrouter} className={`${t.card} space-y-3 p-4`}>
