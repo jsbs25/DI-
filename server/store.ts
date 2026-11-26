@@ -1738,7 +1738,8 @@ class DataStore {
   fishVoiceConfig() {
     return {
       apiKey: (process.env.FISH_API_KEY || '').trim() || this.fishVoiceSettings.apiKey.trim(),
-      voiceId: (process.env.FISH_VOICE_ID || '').trim() || this.fishVoiceSettings.voiceId.trim(),
+      // 默认用 Fish 公共「浑厚男声」（用户 2026-11-26 选定，替代其克隆声音）；后台填了别的 ID 则用填的
+      voiceId: (process.env.FISH_VOICE_ID || '').trim() || this.fishVoiceSettings.voiceId.trim() || '2db45fd24a3c4262b21c69a77945cf7f',
     };
   }
 
