@@ -33,11 +33,11 @@ const VolumetricAndDOFShader = {
     uLightScreenPos: { value: new THREE.Vector2(0.65, 0.72) },
     uGodRayIntensity: { value: 0.25 },
     uGodRayColor: { value: new THREE.Color(0xffdfa8) },
-    uDofIntensity: { value: 0.14 },
+    uDofIntensity: { value: 0.06 },
     uFocusDist: { value: 24.0 },
     uCameraNear: { value: 0.2 },
     uCameraFar: { value: 260.0 },
-    uClarity: { value: 0.28 },
+    uClarity: { value: 0.38 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -94,7 +94,7 @@ const VolumetricAndDOFShader = {
 
         float focusSpan = max(16.0, uFocusDist * 0.95);
         float coc = clamp(abs(centerDist - uFocusDist) / focusSpan - 0.24, 0.0, 1.0);
-        coc = mix(coc, min(coc, 0.25), isSky) * uDofIntensity;
+        coc = mix(coc, min(coc, 0.08), isSky) * uDofIntensity;
 
         if (coc > 0.03) {
           vec2 texel = invRes * (1.0 + coc * 2.8);
@@ -193,11 +193,11 @@ export function createParadisePostPipeline(
   const volDofPass = new ShaderPass(VolumetricAndDOFShader);
   volDofPass.uniforms.uHasDepth.value = supportsDepthTex ? 1.0 : 0.0;
   volDofPass.uniforms.uResolution.value.set(rtWidth, rtHeight);
-  volDofPass.uniforms.uDofIntensity.value = initial.enableDOF ? 0.14 : 0;
+  volDofPass.uniforms.uDofIntensity.value = initial.enableDOF ? 0.06 : 0;
   volDofPass.enabled = true;
   composer.addPass(volDofPass);
 
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.11, 0.28, 0.93);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.07, 0.28, 0.93);
   bloomPass.enabled = initial.enableBloom;
   composer.addPass(bloomPass);
 
@@ -217,7 +217,7 @@ export function createParadisePostPipeline(
     }
     if (typeof opts.enableDOF === 'boolean') {
       dofOn = opts.enableDOF;
-      volDofPass.uniforms.uDofIntensity.value = dofOn ? 0.14 : 0;
+      volDofPass.uniforms.uDofIntensity.value = dofOn ? 0.06 : 0;
     }
     if (opts.sunScreenPos) {
       (volDofPass.uniforms.uLightScreenPos.value as THREE.Vector2).copy(opts.sunScreenPos);

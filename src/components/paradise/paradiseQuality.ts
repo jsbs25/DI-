@@ -109,7 +109,7 @@ export function detectParadiseQuality(
         // Poetic drifting & river-floating sakura petals / ginkgo leaves
         petalCount: 34,
         ginkgoLeafCount: 12,
-        mistCount: 14,
+        mistCount: 6,
       };
 
     case 'low':
@@ -120,7 +120,7 @@ export function detectParadiseQuality(
         isSoftwareGl: false,
         isTouch,
         reducedMotion,
-        pixelRatio: Math.min(rawDpr, 1.65),
+        pixelRatio: Math.min(rawDpr, 1.8),
         antialias: true,
         enableShadows: true,
         shadowMapSize: 1024,
@@ -147,7 +147,7 @@ export function detectParadiseQuality(
         rainCount: 620,
         petalCount: 44,
         ginkgoLeafCount: 14,
-        mistCount: 12,
+        mistCount: 6,
       };
 
     case 'medium':
@@ -185,7 +185,7 @@ export function detectParadiseQuality(
         rainCount: 980,
         petalCount: 64,
         ginkgoLeafCount: 20,
-        mistCount: 16,
+        mistCount: 8,
       };
 
     case 'high':
@@ -224,7 +224,7 @@ export function detectParadiseQuality(
         rainCount: 1450,
         petalCount: 88,
         ginkgoLeafCount: 26,
-        mistCount: 20,
+        mistCount: 10,
       };
   }
 }
