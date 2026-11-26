@@ -35,7 +35,7 @@ export function mergeSessionAndClientHistory(
   currentPrompt: string
 ): AIConversationMessage[] {
   const base = persistedMessages.length >= clientHistory.length ? persistedMessages : clientHistory;
-  const trimmed = base.slice(-20).filter((m) => m && typeof m.content === 'string' && m.content.trim().length > 0);
+  const trimmed = base.slice(-12).filter((m) => m && typeof m.content === 'string' && m.content.trim().length > 0);
   // Avoid duplicating the current prompt if client already appended it optimistically
   if (trimmed.length > 0) {
     const last = trimmed[trimmed.length - 1];

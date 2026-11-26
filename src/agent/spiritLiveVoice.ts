@@ -413,10 +413,12 @@ class SpiritLiveVoiceController {
     this.fallbackRec = rec;
     rec.lang = this.lang === 'en' ? 'en-US' : this.lang === 'ar' ? 'ar-SA' : 'zh-CN';
     rec.interimResults = true;
-    rec.continuous = false;
+    rec.continuous = true;
     rec.maxAlternatives = 1;
 
     let finalTranscript = '';
+    let silenceTimer: number | null = null;
+    let submitted = false;
 
     rec.onstart = () => {
       if (!this.active) return;
@@ -432,10 +434,16 @@ class SpiritLiveVoiceController {
         if (res.isFinal) finalTranscript += res[0].transcript;
         else interim += res[0].transcript;
       }
-      const combined = (finalTranscript || interim).trim();
+      const combined = (finalTranscript + interim).trim();
       if (combined) {
         uiStateManager.setVoiceStatus({ voiceListening: true, lastSpokenTranscript: combined });
       }
+      // 等用户说完：每次有新声音就重置计时，静默 1.6 秒后才结束本轮识别
+      if (silenceTimer) window.clearTimeout(silenceTimer);
+      silenceTimer = window.setTimeout(() => {
+        silenceTimer = null;
+        try { rec.stop(); } catch {}
+      }, 1600);
     };
 
     rec.onerror = (ev: any) => {
@@ -456,7 +464,9 @@ class SpiritLiveVoiceController {
 
     rec.onend = async () => {
       this.fallbackRec = null;
-      if (!this.active || !this.usingFallbackLoop) return;
+      if (silenceTimer) { window.clearTimeout(silenceTimer); silenceTimer = null; }
+      if (!this.active || !this.usingFallbackLoop || submitted) return;
+      submitted = true;
       const spoken = finalTranscript.trim();
       uiStateManager.setVoiceStatus({ voiceListening: false });
 
