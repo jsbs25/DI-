@@ -1183,7 +1183,7 @@ export default function App() {
         userName={currentUser.displayName || currentUser.username}
         userCity={currentUser.location?.cityName}
         showLauncher={currentTab !== 'aihub' && !immersive && !(isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
-        placement="corner"
+        placement={currentTab === 'globe' ? 'center-bottom' : 'corner'}
         onFlyTo={(lat, lng) => {
           setFocusCoordinates({ lat, lng, timestamp: Date.now() });
           navigateToTab('globe');

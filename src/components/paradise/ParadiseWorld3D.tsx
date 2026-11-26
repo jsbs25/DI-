@@ -102,27 +102,27 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
     zh: '燃灯同学的书库',
     en: "Randeng's Library",
     ar: 'مكتبة راندنغ',
-    world: [-10.0, 5.3, -0.8],
-    camPos: [-4.6, 4.2, 8.8],
-    camTarget: [-10.0, 2.3, -0.8],
+    world: [-14.5, 3.1, -1.5],
+    camPos: [-7.5, 4.2, 9.5],
+    camTarget: [-14.5, 2.3, -1.5],
   },
   {
     id: 'arabic-learning',
     zh: '语言中心',
     en: 'Language',
     ar: 'اللغات',
-    world: [7.2, 5.2, 8.6],
-    camPos: [2.8, 4.0, 16.8],
-    camTarget: [7.2, 2.2, 8.6],
+    world: [11.0, 3.0, 10.5],
+    camPos: [4.5, 4.0, 19.5],
+    camTarget: [11.0, 2.2, 10.5],
   },
   {
     id: 'chat',
     zh: '通讯中心',
     en: 'Connect',
     ar: 'التواصل',
-    world: [-7.2, 5.1, 8.6],
-    camPos: [-2.8, 4.0, 16.8],
-    camTarget: [-7.2, 2.2, 8.6],
+    world: [-11.0, 3.0, 10.5],
+    camPos: [-4.5, 4.0, 19.5],
+    camTarget: [-11.0, 2.2, 10.5],
   },
 ];
 
@@ -1652,13 +1652,12 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                   opacity: 0,
                   WebkitBackdropFilter: 'blur(12px)',
                 }}
-                className={`pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] backdrop-blur-xl transition-[opacity,background-color,border-color] duration-200 active:scale-[0.96] cursor-pointer whitespace-nowrap ${
-                  pinkTheme
-                    ? 'border-pink-200/80 bg-white/85 text-rose-600 shadow-[0_6px_22px_rgba(244,114,182,0.25),inset_0_1px_0_rgba(255,255,255,0.6)] hover:border-pink-300 hover:bg-pink-50/95'
-                    : isStudyBoard
-                      ? 'border-[#e6c786]/45 bg-[#081526]/74 text-[#f8e6bd] shadow-[0_8px_24px_rgba(3,10,24,0.52),inset_0_1px_0_rgba(230,199,134,0.28)] hover:border-[#e6c786]/80 hover:bg-[#0d1f38]/88'
-                      : 'border-sky-300/28 bg-[#061224]/64 text-sky-50 shadow-[0_6px_22px_rgba(3,10,24,0.46),inset_0_1px_0_rgba(186,230,253,0.2)] hover:border-cyan-300/65 hover:bg-[#0b1f3b]/82'
+                className={`pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-[7px] border-2 px-3 py-1.5 text-[12.5px] font-semibold tracking-[0.06em] transition-[opacity,background-color,border-color] duration-200 active:scale-[0.96] cursor-pointer whitespace-nowrap ${
+                  isStudyBoard
+                    ? 'border-[#e6c786]/70 bg-[linear-gradient(180deg,#3a2a16,#241708)] text-[#f8e6bd] shadow-[0_6px_18px_rgba(3,10,24,0.55),inset_0_1px_0_rgba(230,199,134,0.35),inset_0_-2px_0_rgba(0,0,0,0.45)] hover:border-[#e6c786]'
+                    : 'border-[#b98a4a]/75 bg-[linear-gradient(180deg,#4a3319,#2c1c0b)] text-[#f5e3bd] shadow-[0_6px_18px_rgba(3,10,24,0.55),inset_0_1px_0_rgba(255,220,160,0.3),inset_0_-2px_0_rgba(0,0,0,0.45)] hover:border-[#d9a85e]'
                 }`}
+                // 门牌样式：木牌挂在各建筑门前（锚点已降到门高）
               >
                 {renderAnchorIcon(anchor.id)}
                 <span>{label}</span>
