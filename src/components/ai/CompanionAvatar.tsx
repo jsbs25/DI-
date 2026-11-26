@@ -268,7 +268,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         ...(frameless
           ? {}
           : {
-              boxShadow: `0 0 0 2px ${edition.theme.ring}, 0 4px 14px rgba(0,0,0,0.28)`,
+              // 单层白色圆圈（不要双层边框），只有一层柔和投影
+              boxShadow: '0 4px 14px rgba(0,0,0,0.22)',
               background: '#ffffff',
             }),
       }}
@@ -356,13 +357,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           .eo-alive-tilt { transition: none; }
         }
       `}</style>
-      {thinking && (
-        <span
-          aria-hidden="true"
-          className="eo-alive-ring pointer-events-none absolute inset-0 z-10 rounded-full border-2"
-          style={{ borderColor: edition.theme.ring }}
-        />
-      )}
+      {/* 思考状态不再套第二层圈（只要一层白圆圈） */}
       {sleeping && (
         <span
           aria-hidden="true"
@@ -412,7 +407,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 draggable={false}
                 onError={() => setImgFailed(true)}
                 className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                style={{ opacity: actFrame === i ? 1 : 0 }}
+                style={{ opacity: actFrame === i ? 1 : 0, ...(frameless ? {} : { transform: 'scale(1.32)', transformOrigin: '50% 6%' }) }}
               />
             ))}
           </span>
@@ -427,7 +422,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 draggable={false}
                 onError={() => setImgFailed(true)}
                 className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                style={{ opacity: face === key ? 1 : 0 }}
+                style={{ opacity: face === key ? 1 : 0, ...(frameless ? {} : { transform: 'scale(1.5)', transformOrigin: '50% 6%' }) }}
               />
             ))}
           </span>
@@ -439,6 +434,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             draggable={false}
             onError={() => setImgFailed(true)}
             className={`${animClass} h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
+            style={frameless ? undefined : { transform: 'scale(1.5)', transformOrigin: '50% 6%' }}
           />
         )
       ) : (

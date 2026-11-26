@@ -2739,7 +2739,25 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className={`flex ${fullscreenChat ? 'flex-col items-center gap-2' : 'items-center gap-2.5'} min-w-0`}>
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={fullscreenChat ? 148 : 46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                fullscreenChat ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (voiceActiveRef.current) {
+                        stopVoiceSession();
+                      } else {
+                        void startLiveVoiceSession();
+                      }
+                    }}
+                    className="cursor-pointer transition active:scale-[0.97]"
+                    aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
+                    title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
+                  >
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={148} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                  </button>
+                ) : (
+                  <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                )
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
