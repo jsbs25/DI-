@@ -176,7 +176,6 @@ interface ParadiseWorld3DProps {
   // 001 (晓晓) / 002 (成成) 专属 3D 散步伴侣
   companionId?: CompanionWalkerEditionId | null;
   // 坐在每日学习成绩牌子上的悬浮 AI 伴侣（点击打开聊天）
-  plaqueCompanion?: CompanionEdition | null;
 }
 
 export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
@@ -187,15 +186,12 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   onImmersiveChange,
   pinkTheme = false,
   companionId = null,
-  plaqueCompanion = null,
 }) => {
   const pinkThemeRef = useRef(pinkTheme);
   pinkThemeRef.current = pinkTheme;
   const isZh = lang === 'zh';
   const stageRef = useRef<HTMLDivElement | null>(null);
   const anchorRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const plaqueCompanionRef = useRef<HTMLButtonElement | null>(null);
-  const plaqueZoomRef = useRef<{ pos: THREE.Vector3; look: THREE.Vector3 } | null>(null);
   const anchorNavTimerRef = useRef<number | null>(null);
   const onSelectTabRef = useRef(onSelectTab);
   onSelectTabRef.current = onSelectTab;
@@ -1215,31 +1211,6 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           el.style.opacity = '1';
           el.style.pointerEvents = 'auto';
         }
-        // 唯一的悬浮 AI：挂在学习牌屋檐上（投影跟随，挂点在牌子前檐）
-        const pcEl = plaqueCompanionRef.current;
-        if (pcEl) {
-          tmpKeyWorld.set(-2.05, 4.62, 8.78);
-          tmpKeyWorld.project(camera);
-          if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
-            pcEl.style.opacity = '0';
-            pcEl.style.pointerEvents = 'none';
-          } else {
-            const rawX = (tmpKeyWorld.x * 0.5 + 0.5) * vw;
-            const rawY = (-tmpKeyWorld.y * 0.5 + 0.5) * vh;
-            const inFrame = rawX > -20 && rawX < vw + 20 && rawY > topEdge - 24 && rawY < botEdge + 24;
-            if (!inFrame) {
-              pcEl.style.opacity = '0';
-              pcEl.style.pointerEvents = 'none';
-            } else {
-              const clampedX = Math.max(padX, Math.min(vw - padX, rawX));
-              const clampedY = Math.max(topEdge, Math.min(botEdge, rawY));
-              pcEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, 0)`;
-              pcEl.style.opacity = '1';
-              pcEl.style.pointerEvents = 'auto';
-            }
-          }
-        }
-
       }
 
       // Persist state continuously in case quality tier is switched seamlessly
@@ -1536,70 +1507,6 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     };
   }, []);
 
-  const [plaquePhase, setPlaquePhase] = useState<string>('idle');
-  const [plaqueBehavior, setPlaqueBehavior] = useState<'normal' | 'studying' | 'dancing'>('normal');
-  useEffect(() => {
-    const onPhase = (e: Event) => {
-      const d = (e as CustomEvent<{ phase?: string; behavior?: string }>).detail;
-      if (d?.phase) setPlaquePhase(d.phase);
-      if (d?.behavior === 'studying' || d?.behavior === 'dancing' || d?.behavior === 'normal') {
-        setPlaqueBehavior(d.behavior);
-      }
-    };
-    window.addEventListener('one-companion-phase', onPhase);
-    return () => window.removeEventListener('one-companion-phase', onPhase);
-  }, []);
-
-  // 牌面聊天记录：语音对话进行时牌子玻璃上显示最近对话，结束恢复学习成绩
-  useEffect(() => {
-    const onPlaqueChat = (e: Event) => {
-      const detail = (e as CustomEvent<{ active?: boolean; messages?: Array<{ role: string; text: string }>; companionName?: string }>).detail;
-      const arch = architectureRef.current;
-      if (!arch) return;
-      if (detail?.active) {
-        arch.updatePlaqueChat(detail.messages ?? [], detail.companionName ?? '');
-      } else if ((detail?.messages ?? []).length > 0) {
-        // 聊天结束也保留聊天记录在牌面上，不删
-        arch.updatePlaqueChat(detail.messages ?? [], detail.companionName ?? '');
-      } else {
-        arch.updateStudyBoard(getLocalDailyStudySnapshot());
-      }
-    };
-    window.addEventListener('one-plaque-chat', onPlaqueChat);
-    return () => window.removeEventListener('one-plaque-chat', onPlaqueChat);
-  }, []);
-
-  // 牌面聊天记录上下翻：滚轮/手指上下滑翻看历史
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      const arch = architectureRef.current;
-      if (!arch) return;
-      arch.scrollPlaqueChat(e.deltaY > 0 ? -1 : 1);
-    };
-    let touchY: number | null = null;
-    const onTouchStart = (e: TouchEvent) => { touchY = e.touches[0]?.clientY ?? null; };
-    const onTouchMove = (e: TouchEvent) => {
-      const arch = architectureRef.current;
-      const y = e.touches[0]?.clientY;
-      if (!arch || touchY === null || y === undefined) return;
-      const dy = y - touchY;
-      if (Math.abs(dy) > 48) {
-        arch.scrollPlaqueChat(dy > 0 ? 1 : -1);
-        touchY = y;
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: true });
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: true });
-    return () => {
-      el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchmove', onTouchMove);
-    };
-  }, []);
-
   const WeatherGlyph =
     activeWeather === 'light-rain' || activeWeather === 'heavy-rain' || activeWeather === 'thunderstorm'
       ? CloudRain
@@ -1762,52 +1669,6 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               </button>
             );
           })}
-          {plaqueCompanion && (
-            <button
-              ref={plaqueCompanionRef}
-              type="button"
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'));
-                // 点一下靠近牌子，再点一下退回原来的视角
-                if (!plaqueZoomRef.current) {
-                  plaqueZoomRef.current = {
-                    pos: persistedRef.current.camPos.clone(),
-                    look: persistedRef.current.camTarget.clone(),
-                  };
-                  const el = stageRef.current;
-                  const aspectNow =
-                    el && el.clientHeight > 0
-                      ? el.clientWidth / el.clientHeight
-                      : window.innerWidth / Math.max(1, window.innerHeight);
-                  const { distScale } = getResponsiveCameraConfig(aspectNow);
-                  const look = new THREE.Vector3(0.0, 2.2, 8.2);
-                  const pos = new THREE.Vector3(0.0, 3.3, 14.8);
-                  pos.sub(look).multiplyScalar(distScale).add(look);
-                  cameraMoveRef.current.targetPos.copy(pos);
-                  cameraMoveRef.current.targetLook.copy(look);
-                  cameraMoveRef.current.active = true;
-                } else {
-                  cameraMoveRef.current.targetPos.copy(plaqueZoomRef.current.pos);
-                  cameraMoveRef.current.targetLook.copy(plaqueZoomRef.current.look);
-                  cameraMoveRef.current.active = true;
-                  plaqueZoomRef.current = null;
-                }
-              }}
-              style={{ opacity: 0 }}
-              className="pointer-events-none absolute left-0 top-0 cursor-pointer transition-[opacity] duration-200 active:scale-[0.96]"
-              aria-label={isZh ? `和${plaqueCompanion.name}聊天` : `Chat with ${plaqueCompanion.nameEn}`}
-              title={isZh ? `点我和${plaqueCompanion.name}聊天` : `Tap to chat with ${plaqueCompanion.nameEn}`}
-            >
-              <span className="eo-hang-sway block">
-                <span aria-hidden="true" className="mx-auto block h-5 w-px bg-white/55" />
-                <span className="block overflow-hidden rounded-full bg-white shadow-[0_6px_20px_rgba(3,10,24,0.45)] ring-2 ring-white/90">
-                  <CompanionAvatar edition={plaqueCompanion} size={52} phase={plaquePhase} behavior={plaqueBehavior} />
-                </span>
-              </span>
-            </button>
-          )}
-          <style>{`@keyframes eo-hang-sway-kf { 0%,100% { transform: rotate(2.6deg); } 50% { transform: rotate(-2.6deg); } } .eo-hang-sway { transform-origin: 50% 0; animation: eo-hang-sway-kf 3.6s ease-in-out infinite; }`}</style>
-
         </div>
       )}
 

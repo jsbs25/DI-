@@ -73,7 +73,6 @@ export const OneHome: React.FC<Props> = ({
           onImmersiveChange={onImmersiveChange}
           pinkTheme={pinkTheme}
           companionId={null}
-          plaqueCompanion={plaqueCompanion}
         />
       </div>
       <DailyStudyPlaque
@@ -82,8 +81,7 @@ export const OneHome: React.FC<Props> = ({
         lang={lang}
         onSelectTab={onSelectTab}
         onOpenBook={onOpenBook}
-        chatMode={Boolean(plaqueCompanion)}
-        companionName={plaqueCompanion?.name}
+        chatMode={false}
       />
       {!immersive && (
         <HomeBottomNav
@@ -92,6 +90,8 @@ export const OneHome: React.FC<Props> = ({
           onSelectTab={onSelectTab}
           unreadCommCount={badgeCount}
           pinkTheme={pinkTheme}
+          companionEdition={plaqueCompanion}
+          onOpenAiChat={() => window.dispatchEvent(new CustomEvent('one-open-ai-chat'))}
         />
       )}
     </main>
