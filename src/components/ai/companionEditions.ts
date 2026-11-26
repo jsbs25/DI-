@@ -12,6 +12,8 @@ import chengchengNeutralB64 from '../../assets/companions/chengcheng-neutral.b64
 import chengchengBlinkB64 from '../../assets/companions/chengcheng-blink.b64.txt?raw';
 import chengchengTalkB64 from '../../assets/companions/chengcheng-talk.b64.txt?raw';
 import chengchengWaveB64 from '../../assets/companions/chengcheng-wave.b64.txt?raw';
+import xiaoxiaoWalkMidB64 from '../../assets/companions/xiaoxiao-walk-mid.b64.txt?raw';
+import chengchengWalkMidB64 from '../../assets/companions/chengcheng-walk-mid.b64.txt?raw';
 import xiaoxiaoWalkAB64 from '../../assets/companions/xiaoxiao-walk-a.b64.txt?raw';
 import xiaoxiaoWalkBB64 from '../../assets/companions/xiaoxiao-walk-b.b64.txt?raw';
 import xiaoxiaoStudyB64 from '../../assets/companions/xiaoxiao-study.b64.txt?raw';
@@ -55,6 +57,7 @@ export interface CompanionEdition {
   // 像真人一样生活的活动帧：真走路（两帧迈步）、坐着用笔记本电脑学习、跳舞（两帧）
   activitySrcs: {
     walkA: string;
+    walkMid: string;
     walkB: string;
     study: string;
     danceA: string;
@@ -93,6 +96,7 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     },
     activitySrcs: {
       walkA: png(xiaoxiaoWalkAB64),
+      walkMid: png(xiaoxiaoWalkMidB64),
       walkB: png(xiaoxiaoWalkBB64),
       study: png(xiaoxiaoStudyB64),
       danceA: png(xiaoxiaoDanceAB64),
@@ -142,6 +146,7 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     },
     activitySrcs: {
       walkA: png(chengchengWalkAB64),
+      walkMid: png(chengchengWalkMidB64),
       walkB: png(chengchengWalkBB64),
       study: png(chengchengStudyB64),
       danceA: png(chengchengDanceAB64),
