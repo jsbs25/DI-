@@ -409,14 +409,10 @@ export async function executeGeminiToolCall(
           response: { ok: true, mode, query },
         };
       }
-      if (query) {
-        h.onBrowserSearchAction?.(query);
-      } else {
-        h.onNavigateTab?.('browser');
-      }
+      h.onBrowserSearchAction?.(query);
       return {
         ok: true,
-        summary: isZh ? `浏览器打开 ${query || '主页'}` : `Browser "${query || 'home'}"`,
+        summary: isZh ? `外部浏览器打开 ${query || '主页'}` : `External browser "${query || 'home'}"`,
         response: { ok: true, mode, query },
       };
     }
@@ -845,13 +841,13 @@ export function parseInstantAgentAction(
       return {
         type: 'browser_search',
         query: q,
-        reply: isZh ? `好的，正在空间浏览器里帮你搜索 ${q}。` : `Searching for ${q} in Space Browser.`,
+        reply: isZh ? `好的，正在用你手机的浏览器帮你搜索 ${q}。` : `Searching for ${q} in your browser.`,
       };
     }
     return {
-      type: 'navigate_tab',
-      tab: 'browser',
-      reply: isZh ? '走，空间浏览器已经给你展开啦，想查点什么？' : 'Opened Space Browser for you—what shall we look up?',
+      type: 'browser_search',
+      query: '',
+      reply: isZh ? '好，浏览器已经给你打开啦，想查点什么？' : 'Browser opened—what shall we look up?',
     };
   }
 

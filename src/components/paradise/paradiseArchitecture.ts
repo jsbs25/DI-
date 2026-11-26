@@ -8,7 +8,7 @@ import {
 
 export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -11.4) + 0.44, -11.4);
 export const PAVILION_WORLD_POS = AI_HOUSE_WORLD_POS.clone();
-export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-12.0, terrainHeightAt(-12.0, -3.5) + 0.38, -3.5);
+export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-16.5, terrainHeightAt(-16.5, 4.5) + 0.38, 4.5);
 export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(10.5, terrainHeightAt(10.5, 5.5) + 0.38, 5.5);
 export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-10.5, terrainHeightAt(-10.5, 5.5) + 0.26, 5.5);
 export const STUDY_BOARD_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, 8.2), 8.2);
@@ -1004,7 +1004,7 @@ export function createParadiseArchitecture(
     const armDefs: Array<{ label: string; y: number; targetX: number; targetZ: number }> = [
       { label: '通讯中心', y: 2.02, targetX: -10.5, targetZ: 5.5 },
       { label: '语言中心', y: 1.7, targetX: 10.5, targetZ: 5.5 },
-      { label: '图书馆', y: 1.38, targetX: -12.0, targetZ: -3.5 },
+      { label: '图书馆', y: 1.38, targetX: -16.5, targetZ: 4.5 },
     ];
 
     for (const arm of armDefs) {
@@ -1081,8 +1081,8 @@ export function createParadiseArchitecture(
   // 5. Architectural Glass & Slate Library Pavilion (图书馆) at (-10.0, y, -0.8)
   // =========================================================================
   const restHouseGroup = new THREE.Group();
-  const rhX = -12.0;
-  const rhZ = -3.5;
+  const rhX = -16.5;
+  const rhZ = 4.5;
   const rhScale = 1.15;
   const rhBaseY = terrainHeightAt(rhX, rhZ);
   restHouseGroup.position.set(rhX, rhBaseY, rhZ);

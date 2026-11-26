@@ -79,10 +79,10 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
   },
   jupiter: {
     planetId: 'jupiter',
-    tab: 'browser',
+    tab: 'globe',
     titleZh: '宇宙浏览器',
     titleEn: 'Cosmic Browser',
-    available: true,
+    available: false,
     buttonClass: 'from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500',
     descriptionZh: '全球智能浏览器'
   },

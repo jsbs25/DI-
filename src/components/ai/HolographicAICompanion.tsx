@@ -1524,11 +1524,10 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 点导航正中间的 AI：进入全屏聊天界面（像 Muse 聊天页）
+  // 点导航正中间的 AI：进入原来的 AI 中心（只有一个入口，不另开聊天页）
   useEffect(() => {
     const onOpenAiChat = () => {
-      setFullscreenChat(true);
-      setHudOpen(true);
+      props.onNavigateTab?.('aihub');
     };
     window.addEventListener('one-open-ai-chat', onOpenAiChat);
     return () => window.removeEventListener('one-open-ai-chat', onOpenAiChat);
@@ -2687,14 +2686,29 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 } w-[calc(100vw-1.5rem)] max-w-[368px] max-h-[66dvh]`
           }`}
         >
+          {fullscreenChat && (
+            <button
+              type="button"
+              onClick={() => { setHudOpen(false); setFullscreenChat(false); }}
+              className={`absolute left-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-10 flex items-center gap-1 rounded-full border px-3.5 py-2 text-[13px] font-semibold shadow-lg transition active:scale-95 ${
+                isDarkSurface
+                  ? 'border-sky-300/35 bg-[#061020]/85 text-[#eef6ff] hover:bg-[#0a1c38]/90'
+                  : 'border-sky-900/15 bg-white/92 text-[#0b192c] hover:bg-white'
+              }`}
+              aria-label={isZh ? '返回庭院' : 'Back to garden'}
+            >
+              <span aria-hidden="true" className="text-[15px] leading-none">‹</span>
+              {isZh ? '返回庭院' : 'Back'}
+            </button>
+          )}
           {/* Header with Unified ONE Glass Orb + Clean Status + Controls */}
           <div
-            className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}
+            className={`flex ${fullscreenChat ? 'flex-col items-center gap-2 px-3.5 pt-6 pb-3' : 'items-center justify-between gap-2 px-3.5 py-2.5'} border-b ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}
             style={{ background: `linear-gradient(90deg, ${(companionEdition ?? getMemberCompanionEdition('boy')).theme.from}33, ${(companionEdition ?? getMemberCompanionEdition('boy')).theme.to}33)` }}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className={`flex ${fullscreenChat ? 'flex-col items-center gap-2' : 'items-center gap-2.5'} min-w-0`}>
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={fullscreenChat ? 148 : 46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
