@@ -196,6 +196,10 @@ html.dark {
     background-attachment: fixed;
   }
   @media (display-mode: standalone) {
+    :root {
+      --one-safe-top: 0px;
+      --one-nav-offset: 0px;
+    }
     body, #root, .app-shell, main {
       background-color: #05070b;
     }

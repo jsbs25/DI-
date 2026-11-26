@@ -211,6 +211,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     return null;
   }
 
+  const isStandalonePwa =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone));
+
   const headerSurface = isGardenHome
     ? isGardenDay
       ? 'border-b border-sky-300/20 bg-[#061122]/48 text-[#eef6ff] backdrop-blur-xl'
@@ -234,10 +239,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
       {/* Unified Floating Cool Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
-        className={`fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[env(safe-area-inset-top)] ${headerSurface}`}
+        className={`fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 ${isStandalonePwa ? 'pt-0' : 'pt-[env(safe-area-inset-top)]'} ${headerSurface}`}
         style={{ WebkitBackdropFilter: 'blur(20px)' }}
       >
-        <div className="mx-auto grid h-12 sm:h-[52px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5">
+        <div className={`mx-auto grid w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5 ${isStandalonePwa ? 'h-11 sm:h-12' : 'h-12 sm:h-[52px]'}`}>
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
           <div className="flex min-w-0 items-center justify-self-start">
             {isGardenHome ? (
