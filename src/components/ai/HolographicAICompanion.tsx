@@ -813,7 +813,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   }, [transcript, hudOpen]);
 
   const distressHoldRef = useRef(0);
-  const lastComfortAtRef = useRef(0);
+  // 等用户把话说完：累积识别文本，静默 1.6 秒后才提交，避免抢话
+  const speechBufferRef = useRef('');
+  const speechSubmitTimerRef = useRef<number | null>(null);
 
   const appendEntry = useCallback(
     (role: TranscriptEntry['role'], text: string, extra?: Partial<TranscriptEntry>) => {
@@ -919,6 +921,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
+    if (speechSubmitTimerRef.current) {
+      clearTimeout(speechSubmitTimerRef.current);
+      speechSubmitTimerRef.current = null;
+    }
+    speechBufferRef.current = '';
     stopAllOutputImmediately(false);
 
     if (speechRecRef.current) {
@@ -1455,45 +1462,32 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             return;
           }
 
-          // Instant emotional sensing from interim speech: comfort immediately before final transcript.
+          // 只做情绪感知（界面表情），绝不在用户说话途中出声打断
           if (heard) {
             const distress = detectUserDistress(heard);
-            const now = Date.now();
             if (distress.distressed) {
               distressHoldRef.current += 1;
               setEmotion('empathetic');
               setEmotionIntensity(Math.max(emotionIntensityRef.current, distress.intensity));
               setEmotionReason(isZh ? '听到你情绪不太好，我在这里' : 'I hear you — I’m here with you');
-              if (
-                phaseRef.current !== 'speaking' &&
-                !isSendingText &&
-                now - lastComfortAtRef.current > 12000 &&
-                distressHoldRef.current >= 1
-              ) {
-                lastComfortAtRef.current = now;
-                const comfort = isZh
-                  ? /累|疲惫|辛苦|撑不住|压力|exhausted|tired|overwhelmed/i.test(heard)
-                    ? '我听出来你真的很累了，我在这儿陪着你。先别逼自己，慢慢跟我说，我一直听着。'
-                    : /怕|恐惧|不安|焦虑|scared|afraid|anxious|panic/i.test(heard)
-                      ? '我听到你有点害怕和不安，我在这里，不会离开。你先慢慢说，我在认真听。'
-                      : '我听到你情绪很难受，我在这儿，先别一个人扛。你愿意的话，跟我慢慢说说发生了什么。'
-                  : /tired|exhausted|overwhelmed/i.test(heard)
-                    ? "I can hear how exhausted you are. I'm right here with you—take your time, I'm listening."
-                    : /scared|afraid|anxious|panic/i.test(heard)
-                      ? "I hear that you're feeling scared. I'm here with you, and you're not alone. Tell me what's happening."
-                      : "I can hear that you're hurting. I'm here with you—no need to carry it alone. I'm listening.";
-                stopAllOutputImmediately(true);
-                appendEntry('assistant', comfort, { emotion: 'empathetic' });
-                void speakFallbackReply(comfort, 'empathetic');
-              }
             } else {
               distressHoldRef.current = Math.max(0, distressHoldRef.current - 1);
             }
           }
 
-          if (finalText.trim()) {
-            distressHoldRef.current = 0;
-            void runCompanionTurnApi(finalText.trim(), true);
+          // 等用户说完再回应：累积文本，静默 1.6 秒后才提交这一轮
+          if (heard) {
+            speechBufferRef.current = finalText.trim() || heard;
+            if (speechSubmitTimerRef.current) window.clearTimeout(speechSubmitTimerRef.current);
+            speechSubmitTimerRef.current = window.setTimeout(() => {
+              const text = speechBufferRef.current.trim();
+              speechBufferRef.current = '';
+              speechSubmitTimerRef.current = null;
+              if (text && voiceActiveRef.current && phaseRef.current !== 'speaking') {
+                distressHoldRef.current = 0;
+                void runCompanionTurnApi(text, true);
+              }
+            }, 1600);
           }
         };
         rec.onend = () => {
@@ -1681,27 +1675,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
         const heardPiece = piece.trim();
         if (heardPiece) {
+          // 只做情绪感知（界面表情），绝不在用户说话途中出声打断
           const distress = detectUserDistress(heardPiece);
-          const now = Date.now();
           if (distress.distressed) {
             distressHoldRef.current += 1;
             setEmotion('empathetic');
             setEmotionIntensity(Math.max(emotionIntensityRef.current, distress.intensity));
             setEmotionReason(isZh ? '听到你情绪不太好，我在这里' : 'I hear you — I’m here with you');
-            if (
-              phaseRef.current !== 'speaking' &&
-              !isSendingText &&
-              now - lastComfortAtRef.current > 12000 &&
-              distressHoldRef.current >= 1
-            ) {
-              lastComfortAtRef.current = now;
-              const comfort = isZh
-                ? '我听到你现在很难受，我在这里陪着你。先别一个人扛，慢慢跟我说。'
-                : "I can hear you're hurting. I'm here with you—you're not alone. I'm listening.";
-              stopAllOutputImmediately(true);
-              appendEntry('assistant', comfort, { emotion: 'empathetic' });
-              void speakFallbackReply(comfort, 'empathetic');
-            }
           } else {
             distressHoldRef.current = Math.max(0, distressHoldRef.current - 1);
           }
@@ -1879,7 +1859,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   // 伴侣主动说话：面板开着就语音说，关着就冒气泡
   const showCompanionLine = useCallback((phrase: string) => {
     appendEntry('assistant', phrase, { emotion: 'happy' });
-    if (hudOpenRef.current) {
+    // 语音会话进行中绝不主动出声：避免麦克风把伴侣自己的话当成用户输入（自问自答）
+    if (hudOpenRef.current && !voiceActiveRef.current) {
       void speakFallbackReply(phrase, 'happy');
     } else {
       setCheerBubble(phrase);
