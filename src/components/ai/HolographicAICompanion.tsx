@@ -2387,7 +2387,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </div>
           )}
       {/* Scene-Integrated Floating Sakura Lantern / Botanical Medallion AI Launcher */}
-      {showLauncher && (
+      {showLauncher && !(isGardenHome && companionEdition && !hudOpen) && (
         placement === 'center-bottom' ? (
           <div
             id="globe-ai-launcher"

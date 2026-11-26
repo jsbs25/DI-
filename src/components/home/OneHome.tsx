@@ -12,7 +12,7 @@ import type {
 import { ParadiseWorld3D } from '../paradise/ParadiseWorld3D.tsx';
 import { HomeBottomNav } from './HomeBottomNav.tsx';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
-import { getCompanionEdition } from '../ai/companionEditions.ts';
+import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 
 type Props = {
   lang: Language;
@@ -49,6 +49,15 @@ export const OneHome: React.FC<Props> = ({
   // 001/002 专属 3D 散步伴侣 + 002 专属粉色庭院与粉色导航
   const companionEdition = getCompanionEdition(currentUser?.memberNumber);
   const pinkTheme = companionEdition?.id === 'chengcheng';
+  // 坐在学习成绩牌子上的悬浮 AI：定制款用专属，普通会员用大众款（按已选性别）
+  const plaqueCompanion = companionEdition ?? (() => {
+    let gender: MemberCompanionGender | null = null;
+    try {
+      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
+      if (saved === 'boy' || saved === 'girl') gender = saved;
+    } catch { /* ignore */ }
+    return getMemberCompanionEdition(gender);
+  })();
   const [studyBoardOpen, setStudyBoardOpen] = useState(false);
   const convUnread = conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0);
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
@@ -64,6 +73,7 @@ export const OneHome: React.FC<Props> = ({
           onImmersiveChange={onImmersiveChange}
           pinkTheme={pinkTheme}
           companionId={null}
+          plaqueCompanion={plaqueCompanion}
         />
       </div>
       <DailyStudyPlaque

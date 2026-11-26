@@ -37,6 +37,8 @@ import { createParadiseWeatherFX } from './paradiseWeatherFX.ts';
 import { createParadisePostPipeline, type ParadisePostPipeline } from './paradisePost.ts';
 import { createParadiseSpirit } from './paradiseSpirit.ts';
 import type { CompanionWalkerEditionId } from './paradiseCompanionWalker.ts';
+import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import type { CompanionEdition } from '../ai/companionEditions.ts';
 import { createParadiseCat } from './paradiseCat.ts';
 import { triggerImageDownload } from './SpiritSpeechBubble.tsx';
 import { LiveLanguageStudio } from '../learning/LiveLanguageStudio.tsx';
@@ -173,6 +175,8 @@ interface ParadiseWorld3DProps {
   pinkTheme?: boolean;
   // 001 (晓晓) / 002 (成成) 专属 3D 散步伴侣
   companionId?: CompanionWalkerEditionId | null;
+  // 坐在每日学习成绩牌子上的悬浮 AI 伴侣（点击打开聊天）
+  plaqueCompanion?: CompanionEdition | null;
 }
 
 export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
@@ -183,12 +187,14 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   onImmersiveChange,
   pinkTheme = false,
   companionId = null,
+  plaqueCompanion = null,
 }) => {
   const pinkThemeRef = useRef(pinkTheme);
   pinkThemeRef.current = pinkTheme;
   const isZh = lang === 'zh';
   const stageRef = useRef<HTMLDivElement | null>(null);
   const anchorRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const plaqueCompanionRef = useRef<HTMLButtonElement | null>(null);
   const anchorNavTimerRef = useRef<number | null>(null);
   const onSelectTabRef = useRef(onSelectTab);
   onSelectTabRef.current = onSelectTab;
@@ -1208,6 +1214,30 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           el.style.opacity = '1';
           el.style.pointerEvents = 'auto';
         }
+        // 悬浮 AI 伴侣坐在每日学习成绩牌子屋顶上（投影跟随）
+        const pcEl = plaqueCompanionRef.current;
+        if (pcEl) {
+          tmpKeyWorld.set(0.0, 6.05, 8.2);
+          tmpKeyWorld.project(camera);
+          if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
+            pcEl.style.opacity = '0';
+            pcEl.style.pointerEvents = 'none';
+          } else {
+            const rawX = (tmpKeyWorld.x * 0.5 + 0.5) * vw;
+            const rawY = (-tmpKeyWorld.y * 0.5 + 0.5) * vh;
+            const inFrame = rawX > -20 && rawX < vw + 20 && rawY > topEdge - 24 && rawY < botEdge + 24;
+            if (!inFrame) {
+              pcEl.style.opacity = '0';
+              pcEl.style.pointerEvents = 'none';
+            } else {
+              const clampedX = Math.max(padX, Math.min(vw - padX, rawX));
+              const clampedY = Math.max(topEdge, Math.min(botEdge, rawY));
+              pcEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, -100%)`;
+              pcEl.style.opacity = '1';
+              pcEl.style.pointerEvents = 'auto';
+            }
+          }
+        }
       }
 
       // Persist state continuously in case quality tier is switched seamlessly
@@ -1665,6 +1695,19 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               </button>
             );
           })}
+          {plaqueCompanion && (
+            <button
+              ref={plaqueCompanionRef}
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('one-open-live-companion'))}
+              style={{ opacity: 0 }}
+              className="pointer-events-none absolute left-0 top-0 cursor-pointer transition-[opacity] duration-200 active:scale-[0.96]"
+              aria-label={isZh ? `和${plaqueCompanion.name}聊天` : `Chat with ${plaqueCompanion.nameEn}`}
+              title={isZh ? `点我和${plaqueCompanion.name}聊天` : `Tap to chat with ${plaqueCompanion.nameEn}`}
+            >
+              <CompanionAvatar edition={plaqueCompanion} size={76} frameless />
+            </button>
+          )}
         </div>
       )}
 
