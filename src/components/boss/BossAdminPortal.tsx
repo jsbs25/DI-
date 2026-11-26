@@ -355,11 +355,29 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
     if (!file || payQrSaving) return;
     setPayQrSaving(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
+      const rawUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
         reader.onerror = reject;
         reader.readAsDataURL(file);
+      });
+      // 压缩到最长边 800px 的 JPEG，避免图片太大保存失败（二维码仍清晰可扫）
+      const dataUrl = await new Promise<string>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 800 / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { resolve(rawUrl); return; }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.92));
+        };
+        img.onerror = () => resolve(rawUrl);
+        img.src = rawUrl;
       });
       const res = await fetch('/api/boss/pay-qr', {
         method: 'POST',

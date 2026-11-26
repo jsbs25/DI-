@@ -2067,39 +2067,7 @@ export function createParadiseArchitecture(
   sbRightBezel.position.set(sbBoardW * 0.5 + 0.026, 0, 0);
   sbDisplayTiltGroup.add(sbTopBezel, sbBotBezel, sbLeftBezel, sbRightBezel);
 
-  // Subtle holographic optical emitter strip along bottom & top rails + faint additive light veil
-  const sbHoloEmitterMat = new THREE.MeshStandardMaterial({
-    color: isPink ? 0xffcce2 : 0xbae6fd,
-    emissive: new THREE.Color(isPink ? 0xff70ae : 0x7dd3fc),
-    emissiveIntensity: 0.9,
-    roughness: 0.2,
-    metalness: 0.1,
-  });
-  materials.push(sbHoloEmitterMat);
-
-  const sbHoloBarGeo = trackGeo(new THREE.BoxGeometry(sbBoardW - 0.12, 0.018, 0.024));
-  const sbBotHoloBar = new THREE.Mesh(sbHoloBarGeo, sbHoloEmitterMat);
-  sbBotHoloBar.position.set(0, -sbBoardH * 0.5 + 0.012, 0);
-  const sbTopHoloBar = new THREE.Mesh(sbHoloBarGeo, sbHoloEmitterMat);
-  sbTopHoloBar.position.set(0, sbBoardH * 0.5 - 0.012, 0);
-  sbDisplayTiltGroup.add(sbBotHoloBar, sbTopHoloBar);
-
-  const sbHoloVeilMat = new THREE.MeshBasicMaterial({
-    color: isPink ? 0xff80b8 : 0x7dd3fc,
-    transparent: true,
-    opacity: 0.075,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  materials.push(sbHoloVeilMat);
-  const sbHoloVeil = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(sbBoardW - 0.04, sbBoardH - 0.04)),
-    sbHoloVeilMat
-  );
-  sbHoloVeil.position.set(0, 0, -0.008);
-  sbDisplayTiltGroup.add(sbHoloVeil);
+  // 牌面灯光已按用户要求全部去掉（无发光条、无光晕面）
 
   // 9d. Sweeping Concave Architectural Pavilion Canopy Roof matching surrounding houses
   const sbCanopyBaseY = 3.58;
@@ -2158,17 +2126,17 @@ export function createParadiseArchitecture(
   studyBoardTex.magFilter = THREE.LinearFilter;
   signTextures.push(studyBoardTex);
 
-  // Translucent double-sided holographic projection glass — real 3D garden shines right through!
+  // 不透明实心屏（不是玻璃）：底色实心、字才清晰
   const studyBoardScreenMat = new THREE.MeshStandardMaterial({
     color: isPink ? 0x3b0f26 : 0x051428,
     map: studyBoardTex,
     emissiveMap: studyBoardTex,
     emissive: new THREE.Color(0xffffff),
     emissiveIntensity: 0.9,
-    transparent: true,
-    opacity: 0.96,
+    transparent: false,
+    opacity: 1,
     side: THREE.DoubleSide,
-    depthWrite: false,
+    depthWrite: true,
     roughness: 0.95,
     metalness: 0.0,
     envMapIntensity: 0.0,
@@ -2261,10 +2229,11 @@ export function createParadiseArchitecture(
     if (!ctx) return;
     const W = studyBoardCanvas.width;
     const H = studyBoardCanvas.height;
-    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = isPink ? '#2b0a1c' : '#04101f';
+    ctx.fillRect(0, 0, W, H);
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 0.40)' : 'rgba(5, 22, 42, 0.38)');
-    bgGrad.addColorStop(1, isPink ? 'rgba(62, 14, 38, 0.42)' : 'rgba(4, 18, 36, 0.40)');
+    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 1)' : 'rgba(7, 26, 50, 1)');
+    bgGrad.addColorStop(1, isPink ? 'rgba(50, 10, 30, 1)' : 'rgba(4, 16, 34, 1)');
     drawRoundedRect(ctx, 18, 18, W - 36, H - 36, 44);
     ctx.fillStyle = bgGrad;
     ctx.fill();
@@ -2333,22 +2302,19 @@ export function createParadiseArchitecture(
     const W = studyBoardCanvas.width;
     const H = studyBoardCanvas.height;
 
-    // 1. Ultra-transparent optical holographic crystal glass field (real sky & trees stay visible behind it)
-    ctx.clearRect(0, 0, W, H);
+    // 1. 实心不透明底（不是玻璃，字才清晰）
+    ctx.fillStyle = isPink ? '#2b0a1c' : '#04101f';
+    ctx.fillRect(0, 0, W, H);
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 0.36)' : 'rgba(5, 22, 42, 0.34)');
-    bgGrad.addColorStop(0.5, isPink ? 'rgba(88, 26, 56, 0.26)' : 'rgba(6, 28, 52, 0.24)');
-    bgGrad.addColorStop(1, isPink ? 'rgba(62, 14, 38, 0.38)' : 'rgba(4, 18, 36, 0.36)');
+    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 1)' : 'rgba(7, 26, 50, 1)');
+    bgGrad.addColorStop(0.5, isPink ? 'rgba(64, 14, 38, 1)' : 'rgba(6, 24, 46, 1)');
+    bgGrad.addColorStop(1, isPink ? 'rgba(50, 10, 30, 1)' : 'rgba(4, 16, 34, 1)');
     drawRoundedRect(ctx, 18, 18, W - 36, H - 36, 44);
     ctx.fillStyle = bgGrad;
     ctx.fill();
 
-    // Soft optical specular shimmer wash
-    const sheenGrad = ctx.createRadialGradient(420, 180, 24, 420, 180, 760);
-    sheenGrad.addColorStop(0, isPink ? 'rgba(255, 198, 224, 0.16)' : 'rgba(186, 230, 253, 0.14)');
-    sheenGrad.addColorStop(0.55, isPink ? 'rgba(255, 155, 198, 0.10)' : 'rgba(248, 223, 160, 0.08)');
-    sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = sheenGrad;
+    // 玻璃反光已去掉（实心屏，不要反光）
+    ctx.fillStyle = 'rgba(255,255,255,0)';
     ctx.fill();
 
     // Optical refractive outer rim & subtle holographic corner brackets
