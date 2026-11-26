@@ -1528,9 +1528,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   // 把说话状态同步给挂在牌子上的伴侣头像（口型/聆听/思考）
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('one-companion-phase', {
-      detail: { phase: phase === 'connecting' ? 'thinking' : phase === 'error' ? 'idle' : phase },
+      detail: {
+        phase: phase === 'connecting' ? 'thinking' : phase === 'error' ? 'idle' : phase,
+        behavior: companionBehavior,
+      },
     }));
-  }, [phase]);
+  }, [phase, companionBehavior]);
 
   // 庭院里对话时，把最近几条同步到学习牌牌面上显示
   useEffect(() => {
