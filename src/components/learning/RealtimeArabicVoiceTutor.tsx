@@ -2030,6 +2030,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   edition={tutorCompanionEdition}
                   size={104}
                   phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
+                  behavior={status === 'thinking' || status === 'connecting' ? 'studying' : 'normal'}
                 />
                 <div className="absolute bottom-2 flex h-5 items-center gap-1">
                   {waveBars.map((val, idx) => (
