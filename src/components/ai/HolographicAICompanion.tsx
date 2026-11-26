@@ -2336,7 +2336,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                   className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer transition hover:scale-105 active:scale-95"
                 >
-                  <CompanionAvatar edition={companionEdition} size={58} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking />
+                  <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless />
                 </button>
               ) : (
                 <div
@@ -2359,7 +2359,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
                       className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
                     >
-                      <CompanionAvatar edition={companionEdition} size={58} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking />
+                      <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={companionLife.avatarSrc} outfitKey={companionLife.outfitKey} activity={companionLife.activity} walking frameless />
                     </button>
                   </div>
                 </div>

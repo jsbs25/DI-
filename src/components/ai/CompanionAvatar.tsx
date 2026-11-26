@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { CompanionEdition } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 
@@ -12,24 +12,102 @@ interface CompanionAvatarProps {
   outfitKey?: CompanionOutfitKey;
   walking?: boolean;
   srcOverride?: string;
+  // 无框模式：庭院散步/漫游/陪读时只显示角色本身，不带圆形头像框
+  frameless?: boolean;
 }
 
-// 活体伴侣：用设计图的样子（用户确认的调皮版），但一直在动——
-// 呼吸、摇摆、偶尔蹦一下、走路时摇摇晃晃、说话时弹跳、睡觉时慢呼吸冒 Zzz。
-// 换装/吃饭/睡觉由 companionLife 切换形象图（srcOverride）。
+type FaceFrame = 'neutral' | 'blink' | 'talk' | 'wave' | 'playful';
+
+// 真活体伴侣：角色本身在动，不是整张图片晃。
+// 基础装扮时用分层表情帧动画：常态脸、定时眨眼、说话时嘴巴开合、
+// 偶尔挥手、偶尔调皮眨眼吐舌；身体有呼吸/摇摆/走路摇晃。
+// 换装（雨天/冷天/吃饭/睡觉）时用对应形象图 + 身体动画。
 export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   edition,
   size = 40,
   phase = 'idle',
   activity = 'study',
+  outfitKey,
   walking = false,
   srcOverride,
+  frameless = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [face, setFace] = useState<FaceFrame>('neutral');
   const speaking = phase === 'speaking';
   const thinking = phase === 'thinking';
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
+  const layered = !sleeping && !eating && (outfitKey === undefined || outfitKey === 'base');
+  const faceRef = useRef<FaceFrame>('neutral');
+  faceRef.current = face;
+
+  // 分层表情状态机
+  useEffect(() => {
+    if (!layered) return;
+    let alive = true;
+    const timers: number[] = [];
+    const later = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => { if (alive) fn(); }, ms);
+      timers.push(id);
+    };
+    const rand = (min: number, max: number) => min + Math.random() * (max - min);
+
+    if (speaking) {
+      // 说话：嘴巴开合
+      let open = false;
+      const tick = () => {
+        open = !open;
+        setFace(open ? 'talk' : 'neutral');
+        later(tick, rand(140, 230));
+      };
+      tick();
+    } else {
+      setFace('neutral');
+      // 眨眼
+      const blinkLoop = () => {
+        later(() => {
+          if (faceRef.current === 'neutral') {
+            setFace('blink');
+            later(() => { if (faceRef.current === 'blink') setFace('neutral'); }, 150);
+          }
+          blinkLoop();
+        }, rand(2200, 5200));
+      };
+      blinkLoop();
+      // 调皮眨眼吐舌
+      const playfulLoop = () => {
+        later(() => {
+          if (faceRef.current === 'neutral') {
+            setFace('playful');
+            later(() => { if (faceRef.current === 'playful') setFace('neutral'); }, 1100);
+          }
+          playfulLoop();
+        }, rand(8000, 15000));
+      };
+      playfulLoop();
+      // 挥手打招呼（出现时先挥一次，之后偶尔挥）
+      later(() => {
+        setFace('wave');
+        later(() => { if (faceRef.current === 'wave') setFace('neutral'); }, 1800);
+      }, 600);
+      const waveLoop = () => {
+        later(() => {
+          if (faceRef.current === 'neutral') {
+            setFace('wave');
+            later(() => { if (faceRef.current === 'wave') setFace('neutral'); }, 1800);
+          }
+          waveLoop();
+        }, rand(26000, 42000));
+      };
+      waveLoop();
+    }
+    return () => {
+      alive = false;
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [layered, speaking, edition.id]);
+
   const animClass = speaking
     ? 'eo-alive-talk'
     : walking
@@ -40,38 +118,46 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           ? 'eo-alive-eat'
           : 'eo-alive-idle';
   const imgSrc = srcOverride || edition.avatarSrc;
+  const faceSrc: Record<FaceFrame, string> = {
+    neutral: edition.faceSrcs.neutral,
+    blink: edition.faceSrcs.blink,
+    talk: edition.faceSrcs.talk,
+    wave: edition.faceSrcs.wave,
+    playful: edition.avatarSrc,
+  };
 
   return (
     <span
-      className="relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full"
+      className={`relative inline-flex shrink-0 items-center justify-center ${frameless ? '' : 'overflow-hidden rounded-full'}`}
       style={{
         width: size,
         height: size,
-        boxShadow: `0 0 0 2px ${edition.theme.ring}, 0 4px 14px rgba(0,0,0,0.28)`,
-        background: `linear-gradient(135deg, ${edition.theme.from}, ${edition.theme.to})`,
+        ...(frameless
+          ? {}
+          : {
+              boxShadow: `0 0 0 2px ${edition.theme.ring}, 0 4px 14px rgba(0,0,0,0.28)`,
+              background: `linear-gradient(135deg, ${edition.theme.from}, ${edition.theme.to})`,
+            }),
       }}
       aria-label={edition.name}
       role="img"
     >
       <style>{`
         @keyframes eo-alive-idle-kf {
-          0%, 100% { transform: translateY(0) rotate(-1.6deg) scale(1, 1); }
-          18% { transform: translateY(-3.5%) rotate(1.6deg) scale(1.01, 0.99); }
-          36% { transform: translateY(0.5%) rotate(-1deg) scale(0.99, 1.01); }
-          52% { transform: translateY(-8%) rotate(2deg) scale(1.03, 0.96); }
-          58% { transform: translateY(1%) rotate(-2deg) scale(0.97, 1.04); }
-          64% { transform: translateY(-4%) rotate(1deg) scale(1.01, 0.99); }
-          82% { transform: translateY(-2%) rotate(-1.6deg) scale(1, 1); }
+          0%, 100% { transform: translateY(0) rotate(-1.2deg) scale(1, 1); }
+          30% { transform: translateY(-2.5%) rotate(1.2deg) scale(1.008, 0.995); }
+          55% { transform: translateY(-5%) rotate(1.6deg) scale(1.02, 0.975); }
+          62% { transform: translateY(0.8%) rotate(-1.4deg) scale(0.985, 1.02); }
+          80% { transform: translateY(-1.5%) rotate(-1deg) scale(1, 1); }
         }
         @keyframes eo-alive-talk-kf {
           0%, 100% { transform: translateY(0) scale(1, 1); }
-          25% { transform: translateY(-6%) scale(1.04, 0.97); }
-          55% { transform: translateY(1%) scale(0.98, 1.03); }
-          80% { transform: translateY(-3.5%) scale(1.02, 0.99); }
+          30% { transform: translateY(-3.5%) scale(1.02, 0.985); }
+          60% { transform: translateY(0.6%) scale(0.99, 1.015); }
         }
         @keyframes eo-alive-walk-kf {
-          0%, 100% { transform: translateY(0) rotate(-3.2deg); }
-          50% { transform: translateY(-5%) rotate(3.2deg); }
+          0%, 100% { transform: translateY(0) rotate(-3.4deg); }
+          50% { transform: translateY(-6%) rotate(3.4deg); }
         }
         @keyframes eo-alive-sleep-kf {
           0%, 100% { transform: scale(1, 1); }
@@ -91,20 +177,16 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           30% { opacity: 0.95; }
           100% { opacity: 0; transform: translate(38%, -110%) scale(1.2); }
         }
-        @keyframes eo-alive-fadein-kf {
-          0% { opacity: 0.25; }
-          100% { opacity: 1; }
-        }
-        .eo-alive-idle { animation: eo-alive-idle-kf 6.5s ease-in-out infinite; }
-        .eo-alive-talk { animation: eo-alive-talk-kf 0.7s ease-in-out infinite; }
-        .eo-alive-walk { animation: eo-alive-walk-kf 0.62s ease-in-out infinite; }
+        .eo-alive-idle { animation: eo-alive-idle-kf 5.5s ease-in-out infinite; }
+        .eo-alive-talk { animation: eo-alive-talk-kf 0.8s ease-in-out infinite; }
+        .eo-alive-walk { animation: eo-alive-walk-kf 0.6s ease-in-out infinite; }
         .eo-alive-sleep { animation: eo-alive-sleep-kf 3.8s ease-in-out infinite; }
         .eo-alive-eat { animation: eo-alive-eat-kf 1.1s ease-in-out infinite; }
         .eo-alive-ring { animation: eo-alive-ring-kf 1.6s ease-in-out infinite; }
         .eo-alive-zzz { animation: eo-alive-zzz-kf 2.8s ease-out infinite; }
-        .eo-alive-img { animation: eo-alive-fadein-kf 0.6s ease-out; }
+        .eo-alive-face { transition: opacity 0.07s linear; }
         @media (prefers-reduced-motion: reduce) {
-          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-ring, .eo-alive-zzz, .eo-alive-img { animation: none; }
+          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-ring, .eo-alive-zzz { animation: none; }
         }
       `}</style>
       {thinking && (
@@ -124,14 +206,31 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         </span>
       )}
       {!imgFailed ? (
-        <img
-          key={imgSrc.slice(0, 64)}
-          src={imgSrc}
-          alt={edition.name}
-          draggable={false}
-          onError={() => setImgFailed(true)}
-          className={`${animClass} eo-alive-img h-full w-full object-cover`}
-        />
+        layered ? (
+          <span className={`${animClass} relative block h-full w-full`}>
+            {(Object.keys(faceSrc) as FaceFrame[]).map((key) => (
+              <img
+                key={key}
+                src={faceSrc[key]}
+                alt={key === 'neutral' ? edition.name : ''}
+                aria-hidden={key !== 'neutral'}
+                draggable={false}
+                onError={() => setImgFailed(true)}
+                className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
+                style={{ opacity: face === key ? 1 : 0 }}
+              />
+            ))}
+          </span>
+        ) : (
+          <img
+            key={imgSrc.slice(0, 64)}
+            src={imgSrc}
+            alt={edition.name}
+            draggable={false}
+            onError={() => setImgFailed(true)}
+            className={`${animClass} h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
+          />
+        )
       ) : (
         <span
           aria-hidden="true"

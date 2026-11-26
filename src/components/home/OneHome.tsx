@@ -12,6 +12,7 @@ import type {
 import { ParadiseWorld3D } from '../paradise/ParadiseWorld3D.tsx';
 import { HomeBottomNav } from './HomeBottomNav.tsx';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
+import { getCompanionEdition } from '../ai/companionEditions.ts';
 
 type Props = {
   lang: Language;
@@ -37,6 +38,7 @@ type Props = {
 
 export const OneHome: React.FC<Props> = ({
   lang,
+  currentUser,
   conversations,
   onSelectTab,
   onOpenBook,
@@ -44,6 +46,8 @@ export const OneHome: React.FC<Props> = ({
   onImmersiveChange,
   unreadCommCount,
 }) => {
+  // 002（妻子）专属粉色庭院 + 粉色导航
+  const pinkTheme = getCompanionEdition(currentUser?.memberNumber)?.id === 'chengcheng';
   const [studyBoardOpen, setStudyBoardOpen] = useState(false);
   const convUnread = conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0);
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
@@ -57,6 +61,7 @@ export const OneHome: React.FC<Props> = ({
           onOpenStudyBoard={() => setStudyBoardOpen(true)}
           immersive={immersive}
           onImmersiveChange={onImmersiveChange}
+          pinkTheme={pinkTheme}
         />
       </div>
       <DailyStudyPlaque
@@ -72,6 +77,7 @@ export const OneHome: React.FC<Props> = ({
           currentTab="globe"
           onSelectTab={onSelectTab}
           unreadCommCount={badgeCount}
+          pinkTheme={pinkTheme}
         />
       )}
     </main>

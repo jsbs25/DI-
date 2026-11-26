@@ -12,6 +12,8 @@ interface HomeBottomNavProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
   unreadCommCount?: number;
+  // 002 专属粉色导航
+  pinkTheme?: boolean;
 }
 
 interface NavItem {
@@ -36,6 +38,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   currentTab,
   onSelectTab,
   unreadCommCount = 0,
+  pinkTheme = false,
 }) => {
   const getLabel = (item: NavItem) => {
     if (lang === 'ar') return item.ar;
@@ -49,7 +52,11 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
       className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none px-3 pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:px-6 sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
     >
       <div
-        className="pointer-events-auto mx-auto grid w-full max-w-[440px] grid-cols-4 items-center rounded-[24px] border border-sky-300/22 bg-[#061020]/70 px-2 py-1 text-slate-100 shadow-[0_14px_40px_rgba(2,8,22,0.58),inset_0_1px_0_rgba(186,230,253,0.16)] backdrop-blur-2xl"
+        className={`pointer-events-auto mx-auto grid w-full max-w-[440px] grid-cols-4 items-center rounded-[24px] border px-2 py-1 backdrop-blur-2xl ${
+          pinkTheme
+            ? 'border-pink-300/50 bg-[#5c1f3d]/72 text-pink-50 shadow-[0_14px_40px_rgba(120,20,70,0.45),inset_0_1px_0_rgba(255,200,225,0.35)]'
+            : 'border-sky-300/22 bg-[#061020]/70 text-slate-100 shadow-[0_14px_40px_rgba(2,8,22,0.58),inset_0_1px_0_rgba(186,230,253,0.16)]'
+        }`}
         style={{ WebkitBackdropFilter: 'blur(22px)' }}
       >
         {CORE_PILLAR_ITEMS.map((item) => {
@@ -75,15 +82,19 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
                 <span
                   className={`flex h-9 w-9 items-center justify-center rounded-full border transition-transform duration-200 group-hover:scale-[1.06] ${
                     active
-                      ? 'border-sky-300/65 bg-gradient-to-br from-sky-400/35 via-cyan-500/25 to-[#091830]/90 text-cyan-200 shadow-[0_0_18px_rgba(56,189,248,0.42)]'
-                      : 'border-sky-300/30 bg-sky-400/12 text-sky-200/90'
+                      ? pinkTheme
+                        ? 'border-pink-300/70 bg-gradient-to-br from-pink-400/45 via-rose-400/35 to-[#4a1530]/90 text-pink-100 shadow-[0_0_18px_rgba(244,114,182,0.5)]'
+                        : 'border-sky-300/65 bg-gradient-to-br from-sky-400/35 via-cyan-500/25 to-[#091830]/90 text-cyan-200 shadow-[0_0_18px_rgba(56,189,248,0.42)]'
+                      : pinkTheme
+                        ? 'border-pink-300/35 bg-pink-400/15 text-pink-200/90'
+                        : 'border-sky-300/30 bg-sky-400/12 text-sky-200/90'
                   }`}
                 >
                   <Icon className="h-[18px] w-[18px] shrink-0" />
                 </span>
                 <span
                   className={`max-w-full truncate whitespace-nowrap text-[10.5px] font-semibold leading-none tracking-[0.03em] ${
-                    active ? 'text-sky-300' : 'text-slate-200/80'
+                    active ? (pinkTheme ? 'text-pink-300' : 'text-sky-300') : 'text-slate-200/80'
                   }`}
                 >
                   {label}
@@ -101,14 +112,14 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
               title={label}
               className={`group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/50 ${
                 active
-                  ? 'bg-sky-400/12 text-sky-300'
+                  ? pinkTheme ? 'bg-pink-400/18 text-pink-300' : 'bg-sky-400/12 text-sky-300'
                   : 'text-slate-200/80 hover:text-white active:scale-[0.97]'
               }`}
             >
               <div className="relative flex items-center justify-center">
                 <Icon
                   className={`h-[20px] w-[20px] shrink-0 transition-transform duration-150 ${
-                    active ? 'scale-[1.06] drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]' : 'group-hover:-translate-y-[1px]'
+                    active ? (pinkTheme ? 'scale-[1.06] drop-shadow-[0_0_8px_rgba(244,114,182,0.6)]' : 'scale-[1.06] drop-shadow-[0_0_8px_rgba(56,189,248,0.55)]') : 'group-hover:-translate-y-[1px]'
                   }`}
                 />
                 {showUnread && (

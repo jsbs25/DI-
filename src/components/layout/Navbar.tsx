@@ -26,6 +26,7 @@ import {
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
+import { getCompanionEdition } from '../ai/companionEditions.ts';
 import {
   enableBackgroundPushNotifications,
   getNotificationPermissionState,
@@ -101,6 +102,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   commWidgetSlot,
 }) => {
   const isGardenHome = currentTab === 'globe';
+  // 002（妻子）专属粉色导航
+  const pinkTheme = getCompanionEdition(currentUser?.memberNumber)?.id === 'chengcheng';
   const agentSnap = useAgentUiState();
   const isGardenDay = agentSnap.gardenDaylight > 0.44;
   const t = translations[lang] || translations.zh;
@@ -211,19 +214,25 @@ export const Navbar: React.FC<NavbarProps> = ({
     return null;
   }
 
-  const headerSurface = isGardenHome
-    ? isGardenDay
-      ? 'border-b border-sky-300/20 bg-[#061122]/95 text-[#eef6ff]'
-      : 'border-b border-sky-300/18 bg-[#050c1a]/96 text-[#eef6ff]'
-    : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd]/76 dark:bg-[#061020]/68 backdrop-blur-2xl text-[#0b192c] dark:text-[#eef6ff]';
+  const headerSurface = pinkTheme
+    ? 'border-b border-pink-300/35 bg-[#5c1f3d]/95 text-pink-50'
+    : isGardenHome
+      ? isGardenDay
+        ? 'border-b border-sky-300/20 bg-[#061122]/95 text-[#eef6ff]'
+        : 'border-b border-sky-300/18 bg-[#050c1a]/96 text-[#eef6ff]'
+      : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd]/76 dark:bg-[#061020]/68 backdrop-blur-2xl text-[#0b192c] dark:text-[#eef6ff]';
 
-  const navItemHover = isGardenHome
-    ? 'hover:bg-sky-300/[0.14] text-[#eef6ff]'
-    : 'hover:bg-sky-500/[0.1] dark:hover:bg-sky-300/[0.12] text-[#0b192c] dark:text-[#eef6ff]';
+  const navItemHover = pinkTheme
+    ? 'hover:bg-pink-300/[0.18] text-pink-50'
+    : isGardenHome
+      ? 'hover:bg-sky-300/[0.14] text-[#eef6ff]'
+      : 'hover:bg-sky-500/[0.1] dark:hover:bg-sky-300/[0.12] text-[#0b192c] dark:text-[#eef6ff]';
 
-  const subtleBorderBtn = isGardenHome
-    ? 'border-sky-300/22 bg-sky-400/12 text-[#eef6ff] hover:bg-sky-400/22'
-    : 'border-sky-900/14 dark:border-sky-300/20 bg-white/65 dark:bg-sky-400/10 text-[#0b192c] dark:text-[#eef6ff] hover:bg-white/85 dark:hover:bg-sky-400/18';
+  const subtleBorderBtn = pinkTheme
+    ? 'border-pink-300/35 bg-pink-400/18 text-pink-50 hover:bg-pink-400/28'
+    : isGardenHome
+      ? 'border-sky-300/22 bg-sky-400/12 text-[#eef6ff] hover:bg-sky-400/22'
+      : 'border-sky-900/14 dark:border-sky-300/20 bg-white/65 dark:bg-sky-400/10 text-[#0b192c] dark:text-[#eef6ff] hover:bg-white/85 dark:hover:bg-sky-400/18';
 
   return (
     <>

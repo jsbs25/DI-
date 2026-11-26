@@ -178,6 +178,8 @@ interface ParadiseWorld3DProps {
   onOpenStudyBoard?: () => void;
   immersive?: boolean;
   onImmersiveChange?: (v: boolean) => void;
+  // 002 专属粉色庭院：建筑/天空/光照整体粉色少女感
+  pinkTheme?: boolean;
 }
 
 export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
@@ -186,7 +188,10 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   onOpenStudyBoard,
   immersive = false,
   onImmersiveChange,
+  pinkTheme = false,
 }) => {
+  const pinkThemeRef = useRef(pinkTheme);
+  pinkThemeRef.current = pinkTheme;
   const isZh = lang === 'zh';
   const stageRef = useRef<HTMLDivElement | null>(null);
   const anchorRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -651,6 +656,31 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
     const weatherFX = createParadiseWeatherFX(quality, textures, flora.treeCanopies);
     scene.add(weatherFX.group);
+
+    // 002 粉色庭院：只把建筑材质染成粉色系（保留明暗层次），天空/草地/树木保持原样
+    if (pinkThemeRef.current) {
+      const pinkify = (c: THREE.Color) => {
+        const hsl = { h: 0, s: 0, l: 0 };
+        c.getHSL(hsl);
+        const s = hsl.s < 0.08 ? 0.28 : Math.min(0.72, Math.max(0.32, hsl.s * 0.7 + 0.22));
+        const l = hsl.l < 0.12 ? 0.17 : hsl.l;
+        c.setHSL(0.94, s, l);
+      };
+      const seen = new WeakSet<object>();
+      architecture.group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (!m || seen.has(m)) continue;
+          seen.add(m);
+          const mat = m as THREE.MeshStandardMaterial;
+          if ((mat as { vertexColors?: boolean }).vertexColors) continue;
+          if (mat.color && mat.color.isColor) pinkify(mat.color);
+          if (mat.emissive && mat.emissive.isColor && mat.emissiveIntensity > 0) pinkify(mat.emissive);
+        }
+      });
+    }
 
     // 4. Volumetric God-Rays + Depth-Aware DOF + Subtle Bloom Post-Processing
     // Skip HalfFloat EffectComposer on touch devices (phones/tablets) & when all post FX are off:
@@ -1638,9 +1668,11 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                   WebkitBackdropFilter: 'blur(12px)',
                 }}
                 className={`pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] backdrop-blur-xl transition-[opacity,background-color,border-color] duration-200 active:scale-[0.96] cursor-pointer whitespace-nowrap ${
-                  isStudyBoard
-                    ? 'border-[#e6c786]/45 bg-[#081526]/74 text-[#f8e6bd] shadow-[0_8px_24px_rgba(3,10,24,0.52),inset_0_1px_0_rgba(230,199,134,0.28)] hover:border-[#e6c786]/80 hover:bg-[#0d1f38]/88'
-                    : 'border-sky-300/28 bg-[#061224]/64 text-sky-50 shadow-[0_6px_22px_rgba(3,10,24,0.46),inset_0_1px_0_rgba(186,230,253,0.2)] hover:border-cyan-300/65 hover:bg-[#0b1f3b]/82'
+                  pinkTheme
+                    ? 'border-pink-300/55 bg-[#5c1f3d]/72 text-pink-50 shadow-[0_6px_22px_rgba(120,20,70,0.45),inset_0_1px_0_rgba(255,200,225,0.35)] hover:border-pink-300/85 hover:bg-[#6d2749]/85'
+                    : isStudyBoard
+                      ? 'border-[#e6c786]/45 bg-[#081526]/74 text-[#f8e6bd] shadow-[0_8px_24px_rgba(3,10,24,0.52),inset_0_1px_0_rgba(230,199,134,0.28)] hover:border-[#e6c786]/80 hover:bg-[#0d1f38]/88'
+                      : 'border-sky-300/28 bg-[#061224]/64 text-sky-50 shadow-[0_6px_22px_rgba(3,10,24,0.46),inset_0_1px_0_rgba(186,230,253,0.2)] hover:border-cyan-300/65 hover:bg-[#0b1f3b]/82'
                 }`}
               >
                 {renderAnchorIcon(anchor.id)}
