@@ -44,7 +44,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const thinking = phase === 'thinking';
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
-  const baseOutfit = outfitKey === undefined || outfitKey === 'base';
+  // 分层表情帧只在穿基准套（outfits[0]）时启用；当日轮换到其他套时用单图+身体动画
+  const baseOutfit =
+    outfitKey === undefined ||
+    outfitKey === 'base' ||
+    (srcOverride !== undefined && srcOverride === edition.outfits[0]);
   const layered = !sleeping && !eating && baseOutfit;
   // 真人行为帧：走路/跳舞双帧交替，学习单帧；睡觉吃饭说话时不触发
   const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking && baseOutfit;

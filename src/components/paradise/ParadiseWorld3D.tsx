@@ -74,7 +74,6 @@ const CAMERA_PRESETS: CameraPreset[] = [
   },
   { id: 'library', zh: '燃灯同学的书库', en: "Randeng's Library", pos: [-4.6, 4.2, 8.8], target: [-10.0, 2.3, -0.8] },
   { id: 'language', zh: '语言中心', en: 'Language', pos: [2.8, 4.0, 16.8], target: [7.2, 2.2, 8.6] },
-  { id: 'aihub', zh: 'AI 中心', en: 'AI Center', pos: [0.0, 4.8, -0.4], target: [0.0, 2.8, -11.4] },
   { id: 'chat', zh: '通讯中心', en: 'Connect', pos: [-2.8, 4.0, 16.8], target: [-7.2, 2.2, 8.6] },
 ];
 
@@ -115,15 +114,6 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
     world: [7.2, 5.2, 8.6],
     camPos: [2.8, 4.0, 16.8],
     camTarget: [7.2, 2.2, 8.6],
-  },
-  {
-    id: 'aihub',
-    zh: 'AI 中心',
-    en: 'ONE AI',
-    ar: 'الذكاء',
-    world: [0.0, 7.6, -11.4],
-    camPos: [0.0, 4.8, -0.4],
-    camTarget: [0.0, 2.8, -11.4],
   },
   {
     id: 'chat',
