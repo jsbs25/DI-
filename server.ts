@@ -6538,7 +6538,7 @@ app.post('/api/ai/tts', async (req, res) => {
       const fishRes = await fetch('https://api.fish.audio/v1/tts', {
         method: 'POST',
         headers: { Authorization: `Bearer ${fishCfg.apiKey}`, model: 's2.1-pro-free', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: cleanText, format: 'mp3', reference_id: fishCfg.voiceId, latency: 'normal', temperature: 0.5, top_p: 0.6 }),
+        body: JSON.stringify({ text: cleanText, format: 'mp3', reference_id: fishCfg.voiceId, latency: 'balanced', temperature: 0.7, top_p: 0.8 }),
         signal: AbortSignal.timeout(30000),
       });
       if (fishRes.ok) {
@@ -6695,6 +6695,34 @@ app.get('/api/ai/tts', async (req, res) => {
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     return res.send(cached);
+  }
+
+  // 优先用 Fish 浑厚男声（用户选定的自然声音），失败才回退百度/有道/Google 机械合成
+  const fishCfgGet = store.fishVoiceConfig();
+  if (fishCfgGet.apiKey && fishCfgGet.voiceId) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const fishRes = await fetch('https://api.fish.audio/v1/tts', {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { Authorization: `Bearer ${fishCfgGet.apiKey}`, model: 's2.1-pro-free', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: cleanText, format: 'mp3', reference_id: fishCfgGet.voiceId, latency: 'normal', temperature: 0.5, top_p: 0.6 }),
+      }).finally(() => clearTimeout(timer));
+      if (fishRes.ok) {
+        const buf = Buffer.from(await fishRes.arrayBuffer());
+        if (buf.length > 400) {
+          if (ttsAudioCache.size >= 220) {
+            const oldestKey = ttsAudioCache.keys().next().value;
+            if (oldestKey) ttsAudioCache.delete(oldestKey);
+          }
+          ttsAudioCache.set(cacheKey, buf);
+          res.setHeader('Content-Type', 'audio/mpeg');
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          return res.send(buf);
+        }
+      }
+    } catch {}
   }
 
   const providers =
