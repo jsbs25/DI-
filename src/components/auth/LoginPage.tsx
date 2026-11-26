@@ -1938,24 +1938,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         {/* 简单介绍：给未解锁访客看的网站说明，价格/联系方式由站长在 siteIntro.ts 填写 */}
         <section
           aria-label={L('EARTH ONE 简单介绍', 'About EARTH ONE')}
-          className={`mt-5 rounded-[28px] border p-6 sm:p-7 backdrop-blur-2xl ${
+          className={`mt-4 rounded-[24px] border p-4 sm:p-5 backdrop-blur-2xl ${
             isLight
               ? 'border-sky-200/90 bg-white/88 shadow-[0_24px_60px_rgba(14,116,144,0.12)]'
               : 'border-sky-300/22 bg-[#081326]/68 shadow-[0_24px_70px_rgba(1,6,18,0.68),inset_0_1px_0_rgba(186,230,253,0.18)]'
           }`}
           style={{ WebkitBackdropFilter: 'blur(24px)' }}
         >
-          <h2 className={`text-[15px] font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+          <h2 className={`text-[14px] font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
             {L('EARTH ONE 是什么', 'What is EARTH ONE')}
           </h2>
-          <p className={`mt-2 text-[13px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
+          <p className={`mt-1.5 text-[12.5px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
             {L(
               '一座可以住进去学习的 3D 中式庭院：读书、学语言、听音乐，还有一位 AI 伙伴陪你一起学习。',
               'A 3D Chinese garden you can step into to read, learn languages, enjoy music, and study with an AI companion.',
             )}
           </p>
 
-          <ul className="mt-4 space-y-2.5">
+          <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
             {[
               { icon: BookOpen, zh: '燃灯书库', en: 'Reading Library', descZh: '经典与好书在线阅读', descEn: 'Classics and books to read online' },
               { icon: Languages, zh: '语言中心', en: 'Language Centre', descZh: '多语言课程与词典', descEn: 'Courses and dictionaries in many languages' },
@@ -1963,27 +1963,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               { icon: Music, zh: '音乐', en: 'Music', descZh: '学习时陪你的音乐', descEn: 'Music to study along with' },
               { icon: BarChart3, zh: '每日学习成绩', en: 'Daily Learning Score', descZh: '每天的学习进度一目了然', descEn: 'See your daily progress at a glance' },
             ].map((item) => (
-              <li key={item.zh} className="flex items-start gap-2.5">
-                <item.icon className={`mt-0.5 h-4 w-4 shrink-0 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
-                <span className={`text-[13px] leading-relaxed ${isLight ? 'text-slate-700' : 'text-sky-100/85'}`}>
+              <li key={item.zh} className="flex items-center gap-1.5">
+                <item.icon className={`h-3.5 w-3.5 shrink-0 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
+                <span className={`text-[12px] leading-snug ${isLight ? 'text-slate-700' : 'text-sky-100/85'}`}>
                   <span className="font-medium">{L(item.zh, item.en)}</span>
-                  <span className={isLight ? 'text-slate-500' : 'text-sky-200/60'}> · {L(item.descZh, item.descEn)}</span>
                 </span>
               </li>
             ))}
           </ul>
 
-          <h3 className={`mt-5 text-[13px] font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+          <h3 className={`mt-3.5 text-[12.5px] font-semibold ${isLight ? 'text-slate-900' : 'text-white'}`}>
             {L('怎么进入', 'How to enter')}
           </h3>
-          <p className={`mt-1.5 text-[13px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
+          <p className={`mt-1 text-[12.5px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
             {L(
               '无需注册账号，在上方输入钥匙码即可直接进入庭院。钥匙码分为 1 个月、2 个月、3 个月和 1 年四种时长，到期后自动失效。',
               'No account needed — enter your access key above to step into the garden. Keys come in 1-month, 2-month, 3-month and 1-year durations and expire automatically.',
             )}
           </p>
 
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <div className="mt-3 grid grid-cols-4 gap-2">
             {[
               { label: L('1 个月', '1 month'), value: siteIntro.prices.month1 },
               { label: L('2 个月', '2 months'), value: siteIntro.prices.month2 },
@@ -1992,19 +1991,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             ].map((tier) => (
               <div
                 key={tier.label}
-                className={`rounded-2xl border px-3.5 py-3 text-center ${
+                className={`rounded-xl border px-2 py-2 text-center ${
                   isLight ? 'border-sky-200/90 bg-sky-50/70' : 'border-sky-300/16 bg-slate-950/50'
                 }`}
               >
-                <div className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-sky-200/60'}`}>{tier.label}</div>
-                <div className={`mt-0.5 text-[15px] font-semibold ${isLight ? 'text-sky-700' : 'text-sky-200'}`}>
+                <div className={`text-[10.5px] ${isLight ? 'text-slate-500' : 'text-sky-200/60'}`}>{tier.label}</div>
+                <div className={`mt-0.5 text-[12px] font-semibold ${isLight ? 'text-sky-700' : 'text-sky-200'}`}>
                   {tier.value || L('联系获取', 'Contact us')}
                 </div>
               </div>
             ))}
           </div>
 
-          <p className={`mt-4 text-[13px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
+          <p className={`mt-3 text-[12.5px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
             <span className={`font-medium ${isLight ? 'text-slate-800' : 'text-sky-100'}`}>{L('如何获取钥匙码：', 'How to get a key: ')}</span>
             {siteIntro.howToGet || L('联系站长获取', 'Contact the site owner to get one')}
           </p>
