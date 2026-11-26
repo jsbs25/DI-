@@ -896,7 +896,12 @@ export default function App() {
             onSelectCountry={code => { setActiveCountry(code); if (code) navigateToTab('feed'); }}
             onSelectUser={handleSelectGlobeUser}
             onSelectTab={navigateToTab}
-            onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }}
+            onOpenBook={bookId => {
+              setLibraryFocusBookId(bookId);
+              setLibraryFocusAutoRead(true);
+              setLibraryFocusSeq((s) => s + 1);
+              navigateToTab('library');
+            }}
             onQuickCall={handleQuickCall}
             onOpenConversation={handleOpenConversationFromHome}
             onOpenCallCenter={handleOpenCallCenterFromHome}

@@ -424,6 +424,9 @@ export function saveBookProgress(record: BookProgressRecord): void {
       .sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''))
       .slice(0, 120);
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(Object.fromEntries(entries)));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('earthone:reading-progress-updated'));
+    }
   } catch {
     // ignore storage errors
   }

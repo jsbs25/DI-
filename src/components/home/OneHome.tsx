@@ -11,6 +11,7 @@ import type {
 } from '../../types/index.ts';
 import { ParadiseWorld3D } from '../paradise/ParadiseWorld3D.tsx';
 import { HomeBottomNav } from './HomeBottomNav.tsx';
+import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 
 type Props = {
   lang: Language;
@@ -38,6 +39,7 @@ export const OneHome: React.FC<Props> = ({
   lang,
   conversations,
   onSelectTab,
+  onOpenBook,
   immersive = false,
   onImmersiveChange,
   unreadCommCount,
@@ -56,12 +58,19 @@ export const OneHome: React.FC<Props> = ({
         />
       </div>
       {!immersive && (
-        <HomeBottomNav
-          lang={lang}
-          currentTab="globe"
-          onSelectTab={onSelectTab}
-          unreadCommCount={badgeCount}
-        />
+        <>
+          <DailyStudyPlaque
+            lang={lang}
+            onSelectTab={onSelectTab}
+            onOpenBook={onOpenBook}
+          />
+          <HomeBottomNav
+            lang={lang}
+            currentTab="globe"
+            onSelectTab={onSelectTab}
+            unreadCommCount={badgeCount}
+          />
+        </>
       )}
     </main>
   );

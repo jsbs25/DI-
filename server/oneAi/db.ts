@@ -421,11 +421,11 @@ export class OneAiDatabase {
         doc: 'https://ai.google.dev/gemini-api/docs/models',
       },
       {
-        canonicalId: 'google/gemini-3.8-flash',
+        canonicalId: 'google/gemini-3.1-flash-lite',
         family: 'gemini',
-        displayName: 'Gemini 3.8 Flash',
-        version: '3.8',
-        category: 'vision',
+        displayName: 'Gemini 3.1 Flash Lite',
+        version: '3.1',
+        category: 'chat',
         ctx: 1_048_576,
         maxOut: 8192,
         img: true,
@@ -712,38 +712,20 @@ export class OneAiDatabase {
       toolRel: number;
     }> = [
       {
-        id: 'ep_gemini_3_flash_preview',
-        canonicalId: 'google/gemini-3-flash-preview',
+        id: 'ep_gemini_3_1_flash_lite',
+        canonicalId: 'google/gemini-3.1-flash-lite',
         providerId: 'gemini',
-        upstreamId: 'gemini-3-flash-preview',
+        upstreamId: 'gemini-3.1-flash-lite',
         apiType: 'gemini_generate',
         isFree: true,
-        freeNote: 'AI Studio Free/Paid Tier (低延迟高可用多模态)',
+        freeNote: 'AI Studio Free/Paid Tier (极速高配额多模态)',
         inPrice: 0,
         outPrice: 0,
         mayTrain: false,
         retention: 'no_training_30d_log',
         approval: 'approved',
-        ttft: 550,
-        tps: 98,
-        quality: 88,
-        toolRel: 92,
-      },
-      {
-        id: 'ep_gemini_3_8_flash',
-        canonicalId: 'google/gemini-3.8-flash',
-        providerId: 'gemini',
-        upstreamId: 'gemini-3.8-flash',
-        apiType: 'gemini_generate',
-        isFree: true,
-        freeNote: 'AI Studio Free/Paid Tier (多模态主力)',
-        inPrice: 0,
-        outPrice: 0,
-        mayTrain: false,
-        retention: 'no_training_30d_log',
-        approval: 'approved',
-        ttft: 620,
-        tps: 95,
+        ttft: 450,
+        tps: 120,
         quality: 89,
         toolRel: 93,
       },
@@ -1147,15 +1129,15 @@ export class OneAiDatabase {
         now
       );
     }
-    // Retire deprecated Gemini 2.5 baseline seeds automatically and ensure baseline Gemini 3/3.8/4 endpoints are active if discovered previously without manual rejection
+    // Retire deprecated Gemini 2.5 / 3-preview / 3.8-flash text endpoints automatically and keep active Gemini 3.1 Flash Lite & 4 Hydrogen endpoints healthy
     this.db.exec(`
-      DELETE FROM model_endpoints WHERE endpoint_id IN ('ep_gemini_2_5_flash', 'ep_gemini_2_5_pro');
+      DELETE FROM model_endpoints WHERE endpoint_id IN ('ep_gemini_2_5_flash', 'ep_gemini_2_5_pro', 'ep_gemini_3_flash_preview', 'ep_gemini_3_8_flash');
       DELETE FROM canonical_models
-        WHERE canonical_id IN ('google/gemini-2.5-flash', 'google/gemini-2.5-pro')
+        WHERE canonical_id IN ('google/gemini-2.5-flash', 'google/gemini-2.5-pro', 'google/gemini-3-flash-preview', 'google/gemini-3.8-flash')
           AND NOT EXISTS (SELECT 1 FROM model_endpoints WHERE model_endpoints.canonical_id = canonical_models.canonical_id);
       UPDATE canonical_models
         SET supports_images = 1, supports_audio = 1, supports_tools = 1, supports_structured_output = 1, supports_code = 1, context_length = MAX(context_length, 1048576)
-        WHERE canonical_id IN ('google/gemini-3-flash-preview', 'google/gemini-3.8-flash', 'google/gemini-4-hydrogen');
+        WHERE canonical_id IN ('google/gemini-3.1-flash-lite', 'google/gemini-4-hydrogen');
     `);
     this.db
       .prepare(
@@ -1172,7 +1154,7 @@ export class OneAiDatabase {
              approved_at = ?,
              updated_at = ?
          WHERE provider_id = 'gemini'
-           AND upstream_model_id IN ('gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-4-hydrogen')
+           AND upstream_model_id IN ('gemini-3.1-flash-lite', 'gemini-4-hydrogen')
            AND approval_status = 'discovered'
            AND approved_by IS NULL`
       )
