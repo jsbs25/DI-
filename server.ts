@@ -888,6 +888,33 @@ app.get('/api/boss/fish-voice', (req, res) => {
   res.json({ success: true, settings: store.getFishVoiceSettingsMasked() });
 });
 
+// 首页点价格时才取收款码（不直接挂在页面上）
+app.get('/api/site/pay-qr', (req, res) => {
+  res.json({ success: true, qrDataUrl: store.paySettings.qrDataUrl || '' });
+});
+
+app.get('/api/boss/pay-qr', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getPaySettings() });
+});
+
+app.post('/api/boss/pay-qr', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setPaySettings(req.body || {});
+      store.addAudit(boss.id, 'pay_qr_update', 'WeChat pay QR updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
 app.get('/api/boss/openrouter', (req, res) => {
   const boss = requireBossUser(req, res);
   if (!boss) return;

@@ -715,6 +715,8 @@ class DataStore {
   fishVoiceSettings: { apiKey: string; voiceId: string } = { apiKey: '', voiceId: '' };
   // OpenRouter 免费模型配置（Boss 后台填写，存服务器数据文件；环境变量优先）
   openrouterSettings: { apiKey: string; enabled: boolean } = { apiKey: '', enabled: true };
+  // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
+  paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
 
   // Notifications & preferences
   notifications: any[] = [];
@@ -852,6 +854,7 @@ class DataStore {
       fixedAccountSettings: this.fixedAccountSettings,
       fishVoiceSettings: this.fishVoiceSettings,
       openrouterSettings: this.openrouterSettings,
+      paySettings: this.paySettings,
       lastSavedAt: new Date().toISOString()
     };
 
@@ -1005,6 +1008,10 @@ class DataStore {
       const ors = (data as any).openrouterSettings;
       if (ors && typeof ors === 'object') {
         this.openrouterSettings = { apiKey: String(ors.apiKey || ''), enabled: ors.enabled !== false };
+      }
+      const ps = (data as any).paySettings;
+      if (ps && typeof ps === 'object') {
+        this.paySettings = { qrDataUrl: String(ps.qrDataUrl || '') };
       }
       const fas = (data as any).fixedAccountSettings;
       if (fas && typeof fas === 'object') {
@@ -1763,6 +1770,20 @@ class DataStore {
 
   getOpenrouterSettingsMasked() {
     return { hasApiKey: Boolean(this.openrouterConfig().apiKey), enabled: this.openrouterSettings.enabled !== false };
+  }
+
+  getPaySettings() {
+    return { hasQr: Boolean(this.paySettings.qrDataUrl) };
+  }
+
+  setPaySettings(partial: Partial<{ qrDataUrl: string }>) {
+    if (typeof partial.qrDataUrl === 'string') {
+      const v = partial.qrDataUrl.trim();
+      if (v && !v.startsWith('data:image/')) throw new Error('收款码图片格式不正确。');
+      this.paySettings = { qrDataUrl: v.slice(0, 2_000_000) };
+    }
+    this.persist();
+    return this.getPaySettings();
   }
 
   setOpenrouterSettings(partial: Partial<{ apiKey: string; enabled: boolean }>) {
