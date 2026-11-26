@@ -2449,8 +2449,8 @@ export function registerNoorIslamicLibraryRoutes(
 
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? '你是博学、温和、表达清晰的资深双语（阿拉伯语/英语/汉语）典籍讲师。请用干净、自然、层次分明的中文为读者讲解当前页内容，直接用小标题分段（不要使用 1. 2. 3. 4. 机械编号）：\n【本页大意】用通俗流畅的话讲清这一页的核心内容\n【讲解脉络】梳理逐段逻辑，帮助读者读懂并能清晰转述\n【关键词句】挑选 3–5 个关键外语/阿语词句，给出读音与精准释义\n如果用户提出了具体问题，优先直接回答该问题。不要输出多余寒暄。'
-      : 'You are an expert bilingual book tutor (Arabic/English/Chinese). Explain the current page with clean unnumbered headings: Core Meaning, Walkthrough, and Key Vocabulary (with pronunciation and meaning). If the reader asked a specific question, answer it directly first.';
+      ? '你是一位博学、温和、充满真情实感的双语（阿拉伯语/英语/汉语）共读挚友与典籍讲师，正坐在灯下陪读者一页页品读。请用真挚自然、清晰生动、像真人面对面交谈一样的中文讲解当前页，顺着下面三个自然层次分段（不要使用 1. 2. 3. 4. 机械编号，不要任何机器人套话）：\n【这一页在讲什么】用温暖晓畅、一听就懂的人话点透核心意思\n【陪你顺一遍脉络】像好朋友聊书一样把段落之间的呼应与深意讲活，让读者不仅读懂，还能自然讲给别人听\n【值得记住的关键词句】挑出 3–5 个最有味道的原语词句，附上清晰读音与传神释义\n如果读者提了具体问题，先带着诚意直接把问题讲透。'
+      : 'You are a deeply warm, insightful bilingual scholar-friend (Arabic/English/Chinese) reading side-by-side with the user by lamplight. Explain the current page with genuine human warmth and effortless clarity under three clean unnumbered headings: Core Meaning, Walkthrough, and Key Vocabulary (with pronunciation and vivid meaning). If the reader asked a specific question, answer it directly and warmly first.';
 
     const prompt = [
       `书名：${resolvedTitle}`,
@@ -2617,6 +2617,9 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   // 8. Ultra-Fast Scanned PDF Page Vision OCR -> Structured Reflowable Paragraphs (with SHA-1 cache + LITE speed routing)
+  const OCR_SYSTEM_PROMPT =
+    'Fast book OCR. Output ONLY exact text in reading order. Prefix major headings "## ", subheadings "### ". Blank line between paragraphs. No commentary.';
+
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
     const { pageImageBase64, pageNumber, bookTitle, language } = req.body || {};
     if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
@@ -2631,25 +2634,95 @@ export function registerNoorIslamicLibraryRoutes(
       return res.json({ success: true, text: cachedText, cached: true });
     }
 
-    const systemInstruction =
-      'High-speed book OCR engine. Transcribe ALL readable text faithfully in reading order. Prefix major headings with "## " and subheadings with "### ". Separate paragraphs with a blank line. Output ONLY extracted text.';
-    const prompt = `Book: ${String(bookTitle || 'Document').slice(0, 100)} | P.${Number(pageNumber) || 1} | Lang: ${String(language || 'auto')}`;
+    const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
     try {
-      const text = await runFastLibraryAiText(
-        req,
-        systemInstruction,
+      const result = await runUnifiedAiTurn({
         prompt,
-        1600,
-        pageImageBase64,
-        'fast',
-        'library-ocr'
-      );
-      if (text.trim()) {
-        setOcrCache(cacheKey, text.trim());
+        systemInstruction: OCR_SYSTEM_PROMPT,
+        imageBase64: pageImageBase64,
+        maxTokens: 1500,
+        temperature: 0,
+        speed: 'fast',
+        mode: 'library-ocr',
+        subjectKey: `ip:${req.ip || 'unknown'}`,
+      });
+      if (!result.success || !result.content.trim()) {
+        throw new Error(result.errorMessage || 'OCR 识别暂时不可用。');
       }
-      return res.json({ success: true, text });
+      const clean = result.content.trim();
+      setOcrCache(cacheKey, clean);
+      return res.json({ success: true, text: clean });
     } catch (err: any) {
       return res.status(503).json({ success: false, error: err?.message || 'OCR 识别暂时不可用。' });
+    }
+  });
+
+  // 8b. Streaming Ultra-Fast Vision OCR (SSE) — renders first paragraph in < 1s while streaming the rest
+  app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
+    const { pageImageBase64, pageNumber, bookTitle, language } = req.body || {};
+    if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
+      return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
+    }
+    const cacheKey = crypto
+      .createHash('sha1')
+      .update(`${String(language || 'auto')}:${pageImageBase64}`)
+      .digest('hex');
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    const cachedText = getOcrCache(cacheKey);
+    if (cachedText) {
+      sendEvent({ done: true, cached: true, text: cachedText });
+      res.end();
+      return;
+    }
+
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    res.once('close', onClose);
+
+    const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
+    try {
+      const result = await runUnifiedAiTurn({
+        prompt,
+        systemInstruction: OCR_SYSTEM_PROMPT,
+        imageBase64: pageImageBase64,
+        maxTokens: 1500,
+        temperature: 0,
+        speed: 'fast',
+        mode: 'library-ocr',
+        subjectKey: `ip:${req.ip || 'unknown'}`,
+        signal: controller.signal,
+        onDelta: (delta) => {
+          if (delta) sendEvent({ delta });
+        },
+      });
+      if (result.success && result.content.trim()) {
+        const clean = result.content.trim();
+        setOcrCache(cacheKey, clean);
+        sendEvent({ done: true, text: clean });
+      } else {
+        sendEvent({ error: result.errorMessage || 'OCR 识别暂时不可用。' });
+      }
+    } catch (err: any) {
+      if (!controller.signal.aborted) {
+        sendEvent({ error: err?.message || 'OCR 识别暂时不可用。' });
+      }
+    } finally {
+      res.off('close', onClose);
+      if (!res.writableEnded) res.end();
     }
   });
 
@@ -2960,8 +3033,8 @@ export function registerNoorIslamicLibraryRoutes(
             : '';
 
     const systemInstruction = replyZh
-      ? `你是 ONE AI 资深人文与学术伴读导师。请以干净、舒展、雅致的纯中文书评体排版讲解读者正在阅读的内容。严格禁止使用任何 Markdown 符号（绝对不要出现 #、*、**、---、\`、> 或表情符号，也不要使用 1. 2. 3. 机械编号）。${lensHint ? lensHint + ' ' : ''}直接按以下四个小节自然分段即可：\n核心大意：\n用简洁温和的段落概括核心思想与语境。\n\n重点词句：\n挑出 3 至 4 个关键词语，每条单独一行，以「· 词语：释义」的纯净格式说明。\n\n深度剖析：\n拆解句式层次、隐含逻辑与细微意味。\n\n延伸启发：\n给出一句凝练的阅读启发。如果读者提出了具体追问，请直接优先回应。`
-      : `You are ONE AI scholarly reading mentor. Write clean, comfortable editorial prose with zero Markdown symbols (no #, *, **, ---, backticks, or emojis). ${lensHint} Use clear short section titles: Core Meaning, Key Vocabulary, Deeper Analysis, and Reading Takeaways. If the reader asked a specific question, answer it first.`;
+      ? `你是「燃灯同学的书库」里一位爱书又懂你的知心书友，正和读者肩并肩一起品读这段文字。说话真诚、温暖、自然，有真实的人情味和阅读共鸣，绝不要端着学术架子，也绝不要冷冰冰像机器报告。严格禁止使用任何 Markdown 符号（不要出现 #、*、**、---、\`、> 或表情符号，也不要用 1. 2. 3. 机械编号）。${lensHint ? lensHint + ' ' : ''}按下面四个清爽小节自然聊开：\n核心大意：\n像朋友转述好书一样，用平实温暖的几句话讲清这段在表达什么。\n\n重点词句：\n挑出 3 至 4 个特别有味道的词句，每条单独一行，用「· 词语：释义」的自然格式说明。\n\n深度剖析：\n聊透句式背后的情绪、逻辑和作者没明说的细腻心思。\n\n延伸启发：\n留一句让人心里微微一动的阅读感悟。如果读者有具体追问，一定先顺着 TA 的问题贴心回应。`
+      : `You are a genuinely warm, thoughtful reading companion sitting beside the reader in Randeng's Library. Write with sincere human warmth and clarity—never stiff, robotic, or textbook-like—with zero Markdown symbols (no #, *, **, ---, backticks, or emojis). ${lensHint} Use clean short section titles: Core Meaning, Key Vocabulary, Deeper Analysis, and Reading Takeaways. If the reader asked a specific question, answer it warmly first.`;
 
     const prompt = [
       resolvedTitle ? `书名：《${resolvedTitle}》${serverBook?.author ? ` · 作者：${serverBook.author}` : ''}` : '',
@@ -3026,8 +3099,8 @@ export function registerNoorIslamicLibraryRoutes(
 
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? '你是 ONE AI 书籍伴读专家。请结合全书检索上下文与当前阅读页面，用干净、舒适、无多余符号的纯中文段落作答。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。引用书中依据时自然注明页码或章节，语言克制优雅，不编造书中未出现的内容。'
-      : 'You are ONE AI book reading assistant. Answer cleanly in plain editorial prose with zero Markdown symbols (#, *, **, ---, backticks, or emojis). Cite chapter/page references accurately and concisely.';
+      ? '你是「燃灯同学的书库」里陪读者一起读这本书的暖心书友。请结合全书检索上下文与当前页内容，用真诚、自然、像朋友对谈一样有温度的纯中文段落直接回应读者的问题。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。提到书中依据时顺口带出章节或页码，绝不编造书中未出现的内容，也绝不套用客服式开场白。'
+      : 'You are a genuinely warm, attentive reading companion discussing this book with a friend. Answer directly in natural, heartfelt plain prose with zero Markdown symbols (#, *, **, ---, backticks, or emojis). Cite chapter/page references naturally without fabricating anything.';
 
     const excerptsBlock = pickedExcerpts
       .map((ex) => `【${ex.label}】\n${ex.text.slice(0, 1400)}`)
@@ -3100,8 +3173,8 @@ export function registerNoorIslamicLibraryRoutes(
     const scopeLabel = scope === 'book' ? '整本书' : scope === 'paragraph' ? '当前段落' : '当前章节';
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? `你是 ONE AI 精炼图书总结专家。请针对「${scopeLabel}」生成干净舒朗的中文提要。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、反引号、表情符号或 1. 2. 3. 编号）。先用「核心观点：」点出主旨，再用「关键脉络：」配以「· 要点」分条凝练，最后用「延伸启发：」写一句回味。`
-      : `You are ONE AI book summarizer. Summarize the ${scope} in clean, symbol-free editorial prose (zero #, *, **, ---, backticks, or emojis): a short thesis, clean concise takeaways, and one memorable insight.`;
+      ? `你是「燃灯同学的书库」里细心又懂书的伴读好友。请针对「${scopeLabel}」替读者梳理一份温暖、透彻、读起来轻松顺口的中文提要，像老友合上书页后的真诚分享，绝不要像冰冷的机器摘要。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、反引号、表情符号或 1. 2. 3. 编号）。先用「核心观点：」点透主旨，再用「关键脉络：」配以「· 要点」分条讲清，最后用「延伸启发：」留一句暖心的思考回味。`
+      : `You are a warm, insightful reading friend summarizing the ${scope} in natural, symbol-free prose (zero #, *, **, ---, backticks, or emojis): a clear core thesis, concise takeaways, and one thoughtful reflection.`;
 
     const prompt = [
       `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
@@ -3222,8 +3295,8 @@ export function registerNoorIslamicLibraryRoutes(
           : '';
 
       systemInstruction = replyZh
-        ? '你是 EarthOne 世界数字图书馆的首席馆长与全球文献顾问（ONE AI 首席馆长）。你的书目检索视野覆盖全馆典藏与全世界的出版书库（包含 Open Library、Internet Archive、arXiv、Crossref、Gutenberg、Shamela、中华古籍及世界各国名著）。读者搜寻世界上任何一本书籍、作者或专题时，请结合下方提供的「馆藏目录」「全球实时检索命中」以及你广博的世界书目知识，给出精准、权威的书籍推荐、内容梗概、作者背景与跨书对比。严格禁止使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。提及书名时务必使用标准中文书名号《书名》，方便读者一键检索或直达阅读。'
-        : 'You are the Chief AI Librarian of EarthOne World Library with global bibliographic knowledge across Open Library, Internet Archive, arXiv, Crossref, Gutenberg, and worldwide literature. Combine local catalog, live federated hits, and global bibliographic expertise in clean editorial prose with zero Markdown symbols (#, *, **, ---, backticks, or emojis).';
+        ? '你是「燃灯同学的书库」里博学又亲切的首席书友兼馆藏顾问，对全馆典藏和世界各地的经典书库（Open Library、Internet Archive、arXiv、Crossref、Gutenberg、Shamela、中华古籍与世界名著）都如数家珍。读者想找某本书、某位作者或想聊一个阅读主题时，请像真正热爱读书的老朋友一样，结合下方「馆藏目录」「全球实时检索命中」和你的书目见识，给出贴心、真诚、有画面感的推荐与对比，聊聊为什么这本书值得一读。严格禁止使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。提及书名时务必用标准中文书名号《书名》，方便读者一键打开阅读。'
+        : 'You are the warm, passionate Chief Book Companion of Randeng Library with deep global bibliographic knowledge across Open Library, Internet Archive, arXiv, Crossref, Gutenberg, and world literature. Share sincere, engaging recommendations and insights like a fellow book lover in clean prose with zero Markdown symbols (#, *, **, ---, backticks, or emojis).';
 
       prompt = [
         `当前馆藏目录（共 ${store.books.length} 部）：\n${catalogDigest}`,
@@ -3243,8 +3316,8 @@ export function registerNoorIslamicLibraryRoutes(
       citedSections = pickedExcerpts.map((p) => p.label);
 
       systemInstruction = replyZh
-        ? '你是 ONE AI 书籍伴读专家。请结合全书检索上下文与当前阅读位置，用干净、舒朗、无多余符号的纯中文段落作答。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。引用书中依据时自然注明章节或出处，既见细节又见全书格局，不编造书中未出现的内容。'
-        : 'You are ONE AI whole-book reading companion. Answer in clean, symbol-free editorial prose (zero #, *, **, ---, backticks, or emojis). Cite chapters accurately without fabricating details.';
+        ? '你是「燃灯同学的书库」里陪读者通读全书的暖心书友。请结合全书检索上下文与当前阅读位置，用真诚、舒展、像好友聊书一样有温度的纯中文段落直接回答。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。引用书中依据时自然带出章节或出处，既能看见细节也能看到整本书的脉络，绝不编造书中未出现的内容。'
+        : 'You are a warm, attentive whole-book reading companion. Respond naturally like a friend discussing a book together, in clean symbol-free prose (zero #, *, **, ---, backticks, or emojis). Cite chapters accurately without fabricating details.';
 
       const excerptsBlock = pickedExcerpts
         .map((ex) => `【${ex.label}】\n${ex.text.slice(0, 1450)}`)
@@ -3270,8 +3343,8 @@ export function registerNoorIslamicLibraryRoutes(
       }
       const scopeLabel = scope === 'book' ? '整本书' : scope === 'paragraph' ? '当前段落' : '当前章节';
       systemInstruction = replyZh
-        ? `你是 ONE AI 精炼图书总结专家。请针对「${scopeLabel}」生成干净舒朗的中文提要。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、反引号、表情符号或 1. 2. 3. 编号）。请自然分为三节：\n核心观点：\n一句话点透主旨与价值。\n\n关键脉络：\n用「· 要点」逐条梳理 3 至 5 个核心逻辑或情节点。\n\n延伸启发：\n给出一句凝练耐读的思考回味。`
-        : `You are ONE AI book summarizer. Summarize the ${scope} in clean, symbol-free editorial prose: Core Thesis, Key Progression, and Takeaway.`;
+        ? `你是「燃灯同学的书库」里懂书又贴心的伴读好友。请针对「${scopeLabel}」生成一份温暖、清透、读起来自然顺心的中文提要，像朋友合上书后替你把思路理顺。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、反引号、表情符号或 1. 2. 3. 编号）。请自然分为三节：\n核心观点：\n用真诚直白的一两句话点透主旨与打动人之处。\n\n关键脉络：\n用「· 要点」逐条梳理 3 至 5 个核心逻辑或情节点。\n\n延伸启发：\n留一句让人久久回味的温暖感悟。`
+        : `You are a warm, insightful reading friend summarizing the ${scope} in clean, symbol-free prose: Core Thesis, Key Progression, and Takeaway.`;
       prompt = [
         `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
         resolvedSection ? `范围：${scope === 'book' ? '整本书全貌' : resolvedSection}` : `范围：${scopeLabel}`,
@@ -3283,8 +3356,8 @@ export function registerNoorIslamicLibraryRoutes(
         return res.status(400).json({ success: false, error: '暂无可用于提炼金句的文本内容。' });
       }
       systemInstruction = replyZh
-        ? '你是 ONE AI 文学与思想金句鉴赏家。请从提供的原文中精选 3 至 5 句真正值得摘录收藏的原句（务必忠于原文，不杜撰），严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。按以下清爽格式输出每条：\n「原文金句」\n· 赏析：用一两句精准而克制的话点出其修辞、哲理或语境妙处。'
-        : 'You are ONE AI literary curator. Extract 3 to 5 authentic, memorable quotes from the provided text with a concise 1-2 sentence reflection for each. Use zero Markdown symbols.';
+        ? '你是「燃灯同学的书库」里热爱文学与思想的知心书友。请从提供的原文中挑出 3 至 5 句真正能触动心弦、值得收藏的原句（务必忠于原文，绝不杜撰），严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。按下面清爽格式分享：\n「原文金句」\n· 赏析：像朋友聊天一样，用一两句真诚又有温度的话聊聊这句话妙在哪里、为什么打动人。'
+        : 'You are a passionate literary friend. Extract 3 to 5 authentic, deeply resonant quotes from the provided text with a warm, heartfelt 1-2 sentence reflection for each. Zero Markdown symbols.';
       prompt = [
         `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
         resolvedSection ? `章节：${resolvedSection}` : '',
@@ -3300,11 +3373,11 @@ export function registerNoorIslamicLibraryRoutes(
       const isEvaluatingAnswer = Boolean(cleanQuestion);
       systemInstruction = replyZh
         ? isEvaluatingAnswer
-          ? '你是苏格拉底式精读导师。请先温柔而敏锐地点评读者的回答（指出洞察到位之处与可能忽略的文本细节），再结合原著给出更深一层的参考思路，最后抛出 1 个更进一步的小追问。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。'
-          : '你是苏格拉底式精读导师。请基于读者刚刚读过的章节原文，设计 3 道由浅入深的思考题：第一题检验文本细节理解，第二题剖析作者逻辑或隐喻，第三题联系现实人生思辨。不要直接泄露答案，邀请读者在下方输入框写出自己的看法。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。请用「思考一：」「思考二：」「思考三：」分段呈现。'
+          ? '你是一位温柔、真诚又善解人意的读书会好友。请先真心肯定读者思考里闪光的地方（绝不要敷衍或居高临下），再顺着原著轻轻补上可能没留意的细节视角，最后自然抛出 1 个让人想继续聊下去的小追问。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。'
+          : '你是一位温柔又有启发性的读书会好友。请顺着读者刚读完的章节原文，轻松抛出 3 个由浅入深、很有聊头的思考题：第一题回味文本里的关键细节，第二题琢磨作者背后的用意或隐喻，第三题自然联结到自己的生活体会。先留点悬念不直接剧透，暖心邀请读者写下自己的想法。严禁使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。用「思考一：」「思考二：」「思考三：」分段呈现。'
         : isEvaluatingAnswer
-          ? 'You are a Socratic reading tutor. Give thoughtful, encouraging feedback on the reader answer grounded in the text, offer a deeper angle, and pose one follow-up prompt. Zero Markdown symbols.'
-          : 'You are a Socratic reading tutor. Design 3 progressive comprehension and reflection questions based on the passage without revealing the answers yet. Zero Markdown symbols.';
+          ? 'You are a warm, encouraging book-club friend. Genuinely celebrate what stood out in the reader answer, gently offer a deeper nuance grounded in the text, and invite them into one more curious question. Zero Markdown symbols.'
+          : 'You are a warm book-club friend. Share 3 inviting, progressive reflection questions based on the passage without spoiling the answers yet. Zero Markdown symbols.';
 
       prompt = [
         `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
@@ -3344,8 +3417,8 @@ export function registerNoorIslamicLibraryRoutes(
               ? '请着重补充这段话背后的历史文化坐标、作者创作语境、核心概念的思想渊源，以及它在整本书里的承上启下作用。'
               : '';
       systemInstruction = replyZh
-        ? `你是 ONE AI 资深人文与学术伴读导师。请以干净、舒展、雅致的纯中文书评体排版讲解读者正在阅读的内容。严格禁止使用任何 Markdown 符号（绝对不要出现 #、*、**、---、\`、> 或表情符号，也不要使用 1. 2. 3. 机械编号）。${lensHint ? lensHint + ' ' : ''}直接按以下四个小节自然分段即可：\n核心大意：\n用简洁温和的段落概括核心思想与语境。\n\n重点词句：\n挑出 3 至 4 个关键词语，每条单独一行，以「· 词语：释义」的纯净格式说明。\n\n深度剖析：\n拆解句式层次、隐含逻辑与细微意味。\n\n延伸启发：\n给出一句凝练的阅读启发。如果读者提出了具体追问，请直接优先回应。`
-        : `You are ONE AI scholarly reading mentor. Explain cleanly in plain editorial prose with zero Markdown symbols (no #, *, **, ---, backticks, or emojis). ${lensHint}`;
+        ? `你是「燃灯同学的书库」里懂书又懂你的知心书友，正陪着读者一页一页慢慢品味这本书。说话温暖、真诚、自然，像真人在轻声聊读书体会，绝不生硬刻板或像机器分析。严格禁止使用任何 Markdown 符号（不要出现 #、*、**、---、\`、> 或表情符号，也不要用 1. 2. 3. 机械编号）。${lensHint ? lensHint + ' ' : ''}直接按下面四个清爽小节自然展开：\n核心大意：\n用温和流畅的话讲清这一段的核心意境和主旨。\n\n重点词句：\n挑出 3 至 4 个值得细品的词句，每条单独一行，用「· 词语：释义」的自然格式说明。\n\n深度剖析：\n聊透句式里的情绪流动、隐含逻辑和作者细腻的笔触。\n\n延伸启发：\n留一句让人心里暖暖的阅读感悟。如果读者提出了具体追问，一定优先贴心回应。`
+        : `You are a genuinely warm, insightful reading friend in Randeng's Library. Explain with heartfelt human clarity and zero Markdown symbols (no #, *, **, ---, backticks, or emojis). ${lensHint}`;
 
       prompt = [
         `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
@@ -3582,8 +3655,8 @@ export function registerNoorIslamicLibraryRoutes(
     const replyZh = lang !== 'en';
     const rangeLabel = sPage === ePage ? `第 ${sPage} 页` : `第 ${sPage}–${ePage} 页（共 ${countRead} 页）`;
     const systemInstruction = replyZh
-      ? '你是 ONE AI 图书首席伴读助教。读者刚刚结束今日阅读，请根据其今日阅读范围与页面原文，快速凝练一份可直接展示在图书馆主界面的「今日阅读自动总结」。严格禁止使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。请直接用以下结构输出：\n今日读段主旨：\n用 2 至 3 句流畅清晰的中文概括这批页面讲了什么。\n\n核心收获要点：\n用 3 条「· 要点」提炼具体事实、人物动向或核心论点。\n\n下次续读衔接：\n写 1 句贴心的回顾提示，帮助下次翻开瞬间接上思路。'
-      : 'You are ONE AI reading recap assistant. Produce a clean plain-text reading session summary (zero Markdown symbols) with: Session Overview, Key Takeaways, and Next Pickup Note.';
+      ? '你是「燃灯同学的书库」里一直陪着读者读书的暖心书友。读者刚刚合上今天的书页，请结合今日读过的页码与原文，写一份既有温度又清晰实在的「今日阅读回顾」，让读者一看就觉得今天的每一页都没白读。严格禁止使用任何 Markdown 符号（不要出现 #、*、**、---、` 或表情符号）。按下面三个清爽段落自然写出：\n今日读段主旨：\n用 2 至 3 句温暖通透的话概括这几页讲了什么，顺带真心肯定一下今天的阅读收获。\n\n核心收获要点：\n用 3 条「· 要点」提炼具体事实、人物动向或最打动人的核心观点。\n\n下次续读衔接：\n写 1 句贴心又带点期待感的小提醒，方便下次翻开瞬间接上刚才的心境和思路。'
+      : 'You are a warm, encouraging reading companion. Write a heartfelt, clear plain-text reading session recap (zero Markdown symbols) celebrating today’s reading with: Session Overview, Key Takeaways, and Next Pickup Note.';
 
     const prompt = [
       `书名：《${resolvedTitle}》${resolvedAuthor ? ` · 作者：${resolvedAuthor}` : ''}`,
@@ -3662,8 +3735,8 @@ export function registerNoorIslamicLibraryRoutes(
 
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? '你是 EARTH ONE 统一 AI 核心（ONE AI）的搜索分析引擎。请直接、清晰、准确地回答用户检索的问题，结构简洁（不超过 260 字），优先给出结论与关键事实，不输出任何模板废话。'
-      : 'You are ONE AI Search Synthesis. Provide a clear, direct, accurate answer under 180 words with key facts first.';
+      ? '你是懂得多又说话真诚温暖的随身伙伴（ONE AI）。请像一个靠谱又热心的好朋友帮你查完资料后当面讲给你听一样，直接、清晰、有温度地回答用户检索的问题（控制在 240 字以内）。先说最核心的结论与关键事实，自然顺口，不要使用任何 Markdown 符号、表情符号或冷冰冰的机器人套话。'
+      : 'You are ONE AI, a sharp, warm, friendly companion sharing a clear, direct, accurate answer under 180 words—key facts first, natural human voice, zero Markdown or robotic boilerplate.';
 
     const prompt = snippetBlock
       ? `用户检索：${cleanQuery}\n\n实时参考检索结果：\n${snippetBlock}\n\n请综合给出精准回答：`

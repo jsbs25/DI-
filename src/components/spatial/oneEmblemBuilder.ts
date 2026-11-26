@@ -36,8 +36,8 @@ export const SPATIAL_PORTALS: SpatialPortalDef[] = [
   {
     id: 'library',
     tab: 'library',
-    zh: '世界图书馆',
-    en: 'Library',
+    zh: '燃灯同学的书库',
+    en: "Randeng's Library",
     subZh: '立体典籍档案',
     subEn: 'Knowledge Archive',
     accent: '#D4DBE6',

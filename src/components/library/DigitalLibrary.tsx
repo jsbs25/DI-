@@ -225,7 +225,7 @@ function dailyItemToLibraryBook(item: DailyCuratedBookItem): CuratedLibraryBook 
   return {
     id: item.id,
     title: item.title,
-    author: item.author || '世界图书馆典藏',
+    author: item.author || '燃灯同学的书库典藏',
     category: (item.category || 'literature') as Book['category'],
     language: item.language || 'en',
     year: item.year,
@@ -343,6 +343,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     loadLocalSessionSummaries()
   );
 
+  const sessionSummariesInitRef = useRef(false);
+  useEffect(() => {
+    if (!sessionSummariesInitRef.current) {
+      sessionSummariesInitRef.current = true;
+      return;
+    }
+    saveLocalSessionSummaries(sessionSummaries);
+  }, [sessionSummaries]);
+
   useEffect(() => {
     let cancelled = false;
     fetch('/api/library/session-summaries')
@@ -353,11 +362,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           ...it,
           status: 'ready' as const,
         }));
-        setSessionSummaries((prev) => {
-          const merged = mergeSessionSummaryLists(remote, prev);
-          saveLocalSessionSummaries(merged);
-          return merged;
-        });
+        setSessionSummaries((prev) => mergeSessionSummaryLists(remote, prev));
       })
       .catch(() => {});
     return () => {
@@ -391,6 +396,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [allHomeDisplayLimit, setAllHomeDisplayLimit] = useState(40);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchScope, setSearchScope] = useState<'all' | 'local' | 'pdf' | 'global'>('all');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
 
   // ---- Online search ----
@@ -2312,7 +2318,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       return {
         mode: 'continue' as const,
         title: top.title,
-        author: top.author || top.book?.author || '世界图书馆典藏',
+        author: top.author || top.book?.author || '燃灯同学的书库典藏',
         coverImage: top.coverImage || top.book?.coverImage,
         progressPct: top.progressPct,
         subtitle: top.subtitle,
@@ -2579,11 +2585,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         status: 'generating',
         createdAt: nowIso,
       };
-      setSessionSummaries((prev) => {
-        const next = [pendingRecord, ...prev.filter((p) => p.bookTitle !== payload.bookTitle || p.createdAt.slice(0, 10) !== nowIso.slice(0, 10))].slice(0, 12);
-        saveLocalSessionSummaries(next);
-        return next;
-      });
+      setSessionSummaries((prev) =>
+        [pendingRecord, ...prev.filter((p) => p.bookTitle !== payload.bookTitle || p.createdAt.slice(0, 10) !== nowIso.slice(0, 10))].slice(0, 12)
+      );
 
       try {
         const res = await fetch('/api/library/ai/session-summary', {
@@ -2598,21 +2602,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             ...data.item,
             status: 'ready',
           };
-          setSessionSummaries((prev) => {
-            const next = mergeSessionSummaryLists(
+          setSessionSummaries((prev) =>
+            mergeSessionSummaryLists(
               [finalRecord],
               prev.filter((item) => item.id !== pendingId)
-            );
-            saveLocalSessionSummaries(next);
-            return next;
-          });
+            )
+          );
         } else {
           const rangeLabel =
             payload.startPage === payload.endPage
               ? `第 ${payload.startPage} 页`
               : `第 ${payload.startPage}–${payload.endPage} 页（共 ${payload.pagesRead} 页）`;
-          setSessionSummaries((prev) => {
-            const next = prev.map((item) =>
+          setSessionSummaries((prev) =>
+            prev.map((item) =>
               item.id === pendingId
                 ? {
                     ...item,
@@ -2620,10 +2622,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     summary: `今日已记录阅读《${payload.bookTitle}》${rangeLabel}，AI 总结服务暂时繁忙，您可以稍后重试或继续阅读。`,
                   }
                 : item
-            );
-            saveLocalSessionSummaries(next);
-            return next;
-          });
+            )
+          );
         }
       } catch {
         if (!mountedRef.current) return;
@@ -2634,11 +2634,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   );
 
   const handleRemoveSessionSummary = useCallback((id: string) => {
-    setSessionSummaries((prev) => {
-      const next = prev.filter((s) => s.id !== id);
-      saveLocalSessionSummaries(next);
-      return next;
-    });
+    setSessionSummaries((prev) => prev.filter((s) => s.id !== id));
     if (!id.startsWith('rss_pending_')) {
       void fetch(`/api/library/session-summaries/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
     }
@@ -2686,12 +2682,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       />
 
       {/* ===================================================================== */}
-      {/* MINIMALIST APPLE-STYLE LIBRARY HEADER                                 */}
+      {/* REFINED APPLE-STYLE LIBRARY HEADER                                    */}
       {/* ===================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)]/70 bg-[var(--color-one-bg)]/80 backdrop-blur-2xl pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+      <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           {/* Left: Back to Main Interface + Wordmark */}
-          <div className="flex min-w-0 shrink-0 items-center gap-3">
+          <div className="flex min-w-0 shrink-0 items-center gap-2.5">
             {onBackToApp && (
               <button
                 type="button"
@@ -2711,6 +2707,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onClick={() => {
                 setView('home');
                 setSearchQuery('');
+                setSearchScope('all');
                 setIslamicResults([]);
                 setIslamicSources([]);
                 setCrawlResults([]);
@@ -2719,16 +2716,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               }}
               className="flex shrink-0 cursor-pointer items-center gap-2 text-left whitespace-nowrap"
             >
-              <span className="text-[15px] font-semibold tracking-tight text-[var(--color-one-text)]">
-                世界图书馆
+              <span className="font-serif text-[15.5px] font-semibold tracking-tight text-[var(--color-one-text)]">
+                燃灯同学的书库
               </span>
             </button>
           </div>
 
-          {/* Center: Pure Apple Segmented Text Nav (Zero counts, zero recommendations) */}
+          {/* Center: Apple Segmented Control (Zero counts, zero recommendations) */}
           <nav
-            className="flex h-full items-center gap-6 overflow-x-auto text-[13px] no-scrollbar sm:gap-8"
-            aria-label="世界图书馆导航"
+            className="flex items-center rounded-full border border-[var(--color-one-border)]/80 bg-[var(--color-one-surface-soft)]/75 p-0.5 text-[12.5px] shadow-[inset_0_1px_1px_rgba(0,0,0,0.04)]"
+            aria-label="燃灯同学的书库导航"
           >
             {[
               { id: 'home', label: '搜索' },
@@ -2742,16 +2739,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   type="button"
                   onClick={() => setView(n.id as any)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex h-full shrink-0 cursor-pointer items-center whitespace-nowrap font-medium transition-colors ${
+                  className={`relative flex h-7 shrink-0 cursor-pointer items-center rounded-full px-3.5 whitespace-nowrap font-medium transition-all sm:px-4 ${
                     active
-                      ? 'text-[var(--color-one-text)]'
+                      ? 'bg-[var(--color-one-surface-elevated)] text-[var(--color-one-text)] shadow-[0_1px_4px_rgba(0,0,0,0.12)]'
                       : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
                   }`}
                 >
                   <span>{n.label}</span>
-                  {active && (
-                    <span className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-[var(--color-one-text)]" />
-                  )}
                 </button>
               );
             })}
@@ -2775,10 +2769,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={Boolean(pdfImportState && pdfImportState.stage !== 'error')}
-              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--color-one-border-strong)] px-3.5 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-text)] disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--color-one-text)] px-3.5 text-xs font-medium text-[var(--color-one-bg)] transition hover:opacity-85 disabled:opacity-50 whitespace-nowrap"
             >
               <Upload className="h-3 w-3 shrink-0" />
-              <span>导入</span>
+              <span>导入书籍</span>
             </button>
           </div>
         </div>
@@ -2787,11 +2781,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* Drag-and-drop overlay feedback */}
       {isDraggingFile && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-one-bg)]/80 backdrop-blur-xl">
-          <div className="rounded-2xl border border-dashed border-[var(--color-one-accent)] bg-[var(--color-one-surface-elevated)] px-10 py-9 text-center shadow-[var(--shadow-one-lg)]">
+          <div className="rounded-3xl border border-dashed border-[var(--color-one-accent)] bg-[var(--color-one-surface-elevated)] px-10 py-9 text-center shadow-[var(--shadow-one-lg)]">
             <FileUp className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-accent)]" />
-            <p className="font-serif text-lg font-semibold text-[var(--color-one-text)]">松手即刻入馆，秒开精排阅读</p>
+            <p className="font-serif text-lg font-semibold text-[var(--color-one-text)]">松手即刻入库，秒速 AI 识字精排</p>
             <p className="mt-1.5 text-xs text-[var(--color-one-text-muted)]">
-              支持 PDF · EPUB · DOCX · ODT · HTML · Markdown · 代码 · ZIP · 全程配备 ONE AI 与真情实感朗读
+              支持 PDF · EPUB · DOCX · ODT · HTML · Markdown · TXT · 自动同步至燃灯同学的书库
             </p>
           </div>
         </div>
@@ -2799,7 +2793,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {/* Live Whole-Book PDF Conversion Progress Banner */}
       {pdfImportState && (
-        <div className="relative z-10 mx-auto mt-4 w-full max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        <div className="relative z-10 mx-auto mt-4 w-full max-w-5xl px-4 sm:px-6">
           <div className={`flex items-start gap-4 rounded-2xl p-4 ${glassSurface}`}>
             {pdfImportState.coverPreview ? (
               <img
@@ -2852,7 +2846,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       )}
 
       {readerNotice && (
-        <div role="status" className="relative z-10 mx-auto mt-3 w-full max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        <div role="status" className="relative z-10 mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
           <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
             <p className="leading-relaxed">
               <span className="font-semibold text-amber-700 dark:text-amber-300">阅读提示：</span>
@@ -2870,7 +2864,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* HOME VIEW — Pure Apple-Style Minimalist Search Sanctuary              */}
+      {/* HOME VIEW — 燃灯同学的书库 · Apple Books Editorial Craft              */}
       {/* ===================================================================== */}
       {view === 'home' && (() => {
         const trimmedQ = searchQuery.trim();
@@ -2886,94 +2880,318 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         const isSearchingView = Boolean(trimmedQ) || hasSearchResults;
         const isBusySearch = isSearchingOnline || isCrawling || isSearchingIslamic;
 
+        const showLocalSection = searchScope === 'all' || searchScope === 'local';
+        const showPdfSection = searchScope === 'all' || searchScope === 'pdf';
+        const showGlobalSection = searchScope === 'all' || searchScope === 'global';
+
+        // Personal active desk: ONLY the user's actual real reading history or saved shelf books (never recommendations)
+        const personalDeskItems: Array<{
+          key: string;
+          title: string;
+          author?: string;
+          coverImage?: string;
+          progressPct: number;
+          subtitle: string;
+          book?: Book;
+          sourceUrl?: string;
+        }> =
+          continueReadingList.length > 0
+            ? continueReadingList.slice(0, 4)
+            : shelf
+                .filter((entry) => Boolean(entry.book))
+                .slice(0, 4)
+                .map((entry) => ({
+                  key: `shelf:${entry.book!.id}`,
+                  title: entry.book!.title,
+                  author: entry.book!.author,
+                  coverImage: entry.book!.coverImage,
+                  progressPct: Math.max(0, Math.min(100, entry.progress || 0)),
+                  subtitle: entry.lastReadPage ? `第 ${entry.lastReadPage} 页` : '个人藏书',
+                  book: entry.book!,
+                }));
+
         return (
-          <div
-            className={`relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 sm:px-6 ${
-              isSearchingView ? 'py-8 sm:py-10' : 'justify-center py-16 sm:py-24'
-            }`}
-          >
-            {/* Pure Centered Apple Search — Zero Recommendations, Zero Count Clutter */}
-            <section className={`mx-auto w-full ${isSearchingView ? 'max-w-3xl' : 'max-w-[600px]'}`}>
+          <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+            {/* Sculpted Editorial Search Stage */}
+            <section
+              className={`relative mx-auto w-full transition-all duration-300 ${
+                isSearchingView ? 'max-w-4xl' : 'max-w-[680px] pt-2 sm:pt-6'
+              }`}
+            >
               {!isSearchingView && (
-                <div className="mb-10 text-center">
-                  <h1 className="font-serif text-[32px] font-medium tracking-[-0.02em] text-[var(--color-one-text)] sm:text-[42px]">
-                    世界图书馆
+                <div className="relative mb-8 text-center sm:mb-10">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-44 w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-35 blur-3xl"
+                    style={{
+                      background:
+                        'radial-gradient(ellipse at center, color-mix(in srgb, var(--color-one-accent) 26%, transparent), transparent 72%)',
+                    }}
+                  />
+                  <p className="text-[11px] font-medium uppercase tracking-[0.26em] text-[var(--color-one-text-dim)]">
+                    PERSONAL ARCHIVE · AI READING
+                  </p>
+                  <h1 className="mt-3 font-serif text-[34px] font-semibold tracking-[-0.025em] text-[var(--color-one-text)] sm:text-[46px] sm:leading-[1.12]">
+                    燃灯同学的书库
                   </h1>
-                  <p className="mt-2.5 text-[14px] text-[var(--color-one-text-muted)]">
-                    搜索你想阅读的书籍
+                  <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[var(--color-one-text-muted)]">
+                    检索全球文献与个人藏书，极速流式 AI 识字精排与每日总结
                   </p>
                 </div>
               )}
 
-              <div className="relative flex items-center rounded-full border border-[var(--color-one-border-strong)]/80 bg-[var(--color-one-surface-elevated)]/90 shadow-[0_8px_30px_rgba(0,0,0,0.06)] backdrop-blur-2xl transition focus-within:border-[var(--color-one-text)]/45 focus-within:shadow-[0_12px_36px_rgba(0,0,0,0.1)]">
-                <Search className="pointer-events-none ml-5 h-[18px] w-[18px] shrink-0 text-[var(--color-one-text-dim)]" />
-                <label htmlFor="world-library-search" className="sr-only">搜索书籍</label>
-                <input
-                  ref={searchInputRef}
-                  id="world-library-search"
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleUnifiedSearch()}
-                  placeholder="搜索书名、作者或 ISBN"
-                  autoComplete="off"
-                  className="w-full bg-transparent py-3.5 pl-3.5 pr-3 text-[15px] text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:outline-none sm:py-4"
-                />
-                {searchQuery && (
+              {/* Tactile Layered Apple Spotlight Search Bar */}
+              <div className="group relative overflow-hidden rounded-[26px] border border-[var(--color-one-border-strong)]/85 bg-[var(--color-one-surface-elevated)]/92 shadow-[0_14px_42px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-2xl transition-all duration-200 focus-within:border-[var(--color-one-text)]/45 focus-within:shadow-[0_18px_52px_rgba(0,0,0,0.13),inset_0_1px_0_rgba(255,255,255,0.2)]">
+                <div className="flex items-center px-2 py-1.5 sm:px-2.5 sm:py-2">
+                  <Search className="pointer-events-none ml-3.5 h-[19px] w-[19px] shrink-0 text-[var(--color-one-text-dim)] transition-colors group-focus-within:text-[var(--color-one-text)]" />
+                  <label htmlFor="world-library-search" className="sr-only">搜索书籍</label>
+                  <input
+                    ref={searchInputRef}
+                    id="world-library-search"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleUnifiedSearch()}
+                    placeholder="搜索书名、作者、阿拉伯语原著或 ISBN…"
+                    autoComplete="off"
+                    className="w-full bg-transparent py-2.5 pl-3.5 pr-3 text-[15px] text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:outline-none sm:text-[15.5px]"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setIslamicResults([]);
+                        setIslamicSources([]);
+                        setCrawlResults([]);
+                        setOnlineResults([]);
+                        setIngestError(null);
+                      }}
+                      aria-label="清空搜索"
+                      className="mr-1.5 inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-one-text-dim)] transition hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <kbd className="mr-2.5 hidden shrink-0 rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/70 px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--color-one-text-dim)] sm:inline-block">
+                      ↵
+                    </kbd>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setIslamicResults([]);
-                      setIslamicSources([]);
-                      setCrawlResults([]);
-                      setOnlineResults([]);
-                      setIngestError(null);
-                    }}
-                    aria-label="清空搜索"
-                    className="mr-1.5 inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-one-text-dim)] transition hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]"
+                    onClick={() => handleUnifiedSearch()}
+                    disabled={isBusySearch || !trimmedQ}
+                    className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-[18px] bg-[var(--color-one-text)] px-5 text-[13.5px] font-medium text-[var(--color-one-bg)] transition hover:opacity-88 disabled:opacity-30 whitespace-nowrap"
                   >
-                    <X className="h-4 w-4" />
+                    {isBusySearch ? <Loader2 className="h-4 w-4 animate-spin" /> : '搜索'}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleUnifiedSearch()}
-                  disabled={isBusySearch || !trimmedQ}
-                  className="mr-2 inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--color-one-text)] px-5 text-[13px] font-medium text-[var(--color-one-bg)] transition hover:opacity-85 disabled:opacity-30 whitespace-nowrap"
-                >
-                  {isBusySearch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : '搜索'}
-                </button>
-              </div>
+                </div>
 
-              {!isSearchingView && (
-                <div className="mt-8 flex items-center justify-center gap-6 text-[13px] text-[var(--color-one-text-muted)]">
+                {/* Integrated Apple Search Scope Bar */}
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--color-one-border)]/65 bg-[var(--color-one-surface-soft)]/35 px-4 py-2">
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {(
+                      [
+                        { id: 'all', label: '全部书源' },
+                        { id: 'local', label: '我的书库' },
+                        { id: 'pdf', label: '原版文献' },
+                        { id: 'global', label: '全球书目' },
+                      ] as const
+                    ).map((tab) => {
+                      const active = searchScope === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setSearchScope(tab.id)}
+                          className={`cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium transition whitespace-nowrap ${
+                            active
+                              ? 'bg-[var(--color-one-surface-elevated)] text-[var(--color-one-text)] shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                              : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="hidden shrink-0 text-[11px] text-[var(--color-one-text-dim)] sm:inline">
+                    支持中 / 英 / 阿三语精准检索
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* IDLE CRAFT STAGE: Personal Reading Desk + 2-Card Apple Bento Utility Dock */}
+            {!isSearchingView && (
+              <div className="mx-auto mt-12 w-full max-w-4xl space-y-10 sm:mt-14">
+                {/* 1. Personal Reading Desk (Strictly the user's own active/saved books, zero recommendations) */}
+                {personalDeskItems.length > 0 && (
+                  <section aria-label="我的书桌">
+                    <div className="mb-4 flex items-end justify-between border-b border-[var(--color-one-border)]/70 pb-3">
+                      <div>
+                        <p className="text-[10.5px] font-medium uppercase tracking-[0.2em] text-[var(--color-one-text-dim)]">
+                          READING DESK
+                        </p>
+                        <h2 className="mt-0.5 font-serif text-[20px] font-semibold tracking-tight text-[var(--color-one-text)]">
+                          正在阅读
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setView('shelf')}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-text)]"
+                      >
+                        <span>查看书架</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      {personalDeskItems.map((item) => {
+                        const isAr = /[\u0600-\u06FF]/.test(item.title || '');
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => {
+                              if (item.book) {
+                                void openShelfBook(item.book);
+                              } else if (item.sourceUrl) {
+                                setPdfReader({ url: item.sourceUrl, title: item.title, sourceUrl: item.sourceUrl });
+                              } else {
+                                setView('shelf');
+                              }
+                            }}
+                            className={`group flex cursor-pointer items-center gap-4 rounded-[22px] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--color-one-border-strong)] hover:shadow-[0_14px_34px_rgba(0,0,0,0.08)] ${glassSurface}`}
+                          >
+                            <div className="shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
+                              <BookCoverThumb
+                                src={item.coverImage}
+                                title={item.title}
+                                author={item.author}
+                                size="sm"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <h3
+                                dir={isAr ? 'rtl' : 'auto'}
+                                className="line-clamp-1 font-serif text-[15.5px] font-semibold text-[var(--color-one-text)]"
+                              >
+                                {item.title}
+                              </h3>
+                              {item.author && (
+                                <p className="mt-0.5 truncate text-[12px] text-[var(--color-one-text-muted)]">
+                                  {item.author}
+                                </p>
+                              )}
+                              <div className="mt-3">
+                                <div className="flex items-center justify-between text-[11px] text-[var(--color-one-text-dim)]">
+                                  <span>{item.subtitle}</span>
+                                  <span className="font-medium text-[var(--color-one-text)] opacity-80 transition group-hover:opacity-100">
+                                    继续阅读 →
+                                  </span>
+                                </div>
+                                <div className="mt-1.5 h-[2.5px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+                                  <div
+                                    className="h-full rounded-full bg-[var(--color-one-text)] transition-all"
+                                    style={{ width: `${Math.max(4, item.progressPct)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* 2. Two-Card Apple Bento Craft Utility Dock (Zero recommendations, zero noisy counts) */}
+                <section aria-label="书库工具" className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                  {/* Left Bento Card: Drag & Drop + Ultra-Fast Stream OCR Import */}
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="cursor-pointer transition hover:text-[var(--color-one-text)]"
+                    disabled={Boolean(pdfImportState && pdfImportState.stage !== 'error')}
+                    className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[26px] p-6 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--color-one-border-strong)] hover:shadow-[0_16px_40px_rgba(0,0,0,0.09)] disabled:opacity-50 md:col-span-7 ${glassSurface}`}
                   >
-                    导入本地书籍
-                  </button>
-                  <span aria-hidden="true" className="h-3 w-px bg-[var(--color-one-border-strong)]" />
-                  <button
-                    type="button"
-                    onClick={() => setView('shelf')}
-                    className="cursor-pointer transition hover:text-[var(--color-one-text)]"
-                  >
-                    我的书架
-                  </button>
-                </div>
-              )}
-            </section>
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-[10.5px] font-medium uppercase tracking-[0.2em] text-[var(--color-one-text-dim)]">
+                          FAST AI OCR & TYPESETTING
+                        </p>
+                        <h3 className="mt-2 font-serif text-[21px] font-semibold tracking-tight text-[var(--color-one-text)]">
+                          拖入或导入任意书籍
+                        </h3>
+                        <p className="mt-2 max-w-md text-[13px] leading-relaxed text-[var(--color-one-text-muted)]">
+                          支持原版 PDF、EPUB、Word、Markdown 与文本文件。扫描件自动启用极速流式 AI 识字并精排，翻页即读。
+                        </p>
+                      </div>
+                      <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/80 text-[var(--color-one-text)] transition-transform duration-200 group-hover:scale-105">
+                        <FileUp className="h-5 w-5" />
+                      </span>
+                    </div>
 
-            {/* Search Results (Only shown when user actively searches) */}
+                    <div className="mt-6 flex items-center justify-between border-t border-[var(--color-one-border)]/70 pt-4 text-[12.5px]">
+                      <span className="text-[var(--color-one-text-dim)]">PDF · EPUB · DOCX · TXT</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-[var(--color-one-text)]">
+                        <span>选择文件入库</span>
+                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Right Bento Card: Quiet Personal Vault (Shelf & Vocabulary) */}
+                  <div className={`flex flex-col justify-between rounded-[26px] p-6 md:col-span-5 ${glassSurface}`}>
+                    <div>
+                      <p className="text-[10.5px] font-medium uppercase tracking-[0.2em] text-[var(--color-one-text-dim)]">
+                        PRIVATE COLLECTION
+                      </p>
+                      <h3 className="mt-2 font-serif text-[21px] font-semibold tracking-tight text-[var(--color-one-text)]">
+                        私人书架与笔记
+                      </h3>
+                      <p className="mt-2 text-[13px] leading-relaxed text-[var(--color-one-text-muted)]">
+                        云端同步收藏典籍、书签进度与划词生词本，退出阅读自动汇总至首页学习成绩牌。
+                      </p>
+                    </div>
+
+                    <div className="mt-6 divide-y divide-[var(--color-one-border)]/70 border-t border-[var(--color-one-border)]/70">
+                      <button
+                        type="button"
+                        onClick={() => setView('shelf')}
+                        className="group flex w-full cursor-pointer items-center justify-between py-3 text-left text-[13.5px] font-medium text-[var(--color-one-text)] transition hover:opacity-80"
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Library className="h-4 w-4 text-[var(--color-one-text-muted)]" />
+                          <span>打开个人书架</span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-[var(--color-one-text-dim)] transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setView('vocab')}
+                        className="group flex w-full cursor-pointer items-center justify-between pt-3 text-left text-[13.5px] font-medium text-[var(--color-one-text)] transition hover:opacity-80"
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <BookMarked className="h-4 w-4 text-[var(--color-one-text-muted)]" />
+                          <span>温习多语种生词本</span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-[var(--color-one-text-dim)] transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* Search Results (Only shown when user actively searches, scoped by searchScope) */}
             {isSearchingView && (
               <div className="mx-auto mt-10 w-full max-w-4xl space-y-10 pb-16">
-                {localMatches.length > 0 && (
+                {showLocalSection && localMatches.length > 0 && (
                   <section aria-label="馆藏匹配" className="space-y-4">
                     <h2 className="border-b border-[var(--color-one-border)] pb-2.5 text-[13px] font-medium text-[var(--color-one-text-muted)]">
-                      馆藏直达
+                      我的书库直达
                     </h2>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {localMatches.map((book) => {
@@ -3024,7 +3242,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </section>
                 )}
 
-                {(islamicResults.length > 0 || isSearchingIslamic) && (
+                {showPdfSection && (islamicResults.length > 0 || isSearchingIslamic) && (
                   <section aria-labelledby="library-pdf-results-title" aria-busy={isSearchingIslamic} className="space-y-4">
                     <h2 id="library-pdf-results-title" className="border-b border-[var(--color-one-border)] pb-2.5 text-[13px] font-medium text-[var(--color-one-text-muted)]">
                       原版文献
@@ -3118,7 +3336,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </section>
                 )}
 
-                {(crawlResults.length > 0 || isCrawling) && (
+                {showGlobalSection && (crawlResults.length > 0 || isCrawling) && (
                   <section aria-labelledby="library-crawl-results-title" aria-busy={isCrawling} className="space-y-4">
                     <h2 id="library-crawl-results-title" className="border-b border-[var(--color-one-border)] pb-2.5 text-[13px] font-medium text-[var(--color-one-text-muted)]">
                       公开书库
@@ -3183,7 +3401,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </section>
                 )}
 
-                {(onlineResults.length > 0 || isSearchingOnline || ingestError) && (
+                {showGlobalSection && (onlineResults.length > 0 || isSearchingOnline || ingestError) && (
                   <section aria-labelledby="library-online-results-title" aria-busy={isSearchingOnline} className="space-y-4">
                     <h2 id="library-online-results-title" className="border-b border-[var(--color-one-border)] pb-2.5 text-[13px] font-medium text-[var(--color-one-text-muted)]">
                       全球书目
@@ -3235,14 +3453,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 )}
 
                 {!isBusySearch &&
-                  localMatches.length === 0 &&
-                  islamicResults.length === 0 &&
-                  crawlResults.length === 0 &&
-                  onlineResults.length === 0 &&
+                  (!showLocalSection || localMatches.length === 0) &&
+                  (!showPdfSection || islamicResults.length === 0) &&
+                  (!showGlobalSection || (crawlResults.length === 0 && onlineResults.length === 0)) &&
                   !ingestError && (
                     <div className="py-16 text-center">
                       <p className="text-sm text-[var(--color-one-text-muted)]">
-                        按回车或点击「搜索」在全球书库中检索「{trimmedQ}」
+                        按回车或点击「搜索」在书库中检索「{trimmedQ}」
                       </p>
                     </div>
                   )}
@@ -3550,7 +3767,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               {/* Right: Archival Accession Metadata, Synopsis, Clickable TOC & Book-Scoped ONE AI */}
               <div className="min-w-0 md:col-span-8">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-one-text-muted)]">
-                  <span className="font-medium text-[var(--color-one-accent)]">{selectedBook.source || '世界图书馆典藏'}</span>
+                  <span className="font-medium text-[var(--color-one-accent)]">{selectedBook.source || '燃灯同学的书库典藏'}</span>
                   {selectedBook.language && (
                     <>
                       <span aria-hidden="true">·</span>

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { BookOpen, ChevronDown, ChevronUp, Cloud, CloudRain, Compass, Download, GraduationCap, Headphones, Loader2, LocateFixed, MessageCircle, Moon, Radio, RotateCcw, Search, SlidersHorizontal, Sparkles, Sun, SunMedium, Wind, X } from 'lucide-react';
+import { Award, BookOpen, ChevronDown, ChevronUp, Cloud, CloudRain, Compass, Download, GraduationCap, Headphones, Loader2, LocateFixed, MessageCircle, Moon, Radio, RotateCcw, Search, SlidersHorizontal, Sparkles, Sun, SunMedium, Wind, X } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { uiStateManager, useAgentUiState } from '../../agent/uiStateManager.ts';
 import {
@@ -27,7 +27,10 @@ import {
   type WeatherKind,
 } from './paradiseEnvironment.ts';
 import { BRIDGE_CONFIG, createParadiseTerrain, terrainHeightAt } from './paradiseTerrain.ts';
-import { createParadiseArchitecture } from './paradiseArchitecture.ts';
+import {
+  createParadiseArchitecture,
+  type ParadiseArchitectureHandle,
+} from './paradiseArchitecture.ts';
 import { createParadiseFlora } from './paradiseFlora.ts';
 import { createParadiseFauna } from './paradiseFauna.ts';
 import { createParadiseWeatherFX } from './paradiseWeatherFX.ts';
@@ -36,8 +39,18 @@ import { createParadiseSpirit } from './paradiseSpirit.ts';
 import { createParadiseCat } from './paradiseCat.ts';
 import { triggerImageDownload } from './SpiritSpeechBubble.tsx';
 import { LiveLanguageStudio } from '../learning/LiveLanguageStudio.tsx';
+import {
+  buildDailyStudySnapshot,
+  getLocalDailyStudySnapshot,
+  loadLocalSessionSummaries,
+  mergeSessionSummaryLists,
+  READING_SUMMARY_UPDATED_EVENT,
+  saveLocalSessionSummaries,
+  type ReadingSessionSummaryRecord,
+} from '../../utils/readingSessionSummary.ts';
+import { listRecentReadingHistory } from '../../utils/readerPreferences.ts';
 
-type CameraPresetId = 'overlook' | 'waterfall' | 'bridge' | 'library' | 'aihub' | 'language' | 'chat';
+type CameraPresetId = 'overlook' | 'study-board' | 'waterfall' | 'bridge' | 'library' | 'aihub' | 'language' | 'chat';
 
 interface CameraPreset {
   id: CameraPresetId;
@@ -49,6 +62,7 @@ interface CameraPreset {
 
 const CAMERA_PRESETS: CameraPreset[] = [
   { id: 'overlook', zh: '全景', en: 'Overlook', pos: [0.0, 9.6, 25.4], target: [0.0, 1.8, -0.4] },
+  { id: 'study-board', zh: '学习成绩牌', en: 'Study Board', pos: [0.0, 3.3, 14.8], target: [0.0, 2.2, 8.2] },
   { id: 'waterfall', zh: '瀑布', en: 'Waterfall', pos: [-9.2, 5.2, -10.8], target: [-18.8, 3.8, -20.6] },
   {
     id: 'bridge',
@@ -57,7 +71,7 @@ const CAMERA_PRESETS: CameraPreset[] = [
     pos: [BRIDGE_CONFIG.centerX + 5.6, 3.8, BRIDGE_CONFIG.centerZ + 10.8],
     target: [BRIDGE_CONFIG.centerX, 1.25, BRIDGE_CONFIG.centerZ],
   },
-  { id: 'library', zh: '图书馆', en: 'Library', pos: [-4.6, 4.2, 8.8], target: [-10.0, 2.3, -0.8] },
+  { id: 'library', zh: '燃灯同学的书库', en: "Randeng's Library", pos: [-4.6, 4.2, 8.8], target: [-10.0, 2.3, -0.8] },
   { id: 'language', zh: '语言中心', en: 'Language', pos: [2.8, 4.0, 16.8], target: [7.2, 2.2, 8.6] },
   { id: 'aihub', zh: 'AI 中心', en: 'AI Center', pos: [0.0, 4.8, -0.4], target: [0.0, 2.8, -11.4] },
   { id: 'chat', zh: '通讯中心', en: 'Connect', pos: [-2.8, 4.0, 16.8], target: [-7.2, 2.2, 8.6] },
@@ -75,10 +89,19 @@ interface SpatialAnchorDef {
 
 const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
   {
+    id: 'study-board',
+    zh: '每日学习成绩',
+    en: 'Daily Study Score',
+    ar: 'إنجاز اليوم',
+    world: [0.0, 4.95, 8.2],
+    camPos: [0.0, 3.3, 14.8],
+    camTarget: [0.0, 2.2, 8.2],
+  },
+  {
     id: 'library',
-    zh: '图书馆',
-    en: 'Library',
-    ar: 'المكتبة',
+    zh: '燃灯同学的书库',
+    en: "Randeng's Library",
+    ar: 'مكتبة راندنغ',
     world: [-10.0, 5.3, -0.8],
     camPos: [-4.6, 4.2, 8.8],
     camTarget: [-10.0, 2.3, -0.8],
@@ -152,6 +175,7 @@ function readStoredQuality(): UserQualityChoice {
 interface ParadiseWorld3DProps {
   lang: Language;
   onSelectTab?: (tab: string) => void;
+  onOpenStudyBoard?: () => void;
   immersive?: boolean;
   onImmersiveChange?: (v: boolean) => void;
 }
@@ -159,6 +183,7 @@ interface ParadiseWorld3DProps {
 export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   lang,
   onSelectTab,
+  onOpenStudyBoard,
   immersive = false,
   onImmersiveChange,
 }) => {
@@ -168,6 +193,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const anchorNavTimerRef = useRef<number | null>(null);
   const onSelectTabRef = useRef(onSelectTab);
   onSelectTabRef.current = onSelectTab;
+  const onOpenStudyBoardRef = useRef(onOpenStudyBoard);
+  onOpenStudyBoardRef.current = onOpenStudyBoard;
+  const architectureRef = useRef<ParadiseArchitectureHandle | null>(null);
 
   const agentSnap = useAgentUiState();
   const [webglReady, setWebglReady] = useState<boolean>(() => detectWebGLSupport());
@@ -602,6 +630,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     scene.add(terrain.group);
 
     const architecture = createParadiseArchitecture(quality, textures);
+    architectureRef.current = architecture;
+    architecture.updateStudyBoard(getLocalDailyStudySnapshot());
     scene.add(architecture.group);
 
     const flora = createParadiseFlora(quality, textures);
@@ -756,19 +786,35 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           badge: lang === 'zh' ? '花径伴侣' : 'Garden Companion',
           text:
             lang === 'zh'
-              ? `我在呢！点击花园里的 AI 中心、通讯中心、语言中心或图书馆都可以直接进入，也可以直接和我对话。`
-              : `I'm right here! Click AI Center, Connect, Language Center, or Library to enter, or chat directly with ${aiName}.`,
+              ? `我在呢！点击花园里的 AI 中心、通讯中心、语言中心、燃灯同学的书库或中央学习成绩牌都可以直接进入。`
+              : `I'm right here! Click AI Center, Connect, Language Center, Randeng's Library, or the central Study Score Pavilion.`,
         });
         weatherFX.emitPetalBurst(spirit.spiritPos);
         fauna.spawnInteractionButterflies(spirit.spiritPos, 2);
         return;
       }
 
-      // 2. Check ALL 5 Architectural Landmarks & their adjacent Standing Signposts (click directly to enter)
+      // 2. Check ALL Architectural Landmarks & Central Study Score Pavilion
       const clickedPortal = findHitPortal();
       if (clickedPortal) {
         weatherFX.emitPetalBurst(clickedPortal.worldPos);
-        onSelectTabRef.current?.(clickedPortal.id);
+        if (clickedPortal.id === 'study-board') {
+          const el = stageRef.current;
+          const aspectNow =
+            el && el.clientHeight > 0
+              ? el.clientWidth / el.clientHeight
+              : window.innerWidth / Math.max(1, window.innerHeight);
+          const { distScale } = getResponsiveCameraConfig(aspectNow);
+          const look = new THREE.Vector3(0.0, 2.2, 8.2);
+          const pos = new THREE.Vector3(0.0, 3.3, 14.8);
+          pos.sub(look).multiplyScalar(distScale).add(look);
+          cameraMoveRef.current.targetPos.copy(pos);
+          cameraMoveRef.current.targetLook.copy(look);
+          cameraMoveRef.current.active = true;
+          onOpenStudyBoardRef.current?.();
+        } else {
+          onSelectTabRef.current?.(clickedPortal.id);
+        }
         return;
       }
 
@@ -976,7 +1022,12 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       }
       for (const portal of architecture.portals) {
         const isHovered = hoveredPortalId === portal.id;
-        portal.signMat.emissiveIntensity = (isHovered ? 0.66 : 0.3) + st.lanternGlow * 0.44;
+        if (portal.id === 'study-board') {
+          // Keep OLED display luminance crisp & below bloom threshold so lettering never halos
+          portal.signMat.emissiveIntensity = isHovered ? 0.98 : 0.88;
+        } else {
+          portal.signMat.emissiveIntensity = (isHovered ? 0.66 : 0.3) + st.lanternGlow * 0.44;
+        }
       }
       architecture.aiCrownGroup.rotation.y = elapsed * 0.42;
       for (const mat of architecture.wettableMaterials) {
@@ -1241,6 +1292,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       skyDome.dispose();
       terrain.dispose();
       architecture.dispose();
+      architectureRef.current = null;
       flora.dispose();
       fauna.dispose();
       spirit.dispose();
@@ -1250,6 +1302,50 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       envRT.dispose();
       renderer?.dispose();
       envRef.current = null;
+    };
+  }, [webglReady, userQuality]);
+
+  // Live-sync the 3D central courtyard Study Board CanvasTexture whenever reading progress or summaries change
+  useEffect(() => {
+    let active = true;
+    const repaintLocal = () => {
+      architectureRef.current?.updateStudyBoard(getLocalDailyStudySnapshot());
+    };
+    const syncRemoteAndRepaint = async () => {
+      repaintLocal();
+      try {
+        const res = await fetch('/api/library/session-summaries?limit=12');
+        const data = await res.json().catch(() => null);
+        if (!active) return;
+        if (res.ok && data?.success && Array.isArray(data.items)) {
+          const merged = mergeSessionSummaryLists(
+            data.items as ReadingSessionSummaryRecord[],
+            loadLocalSessionSummaries()
+          );
+          saveLocalSessionSummaries(merged);
+          architectureRef.current?.updateStudyBoard(
+            buildDailyStudySnapshot(merged, listRecentReadingHistory(10))
+          );
+        }
+      } catch {
+        // Keep local snapshot painted when offline
+      }
+    };
+
+    void syncRemoteAndRepaint();
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || e.key.includes('reading_session_summaries') || e.key.includes('reader_progress')) {
+        repaintLocal();
+      }
+    };
+    window.addEventListener(READING_SUMMARY_UPDATED_EVENT, repaintLocal);
+    window.addEventListener('earthone:reading-progress-updated', repaintLocal);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener(READING_SUMMARY_UPDATED_EVENT, repaintLocal);
+      window.removeEventListener('earthone:reading-progress-updated', repaintLocal);
+      window.removeEventListener('storage', onStorage);
     };
   }, [webglReady, userQuality]);
 
@@ -1372,9 +1468,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     if (anchorNavTimerRef.current) {
       window.clearTimeout(anchorNavTimerRef.current);
     }
-    const delayMs = prefersReducedMotion() ? 0 : 380;
+    const delayMs = prefersReducedMotion() ? 0 : anchor.id === 'study-board' ? 240 : 380;
     anchorNavTimerRef.current = window.setTimeout(() => {
-      onSelectTabRef.current?.(anchor.id);
+      if (anchor.id === 'study-board') {
+        onOpenStudyBoardRef.current?.();
+      } else {
+        onSelectTabRef.current?.(anchor.id);
+      }
     }, delayMs);
   };
 
@@ -1462,6 +1562,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
   const renderAnchorIcon = (id: string) => {
     switch (id) {
+      case 'study-board':
+        return <Award className="h-3.5 w-3.5 shrink-0 text-[#e6c786]" />;
       case 'library':
         return <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-300" />;
       case 'venus':
@@ -1502,6 +1604,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-label={isZh ? '庭院空间锚点' : 'Courtyard Spatial Anchors'}>
           {SPATIAL_ANCHORS.map((anchor) => {
             const label = lang === 'ar' ? anchor.ar : lang === 'en' ? anchor.en : anchor.zh;
+            const isStudyBoard = anchor.id === 'study-board';
             return (
               <button
                 key={anchor.id}
@@ -1514,7 +1617,11 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                   opacity: 0,
                   WebkitBackdropFilter: 'blur(12px)',
                 }}
-                className="pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-sky-300/28 bg-[#061224]/64 px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] text-sky-50 shadow-[0_6px_22px_rgba(3,10,24,0.46),inset_0_1px_0_rgba(186,230,253,0.2)] backdrop-blur-xl transition-[opacity,background-color,border-color] duration-200 hover:border-cyan-300/65 hover:bg-[#0b1f3b]/82 active:scale-[0.96] cursor-pointer whitespace-nowrap"
+                className={`pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium tracking-[0.02em] backdrop-blur-xl transition-[opacity,background-color,border-color] duration-200 active:scale-[0.96] cursor-pointer whitespace-nowrap ${
+                  isStudyBoard
+                    ? 'border-[#e6c786]/45 bg-[#081526]/74 text-[#f8e6bd] shadow-[0_8px_24px_rgba(3,10,24,0.52),inset_0_1px_0_rgba(230,199,134,0.28)] hover:border-[#e6c786]/80 hover:bg-[#0d1f38]/88'
+                    : 'border-sky-300/28 bg-[#061224]/64 text-sky-50 shadow-[0_6px_22px_rgba(3,10,24,0.46),inset_0_1px_0_rgba(186,230,253,0.2)] hover:border-cyan-300/65 hover:bg-[#0b1f3b]/82'
+                }`}
               >
                 {renderAnchorIcon(anchor.id)}
                 <span>{label}</span>

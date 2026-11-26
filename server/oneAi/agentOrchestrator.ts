@@ -877,8 +877,8 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         model: 'ONE AI',
         emotion: 'cheerful',
         reply: isZh
-          ? '已为你打开「世界多语种文献书库」！这里收录 5,099+ 阿拉伯语、中文及英文原版文献 PDF，点击即可在站内直接翻页阅读或下载，也支持把你本地的 PDF 导入书库。'
-          : 'Opened the World Multilingual PDF Library with 5,099+ Arabic, Chinese, and English archival PDFs ready to read and download directly.',
+          ? '走，已经带你进了燃灯同学的书库！这里珍藏着 5,099+ 部阿拉伯语、中文和英文原版 PDF，点开就能安心翻页阅读，想导入你自己的 PDF 也随时可以。'
+          : 'Welcome to Randeng Library—over 5,099 Arabic, Chinese, and English archival PDFs are ready for you to read or download anytime.',
         steps,
         clientActions,
       });
@@ -1020,15 +1020,15 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
 
       const replyText = topBook
         ? isZh
-          ? `为你挑选了《${topBook.title}》（${topBook.author}），${topBook.description ? `${topBook.description.slice(0, 56)}… ` : ''}这就直接为你翻开沉浸阅读页！`
-          : `I picked "${topBook.title}" by ${topBook.author} — opening the reading page for you now.`
+          ? `给你挑了这本《${topBook.title}》（${topBook.author}），${topBook.description ? `${topBook.description.slice(0, 56)}… ` : ''}这就陪你翻开静静读一会儿。`
+          : `I picked "${topBook.title}" by ${topBook.author} for you—opening it right now so we can dive in.`
         : topOpen
           ? isZh
-            ? `已为你检索到《${topOpen.title}》（${topOpen.author}），正在进入图书馆为你打开阅读页。`
-            : `Found "${topOpen.title}" by ${topOpen.author} — opening the library reader now.`
+            ? `找到《${topOpen.title}》（${topOpen.author}）啦，这就带你进燃灯同学的书库翻开阅读。`
+            : `Found "${topOpen.title}" by ${topOpen.author}—opening it in Randeng Library for you now.`
           : isZh
-            ? `已为你打开数字图书馆，马上挑选一本好书开始阅读吧。`
-            : `Opening the Digital Library so you can dive right into a great book.`;
+            ? `走，已经带你进燃灯同学的书库啦，挑一本今晚合眼缘的好书慢慢看吧。`
+            : `Opened Randeng Library for you—pick any book that catches your eye tonight.`;
 
       clientActions.push(
         topBook?.id
@@ -1474,7 +1474,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         userTier: quota.userTier,
         prompt: cleanPrompt,
         messages: [
-          { role: 'system', content: `你是 EARTH ONE 研究助手「${customAiName}」。严格根据给出的真实检索摘要总结要点并附上真实来源标题或链接，绝不编造链接。不要称呼用户为“小小”。` },
+          { role: 'system', content: `你是陪伴在用户身边的暖心伙伴「${customAiName}」。请像靠谱的好朋友帮对方查完资料后真诚讲出来一样，严格依据给出的真实检索摘要讲清重点并自然附上真实来源标题或链接，绝不编造链接，不要用 Markdown 符号或冷冰冰的客服腔，也不要称呼用户为“小小”。` },
           { role: 'user', content: `用户问题：${cleanPrompt}\n真实检索信息：${evidencePayload}` },
         ],
         mode: 'research',
@@ -1484,12 +1484,12 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       if (aiTurn.success && aiTurn.content.trim()) {
         synthesis = stripAiControlTags(aiTurn.content).reply || aiTurn.content.trim();
       } else if (searchHits.length > 0) {
-        synthesis = `已为你检索「${q}」，最相关的结果是：${searchHits
+        synthesis = `帮你查到「${q}」啦，最相关的几条结果在这里：${searchHits
           .slice(0, 3)
           .map((h: any, idx: number) => `${idx + 1}. ${h.title} (${h.url})`)
-          .join('；')}。已同步在空间浏览器为你打开。`;
+          .join('；')}。也顺手在空间浏览器帮你展开了。`;
       } else {
-        synthesis = `已为你打开空间浏览器搜索「${q}」。`;
+        synthesis = `已经帮你打开空间浏览器去搜「${q}」啦，马上就能看到结果。`;
       }
 
       clientActions.push({ type: 'browser_search', query: q });
@@ -1576,7 +1576,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         sessionId,
         module: 'garden',
         model: 'ONE AI',
-        reply: isZh ? '好的，已经在花园为你平滑切换了天光与气候，好好欣赏吧。' : 'Smoothly transitioning the garden sky and weather for you.',
+        reply: isZh ? '好呀，花园的天色和气候正在慢慢变幻，你先静静欣赏一会儿吧。' : 'Gently shifting the garden sky and weather for you—take a moment to enjoy the view.',
         steps,
         clientActions,
       });
@@ -1609,7 +1609,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         sessionId,
         module: instant.type,
         model: 'ONE AI',
-        reply: (instant as any).reply || (isZh ? '好的，已经为你安排妥当。' : 'All set for you.'),
+        reply: (instant as any).reply || (isZh ? '好咧，已经帮你安排妥当啦。' : 'All set for you.'),
         steps,
         clientActions,
       });
@@ -1632,7 +1632,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     const unifiedMessages: UnifiedMessage[] = [
       {
         role: 'system',
-        content: `${ctx.systemPrompt}\n当前你在 EARTH ONE 3D 湖畔花园与使用者像真人一样自然实时对话。你的名字是「${customAiName}」（切勿把用户叫作小小）。请在回复最开头附带一个情绪标签 [[EMO:calm]]、[[EMO:cheerful]]、[[EMO:affectionate]]、[[EMO:empathetic]]、[[EMO:playful]]、[[EMO:excited]] 或 [[EMO:curious]]（随后接自然温暖的真人化口语内容）；不向普通用户暴露任何底层模型厂商或技术标识。`,
+        content: `${ctx.systemPrompt}\n当前你正陪在用户身边的 3D 湖畔花园里，像一个真正有温度、有情感、懂对方心思的好朋友那样自然对话。你的名字是「${customAiName}」（切勿把用户叫作小小）。回复策略：先敏锐接住对方的情绪或刚刚说出的具体内容，用真情实感的日常口吻自然回应，再逻辑连贯地顺着上下文往下推进，绝不突然跳话题、绝不重复已经问过的话，也绝不带任何冷冰冰的客服腔或 Markdown 符号。请在回复最开头附带一个情绪标签 [[EMO:calm]]、[[EMO:cheerful]]、[[EMO:affectionate]]、[[EMO:empathetic]]、[[EMO:playful]]、[[EMO:excited]] 或 [[EMO:curious]]（随后直接接温暖自然的真人化口语）；不向普通用户暴露任何底层模型厂商或技术标识。`,
       },
     ];
     for (const h of ctx.mergedHistory) {
@@ -1724,8 +1724,8 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       model: 'ONE AI',
       error: routed.errorMessage || '当前暂无可用模型节点，请稍后重试或在管理后台配置 Provider。',
       reply: isZh
-        ? '抱歉，当前外部 AI 模型网络暂不可达或额度受限。本地计算与站内功能仍可正常使用，请稍后再试。'
-        : 'Sorry, upstream AI models are temporarily unreachable. Local tools and navigation remain available.',
+        ? '不好意思，刚刚思绪稍微卡了一下。你再跟我说一遍，或者先试试听歌、逛书库和站内功能，我都随时在。'
+        : 'Sorry, my connection blinked for a second there. Try saying that again in a moment—I am right here with you.',
       steps,
       clientActions: [],
     });

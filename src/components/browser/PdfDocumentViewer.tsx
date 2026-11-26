@@ -840,7 +840,88 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         });
         setOcrLoadingPage(targetPage);
         try {
-          const jpeg = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 1.2);
+          const jpeg = await renderPdfPageToJpegDataUrl(pdfProxy, targetPage, 0.96, {
+            maxEdge: 860,
+            quality: 0.6,
+          });
+
+          const applyOcrText = (rawText: string, isFinal: boolean): ExtractedEbookPage => {
+            const trimmed = rawText.trim();
+            const blocks = parseOcrMarkdownToBlocks(trimmed, targetPage);
+            const hasArabic = /[\u0600-\u06FF]/.test(trimmed);
+            const ocrPage: ExtractedEbookPage = {
+              pageNumber: targetPage,
+              dir: hasArabic ? 'rtl' : 'ltr',
+              blocks,
+              plainText: trimmed,
+              isLikelyScanned: false,
+              ocrApplied: isFinal,
+            };
+            if (hasArabic) setAutoDetectedRtl(true);
+            setExtractedPages((prev) => ({ ...prev, [targetPage]: ocrPage }));
+            if (isFinal) persistCachedOcrPage(targetPage, ocrPage);
+            return ocrPage;
+          };
+
+          // Stream OCR live so the first paragraph renders in < 1s instead of waiting for the full page
+          const streamRes = await fetch('/api/library/ai/ocr-page-stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              pageImageBase64: jpeg,
+              pageNumber: targetPage,
+              bookTitle: title,
+              language: lang,
+            }),
+          });
+
+          if (streamRes.ok && streamRes.body) {
+            const reader = streamRes.body.getReader();
+            const decoder = new TextDecoder();
+            let sseBuf = '';
+            let accText = '';
+            let lastFlushAt = 0;
+            let streamError = '';
+
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              sseBuf += decoder.decode(value, { stream: true });
+              const events = sseBuf.split('\n\n');
+              sseBuf = events.pop() || '';
+              for (const ev of events) {
+                const line = ev.trim();
+                if (!line.startsWith('data:')) continue;
+                try {
+                  const payload = JSON.parse(line.slice(5).trim());
+                  if (typeof payload.delta === 'string' && payload.delta) {
+                    accText += payload.delta;
+                    const now = performance.now();
+                    if (accText.trim().length >= 16 && now - lastFlushAt >= 90) {
+                      lastFlushAt = now;
+                      applyOcrText(accText, false);
+                    }
+                  } else if (payload.done && typeof payload.text === 'string' && payload.text.trim()) {
+                    accText = payload.text;
+                  } else if (payload.error) {
+                    streamError = String(payload.error);
+                  }
+                } catch {
+                  // ignore partial SSE JSON
+                }
+              }
+            }
+
+            if (accText.trim()) {
+              return applyOcrText(accText, true);
+            }
+            if (streamError) {
+              setOcrErrorByPage((prev) => ({ ...prev, [targetPage]: streamError }));
+              return extracted;
+            }
+          }
+
+          // Fallback to non-streaming endpoint if SSE body unavailable
           const res = await fetch('/api/library/ai/ocr-page', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -853,20 +934,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           });
           const data = await res.json();
           if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim()) {
-            const blocks = parseOcrMarkdownToBlocks(data.text, targetPage);
-            const hasArabic = /[\u0600-\u06FF]/.test(data.text);
-            const ocrPage: ExtractedEbookPage = {
-              pageNumber: targetPage,
-              dir: hasArabic ? 'rtl' : 'ltr',
-              blocks,
-              plainText: data.text.trim(),
-              isLikelyScanned: false,
-              ocrApplied: true,
-            };
-            if (hasArabic) setAutoDetectedRtl(true);
-            setExtractedPages((prev) => ({ ...prev, [targetPage]: ocrPage }));
-            persistCachedOcrPage(targetPage, ocrPage);
-            return ocrPage;
+            return applyOcrText(data.text, true);
           }
           setOcrErrorByPage((prev) => ({
             ...prev,
@@ -888,35 +956,26 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     [pdfProxy, title, lang, isZh, persistCachedOcrPage]
   );
 
-  // Automatically extract & AI-OCR active pages + quietly pre-OCR the next page in background
+  // Extract active page FIRST immediately, then prefetch 3 upcoming pages + previous page in parallel
   useEffect(() => {
     if (!pdfProxy || viewMode !== 'reflow') return;
     let cancelled = false;
 
-    const primaryPages: number[] = [];
-    if (normalizedLayout !== 'scroll') {
-      primaryPages.push(pageNumber);
-    } else {
-      const start = Math.max(1, pageNumber - 1);
-      const end = Math.min(pdfProxy.numPages, pageNumber + 1);
-      for (let p = start; p <= end; p++) primaryPages.push(p);
-    }
-    const lookaheadPages: number[] = [];
-    if (pageNumber + 1 <= pdfProxy.numPages && !primaryPages.includes(pageNumber + 1)) {
-      lookaheadPages.push(pageNumber + 1);
-    }
-    if (pageNumber + 2 <= pdfProxy.numPages && !primaryPages.includes(pageNumber + 2)) {
-      lookaheadPages.push(pageNumber + 2);
+    const parallelPrefetch: number[] = [];
+    for (const offset of [1, 2, 3, -1]) {
+      const candidate = pageNumber + offset;
+      if (candidate >= 1 && candidate <= pdfProxy.numPages && !parallelPrefetch.includes(candidate)) {
+        if (offset === -1 && normalizedLayout !== 'scroll') continue;
+        parallelPrefetch.push(candidate);
+      }
     }
 
     (async () => {
-      for (const p of primaryPages) {
-        if (cancelled) break;
-        await ensurePageExtracted(p, true, false);
-      }
-      if (!cancelled && lookaheadPages.length > 0) {
-        await Promise.allSettled(lookaheadPages.map((lp) => ensurePageExtracted(lp, true, false)));
-      }
+      // 1. Fire current page immediately with highest priority
+      await ensurePageExtracted(pageNumber, true, false);
+      if (cancelled || parallelPrefetch.length === 0) return;
+      // 2. Parallel prefetch next 3 pages so turning pages is instantaneous
+      await Promise.allSettled(parallelPrefetch.map((lp) => ensurePageExtracted(lp, true, false)));
     })();
 
     return () => {
@@ -1544,7 +1603,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           totalPages: pdfProxy.numPages,
           cleanPages: result.cleanPages,
           ocrPages: result.ocrPages,
-          message: isZh ? '正在保存整本电子版到世界图书馆…' : 'Saving electronic edition…',
+          message: isZh ? '正在保存整本电子版到燃灯同学的书库…' : 'Saving electronic edition…',
         });
         const res = await fetch(`/api/library/books/${encodeURIComponent(bookId)}/ebook-chapters`, {
           method: 'POST',
@@ -1561,7 +1620,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           throw new Error(data?.error || '保存电子版失败');
         }
         setConvertingEbook(null);
-        setAutoUploadToast(isZh ? '已整本 AI 识字精排并同步上传至世界图书馆。' : 'Full AI typeset edition synced to library.');
+        setAutoUploadToast(isZh ? '已整本 AI 极速识字精排并同步上传至燃灯同学的书库。' : 'Full AI typeset edition synced to library.');
         window.setTimeout(() => setAutoUploadToast(null), 4000);
         if (onConvertedToEbook) {
           onConvertedToEbook(data.book as Book);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type {
   Conversation,
   CreatorArticle,
@@ -44,6 +44,7 @@ export const OneHome: React.FC<Props> = ({
   onImmersiveChange,
   unreadCommCount,
 }) => {
+  const [studyBoardOpen, setStudyBoardOpen] = useState(false);
   const convUnread = conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0);
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
 
@@ -53,24 +54,25 @@ export const OneHome: React.FC<Props> = ({
         <ParadiseWorld3D
           lang={lang}
           onSelectTab={onSelectTab}
+          onOpenStudyBoard={() => setStudyBoardOpen(true)}
           immersive={immersive}
           onImmersiveChange={onImmersiveChange}
         />
       </div>
+      <DailyStudyPlaque
+        open={studyBoardOpen}
+        onClose={() => setStudyBoardOpen(false)}
+        lang={lang}
+        onSelectTab={onSelectTab}
+        onOpenBook={onOpenBook}
+      />
       {!immersive && (
-        <>
-          <DailyStudyPlaque
-            lang={lang}
-            onSelectTab={onSelectTab}
-            onOpenBook={onOpenBook}
-          />
-          <HomeBottomNav
-            lang={lang}
-            currentTab="globe"
-            onSelectTab={onSelectTab}
-            unreadCommCount={badgeCount}
-          />
-        </>
+        <HomeBottomNav
+          lang={lang}
+          currentTab="globe"
+          onSelectTab={onSelectTab}
+          unreadCommCount={badgeCount}
+        />
       )}
     </main>
   );

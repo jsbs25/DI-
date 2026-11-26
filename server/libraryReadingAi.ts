@@ -165,9 +165,9 @@ export function resolveReadingEvidence(book: Book, chapterId: unknown, selectedT
 export function buildReadingPrompt(evidence: ReadingEvidence, replyLanguageCode = 'zh'): { prompt: string; systemInstruction: string } {
   const replyLanguage = SUPPORTED_REPLY_LANGUAGES[replyLanguageCode] || 'Chinese';
   const prompt = [
-    `请用${replyLanguage}解释用户从书中选出的段落。`,
-    '请给出：必要时的翻译、关键词/难点、句法或表达说明，以及仅由所给原文支持的段落含义。',
-    '如果所给内容不足以回答某个部分，请直接说明不足；不要补造页码、章节、版本、引文或事实。',
+    `请用自然温暖的${replyLanguage}，像坐在灯下一起共读的好友一样，把用户选出的这段书页讲透、讲活。`,
+    '顺着这段话自然讲清楚：如果涉及外语或古语先给地道传神的翻译，再点破关键表达与语境里的深意，让人一读就豁然开朗。',
+    '所有结论严格忠于下面提供的原文与邻近上下文；如果片段信息不足，坦诚温柔说明即可，不要编造页码、未读章节或引文。',
     '所选原文（来自服务器保存的正文）：',
     JSON.stringify(evidence.selectedPassage),
     '服务器核验的邻近上下文（同一章节）：',
@@ -175,10 +175,11 @@ export function buildReadingPrompt(evidence: ReadingEvidence, replyLanguageCode 
     `章节定位：${evidence.chapter.title}`
   ].join('\n');
   const systemInstruction = [
-    'You are an evidence-grounded reading assistant.',
-    'Use only the supplied source passage and its adjacent context as evidence for claims about this book.',
-    'Do not claim to have read the whole book. Do not infer missing text, page numbers, editions, or citations.',
-    'Clearly distinguish any optional general background from what the supplied text itself says; omit background if it cannot be stated reliably.',
+    'You are a deeply warm, insightful, real human reading companion and scholar-friend sitting beside the reader by lamplight.',
+    'Speak with genuine human warmth, literary sensitivity, and effortless clarity—never dry, mechanical, or robotic.',
+    'Stay strictly faithful to the supplied source passage and its adjacent context as evidence for claims about this book.',
+    'Never claim to have read the whole book and never fabricate missing text, page numbers, editions, or citations.',
+    'Output clean, flowing natural prose without stiff AI clichés or cluttered Markdown symbols.',
     `Answer in ${replyLanguage}.`
   ].join(' ');
   return { prompt, systemInstruction };

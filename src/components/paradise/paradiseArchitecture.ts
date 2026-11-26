@@ -1,14 +1,25 @@
 import * as THREE from 'three';
 import type { ParadiseQualityProfile, ProceduralTextureSet } from './paradiseQuality.ts';
 import { BRIDGE_CONFIG, gardenPathFactor, terrainHeightAt } from './paradiseTerrain.ts';
+import {
+  getLocalDailyStudySnapshot,
+  type DailyStudySnapshot,
+} from '../../utils/readingSessionSummary.ts';
 
 export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -11.4) + 0.44, -11.4);
 export const PAVILION_WORLD_POS = AI_HOUSE_WORLD_POS.clone();
 export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-10.0, terrainHeightAt(-10.0, -0.8) + 0.38, -0.8);
 export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(7.2, terrainHeightAt(7.2, 8.6) + 0.38, 8.6);
 export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-7.2, terrainHeightAt(-7.2, 8.6) + 0.26, 8.6);
+export const STUDY_BOARD_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, 8.2), 8.2);
 
-export type ArchitecturePortalId = 'library' | 'arabic-learning' | 'aihub' | 'chat' | 'venus';
+export type ArchitecturePortalId =
+  | 'library'
+  | 'arabic-learning'
+  | 'aihub'
+  | 'chat'
+  | 'venus'
+  | 'study-board';
 
 export interface ArchitecturePortal {
   id: ArchitecturePortalId;
@@ -33,6 +44,7 @@ export interface ParadiseArchitectureHandle {
   extraWindowMats: THREE.MeshStandardMaterial[];
   aiCrownGroup: THREE.Group;
   wettableMaterials: THREE.MeshStandardMaterial[];
+  updateStudyBoard: (snapshot: DailyStudySnapshot) => void;
   dispose: () => void;
 }
 
@@ -1354,7 +1366,7 @@ export function createParadiseArchitecture(
 
   // Grounded garden standing signpost placed cleanly beside the Library cottage
   const librarySign = createStandingSignpost({
-    title: '图书馆',
+    title: '燃灯同学的书库',
     icon: 'library',
     worldX: -7.2,
     worldZ: 1.0,
@@ -1905,12 +1917,559 @@ export function createParadiseArchitecture(
   phonePortalGroup.add(phoneBoothGroup, phoneSign.group);
   group.add(phonePortalGroup);
 
+  // =========================================================================
+  // 9. Central Courtyard Architectural Smart Learning Achievement Pavilion
+  //    (庭院中央「每日学习成绩」3D 建筑智能成绩牌) at (0.0, y, 8.2)
+  //    Ultra-sharp 2048x1280 glare-free display matching surrounding pavilions.
+  // =========================================================================
+  const studyBoardGroup = new THREE.Group();
+  const sbX = STUDY_BOARD_WORLD_POS.x;
+  const sbZ = STUDY_BOARD_WORLD_POS.z;
+  const sbBaseY = terrainHeightAt(sbX, sbZ);
+  studyBoardGroup.position.set(sbX, sbBaseY, sbZ);
+
+  const sbGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd9ba78,
+      roughness: 0.24,
+      metalness: 0.84,
+    })
+  );
+  const sbGoldGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xfae6b8,
+    emissive: new THREE.Color(0xf3c56b),
+    emissiveIntensity: 0.95,
+    roughness: 0.22,
+    metalness: 0.2,
+  });
+  materials.push(sbGoldGlowMat);
+  extraWindowMats.push(sbGoldGlowMat);
+
+  // 9a. Two-Tier Carved Granite & Obsidian Courtyard Plinth + Front Steps
+  const sbPlinthLower = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(5.26, 0.36, 1.88)),
+    graniteMat
+  );
+  sbPlinthLower.position.set(0, 0.04, 0);
+  sbPlinthLower.castShadow = quality.enableShadows;
+  sbPlinthLower.receiveShadow = quality.enableShadows;
+  studyBoardGroup.add(sbPlinthLower);
+
+  const sbPlinthUpper = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.68, 0.16, 1.44)),
+    commObsidianMat
+  );
+  sbPlinthUpper.position.set(0, 0.29, 0);
+  sbPlinthUpper.castShadow = quality.enableShadows;
+  sbPlinthUpper.receiveShadow = quality.enableShadows;
+  studyBoardGroup.add(sbPlinthUpper);
+
+  const sbPlinthGoldStrip = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.5, 0.03, 0.036)),
+    sbGoldGlowMat
+  );
+  sbPlinthGoldStrip.position.set(0, 0.37, 0.71);
+  studyBoardGroup.add(sbPlinthGoldStrip);
+
+  for (let s = 0; s < 2; s++) {
+    const step = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(3.0 - s * 0.18, 0.12, 0.32)),
+      plinthStoneMat
+    );
+    step.position.set(0, 0.22 - s * 0.12, 0.88 + s * 0.28);
+    step.receiveShadow = quality.enableShadows;
+    studyBoardGroup.add(step);
+  }
+
+  // 9b. Twin Fluted Obsidian & Brushed-Titanium Architectural Pillars + Gold Accents
+  const sbColHeight = 3.24;
+  const sbColGeo = trackGeo(new THREE.BoxGeometry(0.24, sbColHeight, 0.28));
+  const sbColBaseGeo = trackGeo(new THREE.BoxGeometry(0.35, 0.22, 0.36));
+  const sbColCapGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.16, 0.38));
+  const sbColAccentGeo = trackGeo(new THREE.BoxGeometry(0.04, sbColHeight - 0.34, 0.03));
+
+  for (const sx of [-2.08, 2.08]) {
+    const colBase = new THREE.Mesh(sbColBaseGeo, sbGoldMat);
+    colBase.position.set(sx, 0.46, 0);
+    studyBoardGroup.add(colBase);
+
+    const col = new THREE.Mesh(sbColGeo, commObsidianMat);
+    col.position.set(sx, 0.37 + sbColHeight * 0.5, 0);
+    col.castShadow = quality.enableShadows;
+    col.receiveShadow = quality.enableShadows;
+    studyBoardGroup.add(col);
+
+    const colAccentFront = new THREE.Mesh(sbColAccentGeo, sbGoldMat);
+    colAccentFront.position.set(sx, 0.37 + sbColHeight * 0.5, 0.145);
+    studyBoardGroup.add(colAccentFront);
+
+    const colCap = new THREE.Mesh(sbColCapGeo, commTitaniumMat);
+    colCap.position.set(sx, 0.37 + sbColHeight, 0);
+    studyBoardGroup.add(colCap);
+
+    // Sculpted side wing bracket connecting column to eaves
+    const wing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.2, 0.15, 0.94)), commObsidianMat);
+    wing.position.set(sx, 3.54, 0);
+    studyBoardGroup.add(wing);
+  }
+
+  // Lower horizontal structural tie beam beneath display stele
+  const sbLowerBeam = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.16, 0.14, 0.26)),
+    commObsidianMat
+  );
+  sbLowerBeam.position.set(0, 0.82, 0);
+  studyBoardGroup.add(sbLowerBeam);
+
+  const sbLowerGoldBar = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.04, 0.036, 0.28)),
+    sbGoldMat
+  );
+  sbLowerGoldBar.position.set(0, 0.9, 0);
+  studyBoardGroup.add(sbLowerGoldBar);
+
+  // 9c. Monumental Double-Beveled Smart Display Frame (angled subtly toward Overlook camera for razor-sharp reading)
+  const sbBoardW = 3.92;
+  const sbBoardH = 2.4;
+  const sbBoardY = 2.18;
+
+  const sbDisplayTiltGroup = new THREE.Group();
+  sbDisplayTiltGroup.position.set(0, sbBoardY, 0.04);
+  sbDisplayTiltGroup.rotation.x = -0.11; // ~6.3° upward tilt eliminates grazing-angle blur from Overlook
+  studyBoardGroup.add(sbDisplayTiltGroup);
+
+  const sbOuterHousing = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(sbBoardW + 0.16, sbBoardH + 0.16, 0.22)),
+    commObsidianMat
+  );
+  sbOuterHousing.castShadow = quality.enableShadows;
+  sbOuterHousing.receiveShadow = quality.enableShadows;
+  sbDisplayTiltGroup.add(sbOuterHousing);
+
+  // Chamfered brushed champagne-gold bezel rails framing the live smart display
+  const sbBezelH = trackGeo(new THREE.BoxGeometry(sbBoardW + 0.08, 0.06, 0.245));
+  const sbBezelV = trackGeo(new THREE.BoxGeometry(0.06, sbBoardH + 0.08, 0.245));
+  const sbTopBezel = new THREE.Mesh(sbBezelH, sbGoldMat);
+  sbTopBezel.position.set(0, sbBoardH * 0.5 + 0.025, 0.01);
+  const sbBotBezel = new THREE.Mesh(sbBezelH, sbGoldMat);
+  sbBotBezel.position.set(0, -(sbBoardH * 0.5 + 0.025), 0.01);
+  const sbLeftBezel = new THREE.Mesh(sbBezelV, sbGoldMat);
+  sbLeftBezel.position.set(-(sbBoardW * 0.5 + 0.025), 0, 0.01);
+  const sbRightBezel = new THREE.Mesh(sbBezelV, sbGoldMat);
+  sbRightBezel.position.set(sbBoardW * 0.5 + 0.025, 0, 0.01);
+  sbDisplayTiltGroup.add(sbTopBezel, sbBotBezel, sbLeftBezel, sbRightBezel);
+
+  // Rear architectural titanium vertical louver fins (clean 360° orbit craftsmanship)
+  const sbBackFinGeo = trackGeo(new THREE.BoxGeometry(0.06, sbBoardH - 0.18, 0.045));
+  for (let i = -5; i <= 5; i++) {
+    const fin = new THREE.Mesh(sbBackFinGeo, i % 2 === 0 ? commTitaniumMat : sbGoldMat);
+    fin.position.set(i * 0.34, 0, -0.125);
+    sbDisplayTiltGroup.add(fin);
+  }
+
+  // 9d. Sweeping Concave Architectural Pavilion Canopy Roof matching surrounding houses
+  const sbCanopyBaseY = 3.58;
+  const sbRoofSlopeGeo = trackGeo(
+    createCurvedGableRoofSlopeGeo(1.12, 0.62, 0.08, 5.44, 0.075, 12, 10)
+  );
+  const sbFrontSlope = new THREE.Mesh(sbRoofSlopeGeo, ceramicTileMat);
+  sbFrontSlope.position.set(0, sbCanopyBaseY, 0);
+  sbFrontSlope.rotation.y = -Math.PI / 2;
+  sbFrontSlope.castShadow = quality.enableShadows;
+  sbFrontSlope.receiveShadow = quality.enableShadows;
+  studyBoardGroup.add(sbFrontSlope);
+
+  const sbBackSlope = new THREE.Mesh(sbRoofSlopeGeo, ceramicTileMat);
+  sbBackSlope.position.set(0, sbCanopyBaseY, 0);
+  sbBackSlope.rotation.y = Math.PI / 2;
+  sbBackSlope.castShadow = quality.enableShadows;
+  sbBackSlope.receiveShadow = quality.enableShadows;
+  studyBoardGroup.add(sbBackSlope);
+
+  // Sculpted ridge beam + gold crest finial + soffit light bar
+  const sbRidgeBeam = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(5.54, 0.13, 0.15)),
+    ridgeStoneMat
+  );
+  sbRidgeBeam.position.set(0, sbCanopyBaseY + 0.65, 0);
+  sbRidgeBeam.castShadow = quality.enableShadows;
+  studyBoardGroup.add(sbRidgeBeam);
+
+  const sbRidgeGoldTrim = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(5.62, 0.042, 0.17)),
+    sbGoldMat
+  );
+  sbRidgeGoldTrim.position.set(0, sbCanopyBaseY + 0.72, 0);
+  studyBoardGroup.add(sbRidgeGoldTrim);
+
+  const sbCrownFinial = new THREE.Mesh(
+    trackGeo(new THREE.LatheGeometry(finialProfile, 12)),
+    sbGoldMat
+  );
+  sbCrownFinial.scale.setScalar(0.6);
+  sbCrownFinial.position.set(0, sbCanopyBaseY + 0.73, 0);
+  studyBoardGroup.add(sbCrownFinial);
+
+  // Warm recessed soffit wash bar under the front eave illuminating the smart screen
+  const sbSoffitLightBar = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(3.84, 0.032, 0.045)),
+    sbGoldGlowMat
+  );
+  sbSoffitLightBar.position.set(0, sbCanopyBaseY - 0.02, 0.48);
+  studyBoardGroup.add(sbSoffitLightBar);
+
+  // Twin hanging warm courtyard lanterns under left & right overhanging eaves
+  for (const lx of [-2.38, 2.38]) {
+    const cord = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6)),
+      sbGoldMat
+    );
+    cord.position.set(lx, sbCanopyBaseY - 0.14, 0.38);
+    const cap = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.06, 0.125, 0.06, 8)),
+      sbGoldMat
+    );
+    cap.position.set(lx, sbCanopyBaseY - 0.27, 0.38);
+    const body = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.095, 0.082, 0.24, 8)),
+      sbGoldGlowMat
+    );
+    body.position.set(lx, sbCanopyBaseY - 0.41, 0.38);
+    const tail = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.07, 0.03, 0.06, 8)),
+      sbGoldMat
+    );
+    tail.position.set(lx, sbCanopyBaseY - 0.55, 0.38);
+    studyBoardGroup.add(cord, cap, body, tail);
+  }
+
+  const studyBoardLight = new THREE.PointLight(0xffcf82, 0.62, 13, 1.5);
+  studyBoardLight.position.set(0, 3.15, 1.5);
+  studyBoardGroup.add(studyBoardLight);
+  extraLights.push(studyBoardLight);
+
+  // 9e. Ultra-Sharp 2048 x 1280 Glare-Free Smart Display CanvasTexture
+  const studyBoardCanvas = document.createElement('canvas');
+  studyBoardCanvas.width = 2048;
+  studyBoardCanvas.height = 1280;
+  const studyBoardTex = new THREE.CanvasTexture(studyBoardCanvas);
+  studyBoardTex.colorSpace = THREE.SRGBColorSpace;
+  studyBoardTex.anisotropy = 16;
+  studyBoardTex.generateMipmaps = true;
+  studyBoardTex.minFilter = THREE.LinearMipmapLinearFilter;
+  studyBoardTex.magFilter = THREE.LinearFilter;
+  signTextures.push(studyBoardTex);
+
+  // Zero-glare, tone-mapped-free OLED display material so letters stay razor-sharp in sun & night
+  const studyBoardScreenMat = new THREE.MeshStandardMaterial({
+    color: 0x050b16,
+    map: studyBoardTex,
+    emissiveMap: studyBoardTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.92,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.0,
+    toneMapped: false,
+  });
+  materials.push(studyBoardScreenMat);
+
+  const drawRoundedRect = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  };
+
+  const wrapCanvasLines = (
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+    maxLines: number
+  ): string[] => {
+    const clean = String(text || '').trim();
+    if (!clean) return [];
+    const lines: string[] = [];
+    let current = '';
+    for (const ch of clean) {
+      const test = current + ch;
+      if (ctx.measureText(test).width > maxWidth && current) {
+        lines.push(current);
+        current = ch;
+        if (lines.length >= maxLines - 1) {
+          break;
+        }
+      } else {
+        current = test;
+      }
+    }
+    if (lines.length < maxLines && current) {
+      lines.push(current);
+    }
+    const consumedLen = lines.join('').length;
+    if (consumedLen < clean.length && lines.length > 0) {
+      let last = lines[lines.length - 1];
+      while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+        last = last.slice(0, -1);
+      }
+      lines[lines.length - 1] = `${last}…`;
+    }
+    return lines;
+  };
+
+  const drawCrispText = (
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    fillStyle: string,
+    strokeWidth = 6
+  ) => {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = 'rgba(2, 8, 18, 0.88)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = fillStyle;
+    ctx.fillText(text, x, y);
+  };
+
+  const drawStudyBoardCanvas = (snapshot: DailyStudySnapshot) => {
+    const ctx = studyBoardCanvas.getContext('2d');
+    if (!ctx) return;
+    const W = studyBoardCanvas.width;
+    const H = studyBoardCanvas.height;
+
+    // 1. Deep high-contrast matte midnight-sapphire OLED panel (>16:1 text contrast)
+    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+    bgGrad.addColorStop(0, '#040c18');
+    bgGrad.addColorStop(0.5, '#071426');
+    bgGrad.addColorStop(1, '#040c18');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    const glowTopLeft = ctx.createRadialGradient(380, 190, 20, 380, 190, 620);
+    glowTopLeft.addColorStop(0, 'rgba(240, 205, 130, 0.14)');
+    glowTopLeft.addColorStop(1, 'rgba(240, 205, 130, 0)');
+    ctx.fillStyle = glowTopLeft;
+    ctx.fillRect(0, 0, W, H);
+
+    // Engraved champagne-gold inner border frame
+    drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 42);
+    ctx.strokeStyle = 'rgba(242, 212, 146, 0.65)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // 2. Top Header Bar (Ultra-legible bold display lockup)
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = '800 72px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+    drawCrispText(ctx, '每日学习成绩', 92, 132, '#f8dfa0', 8);
+
+    ctx.font = '700 50px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+    drawCrispText(ctx, '·  燃灯同学', 548, 136, '#e2f0ff', 7);
+
+    // Right Date & Status Pill
+    const statusText = `${snapshot.dateLabelZh} · ${snapshot.labelZh}`;
+    ctx.font = '700 44px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    const badgeW = Math.max(380, ctx.measureText(statusText).width + 88);
+    drawRoundedRect(ctx, W - 92 - badgeW, 86, badgeW, 90, 45);
+    ctx.fillStyle = 'rgba(242, 212, 146, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(242, 212, 146, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    drawCrispText(ctx, statusText, W - 92 - badgeW * 0.5, 132, '#fff0c8', 6);
+
+    // Crisp Header Divider
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(92, 216);
+    ctx.lineTo(W - 92, 216);
+    ctx.stroke();
+
+    // 3. Left Hero Column: Sculpted Radial Score Gauge Card
+    drawRoundedRect(ctx, 92, 260, 588, 840, 40);
+    ctx.fillStyle = 'rgba(12, 28, 52, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(242, 212, 146, 0.36)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    const cx = 92 + 294;
+    const cy = 590;
+    const radius = 212;
+
+    // Background track ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 30;
+    ctx.stroke();
+
+    // Active progress arc (gold -> bright sky cyan)
+    const pct = snapshot.score > 0 ? Math.max(0.08, Math.min(1, snapshot.score / 100)) : 0.08;
+    const arcGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    arcGrad.addColorStop(0, '#f8dfa0');
+    arcGrad.addColorStop(1, '#38bdf8');
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+    ctx.strokeStyle = arcGrad;
+    ctx.lineWidth = 30;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Giant Crisp Score inside Gauge
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (snapshot.score > 0) {
+      ctx.font = '900 176px Georgia, "Songti SC", "PingFang SC", serif';
+      drawCrispText(ctx, String(snapshot.score), cx, cy - 18, '#ffffff', 10);
+      ctx.font = '800 46px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, `评分 · ${snapshot.grade} 级`, cx, cy + 104, '#f8dfa0', 7);
+    } else {
+      ctx.font = '900 104px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, '待开启', cx, cy - 16, '#fff3d1', 9);
+      ctx.font = '700 42px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, '今日阅读计分', cx, cy + 84, '#cbd5e1', 6);
+    }
+
+    ctx.font = '700 42px "PingFang SC", "Microsoft YaHei", sans-serif';
+    drawCrispText(
+      ctx,
+      snapshot.score > 0 ? `学习等级：${snapshot.labelZh}` : '开始阅读自动点亮成绩',
+      cx,
+      988,
+      '#dbeafe',
+      6
+    );
+
+    // 4. Right Top Row: 3 High-Contrast Metric Tiles
+    const metrics = [
+      { label: '今日阅读', value: String(snapshot.pagesRead), unit: '页' },
+      { label: '在读书籍', value: String(snapshot.bookCount), unit: '本' },
+      { label: '今日总结', value: String(snapshot.summaryCount), unit: '篇' },
+    ];
+    const tileStartX = 724;
+    const tileGap = 32;
+    const tileW = Math.floor((W - 92 - tileStartX - tileGap * 2) / 3); // 388px each
+    const tileY = 260;
+    const tileH = 268;
+
+    metrics.forEach((m, idx) => {
+      const tx = tileStartX + idx * (tileW + tileGap);
+      drawRoundedRect(ctx, tx, tileY, tileW, tileH, 36);
+      ctx.fillStyle = 'rgba(12, 28, 52, 0.85)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 42px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, m.label, tx + 38, tileY + 68, '#bae6fd', 6);
+
+      ctx.font = '900 108px Georgia, "Songti SC", "PingFang SC", serif';
+      drawCrispText(ctx, m.value, tx + 38, tileY + 182, '#ffffff', 9);
+      const valW = ctx.measureText(m.value).width;
+      ctx.font = '800 44px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, m.unit, tx + 52 + valW, tileY + 200, '#f8dfa0', 6);
+    });
+
+    // 5. Right Bottom Card: Ultra-Sharp Intelligent Today's Book Summary Display
+    const sumX = tileStartX;
+    const sumY = 564;
+    const sumW = W - 92 - sumX; // 1232px
+    const sumH = 536;
+
+    drawRoundedRect(ctx, sumX, sumY, sumW, sumH, 40);
+    ctx.fillStyle = 'rgba(12, 28, 52, 0.88)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(242, 212, 146, 0.52)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = '800 46px "PingFang SC", "Microsoft YaHei", sans-serif';
+    drawCrispText(ctx, '今日书籍智能总结', sumX + 46, sumY + 74, '#f8dfa0', 7);
+
+    if (snapshot.latestBookRange) {
+      ctx.textAlign = 'right';
+      ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, snapshot.latestBookRange, sumX + sumW - 46, sumY + 74, '#93e2ff', 6);
+    }
+
+    ctx.textAlign = 'left';
+    if (snapshot.latestBookTitle) {
+      ctx.font = '800 62px "PingFang SC", "Songti SC", "Microsoft YaHei", serif';
+      const titleLines = wrapCanvasLines(ctx, `《${snapshot.latestBookTitle}》`, sumW - 92, 1);
+      drawCrispText(ctx, titleLines[0] || snapshot.latestBookTitle, sumX + 46, sumY + 178, '#ffffff', 8);
+
+      const summaryBody =
+        snapshot.latestSummaryText ||
+        '已记录今日阅读进度，点击此牌匾即可展开完整今日书籍总结并语音朗读。';
+      ctx.font = '600 46px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const bodyLines = wrapCanvasLines(ctx, summaryBody, sumW - 92, 3);
+      bodyLines.forEach((line, i) => {
+        drawCrispText(ctx, line, sumX + 46, sumY + 286 + i * 74, '#f1f5f9', 6);
+      });
+    } else {
+      ctx.font = '800 58px "PingFang SC", "Microsoft YaHei", sans-serif';
+      drawCrispText(ctx, '静候今日第一卷书香', sumX + 46, sumY + 190, '#ffffff', 8);
+
+      ctx.font = '600 46px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const idleLines = wrapCanvasLines(
+        ctx,
+        '进入左侧「燃灯同学的书库」阅读任意书籍，退出后自动点亮成绩与今日书籍总结。',
+        sumW - 92,
+        3
+      );
+      idleLines.forEach((line, i) => {
+        drawCrispText(ctx, line, sumX + 46, sumY + 296 + i * 74, '#e2e8f0', 6);
+      });
+    }
+
+    // 6. Crisp Interactive Footer Callout
+    ctx.textAlign = 'center';
+    ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+    drawCrispText(ctx, '点击成绩牌查看完整今日总结与语音朗读', W * 0.5, H - 88, '#f8dfa0', 6);
+
+    studyBoardTex.needsUpdate = true;
+  };
+
+  // Paint initial live snapshot right away
+  drawStudyBoardCanvas(getLocalDailyStudySnapshot());
+
+  const sbScreenMesh = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(sbBoardW - 0.06, sbBoardH - 0.06)),
+    studyBoardScreenMat
+  );
+  sbScreenMesh.position.set(0, 0, 0.122);
+  sbDisplayTiltGroup.add(sbScreenMesh);
+
+  group.add(studyBoardGroup);
+
   const portals: ArchitecturePortal[] = [
     {
       id: 'library',
-      labelZh: '图书馆',
-      labelEn: 'Library',
-      labelAr: 'المكتبة',
+      labelZh: '燃灯同学的书库',
+      labelEn: "Randeng's Library",
+      labelAr: 'مكتبة راندنغ',
       group: libraryPortalGroup,
       signMat: librarySign.faceMat,
       worldPos: REST_HOUSE_WORLD_POS.clone(),
@@ -1942,6 +2501,15 @@ export function createParadiseArchitecture(
       signMat: phoneSign.faceMat,
       worldPos: PHONE_BOOTH_WORLD_POS.clone(),
     },
+    {
+      id: 'study-board',
+      labelZh: '每日学习成绩',
+      labelEn: 'Daily Study Score',
+      labelAr: 'إنجاز اليوم',
+      group: studyBoardGroup,
+      signMat: studyBoardScreenMat,
+      worldPos: STUDY_BOARD_WORLD_POS.clone(),
+    },
   ];
 
   return {
@@ -1957,6 +2525,7 @@ export function createParadiseArchitecture(
     extraWindowMats,
     aiCrownGroup,
     wettableMaterials,
+    updateStudyBoard: drawStudyBoardCanvas,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

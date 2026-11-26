@@ -425,7 +425,9 @@ export function saveBookProgress(record: BookProgressRecord): void {
       .slice(0, 120);
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(Object.fromEntries(entries)));
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('earthone:reading-progress-updated'));
+      window.setTimeout(() => {
+        window.dispatchEvent(new Event('earthone:reading-progress-updated'));
+      }, 0);
     }
   } catch {
     // ignore storage errors

@@ -854,11 +854,17 @@ export function attachAiLiveWs(
 
       if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
         const cleanText = msg.text.trim();
+        suppressAudioUntilNextTurn = false;
+        suppressAudioUntilMs = 0;
         if (geminiSession) {
-          flushAudioUserTurnMemory(cleanText, undefined);
-          const contextSummary = latestContext
-            ? formatPageContextForModel(latestContext).split('\n').slice(0, 2).join(' | ')
-            : '';
+          const isTutorSession = latestSessionMode === 'world-tutor' || latestSessionMode === 'arabic-tutor';
+          if (!isTutorSession) {
+            flushAudioUserTurnMemory(cleanText, undefined);
+          }
+          const contextSummary =
+            !isTutorSession && latestContext
+              ? formatPageContextForModel(latestContext).split('\n').slice(0, 2).join(' | ')
+              : '';
           try {
             geminiSession.sendClientContent({
               turns: [

@@ -324,7 +324,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
         {!searching && results && totalCount > 0 && (
           <div className="space-y-5">
             {(category === 'all' || category === 'books') && results.books.length > 0 && (
-              <Section title={isZh ? '世界图书馆书籍' : 'Books'} icon={<BookOpen className="h-4 w-4 text-[var(--color-one-accent)]" />}>
+              <Section title={isZh ? '燃灯同学的书库书籍' : 'Books'} icon={<BookOpen className="h-4 w-4 text-[var(--color-one-accent)]" />}>
                 {results.books.map((b) => (
                   <Row
                     key={b.id}

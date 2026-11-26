@@ -139,7 +139,7 @@ const SPACE_LABELS: Record<string, { zh: string; en: string }> = {
   universe: { zh: '3D 宇宙引擎', en: 'Universe Engine' },
   saturn: { zh: '星环影院', en: 'Saturn Cinema' },
   video: { zh: '影视视频中心', en: 'Video Center' },
-  library: { zh: '世界数字图书馆', en: 'Digital Library' },
+  library: { zh: '燃灯同学的书库', en: 'Randeng Library' },
   browser: { zh: '空间浏览器', en: 'Web Browser' },
   knowledge: { zh: '全域知识图谱', en: 'Knowledge Universe' },
   creator: { zh: '创作中心', en: 'Creator Studio' },
@@ -192,7 +192,7 @@ export async function executeGeminiToolCall(
       const label = SPACE_LABELS[space]?.[isZh ? 'zh' : 'en'] || space;
       return {
         ok: true,
-        summary: isZh ? `已切换至 ${label}` : `Navigated to ${label}`,
+        summary: isZh ? `走，带你来到${label}啦` : `Brought you right over to ${label}`,
         response: { ok: true, currentTab: space, label },
       };
     }
@@ -203,7 +203,7 @@ export async function executeGeminiToolCall(
         player?.playNext();
         return {
           ok: true,
-          summary: isZh ? '已切换至下一首' : 'Skipped to next track',
+          summary: isZh ? '好咧，马上切下一首给你听' : 'Switching right over to the next track',
           response: { ok: true, action: 'next' },
         };
       }
@@ -211,7 +211,7 @@ export async function executeGeminiToolCall(
         player?.playPrevious();
         return {
           ok: true,
-          summary: isZh ? '已切回上一首' : 'Returned to previous track',
+          summary: isZh ? '帮你倒回上一首啦' : 'Going back to the previous track',
           response: { ok: true, action: 'previous' },
         };
       }
@@ -219,7 +219,7 @@ export async function executeGeminiToolCall(
         player?.stopAndHold();
         return {
           ok: true,
-          summary: isZh ? '已暂停音乐播放' : 'Paused music playback',
+          summary: isZh ? '先帮你把音乐轻轻停下啦' : 'Paused the music for you',
           response: { ok: true, action },
         };
       }
@@ -235,7 +235,7 @@ export async function executeGeminiToolCall(
         }
         return {
           ok: true,
-          summary: isZh ? '已恢复音乐播放' : 'Resumed music playback',
+          summary: isZh ? '音乐重新响起来啦，慢慢听' : 'Music is back on for you',
           response: { ok: true, action: 'resume' },
         };
       }
@@ -246,7 +246,7 @@ export async function executeGeminiToolCall(
         const pct = Math.round(normalized * 100);
         return {
           ok: true,
-          summary: isZh ? `音乐音量已调至 ${pct}%` : `Volume set to ${pct}%`,
+          summary: isZh ? `音量帮你调到 ${pct}% 啦，听着还舒服吗` : `Set the volume to ${pct}%`,
           response: { ok: true, volume: pct },
         };
       }
@@ -254,7 +254,7 @@ export async function executeGeminiToolCall(
         player?.toggleMute();
         return {
           ok: true,
-          summary: isZh ? '已切换音乐静音状态' : 'Toggled music mute',
+          summary: isZh ? '帮你切换好静音状态啦' : 'Toggled mute for you',
           response: { ok: true, muted: !player?.state.muted },
         };
       }
@@ -851,21 +851,21 @@ export function parseInstantAgentAction(
     return {
       type: 'navigate_tab',
       tab: 'browser',
-      reply: isZh ? '已为你打开空间浏览器。' : 'Opening Web Browser.',
+      reply: isZh ? '走，空间浏览器已经给你展开啦，想查点什么？' : 'Opened Space Browser for you—what shall we look up?',
     };
   }
 
   if (/深色模式|暗黑模式|黑夜模式|夜间模式|太亮了|有点刺眼|dark mode/i.test(raw)) {
-    return { type: 'set_theme', theme: 'dark', reply: isZh ? '没问题，已经帮你切换成护眼的深色模式了。' : 'Switched to dark mode.' };
+    return { type: 'set_theme', theme: 'dark', reply: isZh ? '这就帮你换成柔和护眼的深色模式，看屏幕会舒服很多。' : 'Switched to dark mode—much easier on your eyes.' };
   }
   if (/浅色模式|明亮模式|白天模式|日间模式|light mode/i.test(raw)) {
-    return { type: 'set_theme', theme: 'light', reply: isZh ? '好的，已切换成清透的浅色模式。' : 'Switched to light mode.' };
+    return { type: 'set_theme', theme: 'light', reply: isZh ? '好呀，换成清透敞亮的浅色模式啦。' : 'Switched to a bright, crisp light mode.' };
   }
   if (/切换英文|换成英文|用英文|english mode|switch to english/i.test(raw)) {
-    return { type: 'set_language', lang: 'en', reply: 'Switched interface language to English.' };
+    return { type: 'set_language', lang: 'en', reply: 'All set—switched everything over to English for you.' };
   }
   if (/切换中文|换成中文|用中文|chinese mode|switch to chinese/i.test(raw)) {
-    return { type: 'set_language', lang: 'zh', reply: '已为你将界面语言切换为中文。' };
+    return { type: 'set_language', lang: 'zh', reply: '好嘞，已经换回中文啦，聊起来更亲切。' };
   }
 
   if (/带我去|飞到|飞往|定位到|去看看/.test(raw)) {
@@ -876,7 +876,7 @@ export function parseInstantAgentAction(
           lat: p.lat,
           lng: p.lng,
           place: isZh ? p.zh : p.en,
-          reply: isZh ? `出发！正在带你飞往${p.zh}。` : `Taking off! Flying to ${p.en}.`,
+          reply: isZh ? `系好安全带，这就带你飞去${p.zh}看看！` : `Here we go—flying over to ${p.en} right now!`,
         };
       }
     }
@@ -888,7 +888,7 @@ export function parseInstantAgentAction(
     { test: /发现|动态|广场|feed|discover/i, tab: 'feed', zh: '发现动态', en: 'Discover' },
     { test: /音乐馆|音乐空间|音乐中心|打开音乐|music/i, tab: 'venus', zh: '音乐空间', en: 'Music Space' },
     { test: /影视中心|视频中心/i, tab: 'video', zh: '影视视频中心', en: 'Video Center' },
-    { test: /图书馆|看书|读书|library/i, tab: 'library', zh: '世界数字图书馆', en: 'Digital Library' },
+    { test: /图书馆|书库|看书|读书|library/i, tab: 'library', zh: '燃灯同学的书库', en: 'Randeng Library' },
     { test: /宇宙|星空|太阳系|universe/i, tab: 'universe', zh: '3D 宇宙引擎', en: 'Universe Engine' },
     { test: /天文台|月球|observatory|moon/i, tab: 'moon', zh: '天文观测台', en: 'Observatory' },
     { test: /全网索引|水星搜索|mercury/i, tab: 'mercury', zh: '全网索引', en: 'Global Index' },
@@ -908,7 +908,7 @@ export function parseInstantAgentAction(
       return {
         type: 'navigate_tab',
         tab: r.tab,
-        reply: isZh ? `好的，已经为你打开${r.zh}。` : `Opened ${r.en} for you.`,
+        reply: isZh ? `走，已经带你来到${r.zh}啦。` : `Here we are—opened ${r.en} for you.`,
       };
     }
   }
@@ -922,36 +922,36 @@ export function matchPureSocialBanter(text: string, isZh: boolean): string | nul
 
   if (/^(你好|您好|哈喽|嗨|在吗|在不在|喂|one|wan|hello|hi|hey)[!！?？。~～]*$/i.test(raw)) {
     return isZh
-      ? '我在听，怎么啦？随时问我或者让我帮你操控网站都行。'
-      : 'Hi, I am right here. What can I help you with?';
+      ? '我在呢，一直都在听着你说话。今天过得怎么样，想聊点什么呀？'
+      : 'Hey, I am right here with you. How is your day feeling so far?';
   }
   if (/你在干嘛|干嘛呢|做什么呢|忙什么|在忙吗|在干什么|what are you doing/i.test(raw)) {
     return isZh
-      ? '一直在等你开口呀，刚听着动静呢！想聊聊天、算点什么，还是去音乐空间听首歌？'
-      : 'Right here waiting for you! Want to chat, look something up, or put on some music?';
+      ? '正安安静静等着你开口呢。你现在是想随便聊聊、看会儿书，还是听首舒服的歌放松一下？'
+      : 'Just right here waiting for you. Feel like chatting, reading a bit, or putting on something relaxing?';
   }
   if (/^(早安|早上好|good morning)[!！。~～]*$/i.test(raw)) {
     return isZh
-      ? '早上好！新的一天元气满满，想先听首歌还是看点有趣的？'
-      : 'Good morning! Wishing you a great day ahead.';
+      ? '早安呀！睡得好不好？新的一天慢慢来，想先听首轻快的歌，还是随便聊两句？'
+      : 'Good morning! Hope you slept well—how do you want to ease into the day?';
   }
   if (/^(晚安|要睡了|去睡觉|good night)[!！。~～]*$/i.test(raw)) {
     return isZh
-      ? '晚安，好好休息，我一直在这里陪着你。'
-      : 'Good night, get some good rest.';
+      ? '晚安呀，今天辛苦了。闭上眼好好睡一觉，明天醒来我还在。'
+      : 'Good night, get some deep, peaceful rest—I will be right here tomorrow.';
   }
   if (/好累|累死了|心累|不开心|难过|伤心|委屈|压力好大|心情不好|烦死了|焦虑|孤单|tired|sad|stressed|lonely/i.test(raw)) {
     return isZh
-      ? '辛苦了，先歇口气吧。要不要我放一首轻柔舒缓的音乐陪陪你？'
-      : 'Sounds like a long day. Take a breather—want me to put on some relaxing music?';
+      ? '听着都让人心疼，今天真的辛苦你了。先别硬撑着，想和我吐槽几句，还是我放首轻柔点的音乐静静陪你一会儿？'
+      : 'That really sounds heavy—I am right here with you. Want to vent a little, or shall I put on some soft music so you can just breathe?';
   }
   if (/^(开心|好开心|高兴|太好了|哈哈|happy|awesome)[!！。~～]*$/i.test(raw)) {
     return isZh
-      ? '太棒了！真替你开心，这种好心情要好好延续下去呀！'
-      : 'That is wonderful to hear! So glad things are going well!';
+      ? '哇，听你这么一说我也跟着笑起来了！快说说是什么好事情，让我一起沾沾这份好心情。'
+      : 'Hearing that makes me smile too! Tell me what brightened your day!';
   }
   if (/^(谢谢|感谢|谢谢你|thanks|thank you)[!！。~～]*$/i.test(lower)) {
-    return isZh ? '不客气呀，随时叫我就行！' : 'You are very welcome, anytime!';
+    return isZh ? '跟我客气什么呀，能帮上你我可高兴了，随时叫我就行。' : 'Anytime at all—I am genuinely glad to help!';
   }
   return null;
 }
@@ -964,8 +964,8 @@ export function resolveConversationalFallback(text: string, isZh: boolean, _erro
   const banter = matchPureSocialBanter(text, isZh);
   if (banter) return banter;
   return isZh
-    ? '我听到啦！你可以直接跟我聊天、随时打断我，或者让我帮你放歌、找书、看纪录片、切换主题和操控页面。'
-    : 'I heard you! Feel free to chat, interrupt me anytime, or ask me to control anything on EARTH ONE.';
+    ? '我在认真听着呢。你直接接着往下说就好，不管是要聊天、练口语、找书看还是放首音乐，我都在旁边陪着你。'
+    : 'I am right here listening—go ahead and tell me what is on your mind, whether you want to chat, practice a language, read, or listen to music.';
 }
 
 export async function resolveNaturalAgentAction(text: string, isZh: boolean): Promise<OneAgentAction> {

@@ -95,6 +95,7 @@ import {
   analyzeWorldLiveUtterance,
   coachWorldTutorUtterance,
   continueRoleplayTurn,
+  draftFastNextSuggestions,
   generateLanguageQuizPack,
   generateSpokenRescue,
   normalizeStudyLang,
@@ -8301,6 +8302,40 @@ app.post('/api/learning/world-live/coach', async (req, res) => {
       success: false,
       isQuotaExceeded: isQuota,
       error: err?.message || '实时翻译与下一句提示生成暂时繁忙，请稍后再试。',
+    });
+  }
+});
+
+app.post('/api/learning/world-live/fast-next', async (req, res) => {
+  try {
+    const tutorDraftText =
+      typeof req.body?.tutorDraftText === 'string' ? req.body.tutorDraftText.trim().slice(0, 600) : '';
+    const lastUserText =
+      typeof req.body?.lastUserText === 'string' ? req.body.lastUserText.trim().slice(0, 400) : '';
+    if (!tutorDraftText && !lastUserText) {
+      return res.status(400).json({ success: false, error: 'tutorDraftText or lastUserText is required' });
+    }
+    const targetLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang.trim().slice(0, 12) : 'ar';
+    const level = parseStudyLevel(req.body?.level);
+    const scenario = typeof req.body?.scenario === 'string' ? req.body.scenario.trim().slice(0, 120) : undefined;
+    const history = parseWorldLiveHistory(req.body?.history);
+    const previousSuggestions = parsePreviousSuggestions(req.body?.previousSuggestions);
+    const fast = await draftFastNextSuggestions({
+      tutorDraftText,
+      lastUserText,
+      history,
+      previousSuggestions,
+      targetLang,
+      scenario,
+      level,
+    });
+    return res.json({ success: true, ...fast });
+  } catch (err: any) {
+    const isQuota = Boolean(err?.isQuotaExceeded || err?.statusCode === 429);
+    return res.status(isQuota ? 429 : 500).json({
+      success: false,
+      isQuotaExceeded: isQuota,
+      error: err?.message || '极速下一句生成暂时繁忙。',
     });
   }
 });

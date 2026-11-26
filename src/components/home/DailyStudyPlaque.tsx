@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BookOpen,
-  ChevronDown,
-  ChevronUp,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -13,6 +11,8 @@ import {
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
+  buildDailyStudySnapshot,
+  extractBookIdFromProgressKey,
   getLocalDayKey,
   loadLocalSessionSummaries,
   mergeSessionSummaryLists,
@@ -28,45 +28,21 @@ import { CleanReadingProse, stripReadingSymbols } from '../library/CleanReadingP
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 
 interface DailyStudyPlaqueProps {
+  open: boolean;
+  onClose: () => void;
   lang: Language;
   onSelectTab: (tab: string) => void;
   onOpenBook?: (bookId: string) => void;
 }
 
-function extractBookIdFromKey(bookKey: string): string | undefined {
-  const raw = String(bookKey || '').trim();
-  if (!raw) return undefined;
-  const cleaned = raw.replace(/^(ebook|epub|pdf):/i, '').trim();
-  if (!cleaned || /^https?:\/\//i.test(cleaned) || cleaned.startsWith('/')) return undefined;
-  return cleaned;
-}
-
-function computeDailyScore(pages: number, books: number, summaries: number): {
-  score: number;
-  grade: string;
-  labelZh: string;
-  labelEn: string;
-} {
-  if (pages <= 0 && books <= 0 && summaries <= 0) {
-    return { score: 0, grade: '—', labelZh: '待开启', labelEn: 'Ready' };
-  }
-  const raw = Math.min(100, Math.round(pages * 4 + books * 14 + summaries * 20));
-  const score = Math.max(12, raw);
-  if (score >= 90) return { score, grade: 'S', labelZh: '卓越', labelEn: 'Mastery' };
-  if (score >= 75) return { score, grade: 'A+', labelZh: '优秀', labelEn: 'Excellent' };
-  if (score >= 55) return { score, grade: 'A', labelZh: '良好', labelEn: 'Great' };
-  return { score, grade: 'B', labelZh: '精进中', labelEn: 'Growing' };
-}
-
 export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
+  open,
+  onClose,
   lang,
   onSelectTab,
   onOpenBook,
 }) => {
   const isZh = lang !== 'en';
-  const [boxOpen, setBoxOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : false
-  );
   const [showArchive, setShowArchive] = useState(false);
   const [summaries, setSummaries] = useState<ReadingSessionSummaryRecord[]>(() =>
     loadLocalSessionSummaries()
@@ -105,7 +81,12 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
   }, []);
 
   useEffect(() => {
-    void refreshData(false);
+    if (open) {
+      void refreshData(false);
+    }
+  }, [open, refreshData]);
+
+  useEffect(() => {
     const onSummaryEvent = () => {
       setSummaries(loadLocalSessionSummaries());
     };
@@ -118,16 +99,27 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
         setHistory(listRecentReadingHistory(10));
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && open) onClose();
+    };
     window.addEventListener(READING_SUMMARY_UPDATED_EVENT, onSummaryEvent);
     window.addEventListener('earthone:reading-progress-updated', onProgressEvent);
     window.addEventListener('storage', onStorage);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener(READING_SUMMARY_UPDATED_EVENT, onSummaryEvent);
       window.removeEventListener('earthone:reading-progress-updated', onProgressEvent);
       window.removeEventListener('storage', onStorage);
-      stopExpressiveSpeech();
+      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [refreshData]);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) {
+      stopExpressiveSpeech();
+      setSpeakingId(null);
+    }
+  }, [open]);
 
   const todaySummaries = useMemo(
     () => summaries.filter((item) => getLocalDayKey(item.createdAt) === todayKey),
@@ -140,7 +132,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
     );
     return history.filter((rec) => {
       if (getLocalDayKey(rec.updatedAt) !== todayKey) return false;
-      const bid = extractBookIdFromKey(rec.bookKey);
+      const bid = extractBookIdFromProgressKey(rec.bookKey);
       const keyA = (bid || '').toLowerCase();
       const keyB = (rec.title || '').trim().toLowerCase();
       if (keyA && summarizedTitles.has(keyA)) return false;
@@ -149,39 +141,17 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
     });
   }, [history, todaySummaries, todayKey]);
 
-  const stats = useMemo(() => {
-    const bookKeys = new Set<string>();
-    let pagesRead = 0;
-
-    for (const s of todaySummaries) {
-      bookKeys.add((s.bookId || s.bookTitle).trim().toLowerCase());
-      pagesRead += Math.max(1, Number(s.pagesRead || 0));
-    }
-    for (const h of todayHistoryWithoutSummary) {
-      const k = (extractBookIdFromKey(h.bookKey) || h.title).trim().toLowerCase();
-      if (!bookKeys.has(k)) {
-        bookKeys.add(k);
-        pagesRead += Math.max(1, Math.min(20, Number(h.pageNumber || 1)));
-      }
-    }
-
-    const readySummaryCount = todaySummaries.filter((s) => s.status !== 'error').length;
-    const bookCount = bookKeys.size;
-    const perf = computeDailyScore(pagesRead, bookCount, readySummaryCount);
-    return {
-      pagesRead,
-      bookCount,
-      summaryCount: readySummaryCount,
-      ...perf,
-    };
-  }, [todaySummaries, todayHistoryWithoutSummary]);
+  const snapshot = useMemo(
+    () => buildDailyStudySnapshot(summaries, history),
+    [summaries, history]
+  );
 
   const displayedSummaries = showArchive ? summaries : todaySummaries;
 
   const handleQuickSummarizeHistory = async (rec: BookProgressRecord) => {
     if (summarizingKey) return;
     setSummarizingKey(rec.bookKey);
-    const bookId = extractBookIdFromKey(rec.bookKey);
+    const bookId = extractBookIdFromProgressKey(rec.bookKey);
     const endPage = Math.max(1, Number(rec.pageNumber || 1));
     const startPage = Math.max(1, endPage - 2);
     const pagesRead = Math.max(1, endPage - startPage + 1);
@@ -263,6 +233,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
   };
 
   const handleOpenBookItem = (bookId?: string) => {
+    onClose();
     if (bookId && onOpenBook) {
       onOpenBook(bookId);
     } else {
@@ -270,335 +241,351 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
     }
   };
 
-  const todayDisplayDate = useMemo(() => {
-    const now = new Date();
-    return isZh
-      ? `${now.getMonth() + 1}月${now.getDate()}日`
-      : now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  }, [isZh]);
+  if (!open) return null;
+
+  const ringRadius = 34;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = ringCircumference * (1 - Math.max(0, Math.min(100, snapshot.score)) / 100);
 
   return (
-    <aside
-      aria-label={isZh ? '每日学习成绩与今日书籍总结' : 'Daily Study Score and Today Book Summary'}
-      className="pointer-events-none fixed left-3 right-3 bottom-[5.15rem] z-[46] flex flex-col items-start gap-2.5 sm:left-5 sm:right-auto lg:bottom-6 lg:left-6 lg:flex-row lg:items-end"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isZh ? '每日学习成绩与今日书籍总结' : 'Daily Study Score & Book Summaries'}
+      className="fixed inset-0 z-[72] flex items-end justify-center bg-[#020712]/58 p-3 backdrop-blur-md sm:items-center sm:p-6"
+      onClick={onClose}
     >
-      {/* 1. Mounted Achievement Signboard Plaque ("盒那边放一个招牌，这上面就显示每天学习的那个成绩就行") */}
-      <button
-        type="button"
-        onClick={() => setBoxOpen((v) => !v)}
-        aria-expanded={boxOpen}
-        className="pointer-events-auto group relative flex w-full max-w-[360px] cursor-pointer items-center justify-between gap-3.5 overflow-hidden rounded-[22px] border border-[#e6c786]/28 bg-[#071324]/78 px-4 py-3 text-left text-slate-100 shadow-[0_14px_38px_rgba(2,8,22,0.52),inset_0_1px_0_rgba(230,199,134,0.22)] backdrop-blur-2xl transition hover:border-[#e6c786]/50 lg:w-[216px] lg:flex-col lg:items-stretch lg:gap-3 lg:px-4 lg:py-3.5"
-        style={{ WebkitBackdropFilter: 'blur(24px)' }}
+      <section
+        onClick={(e) => e.stopPropagation()}
+        className="relative flex max-h-[min(86dvh,720px)] w-full max-w-[600px] flex-col overflow-hidden rounded-[28px] border border-[#e6c786]/26 bg-[#071324]/92 text-slate-100 shadow-[0_28px_80px_rgba(2,8,22,0.72),inset_0_1px_0_rgba(230,199,134,0.22)] backdrop-blur-3xl"
+        style={{ WebkitBackdropFilter: 'blur(32px)' }}
       >
         {/* Subtle engraved gold top hairline */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-[#e6c786]/65 to-transparent"
+          className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#e6c786]/70 to-transparent"
         />
 
-        <div className="flex items-center justify-between gap-2.5">
+        {/* Modal Top Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10.5px] font-medium tracking-[0.12em] text-[#e6c786]">
+            <div className="flex items-center gap-2 text-[11px] font-medium tracking-[0.14em] text-[#e6c786]">
               <Award className="h-3.5 w-3.5 shrink-0" />
-              <span>{isZh ? '每日学习成绩' : 'DAILY SCORE'}</span>
+              <span>{isZh ? '每日学习成绩 · 燃灯同学' : 'DAILY STUDY ACHIEVEMENT'}</span>
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-300/75 tabular-nums">
-              {todayDisplayDate} · {isZh ? stats.labelZh : stats.labelEn}
-            </div>
+            <p className="mt-0.5 text-xs text-slate-300/75 tabular-nums">
+              {isZh ? snapshot.dateLabelZh : snapshot.dateLabelEn} · {isZh ? snapshot.labelZh : snapshot.labelEn}
+            </p>
           </div>
-
-          <div className="flex items-baseline gap-1 shrink-0">
-            <span className="font-serif text-[26px] font-semibold leading-none tracking-tight text-[#f6e3b6] tabular-nums">
-              {stats.score > 0 ? stats.score : stats.grade}
-            </span>
-            {stats.score > 0 && (
-              <span className="text-[10.5px] font-medium text-[#e6c786]/80">
-                {isZh ? '分' : 'pt'}
-              </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {summaries.length > todaySummaries.length && (
+              <button
+                type="button"
+                onClick={() => setShowArchive((v) => !v)}
+                className="cursor-pointer rounded-full border border-white/12 px-3 py-1 text-[11.5px] font-medium text-slate-200 transition hover:bg-white/10 hover:text-white"
+              >
+                {showArchive ? (isZh ? '仅看今日' : 'Today') : (isZh ? '往日记录' : 'Archive')}
+              </button>
             )}
+            <button
+              type="button"
+              onClick={() => void refreshData(true)}
+              aria-label={isZh ? '刷新总结' : 'Refresh'}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-slate-300 transition hover:bg-white/10 hover:text-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingRemote ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isZh ? '关闭成绩牌' : 'Close'}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/[0.06] text-slate-200 transition hover:bg-white/15 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
 
-        {/* Clean hairline-separated 3-metric score strip */}
-        <div className="hidden grid-cols-3 divide-x divide-white/10 border-t border-white/10 pt-2.5 lg:grid">
-          <div className="pr-2">
-            <div className="text-[10px] text-slate-400">{isZh ? '阅读' : 'Pages'}</div>
-            <div className="mt-0.5 text-[13px] font-semibold text-white tabular-nums">
-              {stats.pagesRead}
-              <span className="ml-0.5 text-[10px] font-normal text-slate-400">{isZh ? '页' : 'p'}</span>
-            </div>
-          </div>
-          <div className="px-2">
-            <div className="text-[10px] text-slate-400">{isZh ? '书籍' : 'Books'}</div>
-            <div className="mt-0.5 text-[13px] font-semibold text-white tabular-nums">
-              {stats.bookCount}
-              <span className="ml-0.5 text-[10px] font-normal text-slate-400">{isZh ? '本' : ''}</span>
-            </div>
-          </div>
-          <div className="pl-2">
-            <div className="text-[10px] text-slate-400">{isZh ? '总结' : 'Notes'}</div>
-            <div className="mt-0.5 text-[13px] font-semibold text-white tabular-nums">
-              {stats.summaryCount}
-              <span className="ml-0.5 text-[10px] font-normal text-slate-400">{isZh ? '篇' : ''}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Mobile inline compact metrics + chevron */}
-        <div className="flex items-center gap-3 lg:hidden">
-          <span className="text-[11px] text-slate-300 tabular-nums">
-            {stats.pagesRead}{isZh ? '页' : 'p'} · {stats.bookCount}{isZh ? '本' : 'b'}
-          </span>
-          {boxOpen ? (
-            <ChevronDown className="h-4 w-4 text-slate-300" />
-          ) : (
-            <ChevronUp className="h-4 w-4 text-slate-300" />
-          )}
-        </div>
-
-        {/* Desktop subtle toggle footer */}
-        <div className="hidden items-center justify-between border-t border-white/10 pt-2 text-[11px] text-slate-300/80 group-hover:text-white lg:flex">
-          <span>{isZh ? '今日书籍总结' : "Today's Summaries"}</span>
-          {boxOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
-        </div>
-      </button>
-
-      {/* 2. Main Interface Today's Book Summary Box ("总结的那个位置是放到主界面上，主界面那个盒里面") */}
-      {boxOpen && (
-        <section
-          aria-label={isZh ? '今日书籍总结' : "Today's Book Summaries"}
-          className="pointer-events-auto flex w-full max-w-[392px] max-h-[min(56dvh,420px)] flex-col overflow-hidden rounded-[24px] border border-sky-200/18 bg-[#071324]/82 text-slate-100 shadow-[0_18px_48px_rgba(2,8,22,0.58),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl sm:w-[376px]"
-          style={{ WebkitBackdropFilter: 'blur(26px)' }}
-        >
-          {/* Box Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#e6c786]" />
-                <h2 className="truncate text-[13.5px] font-semibold tracking-tight text-white">
-                  {showArchive
-                    ? isZh ? '全部阅读总结' : 'All Summaries'
-                    : isZh ? '今日书籍总结' : "Today's Reading Summary"}
-                </h2>
+        {/* Score Overview Band */}
+        <div className="grid grid-cols-1 gap-4 border-b border-white/10 bg-white/[0.025] px-6 py-5 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-6">
+          <div className="flex items-center gap-4">
+            <div className="relative flex h-[84px] w-[84px] shrink-0 items-center justify-center">
+              <svg viewBox="0 0 84 84" className="h-full w-full -rotate-90">
+                <circle
+                  cx="42"
+                  cy="42"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.1)"
+                  strokeWidth="5"
+                />
+                <circle
+                  cx="42"
+                  cy="42"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="url(#dailyScoreGrad)"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringDashOffset}
+                />
+                <defs>
+                  <linearGradient id="dailyScoreGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#f4d898" />
+                    <stop offset="100%" stopColor="#56ccf2" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="font-serif text-[24px] font-semibold leading-none text-[#f6e3b6] tabular-nums">
+                  {snapshot.score > 0 ? snapshot.score : snapshot.grade}
+                </span>
+                <span className="mt-1 text-[10px] tracking-[0.08em] text-[#e6c786]/80">
+                  {snapshot.score > 0 ? (isZh ? `${snapshot.grade} 级` : `Grade ${snapshot.grade}`) : (isZh ? '待开启' : 'Ready')}
+                </span>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {summaries.length > todaySummaries.length && (
-                <button
-                  type="button"
-                  onClick={() => setShowArchive((v) => !v)}
-                  className="cursor-pointer rounded-lg px-2 py-1 text-[11px] text-slate-300 transition hover:bg-white/10 hover:text-white"
-                >
-                  {showArchive ? (isZh ? '仅今日' : 'Today') : (isZh ? '往日' : 'Past')}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void refreshData(true)}
-                aria-label={isZh ? '刷新总结' : 'Refresh summaries'}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingRemote ? 'animate-spin' : ''}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setBoxOpen(false)}
-                aria-label={isZh ? '收起总结盒' : 'Close summary box'}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+            <div className="sm:hidden">
+              <div className="text-[15px] font-semibold text-white">
+                {isZh ? snapshot.labelZh : snapshot.labelEn}
+              </div>
+              <div className="mt-0.5 text-xs text-slate-400">
+                {isZh ? '依据今日阅读页数与书籍总结智能评定' : 'Calculated from today’s reading & summaries'}
+              </div>
             </div>
           </div>
 
-          {/* Box Body */}
-          <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-3">
-            {/* Books read today awaiting one-click summary */}
-            {!showArchive &&
-              todayHistoryWithoutSummary.map((rec) => {
-                const isBusy = summarizingKey === rec.bookKey;
-                const bid = extractBookIdFromKey(rec.bookKey);
-                return (
-                  <div
-                    key={rec.bookKey}
-                    className="rounded-2xl border border-white/10 bg-white/[0.04] p-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate font-serif text-[13.5px] font-medium text-white">
-                          {rec.title}
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
-                          {isZh
-                            ? `今日读至第 ${Math.max(1, rec.pageNumber || 1)} 页 · 进度 ${Math.round(rec.progressPct || 0)}%`
-                            : `Page ${Math.max(1, rec.pageNumber || 1)} · ${Math.round(rec.progressPct || 0)}%`}
-                        </div>
+          <div className="grid grid-cols-3 divide-x divide-white/10 rounded-2xl border border-white/10 bg-[#050e1c]/65 py-3">
+            <div className="px-3 text-center">
+              <div className="text-[11px] text-slate-400">{isZh ? '今日阅读' : 'Pages'}</div>
+              <div className="mt-1 font-serif text-[20px] font-semibold text-white tabular-nums">
+                {snapshot.pagesRead}
+                <span className="ml-0.5 text-[11px] font-sans font-normal text-slate-400">
+                  {isZh ? '页' : 'p'}
+                </span>
+              </div>
+            </div>
+            <div className="px-3 text-center">
+              <div className="text-[11px] text-slate-400">{isZh ? '在读书籍' : 'Books'}</div>
+              <div className="mt-1 font-serif text-[20px] font-semibold text-white tabular-nums">
+                {snapshot.bookCount}
+                <span className="ml-0.5 text-[11px] font-sans font-normal text-slate-400">
+                  {isZh ? '本' : ''}
+                </span>
+              </div>
+            </div>
+            <div className="px-3 text-center">
+              <div className="text-[11px] text-slate-400">{isZh ? '今日总结' : 'Summaries'}</div>
+              <div className="mt-1 font-serif text-[20px] font-semibold text-white tabular-nums">
+                {snapshot.summaryCount}
+                <span className="ml-0.5 text-[11px] font-sans font-normal text-slate-400">
+                  {isZh ? '篇' : ''}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Summaries Scrollable List */}
+        <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-6 py-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[12.5px] font-medium tracking-[0.04em] text-slate-300">
+              {showArchive
+                ? isZh ? '全部阅读总结记录' : 'All Reading Summaries'
+                : isZh ? '今日书籍总结' : "Today's Book Summaries"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSelectTab('library');
+              }}
+              className="cursor-pointer text-[12px] font-medium text-[#e6c786] transition hover:text-[#f6e3b6]"
+            >
+              {isZh ? '前往燃灯同学的书库 →' : 'Open Library →'}
+            </button>
+          </div>
+
+          {!showArchive &&
+            todayHistoryWithoutSummary.map((rec) => {
+              const isBusy = summarizingKey === rec.bookKey;
+              const bid = extractBookIdFromProgressKey(rec.bookKey);
+              return (
+                <div
+                  key={rec.bookKey}
+                  className="rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate font-serif text-[15px] font-medium text-white">
+                        {rec.title}
                       </div>
-                      <button
-                        type="button"
-                        disabled={Boolean(summarizingKey)}
-                        onClick={() => void handleQuickSummarizeHistory(rec)}
-                        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#e6c786] px-2.5 text-[11px] font-medium text-slate-950 transition hover:brightness-105 disabled:opacity-50"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Sparkles className="h-3 w-3" />
-                        )}
-                        <span>{isBusy ? (isZh ? '总结中' : 'Saving') : (isZh ? '生成总结' : 'Summarize')}</span>
-                      </button>
+                      <div className="mt-1 text-xs text-slate-400 tabular-nums">
+                        {isZh
+                          ? `今日读至第 ${Math.max(1, rec.pageNumber || 1)} 页 · 进度 ${Math.round(rec.progressPct || 0)}%`
+                          : `Page ${Math.max(1, rec.pageNumber || 1)} · ${Math.round(rec.progressPct || 0)}%`}
+                      </div>
                     </div>
-                    <div className="mt-2 flex items-center justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenBookItem(bid)}
-                        className="cursor-pointer text-[11px] text-sky-300 transition hover:text-sky-200"
-                      >
-                        {isZh ? '继续阅读 →' : 'Continue reading →'}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(summarizingKey)}
+                      onClick={() => void handleQuickSummarizeHistory(rec)}
+                      className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#e6c786] px-3.5 text-xs font-medium text-slate-950 transition hover:brightness-105 disabled:opacity-50"
+                    >
+                      {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                      <span>{isBusy ? (isZh ? '总结中' : 'Saving') : (isZh ? '生成总结' : 'Summarize')}</span>
+                    </button>
                   </div>
-                );
-              })}
+                  <div className="mt-2.5 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBookItem(bid)}
+                      className="cursor-pointer text-xs text-sky-300 transition hover:text-sky-200"
+                    >
+                      {isZh ? '继续阅读 →' : 'Continue reading →'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
 
-            {/* Generated Reading Summaries */}
-            {displayedSummaries.length > 0 ? (
-              displayedSummaries.map((item) => {
-                const isExpanded =
-                  expandedSummaryId === item.id || displayedSummaries.length === 1;
-                const rangeText =
-                  item.startPage === item.endPage
-                    ? isZh ? `第 ${item.startPage} 页` : `Page ${item.startPage}`
-                    : isZh
-                      ? `第 ${item.startPage}–${item.endPage} 页 · 共 ${item.pagesRead} 页`
-                      : `Pages ${item.startPage}–${item.endPage} · ${item.pagesRead}p`;
-                return (
-                  <article
-                    key={item.id}
-                    className="rounded-2xl border border-white/10 bg-white/[0.045] p-3.5 transition hover:border-white/18"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedSummaryId((cur) => (cur === item.id ? null : item.id))
-                        }
-                        className="min-w-0 flex-1 cursor-pointer text-left"
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#e6c786]/90 tabular-nums">
-                          <span>{rangeText}</span>
-                          {typeof item.progressPct === 'number' && item.progressPct > 0 && (
-                            <>
-                              <span aria-hidden="true" className="opacity-45">·</span>
-                              <span className="text-slate-400">{item.progressPct}%</span>
-                            </>
-                          )}
-                        </div>
-                        <h3
-                          dir={/[\u0600-\u06FF]/.test(item.bookTitle) ? 'rtl' : 'auto'}
-                          className="mt-1 line-clamp-1 font-serif text-[14px] font-semibold text-white"
-                        >
-                          {item.bookTitle}
-                        </h3>
-                        {item.author && (
-                          <p className="truncate text-[11px] text-slate-400">{item.author}</p>
+          {displayedSummaries.length > 0 ? (
+            displayedSummaries.map((item) => {
+              const isExpanded = expandedSummaryId === item.id || displayedSummaries.length === 1;
+              const rangeText =
+                item.startPage === item.endPage
+                  ? isZh ? `第 ${item.startPage} 页` : `Page ${item.startPage}`
+                  : isZh
+                    ? `第 ${item.startPage}–${item.endPage} 页 · 共 ${item.pagesRead} 页`
+                    : `Pages ${item.startPage}–${item.endPage} · ${item.pagesRead}p`;
+              return (
+                <article
+                  key={item.id}
+                  className="rounded-2xl border border-white/10 bg-white/[0.045] p-4 transition hover:border-white/20"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedSummaryId((cur) => (cur === item.id ? null : item.id))}
+                      className="min-w-0 flex-1 cursor-pointer text-left"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#e6c786]/90 tabular-nums">
+                        <span>{rangeText}</span>
+                        {typeof item.progressPct === 'number' && item.progressPct > 0 && (
+                          <>
+                            <span aria-hidden="true" className="opacity-45">·</span>
+                            <span className="text-slate-400">{item.progressPct}%</span>
+                          </>
                         )}
-                      </button>
+                      </div>
+                      <h3
+                        dir={/[\u0600-\u06FF]/.test(item.bookTitle) ? 'rtl' : 'auto'}
+                        className="mt-1 line-clamp-1 font-serif text-[16px] font-semibold text-white"
+                      >
+                        {item.bookTitle}
+                      </h3>
+                      {item.author && (
+                        <p className="mt-0.5 truncate text-xs text-slate-400">{item.author}</p>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSummary(item.id)}
+                      aria-label={isZh ? '移除此条总结' : 'Remove summary'}
+                      className="shrink-0 cursor-pointer rounded-full p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="mt-3 border-t border-white/10 pt-3 text-slate-200/92">
+                    {item.status === 'generating' ? (
+                      <div className="flex items-center gap-2 py-1 text-xs text-slate-300">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e6c786]" />
+                        <span>{isZh ? '正在整理今日所读内容总结…' : 'Summarizing today’s reading…'}</span>
+                      </div>
+                    ) : isExpanded ? (
+                      <CleanReadingProse
+                        text={item.summary}
+                        compact
+                        accentColor="#e6c786"
+                        mutedColor="rgba(226,232,240,0.6)"
+                      />
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => handleRemoveSummary(item.id)}
-                        aria-label={isZh ? '移除此条总结' : 'Remove summary'}
-                        className="shrink-0 cursor-pointer rounded-md p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                        onClick={() => setExpandedSummaryId(item.id)}
+                        className="block w-full cursor-pointer text-left text-[13px] leading-relaxed text-slate-300 line-clamp-2 hover:text-white"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        {stripReadingSymbols(item.summary)}
                       </button>
-                    </div>
+                    )}
+                  </div>
 
-                    <div className="mt-2.5 border-t border-white/10 pt-2.5 text-slate-200/92">
-                      {item.status === 'generating' ? (
-                        <div className="flex items-center gap-2 py-1 text-xs text-slate-300">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#e6c786]" />
-                          <span>{isZh ? '正在整理今日所读内容总结…' : 'Summarizing today’s reading…'}</span>
-                        </div>
-                      ) : isExpanded ? (
-                        <CleanReadingProse
-                          text={item.summary}
-                          compact
-                          accentColor="#e6c786"
-                          mutedColor="rgba(226,232,240,0.6)"
-                        />
-                      ) : (
+                  {item.status !== 'generating' && (
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/8 pt-2.5 text-xs">
+                      <div className="flex items-center gap-4">
                         <button
                           type="button"
-                          onClick={() => setExpandedSummaryId(item.id)}
-                          className="block w-full cursor-pointer text-left text-[12px] leading-relaxed text-slate-300 line-clamp-2 hover:text-white"
+                          onClick={() => handleOpenBookItem(item.bookId)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-sky-300 transition hover:text-sky-200"
                         >
-                          {stripReadingSymbols(item.summary)}
+                          <BookOpen className="h-3.5 w-3.5" />
+                          <span>{isZh ? '继续阅读' : 'Read'}</span>
                         </button>
-                      )}
-                    </div>
-
-                    {item.status !== 'generating' && (
-                      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/8 pt-2 text-[11px]">
-                        <div className="flex items-center gap-3">
+                        {item.summary && (
                           <button
                             type="button"
-                            onClick={() => handleOpenBookItem(item.bookId)}
-                            className="inline-flex cursor-pointer items-center gap-1 font-medium text-sky-300 transition hover:text-sky-200"
+                            onClick={() => handleToggleSpeak(item)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 text-slate-300 transition hover:text-white"
                           >
-                            <BookOpen className="h-3 w-3" />
-                            <span>{isZh ? '继续阅读' : 'Read'}</span>
+                            {speakingId === item.id ? (
+                              <VolumeX className="h-3.5 w-3.5 text-[#e6c786]" />
+                            ) : (
+                              <Volume2 className="h-3.5 w-3.5" />
+                            )}
+                            <span>{speakingId === item.id ? (isZh ? '停止朗读' : 'Stop') : (isZh ? '语音朗读' : 'Listen')}</span>
                           </button>
-                          {item.summary && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleSpeak(item)}
-                              className="inline-flex cursor-pointer items-center gap-1 text-slate-300 transition hover:text-white"
-                            >
-                              {speakingId === item.id ? (
-                                <VolumeX className="h-3 w-3 text-[#e6c786]" />
-                              ) : (
-                                <Volume2 className="h-3 w-3" />
-                              )}
-                              <span>{speakingId === item.id ? (isZh ? '停止' : 'Stop') : (isZh ? '朗读' : 'Listen')}</span>
-                            </button>
-                          )}
-                        </div>
-                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                          {new Date(item.createdAt).toLocaleTimeString(isZh ? 'zh-CN' : 'en-US', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
+                        )}
                       </div>
-                    )}
-                  </article>
-                );
-              })
-            ) : todayHistoryWithoutSummary.length === 0 ? (
-              <div className="py-6 text-center">
-                <p className="text-[13px] font-medium text-white/92">
-                  {isZh ? '今日尚未记录书籍总结' : 'No reading summary yet today'}
-                </p>
-                <p className="mx-auto mt-1.5 max-w-[260px] text-[11.5px] leading-relaxed text-slate-400">
-                  {isZh
-                    ? '在图书馆搜索并阅读任意书籍，退出阅读后自动在此生成今日总结并计入学习成绩。'
-                    : 'Open any book in the Library. When you finish reading, a concise summary and daily score appear here.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('library')}
-                  className="mt-4 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-white px-4 text-[12px] font-medium text-slate-950 transition hover:bg-slate-100"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  <span>{isZh ? '前往图书馆' : 'Open Library'}</span>
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </section>
-      )}
-    </aside>
+                      <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                        {new Date(item.createdAt).toLocaleTimeString(isZh ? 'zh-CN' : 'en-US', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  )}
+                </article>
+              );
+            })
+          ) : todayHistoryWithoutSummary.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-6 py-10 text-center">
+              <p className="font-serif text-[16px] font-medium text-white">
+                {isZh ? '今日尚未记录书籍总结' : 'No reading summary yet today'}
+              </p>
+              <p className="mx-auto mt-2 max-w-[340px] text-xs leading-relaxed text-slate-400">
+                {isZh
+                  ? '前往燃灯同学的书库阅读任意书籍，退出阅读后系统将自动整理今日所读内容，并同步点亮庭院中央的 3D 每日学习成绩牌。'
+                  : 'Open any book in the Library. When you finish reading, your summary and daily score appear here and on the 3D courtyard board.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onSelectTab('library');
+                }}
+                className="mt-5 inline-flex h-9 cursor-pointer items-center gap-2 rounded-full bg-[#e6c786] px-5 text-xs font-semibold text-slate-950 transition hover:brightness-105"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>{isZh ? '进入燃灯同学的书库' : 'Open Library'}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </section>
+    </div>
   );
 };
 

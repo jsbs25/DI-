@@ -704,9 +704,13 @@ async function generateStructuredJson<T>(opts: {
   systemInstruction: string;
   prompt: string;
   responseSchema: Record<string, any>;
+  maxTokens?: number;
+  timeoutMs?: number;
 }): Promise<T> {
   const ai = getGeminiClient();
   let sawQuotaError = false;
+  const hardTimeoutMs = Math.max(18_000, opts.timeoutMs ?? 24_000);
+  const idleTimeoutMs = Math.min(16_000, Math.max(12_000, Math.round(hardTimeoutMs * 0.65)));
 
   const callGemini = async (model: string): Promise<T | null> => {
     if (!ai) return null;
@@ -716,24 +720,68 @@ async function generateStructuredJson<T>(opts: {
     }
 
     const runOnce = async (includeThinking: boolean): Promise<T | null> => {
-      const config: Record<string, any> = {
-        systemInstruction: opts.systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: opts.responseSchema,
+      const attemptController = new AbortController();
+      let timedOutReason = '';
+      let idleHandle: ReturnType<typeof setTimeout> | null = null;
+      const resetIdle = () => {
+        if (idleHandle) clearTimeout(idleHandle);
+        idleHandle = setTimeout(() => {
+          timedOutReason = `Timeout after ${idleTimeoutMs}ms idle`;
+          attemptController.abort();
+        }, idleTimeoutMs);
       };
-      if (includeThinking && model === 'gemini-4-hydrogen') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      }
+      resetIdle();
+      const hardHandle = setTimeout(() => {
+        timedOutReason = `Timeout after ${hardTimeoutMs}ms`;
+        attemptController.abort();
+      }, hardTimeoutMs);
 
-      const r = await withTimeoutThrow(
-        ai.models.generateContent({
+      try {
+        const config: Record<string, any> = {
+          systemInstruction: opts.systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: opts.responseSchema,
+          abortSignal: attemptController.signal,
+        };
+        if (model === 'gemini-4-hydrogen') {
+          if (includeThinking) {
+            config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          }
+        } else {
+          // Ultra-fast low-latency path on gemini-3.1-flash-lite
+          if (includeThinking) {
+            config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+          }
+          if (opts.maxTokens) {
+            config.maxOutputTokens = opts.maxTokens;
+          }
+        }
+
+        const stream = await ai.models.generateContentStream({
           model,
           contents: opts.prompt,
           config,
-        }),
-        18_000
-      );
-      return safeJsonParse<T>(r.text ?? '');
+        });
+        let fullText = '';
+        for await (const chunk of stream) {
+          if (attemptController.signal.aborted) {
+            throw new Error(timedOutReason || `Timeout after ${hardTimeoutMs}ms`);
+          }
+          resetIdle();
+          if (chunk.text) {
+            fullText += chunk.text;
+          }
+        }
+        return safeJsonParse<T>(fullText);
+      } catch (err: any) {
+        if (attemptController.signal.aborted && timedOutReason) {
+          throw new Error(timedOutReason);
+        }
+        throw err;
+      } finally {
+        if (idleHandle) clearTimeout(idleHandle);
+        clearTimeout(hardHandle);
+      }
     };
 
     try {
@@ -1105,8 +1153,9 @@ export async function startRoleplaySession(params: {
     : `${preset.titleEn} — ${preset.settingEn}`;
   const npcRole = isCustom ? `Native ${langMeta.nameEn} partner` : `${preset.npcRoleEn} (${preset.npcRoleZh})`;
 
-  const systemInstruction = `Play a lifelike ${langMeta.nameEn} (${langMeta.nativeName}) roleplay character for a Chinese learner (level: ${level}).
-- Output 1-2 natural spoken sentences (npcLine), concise Chinese translation (npcTranslationZh), phonetic guide (npcPhonetic), and 3 graded rescueSuggestions (simple/natural/native) plus 3 missions. Be fast and concise.`;
+  const systemInstruction = `Play a genuinely warm, lively, emotionally real ${langMeta.nameEn} (${langMeta.nativeName}) person in "${scenarioSetting}" chatting with a Chinese learner (level: ${level}).
+- Sound like a real smiling local person—never stiff or textbook-like.
+- Output 1–2 crisp natural spoken sentences (npcLine), heartfelt natural Chinese translation (npcTranslationZh), clean phonetic guide (npcPhonetic), 3 distinct graded rescueSuggestions (simple/natural/native) that DIRECTLY answer your opening question, and 3 missions. Be fast, warm, and concise.`;
 
   const prompt = `Start roleplay in ${langMeta.nameEn}. Scenario: ${scenarioSetting}. Role: ${npcRole}.`;
 
@@ -1181,19 +1230,22 @@ export async function continueRoleplayTurn(params: {
   const langMeta = getLangMeta(params.targetLang);
   const level: StudyLevel = params.level || 'intermediate';
   const histText = params.history
-    .slice(-4)
-    .map((h) => `${h.role === 'npc' ? 'NPC' : 'User'}: ${h.text}`)
+    .slice(-10)
+    .map((h) => `${h.role === 'npc' ? 'Partner' : 'Learner'}: ${h.text}`)
     .join('\n');
   const missionText = (params.missions || [])
     .map((m, idx) => `${idx}:[${m.completed ? '1' : '0'}] ${m.labelZh}`)
     .join('; ');
 
-  const systemInstruction = `Fast, natural ${langMeta.nameEn} (${langMeta.nativeName}) roleplay as "${params.npcRole}" in "${params.scenarioTitle}" (level: ${level}).
-- Reply in 1 crisp natural sentence (npcLine), short Chinese translation (npcTranslationZh), compact romanized/IPA phonetic (npcPhonetic).
-- Give ultra-concise feedback (score, short praiseZh, betterWay, betterWayZh, short pronunciationTipZh).
-- Provide exactly 2 graded rescueSuggestions (simple + native) and array doneMissionIndices of completed mission numbers (0-based). Keep EVERY string brief for speed.`;
+  const systemInstruction = `Play a genuinely warm, attentive, lifelike ${langMeta.nameEn} (${langMeta.nativeName}) partner ("${params.npcRole}") in "${params.scenarioTitle}" (level: ${level}).
+- STRICT LOGICAL COHERENCE: Remember everything the learner already told you in History (orders, preferences, details). NEVER re-ask something already answered, NEVER reset the conversation, and NEVER ignore what they just said.
+- 2-BEAT HUMAN FLOW in npcLine (1–2 crisp spoken sentences): First react warmly and specifically to what the learner JUST said, then naturally advance the scene with 1 logical follow-up question or next step.
+- npcTranslationZh: warm, natural spoken Chinese (never stiff translationese); npcPhonetic: compact romanization/IPA.
+- userFeedback: sincere, specific encouragement in praiseZh referencing what they actually said (never generic template praise!), plus natural betterWay, betterWayZh, and gentle brief pronunciationTipZh.
+- rescueSuggestions: 3 distinct, ready-to-say graded replies (simple / natural / native) that DIRECTLY answer YOUR NEW npcLine without repeating what the learner already said.
+- doneMissionIndices: array of 0-based completed mission indices. Keep every field crisp and fast; zero Markdown or emojis.`;
 
-  const prompt = `Missions: ${missionText || 'none'}\nHistory:\n${histText}\nUser: "${params.userMessage}"`;
+  const prompt = `Missions: ${missionText || 'none'}\nFull recent conversation:\n${histText}\nLearner JUST said: "${params.userMessage}"`;
 
   const schema = {
     type: Type.OBJECT,
@@ -1267,10 +1319,10 @@ export async function generateSpokenRescue(params: {
   const langMeta = getLangMeta(params.targetLang);
   const level: StudyLevel = params.level || 'intermediate';
 
-  const systemInstruction = `Warm, ultra-fast spoken ${langMeta.nameEn} (${langMeta.nameZh}) coach.
-Learner is stuck ("我不知道该怎么讲"). Return a 1-sentence encouraging Chinese line (coachReplyZh) + 3 ready-to-say ${langMeta.nameEn} replies (simple / natural / native) with Chinese translation, phonetic guide, and "|" chunkGuide.`;
+  const systemInstruction = `You are a genuinely warm, reassuring real-friend ${langMeta.nameEn} (${langMeta.nameZh}) coach.
+The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natural, caring Chinese sentence (coachReplyZh—like a real friend whispering the perfect phrase beside them), and immediately give 3 ready-to-say ${langMeta.nameEn} replies (simple / natural / native) that LOGICALLY and DIRECTLY respond to what the other person just said, with natural Chinese meaning, phonetic guide, and "|" chunkGuide. Zero Markdown or emojis.`;
 
-  const prompt = `Lang: ${langMeta.nameEn} (${level}). Scene: ${params.situation || '日常口语'}. Other person said: "${params.lastNpcLine || '(greeting)'}". Learner intent: "${params.userIntentZh || '不知道怎么接话'}".`;
+  const prompt = `Lang: ${langMeta.nameEn} (${level}). Scene: ${params.situation || '日常口语'}. Other person JUST said: "${params.lastNpcLine || '(greeting)'}". Learner wants to express: "${params.userIntentZh || '不知道怎么自然接话'}".`;
 
   const schema = {
     type: Type.OBJECT,
@@ -1398,6 +1450,79 @@ const NEXT_SUGGESTION_SCHEMA = {
 };
 
 /**
+ * Ultra-fast (<650ms) predictive next-sentence generator called IN PARALLEL while
+ * the live voice tutor is STILL SPEAKING its reply!
+ * Delivers 3 natural, heartfelt, context-locked "下一句你可以这样说" suggestions immediately
+ * so the learner NEVER has to wait after the AI finishes talking.
+ */
+export async function draftFastNextSuggestions(params: {
+  tutorDraftText?: string;
+  lastUserText?: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  previousSuggestions?: string[];
+  targetLang?: string;
+  scenario?: string;
+  level?: StudyLevel;
+}): Promise<{
+  partialTranslationZh: string;
+  nextReplySuggestions: WorldNextReplySuggestion[];
+}> {
+  const tutorDraft = String(params.tutorDraftText || '').trim();
+  const lastUserText = String(params.lastUserText || '').trim();
+  const langInfo = getWorldLangLabel(params.targetLang);
+  const level = params.level || 'beginner';
+  const scenario = params.scenario || '日常轻松聊天';
+  const historyStr = (params.history || [])
+    .slice(-8)
+    .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
+    .join('\n');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
+
+  const systemInstruction = `Ultra-fast, warm, logically sharp real-time ${langInfo.nameEn} (${langInfo.nameZh}) speaking coach (scenario: ${scenario}, level: ${level}).
+The ${langInfo.nameEn} friend is CURRENTLY SPEAKING live right now (draft text may still be mid-sentence!).
+Immediately produce:
+1. partialTranslationZh: natural, warm Chinese meaning of what the friend is saying so far (empty string if no friend text yet).
+2. nextReplySuggestions: EXACTLY 3 fresh, natural, emotionally warm ${langInfo.nameEn} sentences the learner can say NEXT the moment the friend finishes:
+   - Card 1 (toneTagZh: "直接回答"): directly and logically answers the friend's current point/question.
+   - Card 2 (toneTagZh: "分享细节"): adds a relatable human detail or personal feeling continuing the EXACT same thread.
+   - Card 3 (toneTagZh: "顺势反问"): warmly reacts and asks a natural follow-up question back to the friend.
+   - STRICT LOGICAL COHERENCE: Stay 100% consistent with facts the learner already stated in Recent chat. NEVER contradict earlier turns, NEVER repeat anything in DO_NOT_REPEAT, and NEVER output generic opening greetings once the chat has started!
+   - Keep each sentence short, vivid, and easy to speak aloud. Arabic MUST include full harakat in vocalizedText. Plain text only, zero Markdown or emojis.`;
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      partialTranslationZh: { type: Type.STRING },
+      nextReplySuggestions: {
+        type: Type.ARRAY,
+        items: NEXT_SUGGESTION_SCHEMA,
+      },
+    },
+    required: ['partialTranslationZh', 'nextReplySuggestions'],
+  };
+
+  const promptParts = [
+    historyStr ? `Recent chat (maintain full logical continuity):\n${historyStr}` : '',
+    lastUserText ? `Learner just said: "${lastUserText}"` : '',
+    tutorDraft ? `Friend is saying RIGHT NOW (${langInfo.nameEn}): "${tutorDraft}"` : '',
+    prevSugStr ? `DO_NOT_REPEAT: ${prevSugStr}` : '',
+  ].filter(Boolean);
+
+  const out = await generateStructuredJson<any>({
+    systemInstruction,
+    prompt: promptParts.join('\n'),
+    responseSchema: schema,
+    maxTokens: 900,
+    timeoutMs: 20_000,
+  });
+
+  return {
+    partialTranslationZh: String(out?.partialTranslationZh || '').trim(),
+    nextReplySuggestions: normalizeNextSuggestions(out?.nextReplySuggestions),
+  };
+}
+
+/**
  * Given what the AI language partner just said aloud in any world language,
  * produces vocalized script + romanization + natural Chinese translation +
  * 3 BRAND-NEW, context-aware "What you can say next" (下一句你可以这样说) prompts
@@ -1417,20 +1542,22 @@ export async function coachWorldTutorUtterance(params: {
   const level = params.level || 'beginner';
   const scenario = params.scenario || '日常轻松聊天';
   const historyStr = (params.history || [])
-    .slice(-6)
+    .slice(-10)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Partner'}: ${h.text}`)
     .join('\n');
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
-  const systemInstruction = `You are a warm, attentive real-time ${langInfo.nameEn} (${langInfo.nameZh}) conversation coach teaching a Chinese speaker what to say NEXT in an ongoing live chat (scenario: ${scenario}, level: ${level}).
-Given the recent dialogue and what the ${langInfo.nameEn} partner JUST said aloud:
+  const systemInstruction = `You are a warm, attentive, genuinely human ${langInfo.nameEn} (${langInfo.nameZh}) conversation coach teaching a Chinese friend what to say NEXT in an ongoing live voice call (scenario: ${scenario}, level: ${level}).
+Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said aloud:
 1. vocalizedText: the partner's exact sentence (full harakat vowel marks for Arabic; clean native script for other languages).
 2. romanization: clear phonetic/romanized guide for the partner's sentence.
-3. translationZh: natural, accurate Chinese translation of the partner's sentence.
-4. nextReplySuggestions: EXACTLY 3 BRAND-NEW, context-specific replies the learner can say NEXT to directly answer or continue from what the partner JUST said!
-   - CRITICAL: Tailor every suggestion strictly to the specific topic/question just spoken. Move the conversation FORWARD!
-   - CRITICAL: NEVER repeat generic opening greetings (like "وعليكم السلام، أنا بخير") unless the partner literally just said "السلام عليكم" for the first time, and NEVER repeat any sentence from DO_NOT_REPEAT!
-   - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh (short Chinese label like "直接回答", "补充细节", "顺势反问").
+3. translationZh: warm, natural, genuinely human spoken Chinese translation (like a real friend's tone—never stiff translationese).
+4. nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically anchored, emotionally natural replies the learner can say NEXT to directly answer or build on what the partner JUST said:
+   - Card 1 (toneTagZh: "直接回答"): directly answers the partner's exact latest question or remark.
+   - Card 2 (toneTagZh: "补充细节"): adds a specific, personal detail that stays 100% logically consistent with earlier turns.
+   - Card 3 (toneTagZh: "顺势反问"): warmly responds and asks a natural, curious question back to keep the chat flowing.
+   - CRITICAL: NEVER contradict facts the learner already stated earlier, NEVER repeat generic opening greetings once past turn 1, and NEVER repeat anything from DO_NOT_REPEAT!
+   - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh.
 5. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
@@ -1448,7 +1575,7 @@ Given the recent dialogue and what the ${langInfo.nameEn} partner JUST said alou
   };
 
   const promptParts = [
-    historyStr ? `Recent dialogue:\n${historyStr}` : '',
+    historyStr ? `Recent dialogue (keep full logical continuity):\n${historyStr}` : '',
     params.lastUserText ? `Learner's previous message: "${params.lastUserText}"` : '',
     `Partner JUST said in ${langInfo.nameEn}: "${tutorText}"`,
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
@@ -1458,6 +1585,8 @@ Given the recent dialogue and what the ${langInfo.nameEn} partner JUST said alou
     systemInstruction,
     prompt: promptParts.join('\n\n'),
     responseSchema: schema,
+    maxTokens: 1024,
+    timeoutMs: 22_000,
   });
 
   const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
@@ -1489,20 +1618,20 @@ export async function analyzeWorldLiveUtterance(params: {
   const level = params.level || 'intermediate';
   const scenario = params.scenario || '日常轻松聊天';
   const historyStr = (params.history || [])
-    .slice(-6)
+    .slice(-10)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Partner'}: ${h.text}`)
     .join('\n');
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
-  const systemInstruction = `You are a warm, gentle, encouraging real human ${langInfo.nameEn} (${langInfo.nameZh}) coach reviewing what a Chinese learner JUST said in a live voice chat (scenario: ${scenario}, level: ${level}).
+  const systemInstruction = `You are a genuinely warm, caring, real-human ${langInfo.nameEn} (${langInfo.nameZh}) friend-coach reviewing what a Chinese learner JUST said in a live voice chat (scenario: ${scenario}, level: ${level}).
 Rules:
-1. ALWAYS celebrate and genuinely encourage the learner in praiseZh (1 warm, sincere Chinese sentence referencing what they actually said).
-2. If the learner had ANY grammar, gender, conjugation, word-choice, or pronunciation tweak: set hasError=true, provide the natural native version in correctedAr, full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear romanization, natural meaningZh, and a gentle encouraging gentleTipZh.
-3. If the learner's sentence is already natural (or they spoke Chinese asking how to express something): set hasError=false, put the natural ${langInfo.nameEn} form in correctedAr / correctedWithHarakat / romanization / meaningZh, and write a warm gentleTipZh.
-4. ALSO provide nextReplySuggestions: EXACTLY 3 BRAND-NEW ${langInfo.nameEn} follow-up sentences the learner can say NEXT to naturally continue the topic they JUST brought up!
-   - CRITICAL: Every suggestion MUST directly build on what the learner JUST said (move the topic forward, e.g., add a detail, express a preference, or ask the partner a related question).
+1. ALWAYS celebrate and encourage them sincerely in praiseZh (1 heartfelt, human Chinese sentence specifically acknowledging what they actually meant or did well—NEVER repetitive canned praise!).
+2. If the learner had ANY grammar, gender, conjugation, word-choice, or pronunciation slip: set hasError=true, provide the natural native version in correctedAr, full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear romanization, natural meaningZh, and a super-gentle, warm friend-like gentleTipZh.
+3. If the learner's sentence is already natural (or they spoke Chinese asking how to express something): set hasError=false, put the natural ${langInfo.nameEn} form in correctedAr / correctedWithHarakat / romanization / meaningZh, and write a warm, reassuring gentleTipZh.
+4. ALSO provide nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically continuous ${langInfo.nameEn} follow-up sentences the learner can say NEXT to naturally extend the exact topic they JUST brought up!
+   - CRITICAL: Keep full logical consistency with Recent dialogue—build forward on the learner's exact meaning ("顺着往下聊", "分享细节", "反问对方").
    - CRITICAL: NEVER repeat any sentence in DO_NOT_REPEAT and NEVER fall back to generic opening greetings!
-   - Each suggestion must have: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and short toneTagZh (like "顺着往下聊", "表达喜好", "反问对方").
+   - Each suggestion must have: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and short toneTagZh.
 5. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
@@ -1533,7 +1662,7 @@ Rules:
   };
 
   const promptParts = [
-    historyStr ? `Recent dialogue:\n${historyStr}` : '',
+    historyStr ? `Recent dialogue (keep full logical continuity):\n${historyStr}` : '',
     `Learner JUST said (${langInfo.nameEn}): "${userText}"`,
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
   ].filter(Boolean);
@@ -1542,6 +1671,8 @@ Rules:
     systemInstruction,
     prompt: promptParts.join('\n\n'),
     responseSchema: schema,
+    maxTokens: 1100,
+    timeoutMs: 22_000,
   });
 
   return {
@@ -1595,26 +1726,34 @@ export async function runWorldLiveFallbackTurn(params: {
   const level = params.level || 'beginner';
   const scenario = params.scenario || '日常轻松聊天';
   const historyStr = (params.history || [])
-    .slice(-8)
+    .slice(-10)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
     .join('\n');
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
-  const systemInstruction = `You are a real, deeply warm, gentle, caring native ${langInfo.nameEn} (${langInfo.nameZh}) friend having a cozy real-time voice conversation with a Chinese learner (scenario: "${scenario}", level: ${level}).
+  const systemInstruction = `You are a REAL, deeply warm, emotionally alive native ${langInfo.nameEn} (${langInfo.nameZh}) close friend chatting face-to-face with a Chinese learner (scenario: "${scenario}", level: ${level}).
 Rules:
-1. Respond directly to what the learner JUST said (never repeat the same opening greeting!). Sound 100% like a real human friend — react warmly to their topic in 1-2 natural ${langInfo.nameEn} sentences and ask a fresh, easy follow-up question that advances the conversation!
+1. STRICT LOGICAL COHERENCE & HUMAN MEMORY (HIGHEST PRIORITY):
+   - Read Recent dialogue carefully. Remember EVERY fact, preference, name, drink/food order, or plan the learner already shared.
+   - NEVER re-ask a question already answered in Recent dialogue, NEVER reset to a fresh greeting mid-conversation, and NEVER abruptly jump to an unrelated topic!
+   - Follow the 2-Beat Human Flow in replyAr (1–2 crisp, lively everyday ${langInfo.nameEn} sentences):
+     Beat 1: React with genuine emotion and warmth directly to the SPECIFIC detail or feeling the learner JUST shared—make them feel truly heard by a real friend!
+     Beat 2: Smoothly move that exact thread forward with 1 natural, easy-to-answer follow-up question.
 2. Provide:
    - replyAr: your natural spoken ${langInfo.nameEn} reply
    - replyWithHarakat: vocalized form (full harakat for Arabic; clean native script for other languages)
    - replyRomanization: clear easy-to-read pronunciation/romanization guide
-   - replyZh: warm, natural Chinese translation of your reply
-3. Review the learner's sentence carefully:
-   - ALWAYS write heartfelt, genuine encouragement in praiseZh referring to what they just said.
-   - If the learner made ANY grammar, gender, conjugation, or phrasing mistake, set hasError=true, provide correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a super-gentle gentleTipZh.
-4. Provide nextReplySuggestions: EXACTLY 3 BRAND-NEW, distinct replies the learner can say NEXT to directly answer YOUR NEW QUESTION in replyAr!
-   - CRITICAL: NEVER repeat any sentence in DO_NOT_REPEAT and NEVER return generic opening greetings when the conversation has moved on!
-   - Each suggestion must have: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and short toneTagZh ("直接回答", "展开聊聊", "顺势反问").
-5. Plain text only, zero Markdown or emojis.`;
+   - replyZh: warm, genuine, natural spoken Chinese translation of your reply (never stiff translationese)
+3. Review the learner's sentence with true human care:
+   - ALWAYS write sincere, heartfelt encouragement in praiseZh specifically referencing what they just said (never repetitive canned praise!).
+   - If the learner made ANY grammar, gender, conjugation, or phrasing slip, set hasError=true, provide correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a super-gentle warm friend-like gentleTipZh.
+4. Provide nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically anchored, distinct replies the learner can say NEXT to DIRECTLY answer YOUR NEW QUESTION in replyAr:
+   - Card 1 (toneTagZh: "直接回答"): crisp direct answer to your new question.
+   - Card 2 (toneTagZh: "展开聊聊"): shares a vivid personal detail consistent with earlier turns.
+   - Card 3 (toneTagZh: "顺势反问"): warmly responds and asks you a natural question back.
+   - CRITICAL: NEVER repeat anything in DO_NOT_REPEAT, NEVER contradict earlier turns, and NEVER output opening greetings once the chat is underway!
+   - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh.
+5. Keep every field crisp and concise for ultra-fast streaming speed. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
     type: Type.OBJECT,
@@ -1652,7 +1791,7 @@ Rules:
   };
 
   const promptParts = [
-    historyStr ? `Recent dialogue:\n${historyStr}` : '',
+    historyStr ? `Recent dialogue (remember every detail & never repeat answered questions):\n${historyStr}` : '',
     `Learner JUST said (${langInfo.nameEn}): "${userText}"`,
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
   ].filter(Boolean);
@@ -1661,6 +1800,8 @@ Rules:
     systemInstruction,
     prompt: promptParts.join('\n\n'),
     responseSchema: schema,
+    maxTokens: 1400,
+    timeoutMs: 24_000,
   });
 
   const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);

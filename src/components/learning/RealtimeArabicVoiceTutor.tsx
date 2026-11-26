@@ -348,6 +348,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
   const [suggestionsLoading, setSuggestionsLoading] = useState<boolean>(false);
   const [suggestionsError, setSuggestionsError] = useState<string>('');
   const [suggestionsContextZh, setSuggestionsContextZh] = useState<string>('');
+  const [liveTutorPartialZh, setLiveTutorPartialZh] = useState<string>('');
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioClientRef = useRef<AudioLiveClient | null>(null);
@@ -362,6 +363,15 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
   const turnsRef = useRef<TutorTurn[]>([]);
   const dynamicSuggestionsRef = useRef<NextReplySuggestion[]>([]);
   const suggestionSeqRef = useRef<number>(0);
+
+  // Instant-parallel mid-speech coaching refs: prepare "下一句你可以这样说" WHILE AI is still speaking!
+  const earlyCoachTriggeredRef = useRef<boolean>(false);
+  const earlyCoachSentTextRef = useRef<string>('');
+  const earlyCoachAppliedTurnRef = useRef<boolean>(false);
+  const earlyCoachTimerRef = useRef<number | null>(null);
+  const earlyCoachAbortRef = useRef<AbortController | null>(null);
+  const lastFastNextPromptKeyRef = useRef<string>('');
+  const liveTutorPartialZhRef = useRef<string>('');
 
   useEffect(() => {
     turnsRef.current = turns;
@@ -419,16 +429,128 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     [targetLangCode]
   );
 
-  // Enrich any live-streamed AI turn with Chinese translation, romanization, vocalization, AND fresh "what to say next" teaching cards
-  const coachTutorUtteranceInBackground = useCallback(
-    async (turnId: string, tutorText: string) => {
-      const clean = tutorText.trim();
-      if (!clean) return;
+  const resetEarlyCoachState = useCallback(() => {
+    if (earlyCoachTimerRef.current) {
+      window.clearTimeout(earlyCoachTimerRef.current);
+      earlyCoachTimerRef.current = null;
+    }
+    if (earlyCoachAbortRef.current) {
+      try {
+        earlyCoachAbortRef.current.abort();
+      } catch {}
+      earlyCoachAbortRef.current = null;
+    }
+    earlyCoachTriggeredRef.current = false;
+    earlyCoachSentTextRef.current = '';
+    earlyCoachAppliedTurnRef.current = false;
+    liveTutorPartialZhRef.current = '';
+    setLiveTutorPartialZh('');
+  }, []);
+
+  // ULTRA-FAST PARALLEL PREDICTIVE COACHING: fires WHILE the AI tutor is STILL SPEAKING
+  // so "下一句你可以这样说" appears BEFORE the AI finishes its sentence — ZERO post-reply wait!
+  const triggerEarlyFastNextSuggestions = useCallback(
+    async (opts: { tutorDraftText?: string; lastUserText?: string; labelMode: 'while_ai_speaking' | 'user_just_spoke' }) => {
+      const draft = String(opts.tutorDraftText || '').trim();
+      const userLine = String(opts.lastUserText || '').trim();
+      if (!draft && !userLine) return;
+
+      const dedupeKey = `${opts.labelMode}:${draft.slice(0, 80)}:${userLine.slice(0, 60)}`;
+      if (dedupeKey === lastFastNextPromptKeyRef.current) return;
+      lastFastNextPromptKeyRef.current = dedupeKey;
+
+      if (earlyCoachAbortRef.current) {
+        try {
+          earlyCoachAbortRef.current.abort();
+        } catch {}
+      }
+      const controller = new AbortController();
+      earlyCoachAbortRef.current = controller;
+
       const reqSeq = ++suggestionSeqRef.current;
+      // Only show spinner if we don't already have cards rendered; never blank out live cards
       setSuggestionsLoading(true);
       setSuggestionsError('');
 
-      const recentHistory = turnsRef.current.slice(-6).map((item) => ({
+      const recentHistory = turnsRef.current.slice(-8).map((item) => ({
+        role: item.role,
+        text: item.text,
+      }));
+      const lastUserTurn = userLine || [...turnsRef.current].reverse().find((t) => t.role === 'user')?.text || '';
+      const previousSuggestions = getPreviousSuggestionTexts();
+
+      try {
+        const res = await fetch('/api/learning/world-live/fast-next', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            tutorDraftText: draft,
+            lastUserText: lastUserTurn,
+            history: recentHistory,
+            previousSuggestions,
+            targetLang: targetLangCode,
+            scenario: scenario.labelZh,
+            level,
+          }),
+        });
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        if (data?.success) {
+          if (typeof data.partialTranslationZh === 'string' && data.partialTranslationZh.trim() && draft) {
+            const pZh = data.partialTranslationZh.trim();
+            liveTutorPartialZhRef.current = pZh;
+            setLiveTutorPartialZh(pZh);
+          }
+          const freshSuggestions: NextReplySuggestion[] = Array.isArray(data.nextReplySuggestions)
+            ? data.nextReplySuggestions
+            : [];
+          if (reqSeq === suggestionSeqRef.current) {
+            if (freshSuggestions.length > 0) {
+              setDynamicSuggestions(freshSuggestions);
+              if (opts.labelMode === 'while_ai_speaking') {
+                earlyCoachAppliedTurnRef.current = true;
+              }
+              const preview = (data.partialTranslationZh || draft || userLine).slice(0, 20);
+              setSuggestionsContextZh(
+                isZh
+                  ? opts.labelMode === 'while_ai_speaking'
+                    ? `对方回答中已提前为你备好下一句（紧扣“${preview}${preview.length >= 20 ? '…' : ''}”）`
+                    : `已第一时间根据你说的话提前备好下一句接话`
+                  : opts.labelMode === 'while_ai_speaking'
+                  ? 'Ready while your partner is still speaking'
+                  : 'Prepared instantly for your next turn'
+              );
+              setSuggestionsError('');
+            }
+            setSuggestionsLoading(false);
+          }
+        } else if (reqSeq === suggestionSeqRef.current) {
+          setSuggestionsLoading(false);
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+        if (reqSeq === suggestionSeqRef.current) {
+          setSuggestionsLoading(false);
+        }
+      }
+    },
+    [getPreviousSuggestionTexts, isZh, level, scenario.labelZh, targetLangCode]
+  );
+
+  // Enrich any live-streamed AI turn with full Chinese translation, romanization, vocalization, AND seamless suggestion refinement (never blanking already-ready mid-speech prompts!)
+  const coachTutorUtteranceInBackground = useCallback(
+    async (turnId: string, tutorText: string, options?: { keepReadySuggestions?: boolean; earlySentLen?: number }) => {
+      const clean = tutorText.trim();
+      if (!clean) return;
+      const keepReady = Boolean(options?.keepReadySuggestions && dynamicSuggestionsRef.current.length > 0);
+      const reqSeq = keepReady ? suggestionSeqRef.current : ++suggestionSeqRef.current;
+      if (!keepReady) {
+        setSuggestionsLoading(true);
+        setSuggestionsError('');
+      }
+
+      const recentHistory = turnsRef.current.slice(-10).map((item) => ({
         role: item.role,
         text: item.text,
       }));
@@ -454,40 +576,44 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           const freshSuggestions: NextReplySuggestion[] = Array.isArray(data.coach.nextReplySuggestions)
             ? data.coach.nextReplySuggestions
             : [];
-          setTurns((prev) =>
-            prev.map((item) =>
-              item.id === turnId
-                ? {
-                    ...item,
-                    coachingLoading: false,
-                    vocalizedText: data.coach.vocalizedText || item.text,
-                    romanization: data.coach.romanization || '',
-                    translationZh: data.coach.translationZh || '',
-                    nextReplySuggestions: freshSuggestions,
-                  }
-                : item
-            )
-          );
-          if (reqSeq === suggestionSeqRef.current) {
+          const patchTurn = (item: TutorTurn): TutorTurn =>
+            item.id === turnId
+              ? {
+                  ...item,
+                  coachingLoading: false,
+                  vocalizedText: data.coach.vocalizedText || item.text,
+                  romanization: data.coach.romanization || '',
+                  translationZh: data.coach.translationZh || '',
+                  nextReplySuggestions: freshSuggestions,
+                }
+              : item;
+          turnsRef.current = turnsRef.current.map(patchTurn);
+          setTurns((prev) => prev.map(patchTurn));
+          // Only overwrite suggestions if we didn't already serve them mid-speech OR if the tutor's full reply meaningfully extended beyond the mid-speech draft
+          const meaningfullyExtended =
+            !keepReady || (typeof options?.earlySentLen === 'number' && clean.length > options.earlySentLen + 20);
+          if (reqSeq === suggestionSeqRef.current && meaningfullyExtended) {
             if (freshSuggestions.length > 0) {
               setDynamicSuggestions(freshSuggestions);
               setSuggestionsContextZh(
                 isZh
-                  ? `已根据对方刚才说的“${(data.coach.translationZh || clean).slice(0, 22)}${(data.coach.translationZh || clean).length > 22 ? '…' : ''}”更新下一句教案`
+                  ? `已紧扣对方刚才说的“${(data.coach.translationZh || clean).slice(0, 22)}${(data.coach.translationZh || clean).length > 22 ? '…' : ''}”备好下一句`
                   : 'Updated for what your partner just said'
               );
               setSuggestionsError('');
             }
             setSuggestionsLoading(false);
+          } else if (!keepReady && reqSeq === suggestionSeqRef.current) {
+            setSuggestionsLoading(false);
           }
           return;
         }
-        if (reqSeq === suggestionSeqRef.current) {
+        if (!keepReady && reqSeq === suggestionSeqRef.current) {
           setSuggestionsError(data?.error || (isZh ? '下一句教案生成暂时繁忙，点击右侧重试即可。' : 'Failed to refresh prompts.'));
           setSuggestionsLoading(false);
         }
       } catch {
-        if (reqSeq === suggestionSeqRef.current) {
+        if (!keepReady && reqSeq === suggestionSeqRef.current) {
           setSuggestionsError(isZh ? '网络波动导致下一句提示未刷新，点击重试即可。' : 'Network issue refreshing next prompts.');
           setSuggestionsLoading(false);
         }
@@ -508,7 +634,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       setSuggestionsLoading(true);
       setSuggestionsError('');
 
-      const recentHistory = turnsRef.current.slice(-6).map((item) => ({
+      const recentHistory = turnsRef.current.slice(-10).map((item) => ({
         role: item.role,
         text: item.text,
       }));
@@ -531,11 +657,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
         if (data?.success && data.correction) {
           const correction = data.correction as LiveCorrectionCard;
           setEncouragementCount((c) => c + 1);
-          setTurns((prev) =>
-            prev.map((item) =>
-              item.id === turnId ? { ...item, analyzing: false, correction } : item
-            )
-          );
+          const patchUserTurn = (item: TutorTurn): TutorTurn =>
+            item.id === turnId ? { ...item, analyzing: false, correction } : item;
+          turnsRef.current = turnsRef.current.map(patchUserTurn);
+          setTurns((prev) => prev.map(patchUserTurn));
           const freshSuggestions = Array.isArray(correction.nextReplySuggestions)
             ? correction.nextReplySuggestions
             : [];
@@ -606,6 +731,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
   const flushTutorDraftToTurns = useCallback(() => {
     const finalized = liveTutorTextRef.current.trim();
+    const hadEarlyReady = earlyCoachAppliedTurnRef.current;
+    const earlySentLen = earlyCoachSentTextRef.current.length;
+    const partialZh = liveTutorPartialZhRef.current;
+    resetEarlyCoachState();
     if (!finalized) return;
     liveTutorTextRef.current = '';
     setLiveTutorDraft('');
@@ -614,18 +743,23 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
       id,
       role: 'assistant',
       text: finalized,
-      coachingLoading: true,
+      translationZh: partialZh || undefined,
+      coachingLoading: !partialZh,
       timestamp: formatClock(),
     };
     turnsRef.current = [...turnsRef.current, nextTurn];
     setTurns((prev) => [...prev, nextTurn]);
-    void coachTutorUtteranceInBackground(id, finalized);
-  }, [coachTutorUtteranceInBackground]);
+    void coachTutorUtteranceInBackground(id, finalized, {
+      keepReadySuggestions: hadEarlyReady,
+      earlySentLen,
+    });
+  }, [coachTutorUtteranceInBackground, resetEarlyCoachState]);
 
   const stopAll = useCallback(() => {
     activeSessionRef.current = false;
     liveReadyHandledRef.current = false;
     dropAudioUntilRef.current = 0;
+    resetEarlyCoachState();
     if (waveTimerRef.current) {
       window.clearInterval(waveTimerRef.current);
       waveTimerRef.current = null;
@@ -656,13 +790,18 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     setFallbackListening(false);
     setWaveBars([0.14, 0.22, 0.3, 0.18, 0.26, 0.2, 0.14]);
     setStatus('idle');
-  }, [flushTutorDraftToTurns, flushUserDraftToTurns]);
+  }, [flushTutorDraftToTurns, flushUserDraftToTurns, resetEarlyCoachState]);
+
+  const stopAllRef = useRef(stopAll);
+  useEffect(() => {
+    stopAllRef.current = stopAll;
+  }, [stopAll]);
 
   useEffect(() => {
     return () => {
-      stopAll();
+      stopAllRef.current();
     };
-  }, [stopAll]);
+  }, []);
 
   const handleLanguageChange = useCallback(
     (code: string) => {
@@ -714,7 +853,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
         analyzing: true,
         timestamp: formatClock(),
       };
-      const recentHistory = turnsRef.current.slice(-8).map((item) => ({
+      const recentHistory = turnsRef.current.slice(-10).map((item) => ({
         role: item.role,
         text: item.text,
       }));
@@ -757,6 +896,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           timestamp: formatClock(),
         };
 
+        // Synchronously commit aiTurn into turnsRef BEFORE unlocking input so immediate next turns
+        // ALWAYS see 100% complete conversation history with zero logical lag!
+        turnsRef.current = [
+          ...turnsRef.current.map((item) =>
+            item.id === userTurnId ? { ...item, analyzing: false, correction: correction || null } : item
+          ),
+          aiTurn,
+        ];
         setTurns((prev) => [
           ...prev.map((item) =>
             item.id === userTurnId ? { ...item, analyzing: false, correction: correction || null } : item
@@ -764,24 +911,33 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           aiTurn,
         ]);
 
-        if (reqSeq === suggestionSeqRef.current) {
-          if (freshSuggestions.length > 0) {
-            setDynamicSuggestions(freshSuggestions);
-            setSuggestionsContextZh(
-              isZh
-                ? `已根据最新对话“${(turn.replyZh || turn.replyAr || '').slice(0, 22)}${(turn.replyZh || turn.replyAr || '').length > 22 ? '…' : ''}”为你更新下一句教案`
-                : 'Updated for the latest reply'
-            );
-            setSuggestionsError('');
-          } else {
-            setSuggestionsError(isZh ? '本次未能生成新的下一句提示，点击“换一批教我”即可重试。' : 'No new prompts generated — tap refresh.');
-          }
-          setSuggestionsLoading(false);
+        // Cancel any lingering speculative request and immediately display the exact reply-matched next suggestions
+        // BEFORE audio starts speaking so the learner ALREADY sees what to say next while listening!
+        if (earlyCoachAbortRef.current) {
+          try {
+            earlyCoachAbortRef.current.abort();
+          } catch {}
+          earlyCoachAbortRef.current = null;
         }
+        if (freshSuggestions.length > 0) {
+          suggestionSeqRef.current += 1;
+          setDynamicSuggestions(freshSuggestions);
+          setSuggestionsContextZh(
+            isZh
+              ? `对方回答中已为你备好下一句（紧扣“${(turn.replyZh || turn.replyAr || '').slice(0, 22)}${(turn.replyZh || turn.replyAr || '').length > 22 ? '…' : ''}”）`
+              : 'Ready while your partner replies'
+          );
+          setSuggestionsError('');
+        } else if (reqSeq === suggestionSeqRef.current) {
+          setSuggestionsError(isZh ? '本次未能生成新的下一句提示，点击“换一批教我”即可重试。' : 'No new prompts generated — tap refresh.');
+        }
+        setSuggestionsLoading(false);
+        // Unlock text/suggestion taps immediately — NEVER block until TTS finishes!
+        setSendingText(false);
 
         if (autoSpeak && turn.replyAr) {
           setStatus('speaking');
-          await speakExpressively({
+          void speakExpressively({
             text: turn.replyAr,
             lang: targetLangCode,
             module: 'language',
@@ -812,7 +968,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
         setSendingText(false);
       }
     },
-    [getPreviousSuggestionTexts, isZh, level, scenario.labelZh, sendingText, targetLangCode]
+    [getPreviousSuggestionTexts, isZh, level, scenario.labelZh, sendingText, targetLangCode, triggerEarlyFastNextSuggestions]
   );
 
   const startBrowserSpeechRecognition = useCallback(() => {
@@ -1080,7 +1236,40 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
           flushUserDraftToTurns();
         }
         liveTutorTextRef.current = appendTranscriptChunk(liveTutorTextRef.current, String(msg.text));
-        setLiveTutorDraft(liveTutorTextRef.current.trim());
+        const currentDraft = liveTutorTextRef.current.trim();
+        setLiveTutorDraft(currentDraft);
+
+        // INSTANT MID-SPEECH PREDICTION: Do NOT wait for turn_complete!
+        // The moment the AI tutor has spoken ~12+ chars or hit a clause/question break (or 240ms after first word),
+        // fire ultra-fast /fast-next IN PARALLEL so "下一句你可以这样说" appears WHILE the AI is still speaking!
+        if (!earlyCoachTriggeredRef.current && currentDraft.length >= 5) {
+          const hitClauseBreak = /[.?!؟。！？，,]/.test(currentDraft) && currentDraft.length >= 8;
+          if (currentDraft.length >= 12 || hitClauseBreak) {
+            if (earlyCoachTimerRef.current) {
+              window.clearTimeout(earlyCoachTimerRef.current);
+              earlyCoachTimerRef.current = null;
+            }
+            earlyCoachTriggeredRef.current = true;
+            earlyCoachSentTextRef.current = currentDraft;
+            void triggerEarlyFastNextSuggestions({
+              tutorDraftText: currentDraft,
+              labelMode: 'while_ai_speaking',
+            });
+          } else if (!earlyCoachTimerRef.current) {
+            earlyCoachTimerRef.current = window.setTimeout(() => {
+              earlyCoachTimerRef.current = null;
+              const latestDraft = liveTutorTextRef.current.trim();
+              if (!earlyCoachTriggeredRef.current && latestDraft.length >= 4) {
+                earlyCoachTriggeredRef.current = true;
+                earlyCoachSentTextRef.current = latestDraft;
+                void triggerEarlyFastNextSuggestions({
+                  tutorDraftText: latestDraft,
+                  labelMode: 'while_ai_speaking',
+                });
+              }
+            }, 240);
+          }
+        }
         return;
       }
 
@@ -1136,6 +1325,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
     speakHumanVoice,
     status,
     stopAll,
+    triggerEarlyFastNextSuggestions,
   ]);
 
   const handleSendTextMessage = useCallback(
@@ -1146,6 +1336,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && liveMode === 'gemini_live') {
         dropAudioUntilRef.current = 0;
+        // Flush any in-progress tutor transcript BEFORE appending the learner's new reply
+        // so turn chronology in turnsRef stays 100% logically ordered!
+        if (liveTutorTextRef.current.trim()) {
+          flushTutorDraftToTurns();
+        } else {
+          resetEarlyCoachState();
+        }
         const turnId = `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const userTurn: TutorTurn = {
           id: turnId,
@@ -1163,22 +1360,22 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
       await sendFallbackTurn(value, true);
     },
-    [analyzeUtteranceInBackground, liveMode, sendFallbackTurn, textInput]
+    [analyzeUtteranceInBackground, flushTutorDraftToTurns, liveMode, resetEarlyCoachState, sendFallbackTurn, textInput]
   );
 
   const isConnected = status !== 'idle';
 
   const statusLabel = useMemo(() => {
-    if (status === 'connecting') return isZh ? '正在接通真人级温柔语伴…' : 'Connecting...';
+    if (status === 'connecting') return isZh ? '正在连线你的母语好朋友…' : 'Connecting your voice friend...';
     if (status === 'speaking')
-      return isZh ? `真人语伴正在用${langPreset.nameZh}回应 · 随时开口可打断` : 'Partner speaking — interrupt anytime';
+      return isZh ? `好友正在用${langPreset.nameZh}回应你 · 随时开口都能接话` : 'Friend speaking — jump in anytime';
     if (status === 'listening')
-      return isZh ? `正在温柔倾听你的${langPreset.nameZh}…` : 'Listening gently...';
+      return isZh ? `正在认真听你说${langPreset.nameZh}，慢慢说不着急…` : 'Listening warmly...';
     if (status === 'thinking')
-      return isZh ? '正在为你组织温柔回复、中文翻译与下一句提示…' : 'Preparing gentle reply...';
+      return isZh ? '正在顺着你的话组织暖心回应和下一句提示…' : 'Replying warmly right now...';
     if (status === 'fallback_ready')
-      return isZh ? `真人级${langPreset.nameZh}语伴已就绪 · 开口说或点下方提示句接话` : 'Lifelike voice partner ready';
-    return isZh ? `一键开启真人级${langPreset.nameZh}实时语音聊天` : `Start live ${langPreset.nativeName} voice chat`;
+      return isZh ? `${langPreset.nameZh}语伴随时在线 · 开口说或点下方提示句聊下去` : 'Voice friend ready anytime';
+    return isZh ? `一键开启${langPreset.nameZh}真人感实时对话` : `Start live ${langPreset.nativeName} voice chat`;
   }, [isZh, langPreset.nameZh, langPreset.nativeName, status]);
 
   return (
@@ -1666,12 +1863,20 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                   >
                     {liveTutorDraft}
                   </div>
+                  {liveTutorPartialZh && (
+                    <div className="mt-1.5 border-t border-[var(--color-one-border)] pt-1.5 text-xs text-[color:var(--color-one-text-muted)]">
+                      <span className="mr-1.5 font-medium text-[color:var(--color-one-text-dim)]">
+                        {isZh ? '实时中文' : 'Live meaning'}
+                      </span>
+                      <span>{liveTutorPartialZh}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
           </div>
 
-          {/* GUIDED NEXT-SENTENCE COACH STRIP ("下一句你可以这样说") — UPDATES DYNAMICALLY AFTER EVERY SINGLE TURN! */}
+          {/* GUIDED NEXT-SENTENCE COACH STRIP ("下一句你可以这样说") — UPDATES IN PARALLEL WHILE AI IS STILL SPEAKING! */}
           <div className="border-t border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/45 px-4 py-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text)]">
@@ -1679,7 +1884,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                 <span>
                   {isZh
                     ? hasConversationStarted
-                      ? '下一句你可以这样说（每说一句自动更新教案）'
+                      ? '下一句你可以这样说（对方回答时同步极速备好）'
                       : '下一句你可以这样说（跟着读或直接点选，说完我会鼓励你）'
                     : 'What you can say next'}
                 </span>
@@ -1688,7 +1893,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                 {suggestionsLoading && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-sky-600 dark:text-cyan-300">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>{isZh ? '正在根据你刚才说的更新教案…' : 'Updating prompts...'}</span>
+                    <span>{isZh ? '极速同步下一句中…' : 'Syncing next prompts...'}</span>
                   </span>
                 )}
                 <button

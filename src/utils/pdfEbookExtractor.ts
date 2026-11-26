@@ -511,11 +511,13 @@ export async function extractPdfToc(pdf: PDFDocumentProxy): Promise<PdfTocItem[]
 export async function renderPdfPageToJpegDataUrl(
   pdf: PDFDocumentProxy,
   pageNumber: number,
-  scale = 1.25
+  scale = 1.0,
+  opts?: { maxEdge?: number; quality?: number }
 ): Promise<string> {
   const page = await pdf.getPage(pageNumber);
   const baseVp = page.getViewport({ scale: 1 });
-  const maxEdge = 1120;
+  const maxEdge = opts?.maxEdge ?? 880;
+  const quality = opts?.quality ?? 0.62;
   const longestBase = Math.max(1, baseVp.width, baseVp.height);
   const clampedScale = Math.min(scale, maxEdge / longestBase);
   const viewport = page.getViewport({ scale: Math.max(0.35, clampedScale) });
@@ -527,7 +529,7 @@ export async function renderPdfPageToJpegDataUrl(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+  const dataUrl = canvas.toDataURL('image/jpeg', quality);
   canvas.width = 0;
   canvas.height = 0;
   return dataUrl;
@@ -699,7 +701,7 @@ export async function convertPdfDocumentToEbook(
             : 'auto';
 
     let consecutiveFailures = 0;
-    const OCR_CONCURRENCY = 3;
+    const OCR_CONCURRENCY = 6;
     for (let i = 0; i < pagesToOcrNow.length; i += OCR_CONCURRENCY) {
       if (options?.signal?.aborted) break;
       const chunk = pagesToOcrNow.slice(i, i + OCR_CONCURRENCY);
@@ -709,13 +711,13 @@ export async function convertPdfDocumentToEbook(
         totalPages: pagesToOcrNow.length,
         cleanPages,
         ocrPages,
-        message: `检测到扫描/特殊字体页，正在并行 AI 极速识字（第 ${chunk[0]}–${chunk[chunk.length - 1]} 页 · ${Math.min(pagesToOcrNow.length, i + chunk.length)}/${pagesToOcrNow.length}）…`,
+        message: `正在极速并行 AI 识字精排（第 ${chunk[0]}–${chunk[chunk.length - 1]} 页 · ${Math.min(pagesToOcrNow.length, i + chunk.length)}/${pagesToOcrNow.length}）…`,
       });
 
       const batchOutcome = await Promise.all(
         chunk.map(async (pNum) => {
           try {
-            const jpeg = await renderPdfPageToJpegDataUrl(pdf, pNum, 1.15);
+            const jpeg = await renderPdfPageToJpegDataUrl(pdf, pNum, 0.96, { maxEdge: 840, quality: 0.6 });
             const res = await fetch('/api/library/ai/ocr-page', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },

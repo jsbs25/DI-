@@ -143,6 +143,19 @@ function buildGeminiContents(req: UnifiedAiRequest): Array<{ role: 'user' | 'mod
   return contents;
 }
 
+const UNIVERSAL_HUMAN_WARMTH_DIRECTIVE =
+  '表达底色（必须融入每一次自然回复）：请始终像一位真实、鲜活、有血有肉、充满真情实感的知心朋友或良师那样说话——语气温润真诚、有呼吸感与自然的情绪共鸣，像面对面轻声交谈一样直率贴心；严禁使用“作为AI”“当然可以，我很乐意为您服务”“综上所述”等任何机器客套话或冷冰冰的公文腔，绝不堆砌机械格式，用真正打动人心的自然人话快速回应。';
+
+function shouldApplyHumanWarmthDirective(req: UnifiedAiRequest): boolean {
+  if (req.responseMimeType === 'application/json') return false;
+  const m = String(req.mode || '').toLowerCase();
+  if (m === 'library-ocr' || m === 'code' || m === 'crawler' || m === 'json') return false;
+  if (req.speed === 'autonomous') return false;
+  const sys = String(req.systemInstruction || '');
+  if (/\bjson\b|ocr|strict json|仅返回严格\s*json/i.test(sys)) return false;
+  return true;
+}
+
 function buildModelConfig(
   model: string,
   req: UnifiedAiRequest,
@@ -151,8 +164,11 @@ function buildModelConfig(
 ): Record<string, any> {
   const isGemini4 = model.startsWith('gemini-4-');
   const config: Record<string, any> = {};
-  if (req.systemInstruction) {
-    config.systemInstruction = req.systemInstruction;
+  const warmthSuffix = shouldApplyHumanWarmthDirective(req)
+    ? `\n\n${UNIVERSAL_HUMAN_WARMTH_DIRECTIVE}`
+    : '';
+  if (req.systemInstruction || warmthSuffix) {
+    config.systemInstruction = `${req.systemInstruction || ''}${warmthSuffix}`.trim();
   }
   if (abortSignal) {
     config.abortSignal = abortSignal;
@@ -203,21 +219,26 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   );
   const maxOutputTokens =
     req.maxTokens ?? (req.speed === 'autonomous' ? 6144 : req.speed === 'deep' ? 2000 : 1200);
-  // Idle/first-chunk timeout resets as chunks stream in; hard timeout caps total attempt duration
-  const idleTimeoutMs = hasVisualInput
-    ? 45_000
-    : req.speed === 'autonomous'
-      ? 75_000
-      : req.speed === 'deep'
-        ? 42_000
-        : 30_000;
-  const hardTimeoutMs = hasVisualInput
-    ? 90_000
-    : req.speed === 'autonomous'
-      ? 140_000
-      : req.speed === 'deep'
-        ? 65_000
-        : 45_000;
+  const isFastOcr = req.mode === 'library-ocr';
+  const isDeepOrAuto = req.speed === 'deep' || req.speed === 'autonomous';
+  const idleTimeoutMs = isFastOcr
+    ? 10_000
+    : hasVisualInput
+      ? 32_000
+      : req.speed === 'autonomous'
+        ? 70_000
+        : req.speed === 'deep'
+          ? 36_000
+          : 15_000;
+  const hardTimeoutMs = isFastOcr
+    ? 24_000
+    : hasVisualInput
+      ? 70_000
+      : req.speed === 'autonomous'
+        ? 135_000
+        : req.speed === 'deep'
+          ? 60_000
+          : 30_000;
   let sawQuotaExhausted = false;
 
   const startedAt = Date.now();
@@ -230,33 +251,29 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
 
   if (gemini && !forceRouterFirst) {
     const contents = buildGeminiContents(req);
-    const isUltraFastLibraryTask =
+    const isUltraFastTask =
+      !isDeepOrAuto ||
       req.mode === 'library-ocr' ||
       req.mode === 'library-fast' ||
-      (bossModuleId === 'library' && req.speed === 'fast' && hasVisualInput);
+      req.speed === 'fast';
 
-    // Respect Boss per-module model choice when configured, then fall back cleanly.
-    // Visual OCR, tap-word dictionary, and quick session summaries route LITE model first for ~1s latency.
-    const defaultOrder = isUltraFastLibraryTask
+    // Route ALL interactive/standard/conversational/library-fast/language/floating turns to
+    // ultra-fast, high-quota gemini-3.1-flash-lite (ThinkingLevel.MINIMAL) FIRST (~0.5–1.1s TTFT),
+    // reserving gemini-4-hydrogen for explicit deep/autonomous requests and seamless fallback.
+    const defaultOrder = isUltraFastTask
       ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
-      : bossModuleId === 'library'
-        ? [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL]
-        : req.speed === 'fast' || hasVisualInput
-          ? [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL]
-          : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
+      : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
 
-    const configuredPrimary = isUltraFastLibraryTask
+    const configuredPrimary = isUltraFastTask
       ? UNIFIED_LITE_MODEL
       : bossModuleId === 'library'
-        ? req.speed === 'deep'
-          ? bossCfg.library.deepModel
-          : bossCfg.library.primaryModel
+        ? bossCfg.library.deepModel
         : bossModuleId === 'language'
           ? bossCfg.language.primaryModel
           : bossModuleId === 'floating'
             ? bossCfg.floating.textModel
             : undefined;
-    const configuredFallback = isUltraFastLibraryTask
+    const configuredFallback = isUltraFastTask
       ? UNIFIED_PRIMARY_MODEL
       : bossModuleId === 'library'
         ? bossCfg.library.fallbackModel
@@ -288,7 +305,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     const modelsToTry =
       preferredAvailable.length > 0
         ? [...preferredAvailable, ...fallbackAvailable]
-        : [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL];
+        : [UNIFIED_LITE_MODEL, UNIFIED_PRIMARY_MODEL];
 
     for (const model of modelsToTry) {
       if (req.signal?.aborted) {

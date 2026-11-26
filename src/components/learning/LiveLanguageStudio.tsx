@@ -189,7 +189,12 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
   const [poolNodes, setPoolNodes] = useState<FreeImagePoolNode[]>([]);
 
   const roleplayScrollRef = useRef<HTMLDivElement | null>(null);
+  const roleplayMessagesRef = useRef<RoleplayMessage[]>([]);
   const recognitionRef = useRef<any>(null);
+
+  useEffect(() => {
+    roleplayMessagesRef.current = roleplayMessages;
+  }, [roleplayMessages]);
 
   const langMeta = useMemo(
     () => LANGUAGES.find((l) => l.code === targetLang) || LANGUAGES[0],
@@ -337,15 +342,15 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
       setNpcRole(s.npcRole);
       setMissions(s.missions || []);
       setRescueCards(s.rescueSuggestions || []);
-      setRoleplayMessages([
-        {
-          id: `npc_${Date.now()}`,
-          role: 'npc',
-          text: s.npcLine,
-          translationZh: s.npcTranslationZh,
-          phonetic: s.npcPhonetic,
-        },
-      ]);
+      const initMsg: RoleplayMessage = {
+        id: `npc_${Date.now()}`,
+        role: 'npc',
+        text: s.npcLine,
+        translationZh: s.npcTranslationZh,
+        phonetic: s.npcPhonetic,
+      };
+      roleplayMessagesRef.current = [initMsg];
+      setRoleplayMessages([initMsg]);
       uiStateManager.setActiveRoleplayContext({
         targetLang: useLang,
         scenarioId: s.scenarioId,
@@ -375,7 +380,8 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
     }
 
     const userMsgId = `u_${Date.now()}`;
-    const nextHistory = [...roleplayMessages, { id: userMsgId, role: 'user' as const, text }];
+    const nextHistory = [...roleplayMessagesRef.current, { id: userMsgId, role: 'user' as const, text }];
+    roleplayMessagesRef.current = nextHistory;
     setRoleplayMessages(nextHistory);
     setRoleplayLoading(true);
     setRoleplayError(null);
@@ -384,7 +390,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
     uiStateManager.setSpiritBubble({
       visible: true,
       isLoading: true,
-      loadingLabel: `${snap.aiName} 正在听你讲并回复...`,
+      loadingLabel: `${snap.aiName} 正在认真听你说并回应...`,
     });
 
     try {
@@ -397,7 +403,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
           scenarioTitle: roleplayTitle || '实景口语对话',
           npcRole: npcRole || 'Native Speaker',
           level,
-          history: nextHistory.map((m) => ({ role: m.role, text: m.text })),
+          history: nextHistory.slice(-10).map((m) => ({ role: m.role, text: m.text })),
           userMessage: text,
           missions,
         }),
@@ -409,16 +415,21 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
       const t = data.turn;
       setMissions(t.missions || missions);
       setRescueCards(t.rescueSuggestions || []);
-      setRoleplayMessages((prev) => [
-        ...prev.map((m) => (m.id === userMsgId && t.userFeedback ? { ...m, feedback: t.userFeedback } : m)),
-        {
-          id: `npc_${Date.now()}`,
-          role: 'npc',
-          text: t.npcLine,
-          translationZh: t.npcTranslationZh,
-          phonetic: t.npcPhonetic,
-        },
-      ]);
+      const npcMsg: RoleplayMessage = {
+        id: `npc_${Date.now()}`,
+        role: 'npc',
+        text: t.npcLine,
+        translationZh: t.npcTranslationZh,
+        phonetic: t.npcPhonetic,
+      };
+      const mergedMsgs = [
+        ...roleplayMessagesRef.current.map((m) =>
+          m.id === userMsgId && t.userFeedback ? { ...m, feedback: t.userFeedback } : m
+        ),
+        npcMsg,
+      ];
+      roleplayMessagesRef.current = mergedMsgs;
+      setRoleplayMessages(mergedMsgs);
       uiStateManager.setActiveRoleplayContext({
         targetLang,
         scenarioId,

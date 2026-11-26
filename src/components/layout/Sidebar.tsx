@@ -49,7 +49,7 @@ const NAV_ITEMS: NavItem[] = [
   { tab: 'browser', icon: Search, label: { zh: '智能浏览器', en: 'BROWSER' } },
   { tab: 'saturn', icon: Film, label: { zh: '影视中心', en: 'CINEMA' } },
   { tab: 'venus', icon: Music2, label: { zh: '音乐馆', en: 'MUSIC' } },
-  { tab: 'library', icon: BookOpen, label: { zh: '世界图书馆', en: 'LIBRARY' } },
+  { tab: 'library', icon: BookOpen, label: { zh: '燃灯同学的书库', en: "RANDENG'S LIBRARY" } },
   { tab: 'moon', icon: Moon, label: { zh: '天文观测', en: 'OBSERVATORY' } },
   { tab: 'aihub', icon: Sparkles, label: { zh: '人工智能中枢', en: 'AI HUB' } },
   { tab: 'creator', icon: PenTool, label: { zh: '创作者中心', en: 'CREATOR' } },

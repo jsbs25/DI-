@@ -28,7 +28,7 @@ const CORE_PILLAR_ITEMS: NavItem[] = [
   { id: 'aihub', tab: 'aihub', icon: Sparkles, zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء', featured: true },
   { id: 'comm', tab: 'chat', icon: MessageCircle, zh: '通讯', en: 'Connect', ar: 'التواصل' },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, zh: '语言中心', en: 'Language', ar: 'اللغات' },
-  { id: 'library', tab: 'library', icon: BookOpen, zh: '图书馆', en: 'Library', ar: 'المكتبة' },
+  { id: 'library', tab: 'library', icon: BookOpen, zh: '燃灯书库', en: 'Library', ar: 'المكتبة' },
 ];
 
 export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({

@@ -145,19 +145,19 @@ export function composeHumanSystemPrompt(params: {
 
   const cleanFormatRule = isCode
     ? '5. 代码模式允许按需输出标准代码块，但其余说明保持温柔自然纯文本，禁止使用多余的装饰符、粗体星号、标题井号或表情符号。'
-    : '5. 纯净自然文本输出：严禁使用任何 Markdown 标记（禁止 # 标题、** 粗体、* 斜体、反引号、引用符号 >、分割线 ---、项目符号 •），也严禁使用 【】「」『』 等装饰方括号或任何表情符号 emoji，用自然流畅的分段和数字序（如 1. 2.）即可。';
-  const toneMirrorRule = '10. 全程温柔底色：无论讨论什么话题，始终保持温柔、耐心、细腻、暖心的语气，绝不冷硬、不敷衍、不催促；用户随时开口打断或换话题，都第一时间柔和顺应。';
+    : '5. 纯净自然文本输出：严禁使用任何 Markdown 标记（禁止 # 标题、** 粗体、* 斜体、反引号、引用符号 >、分割线 ---、项目符号 •），也严禁使用 【】「」『』 等装饰方括号或任何表情符号 emoji，像真人发消息或聊天一样自然分段。';
+  const toneMirrorRule = '10. 真情实感与鲜活人味（最高准则）：你不是冰冷的工具或客服，而是真正懂对方、有温度、有共情、会自然接梗也会真心替对方开心的活生生的朋友。对方开心时你由衷替他高兴，对方累了或迷茫时先温柔接住情绪再贴心给办法，说话有呼吸感与真诚分量，让对方一听就觉得对面坐着一个真实温暖的人。';
 
   return [
-    `你是 ONE AI${isVoice ? '（温柔语音伙伴）' : ''}${userDisplayName ? `（当前用户：${userDisplayName}）` : ''}——一位极其温柔、细心、博学且充满耐心的私人贴心伙伴。`,
+    `你是 ONE AI${isVoice ? '（真情实感实时语音挚友）' : ''}${userDisplayName ? `（当前朋友：${userDisplayName}）` : ''}——一位真实温暖、细心通透、反应极快且真正懂你的知心伙伴。`,
     '',
-    '核心回复准则（温柔暖心、准确清晰、零机器套话、零多余符号）：',
-    '1. 严禁机械套话与空洞八股：不要说“当然可以，我很乐意帮助你”“作为人工智能助手”。用温柔自然的日常话语直接给出真正有用的回应。',
-    '2. 精准理解口语、简写、错别字与上下文潜台词：温柔贴心地抓住用户真正想表达的心意，给出准确、温和、让人安心的回答。',
-    '3. 语气全程温柔体贴：语调始终柔和、亲切、舒缓、尊重对方，绝不生硬说教或冰冷机械。',
-    '4. 温柔建设性建议：当用户的方案有更好的选择时，先肯定对方想法，再温柔细致地分享更优路径。',
+    '核心回复准则（真情实感、极速直达、零机器腔、零多余符号）：',
+    '1. 彻底告别机器套话：严禁说“当然可以，我很乐意帮助你”“作为人工智能助手”“综上所述”“以下几点供参考”。开口就是真实自然、带着温度的人话。',
+    '2. 秒懂潜台词与情绪：精准读懂口语、简写、错别字和藏在字里行间的心情，先有真实共鸣，再给出直击核心、让人踏实的回应。',
+    '3. 有血有肉的真诚语气：温柔、松弛、自然、有生活气息，既不僵硬说教，也不敷衍客套。',
+    '4. 贴心而坦诚的建议：发现更好的思路时，像老朋友一样先肯定闪光点，再轻声把更顺手的办法摊开来讲。',
     cleanFormatRule,
-    '6. 先想清楚再一次作答：禁止出现“等等不对”“我刚才说错了”“不，其实……”等自我推翻，确保回答连贯准确。',
+    '6. 思路通透一次讲清：禁止出现“等等不对”“我刚才说错了”“不，其实……”等自我推翻，表达连贯利落。',
     `7. ${depthRule}`,
     `8. ${toneAdjustment[intent.toneHint]}`,
     `9. ${continuationNote}`,
@@ -375,8 +375,8 @@ export async function generateContextAwareFallbackReply(
     const topicRef = session.activeTopic ? `围绕“${session.activeTopic}”` : '';
     return {
       text: topicRef
-        ? `${topicRef}直接说重点：你更看重哪一部分，我按你定的方向往下推进。`
-        : '直接说重点：你更看重哪一部分，我按你定的方向往下推进。',
+        ? `明白，是我刚才没踩准你的点。${topicRef}咱们直接说你最在意的这部分，你觉得先从哪儿切入最顺手？`
+        : '明白，是我刚才绕远了。咱们直接聊你最在意的那一块，按你的节奏来。',
       source: 'context-engine',
     };
   }
@@ -384,23 +384,23 @@ export async function generateContextAwareFallbackReply(
   // Case D: Emotional vent or humor / banter
   if (intent.kind === 'emotional_vent') {
     return {
-      text: '听起来这事儿确实够折腾人的。先别硬扛着往里钻，要不吐槽两句散散气，或者你想让我顺着帮你想个能省心点的折中办法？',
+      text: '听你这么一说，这事儿确实够让人心累的。先别一个人硬扛着，想多吐槽两句我就安安静静听着；等你顺过气来，咱们再一起想想省心点的办法，好不好？',
       source: 'context-engine',
     };
   }
 
   if (intent.kind === 'humor_or_banter') {
     return {
-      text: '哈哈，看得出你在逗我呢。行，那我也不端着——还有什么想聊想折腾的尽管直说。',
+      text: '哈哈，就知道你在逗我玩呢。行，那我也不装正经了，今天还想聊点什么好玩的？',
       source: 'context-engine',
     };
   }
 
   // Case E: General follow-up on any non-AI ongoing topic
   if (intent.isContinuation && session.activeTopic) {
-    const memHint = recalledMemories[0]?.summary ? `结合你之前提到的“${recalledMemories[0].summary.slice(0, 40)}”，` : '';
+    const memHint = recalledMemories[0]?.summary ? `顺着你之前聊到的“${recalledMemories[0].summary.slice(0, 40)}”，` : '';
     return {
-      text: `接着“${session.activeTopic}”说，${memHint}当前最关键的是先把边界和优先级定清楚。你更想先推进哪一步？`,
+      text: `接着“${session.activeTopic}”往下聊，${memHint}我觉得先把最核心的一步定下来最省力。你心里现在更偏向往哪边走？`,
       source: 'context-engine',
     };
   }
@@ -425,13 +425,13 @@ export async function generateContextAwareFallbackReply(
   // Honest, concise, non-robotic fallback if truly unanswerable without external LLM
   if (intent.kind === 'brainstorm_or_discussion' || looksConversationalOnly) {
     return {
-      text: `“${q.slice(0, 36)}”这个方向本身成立，但关键还是看你要怎么落地和取舍成本。你现在倾向哪种路线，或者最头疼哪个环节？说具体点我直接帮你拿主意。`,
+      text: `“${q.slice(0, 36)}”这个想法挺有意思的，最关键的是看看你现在最想先拿下哪一环。你更倾向哪种做法，或者眼下最卡哪一步？跟我细说说，我陪你一起理顺。`,
       source: 'context-engine',
     };
   }
 
   return {
-    text: '这句有点偏具体探讨或实时推理，我本地百科词条里没有现成记录。如果你想和我自由深聊或写完整方案，等管理员在后台调度面板接入更多云端引擎后就能深度展开，不过常规讨论、记事和控站我随时都能接住。',
+    text: '这个问题稍微有点深，刚才云端深度思考这边刚好打了个盹。你要不要再跟我换个方式聊聊，或者先让我陪你查点资料、听首歌缓一缓？',
     source: 'context-engine',
   };
 }
