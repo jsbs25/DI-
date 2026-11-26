@@ -2055,8 +2055,15 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   <option value="Fenrir">沉稳声</option>
                 </select>
               </div>
-              <div
-                className={`relative flex h-32 w-32 items-center justify-center rounded-full border transition-all duration-300 ${
+              <button
+                type="button"
+                onClick={() => {
+                  if (status === 'idle' || status === 'fallback_ready') void startLiveSession();
+                  else stopAll();
+                }}
+                aria-label={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
+                title={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
+                className={`relative flex h-32 w-32 cursor-pointer items-center justify-center rounded-full border transition-all duration-300 active:scale-[0.97] ${
                   status === 'speaking'
                     ? 'border-rose-400/70 bg-rose-500/10 shadow-[0_0_40px_-8px_rgba(244,63,94,0.38)]'
                     : status === 'listening'
@@ -2087,7 +2094,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     />
                   ))}
                 </div>
-              </div>
+              </button>
 
               <div className="mt-4 text-center">
                 <div className="text-sm font-medium text-[color:var(--color-one-text)]">{statusLabel}</div>
