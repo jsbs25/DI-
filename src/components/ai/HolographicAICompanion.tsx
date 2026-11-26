@@ -1543,7 +1543,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       detail: {
         active,
         companionName: aiName,
-        messages: transcript.filter((t) => t.role !== 'action').slice(-5).map((t) => ({ role: t.role, text: t.text })),
+        messages: transcript.filter((t) => t.role !== 'action').map((t) => ({ role: t.role, text: t.text })),
       },
     }));
   }, [isGardenHome, hudOpen, voiceActive, transcript, aiName]);

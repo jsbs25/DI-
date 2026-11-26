@@ -46,6 +46,7 @@ export interface ParadiseArchitectureHandle {
   wettableMaterials: THREE.MeshStandardMaterial[];
   updateStudyBoard: (snapshot: DailyStudySnapshot) => void;
   updatePlaqueChat: (messages: Array<{ role: string; text: string }>, companionName: string) => void;
+  scrollPlaqueChat: (delta: number) => void;
   dispose: () => void;
 }
 
@@ -2249,7 +2250,13 @@ export function createParadiseArchitecture(
   };
 
   // 牌子变聊天记录：把最近几条对话画在牌面玻璃上（点伴侣开语音时用）
+  let plaqueScrollOffset = 0;
+  let plaqueLastMessages: Array<{ role: string; text: string }> = [];
+  let plaqueLastName = '';
   const drawPlaqueChatCanvas = (messages: Array<{ role: string; text: string }>, companionName: string) => {
+    if (messages.length !== plaqueLastMessages.length) plaqueScrollOffset = 0;
+    plaqueLastMessages = messages;
+    plaqueLastName = companionName;
     const ctx = studyBoardCanvas.getContext('2d');
     if (!ctx) return;
     const W = studyBoardCanvas.width;
@@ -2290,7 +2297,9 @@ export function createParadiseArchitecture(
     };
 
     ctx.font = '700 68px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    const recent = messages.slice(-4);
+    const maxOffset = Math.max(0, messages.length - 4);
+    plaqueScrollOffset = Math.max(0, Math.min(maxOffset, plaqueScrollOffset));
+    const recent = messages.slice(messages.length - plaqueScrollOffset - 4, messages.length - plaqueScrollOffset);
     let y = 268;
     if (recent.length === 0) {
       ctx.textAlign = 'center';
@@ -2710,6 +2719,10 @@ export function createParadiseArchitecture(
     wettableMaterials,
     updateStudyBoard: drawStudyBoardCanvas,
     updatePlaqueChat: drawPlaqueChatCanvas,
+    scrollPlaqueChat: (delta: number) => {
+      plaqueScrollOffset += delta;
+      drawPlaqueChatCanvas(plaqueLastMessages, plaqueLastName);
+    },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

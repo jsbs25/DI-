@@ -1569,6 +1569,37 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     return () => window.removeEventListener('one-plaque-chat', onPlaqueChat);
   }, []);
 
+  // 牌面聊天记录上下翻：滚轮/手指上下滑翻看历史
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const arch = architectureRef.current;
+      if (!arch) return;
+      arch.scrollPlaqueChat(e.deltaY > 0 ? -1 : 1);
+    };
+    let touchY: number | null = null;
+    const onTouchStart = (e: TouchEvent) => { touchY = e.touches[0]?.clientY ?? null; };
+    const onTouchMove = (e: TouchEvent) => {
+      const arch = architectureRef.current;
+      const y = e.touches[0]?.clientY;
+      if (!arch || touchY === null || y === undefined) return;
+      const dy = y - touchY;
+      if (Math.abs(dy) > 48) {
+        arch.scrollPlaqueChat(dy > 0 ? 1 : -1);
+        touchY = y;
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: true });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: true });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
+
   const WeatherGlyph =
     activeWeather === 'light-rain' || activeWeather === 'heavy-rain' || activeWeather === 'thunderstorm'
       ? CloudRain
@@ -1770,7 +1801,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               <span className="eo-hang-sway block">
                 <span aria-hidden="true" className="mx-auto block h-5 w-px bg-white/55" />
                 <span className="block overflow-hidden rounded-full bg-white shadow-[0_6px_20px_rgba(3,10,24,0.45)] ring-2 ring-white/90">
-                  <CompanionAvatar edition={plaqueCompanion} size={64} phase={plaquePhase} behavior={plaqueBehavior} />
+                  <CompanionAvatar edition={plaqueCompanion} size={52} phase={plaquePhase} behavior={plaqueBehavior} />
                 </span>
               </span>
             </button>
