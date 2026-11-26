@@ -980,7 +980,7 @@ export default function App() {
             )}
           />
         )}
-        {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} onNavigate={navigateToTab} />}
+        {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} />}
 
         {currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
         {currentTab === 'venus' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} /></div>}
