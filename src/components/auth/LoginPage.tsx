@@ -80,9 +80,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   useEffect(() => {
     if (!welcomePhrases || welcomePhrases.length <= 1) return;
-    const t = window.setInterval(() => setPhraseIdx((i) => (i + 1) % welcomePhrases.length), 2600);
+    const t = window.setInterval(() => setPhraseIdx((i) => (i + 1) % welcomePhrases.length), 3400);
     return () => window.clearInterval(t);
   }, [welcomePhrases]);
+
+  // 固定账号欢迎界面分主题：002（妻子）温馨爱情风，001（用户）暖金回家风
+  const welcomeMember = pendingAuth?.user?.memberNumber || '';
+  const isRomanticWelcome = welcomeMember === '00002';
   const [bossPassword, setBossPassword] = useState('');
   const [bossPasswordConfirm, setBossPasswordConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -1271,13 +1275,107 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         </div>
 
         {welcomePhrases && pendingAuth && (
-          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-[#040b18]/96 px-6 text-center backdrop-blur-xl">
-            <div key={phraseIdx} className="max-w-[520px] text-[26px] font-semibold leading-relaxed text-rose-100 sm:text-[32px]">
+          <div
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-7 overflow-hidden px-6 text-center"
+            style={{
+              background: isRomanticWelcome
+                ? 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(255,150,180,0.28), transparent 60%), radial-gradient(ellipse 70% 50% at 80% 90%, rgba(255,190,120,0.16), transparent 60%), linear-gradient(165deg, #2b0f1e 0%, #471631 42%, #6d2447 72%, #8a3358 100%)'
+                : 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(232,200,138,0.22), transparent 60%), radial-gradient(ellipse 70% 50% at 20% 90%, rgba(120,220,200,0.12), transparent 60%), linear-gradient(165deg, #071a1c 0%, #0d2b2b 45%, #14383a 75%, #1a4442 100%)',
+            }}
+          >
+            <style>{`
+              @keyframes eoFloatUp { 0% { transform: translateY(12vh) rotate(-8deg) scale(0.8); opacity: 0; } 12% { opacity: var(--eo-op, 0.5); } 85% { opacity: var(--eo-op, 0.5); } 100% { transform: translateY(-78vh) rotate(10deg) scale(1.05); opacity: 0; } }
+              @keyframes eoPhraseIn { 0% { opacity: 0; transform: translateY(16px); filter: blur(6px); } 100% { opacity: 1; transform: translateY(0); filter: blur(0); } }
+              @keyframes eoGlowPulse { 0%, 100% { opacity: 0.55; transform: scale(1); } 50% { opacity: 0.9; transform: scale(1.08); } }
+              @keyframes eoTwinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.85; } }
+              @media (prefers-reduced-motion: reduce) { .eo-anim { animation: none !important; } }
+            `}</style>
+            {/* 中央柔光 */}
+            <div
+              aria-hidden
+              className="eo-anim pointer-events-none absolute left-1/2 top-[38%] h-[46vmin] w-[46vmin] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
+              style={{
+                background: isRomanticWelcome
+                  ? 'radial-gradient(circle, rgba(255,170,200,0.35), rgba(255,140,170,0.08) 60%, transparent 72%)'
+                  : 'radial-gradient(circle, rgba(240,210,150,0.3), rgba(160,220,200,0.08) 60%, transparent 72%)',
+                animation: 'eoGlowPulse 5s ease-in-out infinite',
+              }}
+            />
+            {/* 漂浮元素：002 爱心花瓣 / 001 暖光点 */}
+            {Array.from({ length: 16 }).map((_, i) => {
+              const left = (i * 67 + 11) % 100;
+              const size = 10 + ((i * 37) % 20);
+              const delay = ((i * 13) % 90) / 10;
+              const duration = 10 + ((i * 53) % 7);
+              const op = 0.22 + (i % 5) * 0.09;
+              return isRomanticWelcome ? (
+                <svg
+                  key={i}
+                  aria-hidden
+                  viewBox="0 0 24 24"
+                  className="eo-anim pointer-events-none absolute bottom-[-4vh]"
+                  style={{
+                    left: `${left}%`,
+                    width: size,
+                    height: size,
+                    ['--eo-op' as any]: op,
+                    animation: `eoFloatUp ${duration}s linear ${delay}s infinite`,
+                  }}
+                >
+                  <path
+                    d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+                    fill={i % 3 === 0 ? '#ffd9a0' : '#ff9ebb'}
+                  />
+                </svg>
+              ) : (
+                <span
+                  key={i}
+                  aria-hidden
+                  className="eo-anim pointer-events-none absolute bottom-[-2vh] rounded-full"
+                  style={{
+                    left: `${left}%`,
+                    width: Math.max(3, size / 3),
+                    height: Math.max(3, size / 3),
+                    background: i % 3 === 0 ? '#a8d8d0' : '#f0d296',
+                    boxShadow: `0 0 ${size}px ${i % 3 === 0 ? 'rgba(168,216,208,0.8)' : 'rgba(240,210,150,0.85)'}`,
+                    ['--eo-op' as any]: op,
+                    animation: `eoFloatUp ${duration}s linear ${delay}s infinite, eoTwinkle ${2 + (i % 3)}s ease-in-out infinite`,
+                  }}
+                />
+              );
+            })}
+            <div
+              className="relative text-[13px] font-medium tracking-[0.5em]"
+              style={{ color: isRomanticWelcome ? 'rgba(255,205,220,0.85)' : 'rgba(240,220,170,0.85)' }}
+            >
+              {isRomanticWelcome ? L('给 最 爱 的 你', 'FOR MY LOVE') : L('欢 迎 回 家', 'WELCOME HOME')}
+            </div>
+            <div
+              key={phraseIdx}
+              className="eo-anim relative max-w-[560px] text-[30px] font-semibold leading-[1.7] sm:text-[38px]"
+              style={{
+                fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif',
+                letterSpacing: '0.06em',
+                color: isRomanticWelcome ? '#fff1f4' : '#fdf6e3',
+                textShadow: isRomanticWelcome
+                  ? '0 0 26px rgba(255,150,180,0.55), 0 2px 14px rgba(0,0,0,0.35)'
+                  : '0 0 26px rgba(240,205,140,0.5), 0 2px 14px rgba(0,0,0,0.35)',
+                animation: 'eoPhraseIn 0.9s ease-out both',
+              }}
+            >
               {welcomePhrases[phraseIdx % welcomePhrases.length]}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="relative flex items-center gap-1.5">
               {welcomePhrases.map((_, i) => (
-                <span key={i} className={`h-1.5 rounded-full transition-all ${i === phraseIdx % welcomePhrases.length ? 'w-5 bg-rose-300' : 'w-1.5 bg-rose-300/35'}`} />
+                <span
+                  key={i}
+                  className={`h-1.5 rounded-full transition-all ${i === phraseIdx % welcomePhrases.length ? 'w-5' : 'w-1.5'}`}
+                  style={{
+                    background: i === phraseIdx % welcomePhrases.length
+                      ? (isRomanticWelcome ? '#ffb3c9' : '#f0d296')
+                      : (isRomanticWelcome ? 'rgba(255,179,201,0.35)' : 'rgba(240,210,150,0.35)'),
+                  }}
+                />
               ))}
             </div>
             <button
@@ -1288,8 +1386,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 setPendingAuth(null);
                 if (auth) completeWithTransition(auth.user, auth.token);
               }}
-              className="inline-flex h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-rose-400 to-pink-300 px-6 text-sm font-semibold text-slate-950 shadow-[0_8px_28px_rgba(251,113,133,0.4)] transition hover:brightness-110 cursor-pointer"
+              className="relative inline-flex h-12 items-center gap-2 rounded-full px-8 text-[15px] font-semibold transition hover:brightness-110 cursor-pointer"
+              style={{
+                background: isRomanticWelcome
+                  ? 'linear-gradient(120deg, #ff8fab, #ffb3c9 45%, #ffd9a0)'
+                  : 'linear-gradient(120deg, #e8c88a, #f0d296 45%, #a8d8d0)',
+                color: isRomanticWelcome ? '#4a1025' : '#22331f',
+                boxShadow: isRomanticWelcome
+                  ? '0 10px 34px rgba(255,143,171,0.5)'
+                  : '0 10px 34px rgba(232,200,138,0.45)',
+              }}
             >
+              {isRomanticWelcome ? (
+                <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="currentColor" />
+                </svg>
+              ) : null}
               <span>{L('进入庭院', 'Enter the Garden')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
