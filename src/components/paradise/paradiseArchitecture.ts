@@ -45,6 +45,7 @@ export interface ParadiseArchitectureHandle {
   aiCrownGroup: THREE.Group;
   wettableMaterials: THREE.MeshStandardMaterial[];
   updateStudyBoard: (snapshot: DailyStudySnapshot) => void;
+  updatePlaqueChat: (messages: Array<{ role: string; text: string }>, companionName: string) => void;
   dispose: () => void;
 }
 
@@ -2283,6 +2284,76 @@ export function createParadiseArchitecture(
     ctx.fillText(text, x, y);
   };
 
+  // 牌子变聊天记录：把最近几条对话画在牌面玻璃上（点伴侣开语音时用）
+  const drawPlaqueChatCanvas = (messages: Array<{ role: string; text: string }>, companionName: string) => {
+    const ctx = studyBoardCanvas.getContext('2d');
+    if (!ctx) return;
+    const W = studyBoardCanvas.width;
+    const H = studyBoardCanvas.height;
+    ctx.clearRect(0, 0, W, H);
+    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 0.40)' : 'rgba(5, 22, 42, 0.38)');
+    bgGrad.addColorStop(1, isPink ? 'rgba(62, 14, 38, 0.42)' : 'rgba(4, 18, 36, 0.40)');
+    drawRoundedRect(ctx, 18, 18, W - 36, H - 36, 44);
+    ctx.fillStyle = bgGrad;
+    ctx.fill();
+    drawRoundedRect(ctx, 26, 26, W - 52, H - 52, 40);
+    ctx.strokeStyle = isPink ? 'rgba(255, 190, 220, 0.68)' : 'rgba(186, 230, 253, 0.58)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = '800 64px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+    drawCrispText(ctx, `和${companionName || '伙伴'}聊天`, 92, 118, isPink ? '#ffe0ee' : '#fff0c4', 9);
+    ctx.strokeStyle = isPink ? 'rgba(255, 168, 206, 0.72)' : 'rgba(248, 223, 160, 0.66)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(92, 196);
+    ctx.lineTo(W - 92, 196);
+    ctx.stroke();
+
+    const wrapText = (text: string, maxWidth: number): string[] => {
+      const lines: string[] = [];
+      let line = '';
+      for (const ch of text) {
+        if (ctx.measureText(line + ch).width > maxWidth && line) {
+          lines.push(line);
+          line = ch;
+        } else line += ch;
+      }
+      if (line) lines.push(line);
+      return lines.slice(0, 3);
+    };
+
+    ctx.font = '600 52px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+    const recent = messages.slice(-5);
+    let y = 268;
+    if (recent.length === 0) {
+      ctx.textAlign = 'center';
+      drawCrispText(ctx, '点牌子上的伙伴，直接说话聊天', W / 2, H / 2, isPink ? '#ffc2de' : '#d8f3ff', 8);
+    }
+    for (const m of recent) {
+      const isUser = m.role === 'user';
+      const lines = wrapText(m.text, 1180);
+      const bubbleW = Math.min(1260, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 72);
+      const bubbleH = lines.length * 72 + 44;
+      if (y + bubbleH > H - 60) break;
+      const x = isUser ? W - 92 - bubbleW : 92;
+      drawRoundedRect(ctx, x, y, bubbleW, bubbleH, 36);
+      ctx.fillStyle = isUser ? 'rgba(56, 189, 248, 0.30)' : 'rgba(248, 223, 160, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = isUser ? 'rgba(125, 211, 252, 0.65)' : 'rgba(248, 223, 160, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      lines.forEach((l, i) => {
+        drawCrispText(ctx, l, x + 36, y + 58 + i * 72, '#ffffff', 7);
+      });
+      y += bubbleH + 28;
+    }
+    studyBoardTex.needsUpdate = true;
+  };
+
   const drawStudyBoardCanvas = (snapshot: DailyStudySnapshot) => {
     const ctx = studyBoardCanvas.getContext('2d');
     if (!ctx) return;
@@ -2330,7 +2401,10 @@ export function createParadiseArchitecture(
       ctx.stroke();
     }
 
-    // 2. Top Header Bar (Ultra-legible bold display lockup floating directly on glass)
+    // 牌子没聊天之前不显示任何字：只保留全息玻璃，聊天记录走点开后的聊天框
+    studyBoardTex.needsUpdate = true;
+    return;
+    // eslint-disable-next-line no-unreachable
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.font = '800 72px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
@@ -2671,6 +2745,7 @@ export function createParadiseArchitecture(
     aiCrownGroup,
     wettableMaterials,
     updateStudyBoard: drawStudyBoardCanvas,
+    updatePlaqueChat: drawPlaqueChatCanvas,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

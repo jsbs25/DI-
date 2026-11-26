@@ -1510,6 +1510,29 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     launch();
   }, [appendEntry, isZh, runCompanionTurnApi, speakFallbackReply, stopAllOutputImmediately]);
 
+  // 点牌子上的伴侣：直接开语音对话（头像在 HUD 里说话，牌面同步聊天记录）
+  useEffect(() => {
+    const onOpenVoice = () => {
+      void startLiveVoiceSession();
+    };
+    window.addEventListener('one-open-live-companion-voice', onOpenVoice);
+    return () => window.removeEventListener('one-open-live-companion-voice', onOpenVoice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 庭院里对话时，把最近几条同步到学习牌牌面上显示
+  useEffect(() => {
+    if (!isGardenHome) return;
+    const active = hudOpen || voiceActive;
+    window.dispatchEvent(new CustomEvent('one-plaque-chat', {
+      detail: {
+        active,
+        companionName: aiName,
+        messages: transcript.filter((t) => t.role !== 'action').slice(-5).map((t) => ({ role: t.role, text: t.text })),
+      },
+    }));
+  }, [isGardenHome, hudOpen, voiceActive, transcript, aiName]);
+
   // Start Gemini Live real-time full-duplex bidirectional voice session
   const startLiveVoiceSession = useCallback(async () => {
     stopVoiceSession();
