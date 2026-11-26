@@ -1416,12 +1416,19 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     // ------------------------------------------------------------------
     // 6. Multi-step Web Search -> Fetch -> Extract -> Synthesize
     // ------------------------------------------------------------------
+    const sharedUrlMatch = cleanPrompt.match(/https?:\/\/[^\s"'<>，。！？、）)]+/i);
+    const wantsFreshFacts =
+      /(?:最新|最近|今天|昨天|今年|目前|现在|新闻|行情|汇率|股价|比分|发布|上市|多少钱|几点|什么时候|天气)/.test(cleanPrompt) &&
+      /[？?]|多少|什么|怎么|哪|谁|吗|呢/.test(cleanPrompt);
     if (
       !isHypothetical &&
-      /(?:查一下|搜一下|网上查|全网搜索|研究一下|帮我调研|打开网页|打开浏览器|search\s+web|research\s+)/i.test(cleanPrompt)
+      (/(?:查一下|搜一下|网上查|全网搜索|研究一下|帮我调研|打开网页|打开浏览器|search\s+web|research\s+)/i.test(cleanPrompt) ||
+        Boolean(sharedUrlMatch) ||
+        wantsFreshFacts)
     ) {
       const q = cleanPrompt
         .replace(/(?:帮我|请|在浏览器里|上网|网上|全网|查一下|搜一下|搜索|研究一下|帮我调研|打开网页|打开浏览器|search\s+web|research)/gi, ' ')
+        .replace(/https?:\/\/[^\s"'<>，。！？、）)]+/gi, ' ')
         .trim() || cleanPrompt;
 
       let searchHits: any[] = [];
@@ -1440,13 +1447,14 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       });
 
       let extractedLead: { title?: string; url?: string; snippet?: string } | null = null;
-      if (searchHits[0]?.url) {
+      const leadUrl = sharedUrlMatch?.[0] || searchHits[0]?.url;
+      if (leadUrl) {
         try {
-          const doc = await deps.fetchAndExtract(searchHits[0].url);
+          const doc = await deps.fetchAndExtract(leadUrl);
           const bodyText = String(doc?.textContent || doc?.content || '').replace(/\s+/g, ' ').trim();
           extractedLead = {
-            title: doc?.title || searchHits[0].title,
-            url: searchHits[0].url,
+            title: doc?.title || searchHits[0]?.title,
+            url: leadUrl,
             snippet: bodyText.slice(0, 1200),
           };
           steps.push({

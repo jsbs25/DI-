@@ -443,6 +443,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   // 定制伴侣定时逗开心：气泡文案与说话动画
   const [cheerBubble, setCheerBubble] = useState<string | null>(null);
   const [cheerSpeaking, setCheerSpeaking] = useState(false);
+  const [isResearching, setIsResearching] = useState(false);
+  const researchingTimerRef = useRef<number | null>(null);
   const cheerIdxRef = useRef(0);
   const [showVoiceMenu, setShowVoiceMenu] = useState(false);
   const [mutedOutput, setMutedOutput] = useState(false);
@@ -541,7 +543,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   isMusicPlayingRef.current = isMusicPlaying;
   const isOnVenus = currentTab === 'venus';
   // 像真人一样：需要他聊天时坐下拿笔记本电脑、听歌时跳舞、学习时坐着用笔记本电脑陪学
-  const companionBehavior: 'normal' | 'studying' | 'dancing' = hudOpen
+  const companionBehavior: 'normal' | 'studying' | 'dancing' = isResearching
+    ? 'studying'
+    : hudOpen
     ? 'studying'
     : isMusicPlaying && currentTrack
       ? 'dancing'
@@ -1732,6 +1736,22 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         setEmotion(nextEmotion);
         if (typeof msg.intensity === 'number') setEmotionIntensity(msg.intensity);
         if (typeof msg.reason === 'string') setEmotionReason(msg.reason);
+        return;
+      }
+
+      if (msg.type === 'tool_activity' && msg.activity === 'web_research') {
+        // 查资料时伴侣拿电脑打字（studying 动作）；done 或超时自动恢复
+        if (msg.status === 'start') {
+          setIsResearching(true);
+          if (researchingTimerRef.current) window.clearTimeout(researchingTimerRef.current);
+          researchingTimerRef.current = window.setTimeout(() => setIsResearching(false), 20000);
+        } else {
+          setIsResearching(false);
+          if (researchingTimerRef.current) {
+            window.clearTimeout(researchingTimerRef.current);
+            researchingTimerRef.current = null;
+          }
+        }
         return;
       }
 

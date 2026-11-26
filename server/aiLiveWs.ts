@@ -35,6 +35,7 @@ import {
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
 import { answerWithLiveKnowledge } from './liveKnowledge.ts';
+import { fetchAndExtract, searchWebProviders } from './webFetcher.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
@@ -666,6 +667,55 @@ export function attachAiLiveWs(
                           name,
                           response: { ok: false, error: 'Empty query' },
                         });
+                      }
+                    } else if (name === 'web_research') {
+                      const q = String(args.query || '').trim();
+                      const directUrl = String(args.url || '').trim();
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start' });
+                      try {
+                        const research = await Promise.race([
+                          (async () => {
+                            if (/^https?:\/\//i.test(directUrl)) {
+                              const doc = await fetchAndExtract(directUrl);
+                              return {
+                                results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
+                                pageText: String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400),
+                                pageTitle: doc.title,
+                              };
+                            }
+                            const hits = await searchWebProviders(q, 5, lang === 'zh' ? 'zh' : 'en');
+                            let pageText = '';
+                            let pageTitle = '';
+                            if (hits[0]?.url) {
+                              try {
+                                const doc = await fetchAndExtract(hits[0].url);
+                                pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
+                                pageTitle = doc.title || hits[0].title;
+                              } catch {}
+                            }
+                            return {
+                              results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url, snippet: h.snippet })),
+                              pageText,
+                              pageTitle,
+                            };
+                          })(),
+                          new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
+                        ]);
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: research
+                            ? { ok: true, ...research }
+                            : { ok: false, error: 'Web research timed out; answer from general knowledge and say you could not verify online.' },
+                        });
+                      } catch {
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: { ok: false, error: 'Web research failed; answer from general knowledge and say you could not verify online.' },
+                        });
+                      } finally {
+                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
                       }
                     } else if (name) {
                       clientCalls.push({ id: call.id, name, args });
