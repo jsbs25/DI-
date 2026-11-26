@@ -2062,8 +2062,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   };
 
   const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    // 固定坐在学习成绩牌上，不再拖动（点击仍可打开聊天）
-    return;
+    // 悬浮 AI 可拖动到任意位置（语言中心/图书馆等页面不占位置），点按仍打开聊天
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
