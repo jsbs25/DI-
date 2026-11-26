@@ -4,6 +4,16 @@
 // 活体动画（呼吸/蹦跳/走路摇晃/说话弹跳）在 CompanionAvatar 里，换装图在 companionLife 里懒加载。
 import xiaoxiaoB64 from '../../assets/companions/xiaoxiao.b64.txt?raw';
 import chengchengB64 from '../../assets/companions/chengcheng.b64.txt?raw';
+import xiaoxiaoNeutralB64 from '../../assets/companions/xiaoxiao-neutral.b64.txt?raw';
+import xiaoxiaoBlinkB64 from '../../assets/companions/xiaoxiao-blink.b64.txt?raw';
+import xiaoxiaoTalkB64 from '../../assets/companions/xiaoxiao-talk.b64.txt?raw';
+import xiaoxiaoWaveB64 from '../../assets/companions/xiaoxiao-wave.b64.txt?raw';
+import chengchengNeutralB64 from '../../assets/companions/chengcheng-neutral.b64.txt?raw';
+import chengchengBlinkB64 from '../../assets/companions/chengcheng-blink.b64.txt?raw';
+import chengchengTalkB64 from '../../assets/companions/chengcheng-talk.b64.txt?raw';
+import chengchengWaveB64 from '../../assets/companions/chengcheng-wave.b64.txt?raw';
+
+const png = (b64: string) => `data:image/png;base64,${b64.trim()}`;
 
 export interface CompanionEdition {
   id: 'xiaoxiao' | 'chengcheng';
@@ -15,6 +25,13 @@ export interface CompanionEdition {
   taglineEn: string;
   voiceName: string;
   avatarSrc: string;
+  // 分层活体动画用的表情/动作帧（常态脸、眨眼、说话、挥手），调皮眨眼吐舌帧就是 avatarSrc 本身
+  faceSrcs: {
+    neutral: string;
+    blink: string;
+    talk: string;
+    wave: string;
+  };
   theme: {
     from: string;
     to: string;
@@ -36,7 +53,13 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     taglineZh: '沙金色头发的小女孩，陪你读书学语言',
     taglineEn: 'Sandy-gold hair, here to read and learn with you',
     voiceName: 'Zephyr',
-    avatarSrc: `data:image/png;base64,${xiaoxiaoB64.trim()}`,
+    avatarSrc: png(xiaoxiaoB64),
+    faceSrcs: {
+      neutral: png(xiaoxiaoNeutralB64),
+      blink: png(xiaoxiaoBlinkB64),
+      talk: png(xiaoxiaoTalkB64),
+      wave: png(xiaoxiaoWaveB64),
+    },
     theme: {
       from: '#E8C88A',
       to: '#F6C6D8',
@@ -69,7 +92,13 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     taglineZh: '胖胖的小男孩，陪你打卡、听音乐、玩游戏',
     taglineEn: 'Chubby and cheerful, here for check-ins, music and games',
     voiceName: 'Puck',
-    avatarSrc: `data:image/png;base64,${chengchengB64.trim()}`,
+    avatarSrc: png(chengchengB64),
+    faceSrcs: {
+      neutral: png(chengchengNeutralB64),
+      blink: png(chengchengBlinkB64),
+      talk: png(chengchengTalkB64),
+      wave: png(chengchengWaveB64),
+    },
     theme: {
       from: '#F2C14E',
       to: '#8FC97F',
