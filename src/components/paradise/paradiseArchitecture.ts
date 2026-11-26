@@ -2325,8 +2325,8 @@ export function createParadiseArchitecture(
       return lines.slice(0, 3);
     };
 
-    ctx.font = '600 52px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    const recent = messages.slice(-5);
+    ctx.font = '700 68px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+    const recent = messages.slice(-4);
     let y = 268;
     if (recent.length === 0) {
       ctx.textAlign = 'center';
@@ -2334,9 +2334,9 @@ export function createParadiseArchitecture(
     }
     for (const m of recent) {
       const isUser = m.role === 'user';
-      const lines = wrapText(m.text, 1180);
-      const bubbleW = Math.min(1260, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 72);
-      const bubbleH = lines.length * 72 + 44;
+      const lines = wrapText(m.text, 1240);
+      const bubbleW = Math.min(1330, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 80);
+      const bubbleH = lines.length * 92 + 52;
       if (y + bubbleH > H - 60) break;
       const x = isUser ? W - 92 - bubbleW : 92;
       drawRoundedRect(ctx, x, y, bubbleW, bubbleH, 36);
@@ -2347,7 +2347,7 @@ export function createParadiseArchitecture(
       ctx.stroke();
       ctx.textAlign = 'left';
       lines.forEach((l, i) => {
-        drawCrispText(ctx, l, x + 36, y + 58 + i * 72, '#ffffff', 7);
+        drawCrispText(ctx, l, x + 40, y + 72 + i * 92, '#ffffff', 8);
       });
       y += bubbleH + 28;
     }

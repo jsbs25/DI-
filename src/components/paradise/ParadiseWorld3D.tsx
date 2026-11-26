@@ -1214,30 +1214,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           el.style.opacity = '1';
           el.style.pointerEvents = 'auto';
         }
-        // 悬浮 AI 伴侣坐在每日学习成绩牌子屋顶上（投影跟随）
-        const pcEl = plaqueCompanionRef.current;
-        if (pcEl) {
-          tmpKeyWorld.set(0.0, 4.95, 8.2);
-          tmpKeyWorld.project(camera);
-          if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
-            pcEl.style.opacity = '0';
-            pcEl.style.pointerEvents = 'none';
-          } else {
-            const rawX = (tmpKeyWorld.x * 0.5 + 0.5) * vw;
-            const rawY = (-tmpKeyWorld.y * 0.5 + 0.5) * vh;
-            const inFrame = rawX > -20 && rawX < vw + 20 && rawY > topEdge - 24 && rawY < botEdge + 24;
-            if (!inFrame) {
-              pcEl.style.opacity = '0';
-              pcEl.style.pointerEvents = 'none';
-            } else {
-              const clampedX = Math.max(padX, Math.min(vw - padX, rawX));
-              const clampedY = Math.max(topEdge, Math.min(botEdge, rawY));
-              pcEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, -100%)`;
-              pcEl.style.opacity = '1';
-              pcEl.style.pointerEvents = 'auto';
-            }
-          }
-        }
+
       }
 
       // Persist state continuously in case quality tier is switched seamlessly
@@ -1685,7 +1662,6 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-label={isZh ? '庭院空间锚点' : 'Courtyard Spatial Anchors'}>
           {SPATIAL_ANCHORS.map((anchor) => {
             // 有伴侣时，「每日学习成绩」牌子位置改放伴侣圆圈，不再显示文字牌
-            if (anchor.id === 'study-board' && plaqueCompanion) return null;
             const label = lang === 'ar' ? anchor.ar : lang === 'en' ? anchor.en : anchor.zh;
             const isStudyBoard = anchor.id === 'study-board';
             return (
@@ -1713,34 +1689,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               </button>
             );
           })}
-          {plaqueCompanion && (
-            <button
-              ref={plaqueCompanionRef}
-              type="button"
-              onClick={() => {
-                // 点伴侣：镜头稍微靠近牌子（不弹学习面板），直接开语音对话，牌面变聊天记录
-                const board = SPATIAL_ANCHORS.find((a) => a.id === 'study-board');
-                if (board) {
-                  const el = stageRef.current;
-                  const aspect = el && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : window.innerWidth / Math.max(1, window.innerHeight);
-                  const { distScale } = getResponsiveCameraConfig(aspect);
-                  const look = new THREE.Vector3(...board.camTarget);
-                  const pos = new THREE.Vector3(...board.camPos);
-                  pos.sub(look).multiplyScalar(distScale).add(look);
-                  cameraMoveRef.current.targetPos.copy(pos);
-                  cameraMoveRef.current.targetLook.copy(look);
-                  cameraMoveRef.current.active = true;
-                }
-                window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'));
-              }}
-              style={{ opacity: 0 }}
-              className="pointer-events-none absolute left-0 top-0 cursor-pointer transition-[opacity] duration-200 active:scale-[0.96]"
-              aria-label={isZh ? `和${plaqueCompanion.name}聊天` : `Chat with ${plaqueCompanion.nameEn}`}
-              title={isZh ? `点我和${plaqueCompanion.name}聊天` : `Tap to chat with ${plaqueCompanion.nameEn}`}
-            >
-              <CompanionAvatar edition={plaqueCompanion} size={70} />
-            </button>
-          )}
+
         </div>
       )}
 
