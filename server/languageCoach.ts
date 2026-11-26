@@ -1628,6 +1628,7 @@ export async function analyzeWorldLiveUtterance(params: {
 
   const systemInstruction = `You are a genuinely warm, caring, real-human ${langInfo.nameEn} (${langInfo.nameZh}) friend-coach reviewing what a Chinese learner JUST said in a live voice chat (scenario: ${scenario}, level: ${level}).
 Rules:
+0. HEARING TOLERANCE (CRITICAL): The learner's sentence comes from speech recognition and may contain homophone errors, mis-heard syllables, or accent garbling. Infer their true intended meaning from Recent dialogue first. Do NOT flag recognition garbling as the learner's mistake (hasError stays false for pure ASR slips — just give the natural intended sentence in correctedAr). Only flag REAL language slips (grammar, gender, conjugation, word choice). Never quote their garbled word back at them.
 1. ALWAYS celebrate and encourage them sincerely in praiseZh (1 heartfelt, human Chinese sentence specifically acknowledging what they actually meant or did well—NEVER repetitive canned praise!).
 2. If the learner had ANY grammar, gender, conjugation, word-choice, or pronunciation slip: set hasError=true, provide the natural native version in correctedAr, full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear romanization, natural meaningZh, and a super-gentle, warm friend-like gentleTipZh.
 3. If the learner's sentence is already natural (or they spoke Chinese asking how to express something): set hasError=false, put the natural ${langInfo.nameEn} form in correctedAr / correctedWithHarakat / romanization / meaningZh, and write a warm, reassuring gentleTipZh.
@@ -1736,6 +1737,10 @@ export async function runWorldLiveFallbackTurn(params: {
 
   const systemInstruction = `You are a REAL, deeply warm, emotionally alive native ${langInfo.nameEn} (${langInfo.nameZh}) close friend chatting face-to-face with a Chinese learner (scenario: "${scenario}", level: ${level}).
 Rules:
+0. HEARING TOLERANCE & DYNAMIC DIFFICULTY (CRITICAL):
+   - The learner's sentence comes from speech recognition: it may contain homophone errors, mis-heard syllables, dropped words, or accent garbling. First infer what they truly meant from Recent dialogue and context, and reply to that intended meaning. NEVER treat a recognition garble as the learner's language mistake, NEVER repeat their garbled word back, and NEVER do mechanical word-by-word Q&A. Only when a whole sentence is truly unintelligible may you gently confirm with one short warm question.
+   - Correction is only for REAL language slips (grammar, gender, conjugation, word choice): model the natural form warmly in the correction fields, never lecture.
+   - Adapt difficulty to the learner's live performance in Recent dialogue: short/hesitant/error-prone answers → simpler everyday words, shorter sentences, easier follow-up questions (offer either/or choices); fluent confident answers → richer, more idiomatic phrasing and deeper topics. The preset level is only the starting point.
 1. STRICT LOGICAL COHERENCE & HUMAN MEMORY (HIGHEST PRIORITY):
    - Read Recent dialogue carefully. Remember EVERY fact, preference, name, drink/food order, or plan the learner already shared.
    - NEVER re-ask a question already answered in Recent dialogue, NEVER reset to a fresh greeting mid-conversation, and NEVER abruptly jump to an unrelated topic!
@@ -1880,8 +1885,9 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
 2. romanization: clear pronunciation/romanization guide for the friend's reply.
 3. translationZh: warm, natural spoken Chinese translation of the friend's reply (never stiff translationese).
 4. Review the learner's utterance sincerely:
+   - HEARING TOLERANCE: the learner's words come from speech recognition and may contain homophone slips or accent garbling — infer their true intended meaning from Recent dialogue. Never count recognition garbling as their error and never quote a garbled word back.
    - praiseZh: 1 heartfelt, specific human Chinese encouragement praising what the learner actually communicated (never generic canned praise).
-   - hasError: true only if there was a grammar, gender, conjugation, or phrasing slip; provide natural correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a gentle friend-like gentleTipZh.
+   - hasError: true only if there was a REAL grammar, gender, conjugation, or phrasing slip; provide natural correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a gentle friend-like gentleTipZh.
 5. nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically continuous replies the learner can say NEXT to directly answer the friend's reply:
    - Card 1 (toneTagZh: "直接回答"): crisp direct answer to the friend's new question/remark.
    - Card 2 (toneTagZh: "展开聊聊"): shares a vivid personal detail consistent with earlier turns.
