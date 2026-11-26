@@ -4401,9 +4401,14 @@ async function buildTextResearchContext(promptText: string): Promise<{ context: 
         let pageTitle = '';
         if (hits[0]?.url) {
           try {
-            const doc = await fetchAndExtract(hits[0].url);
-            pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
-            pageTitle = doc.title || hits[0].title;
+            const doc = await Promise.race([
+              fetchAndExtract(hits[0].url),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+            ]);
+            if (doc) {
+              pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
+              pageTitle = doc.title || hits[0].title;
+            }
           } catch {}
         }
         return {
@@ -4412,7 +4417,7 @@ async function buildTextResearchContext(promptText: string): Promise<{ context: 
           pageTitle,
         };
       })(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 14000)),
     ]);
     if (!research || (research.results.length === 0 && !research.pageText)) return empty;
     return {
@@ -5742,7 +5747,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
           role: h.role === 'assistant' ? 'model' : 'user',
           parts: [{ text: h.content }],
         })),
-        { role: 'user', parts: [{ text: cleanPrompt }] },
+        { role: 'user', parts: [{ text: companionResearchContext ? `${cleanPrompt}\n\n${companionResearchContext}` : cleanPrompt }] },
       ];
 
       const callModel = async (modelName: string) => {
@@ -5925,7 +5930,9 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     let extractedTools: Array<{ name: string; args: Record<string, unknown> }> = [];
 
     let routerAttempted = false;
-    if (detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion) {
+    // 已经上网查到资料时，不走"正在用浏览器搜索"的即时回复，要让模型根据查到的结果真正回答
+    const hasResearchAnswer = Boolean(companionResearchContext) && detTools.some((t) => t.name === 'browser_and_search');
+    if (!hasResearchAnswer && detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion) {
       replyText = instantReply;
       activeModel = 'one-instant-companion';
     } else if (oneAiRouter.hasAnyUsableEngine()) {
@@ -6187,7 +6194,8 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     );
 
     // 3. Instant crisp single UI action fast-path (<2ms)
-    if (detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion && cleanPrompt.length <= 24) {
+    const hasStreamResearchAnswer = Boolean(streamResearchContext) && detTools.some((t) => t.name === 'browser_and_search');
+    if (!hasStreamResearchAnswer && detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion && cleanPrompt.length <= 24) {
       return finalizeStream({
         model: 'one-instant-companion',
         reply: instantReply,
