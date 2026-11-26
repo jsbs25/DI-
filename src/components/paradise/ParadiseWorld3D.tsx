@@ -668,17 +668,17 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         c.getHSL(hsl);
         const metal = typeof mat.metalness === 'number' ? mat.metalness : 0;
         if (metal > 0.7) {
-          c.setHSL(0.11, 0.5, 0.7); // 金属件 -> 柔金
+          c.setHSL(0.11, 0.5, 0.66); // 金属件 -> 柔金
         } else if (hsl.l < 0.3 && hsl.h > 0.5) {
-          c.setHSL(0.96, 0.48, 0.74); // 深色瓦屋顶 -> 柔和粉瓦
+          c.setHSL(0.96, 0.58, 0.58); // 深色瓦屋顶 -> 柔和粉瓦（加深，避免被贴图冲成白色）
         } else if (hsl.l > 0.78) {
-          c.setHSL(0.09, 0.3, 0.93); // 浅色墙面 -> 奶白
+          c.setHSL(0.09, 0.32, 0.87); // 浅色墙面 -> 奶白
         } else if (hsl.h > 0.02 && hsl.h < 0.13 && hsl.s > 0.15) {
-          c.setHSL(0.07, 0.42, Math.min(0.52, hsl.l + 0.14)); // 木作 -> 暖原木
+          c.setHSL(0.07, 0.45, Math.min(0.55, hsl.l + 0.2)); // 木作 -> 暖原木
         } else if (hsl.s < 0.16) {
-          c.setHSL(0.08, 0.14, Math.min(0.8, hsl.l + 0.08)); // 石材 -> 暖浅灰
+          c.setHSL(0.08, 0.14, Math.min(0.76, hsl.l + 0.08)); // 石材 -> 暖浅灰
         } else {
-          c.setHSL(0.95, Math.min(0.4, hsl.s * 0.55), hsl.l); // 其余 -> 轻粉点缀
+          c.setHSL(0.95, Math.min(0.45, hsl.s * 0.6), hsl.l); // 其余 -> 轻粉点缀
         }
         // 灯笼/窗光：冷青光改为暖粉白光
         if (mat.emissive && mat.emissive.isColor && mat.emissiveIntensity > 0) {
