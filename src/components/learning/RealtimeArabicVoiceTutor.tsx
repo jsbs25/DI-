@@ -345,6 +345,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
   const [level, setLevel] = useState<TutorLevel>('beginner');
   const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice') || 'Kore'; } catch { return 'Kore'; } });
+  // 始终持有最新选中的声音，避免各 useCallback 闭包捕获到初始值（曾导致选了低沉男声仍是女声）
+  const tutorVoiceRef = useRef<string>(tutorVoice);
+  useEffect(() => { tutorVoiceRef.current = tutorVoice; }, [tutorVoice]);
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [liveMode, setLiveMode] = useState<'gemini_live' | 'fallback_voice'>('gemini_live');
   const [notice, setNotice] = useState<string>('');
@@ -464,7 +467,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         lang: overrideLang || targetLangCode,
         module: 'language',
         emotion: 'warm_tutor',
-        voiceName: tutorVoice,
+        voiceName: tutorVoiceRef.current,
       });
     },
     [targetLangCode]
@@ -1060,7 +1063,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             lang: targetLangCode,
             module: 'language',
             emotion: 'warm_tutor',
-            voiceName: tutorVoice,
+            voiceName: tutorVoiceRef.current,
             onEnd: () => {
               setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
             },
@@ -1205,7 +1208,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             lang: targetLangCode,
             module: 'language',
             emotion: 'warm_tutor',
-            voiceName: tutorVoice,
+            voiceName: tutorVoiceRef.current,
             onEnd: () => {
               setStatus(activeSessionRef.current ? 'fallback_ready' : 'idle');
             },
@@ -1337,7 +1340,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 scenario: scenario.labelZh,
                 level,
                 history: recentHistory,
-                voiceName: tutorVoice,
+                voiceName: tutorVoiceRef.current,
               })
             );
           } catch {}
@@ -1412,7 +1415,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               level,
               history: recentHistory,
               previousSuggestions,
-              voiceName: tutorVoice,
+              voiceName: tutorVoiceRef.current,
             })
           );
           return;
@@ -1670,7 +1673,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           type: 'init',
           sessionMode: 'world-tutor',
           tutorLang: langPreset.code,
-          voiceName: tutorVoice,
+          voiceName: tutorVoiceRef.current,
           tutorScenario: scenario.labelZh,
           tutorLevel: level,
           lang: langPreset.code,
@@ -2022,7 +2025,27 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 <span className="opacity-70">声音</span>
                 <select
                   value={tutorVoice}
-                  onChange={(e) => { setTutorVoice(e.target.value); try { localStorage.setItem('eo-tutor-voice', e.target.value); } catch {} }}
+                  onChange={(e) => {
+                    const nextVoice = e.target.value;
+                    setTutorVoice(nextVoice);
+                    tutorVoiceRef.current = nextVoice;
+                    try { localStorage.setItem('eo-tutor-voice', nextVoice); } catch {}
+                    // 实时会话进行中换声：重新 init，让服务端用新声音重连 Gemini Live
+                    const liveWs = wsRef.current;
+                    if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {
+                      try {
+                        liveWs.send(JSON.stringify({
+                          type: 'init',
+                          sessionMode: 'world-tutor',
+                          tutorLang: langPreset.code,
+                          voiceName: nextVoice,
+                          tutorScenario: scenario.labelZh,
+                          tutorLevel: level,
+                          lang: langPreset.code,
+                        }));
+                      } catch {}
+                    }
+                  }}
                   className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-3 py-1.5 text-sm"
                 >
                   <option value="Kore">温柔女声</option>

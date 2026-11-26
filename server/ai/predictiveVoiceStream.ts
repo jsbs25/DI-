@@ -586,6 +586,7 @@ export function createPredictiveTutorController(
     if (
       activeSpeculation &&
       activeSpeculation.targetLang === targetLang &&
+      activeSpeculation.voiceName === voiceName &&
       Date.now() - activeSpeculation.startedAt < 18_000
     ) {
       const sim = computeDraftSimilarity(activeSpeculation.draftText, draft);
@@ -631,6 +632,7 @@ export function createPredictiveTutorController(
     if (
       activeSpeculation &&
       activeSpeculation.targetLang === targetLang &&
+      activeSpeculation.voiceName === voiceName &&
       !activeSpeculation.error &&
       Date.now() - activeSpeculation.startedAt < 20_000
     ) {
