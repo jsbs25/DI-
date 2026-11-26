@@ -4383,7 +4383,7 @@ async function buildTextResearchContext(promptText: string): Promise<{ context: 
   const urlMatch = promptText.match(/https?:\/\/[^\s"'<>，。]+/i);
   const wantsResearch =
     Boolean(urlMatch) ||
-    /(查一下|查一查|搜一下|搜索|上网|打开浏览器|浏览器|最新|新闻|今天|现在.*(价格|多少钱|天气)|帮我找|找一下|看看这个链接|这个链接)/.test(promptText);
+    /(查一下|查一查|帮我查|搜一下|帮我搜|搜索|上网|打开浏览器|浏览器|最新|新闻|今天|现在.*(价格|多少钱|天气)|帮我找|找一下|看看这个链接|这个链接|在哪里打开|在哪打开|你查|查查|搜搜)/.test(promptText);
   if (!wantsResearch) return empty;
   try {
     const research = await Promise.race([
@@ -6249,7 +6249,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
           role: h.role === 'assistant' ? 'model' : 'user',
           parts: [{ text: h.content }],
         })),
-        { role: 'user', parts: [{ text: cleanPrompt }] },
+        { role: 'user', parts: [{ text: streamResearchContext ? `${cleanPrompt}\n\n${streamResearchContext}` : cleanPrompt }] },
       ];
 
       const needsDeeperThinking =
