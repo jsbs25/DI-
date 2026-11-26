@@ -33,10 +33,113 @@ interface DailyStudyPlaqueProps {
   lang: Language;
   onSelectTab: (tab: string) => void;
   onOpenBook?: (bookId: string) => void;
+  // 点牌子上的伴侣打开时：牌子面板变成和伴侣的聊天框
+  chatMode?: boolean;
+  companionName?: string;
 }
 
 const HALO = '[text-shadow:0_1px_10px_rgba(2,10,22,0.92),0_0_2px_rgba(2,10,22,0.95)]';
 const HALO_SOFT = '[text-shadow:0_1px_8px_rgba(2,10,22,0.88)]';
+
+interface PlaqueChatMsg { role: 'user' | 'assistant'; content: string }
+
+const PlaqueChat: React.FC<{ isZh: boolean; companionName?: string; onClose: () => void }> = ({ isZh, companionName, onClose }) => {
+  const [messages, setMessages] = useState<PlaqueChatMsg[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, sending]);
+
+  const send = async () => {
+    const text = input.trim();
+    if (!text || sending) return;
+    setInput('');
+    const history = [...messages];
+    setMessages((prev) => [...prev, { role: 'user', content: text }]);
+    setSending(true);
+    try {
+      const res = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: text, history, mode: 'general', channel: 'plaque-chat' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const reply = String(data?.reply || data?.message?.content || '').trim();
+      setMessages((prev) => [...prev, { role: 'assistant', content: reply || (isZh ? '我刚刚没听清，你再说一遍？' : 'Sorry, please say that again.') }]);
+    } catch {
+      setMessages((prev) => [...prev, { role: 'assistant', content: isZh ? '网络有点卡，再试一次吧。' : 'Network hiccup, please retry.' }]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isZh ? '和伴侣聊天' : 'Chat with companion'}
+      className="fixed inset-0 z-[72] flex items-end justify-center bg-[#020a18]/[0.06] p-3 sm:items-center sm:p-6"
+      onClick={onClose}
+    >
+      <section
+        onClick={(e) => e.stopPropagation()}
+        className="relative flex max-h-[min(86dvh,760px)] w-full max-w-[680px] flex-col overflow-hidden rounded-[26px] border border-sky-200/35 bg-gradient-to-br from-[#061c36]/[0.32] via-[#041428]/[0.24] to-[#061d38]/[0.32] text-white shadow-[0_24px_80px_rgba(2,10,24,0.32),0_0_42px_rgba(125,211,252,0.14),inset_0_1px_0_rgba(255,255,255,0.48)] backdrop-blur-[9px]"
+        style={{ WebkitBackdropFilter: 'blur(9px)' }}
+      >
+        <div className="relative flex items-center justify-between gap-3 border-b border-white/20 px-6 py-4">
+          <div className={`text-sm font-semibold text-[#fff0c4] ${HALO_SOFT}`}>
+            {isZh ? `和${companionName || '伙伴'}聊天` : `Chat with ${companionName || 'companion'}`}
+          </div>
+          <button type="button" onClick={onClose} aria-label={isZh ? '关闭' : 'Close'} className="rounded-full border border-white/25 p-1.5 text-white/85 transition hover:bg-white/10 cursor-pointer">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div ref={listRef} className="min-h-[240px] flex-1 space-y-3 overflow-y-auto px-5 py-4">
+          {messages.length === 0 && (
+            <p className={`text-center text-sm text-sky-50/80 ${HALO_SOFT}`}>
+              {isZh ? `你好呀，我是${companionName || '你的伙伴'}，想聊什么都可以哦。` : 'Hi! Ask me anything.'}
+            </p>
+          )}
+          {messages.map((m, i) => (
+            <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div className={`max-w-[82%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-[1.8] ${m.role === 'user' ? 'bg-sky-500/70 text-white' : 'bg-white/12 text-sky-50 border border-white/15'}`}>
+                {m.content}
+              </div>
+            </div>
+          ))}
+          {sending && (
+            <div className="flex justify-start">
+              <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-white/12 px-3.5 py-2.5 text-sm text-sky-50/85">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {isZh ? '正在想…' : 'Thinking…'}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-2 border-t border-white/20 px-4 py-3">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void send(); }}
+            placeholder={isZh ? '想说什么？' : 'Type a message…'}
+            className="h-11 flex-1 rounded-xl border border-white/25 bg-white/10 px-3.5 text-sm text-white outline-none placeholder:text-sky-100/50"
+          />
+          <button
+            type="button"
+            onClick={() => void send()}
+            disabled={sending || !input.trim()}
+            className="h-11 shrink-0 rounded-xl bg-sky-500 px-5 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50 cursor-pointer"
+          >
+            {isZh ? '发送' : 'Send'}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+};
 
 export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
   open,
@@ -44,6 +147,8 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
   lang,
   onSelectTab,
   onOpenBook,
+  chatMode,
+  companionName,
 }) => {
   const isZh = lang !== 'en';
   const [showArchive, setShowArchive] = useState(false);
@@ -278,6 +383,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
   };
 
   if (!open) return null;
+  if (chatMode) return <PlaqueChat isZh={isZh} companionName={companionName} onClose={onClose} />;
 
   const ringRadius = 46;
   const ringCircumference = 2 * Math.PI * ringRadius;

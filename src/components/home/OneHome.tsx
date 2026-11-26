@@ -82,6 +82,8 @@ export const OneHome: React.FC<Props> = ({
         lang={lang}
         onSelectTab={onSelectTab}
         onOpenBook={onOpenBook}
+        chatMode={Boolean(plaqueCompanion)}
+        companionName={plaqueCompanion?.name}
       />
       {!immersive && (
         <HomeBottomNav

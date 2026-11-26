@@ -1217,7 +1217,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         // 悬浮 AI 伴侣坐在每日学习成绩牌子屋顶上（投影跟随）
         const pcEl = plaqueCompanionRef.current;
         if (pcEl) {
-          tmpKeyWorld.set(0.0, 6.05, 8.2);
+          tmpKeyWorld.set(0.0, 5.7, 8.2);
           tmpKeyWorld.project(camera);
           if (tmpKeyWorld.z > 1 || tmpKeyWorld.z < -1) {
             pcEl.style.opacity = '0';
@@ -1668,6 +1668,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       {webglReady && !contextLost && !immersive && (
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-label={isZh ? '庭院空间锚点' : 'Courtyard Spatial Anchors'}>
           {SPATIAL_ANCHORS.map((anchor) => {
+            // 有伴侣时，「每日学习成绩」牌子位置改放伴侣圆圈，不再显示文字牌
+            if (anchor.id === 'study-board' && plaqueCompanion) return null;
             const label = lang === 'ar' ? anchor.ar : lang === 'en' ? anchor.en : anchor.zh;
             const isStudyBoard = anchor.id === 'study-board';
             return (
@@ -1699,13 +1701,18 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
             <button
               ref={plaqueCompanionRef}
               type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('one-open-live-companion'))}
+              onClick={() => {
+                // 点伴侣：镜头稍微靠近牌子，牌子面板打开变成聊天框
+                const board = SPATIAL_ANCHORS.find((a) => a.id === 'study-board');
+                if (board) handleSpatialAnchorClick(board);
+                else onOpenStudyBoardRef.current?.();
+              }}
               style={{ opacity: 0 }}
               className="pointer-events-none absolute left-0 top-0 cursor-pointer transition-[opacity] duration-200 active:scale-[0.96]"
               aria-label={isZh ? `和${plaqueCompanion.name}聊天` : `Chat with ${plaqueCompanion.nameEn}`}
               title={isZh ? `点我和${plaqueCompanion.name}聊天` : `Tap to chat with ${plaqueCompanion.nameEn}`}
             >
-              <CompanionAvatar edition={plaqueCompanion} size={76} frameless />
+              <CompanionAvatar edition={plaqueCompanion} size={88} />
             </button>
           )}
         </div>
