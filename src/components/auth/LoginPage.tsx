@@ -18,6 +18,8 @@ import { PWAInstallButton } from '../layout/PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
+import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { getCompanionEdition } from '../ai/companionEditions.ts';
 
 interface LoginPageProps {
   lang: Language;
@@ -75,6 +77,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [fixedPassword, setFixedPassword] = useState('');
   const [needFixedPassword, setNeedFixedPassword] = useState(false);
   const [welcomePhrases, setWelcomePhrases] = useState<string[] | null>(null);
+  const [enteringLayer, setEnteringLayer] = useState(false);
   const [pendingAuth, setPendingAuth] = useState<{ user: User; token: string } | null>(null);
   const [phraseIdx, setPhraseIdx] = useState(0);
 
@@ -1381,10 +1384,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <button
               type="button"
               onClick={() => {
-                const auth = pendingAuth;
                 setWelcomePhrases(null);
-                setPendingAuth(null);
-                if (auth) completeWithTransition(auth.user, auth.token);
+                setEnteringLayer(true);
+                window.setTimeout(() => {
+                  const auth = pendingAuth;
+                  setEnteringLayer(false);
+                  setPendingAuth(null);
+                  if (auth) completeWithTransition(auth.user, auth.token);
+                }, 1800);
               }}
               className="relative inline-flex h-12 items-center gap-2 rounded-full px-8 text-[15px] font-semibold transition hover:brightness-110 cursor-pointer"
               style={{
@@ -1407,6 +1414,59 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </button>
           </div>
         )}
+
+        {enteringLayer && pendingAuth && (() => {
+          const edition = getCompanionEdition(pendingAuth.user.memberNumber || '');
+          return (
+            <div
+              className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-hidden px-6 text-center"
+              style={{
+                background: isRomanticWelcome
+                  ? 'radial-gradient(ellipse 90% 60% at 50% 42%, rgba(255,150,180,0.32), transparent 62%), linear-gradient(165deg, #2b0f1e 0%, #571d3d 55%, #8a3358 100%)'
+                  : 'radial-gradient(ellipse 90% 60% at 50% 42%, rgba(232,200,138,0.28), transparent 62%), linear-gradient(165deg, #071a1c 0%, #123a3a 55%, #1a4442 100%)',
+              }}
+            >
+              <style>{`
+                @keyframes eoLayerRing { 0% { transform: scale(0.55); opacity: 0.85; } 100% { transform: scale(1.9); opacity: 0; } }
+                @keyframes eoLayerIn { 0% { opacity: 0; transform: scale(0.8); } 100% { opacity: 1; transform: scale(1); } }
+                @media (prefers-reduced-motion: reduce) { .eo-layer-anim { animation: none !important; } }
+              `}</style>
+              <div className="relative flex items-center justify-center">
+                {[0, 1, 2].map((i) => (
+                  <span
+                    key={i}
+                    aria-hidden
+                    className="eo-layer-anim pointer-events-none absolute rounded-full border-2"
+                    style={{
+                      width: 150, height: 150,
+                      borderColor: edition ? edition.theme.ring : 'rgba(255,255,255,0.4)',
+                      animation: `eoLayerRing 1.8s ease-out ${i * 0.45}s infinite`,
+                    }}
+                  />
+                ))}
+                <div className="eo-layer-anim" style={{ animation: 'eoLayerIn 0.6s ease-out both' }}>
+                  {edition ? (
+                    <CompanionAvatar edition={edition} size={128} phase="speaking" />
+                  ) : (
+                    <div className="flex h-32 w-32 items-center justify-center rounded-full bg-white/10 text-4xl text-white">ONE</div>
+                  )}
+                </div>
+              </div>
+              <div
+                className="text-[22px] font-semibold tracking-[0.18em]"
+                style={{
+                  fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif',
+                  color: isRomanticWelcome ? '#fff1f4' : '#fdf6e3',
+                  textShadow: isRomanticWelcome ? '0 0 24px rgba(255,150,180,0.55)' : '0 0 24px rgba(240,205,140,0.5)',
+                }}
+              >
+                {edition
+                  ? L(`正在进入${edition.name}的庭院…`, `Entering ${edition.nameEn}'s garden…`)
+                  : L('正在进入庭院…', 'Entering the garden…')}
+              </div>
+            </div>
+          );
+        })()}
 
         {onOpenBrand && (
           <div className="mt-5 flex justify-center">

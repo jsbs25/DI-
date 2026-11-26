@@ -411,6 +411,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [voiceActive, setVoiceActive] = useState(false);
   const [hudOpen, setHudOpen] = useState(false);
+  const hudOpenRef = useRef(false);
+  hudOpenRef.current = hudOpen;
+  // 定制伴侣定时逗开心：气泡文案与说话动画
+  const [cheerBubble, setCheerBubble] = useState<string | null>(null);
+  const [cheerSpeaking, setCheerSpeaking] = useState(false);
+  const cheerIdxRef = useRef(0);
   const [showVoiceMenu, setShowVoiceMenu] = useState(false);
   const [mutedOutput, setMutedOutput] = useState(false);
   const [liveModeEngine, setLiveModeEngine] = useState<'gemini-live' | 'companion-api'>('gemini-live');
@@ -1778,6 +1784,43 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   }, [voiceActive, hudOpen]);
 
   // Send text prompt (works in Live WS mode OR Companion HTTP mode; interrupts audio immediately!)
+  // 定制伴侣：学习时定时逗对方开心（面板开着就说话，关着就冒气泡）
+  useEffect(() => {
+    if (!companionEdition) return;
+    let timer = 0;
+    let bubbleTimer = 0;
+    let speakTimer = 0;
+    const schedule = (first: boolean) => {
+      const delay = first
+        ? (5 + Math.random() * 4) * 60 * 1000
+        : (10 + Math.random() * 8) * 60 * 1000;
+      timer = window.setTimeout(fire, delay);
+    };
+    const fire = () => {
+      const pool = isZh ? companionEdition.cheerPhrasesZh : companionEdition.cheerPhrasesEn;
+      if (pool.length > 0) {
+        const phrase = pool[cheerIdxRef.current % pool.length];
+        cheerIdxRef.current += 1;
+        appendEntry('assistant', phrase, { emotion: 'happy' });
+        if (hudOpenRef.current) {
+          void speakFallbackReply(phrase, 'happy');
+        } else {
+          setCheerBubble(phrase);
+          setCheerSpeaking(true);
+          speakTimer = window.setTimeout(() => setCheerSpeaking(false), 3600);
+          bubbleTimer = window.setTimeout(() => setCheerBubble(null), 14000);
+        }
+      }
+      schedule(false);
+    };
+    schedule(true);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(bubbleTimer);
+      window.clearTimeout(speakTimer);
+    };
+  }, [companionEdition, isZh, appendEntry, speakFallbackReply]);
+
   const handleSendText = useCallback(
     async (overrideText?: string) => {
       const raw = (overrideText ?? textInput).trim();
@@ -2273,6 +2316,21 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             className="fixed z-40 flex flex-col items-end select-none"
           >
             {renderMusicPopover()}
+            {cheerBubble && companionEdition && !hudOpen && (
+              <button
+                type="button"
+                onClick={() => { setCheerBubble(null); handleLauncherClick(); }}
+                className="mb-2 max-w-[240px] rounded-2xl rounded-br-sm border px-3 py-2 text-left text-[12px] font-medium leading-snug shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition hover:brightness-110 cursor-pointer"
+                style={{
+                  WebkitBackdropFilter: 'blur(12px)',
+                  background: `linear-gradient(135deg, ${companionEdition.theme.from}E6, ${companionEdition.theme.to}E6)`,
+                  borderColor: companionEdition.theme.ring,
+                  color: companionEdition.theme.text,
+                }}
+              >
+                {cheerBubble}
+              </button>
+            )}
             {fabHintVisible && !voiceActive && (
               <div
                 className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#0a1019]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition-opacity duration-300"
@@ -2314,7 +2372,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 }`}
               >
                 {companionEdition ? (
-                  <CompanionAvatar edition={companionEdition} size={40} phase={phase} />
+                  <CompanionAvatar edition={companionEdition} size={40} phase={cheerSpeaking ? 'speaking' : phase} />
                 ) : (
                   <GardenSpiritEmblem
                     size={34}
@@ -2404,10 +2462,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           } w-[calc(100vw-1.5rem)] max-w-[368px] max-h-[66dvh]`}
         >
           {/* Header with Unified ONE Glass Orb + Clean Status + Controls */}
-          <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}>
+          <div
+            className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}
+            style={companionEdition ? { background: `linear-gradient(90deg, ${companionEdition.theme.from}33, ${companionEdition.theme.to}33)` } : undefined}
+          >
             <div className="flex items-center gap-2.5 min-w-0">
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition} size={34} phase={phase} />
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : phase} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${

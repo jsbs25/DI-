@@ -20,6 +20,9 @@ export interface CompanionEdition {
     ring: string;
     text: string;
   };
+  // 学习时定时逗开心的话（悬浮 AI 里轮播）
+  cheerPhrasesZh: string[];
+  cheerPhrasesEn: string[];
 }
 
 export const COMPANION_EDITIONS: CompanionEdition[] = [
@@ -39,6 +42,22 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       ring: 'rgba(232, 200, 138, 0.65)',
       text: '#7A5A1E',
     },
+    cheerPhrasesZh: [
+      '学累了吧？伸个懒腰，晓晓给你加油！',
+      '你认真学习的样子最帅了，继续冲呀！',
+      '喝口水休息一下眼睛，我陪着你呢。',
+      '刚才那一页学得真棒，给你一个大拇指！',
+      '别皱眉啦，笑一个，晓晓最喜欢看你笑。',
+      '学完这一段我们就放松一下，好不好？',
+    ],
+    cheerPhrasesEn: [
+      'Tired? Stretch a little, Xiaoxiao is cheering for you!',
+      'You look great when you focus. Keep going!',
+      'Take a sip of water and rest your eyes. I am right here.',
+      'That page was awesome. Thumbs up for you!',
+      'No frowning! Smile for me, please?',
+      'Finish this part and we take a little break, okay?',
+    ],
   },
   {
     id: 'chengcheng',
@@ -56,6 +75,22 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       ring: 'rgba(242, 193, 78, 0.65)',
       text: '#6B4E00',
     },
+    cheerPhrasesZh: [
+      '嘿！学累了没？成成给你表演个鬼脸！',
+      '哇，你也太厉害了吧，这都能学会！',
+      '休息一下吃点好吃的，学习更有劲！',
+      '你笑起来的样子最好看啦，再笑一个！',
+      '冲冲冲！学完这一段，成成陪你听歌！',
+      '别太累哦，你可是我最喜欢的人！',
+    ],
+    cheerPhrasesEn: [
+      'Hey! Tired yet? Chengcheng will make a funny face for you!',
+      'Wow, you are amazing, you learned that too!',
+      'Take a break and have a snack. Learning needs energy!',
+      'Your smile is the best. One more, please!',
+      'Go go go! Finish this and we listen to music together!',
+      'Do not overwork. You are my favorite person!',
+    ],
   },
 ];
 
