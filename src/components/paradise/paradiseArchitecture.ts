@@ -46,6 +46,7 @@ export interface ParadiseArchitectureHandle {
   wettableMaterials: THREE.MeshStandardMaterial[];
   updateStudyBoard: (snapshot: DailyStudySnapshot) => void;
   updatePlaqueChat: (messages: Array<{ role: string; text: string }>, companionName: string) => void;
+  scrollPlaqueChat: (delta: number) => void;
   dispose: () => void;
 }
 
@@ -2143,43 +2144,7 @@ export function createParadiseArchitecture(
   sbCrownFinial.position.set(0, sbCanopyBaseY + 0.73, 0);
   studyBoardGroup.add(sbCrownFinial);
 
-  // Warm recessed soffit wash bar under the front eave illuminating the glass pavilion
-  const sbSoffitLightBar = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(3.84, 0.032, 0.045)),
-    sbGoldGlowMat
-  );
-  sbSoffitLightBar.position.set(0, sbCanopyBaseY - 0.02, 0.48);
-  studyBoardGroup.add(sbSoffitLightBar);
-
-  // Twin hanging warm courtyard lanterns under left & right overhanging eaves
-  for (const lx of [-2.38, 2.38]) {
-    const cord = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6)),
-      sbGoldMat
-    );
-    cord.position.set(lx, sbCanopyBaseY - 0.14, 0.38);
-    const cap = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.06, 0.125, 0.06, 8)),
-      sbGoldMat
-    );
-    cap.position.set(lx, sbCanopyBaseY - 0.27, 0.38);
-    const body = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.095, 0.082, 0.24, 8)),
-      sbGoldGlowMat
-    );
-    body.position.set(lx, sbCanopyBaseY - 0.41, 0.38);
-    const tail = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.07, 0.03, 0.06, 8)),
-      sbGoldMat
-    );
-    tail.position.set(lx, sbCanopyBaseY - 0.55, 0.38);
-    studyBoardGroup.add(cord, cap, body, tail);
-  }
-
-  const studyBoardLight = new THREE.PointLight(isPink ? 0xff8dbb : 0xffcf82, 0.58, 13, 1.5);
-  studyBoardLight.position.set(0, 3.15, 1.5);
-  studyBoardGroup.add(studyBoardLight);
-  extraLights.push(studyBoardLight);
+  // 牌子灯光按用户要求全部去掉（灯笼/灯带/点光源都不再有）
 
   // 9e. Ultra-Sharp 2048 x 1280 Transparent Holographic Crystal Glass CanvasTexture
   const studyBoardCanvas = document.createElement('canvas');
@@ -2285,7 +2250,13 @@ export function createParadiseArchitecture(
   };
 
   // 牌子变聊天记录：把最近几条对话画在牌面玻璃上（点伴侣开语音时用）
+  let plaqueScrollOffset = 0;
+  let plaqueLastMessages: Array<{ role: string; text: string }> = [];
+  let plaqueLastName = '';
   const drawPlaqueChatCanvas = (messages: Array<{ role: string; text: string }>, companionName: string) => {
+    if (messages.length !== plaqueLastMessages.length) plaqueScrollOffset = 0;
+    plaqueLastMessages = messages;
+    plaqueLastName = companionName;
     const ctx = studyBoardCanvas.getContext('2d');
     if (!ctx) return;
     const W = studyBoardCanvas.width;
@@ -2326,7 +2297,9 @@ export function createParadiseArchitecture(
     };
 
     ctx.font = '700 68px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    const recent = messages.slice(-4);
+    const maxOffset = Math.max(0, messages.length - 4);
+    plaqueScrollOffset = Math.max(0, Math.min(maxOffset, plaqueScrollOffset));
+    const recent = messages.slice(messages.length - plaqueScrollOffset - 4, messages.length - plaqueScrollOffset);
     let y = 268;
     if (recent.length === 0) {
       ctx.textAlign = 'center';
@@ -2746,6 +2719,10 @@ export function createParadiseArchitecture(
     wettableMaterials,
     updateStudyBoard: drawStudyBoardCanvas,
     updatePlaqueChat: drawPlaqueChatCanvas,
+    scrollPlaqueChat: (delta: number) => {
+      plaqueScrollOffset += delta;
+      drawPlaqueChatCanvas(plaqueLastMessages, plaqueLastName);
+    },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
