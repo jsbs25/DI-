@@ -1746,6 +1746,7 @@ class DataStore {
       }
       if (key.fixedMemberNumber !== spec.memberNumber) { key.fixedMemberNumber = spec.memberNumber; changed = true; }
       if (!key.requiresPassword) { key.requiresPassword = true; changed = true; }
+      if (key.deviceLockedAt) { key.deviceLockedAt = undefined; key.deviceLockReason = undefined; changed = true; }
       if (key.expiresAt !== PERMANENT_EXPIRES_AT) { key.expiresAt = PERMANENT_EXPIRES_AT; changed = true; }
       if (key.durationLabel !== '永久') { key.durationLabel = '永久'; changed = true; }
       const welcomeJson = JSON.stringify(spec.welcome);
@@ -2795,7 +2796,7 @@ class DataStore {
     if (key.revokedAt) {
       throw new Error('该钥匙码已被 Boss 停用，请联系 Boss 获取新钥匙码。');
     }
-    if (key.deviceLockedAt) {
+    if (key.deviceLockedAt && !key.fixedMemberNumber) {
       throw new Error('该钥匙码因多设备异常登录已被自动锁定，请联系 Boss 重新解锁。');
     }
 
@@ -2805,13 +2806,14 @@ class DataStore {
       if (!expected) {
         throw new Error('该固定账号尚未配置密码，请联系 Boss。');
       }
-      if (!password) {
+      const given = typeof password === 'string' ? password.trim() : '';
+      if (!given) {
         const err: any = new Error('该固定账号需要输入密码。');
         err.code = 'NEED_PASSWORD';
         err.fixedMemberNumber = key.fixedMemberNumber;
         throw err;
       }
-      if (password !== expected) {
+      if (given !== expected) {
         throw new Error('密码不正确，请核对后重试。');
       }
     }
@@ -2834,7 +2836,11 @@ class DataStore {
     const cleanDeviceId = typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim().slice(0, 128) : '';
     let kickedOtherDevice = false;
     let deviceWarning: string | undefined;
-    if (cleanDeviceId) {
+    // 固定账号（001/002 本人及家人）多设备使用不计数、不锁定、不踢下线
+    if (key.fixedMemberNumber) {
+      if (cleanDeviceId) key.boundDeviceId = cleanDeviceId;
+      if (key.deviceLockedAt) { key.deviceLockedAt = undefined; key.deviceLockReason = undefined; }
+    } else if (cleanDeviceId) {
       if (!key.boundDeviceId) {
         key.boundDeviceId = cleanDeviceId;
         key.deviceSwitchCount = key.deviceSwitchCount || 0;
