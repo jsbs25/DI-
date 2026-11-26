@@ -1524,11 +1524,10 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 点导航正中间的 AI：进入全屏聊天界面（像 Muse 聊天页）
+  // 点导航正中间的 AI：进入原来的 AI 中心（只有一个入口，不另开聊天页）
   useEffect(() => {
     const onOpenAiChat = () => {
-      setFullscreenChat(true);
-      setHudOpen(true);
+      props.onNavigateTab?.('aihub');
     };
     window.addEventListener('one-open-ai-chat', onOpenAiChat);
     return () => window.removeEventListener('one-open-ai-chat', onOpenAiChat);

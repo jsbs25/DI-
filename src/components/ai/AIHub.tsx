@@ -11,6 +11,8 @@ import {
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
+import { CompanionAvatar } from './CompanionAvatar.tsx';
+import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
@@ -43,6 +45,9 @@ import {
 
 interface AIHubProps {
   lang: Language;
+  memberNumber?: string;
+  isBoss?: boolean;
+  onBack?: () => void;
 }
 
 type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate';
@@ -138,7 +143,10 @@ const FormattedMessageContent: React.FC<{ text: string; isZh: boolean }> = ({ te
   );
 };
 
-export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
+export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack }) => {
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const hubCompanionEdition = getCompanionEdition(memberNumber, isBoss)
+    ?? getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })());
   const isZh = lang === 'zh';
 
   const [sessionId, setSessionId] = useState<string>(() => {
@@ -299,14 +307,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
 
     const clean = stripAiTags(text).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
     if (!clean) return;
+    setIsSpeaking(true);
     const spokenText = clean.slice(0, 360);
     const analysis = analyzeDialogueEmotion('', spokenText);
 
     const playBrowserFallback = () => {
-      if (!('speechSynthesis' in window) || signal.aborted) return;
+      if (!('speechSynthesis' in window) || signal.aborted) { setIsSpeaking(false); return; }
       const utt = new SpeechSynthesisUtterance(spokenText.slice(0, 240));
       utt.lang = isZh ? 'zh-CN' : 'en-US';
       utt.volume = 0.85;
+      utt.onend = () => setIsSpeaking(false);
+      utt.onerror = () => setIsSpeaking(false);
       window.speechSynthesis.speak(utt);
     };
 
@@ -346,7 +357,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
           return;
         }
       }
-    })();
+    })().finally(() => { if (!signal.aborted) setIsSpeaking(false); });
   };
 
   const handleCopy = (id: string, text: string) => {
@@ -585,6 +596,34 @@ export const AIHub: React.FC<AIHubProps> = ({ lang }) => {
 
   return (
     <div className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[500px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+      {/* 顶部：返回键 + 活头像（像 Muse 聊天界面：圆圈里活动、打电脑、说话动口型） */}
+      <div className="relative mx-auto flex w-full max-w-[820px] shrink-0 flex-col items-center px-3 pt-3 sm:px-6">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="absolute left-3 top-3 flex items-center gap-1 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2 text-[13px] font-semibold text-[var(--color-one-text)] shadow transition active:scale-95 cursor-pointer"
+            aria-label={isZh ? '返回庭院' : 'Back to garden'}
+          >
+            <span aria-hidden="true" className="text-[15px] leading-none">‹</span>
+            {isZh ? '返回庭院' : 'Back'}
+          </button>
+        )}
+        <span className="overflow-hidden rounded-full bg-white shadow-[0_10px_28px_rgba(3,10,24,0.45)] ring-2 ring-white/90">
+          <CompanionAvatar
+            edition={hubCompanionEdition}
+            size={148}
+            phase={isSpeaking ? 'speaking' : isListening ? 'listening' : isLoading ? 'thinking' : 'idle'}
+            behavior={isLoading ? 'studying' : 'normal'}
+          />
+        </span>
+        <div className="mt-2 text-[15px] font-semibold text-[var(--color-one-text)]">
+          {isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}
+          <span className="ml-2 text-[12px] font-normal text-[var(--color-one-text-muted)]">
+            {isSpeaking ? (isZh ? '正在说话' : 'Speaking') : isListening ? (isZh ? '正在听你说' : 'Listening') : isLoading ? (isZh ? '正在思考' : 'Thinking') : (isZh ? '陪你聊天学习' : 'Here with you')}
+          </span>
+        </div>
+      </div>
       {/* Clean Editorial Hairline Top Bar with Underline Mode Tabs */}
       <div className="mx-auto flex w-full max-w-[820px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 pb-0 pt-1 sm:px-6">
         <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
