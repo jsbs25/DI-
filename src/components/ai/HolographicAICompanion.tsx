@@ -438,6 +438,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [voiceActive, setVoiceActive] = useState(false);
   const [hudOpen, setHudOpen] = useState(false);
+  const [fullscreenChat, setFullscreenChat] = useState(false);
   const hudOpenRef = useRef(false);
   hudOpenRef.current = hudOpen;
   // 定制伴侣定时逗开心：气泡文案与说话动画
@@ -1523,6 +1524,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 点导航正中间的 AI：进入全屏聊天界面（像 Muse 聊天页）
+  useEffect(() => {
+    const onOpenAiChat = () => {
+      setFullscreenChat(true);
+      setHudOpen(true);
+    };
+    window.addEventListener('one-open-ai-chat', onOpenAiChat);
+    return () => window.removeEventListener('one-open-ai-chat', onOpenAiChat);
+  }, []);
+
   // 把说话状态同步给挂在牌子上的伴侣头像（口型/聆听/思考）
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('one-companion-phase', {
@@ -2425,7 +2436,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </div>
           )}
       {/* Scene-Integrated Floating Sakura Lantern / Botanical Medallion AI Launcher */}
-      {showLauncher && !(isGardenHome && companionEdition) && (
+      {showLauncher && !isGardenHome && (
         placement === 'center-bottom' ? (
           <div
             id="globe-ai-launcher"
@@ -2651,7 +2662,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       )}
 
       {/* Expandable Floating Companion HUD — Rose-Pink Glass for 00002 / Obsidian-Sapphire Glass otherwise */}
-      {(showLauncher || isGardenHome) && hudOpen && !(isGardenHome && companionEdition) && (
+      {(showLauncher || isGardenHome) && hudOpen && !(isGardenHome && companionEdition && !fullscreenChat) && (
         <section
           id="one-ai-hud"
           aria-label={`${aiName} Living AI Companion`}
@@ -2665,21 +2676,25 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 ? 'border-sky-300/24 bg-[#061020]/84 text-[#eef6ff] shadow-[0_22px_58px_rgba(2,8,22,0.68),inset_0_1px_0_rgba(186,230,253,0.16)]'
                 : 'border-sky-900/14 bg-[#f5faff]/90 text-[#0b192c] shadow-[0_18px_50px_rgba(10,30,64,0.18)]'
           } ${
-            placement === 'center-bottom'
-              ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-[4.5rem] left-1/2 -translate-x-1/2'
-              : isGardenHome
-                ? 'bottom-[calc(5.2rem+env(safe-area-inset-bottom))] md:bottom-20 right-3 md:right-6'
-                : 'bottom-[calc(1.25rem+env(safe-area-inset-bottom))] md:bottom-6 right-3 md:right-6'
-          } w-[calc(100vw-1.5rem)] max-w-[368px] max-h-[66dvh]`}
+            fullscreenChat
+              ? 'inset-0 h-[100dvh] w-full max-w-none max-h-none rounded-none border-0'
+              : `${
+                  placement === 'center-bottom'
+                    ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-[4.5rem] left-1/2 -translate-x-1/2'
+                    : isGardenHome
+                      ? 'bottom-[calc(5.2rem+env(safe-area-inset-bottom))] md:bottom-20 right-3 md:right-6'
+                      : 'bottom-[calc(1.25rem+env(safe-area-inset-bottom))] md:bottom-6 right-3 md:right-6'
+                } w-[calc(100vw-1.5rem)] max-w-[368px] max-h-[66dvh]`
+          }`}
         >
           {/* Header with Unified ONE Glass Orb + Clean Status + Controls */}
           <div
             className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}
-            style={{ background: `linear-gradient(90deg, ${getMemberCompanionEdition('boy').theme.from}33, ${getMemberCompanionEdition('boy').theme.to}33)` }}
+            style={{ background: `linear-gradient(90deg, ${(companionEdition ?? getMemberCompanionEdition('boy')).theme.from}33, ${(companionEdition ?? getMemberCompanionEdition('boy')).theme.to}33)` }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {companionEdition ? (
-                <CompanionAvatar edition={getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
@@ -2750,7 +2765,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               </button>
               <button
                 type="button"
-                onClick={() => setHudOpen(false)}
+                onClick={() => { setHudOpen(false); setFullscreenChat(false); }}
                 title={isZh ? '收起面板' : 'Minimize'}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   isDarkSurface ? 'text-sky-200/75 hover:bg-sky-300/[0.12] hover:text-white' : 'text-slate-600 hover:bg-sky-900/[0.08] hover:text-slate-900'

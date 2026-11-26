@@ -2126,17 +2126,17 @@ export function createParadiseArchitecture(
   studyBoardTex.magFilter = THREE.LinearFilter;
   signTextures.push(studyBoardTex);
 
-  // 不透明实心屏（不是玻璃）：底色实心、字才清晰
+  // 玻璃透明质感：学习总结牌（透光玻璃，庭院景色透过来）
   const studyBoardScreenMat = new THREE.MeshStandardMaterial({
     color: isPink ? 0x3b0f26 : 0x051428,
     map: studyBoardTex,
     emissiveMap: studyBoardTex,
     emissive: new THREE.Color(0xffffff),
     emissiveIntensity: 0.9,
-    transparent: false,
-    opacity: 1,
+    transparent: true,
+    opacity: 0.96,
     side: THREE.DoubleSide,
-    depthWrite: true,
+    depthWrite: false,
     roughness: 0.95,
     metalness: 0.0,
     envMapIntensity: 0.0,
@@ -2302,13 +2302,12 @@ export function createParadiseArchitecture(
     const W = studyBoardCanvas.width;
     const H = studyBoardCanvas.height;
 
-    // 1. 实心不透明底（不是玻璃，字才清晰）
-    ctx.fillStyle = isPink ? '#2b0a1c' : '#04101f';
-    ctx.fillRect(0, 0, W, H);
+    // 1. 玻璃透明底（透光，庭院景色透过来）
+    ctx.clearRect(0, 0, W, H);
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 1)' : 'rgba(7, 26, 50, 1)');
-    bgGrad.addColorStop(0.5, isPink ? 'rgba(64, 14, 38, 1)' : 'rgba(6, 24, 46, 1)');
-    bgGrad.addColorStop(1, isPink ? 'rgba(50, 10, 30, 1)' : 'rgba(4, 16, 34, 1)');
+    bgGrad.addColorStop(0, isPink ? 'rgba(72, 18, 44, 0.36)' : 'rgba(5, 22, 42, 0.34)');
+    bgGrad.addColorStop(0.5, isPink ? 'rgba(88, 26, 56, 0.26)' : 'rgba(6, 28, 52, 0.24)');
+    bgGrad.addColorStop(1, isPink ? 'rgba(62, 14, 38, 0.38)' : 'rgba(4, 18, 36, 0.36)');
     drawRoundedRect(ctx, 18, 18, W - 36, H - 36, 44);
     ctx.fillStyle = bgGrad;
     ctx.fill();
@@ -2341,7 +2340,7 @@ export function createParadiseArchitecture(
     }
 
     // 牌子没聊天之前不显示任何字：只保留全息玻璃，聊天记录走点开后的聊天框
-    const showStudyText = false;
+    const showStudyText = true;
     if (showStudyText) {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
