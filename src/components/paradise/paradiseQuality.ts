@@ -779,7 +779,9 @@ function buildGinkgoClusterTexture(maxAniso: number): THREE.CanvasTexture {
 }
 
 function buildPineClusterTexture(maxAniso: number): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 512);
+  // Drawn in 512-space but rendered at 2x (1024) for sharper canopy cards
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+  ctx.scale(2, 2);
   const rand = makeSeededRand(5521);
   ctx.clearRect(0, 0, 512, 512);
 
@@ -806,13 +808,15 @@ function buildPineClusterTexture(maxAniso: number): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAniso);
+  tex.anisotropy = Math.min(16, maxAniso);
   tex.needsUpdate = true;
   return tex;
 }
 
 function buildShrubClusterTexture(maxAniso: number): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 512);
+  // Drawn in 512-space but rendered at 2x (1024) for sharper canopy cards
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+  ctx.scale(2, 2);
   const rand = makeSeededRand(3391);
   ctx.clearRect(0, 0, 512, 512);
 
@@ -865,7 +869,7 @@ function buildShrubClusterTexture(maxAniso: number): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAniso);
+  tex.anisotropy = Math.min(16, maxAniso);
   tex.needsUpdate = true;
   return tex;
 }
@@ -1352,7 +1356,19 @@ function buildArchitectureTextures(maxAniso: number): {
   };
 }
 
+let cachedTextureSet: ProceduralTextureSet | null = null;
+let cachedTextureAniso = -1;
+
 export function createParadiseTextures(maxAniso: number): ProceduralTextureSet {
+  const anisoKey = Math.round(maxAniso);
+  if (cachedTextureSet && cachedTextureAniso === anisoKey) {
+    // Reuse the previously generated set so re-entering the garden skips the
+    // synchronous canvas generation; force re-upload after a prior dispose().
+    for (const v of Object.values(cachedTextureSet)) {
+      if (v instanceof THREE.Texture) v.needsUpdate = true;
+    }
+    return cachedTextureSet;
+  }
   const rand = makeSeededRand(1337);
 
   // 1. Photorealistic 1024x1024 Seamless Botanical Meadow Turf, Clover & Moss PBR Texture Set
@@ -1527,7 +1543,7 @@ export function createParadiseTextures(maxAniso: number): ProceduralTextureSet {
   const mistPuff = new THREE.CanvasTexture(mCanvas);
   mistPuff.colorSpace = THREE.SRGBColorSpace;
 
-  return {
+  const textureSet: ProceduralTextureSet = {
     terrainDetail,
     terrainNormalMap,
     terrainRoughnessMap,
@@ -1593,4 +1609,7 @@ export function createParadiseTextures(maxAniso: number): ProceduralTextureSet {
       mistPuff.dispose();
     },
   };
+  cachedTextureSet = textureSet;
+  cachedTextureAniso = anisoKey;
+  return textureSet;
 }

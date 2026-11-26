@@ -405,7 +405,12 @@ export function createParadiseTerrain(
     }
     const rDist = Math.hypot(x, z);
     if (rDist > 42) {
-      tmpColor.lerp(cFarMountain, smoothstep(42, 108, rDist) * 0.65);
+      const farW = smoothstep(42, 108, rDist);
+      tmpColor.lerp(cFarMountain, farW * 0.65);
+      // Break up the flat far-mountain wash with layered noise detail
+      const farN = noise2(x * 0.32 + 11.3, z * 0.32 - 6.1);
+      const farN2 = noise2(x * 0.09 - 4.7, z * 0.09 + 8.9);
+      tmpColor.offsetHSL(0, 0, ((farN - 0.5) * 0.07 + (farN2 - 0.5) * 0.05) * farW);
     }
 
     colors[i * 3] = tmpColor.r;
