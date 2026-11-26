@@ -1072,7 +1072,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   <div>
                     <div className={`text-sm font-semibold ${t.heading}`}>{L('我的克隆声音（Fish Audio）', 'My Cloned Voice (Fish Audio)')}</div>
                     <p className={`mt-1 text-xs ${t.muted}`}>
-                      {L('填好 Fish Audio 的 API 密钥和你的克隆声音 ID，保存后全站 AI 都用你的声音说话；留空则用原来的合成音。', 'Fill in your Fish Audio API key and cloned voice ID; the whole site AI will speak in your voice.')}
+                      {L('填好 Fish Audio 的 API 密钥，保存后全站 AI 都用浑厚男声说话；声音 ID 留空就是默认浑厚男声，填别的 ID 就换成那个声音。', 'Fill in your Fish Audio API key; the whole site AI will speak in the deep male voice. Leave voice ID empty for the default.')}
                     </p>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1081,7 +1081,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                       <input type="password" value={fishSettings.apiKey} onChange={(e) => setFishSettings({ ...fishSettings, apiKey: e.target.value })} placeholder="sk-fish-..." className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
                     </label>
                     <label className="block space-y-1.5">
-                      <span className={`text-xs font-medium ${t.subtext}`}>{L('克隆声音 ID', 'Cloned Voice ID')}</span>
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('声音 ID（留空=默认浑厚男声）', 'Voice ID (empty = default)')}</span>
                       <input type="text" value={fishSettings.voiceId} onChange={(e) => setFishSettings({ ...fishSettings, voiceId: e.target.value })} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
                     </label>
                   </div>
