@@ -1,1 +1,4 @@
-把晓晓、成成的形象图放这里：xiaoxiao.png、chengcheng.png（正方形头像图）。缺图时头像组件自动显示主题色占位。
+Companion edition images live in src/assets/companions/ as base64 text files
+(xiaoxiao.b64.txt / chengcheng.b64.txt) and are embedded as data URLs by
+src/components/ai/companionEditions.ts. To replace an image, regenerate its
+base64 text file from a 512x512 PNG.
