@@ -315,6 +315,7 @@ interface ArabicLearningHubProps {
   lang: Language;
   onOpenLibrary?: () => void;
   quickAction?: LearningAgentAction | null;
+  memberNumber?: string;
 }
 
 type MainTab =
@@ -337,7 +338,7 @@ function readSavedProgress(): ArabicStudyState {
   }
 }
 
-export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quickAction }) => {
+export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quickAction, memberNumber }) => {
   const t = COPY[lang] || COPY.en;
   const isRtl = lang === 'ar';
 
@@ -602,7 +603,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
         </header>
 
         {/* TAB 0: REAL-TIME GENTLE ARABIC VOICE CONVERSATION & INSTANT CORRECTION */}
-        {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} />}
+        {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} memberNumber={memberNumber} />}
 
         {/* TAB 1: AUTHORITATIVE CAMBRIDGE / OXFORD BILINGUAL DICTIONARY */}
         {mainTab === 'dictionary' && <AuthoritativeDictionaryStudio lang={lang} />}

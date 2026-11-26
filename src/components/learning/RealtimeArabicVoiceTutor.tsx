@@ -19,6 +19,8 @@ import {
 import type { Language } from '../../types/index.ts';
 import { AudioLiveClient } from '../ai/audioLiveClient.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
+import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 
 interface LiveCorrectionCard {
   hasError: boolean;
@@ -326,7 +328,18 @@ function appendTranscriptChunk(prev: string, incoming: string): string {
   return punctBeforeWord ? `${prev} ${chunk}` : bothAsciiWord ? `${prev}${chunk}` : `${prev}${chunk}`;
 }
 
-export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang }) => {
+export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?: string }> = ({ lang, memberNumber }) => {
+  // 陪练伙伴：001 晓晓 / 002 成成，普通会员按已选性别的大众款（胖达/奶团）
+  const tutorCompanionEdition = useMemo(() => {
+    const exclusive = getCompanionEdition(memberNumber);
+    if (exclusive) return exclusive;
+    let gender: MemberCompanionGender | null = null;
+    try {
+      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
+      if (saved === 'boy' || saved === 'girl') gender = saved;
+    } catch { /* ignore */ }
+    return getMemberCompanionEdition(gender);
+  }, [memberNumber]);
   const isZh = lang === 'zh';
   const [targetLangCode, setTargetLangCode] = useState<string>('ar');
   const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
@@ -1986,7 +1999,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                 <h2 className="mt-1 text-lg font-semibold tracking-tight text-[color:var(--color-one-text)]">
                   {isZh ? `${langPreset.nameZh}实时语音对话` : `${langPreset.nativeName} Live Voice Chat`}
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">
+                <p className="mt-1 text-xs leading-[1.9] text-[color:var(--color-one-text-muted)]">
                   {isZh
                     ? `像和真实温暖的母语好友面对面聊天一样：对方每说一句${langPreset.nameZh}，下方都会即时给出中文翻译和“下一句该怎么说”；你开口接话后，还会真诚鼓励并温柔纠错。`
                     : 'Chat like real friends face-to-face. Every reply includes Chinese translation, pronunciation, next-sentence prompts, and warm encouragement.'}
@@ -2013,7 +2026,12 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                     : 'border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/60'
                 }`}
               >
-                <div className="flex h-12 items-center gap-1.5">
+                <CompanionAvatar
+                  edition={tutorCompanionEdition}
+                  size={104}
+                  phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
+                />
+                <div className="absolute bottom-2 flex h-5 items-center gap-1">
                   {waveBars.map((val, idx) => (
                     <span
                       key={idx}
@@ -2042,7 +2060,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                   {langPreset.nativeName} · {scenario.labelZh}
                 </div>
                 {notice && (
-                  <p className="mt-2 max-w-sm text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">
+                  <p className="mt-2 max-w-sm text-xs leading-[1.9] text-[color:var(--color-one-text-muted)]">
                     {notice}
                   </p>
                 )}
@@ -2178,7 +2196,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
             </div>
             <div
               dir={langPreset.isRtl ? 'rtl' : 'ltr'}
-              className={`mt-2 text-base leading-relaxed text-[color:var(--color-one-text)] ${langPreset.isRtl ? 'text-right' : 'text-left'}`}
+              className={`mt-2 text-base leading-[1.9] text-[color:var(--color-one-text)] ${langPreset.isRtl ? 'text-right' : 'text-left'}`}
               style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
             >
               {langPreset.greetingVocalized}
@@ -2243,7 +2261,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                 <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
                   {langPreset.greetingZh}
                 </div>
-                <p className="mt-3 max-w-md text-xs leading-relaxed text-[color:var(--color-one-text-dim)]">
+                <p className="mt-3 max-w-md text-xs leading-[1.9] text-[color:var(--color-one-text-dim)]">
                   {isZh
                     ? `点左侧「开始${langPreset.nameZh}真人对话」，或直接点下方“下一句你可以这样说”里的句子，立刻开始像真人聊天一样的温柔对话。`
                     : 'Tap Start Live on the left or pick a guided reply below to start chatting right away.'}
@@ -2278,7 +2296,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
 
                   <div
                     dir="auto"
-                    className="mt-1.5 text-base leading-relaxed"
+                    className="mt-1.5 text-base leading-[1.9]"
                     style={
                       /[\u0600-\u06FF]/.test(turn.vocalizedText || turn.text)
                         ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
@@ -2302,7 +2320,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                   )}
 
                   {turn.role === 'assistant' && turn.translationZh && (
-                    <div className="mt-2 border-t border-[var(--color-one-border)] pt-2 text-xs leading-relaxed text-[color:var(--color-one-text)]">
+                    <div className="mt-2 border-t border-[var(--color-one-border)] pt-2 text-xs leading-[1.9] text-[color:var(--color-one-text)]">
                       <span className="mr-1.5 font-medium text-[color:var(--color-one-text-dim)]">
                         {isZh ? '中文翻译' : 'Chinese'}
                       </span>
@@ -2348,7 +2366,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                         ) : (
                           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
                         )}
-                        <span className="leading-relaxed">
+                        <span className="leading-[1.9]">
                           {turn.correction.praiseZh || (isZh ? '说得太棒啦！接话特别自然温柔，给你大大的赞！' : 'Wonderful job!')}
                         </span>
                       </div>
@@ -2365,7 +2383,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                     {/* Show vocalized/polished form + romanization + Chinese meaning + gentle tip */}
                     <div
                       dir="auto"
-                      className="mt-2 text-base leading-relaxed text-[color:var(--color-one-text)]"
+                      className="mt-2 text-base leading-[1.9] text-[color:var(--color-one-text)]"
                       style={
                         /[\u0600-\u06FF]/.test(turn.correction.correctedWithHarakat || turn.correction.correctedAr)
                           ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
@@ -2389,7 +2407,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                     )}
 
                     {turn.correction.gentleTipZh && (
-                      <div className="mt-1 leading-relaxed text-[color:var(--color-one-text)]">
+                      <div className="mt-1 leading-[1.9] text-[color:var(--color-one-text)]">
                         {turn.correction.hasError ? (isZh ? '温柔小建议：' : 'Gentle tip: ') : ''}
                         {turn.correction.gentleTipZh}
                       </div>
@@ -2419,7 +2437,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                   </div>
                   <div
                     dir="auto"
-                    className="mt-1 text-base leading-relaxed"
+                    className="mt-1 text-base leading-[1.9]"
                     style={
                       /[\u0600-\u06FF]/.test(liveTutorDraft)
                         ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
@@ -2541,7 +2559,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language }> = ({ lang })
                       </div>
                       <div
                         dir="auto"
-                        className="mt-1.5 text-sm font-medium leading-relaxed text-[color:var(--color-one-text)]"
+                        className="mt-1.5 text-sm font-medium leading-[1.9] text-[color:var(--color-one-text)]"
                         style={
                           /[\u0600-\u06FF]/.test(sug.vocalizedText || sug.targetText)
                             ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" }
