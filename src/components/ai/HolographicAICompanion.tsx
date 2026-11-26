@@ -552,8 +552,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   // 像真人一样：需要他聊天时坐下拿笔记本电脑、听歌时跳舞、学习时坐着用笔记本电脑陪学
   const companionBehavior: 'normal' | 'studying' | 'dancing' = isResearching
     ? 'studying'
-    : hudOpen
-    ? 'studying'
     : isMusicPlaying && currentTrack
       ? 'dancing'
       : currentTab === 'library' || currentTab === 'arabic-learning'
@@ -2781,7 +2779,21 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={148} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
                   </button>
                 ) : (
-                  <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (voiceActiveRef.current) {
+                        stopVoiceSession();
+                      } else {
+                        void startLiveVoiceSession();
+                      }
+                    }}
+                    className="cursor-pointer transition active:scale-[0.97]"
+                    aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
+                    title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
+                  >
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                  </button>
                 )
               ) : (
                 <div
