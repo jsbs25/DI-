@@ -6523,11 +6523,13 @@ app.post('/api/ai/tts', async (req, res) => {
   }
   // Fish Audio 克隆声音（主人本人的声音）：配置后全站 AI 语音优先用它，失败自动回退 Gemini
   // 但语言中心用户明确选了声音（温柔女声/低沉男声等）时必须用所选声音，不能被 Fish 覆盖
+  // 用户定版（2026-11-27）：全站声音必须用谷歌（Gemini）的声音，Fish 克隆声音停用
   const fishCfg = store.fishVoiceConfig();
   const hasExplicitLanguageVoice =
     String(speechModule || '') === 'language' &&
     ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName);
-  if (!hasExplicitLanguageVoice && fishCfg.apiKey && fishCfg.voiceId) {
+  const useFishVoice: boolean = false;
+  if (useFishVoice && !hasExplicitLanguageVoice && fishCfg.apiKey && fishCfg.voiceId) {
     const fishCacheKey = `fish:${fishCfg.voiceId}:${cleanText}`;
     const fishCached = geminiTtsWavCache.get(fishCacheKey);
     if (fishCached) {
