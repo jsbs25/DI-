@@ -634,8 +634,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const terrain = createParadiseTerrain(quality, textures);
     scene.add(terrain.group);
 
+    // 002 界面可以是粉色，但建筑本身不能是粉色：建筑永远用原色
     const architecture = createParadiseArchitecture(quality, textures, {
-      pinkTheme: pinkThemeRef.current,
+      pinkTheme: false,
     });
     architectureRef.current = architecture;
     architecture.updateStudyBoard(getLocalDailyStudySnapshot());
