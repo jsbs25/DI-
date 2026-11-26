@@ -2459,7 +2459,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             {/* Live streaming transcripts */}
             {liveUserDraft && (
               <div className="flex justify-end">
-                <div className="max-w-[85%] rounded-2xl bg-sky-600/75 px-4 py-2.5 text-sm text-white">
+                <div className="max-w-[85%] md:max-w-[72%] lg:max-w-[64%] rounded-2xl bg-sky-600/75 px-4 py-2.5 text-sm text-white">
                   <div className="text-[11px] opacity-80">{isZh ? '正在听你说…' : 'Hearing you...'}</div>
                   <div dir="auto" className="mt-1">
                     {liveUserDraft}
@@ -2470,7 +2470,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
             {liveTutorDraft && (
               <div className="flex justify-start">
-                <div className="max-w-[85%] rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/70 px-4 py-2.5 text-sm text-[color:var(--color-one-text)]">
+                <div className="max-w-[85%] md:max-w-[72%] lg:max-w-[64%] rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/70 px-4 py-2.5 text-sm text-[color:var(--color-one-text)]">
                   <div className="text-[11px] text-rose-500 dark:text-rose-300">
                     {isZh ? `真人级${langPreset.nameZh}语伴回应中…` : 'Friend replying...'}
                   </div>

@@ -20,7 +20,7 @@ export const MobileTabBar: React.FC<Props> = ({ currentTab, onSelectTab, lang, h
       className="lg:hidden fixed inset-x-0 bottom-0 z-[55] px-3 pb-[max(0.45rem,var(--one-safe-bottom))] pt-1 pointer-events-none"
     >
       <div
-        className="pointer-events-auto mx-auto grid max-w-[560px] grid-cols-5 items-end rounded-[24px] border border-sky-300/18 bg-[#061020]/78 px-1.5 py-1.5 shadow-[0_12px_36px_rgba(2,8,22,0.45)] backdrop-blur-2xl"
+        className="pointer-events-auto mx-auto grid max-w-[560px] md:max-w-[640px] grid-cols-5 items-end rounded-[24px] border border-sky-300/18 bg-[#061020]/78 px-1.5 py-1.5 shadow-[0_12px_36px_rgba(2,8,22,0.45)] backdrop-blur-2xl"
         style={{ WebkitBackdropFilter: 'blur(20px)' }}
       >
         {PRIMARY_NAV.map((item) => {
@@ -34,7 +34,7 @@ export const MobileTabBar: React.FC<Props> = ({ currentTab, onSelectTab, lang, h
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectTab(item.tab)}
-              className={`relative flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-colors cursor-pointer ${
+              className={`relative flex min-h-[52px] md:min-h-[56px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-colors cursor-pointer ${
                 active ? 'text-sky-300 bg-sky-400/10' : 'text-slate-300/85 hover:text-white'
               }`}
             >
@@ -46,7 +46,7 @@ export const MobileTabBar: React.FC<Props> = ({ currentTab, onSelectTab, lang, h
                   </span>
                 )}
               </span>
-              <span className="text-[10px] font-medium leading-none truncate max-w-full">{label}</span>
+              <span className="text-[10px] md:text-[11px] font-medium leading-none truncate max-w-full">{label}</span>
             </button>
           );
         })}

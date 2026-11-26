@@ -683,7 +683,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         </header>
 
         {/* Main Authoritative Two-Column Management Access Stage */}
-        <main className="relative z-10 mx-auto flex w-full max-w-[920px] flex-1 items-center px-4 py-10 sm:px-6">
+        <main className="relative z-10 mx-auto flex w-full max-w-[920px] lg:max-w-[1080px] flex-1 items-center px-4 py-10 sm:px-6 lg:px-8">
           <div
             className={`grid w-full overflow-hidden rounded-2xl border md:grid-cols-12 ${
               isLight
@@ -1955,7 +1955,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             )}
           </p>
 
-          <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+          <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 lg:grid-cols-3">
             {[
               { icon: BookOpen, zh: '燃灯书库', en: 'Reading Library', descZh: '经典与好书在线阅读', descEn: 'Classics and books to read online' },
               { icon: Languages, zh: '语言中心', en: 'Language Centre', descZh: '多语言课程与词典', descEn: 'Courses and dictionaries in many languages' },
@@ -1982,7 +1982,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             )}
           </p>
 
-          <div className="mt-3 grid grid-cols-4 gap-2">
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               { label: L('1 个月', '1 month'), value: siteIntro.prices.month1 },
               { label: L('2 个月', '2 months'), value: siteIntro.prices.month2 },

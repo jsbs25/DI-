@@ -2707,14 +2707,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 : 'border-sky-900/14 bg-[#f5faff]/90 text-[#0b192c] shadow-[0_18px_50px_rgba(10,30,64,0.18)]'
           } ${
             fullscreenChat
-              ? 'inset-0 h-[100dvh] w-full max-w-none max-h-none rounded-none border-0'
+              ? 'inset-0 h-[100dvh] w-full max-w-none max-h-none rounded-none border-0 md:px-[max(0px,calc((100vw-920px)/2))] xl:px-[max(0px,calc((100vw-1020px)/2))]'
               : `${
                   placement === 'center-bottom'
                     ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-[4.5rem] left-1/2 -translate-x-1/2'
                     : isGardenHome
                       ? 'bottom-[calc(5.2rem+env(safe-area-inset-bottom))] md:bottom-20 right-3 md:right-6'
                       : 'bottom-[calc(1.25rem+env(safe-area-inset-bottom))] md:bottom-6 right-3 md:right-6'
-                } w-[calc(100vw-1.5rem)] max-w-[368px] max-h-[66dvh]`
+                } w-[calc(100vw-1.5rem)] max-w-[368px] md:max-w-[430px] lg:max-w-[470px] max-h-[66dvh] md:max-h-[78dvh]`
           }`}
         >
           {fullscreenChat && (
@@ -2945,7 +2945,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           )}
 
           {/* Conversation & Executed Actions Stream */}
-          <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5 min-h-[148px] max-h-[272px]">
+          <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5 min-h-[148px] max-h-[272px] md:max-h-[46dvh] lg:max-h-[52dvh]">
             {transcript.length === 0 ? (
               <div className={`space-y-1.5 py-2 text-xs leading-relaxed ${isDarkSurface ? 'text-sky-100/80' : 'text-slate-600'}`}>
                 <p className={`font-medium ${isDarkSurface ? 'text-[#eef6ff]' : 'text-[#0b192c]'}`}>
