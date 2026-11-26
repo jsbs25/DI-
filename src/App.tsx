@@ -1106,6 +1106,7 @@ export default function App() {
               lang={lang}
               onOpenLibrary={() => navigateToTab('library')}
               quickAction={learningQuickAction}
+              memberNumber={currentUser?.memberNumber}
             />
           </div>
         )}
