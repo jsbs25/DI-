@@ -19,6 +19,7 @@ import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { LiveCompanion } from '../ai/LiveCompanion.tsx';
 import { getCompanionEdition } from '../ai/companionEditions.ts';
 
 interface LoginPageProps {
@@ -76,6 +77,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   // 固定账号（001/002）：解锁码之外还要输密码；解锁后先展示欢迎语
   const [fixedPassword, setFixedPassword] = useState('');
   const [needFixedPassword, setNeedFixedPassword] = useState(false);
+  const [fixedMember, setFixedMember] = useState<string | null>(null);
+  const [greetIdx, setGreetIdx] = useState(0);
+  const [greetSpeaking, setGreetSpeaking] = useState(false);
   const [welcomePhrases, setWelcomePhrases] = useState<string[] | null>(null);
   const [enteringLayer, setEnteringLayer] = useState(false);
   const [pendingAuth, setPendingAuth] = useState<{ user: User; token: string } | null>(null);
@@ -86,6 +90,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const t = window.setInterval(() => setPhraseIdx((i) => (i + 1) % welcomePhrases.length), 3400);
     return () => window.clearInterval(t);
   }, [welcomePhrases]);
+
+  // 伴侣登录框：招呼语轮播 + 说话动画
+  const loginEdition = fixedMember ? getCompanionEdition(fixedMember) : null;
+  const loginGreetings = loginEdition
+    ? (lang === 'en'
+        ? (loginEdition.id === 'chengcheng'
+            ? ['Welcome back!', 'I missed you!', 'Type the password, Chengcheng has been waiting!', 'Let us have a happy day!']
+            : ['Welcome back!', 'I missed you!', 'Type the password and let us study together!', 'Have a happy day!'])
+        : (loginEdition.id === 'chengcheng'
+            ? ['欢迎回来！', '我想你了！', '快输入密码，成成等你好久啦！', '今天也要开开心心的哦！']
+            : ['欢迎回来！', '我想你了！', '快输入密码，我们一起学习！', '今天也要开开心心的哦！']))
+    : [];
+  useEffect(() => {
+    if (!needFixedPassword || !loginEdition) return;
+    setGreetSpeaking(true);
+    const speakT = window.setTimeout(() => setGreetSpeaking(false), 2000);
+    const t = window.setInterval(() => {
+      setGreetIdx((i) => (i + 1) % Math.max(1, loginGreetings.length));
+      setGreetSpeaking(true);
+      window.setTimeout(() => setGreetSpeaking(false), 2000);
+    }, 3400);
+    return () => { window.clearInterval(t); window.clearTimeout(speakT); };
+  }, [needFixedPassword, loginEdition?.id]);
 
   // 固定账号欢迎界面分主题：002（妻子）温馨爱情风，001（用户）暖金回家风
   const welcomeMember = pendingAuth?.user?.memberNumber || '';
@@ -424,6 +451,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         const data = await parseJsonSafe(res);
         if (data?.needPassword) {
           setNeedFixedPassword(true);
+          setFixedMember(typeof data?.fixedMemberNumber === 'string' ? data.fixedMemberNumber : null);
+          setGreetIdx(0);
           setInfoMsg(L('该固定账号需要输入密码，请输入后再解锁。', 'This fixed account requires a password.'));
           return;
         }
@@ -1412,6 +1441,80 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <span>{L('进入庭院', 'Enter the Garden')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+          </div>
+        )}
+
+        {needFixedPassword && loginEdition && (
+          <div
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 overflow-hidden px-6"
+            style={{
+              background: loginEdition.id === 'chengcheng'
+                ? 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(255,150,180,0.32), transparent 62%), linear-gradient(165deg, #2b0f1e 0%, #571d3d 55%, #8a3358 100%)'
+                : 'radial-gradient(ellipse 90% 60% at 50% 38%, rgba(232,200,138,0.30), transparent 62%), linear-gradient(165deg, #071a1c 0%, #123a3a 55%, #1a4442 100%)',
+            }}
+          >
+            <style>{`
+              @keyframes eoLoginShake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-8px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-6px); } 80% { transform: translateX(6px); } }
+              @keyframes eoLoginBubbleIn { 0% { opacity: 0; transform: translateY(8px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+              @keyframes eoLoginHop { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+              .eo-login-shake { animation: eoLoginShake 0.45s ease-in-out; }
+              .eo-login-bubble { animation: eoLoginBubbleIn 0.45s ease-out both; }
+              .eo-login-hop { animation: eoLoginHop 1.6s ease-in-out infinite; }
+              @media (prefers-reduced-motion: reduce) { .eo-login-shake, .eo-login-bubble, .eo-login-hop { animation: none; } }
+            `}</style>
+            <div className="eo-login-hop">
+              <LiveCompanion edition={loginEdition} size={170} phase={greetSpeaking ? 'speaking' : 'idle'} />
+            </div>
+            <div
+              key={errorMsg ? `err-${errorMsg}` : greetIdx}
+              className="eo-login-bubble relative max-w-[320px] rounded-3xl rounded-bl-md border px-5 py-3 text-center shadow-[0_12px_36px_rgba(0,0,0,0.35)]"
+              style={{
+                background: `linear-gradient(135deg, ${loginEdition.theme.from}F2, ${loginEdition.theme.to}F2)`,
+                borderColor: loginEdition.theme.ring,
+                color: loginEdition.theme.text,
+              }}
+            >
+              <div className="text-[11px] font-semibold tracking-[0.28em] opacity-75">
+                {loginEdition.name} · {L('专属登录', 'EXCLUSIVE LOGIN')}
+              </div>
+              <div className="mt-1 text-[19px] font-bold leading-snug" style={{ fontFamily: '"Noto Serif SC", "Songti SC", "SimSun", serif' }}>
+                {errorMsg
+                  ? L('哎呀，密码不对，再想想？', 'Oops, wrong password. Try again?')
+                  : loginGreetings[greetIdx % Math.max(1, loginGreetings.length)]}
+              </div>
+            </div>
+            <form onSubmit={handleSubmit} className="flex w-full max-w-[320px] flex-col gap-3">
+              <input
+                key={errorMsg ? `shake-${errorMsg}` : 'pwd'}
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                autoFocus
+                value={fixedPassword}
+                onChange={(e) => setFixedPassword(e.target.value)}
+                disabled={loading}
+                placeholder={L('请输入密码', 'Enter password')}
+                className={`${errorMsg ? 'eo-login-shake ' : ''}h-12 w-full rounded-2xl border border-white/35 bg-black/30 px-4 text-center text-lg tracking-[0.3em] text-white outline-none backdrop-blur-md transition placeholder:text-white/50 focus:border-white/70 disabled:opacity-50`}
+              />
+              <button
+                type="submit"
+                disabled={loading || fixedPassword.length === 0}
+                className="h-12 w-full rounded-2xl text-[16px] font-bold shadow-[0_12px_32px_rgba(0,0,0,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                style={{
+                  background: `linear-gradient(120deg, ${loginEdition.theme.from}, ${loginEdition.theme.to})`,
+                  color: loginEdition.theme.text,
+                }}
+              >
+                {loading ? L('正在开门…', 'Opening…') : L(`和${loginEdition.name}一起进去`, `Enter with ${loginEdition.nameEn}`)}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setNeedFixedPassword(false); setFixedMember(null); setFixedPassword(''); setErrorMsg(null); }}
+                className="text-sm text-white/70 underline-offset-4 transition hover:text-white hover:underline cursor-pointer"
+              >
+                {L('返回', 'Back')}
+              </button>
+            </form>
           </div>
         )}
 

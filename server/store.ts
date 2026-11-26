@@ -2808,6 +2808,7 @@ class DataStore {
       if (!password) {
         const err: any = new Error('该固定账号需要输入密码。');
         err.code = 'NEED_PASSWORD';
+        err.fixedMemberNumber = key.fixedMemberNumber;
         throw err;
       }
       if (password !== expected) {
