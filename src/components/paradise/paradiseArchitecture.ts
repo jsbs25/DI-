@@ -2402,9 +2402,8 @@ export function createParadiseArchitecture(
     }
 
     // 牌子没聊天之前不显示任何字：只保留全息玻璃，聊天记录走点开后的聊天框
-    studyBoardTex.needsUpdate = true;
-    return;
-    // eslint-disable-next-line no-unreachable
+    const showStudyText = false;
+    if (showStudyText) {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.font = '800 72px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif';
@@ -2614,6 +2613,7 @@ export function createParadiseArchitecture(
     ctx.textAlign = 'center';
     ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
     drawCrispText(ctx, '轻触即刻唤出透明全息学习成绩', W * 0.5, H - 88, isPink ? '#ffd1e4' : '#fff0c4', 7);
+    }
 
     studyBoardTex.needsUpdate = true;
   };
