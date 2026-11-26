@@ -110,7 +110,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
       className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none px-3 pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:px-6 sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
     >
       <div
-        className={`pointer-events-auto mx-auto grid w-full max-w-[480px] grid-cols-5 items-center rounded-[24px] border px-2 py-1 backdrop-blur-2xl ${
+        className={`pointer-events-auto mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-[24px] border px-2 py-1 backdrop-blur-2xl ${
           pinkTheme
             ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[0_14px_40px_rgba(244,114,182,0.28),inset_0_1px_0_rgba(255,255,255,0.7)]'
             : 'border-sky-300/22 bg-[#061020]/70 text-slate-100 shadow-[0_14px_40px_rgba(2,8,22,0.58),inset_0_1px_0_rgba(186,230,253,0.16)]'

@@ -2688,7 +2688,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* REFINED APPLE-STYLE LIBRARY HEADER                                    */}
       {/* ===================================================================== */}
       <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[var(--one-safe-top)]">
-        <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 w-full max-w-5xl xl:max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           {/* Left: Back to Main Interface + Wordmark */}
           <div className="flex min-w-0 shrink-0 items-center gap-2.5">
             {onBackToApp && (
@@ -2796,7 +2796,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {/* Live Whole-Book PDF Conversion Progress Banner */}
       {pdfImportState && (
-        <div className="relative z-10 mx-auto mt-4 w-full max-w-5xl px-4 sm:px-6">
+        <div className="relative z-10 mx-auto mt-4 w-full max-w-5xl xl:max-w-6xl px-4 sm:px-6">
           <div className={`flex items-start gap-4 rounded-2xl p-4 ${glassSurface}`}>
             {pdfImportState.coverPreview ? (
               <img
@@ -2849,7 +2849,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       )}
 
       {readerNotice && (
-        <div role="status" className="relative z-10 mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
+        <div role="status" className="relative z-10 mx-auto mt-3 w-full max-w-5xl xl:max-w-6xl px-4 sm:px-6">
           <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
             <p className="leading-relaxed">
               <span className="font-semibold text-amber-700 dark:text-amber-300">阅读提示：</span>
@@ -2914,7 +2914,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 }));
 
         return (
-          <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+          <div className="relative z-10 mx-auto flex w-full max-w-5xl xl:max-w-6xl flex-1 flex-col px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
             {/* Sculpted Editorial Search Stage */}
             <section
               className={`relative mx-auto w-full transition-all duration-300 ${
@@ -3196,7 +3196,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <h2 className="border-b border-[var(--color-one-border)] pb-2.5 text-[13px] font-medium text-[var(--color-one-text-muted)]">
                       我的书库直达
                     </h2>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {localMatches.map((book) => {
                         const isAr = book.language === 'ar' || /[\u0600-\u06FF]/.test(book.title || '');
                         return (
@@ -3256,7 +3256,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         <span>正在搜索…</span>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {islamicResults.map((item: any) => {
                           const isAr = item.language === 'ar' || /[\u0600-\u06FF]/.test(String(item.title || ''));
                           const saving = savingIslamicId === item.id;
@@ -3347,7 +3347,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     {isCrawling ? (
                       <div role="status" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在检索公开书籍…</div>
                     ) : (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {crawlResults
                           .filter((r: any) => !['youtube', 'bilibili'].includes(String(r.source || '').toLowerCase()))
                           .map((r: any) => {
@@ -3413,7 +3413,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     {isSearchingOnline ? (
                       <div role="status" aria-live="polite" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在查询全球书目…</div>
                     ) : (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {visibleOnlineResults
                           .filter((r) => !['youtube', 'bilibili'].includes(String(r.source || '').toLowerCase()))
                           .map((r) => {
@@ -3634,7 +3634,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* BOOK DETAIL VIEW — Bodleian Archival Edition × ONE AI Book Guide     */}
       {/* ===================================================================== */}
       {view === 'detail' && selectedBook && (
-        <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-8 sm:px-8">
+        <div className="relative z-10 mx-auto w-full max-w-5xl xl:max-w-6xl px-4 py-8 sm:px-8">
           <button
             type="button"
             onClick={() => setView('home')}
