@@ -432,9 +432,9 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
     if (isGemini4) {
       // Gemini 4 models do not support temperature/topP/topK and share thinking tokens inside output limits
       const level =
-        req.maxTokens && req.maxTokens >= 2400
+        req.maxTokens && req.maxTokens >= 4000
           ? ThinkingLevel.HIGH
-          : req.maxTokens && req.maxTokens >= 1000
+          : req.maxTokens && req.maxTokens >= 1600
             ? ThinkingLevel.MEDIUM
             : ThinkingLevel.LOW;
       config.thinkingConfig = { thinkingLevel: level };
@@ -454,7 +454,7 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
 
     try {
       if (req.stream) {
-        const fbTimeout = Math.max(req.firstByteTimeoutMs || 0, 8500);
+        const fbTimeout = Math.max(req.firstByteTimeoutMs || 0, 4500);
         const streamResp = await Promise.race([
           ai.models.generateContentStream({
             model: req.upstreamModelId,
