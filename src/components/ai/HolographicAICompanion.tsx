@@ -2674,11 +2674,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           {/* Header with Unified ONE Glass Orb + Clean Status + Controls */}
           <div
             className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}
-            style={companionEdition ? { background: `linear-gradient(90deg, ${companionEdition.theme.from}33, ${companionEdition.theme.to}33)` } : undefined}
+            style={{ background: `linear-gradient(90deg, ${getMemberCompanionEdition('boy').theme.from}33, ${getMemberCompanionEdition('boy').theme.to}33)` }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {companionEdition ? (
-                <CompanionAvatar edition={companionEdition} size={46} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} />
+                <CompanionAvatar edition={getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
               ) : (
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
