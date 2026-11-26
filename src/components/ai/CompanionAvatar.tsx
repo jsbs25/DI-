@@ -233,6 +233,13 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           0%, 100% { transform: translateY(0); }
           50% { transform: translateY(-1.6%); }
         }
+        @keyframes eo-note-float-kf {
+          0% { opacity: 0; transform: translate(0, 10%) rotate(-8deg) scale(0.8); }
+          18% { opacity: 0.95; }
+          50% { transform: translate(6px, -55%) rotate(8deg) scale(1); }
+          82% { opacity: 0.9; }
+          100% { opacity: 0; transform: translate(-4px, -120%) rotate(-6deg) scale(1.1); }
+        }
         .eo-alive-idle { animation: eo-alive-idle-kf 5.5s ease-in-out infinite; }
         .eo-alive-talk { animation: eo-alive-talk-kf 0.8s ease-in-out infinite; }
         .eo-alive-walk { animation: eo-alive-walk-kf 0.88s ease-in-out infinite; }
@@ -242,9 +249,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         .eo-alive-study { animation: eo-alive-study-kf 2.4s ease-in-out infinite; }
         .eo-alive-ring { animation: eo-alive-ring-kf 1.6s ease-in-out infinite; }
         .eo-alive-zzz { animation: eo-alive-zzz-kf 2.8s ease-out infinite; }
+        .eo-alive-note { animation: eo-note-float-kf 2.2s ease-in-out infinite; }
         .eo-alive-face { transition: opacity 0.07s linear; }
         @media (prefers-reduced-motion: reduce) {
-          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-dance, .eo-alive-study, .eo-alive-ring, .eo-alive-zzz { animation: none; }
+          .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-dance, .eo-alive-study, .eo-alive-ring, .eo-alive-zzz, .eo-alive-note { animation: none; }
         }
       `}</style>
       {thinking && (
@@ -262,6 +270,32 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         >
           Z
         </span>
+      )}
+      {behaviorActive && behavior === 'dancing' && (
+        <>
+          {[
+            { note: '♪', left: '10%', bottom: '18%', delay: '0s', scale: 0.3 },
+            { note: '♫', left: '74%', bottom: '26%', delay: '0.55s', scale: 0.36 },
+            { note: '♩', left: '30%', bottom: '12%', delay: '1.1s', scale: 0.26 },
+            { note: '♪', left: '58%', bottom: '34%', delay: '1.65s', scale: 0.3 },
+          ].map((n, i) => (
+            <span
+              key={i}
+              aria-hidden="true"
+              className="eo-alive-note pointer-events-none absolute z-10 font-bold leading-none"
+              style={{
+                left: n.left,
+                bottom: n.bottom,
+                animationDelay: n.delay,
+                color: edition.theme.text,
+                fontSize: Math.round(size * n.scale),
+                textShadow: '0 1px 4px rgba(255,255,255,0.75)',
+              }}
+            >
+              {n.note}
+            </span>
+          ))}
+        </>
       )}
       {!imgFailed ? (
         behaviorActive ? (
