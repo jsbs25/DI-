@@ -2118,10 +2118,19 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   pendingShareRef.current = pendingShare;
   const seenDeliveryIdsRef = useRef<Set<string>>(new Set());
   const partnerShareTimerRef = useRef(0);
+  // 全局伙伴通知：悬浮球隐藏时（庭院主页/阅读器）也要弹出来，不绑在悬浮页上
+  const [partnerNotice, setPartnerNotice] = useState<string | null>(null);
+  const partnerNoticeTimerRef = useRef(0);
+  const showPartnerNotice = useCallback((text: string, ms = 14000) => {
+    setPartnerNotice(text);
+    window.clearTimeout(partnerNoticeTimerRef.current);
+    partnerNoticeTimerRef.current = window.setTimeout(() => setPartnerNotice(null), ms);
+  }, []);
 
   const announcePartnerLine = useCallback(
     (phrase: string) => {
       appendEntry('assistant', phrase, { emotion: 'happy' });
+      showPartnerNotice(phrase);
       setCheerBubble(phrase);
       setCheerSpeaking(true);
       window.setTimeout(() => setCheerSpeaking(false), 3600);
@@ -2129,7 +2138,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       // 语音会话进行中不出声（避免自问自答），只冒气泡+进记录
       if (!voiceActiveRef.current) void speakFallbackReply(phrase, 'happy');
     },
-    [appendEntry, speakFallbackReply]
+    [appendEntry, showPartnerNotice, speakFallbackReply]
   );
 
   const notifyShareResult = useCallback(
@@ -2150,6 +2159,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     if (!d) return;
     setPendingShare(null);
     window.clearTimeout(partnerShareTimerRef.current);
+    setPartnerNotice(null);
     setCheerBubble(null);
     const senderLabel = d.from === '00001' ? '老公' : '老婆';
     if (d.kind === 'book') {
@@ -2178,6 +2188,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     if (!d) return;
     setPendingShare(null);
     window.clearTimeout(partnerShareTimerRef.current);
+    setPartnerNotice(null);
     setCheerBubble(null);
     announcePartnerLine(isZh ? '好，那就不打扰啦。' : 'Okay, no problem.');
     notifyShareResult(d, false);
@@ -2189,6 +2200,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     (d: PartnerDelivery) => {
       if (!d?.id || seenDeliveryIdsRef.current.has(d.id)) return;
       seenDeliveryIdsRef.current.add(d.id);
+      try { navigator.vibrate?.([120, 60, 120]); } catch {}
       const senderLabel = d.from === '00001' ? '老公' : '老婆';
       if (d.kind === 'call') {
         announcePartnerLine(d.text || (isZh ? `你${senderLabel}在找你` : `Your ${d.from === '00001' ? 'husband' : 'wife'} is looking for you`));
@@ -2218,12 +2230,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         : `Your ${d.from === '00001' ? 'husband' : 'wife'} shared something with you. Accept?`;
       setPendingShare(d);
       appendEntry('assistant', question, { emotion: 'happy' });
+      showPartnerNotice(question, 120000);
       setCheerBubble(question);
       setCheerSpeaking(true);
       window.setTimeout(() => setCheerSpeaking(false), 3600);
       window.clearTimeout(partnerShareTimerRef.current);
       partnerShareTimerRef.current = window.setTimeout(() => {
         setPendingShare(null);
+        setPartnerNotice(null);
         setCheerBubble(null);
       }, 120000);
       if (voiceActiveRef.current && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -2240,7 +2254,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         void speakFallbackReply(question, 'happy');
       }
     },
-    [announcePartnerLine, appendEntry, isZh, speakFallbackReply]
+    [announcePartnerLine, appendEntry, isZh, showPartnerNotice, speakFallbackReply]
   );
   const handlePartnerDeliveryRef = useRef(handlePartnerDelivery);
   handlePartnerDeliveryRef.current = handlePartnerDelivery;
@@ -3073,6 +3087,72 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </div>
           </div>
         )
+      )}
+
+      {/* 全局伙伴通知：悬浮球隐藏时（庭院主页中间 AI 上方 / 阅读器）也弹出聊天框，不绑悬浮页 */}
+      {companionEdition && !hudOpen && (isGardenHome || readerOpen || !showLauncher) && (pendingShare || partnerNotice) && (
+        <div
+          className="fixed left-1/2 z-[70] w-[min(88vw,340px)] -translate-x-1/2"
+          style={{ bottom: 'calc(5.4rem + env(safe-area-inset-bottom, 0px))' }}
+        >
+          <div
+            className="rounded-3xl rounded-b-md border px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
+            style={{
+              WebkitBackdropFilter: 'blur(12px)',
+              background: `linear-gradient(135deg, ${companionEdition.theme.from}F2, ${companionEdition.theme.to}F2)`,
+              borderColor: companionEdition.theme.ring,
+              color: companionEdition.theme.text,
+            }}
+          >
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 shrink-0 overflow-hidden rounded-full bg-white/70">
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : 'idle'} />
+              </span>
+              <div className="min-w-0 flex-1 text-left text-[13px] font-medium leading-snug">
+                {partnerNotice || cheerBubble}
+              </div>
+              {!pendingShare && (
+                <button
+                  type="button"
+                  aria-label={isZh ? '关闭' : 'Close'}
+                  onClick={() => setPartnerNotice(null)}
+                  className="shrink-0 rounded-full bg-black/10 px-2 py-0.5 text-[11px] font-semibold transition hover:bg-black/20 cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            {pendingShare ? (
+              <div className="mt-2.5 flex gap-2 pl-[44px]">
+                <button
+                  type="button"
+                  onClick={() => acceptPartnerShareRef.current()}
+                  className="rounded-full bg-white/90 px-4 py-1.5 text-[12.5px] font-semibold text-slate-900 shadow-sm transition hover:bg-white cursor-pointer"
+                >
+                  {isZh ? '接受' : 'Accept'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => declinePartnerShareRef.current()}
+                  className="rounded-full bg-black/15 px-4 py-1.5 text-[12.5px] font-semibold transition hover:bg-black/25 cursor-pointer"
+                >
+                  {isZh ? '拒绝' : 'Decline'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setPartnerNotice(null);
+                  window.dispatchEvent(new CustomEvent('one-open-ai-chat'));
+                }}
+                className="mt-2 ml-[44px] rounded-full bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-slate-900 shadow-sm transition hover:bg-white cursor-pointer"
+              >
+                {isZh ? '去看看' : 'Open'}
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Expandable Floating Companion HUD — Rose-Pink Glass for 00002 / Obsidian-Sapphire Glass otherwise */}

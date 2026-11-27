@@ -34,6 +34,49 @@ import {
 
 export type WorkspaceTab = 'browser' | 'computer' | 'tasks';
 
+// YouTube 等大站不让嵌进小浏览器（对方网站的安全限制），嵌进去只会空白。
+// 视频链接走官方嵌入播放器；其余大站首页/搜索页直接给「新窗口打开 / AI 读页」。
+const getYouTubeEmbedUrl = (raw: string): string | null => {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^www\.|^m\./, '');
+    let id = '';
+    if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0] || '';
+    else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      if (u.pathname === '/watch') id = u.searchParams.get('v') || '';
+      else if (u.pathname.startsWith('/shorts/') || u.pathname.startsWith('/embed/') || u.pathname.startsWith('/live/'))
+        id = u.pathname.split('/')[2] || '';
+    }
+    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}` : null;
+  } catch {
+    return null;
+  }
+};
+
+const BLOCKED_EMBED_HOSTS = [
+  'youtube.com',
+  'youtu.be',
+  'facebook.com',
+  'instagram.com',
+  'x.com',
+  'twitter.com',
+  'tiktok.com',
+  'netflix.com',
+  'twitch.tv',
+  'reddit.com',
+  'linkedin.com',
+];
+
+const isBlockedEmbedHost = (raw: string): boolean => {
+  try {
+    const host = new URL(raw).hostname.replace(/^www\.|^m\./, '');
+    if (host.startsWith('google.')) return true;
+    return BLOCKED_EMBED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+};
+
 export interface WorkspaceSearchResult {
   title: string;
   url: string;
@@ -184,10 +227,17 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const [iframeReloadKey, setIframeReloadKey] = useState(0);
   const [iframeLoading, setIframeLoading] = useState(false);
   const [readingPage, setReadingPage] = useState(false);
+  const [showBlankHint, setShowBlankHint] = useState(false);
+  const blankHintTimerRef = useRef(0);
 
   useEffect(() => {
     if (browserUrl) setIframeLoading(true);
+    setShowBlankHint(false);
+    window.clearTimeout(blankHintTimerRef.current);
   }, [browserUrl, iframeReloadKey]);
+
+  const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
+  const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && isBlockedEmbedHost(browserUrl));
 
   // Mini Computer state
   const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
@@ -613,6 +663,66 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           {/* Browser Viewport */}
           <div className="relative min-h-0 flex-1 overflow-y-auto bg-[var(--color-one-bg)]">
             {browserUrl ? (
+              ytEmbedUrl ? (
+                <>
+                  <iframe
+                    key={`${ytEmbedUrl}_${iframeReloadKey}`}
+                    title={browserUrl}
+                    src={ytEmbedUrl}
+                    className="h-full w-full bg-black"
+                    sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                    allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                    onLoad={() => setIframeLoading(false)}
+                  />
+                  {iframeLoading && (
+                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
+                      <WorkingDots className="text-[#0284c7]" />
+                      <span className="truncate">{isZh ? '正在打开视频…' : 'Opening video…'}</span>
+                    </div>
+                  )}
+                </>
+              ) : blockedEmbed ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                  <Globe className="h-8 w-8 text-[var(--color-one-text-dim)]" />
+                  <div className="max-w-[320px] text-[13px] leading-relaxed text-[var(--color-one-text)]">
+                    {isZh
+                      ? '这个网站不让嵌在小浏览器里打开（是对方网站的安全限制，嵌进来只会空白）。'
+                      : 'This site does not allow embedding in the mini browser.'}
+                  </div>
+                  <div className="max-w-full truncate text-[11px] text-[var(--color-one-text-muted)]">{browserUrl}</div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <a
+                      href={browserUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-one-accent)] px-4 py-2 text-[12.5px] font-semibold text-white shadow-sm transition hover:brightness-110"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {isZh ? '在新窗口打开' : 'Open in new window'}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleSummarizeCurrentPage()}
+                      disabled={readingPage}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-2 text-[12.5px] font-semibold text-[var(--color-one-text)] transition hover:brightness-105 cursor-pointer"
+                    >
+                      {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                      {isZh ? '让 AI 读这个页面' : 'Ask AI to read it'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onBrowserHome}
+                      className="rounded-full px-3 py-2 text-[12px] text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-text)] cursor-pointer"
+                    >
+                      {isZh ? '返回主页' : 'Home'}
+                    </button>
+                  </div>
+                  <div className="max-w-[320px] text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
+                    {isZh ? '想看视频的话，把视频链接发给 AI，它能在小浏览器里直接播放。' : 'Send a video link and it will play here directly.'}
+                  </div>
+                </div>
+              ) : (
               <>
                 <iframe
                   key={`${browserUrl}_${iframeReloadKey}`}
@@ -620,7 +730,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserUrl)}`)}
                   className="h-full w-full bg-white"
                   sandbox="allow-scripts allow-forms allow-popups"
-                  onLoad={() => setIframeLoading(false)}
+                  onLoad={() => {
+                    setIframeLoading(false);
+                    window.clearTimeout(blankHintTimerRef.current);
+                    blankHintTimerRef.current = window.setTimeout(() => setShowBlankHint(true), 7000);
+                  }}
                 />
                 {iframeLoading && (
                   <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
@@ -628,7 +742,33 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     <span className="truncate">{isZh ? `正在打开 ${browserUrl} …` : `Opening ${browserUrl}…`}</span>
                   </div>
                 )}
+                {showBlankHint && !iframeLoading && (
+                  <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/95 px-3 py-2 text-[11.5px] text-[var(--color-one-text)] shadow-lg backdrop-blur-sm">
+                    <span className="min-w-0 truncate">
+                      {isZh ? '页面一直空白？这个网站可能不让嵌进来。' : 'Still blank? This site may block embedding.'}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <a
+                        href={browserUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-full bg-[var(--color-one-accent)] px-3 py-1 font-semibold text-white"
+                      >
+                        {isZh ? '新窗口打开' : 'Open'}
+                      </a>
+                      <button
+                        type="button"
+                        aria-label={isZh ? '关闭提示' : 'Dismiss'}
+                        onClick={() => setShowBlankHint(false)}
+                        className="rounded-full px-1.5 py-1 text-[var(--color-one-text-muted)] cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  </div>
+                )}
               </>
+              )
             ) : browserSearching ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-xs text-[var(--color-one-text-muted)]">
                 <WorkingDots className="text-[var(--color-one-accent)]" />
