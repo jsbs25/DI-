@@ -374,6 +374,18 @@ export default function App() {
       setTimeout(() => setWelcomeToast(null), 6000);
       window.history.replaceState({}, '', window.location.pathname);
     }
+    // 从其他 App 分享过来的内容：存起来，AI 中心打开时自动处理
+    const shareText = params.get('share_text') || '';
+    const shareUrl = params.get('share_url') || '';
+    const shareTitle = params.get('share_title') || '';
+    if (shareText || shareUrl || shareTitle) {
+      try {
+        localStorage.setItem('eo_shared_content', JSON.stringify({ title: shareTitle, text: shareText, url: shareUrl, at: Date.now() }));
+      } catch {}
+      setWelcomeToast('已收到你分享的内容，打开 AI 中心就能让我处理。');
+      setTimeout(() => setWelcomeToast(null), 6000);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
     if ((window.location.hash || '').startsWith('#auth=')) {
       try {
         const raw = window.location.hash.slice('#auth='.length);
