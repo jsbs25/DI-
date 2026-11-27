@@ -1652,6 +1652,21 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     }));
   }, [phase, companionBehavior]);
 
+  // 从其他 App 分享进来的内容：打开 AI 中心时自动接手处理
+  useEffect(() => {
+    if (!hudOpen) return;
+    try {
+      const raw = localStorage.getItem('eo_shared_content');
+      if (!raw) return;
+      localStorage.removeItem('eo_shared_content');
+      const shared = JSON.parse(raw);
+      const parts = [shared.title, shared.text, shared.url].filter(Boolean).join(' ');
+      if (parts.trim()) {
+        void runCompanionTurnApi(isZh ? `我从别的 App 分享了这个给你，帮我看看：${parts}` : `I shared this from another app, please handle it: ${parts}`, false);
+      }
+    } catch {}
+  }, [hudOpen, isZh, runCompanionTurnApi]);
+
   // 庭院里对话时，把最近几条同步到学习牌牌面上显示
   useEffect(() => {
     if (!isGardenHome) return;

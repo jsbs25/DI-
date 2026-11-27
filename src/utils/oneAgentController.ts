@@ -521,6 +521,47 @@ export async function executeGeminiToolCall(
           window.location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(name.trim())}${input ? `&input=text&text=${encodeURIComponent(input)}` : ''}`;
           return { ok: true, summary: isZh ? `运行快捷指令：${name.trim()}` : `Shortcut: ${name.trim()}`, response: { ok: true, action, value } };
         }
+        if (action === 'keep_screen_on') {
+          try {
+            const wl = await (navigator as any).wakeLock?.request('screen');
+            (window as any).__eoWakeLock = wl;
+            return { ok: true, summary: isZh ? '屏幕保持常亮了' : 'Screen stays on', response: { ok: true, action } };
+          } catch {
+            return { ok: false, summary: isZh ? '这个设备不支持保持常亮' : 'Wake lock unsupported', response: { ok: false, action } };
+          }
+        }
+        if (action === 'screen_off_lock') {
+          try { await (window as any).__eoWakeLock?.release(); } catch {}
+          (window as any).__eoWakeLock = null;
+          return { ok: true, summary: isZh ? '已取消常亮' : 'Wake lock released', response: { ok: true, action } };
+        }
+        if (action === 'set_badge') {
+          const n = parseInt(value, 10);
+          try {
+            if (Number.isFinite(n) && n > 0) await (navigator as any).setAppBadge?.(n);
+            else await (navigator as any).clearAppBadge?.();
+            return { ok: true, summary: isZh ? '角标已更新' : 'Badge updated', response: { ok: true, action } };
+          } catch {
+            return { ok: false, summary: isZh ? '角标不支持' : 'Badge unsupported', response: { ok: false, action } };
+          }
+        }
+        if (action === 'fullscreen') {
+          try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await document.documentElement.requestFullscreen();
+            return { ok: true, summary: isZh ? '已切换全屏' : 'Fullscreen toggled', response: { ok: true, action } };
+          } catch {
+            return { ok: false, summary: isZh ? '全屏没能打开' : 'Fullscreen failed', response: { ok: false, action } };
+          }
+        }
+        if (action === 'read_clipboard') {
+          try {
+            const text = await navigator.clipboard.readText();
+            return { ok: true, summary: isZh ? '已读到剪贴板' : 'Clipboard read', response: { ok: true, action, text: text.slice(0, 2000) } };
+          } catch {
+            return { ok: false, summary: isZh ? '读不到剪贴板' : 'Clipboard unavailable', response: { ok: false, action } };
+          }
+        }
         if (action === 'get_location') {
           const pos = await new Promise<GeolocationPosition | null>((resolve) => {
             if (!navigator.geolocation) return resolve(null);

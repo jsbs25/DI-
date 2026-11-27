@@ -40,6 +40,12 @@ export default defineConfig(() => {
                 scope: '/',
                 prefer_related_applications: false,
                 categories: ['social', 'communication', 'music', 'education'],
+                // 从其他 App 分享链接/文字到 EARTH ONE，直接交给 AI 处理
+                share_target: {
+                  action: '/',
+                  method: 'GET',
+                  params: { title: 'share_title', text: 'share_text', url: 'share_url' },
+                },
                 shortcuts: [
                   {
                     name: '信息聊天',
