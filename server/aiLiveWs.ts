@@ -669,6 +669,22 @@ export function attachAiLiveWs(
                           response: { ok: false, error: 'Empty query' },
                         });
                       }
+                    } else if (name === 'create_file') {
+                      try {
+                        const fsMod = await import('node:fs');
+                        const pathMod = await import('node:path');
+                        const safeName = String(args.name || 'ONE-AI.txt').replace(/[^\w.\-\u4e00-\u9fa5]/g, '').slice(0, 80) || 'ONE-AI.txt';
+                        const dir = pathMod.join(process.cwd(), 'data', 'ai-files');
+                        fsMod.mkdirSync(dir, { recursive: true });
+                        fsMod.writeFileSync(pathMod.join(dir, safeName), String(args.content || ''), 'utf8');
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: { ok: true, fileName: safeName, downloadUrl: `/api/ai/files/${encodeURIComponent(safeName)}` },
+                        });
+                      } catch {
+                        immediateResponses.push({ id: call.id, name, response: { ok: false, error: '文件没能创建。' } });
+                      }
                     } else if (name === 'web_agent') {
                       let stepsArr: any[] = [];
                       try { stepsArr = JSON.parse(String(args.steps || '[]')); } catch {}

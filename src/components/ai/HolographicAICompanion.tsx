@@ -445,6 +445,15 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [cheerBubble, setCheerBubble] = useState<string | null>(null);
   const [cheerSpeaking, setCheerSpeaking] = useState(false);
   const [isResearching, setIsResearching] = useState(false);
+  const [browserView, setBrowserView] = useState<null | { url: string; label: string }>(null);
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      if (typeof detail.url === 'string') setBrowserView({ url: detail.url, label: String(detail.label || '') });
+    };
+    window.addEventListener('eo-open-browser', onOpen as EventListener);
+    return () => window.removeEventListener('eo-open-browser', onOpen as EventListener);
+  }, []);
   const [workPanel, setWorkPanel] = useState<null | {
     query: string;
     steps: string[];
@@ -3168,6 +3177,32 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
                   <span>{isZh ? '正在极速思考…' : 'Thinking…'}</span>
                 </div>
+              </div>
+            )}
+            {browserView && (
+              <div className={`overflow-hidden rounded-xl border ${isDarkSurface ? 'border-sky-300/25 bg-[#071326]' : 'border-sky-500/25 bg-white'}`}>
+                <div className={`flex items-center gap-2 border-b px-3 py-2 ${isDarkSurface ? 'border-sky-300/15 bg-white/[0.04]' : 'border-sky-900/10 bg-sky-50'}`}>
+                  <span className="flex gap-1">
+                    <span className="h-2 w-2 rounded-full bg-rose-400/80" />
+                    <span className="h-2 w-2 rounded-full bg-amber-300/80" />
+                    <span className="h-2 w-2 rounded-full bg-emerald-400/80" />
+                  </span>
+                  <span className={`min-w-0 flex-1 truncate rounded-md px-2 py-0.5 text-[11px] ${isDarkSurface ? 'bg-white/[0.06] text-sky-100' : 'bg-white text-slate-600'}`}>
+                    {browserView.label || browserView.url}
+                  </span>
+                  <a href={browserView.url} target="_blank" rel="noreferrer" className={`shrink-0 text-[11px] ${isDarkSurface ? 'text-sky-300/70 hover:text-sky-100' : 'text-slate-400 hover:text-slate-700'}`}>
+                    {isZh ? '外部打开' : 'Open'}
+                  </a>
+                  <button type="button" onClick={() => setBrowserView(null)} className={`shrink-0 text-[11px] ${isDarkSurface ? 'text-sky-300/70 hover:text-sky-100' : 'text-slate-400 hover:text-slate-700'}`}>
+                    {isZh ? '关闭' : 'Close'}
+                  </button>
+                </div>
+                <iframe
+                  title={browserView.label || 'browser'}
+                  src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserView.url)}`)}
+                  className="h-[380px] w-full bg-white"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                />
               </div>
             )}
             {workPanel && (
