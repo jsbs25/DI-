@@ -695,7 +695,7 @@ class DataStore {
   // 解锁页钥匙码申请（访客提交，Boss 确认后生成钥匙码）
   keyApplications: KeyApplicationRecord[] = [];
   // 钥匙码申请设置：6 个月价格（Boss 后台填写，存服务器数据文件；留空 = 待定，不可选）
-  keyApplicationSettings: { price6m: string } = { price6m: '' };
+  keyApplicationSettings: { price6m: string } = { price6m: '¥120' };
   // 钥匙码申请收款码（Boss 后台上传微信/支付宝二维码图，存服务器数据文件，不进代码仓库）
   paymentQrSettings: { wechat: string; alipay: string } = { wechat: '', alipay: '' };
   // 自动到账回调验签密钥（易支付/V免签兼容；Boss 后台填写，存服务器数据文件；未填时回调接口不生效）
@@ -2866,7 +2866,8 @@ class DataStore {
   // 支付回调时，webhook 验签后同样调用 confirmKeyApplicationPayment 即可。
   // -------------------------------------------------------------
   keyApplicationPrice6m(): string {
-    return String(this.keyApplicationSettings.price6m || '').trim();
+    // 站长已定 6 个月价格 ¥120：后台未填时用此默认价，后台填了以填的为准。
+    return String(this.keyApplicationSettings.price6m || '').trim() || '¥120';
   }
 
   updateKeyApplicationSettings(patch: { price6m?: string }): { price6m: string } {
@@ -2874,7 +2875,7 @@ class DataStore {
       this.keyApplicationSettings.price6m = patch.price6m.trim().slice(0, 20);
     }
     this.persist();
-    return { ...this.keyApplicationSettings };
+    return { price6m: this.keyApplicationPrice6m() };
   }
 
   createKeyApplication(email: string, duration: AccessKeyDuration, amount: string): KeyApplicationRecord {
@@ -3024,6 +3025,69 @@ class DataStore {
       throw new Error('该申请已被拒绝，不能确认。');
     }
     const key = this.createAccessKey(opts?.bossUserId || 'system', app.duration, `申请 ${app.claimCode}`);
+    // 确认即开通：有效期从确认时起算，钥匙码登录与邮箱验证码登录共用同一到期时间。
+    const nowMs = Date.now();
+    key.activatedAt = new Date(nowMs).toISOString();
+    key.expiresAt = new Date(nowMs + key.durationDays * 24 * 60 * 60 * 1000).toISOString();
+    // 自动绑定申请人邮箱账号：该邮箱已有账号则把新钥匙挂到该账号（续期）；
+    // 没有则预创建账号并绑定邮箱，申请人之后可用邮箱验证码直接登录，也可凭邮箱+申请编号领取钥匙码。
+    try {
+      const email = app.email;
+      const existing = this.findUserByEmail(email);
+      if (existing && !isBossUser(existing)) {
+        key.boundUserId = existing.id;
+        key.boundMemberNumber = (existing as any).memberNumber || existing.earthId;
+        key.boundDisplayName = existing.displayName;
+        (existing as any).accessKeyId = key.id;
+        (existing as any).accessKeyDuration = key.duration;
+        (existing as any).accessExpiresAt = key.expiresAt;
+        if (!(existing as any).emailVerified) (existing as any).emailVerified = true;
+      } else if (!existing) {
+        const memberNumber = this.allocateEarthId();
+        const user: User = {
+          id: `user_key_${key.id}`,
+          memberNumber,
+          earthId: memberNumber,
+          accountStatus: 'active',
+          username: `u_${memberNumber}`,
+          displayName: `成员 · ${memberNumber}`,
+          email,
+          avatar: '/earth-one-icon.png',
+          banner: '/earth-one-cover.jpg',
+          bio: `EARTH ONE 成员 NO.${memberNumber}（${key.durationLabel}）`,
+          location: {
+            countryCode: 'CN',
+            countryName: 'China',
+            cityName: 'Beijing',
+            lat: 39.9042,
+            lng: 116.4074,
+            isPublic: false,
+          },
+          interests: ['EARTH ONE'],
+          followersCount: 0,
+          followingCount: 0,
+          tipsReceived: 0,
+          isOnline: false,
+          verified: true,
+          joinedAt: new Date(nowMs).toISOString(),
+          hasCompletedOnboarding: true,
+          isBoss: false,
+          role: 'member',
+          accessKeyId: key.id,
+          accessKeyDuration: key.duration,
+          accessExpiresAt: key.expiresAt,
+        };
+        (user as any).emailVerified = true;
+        this.users.unshift(user);
+        this.earthIdMap[user.id] = memberNumber;
+        this.upsertLinkedIdentity(user, { provider: 'email' as any, providerUserId: email, email, linkedAt: new Date(nowMs).toISOString() } as any);
+        key.boundUserId = user.id;
+        key.boundMemberNumber = memberNumber;
+        key.boundDisplayName = user.displayName;
+      }
+    } catch {
+      // 绑定失败不影响发码，申请人仍可凭邮箱+申请编号领取钥匙码后手动绑定邮箱。
+    }
     app.status = 'approved';
     app.decidedAt = new Date().toISOString();
     app.keyId = key.id;

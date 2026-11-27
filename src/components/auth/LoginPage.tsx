@@ -3,18 +3,14 @@ import type { Language, User } from '../../types/index.ts';
 import {
   ArrowLeft,
   ArrowRight,
-  BarChart3,
-  BookOpen,
   CheckCircle2,
   Eye,
   EyeOff,
   Heart,
   KeyRound,
-  Languages,
   Loader2,
   Lock,
   Moon,
-  Music,
   RotateCcw,
   Shield,
   ShieldCheck,
@@ -105,7 +101,6 @@ const detectCoupleMember = (
 export const LoginPage: React.FC<LoginPageProps> = ({
   lang,
   onAuthSuccess,
-  onOpenBrand,
   theme = 'dark',
   onToggleTheme,
 }) => {
@@ -188,14 +183,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [applyEmail, setApplyEmail] = useState('');
   const [applyDuration, setApplyDuration] = useState<'1m' | '2m' | '3m' | '6m' | '1y'>('1m');
   const [applySubmitting, setApplySubmitting] = useState(false);
-  const [applyResult, setApplyResult] = useState<{ claimCode: string; amount: string } | null>(null);
+  const [applyResult, setApplyResult] = useState<{ claimCode: string; amount: string; duration: string } | null>(null);
+  const [applyTextCopied, setApplyTextCopied] = useState(false);
   const [claimEmail, setClaimEmail] = useState('');
   const [claimCodeInput, setClaimCodeInput] = useState('');
   const [claimLoading, setClaimLoading] = useState(false);
   const [claimResult, setClaimResult] = useState<{ status: string; keyCode?: string } | null>(null);
   const [price6m, setPrice6m] = useState('');
-  const [payQrs, setPayQrs] = useState<{ wechat: string; alipay: string }>({ wechat: '', alipay: '' });
-  const [autoConfirm, setAutoConfirm] = useState(false);
   const [autoKeyCode, setAutoKeyCode] = useState('');
   const [wechatContact, setWechatContact] = useState<{ qr: string; wechatId: string }>({ qr: '', wechatId: '' });
   const [wechatCopied, setWechatCopied] = useState(false);
@@ -210,15 +204,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         if (active && data?.success) setPrice6m(String(data?.prices?.['6m'] || ''));
       })
       .catch(() => undefined);
-    fetch('/api/key-applications/payment-qrs')
-      .then((r) => r.json())
-      .then((data) => {
-        if (active && data?.success) {
-          setPayQrs({ wechat: String(data.wechat || ''), alipay: String(data.alipay || '') });
-          setAutoConfirm(Boolean(data.autoConfirm));
-        }
-      })
-      .catch(() => undefined);
     fetch('/api/key-applications/wechat-contact')
       .then((r) => r.json())
       .then((data) => {
@@ -229,6 +214,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       active = false;
     };
   }, []);
+
+  // 申请时长文案：随所选档位自动变，申请人复制后发到站长微信
+  const applyDurationLabel = (id: string) => {
+    switch (id) {
+      case '1m': return L('1个月', '1 month');
+      case '2m': return L('2个月', '2 months');
+      case '3m': return L('3个月', '3 months');
+      case '6m': return L('6个月', '6 months');
+      case '1y': return L('1年', '1 year');
+      default: return id;
+    }
+  };
+  const wechatIdDisplay = wechatContact.wechatId || 'YsuF0202';
+  const applyCopyText = applyResult
+    ? (lang === 'en'
+        ? `Hi, I'd like to apply for a ${applyDurationLabel(applyResult.duration)} access key (${applyResult.amount}). Application number: ${applyResult.claimCode}. Email: ${applyEmail.trim().toLowerCase()}.`
+        : `你好，我要申请${applyDurationLabel(applyResult.duration)}的钥匙码（${applyResult.amount.replace(/[¥￥]/g, '')}元），申请编号 ${applyResult.claimCode}，邮箱 ${applyEmail.trim().toLowerCase()}。`)
+    : '';
 
   const handleApplyKey = async () => {
     const email = applyEmail.trim().toLowerCase();
@@ -245,7 +248,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       });
       const data = await parseJsonSafe(res);
       if (res.ok && data?.success && data?.claimCode) {
-        setApplyResult({ claimCode: data.claimCode, amount: data.amount || '' });
+        setApplyResult({ claimCode: data.claimCode, amount: data.amount || '', duration: data.duration || applyDuration });
         setClaimEmail(email);
         setClaimCodeInput(data.claimCode);
       } else {
@@ -2038,34 +2041,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <PWAInstallButton lang={lang} />
       </div>
 
-      <div className="relative z-10 w-full max-w-[420px] lg:max-w-[1180px] lg:grid lg:grid-cols-[1fr_420px_1fr] lg:gap-6 lg:items-start">
-        {/* 左侧介绍（桌面端） */}
-        <aside className="hidden lg:block lg:pt-24">
-          <div className={`rounded-[24px] border p-5 backdrop-blur-2xl ${isLight ? 'border-sky-200/90 bg-white/88 shadow-[0_24px_60px_rgba(14,116,144,0.12)]' : 'border-sky-300/22 bg-[#081326]/68 shadow-[0_24px_70px_rgba(1,6,18,0.68)]'}`} style={{ WebkitBackdropFilter: 'blur(24px)' }}>
-            <h2 className={`text-[15px] font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>{L('ONE 是什么', 'What is ONE')}</h2>
-            <p className={`mt-2 text-[13px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-              {L('一座可以住进去学习的 3D 中式庭院：读书、学语言、听音乐，还有一位 AI 伙伴陪你一起学习。', 'A 3D Chinese garden you can step into to read, learn languages, enjoy music, and study with an AI companion.')}
-            </p>
-            <ul className="mt-4 space-y-2.5">
-              {[
-                { icon: BookOpen, zh: '燃灯书库', en: 'Reading Library', descZh: '经典与好书在线阅读', descEn: 'Classics and books to read online' },
-                { icon: Languages, zh: '语言中心', en: 'Language Centre', descZh: '多语言课程与词典', descEn: 'Courses and dictionaries in many languages' },
-                { icon: Sparkles, zh: 'ONE AI 伙伴', en: 'ONE AI Companion', descZh: '能聊天、能答疑的学习伙伴', descEn: 'A study companion that chats and answers' },
-                { icon: Music, zh: '音乐', en: 'Music', descZh: '学习时陪你的音乐', descEn: 'Music to study along with' },
-                { icon: BarChart3, zh: '每日学习成绩', en: 'Daily Learning Score', descZh: '每天的学习进度一目了然', descEn: 'See your daily progress at a glance' },
-              ].map((item) => (
-                <li key={item.zh} className="flex items-start gap-2">
-                  <item.icon className={`mt-0.5 h-4 w-4 shrink-0 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
-                  <span className={`text-[12.5px] leading-snug ${isLight ? 'text-slate-700' : 'text-sky-100/85'}`}>
-                    <span className="font-medium">{L(item.zh, item.en)}</span>
-                    <span className={isLight ? 'text-slate-500' : 'text-sky-200/60'}> · {L(item.descZh, item.descEn)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </aside>
-
+      <div className="relative z-10 w-full max-w-[420px]">
         <div>
         <div className="mb-6 flex flex-col items-center text-center">
           <ParadiseBrandEmblem
@@ -2188,41 +2164,52 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                         {L('申请编号：', 'Application number: ')}
                         <span className="font-mono font-bold tracking-wider">{applyResult.claimCode}</span>
                       </div>
+                      <div className="mt-1">
+                        {L('申请时长：', 'Duration: ')}
+                        <span className="font-bold">{applyDurationLabel(applyResult.duration)}</span>
+                      </div>
                       {applyResult.amount && (
                         <div className="mt-1">
                           {L('应付金额：', 'Amount due: ')}
                           <span className="font-bold">{applyResult.amount}</span>
                         </div>
                       )}
-                      {(wechatContact.qr || wechatContact.wechatId) ? (
-                        <div className="mt-2 flex items-center gap-3">
-                          {wechatContact.qr && (
-                            <img src={wechatContact.qr} alt={L('微信加好友二维码', 'WeChat QR')} className="w-28 h-28 rounded-lg border bg-white object-contain p-1" />
-                          )}
-                          <div>
-                            {wechatContact.wechatId && (
-                              <div className="text-sm flex flex-wrap items-center gap-2">
-                                <span>
-                                  {L('微信号：', 'WeChat ID: ')}
-                                  <span className="font-mono font-bold select-all">{wechatContact.wechatId}</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => { void navigator.clipboard?.writeText(wechatContact.wechatId).catch(() => undefined); setWechatCopied(true); window.setTimeout(() => setWechatCopied(false), 2000); }}
-                                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${isLight ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'}`}
-                                >
-                                  {wechatCopied ? L('已复制', 'Copied') : L('复制微信号', 'Copy ID')}
-                                </button>
-                              </div>
-                            )}
-                            <div className="mt-1">{L('扫码或搜微信号加好友', 'Scan or search to add')}</div>
+                      <div className="mt-2 flex items-center gap-3">
+                        {wechatContact.qr && (
+                          <img src={wechatContact.qr} alt={L('微信加好友二维码', 'WeChat QR')} className="w-32 h-32 rounded-lg border bg-white object-contain p-1" />
+                        )}
+                        <div>
+                          <div className="text-sm flex flex-wrap items-center gap-2">
+                            <span>
+                              {L('微信号：', 'WeChat ID: ')}
+                              <span className="font-mono font-bold select-all">{wechatIdDisplay}</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => { void navigator.clipboard?.writeText(wechatIdDisplay).catch(() => undefined); setWechatCopied(true); window.setTimeout(() => setWechatCopied(false), 2000); }}
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${isLight ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'}`}
+                            >
+                              {wechatCopied ? L('已复制', 'Copied') : L('复制微信号', 'Copy ID')}
+                            </button>
                           </div>
+                          <div className="mt-1">{wechatContact.qr ? L('扫码加微信好友', 'Scan to add on WeChat') : L('搜微信号加好友', 'Search the ID to add')}</div>
                         </div>
-                      ) : (
-                        <div className="mt-2">{L('微信号待公布，请稍后再来，或先保存好申请编号。', 'WeChat contact coming soon. Please keep your application number safe.')}</div>
-                      )}
+                      </div>
+                      <div className="mt-3">
+                        <div className="font-semibold">{L('把这段话复制发到微信：', 'Copy this message to WeChat:')}</div>
+                        <div className={`mt-1.5 rounded-lg border px-3 py-2 text-[12.5px] leading-relaxed select-all ${isLight ? 'border-emerald-200 bg-white text-emerald-900' : 'border-emerald-400/25 bg-slate-950/50 text-emerald-50'}`}>
+                          {applyCopyText}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { void navigator.clipboard?.writeText(applyCopyText).catch(() => undefined); setApplyTextCopied(true); window.setTimeout(() => setApplyTextCopied(false), 2000); }}
+                          className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.99] cursor-pointer ${isLight ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-emerald-400/90 hover:bg-emerald-300 text-slate-950'}`}
+                        >
+                          {applyTextCopied ? L('已复制', 'Copied') : L('一键复制这段话', 'Copy Message')}
+                        </button>
+                      </div>
                       <div className="mt-2">
-                        {L('加微信后付款（请备注申请编号），付款后站长会发钥匙码；也可以稍后用「邮箱 + 申请编号」在下方查询领取。', 'Add us on WeChat and pay (note your application number); your key will be sent after payment, or claim it below with email + number.')}
+                        {L('加微信后把这段话发过去并付款（备注时长），站长确认后开通；开通后可用这个邮箱验证码直接登录，也可凭「邮箱 + 申请编号」在下方查询领取钥匙码。', 'Add us on WeChat, send this message and pay (note the duration). Once confirmed you can sign in with this email code, or claim your key below with email + number.')}
                       </div>
                       {autoKeyCode ? (
                         <div className="mt-2">
@@ -2267,38 +2254,42 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                             : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20'
                         }`}
                       />
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {([
+                      {(() => {
+                        const tiers = ([
                           { id: '1m' as const, label: L('1月', '1m'), price: siteIntro.prices.month1 },
                           { id: '2m' as const, label: L('2月', '2m'), price: siteIntro.prices.month2 },
                           { id: '3m' as const, label: L('3月', '3m'), price: siteIntro.prices.month3 },
                           { id: '6m' as const, label: L('6月', '6m'), price: price6m },
                           { id: '1y' as const, label: L('1年', '1y'), price: siteIntro.prices.year },
-                        ]).map((tier) => {
-                          const disabledTier = !tier.price;
-                          const selected = applyDuration === tier.id;
-                          return (
-                            <button
-                              key={tier.id}
-                              type="button"
-                              disabled={disabledTier || applySubmitting}
-                              onClick={() => setApplyDuration(tier.id)}
-                              className={`rounded-lg border px-1 py-1.5 text-center transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
-                                selected
-                                  ? isLight
-                                    ? 'border-sky-500 bg-sky-600 text-white'
-                                    : 'border-sky-300 bg-sky-400 text-slate-950'
-                                  : isLight
-                                    ? 'border-sky-200 bg-white text-slate-700 hover:border-sky-400'
-                                    : 'border-sky-300/20 bg-slate-950/60 text-sky-100/85 hover:border-sky-400/50'
-                              }`}
-                            >
-                              <span className="block text-[11px] font-semibold">{tier.label}</span>
-                              <span className="block text-[10px] mt-0.5">{tier.price || L('待定', 'TBD')}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                        ]).filter((tier) => tier.price);
+                        return (
+                          <div className={`grid gap-1.5 ${tiers.length === 5 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+                            {tiers.map((tier) => {
+                              const selected = applyDuration === tier.id;
+                              return (
+                                <button
+                                  key={tier.id}
+                                  type="button"
+                                  disabled={applySubmitting}
+                                  onClick={() => setApplyDuration(tier.id)}
+                                  className={`rounded-lg border px-1 py-1.5 text-center transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
+                                    selected
+                                      ? isLight
+                                        ? 'border-sky-500 bg-sky-600 text-white'
+                                        : 'border-sky-300 bg-sky-400 text-slate-950'
+                                      : isLight
+                                        ? 'border-sky-200 bg-white text-slate-700 hover:border-sky-400'
+                                        : 'border-sky-300/20 bg-slate-950/60 text-sky-100/85 hover:border-sky-400/50'
+                                  }`}
+                                >
+                                  <span className="block text-[11px] font-semibold">{tier.label}</span>
+                                  <span className="block text-[10px] mt-0.5">{tier.price}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => void handleApplyKey()}
@@ -2488,114 +2479,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </div>
         </div>
 
-        {/* 手机端紧凑介绍：功能一行 + 价格五档（桌面端介绍在左右两栏） */}
-        <section
-          aria-label={L('ONE 简单介绍', 'About ONE')}
-          className={`mt-4 rounded-[24px] border p-4 backdrop-blur-2xl lg:hidden ${
-            isLight
-              ? 'border-sky-200/90 bg-white/88 shadow-[0_24px_60px_rgba(14,116,144,0.12)]'
-              : 'border-sky-300/22 bg-[#081326]/68 shadow-[0_24px_70px_rgba(1,6,18,0.68),inset_0_1px_0_rgba(186,230,253,0.18)]'
-          }`}
-          style={{ WebkitBackdropFilter: 'blur(24px)' }}
-        >
-          <p className={`text-[12.5px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-            {L(
-              'ONE 是一座可以住进去学习的 3D 中式庭院：燃灯书库、语言中心、音乐，还有一位 AI 伙伴陪你一起学习。',
-              'ONE is a 3D Chinese garden for reading, languages, music, and studying with an AI companion.',
-            )}
-          </p>
-          <div className="mt-3 grid grid-cols-5 gap-1.5">
-            {[
-              { label: L('1 个月', '1 month'), value: siteIntro.prices.month1 },
-              { label: L('2 个月', '2 months'), value: siteIntro.prices.month2 },
-              { label: L('3 个月', '3 months'), value: siteIntro.prices.month3 },
-              { label: L('6 个月', '6 months'), value: price6m },
-              { label: L('1 年', '1 year'), value: siteIntro.prices.year },
-            ].map((tier) => (
-              <div
-                key={tier.label}
-                className={`rounded-xl border px-1 py-2 text-center ${
-                  isLight ? 'border-sky-200/90 bg-sky-50/70' : 'border-sky-300/16 bg-slate-950/50'
-                }`}
-              >
-                <div className={`text-[10px] ${isLight ? 'text-slate-500' : 'text-sky-200/60'}`}>{tier.label}</div>
-                <div className={`mt-0.5 text-[11.5px] font-semibold ${isLight ? 'text-sky-700' : 'text-sky-200'}`}>
-                  {tier.value || L('待定', 'TBD')}
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className={`mt-2.5 text-[12px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-            {siteIntro.howToGet || L('还没有钥匙码？点上方「申请解锁码」，填邮箱选时长即可申请。', 'No key yet? Tap “Apply for one” above and pick a duration.')}
-          </p>
-          {siteIntro.contact && (
-            <p className={`mt-1.5 text-[12.5px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-              <span className={`font-medium ${isLight ? 'text-slate-800' : 'text-sky-100'}`}>{L('联系方式：', 'Contact: ')}</span>
-              {siteIntro.contact}
-            </p>
-          )}
-          {siteIntro.operator && (
-            <p className={`mt-2 text-[11px] ${isLight ? 'text-slate-400' : 'text-sky-200/45'}`}>
-              {L('运营方：', 'Operated by: ')}{siteIntro.operator}
-            </p>
-          )}
-        </section>
-
         {couplePostAuthOverlays}
 
-        {onOpenBrand && (
-          <div className="mt-5 flex justify-center">
-            <button
-              type="button"
-              onClick={onOpenBrand}
-              className={`inline-flex items-center gap-2 text-xs transition-colors cursor-pointer ${
-                isLight ? 'text-slate-600 hover:text-slate-900' : 'text-sky-200/70 hover:text-white'
-              }`}
-            >
-              <ParadiseBrandEmblem surface={isLight ? 'garden-day' : 'garden-night'} variant="medallion" size={20} />
-              <span>{L('探索「独一 ONE」品牌视觉系统', 'Explore ONE Brand System')}</span>
-            </button>
-          </div>
-        )}
         </div>
 
-        {/* 右侧介绍（桌面端）：怎么进入 + 价格 */}
-        <aside className="hidden lg:block lg:pt-24">
-          <div className={`rounded-[24px] border p-5 backdrop-blur-2xl ${isLight ? 'border-sky-200/90 bg-white/88 shadow-[0_24px_60px_rgba(14,116,144,0.12)]' : 'border-sky-300/22 bg-[#081326]/68 shadow-[0_24px_70px_rgba(1,6,18,0.68)]'}`} style={{ WebkitBackdropFilter: 'blur(24px)' }}>
-            <h2 className={`text-[15px] font-semibold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>{L('怎么进入', 'How to enter')}</h2>
-            <p className={`mt-2 text-[13px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-              {L('无需注册账号，在中间输入钥匙码即可直接进入庭院。钥匙码分为 1 个月、2 个月、3 个月、6 个月和 1 年五种时长，到期后自动失效。', 'No account needed — enter your access key in the middle to step into the garden. Keys come in 1, 2, 3, 6-month and 1-year durations and expire automatically.')}
-            </p>
-            <div className="mt-4 space-y-2">
-              {[
-                { label: L('1 个月', '1 month'), value: siteIntro.prices.month1 },
-                { label: L('2 个月', '2 months'), value: siteIntro.prices.month2 },
-                { label: L('3 个月', '3 months'), value: siteIntro.prices.month3 },
-                { label: L('6 个月', '6 months'), value: price6m },
-                { label: L('1 年', '1 year'), value: siteIntro.prices.year },
-              ].map((tier) => (
-                <div key={tier.label} className={`flex items-center justify-between rounded-xl border px-3 py-2 ${isLight ? 'border-sky-200/90 bg-sky-50/70' : 'border-sky-300/16 bg-slate-950/50'}`}>
-                  <span className={`text-[12px] ${isLight ? 'text-slate-600' : 'text-sky-200/70'}`}>{tier.label}</span>
-                  <span className={`text-[13px] font-semibold ${isLight ? 'text-sky-700' : 'text-sky-200'}`}>{tier.value || L('待定', 'TBD')}</span>
-                </div>
-              ))}
-            </div>
-            <p className={`mt-4 text-[12.5px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-              {siteIntro.howToGet || L('还没有钥匙码？点中间的「申请解锁码」，填邮箱选时长即可申请，站长确认后凭申请编号领取。', 'No key yet? Apply in the middle with your email, then claim your key once confirmed.')}
-            </p>
-            {siteIntro.contact && (
-              <p className={`mt-2 text-[12.5px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-                <span className={`font-medium ${isLight ? 'text-slate-800' : 'text-sky-100'}`}>{L('联系方式：', 'Contact: ')}</span>
-                {siteIntro.contact}
-              </p>
-            )}
-            {siteIntro.operator && (
-              <p className={`mt-3 text-[11px] ${isLight ? 'text-slate-400' : 'text-sky-200/45'}`}>
-                {L('运营方：', 'Operated by: ')}{siteIntro.operator}
-              </p>
-            )}
-          </div>
-        </aside>
       </div>
     </div>
   );
