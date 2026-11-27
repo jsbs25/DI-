@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
+  Clapperboard,
   GraduationCap,
   MessageCircle,
   Music,
@@ -35,6 +36,7 @@ const SIDE_ITEMS: NavItem[] = [
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, zh: '语言中心', en: 'Language', ar: 'اللغات' },
   { id: 'comm', tab: 'chat', icon: MessageCircle, zh: '通讯', en: 'Connect', ar: 'التواصل' },
   { id: 'music', tab: 'venus', icon: Music, zh: '音乐', en: 'Music', ar: 'الموسيقى' },
+  { id: 'video', tab: 'video', icon: Clapperboard, zh: '视频', en: 'Videos', ar: 'الفيديو' },
 ];
 
 export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
@@ -51,7 +53,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     if (lang === 'en') return item.en;
     // 002 专属模块名（pinkTheme 即 002 本人，只改她看到的入口文字）
     if (pinkTheme) {
-      const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', comm: '晓晓的电话厅', music: '晓晓的音乐馆' };
+      const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', comm: '晓晓的电话厅', music: '晓晓的音乐馆', video: '晓晓的影视馆' };
       if (wifeZh[item.id]) return wifeZh[item.id];
     }
     return item.zh;
@@ -125,7 +127,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
       className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
     >
       <div
-        className={`pointer-events-auto mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-[24px] border px-2 py-1 backdrop-blur-2xl ${
+        className={`pointer-events-auto mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-6 items-center rounded-[24px] border px-2 py-1 backdrop-blur-2xl ${
           pinkTheme
             ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[0_14px_40px_rgba(244,114,182,0.28),inset_0_1px_0_rgba(255,255,255,0.7)]'
             : 'border-sky-300/22 bg-[#061020]/70 text-slate-100 shadow-[0_14px_40px_rgba(2,8,22,0.58),inset_0_1px_0_rgba(186,230,253,0.16)]'
@@ -168,6 +170,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         </button>
         {renderSideItem(SIDE_ITEMS[2])}
         {renderSideItem(SIDE_ITEMS[3])}
+        {renderSideItem(SIDE_ITEMS[4])}
       </div>
     </nav>
   );

@@ -188,6 +188,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [savingMailSettings, setSavingMailSettings] = useState(false);
   const [livekitSettings, setLivekitSettings] = useState({ url: '', apiKey: '', apiSecret: '', hasApiKey: false, hasApiSecret: false, configured: false });
   const [savingLivekitSettings, setSavingLivekitSettings] = useState(false);
+  const [tmdbSettings, setTmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
+  const [savingTmdbSettings, setSavingTmdbSettings] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   // 钥匙码申请（解锁页访客提交）
   const [keyApplications, setKeyApplications] = useState<any[]>([]);
@@ -273,6 +275,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const lkres = await fetch('/api/boss/livekit-settings');
           const lkdata = await lkres.json().catch(() => ({}));
           if (lkres.ok && lkdata?.success && lkdata.settings) setLivekitSettings((prev) => ({ ...prev, url: lkdata.settings.url || '', hasApiKey: Boolean(lkdata.settings.hasApiKey), hasApiSecret: Boolean(lkdata.settings.hasApiSecret), configured: Boolean(lkdata.settings.configured) }));
+          const tres = await fetch('/api/boss/tmdb-settings');
+          const tdata = await tres.json().catch(() => ({}));
+          if (tres.ok && tdata?.success && tdata.settings) setTmdbSettings((prev) => ({ ...prev, hasApiKey: Boolean(tdata.settings.hasApiKey), configured: Boolean(tdata.settings.configured) }));
           const ares = await fetch('/api/boss/key-applications');
           const adata = await ares.json().catch(() => ({}));
           if (ares.ok && adata?.success) setKeyApplications(adata.applications || []);
@@ -611,6 +616,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingLivekitSettings(false);
+    }
+  };
+
+  const handleSaveTmdbSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingTmdbSettings) return;
+    setSavingTmdbSettings(true);
+    try {
+      const res = await fetch('/api/boss/tmdb-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: tmdbSettings.apiKey }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setTmdbSettings((prev) => ({ ...prev, apiKey: '', hasApiKey: Boolean(data.settings?.hasApiKey), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('搜剧目录设置已保存，视频中心将启用搜剧看片。', 'TMDB settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingTmdbSettings(false);
     }
   };
 
@@ -1455,6 +1484,25 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingLivekitSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingLivekitSettings ? L('保存中…', 'Saving…') : L('保存通话服务设置', 'Save LiveKit Settings')}
+                  </button>
+                </form>
+
+                {/* TMDB Drama Catalog Settings */}
+                <form onSubmit={handleSaveTmdbSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('搜剧目录（TMDB）', 'Drama Catalog (TMDB)')}{tmdbSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('视频中心的「搜剧看片」用 TMDB 的正规数据（海报/简介/选集/演员/正版平台）。在 themoviedb.org 注册免费账号 → 设置 → API 里复制「API 密钥」或「API 读取访问令牌」填进来保存即生效。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。表单填了以表单为准；表单为空时用服务器环境变量 TMDB_API_KEY。注意：TMDB 免费密钥只供非商用，网站收费使用前需向 TMDB 申请商用许可。', 'Paste your TMDB API key or read access token from themoviedb.org (Settings → API) and save to enable drama search. Secrets stay on the server only. Note: TMDB free keys are for non-commercial use; apply for a commercial license before paid use.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('TMDB API 密钥', 'TMDB API Key')}{tmdbSettings.hasApiKey ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={tmdbSettings.apiKey} onChange={(e) => setTmdbSettings({ ...tmdbSettings, apiKey: e.target.value })} placeholder={L('TMDB 设置 → API 里的密钥', 'Key from TMDB Settings → API')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingTmdbSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingTmdbSettings ? L('保存中…', 'Saving…') : L('保存搜剧目录设置', 'Save TMDB Settings')}
                   </button>
                 </form>
 

@@ -191,6 +191,7 @@ import { getRegisteredProviders } from './server/media/providers.ts';
 import { probeDirectMediaUrl, probeEmbedUrl } from './server/media/probe.ts';
 import { CURATED_GLOBAL_CN_MUSIC, enrichMusicTrack, enrichVideoItem, getCombinedEnrichedVideos } from './server/media/catalog.ts';
 import { dispatchUnifiedMusicSearch, dispatchUnifiedVideoSearch, resolveRegionFromRequest } from './server/media/scheduler.ts';
+import { searchTmdbTitles, getTmdbDetail, getTmdbSeasonEpisodes } from './server/tmdbCatalog.ts';
 import { searchOpenImages } from './server/openImageCrawler.ts';
 import { discoveryDb } from './server/discovery/database/db.ts';
 import { executeUnifiedSearch } from './server/discovery/search/unifiedSearchEngine.ts';
@@ -1358,6 +1359,28 @@ app.post('/api/boss/livekit-settings', async (req, res) => {
       store.addAudit(boss.id, 'livekit_settings_update', 'LiveKit settings updated', req.ip);
     });
     setLivekitConfigOverride({ url: store.livekitSettings.url, apiKey: store.livekitSettings.apiKey, apiSecret: store.livekitSettings.apiSecret });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+app.get('/api/boss/tmdb-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getTmdbSettingsMasked() });
+});
+
+app.post('/api/boss/tmdb-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setTmdbSettings(req.body || {});
+      store.addAudit(boss.id, 'tmdb_settings_update', 'TMDB settings updated', req.ip);
+    });
     return res.json({ success: true, settings });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
@@ -7868,6 +7891,66 @@ app.post('/api/media/probe', async (req, res) => {
     res.json({ success: true, ...outcome });
   } catch (err: any) {
     res.status(500).json({ success: false, ok: false, error: err?.message || 'Probe failed' });
+  }
+});
+
+// -------------------------------------------------------------
+// TMDB 搜剧目录（正规 API，服务端代理；密钥只在服务器，前端不接触）
+// 未配置密钥时一律返回 configured:false，前端自动降级为原视频中心目录。
+// -------------------------------------------------------------
+app.get('/api/tmdb/status', (req, res) => {
+  res.json({ success: true, configured: Boolean(store.tmdbApiKey()) });
+});
+
+app.get('/api/tmdb/search', async (req, res) => {
+  const apiKey = store.tmdbApiKey();
+  if (!apiKey) return res.json({ success: true, configured: false, results: [] });
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'zh';
+  if (!q) return res.json({ success: true, configured: true, results: [] });
+  try {
+    const results = await searchTmdbTitles(apiKey, q, lang);
+    return res.json({ success: true, configured: true, query: q, results });
+  } catch (err: any) {
+    const code = String(err?.message || '');
+    if (code === 'TMDB_API_KEY_INVALID') return res.json({ success: false, configured: true, error: 'TMDB 密钥无效，请在 Boss 后台检查搜剧目录设置。', results: [] });
+    return res.status(502).json({ success: false, configured: true, error: '搜剧服务暂时不可用，请稍后重试。', results: [] });
+  }
+});
+
+app.get('/api/tmdb/detail', async (req, res) => {
+  const apiKey = store.tmdbApiKey();
+  if (!apiKey) return res.json({ success: true, configured: false, detail: null });
+  const mediaType = req.query.type === 'tv' ? 'tv' : 'movie';
+  const id = Number(req.query.id || 0);
+  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'zh';
+  if (!id) return res.status(400).json({ success: false, error: '缺少作品编号。' });
+  try {
+    const detail = await getTmdbDetail(apiKey, mediaType, id, lang);
+    return res.json({ success: true, configured: true, detail });
+  } catch (err: any) {
+    const code = String(err?.message || '');
+    if (code === 'TMDB_NOT_FOUND') return res.status(404).json({ success: false, error: '没有找到这部作品。' });
+    if (code === 'TMDB_API_KEY_INVALID') return res.json({ success: false, configured: true, error: 'TMDB 密钥无效，请在 Boss 后台检查搜剧目录设置。' });
+    return res.status(502).json({ success: false, configured: true, error: '搜剧服务暂时不可用，请稍后重试。' });
+  }
+});
+
+app.get('/api/tmdb/season', async (req, res) => {
+  const apiKey = store.tmdbApiKey();
+  if (!apiKey) return res.json({ success: true, configured: false, episodes: [] });
+  const id = Number(req.query.id || 0);
+  const season = Number(req.query.season || 0);
+  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'zh';
+  if (!id || !season) return res.status(400).json({ success: false, error: '缺少剧集编号或季数。' });
+  try {
+    const episodes = await getTmdbSeasonEpisodes(apiKey, id, season, lang);
+    return res.json({ success: true, configured: true, episodes });
+  } catch (err: any) {
+    const code = String(err?.message || '');
+    if (code === 'TMDB_NOT_FOUND') return res.status(404).json({ success: false, error: '没有找到这一季。' });
+    if (code === 'TMDB_API_KEY_INVALID') return res.json({ success: false, configured: true, error: 'TMDB 密钥无效，请在 Boss 后台检查搜剧目录设置。' });
+    return res.status(502).json({ success: false, configured: true, error: '搜剧服务暂时不可用，请稍后重试。' });
   }
 });
 

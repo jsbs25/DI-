@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
-import { Search, Home, MessageSquare, BookOpen, GraduationCap, Music2 } from 'lucide-react';
+import { Search, Home, MessageSquare, BookOpen, GraduationCap, Music2, Clapperboard } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 
@@ -20,6 +20,7 @@ const ITEMS = [
   { tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Learning Center', icon: GraduationCap },
   { tab: 'chat', zh: '通讯中心', en: 'Communications Center', icon: MessageSquare },
   { tab: 'venus', zh: '音乐中心', en: 'Music Center', icon: Music2 },
+  { tab: 'video', zh: '视频中心', en: 'Video Center', icon: Clapperboard },
 ];
 
 export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTab, lang, wifeNames = false }) => {
@@ -67,7 +68,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
           <Command.Group heading={lang === 'zh' ? '核心入口' : 'Core Portals'} className="mt-1 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-slate-500 dark:[&_[cmdk-group-heading]]:text-sky-300/70">
             {filtered.map(item => {
               const Icon = item.icon;
-              const wifeZh: Record<string, string> = { library: '晓晓的书库', 'arabic-learning': '晓晓的语言中心', chat: '晓晓的电话厅', venus: '晓晓的音乐馆' };
+              const wifeZh: Record<string, string> = { library: '晓晓的书库', 'arabic-learning': '晓晓的语言中心', chat: '晓晓的电话厅', venus: '晓晓的音乐馆', video: '晓晓的影视馆' };
               const label = lang === 'zh' ? (wifeNames && wifeZh[item.tab] ? wifeZh[item.tab] : item.zh) : item.en;
               return (
                 <Command.Item

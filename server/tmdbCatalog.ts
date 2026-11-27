@@ -1,0 +1,255 @@
+// TMDB（The Movie Database）搜剧目录代理：服务端持有密钥，前端永不接触。
+// 只走 TMDB 官方 API（api.themoviedb.org），数据为海报/简介/选集/演员/正版观看平台，
+// 不提供任何播放源；播放仍走站内 YouTube/B站官方嵌入（见 media/scheduler.ts）。
+// 密钥来源：Boss 后台表单优先，表单为空时用环境变量 TMDB_API_KEY（见 store.tmdbApiKey()）。
+// 兼容两种凭据：v3 API Key（api_key 参数）与 v4 读取令牌（Bearer，eyJ 开头）。
+
+const TMDB_API_BASE = 'https://api.themoviedb.org/3';
+const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
+const FETCH_TIMEOUT_MS = 8000;
+
+const SEARCH_TTL_MS = 10 * 60 * 1000;
+const DETAIL_TTL_MS = 30 * 60 * 1000;
+const cache = new Map<string, { expiresAt: number; value: unknown }>();
+
+function cacheGet<T>(key: string): T | null {
+  const hit = cache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.value as T;
+  if (hit) cache.delete(key);
+  return null;
+}
+
+function cacheSet(key: string, value: unknown, ttlMs: number) {
+  if (cache.size > 500) cache.clear();
+  cache.set(key, { expiresAt: Date.now() + ttlMs, value });
+}
+
+export function tmdbLanguage(siteLang: string | undefined): string {
+  const map: Record<string, string> = {
+    zh: 'zh-CN',
+    en: 'en-US',
+    ar: 'ar',
+    es: 'es-ES',
+    fr: 'fr-FR',
+    ru: 'ru-RU',
+  };
+  return map[String(siteLang || 'zh').toLowerCase()] || 'zh-CN';
+}
+
+function imageUrl(path: unknown, size: 'w185' | 'w342' | 'w500' | 'w780' | 'original'): string | null {
+  const p = String(path || '').trim();
+  if (!p) return null;
+  return `${TMDB_IMAGE_BASE}/${size}${p.startsWith('/') ? p : `/${p}`}`;
+}
+
+async function tmdbFetch(apiKey: string, path: string, params: Record<string, string>): Promise<any> {
+  const key = String(apiKey || '').trim();
+  if (!key) throw new Error('TMDB_NOT_CONFIGURED');
+  const isBearer = key.startsWith('eyJ');
+  const qs = new URLSearchParams(params);
+  if (!isBearer) qs.set('api_key', key);
+  const url = `${TMDB_API_BASE}${path}?${qs.toString()}`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      ...(isBearer ? { Authorization: `Bearer ${key}` } : {}),
+    },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  if (res.status === 401) throw new Error('TMDB_API_KEY_INVALID');
+  if (res.status === 404) throw new Error('TMDB_NOT_FOUND');
+  if (!res.ok) throw new Error(`TMDB_UPSTREAM_ERROR_${res.status}`);
+  return res.json();
+}
+
+export interface TmdbTitleSummary {
+  id: number;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  originalTitle: string;
+  year: string;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  rating: number;
+  overview: string;
+  popularity: number;
+}
+
+function toSummary(raw: any, forcedType?: 'movie' | 'tv'): TmdbTitleSummary | null {
+  const mediaType = forcedType || (raw?.media_type === 'tv' ? 'tv' : raw?.media_type === 'movie' ? 'movie' : null);
+  if (!mediaType || !raw?.id) return null;
+  const title = String(raw.title || raw.name || '').trim();
+  if (!title) return null;
+  const dateStr = String(raw.release_date || raw.first_air_date || '');
+  return {
+    id: Number(raw.id),
+    mediaType,
+    title,
+    originalTitle: String(raw.original_title || raw.original_name || ''),
+    year: dateStr.slice(0, 4),
+    posterUrl: imageUrl(raw.poster_path, 'w500'),
+    backdropUrl: imageUrl(raw.backdrop_path, 'w780'),
+    rating: Math.round(Number(raw.vote_average || 0) * 10) / 10,
+    overview: String(raw.overview || ''),
+    popularity: Number(raw.popularity || 0),
+  };
+}
+
+export async function searchTmdbTitles(apiKey: string, query: string, siteLang?: string): Promise<TmdbTitleSummary[]> {
+  const q = String(query || '').trim().slice(0, 80);
+  if (!q) return [];
+  const language = tmdbLanguage(siteLang);
+  const cacheKey = `tmdb:search:${language}:${q.toLowerCase()}`;
+  const cached = cacheGet<TmdbTitleSummary[]>(cacheKey);
+  if (cached) return cached;
+  const data = await tmdbFetch(apiKey, '/search/multi', {
+    query: q,
+    language,
+    include_adult: 'false',
+    page: '1',
+  });
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  const results = rows
+    .map((r: any) => toSummary(r))
+    .filter((r: TmdbTitleSummary | null): r is TmdbTitleSummary => Boolean(r))
+    .sort((a: TmdbTitleSummary, b: TmdbTitleSummary) => b.popularity - a.popularity)
+    .slice(0, 24);
+  cacheSet(cacheKey, results, SEARCH_TTL_MS);
+  return results;
+}
+
+export interface TmdbWatchProvider {
+  name: string;
+  logoUrl: string | null;
+}
+
+export interface TmdbWatchProviders {
+  region: string;
+  link: string | null;
+  flatrate: TmdbWatchProvider[];
+  free: TmdbWatchProvider[];
+  ads: TmdbWatchProvider[];
+  rent: TmdbWatchProvider[];
+  buy: TmdbWatchProvider[];
+}
+
+function pickWatchProviders(raw: any): TmdbWatchProviders | null {
+  const results = raw?.results;
+  if (!results || typeof results !== 'object') return null;
+  const preferred = ['JO', 'US', 'GB', 'AE', 'SA', 'EG', 'CN', 'TW', 'HK'];
+  const region = preferred.find((r) => results[r]) || Object.keys(results)[0];
+  if (!region) return null;
+  const bucket = results[region] || {};
+  const mapList = (list: any): TmdbWatchProvider[] =>
+    (Array.isArray(list) ? list : []).slice(0, 10).map((p: any) => ({
+      name: String(p?.provider_name || ''),
+      logoUrl: imageUrl(p?.logo_path, 'w185'),
+    })).filter((p: TmdbWatchProvider) => p.name);
+  const out: TmdbWatchProviders = {
+    region,
+    link: bucket.link ? String(bucket.link) : null,
+    flatrate: mapList(bucket.flatrate),
+    free: mapList(bucket.free),
+    ads: mapList(bucket.ads),
+    rent: mapList(bucket.rent),
+    buy: mapList(bucket.buy),
+  };
+  const hasAny = out.flatrate.length || out.free.length || out.ads.length || out.rent.length || out.buy.length;
+  return hasAny ? out : null;
+}
+
+export interface TmdbTitleDetail extends TmdbTitleSummary {
+  genres: string[];
+  runtime: number | null;
+  status: string;
+  cast: Array<{ name: string; character: string; profileUrl: string | null }>;
+  seasons: Array<{ seasonNumber: number; name: string; episodeCount: number; airDate: string | null }>;
+  watchProviders: TmdbWatchProviders | null;
+}
+
+export async function getTmdbDetail(
+  apiKey: string,
+  mediaType: 'movie' | 'tv',
+  id: number,
+  siteLang?: string
+): Promise<TmdbTitleDetail> {
+  const language = tmdbLanguage(siteLang);
+  const cacheKey = `tmdb:detail:${mediaType}:${id}:${language}`;
+  const cached = cacheGet<TmdbTitleDetail>(cacheKey);
+  if (cached) return cached;
+  const data = await tmdbFetch(apiKey, `/${mediaType}/${id}`, {
+    language,
+    append_to_response: 'credits,watch/providers',
+  });
+  const summary = toSummary(data, mediaType);
+  if (!summary) throw new Error('TMDB_NOT_FOUND');
+  // 中文简介缺失时用英文补（TMDB 中文条目常有空简介）
+  if (!summary.overview && language !== 'en-US') {
+    try {
+      const en = await tmdbFetch(apiKey, `/${mediaType}/${id}`, { language: 'en-US' });
+      summary.overview = String(en?.overview || '');
+    } catch {}
+  }
+  const castRaw = Array.isArray(data?.credits?.cast) ? data.credits.cast : [];
+  const detail: TmdbTitleDetail = {
+    ...summary,
+    genres: (Array.isArray(data?.genres) ? data.genres : []).map((g: any) => String(g?.name || '')).filter(Boolean),
+    runtime:
+      mediaType === 'movie'
+        ? (Number(data?.runtime || 0) || null)
+        : (Array.isArray(data?.episode_run_time) && data.episode_run_time.length ? Number(data.episode_run_time[0]) || null : null),
+    status: String(data?.status || ''),
+    cast: castRaw.slice(0, 10).map((c: any) => ({
+      name: String(c?.name || ''),
+      character: String(c?.character || ''),
+      profileUrl: imageUrl(c?.profile_path, 'w185'),
+    })).filter((c: { name: string }) => c.name),
+    seasons:
+      mediaType === 'tv'
+        ? (Array.isArray(data?.seasons) ? data.seasons : [])
+            .filter((s: any) => Number(s?.season_number) > 0)
+            .map((s: any) => ({
+              seasonNumber: Number(s.season_number),
+              name: String(s?.name || ''),
+              episodeCount: Number(s?.episode_count || 0),
+              airDate: s?.air_date ? String(s.air_date) : null,
+            }))
+        : [],
+    watchProviders: pickWatchProviders(data?.['watch/providers']),
+  };
+  cacheSet(cacheKey, detail, DETAIL_TTL_MS);
+  return detail;
+}
+
+export interface TmdbEpisode {
+  episodeNumber: number;
+  name: string;
+  overview: string;
+  airDate: string | null;
+  stillUrl: string | null;
+  runtime: number | null;
+}
+
+export async function getTmdbSeasonEpisodes(
+  apiKey: string,
+  id: number,
+  seasonNumber: number,
+  siteLang?: string
+): Promise<TmdbEpisode[]> {
+  const language = tmdbLanguage(siteLang);
+  const cacheKey = `tmdb:season:${id}:${seasonNumber}:${language}`;
+  const cached = cacheGet<TmdbEpisode[]>(cacheKey);
+  if (cached) return cached;
+  const data = await tmdbFetch(apiKey, `/tv/${id}/season/${seasonNumber}`, { language });
+  const rows = Array.isArray(data?.episodes) ? data.episodes : [];
+  const episodes: TmdbEpisode[] = rows.map((e: any) => ({
+    episodeNumber: Number(e?.episode_number || 0),
+    name: String(e?.name || ''),
+    overview: String(e?.overview || ''),
+    airDate: e?.air_date ? String(e.air_date) : null,
+    stillUrl: imageUrl(e?.still_path, 'w342'),
+    runtime: Number(e?.runtime || 0) || null,
+  }));
+  cacheSet(cacheKey, episodes, DETAIL_TTL_MS);
+  return episodes;
+}
