@@ -344,7 +344,17 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const [targetLangCode, setTargetLangCode] = useState<string>('ar');
   const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
   const [level, setLevel] = useState<TutorLevel>('beginner');
-  const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice') || 'Kore'; } catch { return 'Kore'; } });
+  // 陪练声音默认跟伙伴性别走（女生伙伴女声、男生伙伴男声），用户在下拉里改过才用改过的
+  const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice') || tutorCompanionEdition.voiceName || 'Kore'; } catch { return tutorCompanionEdition.voiceName || 'Kore'; } });
+  const lastTutorEditionIdRef = useRef<string | null>(tutorCompanionEdition.id);
+  useEffect(() => {
+    if (tutorCompanionEdition.id !== lastTutorEditionIdRef.current) {
+      lastTutorEditionIdRef.current = tutorCompanionEdition.id;
+      try {
+        if (!localStorage.getItem('eo-tutor-voice')) setTutorVoice(tutorCompanionEdition.voiceName || 'Kore');
+      } catch { setTutorVoice(tutorCompanionEdition.voiceName || 'Kore'); }
+    }
+  }, [tutorCompanionEdition]);
   // 始终持有最新选中的声音，避免各 useCallback 闭包捕获到初始值（曾导致选了低沉男声仍是女声）
   const tutorVoiceRef = useRef<string>(tutorVoice);
   useEffect(() => { tutorVoiceRef.current = tutorVoice; }, [tutorVoice]);
