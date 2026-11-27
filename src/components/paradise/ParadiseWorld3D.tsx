@@ -74,7 +74,7 @@ const CAMERA_PRESETS: CameraPreset[] = [
     pos: [BRIDGE_CONFIG.centerX + 5.6, 3.8, BRIDGE_CONFIG.centerZ + 10.8],
     target: [BRIDGE_CONFIG.centerX, 1.25, BRIDGE_CONFIG.centerZ],
   },
-  { id: 'library', zh: '燃灯同学的书库', en: "Randeng's Library", pos: [-12.0, 4.2, 19.0], target: [-17.5, 2.3, 10.5] },
+  { id: 'library', zh: '燃灯同学的书库', en: "Randeng's Library", pos: [-9.0, 4.2, 20.5], target: [-13.5, 2.3, 13.0] },
   { id: 'language', zh: '语言中心', en: 'Language', pos: [2.8, 4.0, 16.8], target: [7.2, 2.2, 8.6] },
   { id: 'chat', zh: '通讯中心', en: 'Connect', pos: [-2.8, 4.0, 16.8], target: [-7.2, 2.2, 8.6] },
 ];
@@ -104,9 +104,9 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
     zh: '燃灯同学的书库',
     en: "Randeng's Library",
     ar: 'مكتبة راندنغ',
-    world: [-17.5, 1.9, 10.5],
-    camPos: [-12.0, 4.2, 19.0],
-    camTarget: [-17.5, 2.3, 10.5],
+    world: [-13.5, 1.9, 13.0],
+    camPos: [-9.0, 4.2, 20.5],
+    camTarget: [-13.5, 2.3, 13.0],
   },
   {
     id: 'arabic-learning',
