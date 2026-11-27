@@ -1279,7 +1279,7 @@ export function attachAiLiveWs(
           history: msg.history,
           maxTokens:
             typeof msg.maxTokens === 'number' && msg.maxTokens > 0
-              ? Math.min(4096, Math.max(64, Math.floor(msg.maxTokens)))
+              ? Math.min(8192, Math.max(64, Math.floor(msg.maxTokens)))
               : undefined,
           pageContext: msg.pageContext || latestContext,
           emitLiveTranscript: false,

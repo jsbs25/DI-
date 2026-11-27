@@ -1523,7 +1523,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
           { role: 'user', content: `用户问题：${cleanPrompt}\n真实检索信息：${evidencePayload}` },
         ],
         mode: 'research',
-        maxTokens: 600,
+        maxTokens: 2048,
         stream: false,
       });
       if (aiTurn.success && aiTurn.content.trim()) {
@@ -1709,7 +1709,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       messages: unifiedMessages,
       mode: 'general',
       hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
-      maxTokens: 768,
+      maxTokens: 4096,
       stream: false,
     });
 
