@@ -1800,7 +1800,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         if (voiceActiveRef.current) {
           setPhase('listening');
           setEmotion('empathetic');
-          setEmotionReason(isZh ? '温柔在线 · 随时开口打断' : 'Gentle Live · Speak anytime');
+          setEmotionReason(isZh ? '温柔在线' : 'Gentle Live');
         }
         return;
       }

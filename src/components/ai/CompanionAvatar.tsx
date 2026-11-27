@@ -57,7 +57,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
 
   // 像真人一样：每隔一会儿自己蹦一下、转个身，永远不会死气沉沉
   useEffect(() => {
-    if (sleeping || eating) return;
+    if (sleeping || eating || speaking) return;
     let alive = true;
     let t1 = 0;
     let t2 = 0;
@@ -71,11 +71,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     };
     loop();
     return () => { alive = false; window.clearTimeout(t1); window.clearTimeout(t2); };
-  }, [sleeping, eating]);
+  }, [sleeping, eating, speaking]);
   // 真人行为帧：走路/跳舞双帧交替，学习单帧；睡觉吃饭说话时不触发
   const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking;
-  // 像 Pip 头像一样：圆圈里默认坐桌前用笔记本电脑（study 图），不全身站着、不露脚
-  const deskMode = !frameless && !speaking && !sleeping && !eating && behavior === 'normal' && !walking;
+  // 工作时才坐桌前用笔记本电脑（study 图）；不工作时面对用户聊天，不一直拿着电脑
+  const deskMode = !frameless && !speaking && !sleeping && !eating && behavior === 'studying' && !walking;
 
   useEffect(() => {
     if (!behaviorActive || behavior === 'studying') return;
@@ -135,7 +135,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         if (blinking) {
           setFace('blink');
         } else if (mouthLevel !== undefined) {
-          setFace(mouthLevelRef.current > 0.07 ? 'talk' : 'neutral');
+          // 口型跟声音对齐：声音大张嘴、声音小闭嘴，迟滞防抖，不乱动
+          const lvl = mouthLevelRef.current;
+          if (lvl > 0.1) open = true;
+          else if (lvl < 0.05) open = false;
+          setFace(open ? 'talk' : 'neutral');
         } else {
           open = !open;
           setFace(open ? 'talk' : 'neutral');
@@ -299,8 +303,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         }
         @keyframes eo-alive-talk-kf {
           0%, 100% { transform: translateY(0) scale(1, 1); }
-          35% { transform: translateY(-3.2%) scale(1.02, 0.985); }
-          65% { transform: translateY(0.6%) scale(0.99, 1.012); }
+          35% { transform: translateY(-1.2%) scale(1.008, 0.995); }
+          65% { transform: translateY(0.3%) scale(0.996, 1.005); }
         }
         @keyframes eo-alive-hop-kf {
           0% { transform: translateY(0) rotate(0deg) scale(1, 1); }
@@ -469,6 +473,21 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       )}
       </span>
       </span>
+      {/* 像 Pip 头像一样戴耳机（圆圈框模式） */}
+      {!frameless && !sleeping && !imgFailed && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.25))' }}
+        >
+          <path d="M22 44 C22 20 34 9 50 9 C66 9 78 20 78 44" fill="none" stroke="#2f3542" strokeWidth="5.5" strokeLinecap="round" />
+          <rect x="15" y="40" width="13" height="24" rx="6.5" fill="#2f3542" />
+          <rect x="72" y="40" width="13" height="24" rx="6.5" fill="#2f3542" />
+          <rect x="18.5" y="45" width="6" height="14" rx="3" fill="#57606f" />
+          <rect x="75.5" y="45" width="6" height="14" rx="3" fill="#57606f" />
+        </svg>
+      )}
     </span>
   );
 };
