@@ -68,6 +68,16 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     return () => window.removeEventListener('one-companion-phase', onPhase);
   }, []);
 
+  // 伴侣通知角标：对方呼叫/分享时中间 AI 亮红点
+  const [partnerBadge, setPartnerBadge] = useState(false);
+  useEffect(() => {
+    const onBadge = (e: Event) => {
+      setPartnerBadge(Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active));
+    };
+    window.addEventListener('one-partner-notice-badge', onBadge);
+    return () => window.removeEventListener('one-partner-notice-badge', onBadge);
+  }, []);
+
   const renderSideItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = currentTab === item.tab;
@@ -132,11 +142,20 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           title={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
           className="group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 transition-transform duration-150 cursor-pointer active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/60"
         >
-          <span className="block -mt-3 transition-transform duration-200 group-hover:scale-[1.06]">
+          <span className="relative block -mt-3 transition-transform duration-200 group-hover:scale-[1.06]">
             {companionEdition ? (
               <CompanionAvatar edition={companionEdition} size={44} phase={aiPhase} />
             ) : (
               <span className="flex h-[44px] w-[44px] items-center justify-center text-[15px] font-bold text-sky-600">AI</span>
+            )}
+            {partnerBadge && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center"
+              >
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-70" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white/90" />
+              </span>
             )}
           </span>
           <span

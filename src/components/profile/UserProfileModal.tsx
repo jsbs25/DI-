@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { User, Language } from '../../types/index.ts';
 import { translations } from '../../i18n/translations.ts';
 import {
@@ -12,7 +12,8 @@ import {
   Eye,
   EyeOff,
   Check,
-  Edit3
+  Edit3,
+  Camera
 } from 'lucide-react';
 
 interface UserProfileModalProps {
@@ -35,6 +36,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   lang
 }) => {
   const t = translations[lang];
+  const isZh = lang === 'zh';
   const isMe = !!currentUser && user.id === currentUser.id;
 
   const [isEditing, setIsEditing] = useState(false);
@@ -43,6 +45,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [cityName, setCityName] = useState(user.location.cityName);
   const [isPublicLocation, setIsPublicLocation] = useState(user.location.isPublic);
   const [isFollowing, setIsFollowing] = useState(false);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const hasCustomAvatar = (avatarPreview || user.avatar || '').startsWith('/api/messenger/avatar/');
 
   const handleSave = () => {
     if (onUpdateProfile) {
@@ -57,6 +65,68 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       });
     }
     setIsEditing(false);
+  };
+
+  // 换头像：选图 → 本地压到 512px → 上传到服务器
+  const handleAvatarFile = async (file: File) => {
+    setAvatarError('');
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.readAsDataURL(file);
+      });
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('image failed'));
+        el.src = dataUrl;
+      });
+      const max = 512;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx2d = canvas.getContext('2d');
+      if (!ctx2d) throw new Error('canvas failed');
+      ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const jpeg = canvas.toDataURL('image/jpeg', 0.85);
+      const base64 = jpeg.split(',')[1] || '';
+      const res = await fetch('/api/messenger/profile/avatar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'avatar.jpg', mimeType: 'image/jpeg', dataBase64: base64 })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success || !data.avatar) {
+        throw new Error(data.error || (isZh ? '上传失败' : 'Upload failed'));
+      }
+      setAvatarPreview(data.avatar);
+      // 同步刷新 App 里的当前用户（顶栏头像跟着变）
+      onUpdateProfile?.({ avatar: data.avatar });
+    } catch (err: any) {
+      setAvatarError(err?.message || (isZh ? '换头像失败，请再试一次' : 'Failed to change avatar'));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleResetAvatar = async () => {
+    setAvatarError('');
+    setAvatarBusy(true);
+    try {
+      const res = await fetch('/api/messenger/profile/avatar', { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || (isZh ? '恢复失败' : 'Reset failed'));
+      setAvatarPreview(data.user?.avatar || null);
+      onUpdateProfile?.({ avatar: data.user?.avatar || '' });
+    } catch (err: any) {
+      setAvatarError(err?.message || (isZh ? '恢复默认头像失败' : 'Failed to reset avatar'));
+    } finally {
+      setAvatarBusy(false);
+    }
   };
 
   return (
@@ -83,12 +153,36 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         <div className="px-6 relative -mt-12 flex items-end justify-between">
           <div className="relative">
             <img
-              src={user.avatar}
+              src={avatarPreview || user.avatar}
               alt={user.displayName}
               className="w-20 h-20 rounded-2xl object-cover border-2 border-white/15 shadow-xl"
             />
             {user.isOnline && (
               <span className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
+            )}
+            {isMe && (
+              <>
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  onClick={() => avatarInputRef.current?.click()}
+                  title={isZh ? '换头像' : 'Change avatar'}
+                  className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-cyan-400 text-slate-950 shadow-md transition hover:bg-cyan-300 disabled:opacity-60 cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void handleAvatarFile(f);
+                  }}
+                />
+              </>
             )}
           </div>
 
@@ -99,7 +193,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md"
               >
                 {isEditing ? <Check className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
-                <span>{isEditing ? 'Save Profile' : 'Edit Profile'}</span>
+                <span>{isZh ? (isEditing ? '保存' : '编辑资料') : (isEditing ? 'Save Profile' : 'Edit Profile')}</span>
               </button>
             ) : (
               <>
@@ -136,16 +230,41 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           {isEditing ? (
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-400 mb-1">Display Name</label>
+                <label className="block text-slate-400 mb-1">{isZh ? '网名' : 'Display Name'}</label>
                 <input
                   type="text"
                   value={displayName}
                   onChange={e => setDisplayName(e.target.value)}
+                  placeholder={isZh ? '给自己起个网名' : 'Your display name'}
                   className="w-full px-3 py-1.5 rounded-xl bg-black/20 border border-white/10 text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">City</label>
+                <label className="block text-slate-400 mb-1">{isZh ? '头像' : 'Avatar'}</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md disabled:opacity-60"
+                  >
+                    {avatarBusy ? (isZh ? '上传中…' : 'Uploading…') : (isZh ? '换头像' : 'Change avatar')}
+                  </button>
+                  {hasCustomAvatar && (
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={() => void handleResetAvatar()}
+                      className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-slate-200 font-medium text-xs cursor-pointer disabled:opacity-60"
+                    >
+                      {isZh ? '恢复默认头像' : 'Reset avatar'}
+                    </button>
+                  )}
+                </div>
+                {avatarError && <p className="mt-1 text-[11px] text-rose-300">{avatarError}</p>}
+              </div>
+              <div>
+                <label className="block text-slate-400 mb-1">{isZh ? '城市' : 'City'}</label>
                 <input
                   type="text"
                   value={cityName}
@@ -154,7 +273,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">Bio / Perspective</label>
+                <label className="block text-slate-400 mb-1">{isZh ? '简介' : 'Bio / Perspective'}</label>
                 <textarea
                   rows={2}
                   value={bio}
@@ -171,7 +290,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   className="rounded border-slate-700"
                 />
                 <label htmlFor="locPublic" className="text-slate-300">
-                  Publicly pin my city on the 3D Digital Globe
+                  {isZh ? '在地图上公开我的城市' : 'Publicly pin my city on the 3D Digital Globe'}
                 </label>
               </div>
             </div>
