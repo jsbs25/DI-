@@ -9,6 +9,7 @@ import {
   Minimize2,
   Pause,
   Play,
+  RefreshCw,
   Repeat,
   Search,
   Shuffle,
@@ -21,6 +22,7 @@ import {
 import { Language } from '../types/index.ts';
 import type { MusicTrack } from '../types/music.ts';
 import { useMusicPlayer } from '../music/useMusicPlayer.ts';
+import { GenerativeMusicPlayer } from '../music/GenerativeMusicPlayer.tsx';
 import {
   getEffectiveMediaRegion,
   getMediaRegionMode,
@@ -101,6 +103,16 @@ function handleCoverError(e: React.SyntheticEvent<HTMLImageElement>) {
   img.src = DEFAULT_COVER;
 }
 
+/** 发现页随机轮换：每次打开/换一批都打乱顺序（搜索结果不洗牌，保持相关性） */
+function shuffleCopy<T>(list: T[]): T[] {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, quickAction, memberNumber }) => {
   const isZh = lang === 'zh';
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
@@ -108,6 +120,8 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('all');
   const [view, setView] = useState<'discover' | 'queue'>('discover');
+  // 递增此值可停掉随机生成音乐（嵌入曲目开始播放时用，避免两路声音重叠）
+  const [genStopKey, setGenStopKey] = useState(0);
 
   const player = useMusicPlayer();
   const { state: p, currentTrack } = player;
@@ -178,7 +192,8 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
         const normalized = data.tracks
           .map(normalizeServerTrack)
           .filter((t: MusicTrack) => isYouTubeOrBilibiliTrack(t) && !player.isTrackFailed(t.id));
-        setTracks(normalized);
+        // 发现模式（无搜索词）：每次随机轮换；搜索模式保持相关性顺序
+        setTracks(query.trim() ? normalized : shuffleCopy(normalized));
       } else {
         setTracks([]);
       }
@@ -343,9 +358,16 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
     if (p.isPlaying && currentTrack) return;
 
     setShowEmbedStage(true);
-    player.playTrack(visibleTracks[0], visibleTracks, 0);
+    // 每次进来随机挑一首开播，而不是永远第一首
+    const startIdx = Math.floor(Math.random() * Math.min(visibleTracks.length, 6));
+    player.playTrack(visibleTracks[startIdx], visibleTracks, startIdx);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, searching, visibleTracks.length, quickAction]);
+
+  // 嵌入曲目开始播放时，停掉随机生成音乐（两路声音互斥）
+  useEffect(() => {
+    if (isPlaying && currentTrack) setGenStopKey((k) => k + 1);
+  }, [isPlaying, currentTrack?.id]);
 
   // Smooth slim audio spectrum visualizer
   useEffect(() => {
@@ -670,6 +692,11 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
           <section className="w-full min-w-0 rounded-2xl border border-sky-400/22 bg-white/65 p-4 shadow-[0_14px_40px_rgba(3,12,28,0.18)] backdrop-blur-2xl dark:border-sky-300/20 dark:bg-[#081529]/68 sm:p-5">
             {view === 'discover' ? (
               <>
+                <GenerativeMusicPlayer
+                  lang={lang}
+                  onPlaybackStart={() => player.stopAndHold()}
+                  externalStopKey={genStopKey}
+                />
                 <div className="flex items-center gap-2">
                   <div className="relative min-w-0 flex-1">
                     <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -707,25 +734,40 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                   </button>
                 </div>
 
-                {/* Single-Row Clean Genre Filter Strip */}
-                <div className="mt-3.5 flex w-full max-w-full items-center gap-1 overflow-x-auto border-b border-slate-200/80 pb-2 dark:border-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {GENRE_FILTERS.map((g) => {
-                    const active = selectedGenre === g.id;
-                    return (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => setSelectedGenre(g.id)}
-                        className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                          active
-                            ? 'bg-slate-900 text-white dark:bg-sky-500/20 dark:text-sky-300'
-                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/6 dark:hover:text-white'
-                        }`}
-                      >
-                        {isZh ? g.zh : g.en}
-                      </button>
-                    );
-                  })}
+                {/* Single-Row Clean Genre Filter Strip + 换一批 */}
+                <div className="mt-3.5 flex w-full max-w-full items-center gap-2 border-b border-slate-200/80 pb-2 dark:border-white/10">
+                  <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {GENRE_FILTERS.map((g) => {
+                      const active = selectedGenre === g.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => setSelectedGenre(g.id)}
+                          className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                            active
+                              ? 'bg-slate-900 text-white dark:bg-sky-500/20 dark:text-sky-300'
+                              : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/6 dark:hover:text-white'
+                          }`}
+                        >
+                          {isZh ? g.zh : g.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      void loadTracks(selectedGenre, '');
+                    }}
+                    disabled={loading || searching}
+                    title={isZh ? '随机换一批推荐' : 'Shuffle a fresh batch'}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 disabled:opacity-45 dark:border-white/12 dark:text-slate-300 dark:hover:border-sky-400/40 dark:hover:text-sky-300"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span>{isZh ? '换一批' : 'Shuffle'}</span>
+                  </button>
                 </div>
 
                 {/* Clean Hairline-Divided YouTube & Bilibili Tracklist */}
