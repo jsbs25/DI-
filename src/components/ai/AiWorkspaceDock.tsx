@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiUrl } from '../../apiBase.ts';
+import { WorkingDots } from './WorkingDots.tsx';
 import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import {
   ArrowLeft,
@@ -181,7 +182,12 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   // Mini Browser state
   const [addressInput, setAddressInput] = useState(browserUrl || browserSearchQuery || '');
   const [iframeReloadKey, setIframeReloadKey] = useState(0);
+  const [iframeLoading, setIframeLoading] = useState(false);
   const [readingPage, setReadingPage] = useState(false);
+
+  useEffect(() => {
+    if (browserUrl) setIframeLoading(true);
+  }, [browserUrl, iframeReloadKey]);
 
   // Mini Computer state
   const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
@@ -210,7 +216,10 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   const profileKey = useMemo(() => getAiProfileKey(), []);
 
+  const filesFetchInFlightRef = useRef(false);
   const fetchFilesList = useCallback(async () => {
+    if (filesFetchInFlightRef.current) return;
+    filesFetchInFlightRef.current = true;
     setFilesLoading(true);
     try {
       const res = await fetch(apiUrl(`/api/ai/files?profileKey=${encodeURIComponent(profileKey)}`));
@@ -221,6 +230,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       }
     } catch {
     } finally {
+      filesFetchInFlightRef.current = false;
       setFilesLoading(false);
     }
   }, [onFilesCountChange, profileKey]);
@@ -303,7 +313,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         setSavedContent(targetContent);
         setSaveNotice(isZh ? '已保存' : 'Saved');
         setTimeout(() => setSaveNotice(''), 1800);
-        await fetchFilesList();
+        void fetchFilesList();
         if (data.file.name !== activeFileName) {
           onSelectFile(data.file.name);
         }
@@ -328,7 +338,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       if (data?.success && data.file?.name) {
         setShowNewFileInput(false);
         setNewFileName('');
-        await fetchFilesList();
+        void fetchFilesList();
         onSelectFile(data.file.name);
         setEditorContent(content);
         setSavedContent(content);
@@ -353,7 +363,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           setEditorContent('');
           setSavedContent('');
         }
-        await fetchFilesList();
+        void fetchFilesList();
       }
     } catch {}
   };
@@ -587,7 +597,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           {workPanel && !workPanel.done && (
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-sky-500/10 px-3 py-1.5 text-xs text-sky-700 dark:text-sky-300">
               <div className="flex min-w-0 items-center gap-2">
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                <WorkingDots className="shrink-0" />
                 <span className="truncate">{workPanel.steps[workPanel.steps.length - 1] || workPanel.query}</span>
               </div>
               <button
@@ -601,18 +611,27 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           )}
 
           {/* Browser Viewport */}
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-one-bg)]">
+          <div className="relative min-h-0 flex-1 overflow-y-auto bg-[var(--color-one-bg)]">
             {browserUrl ? (
-              <iframe
-                key={`${browserUrl}_${iframeReloadKey}`}
-                title={browserUrl}
-                src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserUrl)}`)}
-                className="h-full w-full bg-white"
-                sandbox="allow-scripts allow-forms allow-popups"
-              />
+              <>
+                <iframe
+                  key={`${browserUrl}_${iframeReloadKey}`}
+                  title={browserUrl}
+                  src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserUrl)}`)}
+                  className="h-full w-full bg-white"
+                  sandbox="allow-scripts allow-forms allow-popups"
+                  onLoad={() => setIframeLoading(false)}
+                />
+                {iframeLoading && (
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
+                    <WorkingDots className="text-[#0284c7]" />
+                    <span className="truncate">{isZh ? `正在打开 ${browserUrl} …` : `Opening ${browserUrl}…`}</span>
+                  </div>
+                )}
+              </>
             ) : browserSearching ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-xs text-[var(--color-one-text-muted)]">
-                <Loader2 className="h-5 w-5 animate-spin text-[var(--color-one-accent)]" />
+                <WorkingDots className="text-[var(--color-one-accent)]" />
                 <span>{isZh ? `正在全网检索「${browserSearchQuery}」…` : `Searching "${browserSearchQuery}"…`}</span>
               </div>
             ) : browserSearchResults.length > 0 ? (
@@ -634,7 +653,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 {browserSearchResults.map((item, idx) => (
                   <div
                     key={`${item.url}_${idx}`}
-                    className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3 transition-colors hover:border-[var(--color-one-accent)]/50"
+                    className="eo-result-in rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3 transition-colors hover:border-[var(--color-one-accent)]/50"
+                    style={{ animationDelay: `${Math.min(idx, 9) * 70}ms` }}
                   >
                     <button
                       type="button"
