@@ -4,6 +4,22 @@ export interface AIRecalledMemorySummary {
   summary: string;
 }
 
+export interface AIResearchSource {
+  title: string;
+  url: string;
+}
+
+export interface AIWorkspaceAction {
+  openUrl?: string;
+  openLabel?: string;
+  searchQuery?: string;
+  createdFile?: {
+    name: string;
+    downloadUrl: string;
+    size: number;
+  };
+}
+
 export interface AIStreamResult {
   reply?: string;
   tokens?: number;
@@ -11,6 +27,8 @@ export interface AIStreamResult {
   sessionId?: string;
   intent?: string;
   recalledMemories?: AIRecalledMemorySummary[];
+  researchSources?: AIResearchSource[];
+  workspaceAction?: AIWorkspaceAction;
   savedMemories?: Array<{ action: string; summary: string }>;
 }
 
@@ -36,6 +54,8 @@ export async function readAIStream(
       sessionId: typeof data.sessionId === 'string' ? data.sessionId : undefined,
       intent: typeof data.intent === 'string' ? data.intent : undefined,
       recalledMemories: Array.isArray(data.recalledMemories) ? data.recalledMemories : undefined,
+      researchSources: Array.isArray(data.researchSources) ? data.researchSources : undefined,
+      workspaceAction: data.workspaceAction && typeof data.workspaceAction === 'object' ? data.workspaceAction : undefined,
       savedMemories: Array.isArray(data.savedMemories) ? data.savedMemories : undefined,
     };
   }
@@ -62,6 +82,8 @@ export async function readAIStream(
         sessionId: typeof chunk.sessionId === 'string' ? chunk.sessionId : undefined,
         intent: typeof chunk.intent === 'string' ? chunk.intent : undefined,
         recalledMemories: Array.isArray(chunk.recalledMemories) ? chunk.recalledMemories : undefined,
+        researchSources: Array.isArray(chunk.researchSources) ? chunk.researchSources : undefined,
+        workspaceAction: chunk.workspaceAction && typeof chunk.workspaceAction === 'object' ? chunk.workspaceAction : undefined,
         savedMemories: Array.isArray(chunk.savedMemories) ? chunk.savedMemories : undefined,
       };
     }

@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Language } from '../../types/index.ts';
-import { readAIStream, type AIRecalledMemorySummary } from '../../utils/aiStream.ts';
+import {
+  readAIStream,
+  type AIRecalledMemorySummary,
+  type AIResearchSource,
+  type AIWorkspaceAction,
+} from '../../utils/aiStream.ts';
 import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import { loadAIConversationHistory, saveAIConversationHistory } from '../../utils/aiSessionHistory.ts';
 import { analyzeDialogueEmotion, buildExpressivePhrases } from '../../utils/emotionEngine.ts';
@@ -13,12 +18,17 @@ import {
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { AudioLiveClient } from './audioLiveClient.ts';
+import {
+  AiWorkspaceDock,
+  type WorkspaceActivityPanel,
+  type WorkspaceSearchResult,
+  type WorkspaceTab,
+} from './AiWorkspaceDock.tsx';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
-  BookOpen,
   Brain,
   Check,
   ChevronDown,
@@ -26,15 +36,16 @@ import {
   Code2,
   Copy,
   Edit3,
+  FileCode2,
+  Globe,
   ImagePlus,
   Languages,
+  Laptop,
   Loader2,
-  Lock,
   Mic,
-  PenLine,
   Plus,
   RotateCcw,
-  ShieldCheck,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -51,7 +62,7 @@ interface AIHubProps {
   onBack?: () => void;
 }
 
-type AiCapabilityMode = 'general' | 'deep' | 'code' | 'translate';
+type AiCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate';
 
 interface Message {
   id: string;
@@ -63,6 +74,8 @@ interface Message {
   timestamp: string;
   tokens?: number;
   recalledMemories?: AIRecalledMemorySummary[];
+  sources?: AIResearchSource[];
+  createdFile?: { name: string; downloadUrl: string; size?: number };
   savedCount?: number;
 }
 
@@ -91,12 +104,44 @@ function createLocalSessionId(): string {
   return `hub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const stripAiTags = (t: string, preserveCodeBlocks = false) =>
+function guessExtFromCodeLang(langTag: string): string {
+  const clean = langTag.trim().toLowerCase();
+  if (clean === 'html' || clean === 'htm') return 'html';
+  if (clean === 'svg') return 'svg';
+  if (clean === 'js' || clean === 'javascript') return 'js';
+  if (clean === 'ts' || clean === 'typescript') return 'ts';
+  if (clean === 'tsx') return 'tsx';
+  if (clean === 'jsx') return 'jsx';
+  if (clean === 'py' || clean === 'python') return 'py';
+  if (clean === 'json') return 'json';
+  if (clean === 'css') return 'css';
+  if (clean === 'sql') return 'sql';
+  if (clean === 'md' || clean === 'markdown') return 'md';
+  if (clean === 'sh' || clean === 'bash') return 'sh';
+  return 'txt';
+}
+
+function normalizeUserBrowserInput(raw: string): { url?: string; query?: string } {
+  const clean = raw.trim();
+  if (!clean) return {};
+  if (/^https?:\/\//i.test(clean)) return { url: clean };
+  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|io|dev|ai|cn|edu|gov|app|co|me|wiki|tv)(?:\/[^\s]*)?$/i.test(clean)) {
+    return { url: `https://${clean}` };
+  }
+  return { query: clean };
+}
+
+const stripAiTags = (t: string, preserveCodeBlocks = true) =>
   sanitizeAiPlainReply(String(t || ''), { preserveCodeBlocks });
 
-/** Clean structured renderer for assistant prose & fenced code blocks (no heavy deps). */
-const FormattedMessageContent: React.FC<{ text: string; isZh: boolean }> = ({ text, isZh }) => {
+/** Clean structured renderer for assistant prose & fenced code blocks with 1-click Mini Computer save/preview. */
+const FormattedMessageContent: React.FC<{
+  text: string;
+  isZh: boolean;
+  onSaveCodeToComputer?: (code: string, codeLang: string) => void;
+}> = ({ text, isZh, onSaveCodeToComputer }) => {
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [savedIdx, setSavedIdx] = useState<number | null>(null);
   const parts = text.split(/(```[\s\S]*?```)/g);
 
   return (
@@ -107,24 +152,47 @@ const FormattedMessageContent: React.FC<{ text: string; isZh: boolean }> = ({ te
           const firstNl = inner.indexOf('\n');
           const codeLang = firstNl > -1 ? inner.slice(0, firstNl).trim() : '';
           const codeBody = firstNl > -1 ? inner.slice(firstNl + 1) : inner;
+          const isHtmlOrJs = /^(html|htm|svg|js|javascript)$/i.test(codeLang);
           return (
             <div key={idx} className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[#141c24] text-[#eef2f6]">
-              <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-2 text-[11px] text-[#9aa8b8]">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-[#9aa8b8]">
                 <span className="font-mono">{codeLang || 'code'}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    try {
-                      void navigator.clipboard.writeText(codeBody);
-                      setCopiedIdx(idx);
-                      setTimeout(() => setCopiedIdx(null), 1800);
-                    } catch {}
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#cfd8e3] hover:bg-white/10 cursor-pointer"
-                >
-                  {copiedIdx === idx ? <Check className="h-3 w-3 text-[#52b798]" /> : <Copy className="h-3 w-3" />}
-                  <span>{copiedIdx === idx ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制代码' : 'Copy')}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {onSaveCodeToComputer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSaveCodeToComputer(codeBody, codeLang);
+                        setSavedIdx(idx);
+                        setTimeout(() => setSavedIdx(null), 1800);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+                    >
+                      {savedIdx === idx ? <Check className="h-3 w-3 text-emerald-300" /> : <Laptop className="h-3 w-3" />}
+                      <span>
+                        {savedIdx === idx
+                          ? isZh ? '已打开' : 'Opened'
+                          : isHtmlOrJs
+                            ? isZh ? '在小电脑运行' : 'Run in Computer'
+                            : isZh ? '存到小电脑' : 'Save to Computer'}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        void navigator.clipboard.writeText(codeBody);
+                        setCopiedIdx(idx);
+                        setTimeout(() => setCopiedIdx(null), 1800);
+                      } catch {}
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#cfd8e3] hover:bg-white/10 cursor-pointer"
+                  >
+                    {copiedIdx === idx ? <Check className="h-3 w-3 text-[#52b798]" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedIdx === idx ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
+                  </button>
+                </div>
               </div>
               <pre className="overflow-x-auto p-3.5 font-mono text-[13px] leading-6">
                 <code>{codeBody}</code>
@@ -188,11 +256,27 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [editingMemoryText, setEditingMemoryText] = useState('');
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
 
+  // Built-in Mini Browser & Mini Computer Workspace state
+  const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1180 : false
+  );
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('browser');
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+  const [browserUrl, setBrowserUrl] = useState('');
+  const [browserHistory, setBrowserHistory] = useState<string[]>([]);
+  const [browserHistoryIdx, setBrowserHistoryIdx] = useState(-1);
+  const [browserSearchResults, setBrowserSearchResults] = useState<WorkspaceSearchResult[]>([]);
+  const [browserSearching, setBrowserSearching] = useState(false);
+  const [browserSearchQuery, setBrowserSearchQuery] = useState('');
+  const [workPanel, setWorkPanel] = useState<WorkspaceActivityPanel | null>(null);
+  const [activeFileName, setActiveFileName] = useState<string | null>(null);
+  const [fileRefreshTick, setFileRefreshTick] = useState(0);
+  const [workspaceFileCount, setWorkspaceFileCount] = useState(0);
+
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
-  const recognitionRef = useRef<any>(null);
   const hubTtsAbortRef = useRef<AbortController | null>(null);
   const liveActiveRef = useRef(false);
   const livePhaseRef = useRef<'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error'>('idle');
@@ -408,6 +492,122 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     }
   };
 
+  const navigateMiniBrowser = useCallback(async (rawInput: string, openDock = true) => {
+    const parsed = normalizeUserBrowserInput(rawInput);
+    if (openDock) {
+      setWorkspaceOpen(true);
+      setWorkspaceTab('browser');
+    }
+    if (parsed.url) {
+      const nextUrl = parsed.url;
+      setBrowserUrl(nextUrl);
+      setBrowserSearchQuery('');
+      setBrowserHistory((prev) => {
+        const sliced = browserHistoryIdx >= 0 ? prev.slice(0, browserHistoryIdx + 1) : [];
+        if (sliced[sliced.length - 1] === nextUrl) return sliced;
+        const next = [...sliced, nextUrl].slice(-25);
+        setBrowserHistoryIdx(next.length - 1);
+        return next;
+      });
+      return;
+    }
+    if (parsed.query) {
+      const q = parsed.query;
+      setBrowserUrl('');
+      setBrowserSearchQuery(q);
+      setBrowserSearching(true);
+      try {
+        const res = await fetch(
+          apiUrl(`/api/browser/search?q=${encodeURIComponent(q)}&lang=${isZh ? 'zh' : 'en'}`)
+        );
+        const data = await res.json().catch(() => null);
+        if (data?.success && Array.isArray(data.results)) {
+          setBrowserSearchResults(
+            data.results.map((r: any) => ({
+              title: String(r.title || r.url || ''),
+              url: String(r.url || ''),
+              snippet: typeof r.snippet === 'string' ? r.snippet : '',
+            })).filter((r: WorkspaceSearchResult) => /^https?:\/\//i.test(r.url))
+          );
+        } else {
+          setBrowserSearchResults([]);
+        }
+      } catch {
+        setBrowserSearchResults([]);
+      } finally {
+        setBrowserSearching(false);
+      }
+    }
+  }, [browserHistoryIdx, isZh]);
+
+  const handleBrowserBack = useCallback(() => {
+    if (browserHistoryIdx <= 0) return;
+    const nextIdx = browserHistoryIdx - 1;
+    setBrowserHistoryIdx(nextIdx);
+    setBrowserUrl(browserHistory[nextIdx] || '');
+  }, [browserHistory, browserHistoryIdx]);
+
+  const handleBrowserForward = useCallback(() => {
+    if (browserHistoryIdx < 0 || browserHistoryIdx >= browserHistory.length - 1) return;
+    const nextIdx = browserHistoryIdx + 1;
+    setBrowserHistoryIdx(nextIdx);
+    setBrowserUrl(browserHistory[nextIdx] || '');
+  }, [browserHistory, browserHistoryIdx]);
+
+  const handleBrowserHome = useCallback(() => {
+    setBrowserUrl('');
+    setBrowserSearchQuery('');
+    setBrowserSearchResults([]);
+  }, []);
+
+  const handleSaveCodeBlockToComputer = useCallback(async (code: string, codeLang: string) => {
+    const ext = guessExtFromCodeLang(codeLang);
+    const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, '');
+    const fileName = `snippet-${stamp}.${ext}`;
+    try {
+      const res = await fetch(apiUrl('/api/ai/files'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: fileName,
+          content: code,
+          profileKey: getAiProfileKey(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success && data.file?.name) {
+        setActiveFileName(data.file.name);
+        setFileRefreshTick((t) => t + 1);
+        setWorkspaceOpen(true);
+        setWorkspaceTab('computer');
+      }
+    } catch {}
+  }, []);
+
+  const applyWorkspaceAction = useCallback((action?: AIWorkspaceAction, sources?: AIResearchSource[]) => {
+    if (action?.createdFile?.name) {
+      setActiveFileName(action.createdFile.name);
+      setFileRefreshTick((t) => t + 1);
+      setWorkspaceOpen(true);
+      setWorkspaceTab('computer');
+    }
+    if (action?.openUrl) {
+      void navigateMiniBrowser(action.openUrl, !action?.createdFile?.name);
+    } else if (action?.searchQuery) {
+      if (Array.isArray(sources) && sources.length > 0) {
+        setBrowserSearchQuery(action.searchQuery);
+        setBrowserSearchResults(sources.map((s) => ({ title: s.title, url: s.url })));
+        if (!action?.createdFile?.name) {
+          setBrowserUrl('');
+          setWorkspaceOpen(true);
+          setWorkspaceTab('browser');
+        }
+      } else {
+        void navigateMiniBrowser(action.searchQuery, !action?.createdFile?.name);
+      }
+    }
+  }, [navigateMiniBrowser]);
+
   const handleSend = async (
     overrideText?: string,
     overrideMode?: AiCapabilityMode,
@@ -435,10 +635,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const modePrefixMap: Record<AiCapabilityMode, string> = {
       general: '',
       deep: isZh ? '请进行深度思考并给出结构化、可执行的结论：\n' : 'Think deeply and provide a structured, actionable answer:\n',
-      code: isZh ? '请作为资深架构师给出严谨的技术方案与代码示例：\n' : 'Act as a senior architect and provide a rigorous technical solution with code examples:\n',
+      research: isZh ? '请结合最新联网检索结果给出有明确来源的调研结论：\n' : 'Research online and provide a well-sourced synthesis:\n',
+      code: isZh ? '请作为资深架构师给出严谨的技术方案与可运行代码（若需直接保存成文件请附带 [[CREATE_FILE:文件名]]...[[/CREATE_FILE]]）：\n' : 'Act as a senior architect and provide rigorous production code (include [[CREATE_FILE:filename]]...[[/CREATE_FILE]] when saving to workspace):\n',
       translate: isZh ? '请进行高质量翻译/润色，并在需要时解释关键用词：\n' : 'Provide high-quality translation/polish and explain key wording when needed:\n',
     };
     const promptPrefix = modePrefixMap[activeMode];
+
+    const looksLikeWebTask =
+      activeMode === 'research' ||
+      /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend);
+    if (looksLikeWebTask) {
+      setWorkPanel({
+        query: textToSend.slice(0, 80),
+        steps: [isZh ? `正在联网检索「${textToSend.slice(0, 40)}」…` : `Researching "${textToSend.slice(0, 40)}"…`],
+        results: [],
+        done: false,
+      });
+    }
 
     const priorMessages = messages.slice(-16);
     setMessages((prev) => [...prev, userMsg]);
@@ -458,7 +671,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         mode: activeMode === 'deep' ? 'reasoning' : activeMode,
         privacyMode: strictPrivacyMode ? 'strict_zdr' : 'standard',
         idempotencyKey,
-        pageContext: { currentTab: 'aihub', lang, capabilityMode: activeMode },
+        pageContext: {
+          currentTab: 'aihub',
+          lang,
+          capabilityMode: activeMode,
+          activeBrowserUrl: browserUrl || undefined,
+          activeComputerFile: activeFileName || undefined,
+        },
         history: priorMessages.map((m) => ({ role: m.role, content: m.content })),
         attachments: imagesToSend.map((img) => ({ type: 'image_url', imageUrl: img })),
         stream: true,
@@ -475,15 +694,36 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         { id: activeStreamId!, role: 'assistant', content: '', model: 'ONE AI', mode: activeMode, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
       ]);
       let replyContent = '';
-      const isCodeMode = activeMode === 'code';
       const streamResult = await readAIStream(res, (delta) => {
         setStreamingMessageId(activeStreamId);
         replyContent += delta;
-        const display = stripAiTags(replyContent, isCodeMode);
+        const display = stripAiTags(replyContent, true);
         setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: display } : m)));
       });
-      replyContent = stripAiTags(streamResult.reply || replyContent, isCodeMode).trim();
+      replyContent = stripAiTags(streamResult.reply || replyContent, true).trim();
       if (streamResult.sessionId && streamResult.sessionId !== sessionId) setSessionId(streamResult.sessionId);
+
+      const sources = Array.isArray(streamResult.researchSources) ? streamResult.researchSources : [];
+      const createdFile = streamResult.workspaceAction?.createdFile;
+
+      if (sources.length > 0) {
+        setWorkPanel((prev) => ({
+          query: prev?.query || textToSend.slice(0, 80),
+          steps: [
+            ...(prev?.steps || []),
+            isZh ? `已获取 ${sources.length} 个实时网页来源并完成整理` : `Found and synthesized ${sources.length} live sources`,
+          ],
+          results: sources,
+          done: true,
+        }));
+      } else if (looksLikeWebTask) {
+        setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
+      }
+
+      if (streamResult.workspaceAction) {
+        applyWorkspaceAction(streamResult.workspaceAction, sources);
+      }
+
       setMessages((prev) =>
         prev.map((m) =>
           m.id === activeStreamId
@@ -493,6 +733,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 model: 'ONE AI',
                 tokens: streamResult.tokens,
                 recalledMemories: streamResult.recalledMemories,
+                sources: sources.length > 0 ? sources : undefined,
+                createdFile: createdFile || undefined,
                 savedCount: streamResult.savedMemories?.length || 0,
               }
             : m
@@ -505,6 +747,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       return replyContent;
     } catch (error: any) {
       if (error?.name === 'AbortError') return '';
+      if (looksLikeWebTask) setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
       const errorContent = error instanceof Error ? error.message : (isZh ? '请求失败，请稍后重试。' : 'Request failed. Please try again.');
       if (activeStreamId) {
         setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: errorContent } : m)));
@@ -929,6 +1172,84 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         return;
       }
 
+      if (msg.type === 'tool_activity') {
+        if (msg.activity === 'create_file' && typeof msg.fileName === 'string') {
+          setActiveFileName(msg.fileName);
+          setFileRefreshTick((t) => t + 1);
+          setWorkspaceOpen(true);
+          setWorkspaceTab('computer');
+          setWorkPanel((prev) => ({
+            query: prev?.query || (isZh ? '小电脑文件任务' : 'Mini Computer Task'),
+            steps: [...(prev?.steps || []), isZh ? `已在小电脑创建文件《${msg.fileName}》` : `Created "${msg.fileName}" in Mini Computer`],
+            results: prev?.results || [],
+            done: true,
+          }));
+          return;
+        }
+        if (msg.activity === 'web_research') {
+          if (msg.status === 'start') {
+            const q = String(msg.query || msg.url || '').trim();
+            setWorkspaceOpen(true);
+            setWorkspaceTab('browser');
+            if (/^https?:\/\//i.test(String(msg.url || ''))) {
+              void navigateMiniBrowser(String(msg.url), true);
+            }
+            setWorkPanel({
+              query: q,
+              steps: [isZh ? `正在联网搜索「${q}」…` : `Searching "${q}"…`],
+              results: [],
+              done: false,
+            });
+          } else if (msg.status === 'step') {
+            if (msg.step === 'open' && typeof msg.url === 'string' && /^https?:\/\//i.test(msg.url)) {
+              void navigateMiniBrowser(msg.url, true);
+            }
+            setWorkPanel((prev) => {
+              const base = prev || { query: '', steps: [], results: [], done: false };
+              const steps = [...base.steps];
+              let results = base.results;
+              if (msg.step === 'results' && Array.isArray(msg.results)) {
+                results = msg.results;
+                steps.push(isZh ? `找到 ${msg.results.length} 个相关网页` : `Found ${msg.results.length} pages`);
+              } else if (msg.step === 'open') {
+                steps.push(isZh ? `正在打开《${String(msg.title || msg.url || '')}》…` : `Opening "${String(msg.title || msg.url || '')}"…`);
+              } else if (msg.step === 'read') {
+                if (Array.isArray(msg.results) && msg.results.length) results = msg.results;
+                steps.push(isZh ? '阅读完成，正在整理结论…' : 'Finished reading, preparing summary…');
+              }
+              return { ...base, steps, results };
+            });
+          } else {
+            setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
+          }
+          return;
+        }
+      }
+
+      if (msg.type === 'tool_call' && Array.isArray(msg.calls)) {
+        const responses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
+        for (const call of msg.calls) {
+          const args = call.args || {};
+          if (call.name === 'browser_and_search' || call.name === 'open_browser') {
+            const target = String(args.url || args.query || '').trim();
+            if (target) {
+              void navigateMiniBrowser(target, true);
+              responses.push({ id: call.id, name: call.name, response: { ok: true, openedInMiniBrowser: target } });
+            } else {
+              setWorkspaceOpen(true);
+              setWorkspaceTab('browser');
+              responses.push({ id: call.id, name: call.name, response: { ok: true, openedMiniBrowser: true } });
+            }
+          } else {
+            responses.push({ id: call.id, name: call.name, response: { ok: true, handledInHub: true } });
+          }
+        }
+        if (ws.readyState === WebSocket.OPEN && responses.length > 0) {
+          ws.send(JSON.stringify({ type: 'tool_response', responses }));
+        }
+        return;
+      }
+
       if (msg.type === 'turn_complete') {
         liveInputMsgIdRef.current = null;
         liveOutputMsgIdRef.current = null;
@@ -1061,10 +1382,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     } catch {}
   };
 
-  const parseThoughtAndAnswer = (content: string, mode?: AiCapabilityMode) => {
+  const parseThoughtAndAnswer = (content: string) => {
     const raw = String(content || '');
     const thinkMatch = raw.match(/<think>([\s\S]*?)<\/think>/);
-    const cleaned = stripAiTags(raw, mode === 'code');
+    const cleaned = stripAiTags(raw, true);
     if (thinkMatch) {
       return {
         thought: thinkMatch[1].trim(),
@@ -1075,268 +1396,366 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   };
 
   const modes: Array<{ id: AiCapabilityMode; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'general', label: isZh ? '对话' : 'Chat', icon: Sparkles },
+    { id: 'general', label: isZh ? '全能助手' : 'General', icon: Sparkles },
     { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Brain },
-    { id: 'code', label: isZh ? '代码架构' : 'Code', icon: Code2 },
+    { id: 'research', label: isZh ? '联网调研' : 'Research', icon: Search },
+    { id: 'code', label: isZh ? '代码工程' : 'Code', icon: Code2 },
     { id: 'translate', label: isZh ? '翻译写作' : 'Write', icon: Languages },
   ];
 
   const starters: Array<{ title: string; desc: string; prompt: string; mode: AiCapabilityMode; icon: React.ComponentType<{ className?: string }> }> = [
     {
-      title: isZh ? '深度分析与决策' : 'Deep Analysis',
-      desc: isZh ? '拆解复杂问题、权衡利弊并给出清晰方案' : 'Break down complex trade-offs into clear next steps',
+      title: isZh ? '小浏览器联网调研' : 'Live Web Research',
+      desc: isZh ? '直接打开小浏览器查最新资料，并提炼结构化结论' : 'Search live sources in the built-in Mini Browser',
+      prompt: isZh ? '帮我上网查一下 2026 年最值得关注的开源 AI Agent 框架对比，并把核心来源列出来。' : 'Search the web for top open-source AI agent frameworks and compare their strengths with sources.',
+      mode: 'research',
+      icon: Globe,
+    },
+    {
+      title: isZh ? '小电脑构建交互工具' : 'Build in Mini Computer',
+      desc: isZh ? '让 AI 编写完整 HTML 工具并自动保存、实时预览' : 'Generate an interactive HTML app and live-preview it',
+      prompt: isZh ? '请帮我做一个简洁实用的个人日常计划与专注计时器单页 HTML 工具，并用 [[CREATE_FILE:daily-focus.html]]...[[/CREATE_FILE]] 存到小电脑里直接预览。' : 'Build a sleek daily planner and focus timer HTML app and save it via [[CREATE_FILE:daily-focus.html]]...[[/CREATE_FILE]].',
+      mode: 'code',
+      icon: Laptop,
+    },
+    {
+      title: isZh ? '深度分析与决策方案' : 'Deep Strategy & Analysis',
+      desc: isZh ? '系统拆解复杂问题、权衡利弊并形成行动清单' : 'Break down complex trade-offs into clear next steps',
       prompt: isZh ? '帮我系统梳理一个产品从 0 到 1 上线前最关键的 5 项验收清单与风险控制方案。' : 'Outline the 5 most critical launch readiness checks and risk mitigations for a new product.',
       mode: 'deep',
       icon: Brain,
     },
     {
-      title: isZh ? '典籍解读与精译' : 'Reading & Translation',
-      desc: isZh ? '中英阿多语互译、词源辨析与长难句精讲' : 'Multilingual translation, nuance, and passage commentary',
-      prompt: isZh ? '请用通俗清晰的方式对比英语中 resilience、perseverance 与 fortitude 的细微语境差别，并各给一句地道例句。' : 'Contrast the nuances of resilience, perseverance, and fortitude with natural examples.',
-      mode: 'translate',
-      icon: BookOpen,
-    },
-    {
-      title: isZh ? '工程代码与排错' : 'Engineering & Code',
-      desc: isZh ? '编写可靠代码、架构设计与性能诊断' : 'Production code, architecture, and performance review',
-      prompt: isZh ? '用 TypeScript 写一个带指数退避重连和心跳检测的 WebSocket 客户端封装。' : 'Write a TypeScript WebSocket client with exponential backoff reconnect and heartbeat.',
-      mode: 'code',
-      icon: Code2,
-    },
-    {
-      title: isZh ? '方案写作与润色' : 'Writing & Polish',
-      desc: isZh ? '将零散想法提炼为克制、专业的正式文本' : 'Turn rough thoughts into crisp, well-structured writing',
-      prompt: isZh ? '帮我润色一段简洁、专业、不浮夸的产品升级发布说明框架。' : 'Draft a concise, refined product release announcement template.',
+      title: isZh ? '打开网页并提炼要点' : 'Open & Analyze Websites',
+      desc: isZh ? '在 AI 中心内置打开维基百科 / GitHub 等站点' : 'Open sites like GitHub or Wikipedia inside AI Hub',
+      prompt: isZh ? '帮我在小浏览器里打开 GitHub，并介绍一下高效筛选优质开源项目的 4 个核心维度。' : 'Open GitHub in the mini browser and explain 4 key signals for evaluating open-source projects.',
       mode: 'general',
-      icon: PenLine,
+      icon: Sparkles,
     },
   ];
 
+  const openWorkspaceTo = (tab: WorkspaceTab) => {
+    if (workspaceOpen && workspaceTab === tab) {
+      setWorkspaceOpen(false);
+    } else {
+      setWorkspaceTab(tab);
+      setWorkspaceOpen(true);
+    }
+  };
+
   return (
-    <div className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[500px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
-      {/* 顶部：返回键 + 活头像（像 Muse 聊天界面：圆圈里活动、打电脑、说话动口型） */}
-      <div className="relative mx-auto flex w-full max-w-[820px] shrink-0 flex-col items-center px-3 pt-3 sm:px-6">
-        {onBack && (
+    <div className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[520px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+      {/* Top Workstation Command Header */}
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)]/90 px-3 py-2 backdrop-blur-md sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs font-medium text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]/50 cursor-pointer whitespace-nowrap"
+              aria-label={isZh ? '返回庭院' : 'Back to garden'}
+            >
+              <span aria-hidden="true" className="text-sm leading-none">‹</span>
+              <span>{isZh ? '返回' : 'Back'}</span>
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-semibold tracking-tight text-[var(--color-one-text)]">
+              {isZh ? 'ONE AI 智能中心' : 'ONE AI Hub'}
+            </h1>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
           <button
             type="button"
-            onClick={onBack}
-            className="absolute left-3 top-3 flex items-center gap-1 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 py-2 text-[13px] font-semibold text-[var(--color-one-text)] shadow transition active:scale-95 cursor-pointer"
-            aria-label={isZh ? '返回庭院' : 'Back to garden'}
+            onClick={() => openWorkspaceTo('browser')}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              workspaceOpen && workspaceTab === 'browser'
+                ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]/50'
+            }`}
           >
-            <span aria-hidden="true" className="text-[15px] leading-none">‹</span>
-            {isZh ? '返回庭院' : 'Back'}
+            <Globe className="h-3.5 w-3.5" />
+            <span>{isZh ? '小浏览器' : 'Browser'}</span>
           </button>
-        )}
-        <button
-          type="button"
-          onClick={toggleHubLiveVoice}
-          aria-pressed={liveVoiceActive}
-          aria-label={
-            liveVoiceActive
-              ? isZh ? '点击头像结束实时对话' : 'Tap avatar to end live conversation'
-              : isZh ? '点击头像开始实时语音对话' : 'Tap avatar to start live voice conversation'
-          }
-          title={
-            liveVoiceActive
-              ? isZh ? '点击头像结束实时对话' : 'Tap to end live voice'
-              : isZh ? '点击头像开启实时语音对话' : 'Tap to start live voice'
-          }
-          className={`group relative overflow-hidden rounded-full bg-white transition-all duration-300 cursor-pointer active:scale-95 ${
-            liveVoiceActive
-              ? livePhase === 'speaking' || isSpeaking
-                ? 'shadow-[0_0_0_4px_rgba(56,189,248,0.45),0_12px_36px_rgba(14,165,233,0.42)] ring-2 ring-sky-400'
-                : livePhase === 'listening'
-                  ? 'shadow-[0_0_0_4px_rgba(52,211,153,0.42),0_12px_36px_rgba(16,185,129,0.36)] ring-2 ring-emerald-400'
-                  : 'shadow-[0_0_0_4px_rgba(167,139,250,0.4),0_12px_32px_rgba(139,92,246,0.32)] ring-2 ring-violet-400'
-              : 'shadow-[0_10px_28px_rgba(3,10,24,0.45)] ring-2 ring-white/90 hover:scale-[1.03]'
+
+          <button
+            type="button"
+            onClick={() => openWorkspaceTo('computer')}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              workspaceOpen && workspaceTab === 'computer'
+                ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]/50'
+            }`}
+          >
+            <Laptop className="h-3.5 w-3.5" />
+            <span>{isZh ? '小电脑' : 'Computer'}</span>
+            {workspaceFileCount > 0 && (
+              <span className="font-mono text-[11px] opacity-75 tabular-nums">({workspaceFileCount})</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMemoryDrawer((v) => !v)}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              showMemoryDrawer
+                ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
+            }`}
+          >
+            <Brain className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{isZh ? '记忆' : 'Memory'}</span>
+            {memories.length > 0 && (
+              <span className="font-mono text-[11px] opacity-75 tabular-nums">({memories.length})</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearChat}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs font-medium text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer whitespace-nowrap"
+            title={isZh ? '开启新对话' : 'New conversation'}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
+          </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowAdminConsole(true)}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+              title={isZh ? 'AI 管理控制台' : 'AI Admin Console'}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Split Body: Left AI Chat & Live Voice + Right Built-in Mini Browser & Mini Computer */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Pane: Chat + Live Avatar */}
+        <section
+          className={`flex min-h-0 min-w-0 flex-col transition-all ${
+            workspaceOpen
+              ? workspaceExpanded
+                ? 'hidden lg:hidden'
+                : 'hidden lg:flex lg:w-[48%] xl:w-[46%]'
+              : 'flex w-full'
           }`}
         >
-          <CompanionAvatar
-            edition={hubCompanionEdition}
-            size={190}
-            phase={
-              isSpeaking || livePhase === 'speaking'
-                ? 'speaking'
-                : livePhase === 'listening' || isListening
-                  ? 'listening'
-                  : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
-                    ? 'thinking'
-                    : 'idle'
-            }
-            behavior={isLoading || livePhase === 'thinking' ? 'studying' : 'normal'}
-          />
-          <span className="pointer-events-none absolute inset-x-0 bottom-2.5 flex justify-center">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md transition ${
+          {/* Compact Clickable Live-Voice Avatar Bar */}
+          <div className="mx-auto flex w-full max-w-[780px] shrink-0 flex-col items-center px-3 pt-3 pb-1 sm:px-6">
+            <button
+              type="button"
+              onClick={toggleHubLiveVoice}
+              aria-pressed={liveVoiceActive}
+              aria-label={
                 liveVoiceActive
-                  ? 'bg-emerald-500/85 text-white shadow-sm'
-                  : 'bg-slate-900/65 text-white/95 group-hover:bg-sky-600/90'
+                  ? isZh ? '点击头像结束实时对话' : 'Tap avatar to end live conversation'
+                  : isZh ? '点击头像开始实时语音对话' : 'Tap avatar to start live voice conversation'
+              }
+              title={
+                liveVoiceActive
+                  ? isZh ? '点击头像结束实时对话' : 'Tap to end live voice'
+                  : isZh ? '点击头像开启实时语音对话' : 'Tap to start live voice'
+              }
+              className={`group relative overflow-hidden rounded-full bg-white transition-all duration-300 cursor-pointer active:scale-95 ${
+                liveVoiceActive
+                  ? livePhase === 'speaking' || isSpeaking
+                    ? 'shadow-[0_0_0_4px_rgba(56,189,248,0.45),0_12px_36px_rgba(14,165,233,0.42)] ring-2 ring-sky-400'
+                    : livePhase === 'listening'
+                      ? 'shadow-[0_0_0_4px_rgba(52,211,153,0.42),0_12px_36px_rgba(16,185,129,0.36)] ring-2 ring-emerald-400'
+                      : 'shadow-[0_0_0_4px_rgba(167,139,250,0.4),0_12px_32px_rgba(139,92,246,0.32)] ring-2 ring-violet-400'
+                  : 'shadow-[0_8px_24px_rgba(3,10,24,0.35)] ring-2 ring-white/90 hover:scale-[1.03]'
               }`}
             >
-              {liveVoiceActive ? (
-                <>
-                  <Mic className="h-3 w-3 animate-pulse" />
-                  <span>{isZh ? '通话中 · 点我结束' : 'Live · Tap to end'}</span>
-                </>
-              ) : (
-                <>
-                  <Mic className="h-3 w-3" />
-                  <span>{isZh ? '点击开始对话' : 'Tap to talk'}</span>
-                </>
-              )}
-            </span>
-          </span>
-        </button>
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[15px] font-semibold text-[var(--color-one-text)]">
-          <span>{isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}</span>
-          <span className="text-[12px] font-normal text-[var(--color-one-text-muted)]">
-            {liveStatusNote
-              ? liveStatusNote
-              : isSpeaking || livePhase === 'speaking'
-                ? isZh ? '正在说话 · 随时开口可打断' : 'Speaking · Speak to interrupt'
-                : livePhase === 'connecting'
-                  ? isZh ? '正在连接实时语音…' : 'Connecting…'
-                  : livePhase === 'listening' || isListening
-                    ? isZh ? '正在聆听 · 直接说话即可' : 'Listening…'
-                    : isLoading || livePhase === 'thinking'
-                      ? isZh ? '正在思考…' : 'Thinking…'
-                      : isZh ? '点击上方头像即可实时对话' : 'Tap avatar above for live voice'}
-          </span>
-        </div>
-        {liveVoiceActive && (
-          <div className="mt-2 flex items-center gap-2 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/90 px-3 py-1.5 shadow-xs">
-            <div className="flex h-4 items-center gap-0.5">
-              {[0.45, 0.8, 1.0, 0.75, 0.55, 0.9, 0.6].map((w, idx) => {
-                const lvl = Math.max(liveEnergy.input, liveEnergy.output);
-                const scale = Math.max(0.24, Math.min(1, 0.24 + lvl * w * 1.15));
-                return (
-                  <span
-                    key={idx}
-                    style={{ transform: `scaleY(${scale})` }}
-                    className={`h-3.5 w-1 rounded-full transition-transform duration-75 ${
-                      isSpeaking || livePhase === 'speaking' ? 'bg-sky-400' : 'bg-emerald-400'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-            {(isSpeaking || livePhase === 'speaking') && (
-              <button
-                type="button"
-                onClick={() => stopLiveAiOutput(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-medium text-rose-500 hover:bg-rose-500/25 cursor-pointer"
-              >
-                <Square className="h-2.5 w-2.5 fill-current" />
-                <span>{isZh ? '打断' : 'Interrupt'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setLiveMuted((m) => !m)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
-              title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音 AI 语音' : 'Mute AI')}
-            >
-              {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={stopHubLiveVoice}
-              className="inline-flex items-center gap-1 rounded-full bg-slate-500/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--color-one-text-muted)] hover:bg-rose-500/15 hover:text-rose-500 cursor-pointer"
-            >
-              <X className="h-3 w-3" />
-              <span>{isZh ? '结束' : 'End'}</span>
-            </button>
-          </div>
-        )}
-      </div>
-      {showMemoryDrawer && (
-        <div className="mx-auto mb-2.5 w-full max-w-[820px] shrink-0 px-3 sm:px-6">
-          <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 shadow-xs">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[var(--color-one-text)]">
-                {isZh ? '长期记忆库（跨会话持续生效）' : 'Persistent Memory'}
-              </span>
-              <button type="button" onClick={() => setShowMemoryDrawer(false)} className="text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mb-3 flex flex-col gap-2 sm:flex-row">
-              <select
-                value={newMemoryCategory}
-                onChange={(e) => setNewMemoryCategory(e.target.value as MemoryItem['category'])}
-                className="h-9 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2.5 text-xs outline-none"
-              >
-                {(Object.keys(CATEGORY_LABELS) as MemoryItem['category'][]).map((cat) => (
-                  <option key={cat} value={cat}>{isZh ? CATEGORY_LABELS[cat].zh : CATEGORY_LABELS[cat].en}</option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={newMemoryText}
-                onChange={(e) => setNewMemoryText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAddMemory(); } }}
-                placeholder={isZh ? '添加一条重要背景、偏好或项目目标…' : 'Add a durable preference or goal…'}
-                className="h-9 flex-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-3 text-xs outline-none focus:border-[var(--color-one-accent)]"
+              <CompanionAvatar
+                edition={hubCompanionEdition}
+                size={workspaceOpen || messages.length > 0 ? 116 : 156}
+                phase={
+                  isSpeaking || livePhase === 'speaking'
+                    ? 'speaking'
+                    : livePhase === 'listening' || isListening
+                      ? 'listening'
+                      : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
+                        ? 'thinking'
+                        : 'idle'
+                }
+                behavior={isLoading || livePhase === 'thinking' || (workPanel && !workPanel.done) ? 'studying' : 'normal'}
               />
-              <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-3 text-xs font-semibold text-slate-950 hover:brightness-110 cursor-pointer shrink-0">
-                <Plus className="h-3.5 w-3.5" />
-                <span>{isZh ? '保存' : 'Save'}</span>
-              </button>
+              <span className="pointer-events-none absolute inset-x-0 bottom-1.5 flex justify-center">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium backdrop-blur-md transition ${
+                    liveVoiceActive
+                      ? 'bg-emerald-500/90 text-white shadow-sm'
+                      : 'bg-slate-900/65 text-white/95 group-hover:bg-sky-600/90'
+                  }`}
+                >
+                  <Mic className={`h-2.5 w-2.5 ${liveVoiceActive ? 'animate-pulse' : ''}`} />
+                  <span>{liveVoiceActive ? (isZh ? '通话中' : 'Live') : (isZh ? '点我对话' : 'Tap to talk')}</span>
+                </span>
+              </span>
+            </button>
+
+            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--color-one-text-muted)]">
+              <span className="font-semibold text-[var(--color-one-text)]">
+                {isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}
+              </span>
+              <span>
+                {liveStatusNote
+                  ? liveStatusNote
+                  : isSpeaking || livePhase === 'speaking'
+                    ? isZh ? '正在说话 · 随时开口打断' : 'Speaking · Interrupt anytime'
+                    : livePhase === 'connecting'
+                      ? isZh ? '正在连接实时语音…' : 'Connecting…'
+                      : livePhase === 'listening' || isListening
+                        ? isZh ? '正在聆听 · 直接说话即可' : 'Listening…'
+                        : isLoading || livePhase === 'thinking'
+                          ? isZh ? '正在处理任务…' : 'Working…'
+                          : isZh ? '点击头像即可实时语音对话' : 'Tap avatar for live voice'}
+              </span>
             </div>
-            {memoryLoading ? (
-              <p className="text-xs text-[var(--color-one-text-muted)]">{isZh ? '读取中…' : 'Loading…'}</p>
-            ) : memories.length === 0 ? (
-              <p className="text-xs text-[var(--color-one-text-muted)]">{isZh ? '暂无长期记忆。在对话中直接说“记住…”也会自动沉淀到这里。' : 'No saved memories yet.'}</p>
-            ) : (
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
-                {memories.map((m) => (
-                  <div key={m.id} className="flex items-start justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/60 px-3 py-2 text-xs">
-                    <div className="min-w-0 flex-1">
-                      <span className="mr-2 text-[11px] font-medium text-[var(--color-one-accent)]">
-                        {isZh ? CATEGORY_LABELS[m.category]?.zh || m.category : CATEGORY_LABELS[m.category]?.en || m.category}
-                      </span>
-                      {editingMemoryId === m.id ? (
-                        <div className="mt-1 flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={editingMemoryText}
-                            onChange={(e) => setEditingMemoryText(e.target.value)}
-                            className="h-7 flex-1 rounded-lg border border-[var(--color-one-accent)] bg-[var(--color-one-surface)] px-2 text-xs outline-none"
-                          />
-                          <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
-                          <button type="button" onClick={() => setEditingMemoryId(null)} className="text-[11px] text-[var(--color-one-text-muted)] cursor-pointer">{isZh ? '取消' : 'Cancel'}</button>
-                        </div>
-                      ) : (
-                        <span className="text-[var(--color-one-text)] break-words">{m.summary}</span>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)] cursor-pointer"><Edit3 className="h-3.5 w-3.5" /></button>
-                      <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
-                    </div>
-                  </div>
-                ))}
+
+            {liveVoiceActive && (
+              <div className="mt-1.5 flex items-center gap-2 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-1">
+                <div className="flex h-3.5 items-center gap-0.5">
+                  {[0.45, 0.8, 1.0, 0.75, 0.55, 0.9, 0.6].map((w, idx) => {
+                    const lvl = Math.max(liveEnergy.input, liveEnergy.output);
+                    const scale = Math.max(0.24, Math.min(1, 0.24 + lvl * w * 1.15));
+                    return (
+                      <span
+                        key={idx}
+                        style={{ transform: `scaleY(${scale})` }}
+                        className={`h-3 w-1 rounded-full transition-transform duration-75 ${
+                          isSpeaking || livePhase === 'speaking' ? 'bg-sky-400' : 'bg-emerald-400'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+                {(isSpeaking || livePhase === 'speaking') && (
+                  <button
+                    type="button"
+                    onClick={() => stopLiveAiOutput(true)}
+                    className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-500 hover:bg-rose-500/25 cursor-pointer"
+                  >
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                    <span>{isZh ? '打断' : 'Interrupt'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLiveMuted((m) => !m)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
+                  title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音 AI 语音' : 'Mute AI')}
+                >
+                  {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={stopHubLiveVoice}
+                  className="inline-flex items-center gap-1 rounded-full bg-slate-500/15 px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-text-muted)] hover:bg-rose-500/15 hover:text-rose-500 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                  <span>{isZh ? '结束' : 'End'}</span>
+                </button>
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      <>
+          {/* Memory Drawer */}
+          {showMemoryDrawer && (
+            <div className="mx-auto mb-2 w-full max-w-[780px] shrink-0 px-3 sm:px-6">
+              <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3.5">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--color-one-text)]">
+                    {isZh ? '长期记忆库（跨会话持续生效）' : 'Persistent Memory'}
+                  </span>
+                  <button type="button" onClick={() => setShowMemoryDrawer(false)} className="text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="mb-2.5 flex flex-col gap-2 sm:flex-row">
+                  <select
+                    value={newMemoryCategory}
+                    onChange={(e) => setNewMemoryCategory(e.target.value as MemoryItem['category'])}
+                    className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2 text-xs outline-none"
+                  >
+                    {(Object.keys(CATEGORY_LABELS) as MemoryItem['category'][]).map((cat) => (
+                      <option key={cat} value={cat}>{isZh ? CATEGORY_LABELS[cat].zh : CATEGORY_LABELS[cat].en}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={newMemoryText}
+                    onChange={(e) => setNewMemoryText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAddMemory(); } }}
+                    placeholder={isZh ? '添加一条重要背景、偏好或项目目标…' : 'Add a durable preference or goal…'}
+                    className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2.5 text-xs outline-none focus:border-[var(--color-one-accent)]"
+                  />
+                  <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-sky-500 px-3 text-xs font-semibold text-white hover:bg-sky-600 cursor-pointer shrink-0">
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{isZh ? '保存' : 'Save'}</span>
+                  </button>
+                </div>
+                {memoryLoading ? (
+                  <p className="text-xs text-[var(--color-one-text-muted)]">{isZh ? '读取中…' : 'Loading…'}</p>
+                ) : memories.length === 0 ? (
+                  <p className="text-xs text-[var(--color-one-text-muted)]">{isZh ? '暂无长期记忆。在对话中直接说“记住…”也会自动沉淀到这里。' : 'No saved memories yet.'}</p>
+                ) : (
+                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                    {memories.map((m) => (
+                      <div key={m.id} className="flex items-start justify-between gap-2 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/60 px-2.5 py-1.5 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <span className="mr-2 text-[11px] font-medium text-[var(--color-one-accent)]">
+                            {isZh ? CATEGORY_LABELS[m.category]?.zh || m.category : CATEGORY_LABELS[m.category]?.en || m.category}
+                          </span>
+                          {editingMemoryId === m.id ? (
+                            <div className="mt-1 flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={editingMemoryText}
+                                onChange={(e) => setEditingMemoryText(e.target.value)}
+                                className="h-7 flex-1 rounded-md border border-[var(--color-one-accent)] bg-[var(--color-one-surface)] px-2 text-xs outline-none"
+                              />
+                              <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-md bg-sky-500 px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
+                              <button type="button" onClick={() => setEditingMemoryId(null)} className="text-[11px] text-[var(--color-one-text-muted)] cursor-pointer">{isZh ? '取消' : 'Cancel'}</button>
+                            </div>
+                          ) : (
+                            <span className="text-[var(--color-one-text)] break-words">{m.summary}</span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)] cursor-pointer"><Edit3 className="h-3 w-3" /></button>
+                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"><Trash2 className="h-3 w-3" /></button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Chat Thread */}
           <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6">
-            <div className="mx-auto flex w-full max-w-[780px] flex-col py-4 sm:py-6">
+            <div className="mx-auto flex w-full max-w-[780px] flex-col py-3 sm:py-5">
               {messages.length === 0 ? (
-                <div className="my-auto flex flex-col items-center py-6 sm:py-12 text-center">
-                  <h1 className="text-2xl sm:text-[32px] font-semibold tracking-tight text-[var(--color-one-text)] text-balance">
-                    {isZh ? '有什么我可以帮你？' : 'How can ONE AI help today?'}
-                  </h1>
-                  <p className="mt-2 max-w-md text-sm text-[var(--color-one-text-muted)] leading-relaxed">
+                <div className="my-auto flex flex-col items-center py-4 sm:py-8 text-center">
+                  <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--color-one-text)] text-balance">
+                    {isZh ? '全能 AI 工作台 · 随时为你办事' : 'ONE AI Executive Workstation'}
+                  </h2>
+                  <p className="mt-1.5 max-w-md text-xs sm:text-sm text-[var(--color-one-text-muted)] leading-relaxed">
                     {isZh
-                      ? '统一智能核心，支持深度思考、多语言翻译、代码工程、识图与跨会话记忆。'
-                      : 'Unified intelligence for deep reasoning, translation, code, vision, and persistent memory.'}
+                      ? '支持实时语音、深度思考、内置小浏览器联网查资料，以及内置小电脑写文件、预览网页与运行代码。'
+                      : 'Live voice, deep reasoning, built-in Mini Browser for web research, and Mini Computer for files, previews & code.'}
                   </p>
 
-                  <div className="mt-8 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 text-left">
+                  <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2 text-left">
                     {starters.map((item) => {
                       const Icon = item.icon;
                       return (
@@ -1347,13 +1766,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             setCapabilityMode(item.mode);
                             void handleSend(item.prompt, item.mode);
                           }}
-                          className="group flex items-start gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 transition-all hover:border-[var(--color-one-accent)]/50 hover:shadow-xs cursor-pointer"
+                          className="group flex items-start gap-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3.5 transition-colors hover:border-[var(--color-one-accent)]/60 cursor-pointer"
                         >
-                          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]">
+                          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]">
                             <Icon className="h-4 w-4" />
                           </span>
                           <div className="min-w-0">
-                            <div className="text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)] transition-colors">
+                            <div className="text-xs sm:text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)] transition-colors">
                               {item.title}
                             </div>
                             <div className="mt-0.5 text-xs text-[var(--color-one-text-muted)] leading-relaxed">
@@ -1366,20 +1785,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   </div>
                 </div>
               ) : (
-                <div className="space-y-6 pb-4">
+                <div className="space-y-5 pb-4">
                   {messages.map((msg) => {
                     const isUser = msg.role === 'user';
-                    const { thought, answer } = parseThoughtAndAnswer(msg.content, msg.mode);
+                    const { thought, answer } = parseThoughtAndAnswer(msg.content);
                     const isThoughtOpen = expandedThoughts[msg.id] ?? false;
 
                     if (isUser) {
                       return (
                         <div key={msg.id} className="flex justify-end">
-                          <div className="max-w-[85%] sm:max-w-[75%] rounded-[22px] border border-sky-400/28 bg-gradient-to-br from-sky-600/90 to-cyan-600/85 dark:from-sky-500/30 dark:to-cyan-500/20 backdrop-blur-xl px-4 py-3 text-[15px] leading-relaxed text-white dark:text-sky-50 shadow-[0_8px_24px_rgba(3,12,28,0.22)]">
+                          <div className="max-w-[86%] sm:max-w-[78%] rounded-2xl border border-sky-400/25 bg-gradient-to-br from-sky-600/90 to-cyan-600/85 dark:from-sky-500/30 dark:to-cyan-500/20 px-4 py-2.5 text-sm sm:text-[15px] leading-relaxed text-white dark:text-sky-50">
                             {Array.isArray(msg.images) && msg.images.length > 0 && (
                               <div className="mb-2 flex flex-wrap gap-2">
                                 {msg.images.map((src, i) => (
-                                  <img key={i} src={src} alt="attachment" className="max-h-44 rounded-xl object-cover" />
+                                  <img key={i} src={src} alt="attachment" className="max-h-40 rounded-xl object-cover" />
                                 ))}
                               </div>
                             )}
@@ -1392,9 +1811,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     return (
                       <div key={msg.id} className="space-y-2">
                         <div className="flex items-center gap-2 text-xs text-[var(--color-one-text-dim)]">
-                          <span className="font-semibold text-[var(--color-one-accent)]">ONE AI</span>
+                          <span className="font-semibold text-[var(--color-one-accent)]">{msg.model || 'ONE AI'}</span>
                           <span aria-hidden="true">·</span>
-                          <span>{msg.timestamp}</span>
+                          <span className="font-mono tabular-nums">{msg.timestamp}</span>
                           {msg.recalledMemories && msg.recalledMemories.length > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -1404,17 +1823,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         </div>
 
                         {thought && (
-                          <div className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/70">
+                          <div className="overflow-hidden rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/70">
                             <button
                               type="button"
                               onClick={() => setExpandedThoughts((prev) => ({ ...prev, [msg.id]: !isThoughtOpen }))}
-                              className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+                              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
                             >
                               <span>{isZh ? '思考过程' : 'Reasoning trace'}</span>
                               {isThoughtOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                             </button>
                             {isThoughtOpen && (
-                              <div className="max-h-56 overflow-y-auto border-t border-[var(--color-one-border)] px-3.5 py-2.5 font-mono text-xs leading-6 text-[var(--color-one-text-muted)] whitespace-pre-wrap">
+                              <div className="max-h-52 overflow-y-auto border-t border-[var(--color-one-border)] px-3 py-2 font-mono text-xs leading-6 text-[var(--color-one-text-muted)] whitespace-pre-wrap">
                                 {thought}
                               </div>
                             )}
@@ -1422,15 +1841,67 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         )}
 
                         <div className="text-[var(--color-one-text)]">
-                          <FormattedMessageContent text={answer} isZh={isZh} />
+                          <FormattedMessageContent
+                            text={answer}
+                            isZh={isZh}
+                            onSaveCodeToComputer={(code, codeLang) => void handleSaveCodeBlockToComputer(code, codeLang)}
+                          />
                         </div>
 
-                        <div className="flex items-center gap-3 pt-1 text-xs text-[var(--color-one-text-dim)]">
+                        {/* Created File Action Card */}
+                        {msg.createdFile && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <FileCode2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                              <span className="truncate font-mono font-medium text-[var(--color-one-text)]">
+                                {msg.createdFile.name}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveFileName(msg.createdFile!.name);
+                                setFileRefreshTick((t) => t + 1);
+                                setWorkspaceOpen(true);
+                                setWorkspaceTab('computer');
+                              }}
+                              className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 cursor-pointer"
+                            >
+                              {isZh ? '在小电脑打开' : 'Open in Computer'}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Research Sources -> Click opens inside Mini Browser */}
+                        {Array.isArray(msg.sources) && msg.sources.length > 0 && (
+                          <div className="space-y-1 pt-1">
+                            <div className="text-[11px] font-medium text-[var(--color-one-text-muted)]">
+                              {isZh ? '参考来源（点击在小浏览器打开）' : 'Sources (click to open in Mini Browser)'}
+                            </div>
+                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                              {msg.sources.map((src, idx) => (
+                                <button
+                                  key={`${src.url}_${idx}`}
+                                  type="button"
+                                  onClick={() => void navigateMiniBrowser(src.url, true)}
+                                  className="flex items-center gap-2 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--color-one-accent)]/60 cursor-pointer"
+                                >
+                                  <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--color-one-accent)]" />
+                                  <span className="min-w-0 flex-1 truncate text-[var(--color-one-text)]">
+                                    {src.title || src.url}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-3 pt-0.5 text-xs text-[var(--color-one-text-dim)]">
                           <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
                             {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[var(--color-one-accent)]" /> : <Copy className="h-3.5 w-3.5" />}
                             <span>{copiedId === msg.id ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
                           </button>
-                          <button type="button" onClick={() => speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
+                          <button type="button" onClick={() => void speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
                             <Volume2 className="h-3.5 w-3.5" />
                             <span>{isZh ? '朗读' : 'Speak'}</span>
                           </button>
@@ -1440,9 +1911,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   })}
 
                   {isLoading && !streamingMessageId && (
-                    <div className="flex items-center gap-2 text-sm text-[var(--color-one-text-muted)]">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm text-[var(--color-one-text-muted)]">
                       <Loader2 className="h-4 w-4 text-[var(--color-one-accent)] animate-spin" />
-                      <span>{isZh ? '正在思考…' : 'Thinking…'}</span>
+                      <span>
+                        {workPanel && !workPanel.done
+                          ? workPanel.steps[workPanel.steps.length - 1]
+                          : isZh ? '正在思考并调动工具…' : 'Thinking…'}
+                      </span>
                     </div>
                   )}
                   <div ref={chatEndRef} />
@@ -1451,8 +1926,30 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           </div>
 
-          {/* Clean Compact Composer Bar */}
-          <div className="mx-auto w-full max-w-[780px] shrink-0 px-3 pt-2 pb-1 sm:px-6">
+          {/* Mode Selector + Compact Composer Bar */}
+          <div className="mx-auto w-full max-w-[780px] shrink-0 px-3 pt-1.5 pb-2 sm:px-6">
+            <div className="mb-1.5 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+              {modes.map((m) => {
+                const Icon = m.icon;
+                const active = capabilityMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setCapabilityMode(m.id)}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                        : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             {attachedImages.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {attachedImages.map((src, idx) => (
@@ -1470,7 +1967,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
-            <div className="flex items-end gap-1.5 rounded-[24px] border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-2.5 py-2 shadow-sm focus-within:border-[var(--color-one-accent)] transition-colors">
+            <div className="flex items-end gap-1.5 rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-2.5 py-2 focus-within:border-[var(--color-one-accent)] transition-colors">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1485,7 +1982,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
                 title={isZh ? '上传图片' : 'Attach image'}
               >
                 <ImagePlus className="h-4 w-4" />
@@ -1508,11 +2005,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   }
                 }}
                 placeholder={
-                  capabilityMode === 'code'
-                    ? isZh ? '描述你需要编写、重构或排查的代码问题…' : 'Describe code to write, refactor, or debug…'
-                    : capabilityMode === 'translate'
-                    ? isZh ? '粘贴需要翻译、润色或深度解读的段落…' : 'Paste text to translate, polish, or analyze…'
-                    : isZh ? '向 ONE AI 提问…' : 'Message ONE AI…'
+                  capabilityMode === 'research'
+                    ? isZh ? '输入想联网调研的问题，或粘贴网址让 AI 打开分析…' : 'Ask to research online or paste a URL…'
+                    : capabilityMode === 'code'
+                      ? isZh ? '让 AI 写代码、做交互 HTML 工具并自动存到小电脑…' : 'Describe code or interactive app to build…'
+                      : capabilityMode === 'translate'
+                        ? isZh ? '粘贴需要翻译、润色或深度解读的段落…' : 'Paste text to translate, polish, or analyze…'
+                        : isZh ? '直接向 ONE AI 下达任务（如：打开 GitHub / 查最新消息 / 写个文件存小电脑）…' : 'Ask ONE AI anything (browse, research, code, create files)…'
                 }
                 className="max-h-[140px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
               />
@@ -1520,21 +2019,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={toggleHubLiveVoice}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer ${
                   liveVoiceActive || isListening
                     ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
                     : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
                 }`}
                 title={liveVoiceActive ? (isZh ? '结束实时语音对话' : 'End live voice') : (isZh ? '开启实时语音对话' : 'Start live voice')}
               >
-                {liveVoiceActive ? <Mic className="h-4 w-4 animate-pulse" /> : <Mic className="h-4 w-4" />}
+                <Mic className={`h-4 w-4 ${liveVoiceActive ? 'animate-pulse' : ''}`} />
               </button>
 
               {isLoading ? (
                 <button
                   type="button"
                   onClick={handleAbort}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 cursor-pointer"
                   title={isZh ? '停止生成' : 'Stop'}
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
@@ -1544,7 +2043,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!promptInput.trim() && attachedImages.length === 0}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 disabled:opacity-30 cursor-pointer transition-all shadow-[0_0_16px_rgba(56,189,248,0.3)]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 disabled:opacity-30 cursor-pointer transition-all"
                   title={isZh ? '发送' : 'Send'}
                 >
                   <ArrowUp className="h-4 w-4" />
@@ -1552,8 +2051,49 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               )}
             </div>
           </div>
-        </>
-      
+        </section>
+
+        {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace */}
+        {workspaceOpen && (
+          <div className={workspaceExpanded ? 'h-full w-full' : 'h-full w-full lg:w-[52%] xl:w-[54%]'}>
+            <AiWorkspaceDock
+              isZh={isZh}
+              activeTab={workspaceTab}
+              onTabChange={setWorkspaceTab}
+              expanded={workspaceExpanded}
+              onToggleExpand={() => setWorkspaceExpanded((v) => !v)}
+              onClose={() => {
+                setWorkspaceOpen(false);
+                setWorkspaceExpanded(false);
+              }}
+              browserUrl={browserUrl}
+              browserHistory={browserHistory}
+              browserHistoryIdx={browserHistoryIdx}
+              onNavigateBrowser={(target) => void navigateMiniBrowser(target, true)}
+              onBrowserBack={handleBrowserBack}
+              onBrowserForward={handleBrowserForward}
+              onBrowserHome={handleBrowserHome}
+              browserSearchResults={browserSearchResults}
+              browserSearching={browserSearching}
+              browserSearchQuery={browserSearchQuery}
+              workPanel={workPanel}
+              onClearWorkPanel={() => setWorkPanel(null)}
+              activeFileName={activeFileName}
+              fileRefreshTick={fileRefreshTick}
+              onSelectFile={setActiveFileName}
+              onAskAi={(prompt, mode) => {
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setWorkspaceOpen(false);
+                }
+                if (mode) setCapabilityMode(mode);
+                void handleSend(prompt, mode);
+              }}
+              onFilesCountChange={setWorkspaceFileCount}
+            />
+          </div>
+        )}
+      </div>
+
       {showAdminConsole && (
         <OneAiAdminConsole isZh={isZh} onClose={() => setShowAdminConsole(false)} />
       )}

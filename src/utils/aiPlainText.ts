@@ -19,6 +19,8 @@ export function sanitizeAiPlainReply(
     .replace(/<(?:think|thought)>[\s\S]*$/i, '')
     .replace(/\[\[(?:EMO|EMOTION):[^\]]*\]\]\s*/gi, '')
     .replace(/\[\[ACTION:[\s\S]*?\]\]\s*/gi, '')
+    .replace(/\[\[CREATE_FILE:[^\]]*\]\][\s\S]*?\[\[\/CREATE_FILE\]\]\s*/gi, '')
+    .replace(/\[\[CREATE_FILE:[\s\S]*$/i, '')
     .replace(/\[\[(?:EMO|EMOTION)(?::[a-z_-]*)?\]?\]?$/i, '')
     .replace(/\[\[ACTION:[\s\S]*$/i, '');
 

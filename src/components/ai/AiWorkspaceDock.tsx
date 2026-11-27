@@ -1,0 +1,1206 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiUrl } from '../../apiBase.ts';
+import { getAiProfileKey } from '../../utils/aiProfile.ts';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Code2,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  FileCode2,
+  FilePlus2,
+  FileText,
+  FolderOpen,
+  Globe,
+  Home,
+  Laptop,
+  ListChecks,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Play,
+  RefreshCw,
+  Save,
+  Search,
+  Sparkles,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
+
+export type WorkspaceTab = 'browser' | 'computer' | 'tasks';
+
+export interface WorkspaceSearchResult {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
+export interface WorkspaceActivityPanel {
+  query: string;
+  steps: string[];
+  results: Array<{ title: string; url: string }>;
+  done: boolean;
+}
+
+export interface WorkspaceFileEntry {
+  name: string;
+  size: number;
+  updatedAt: number;
+  ext: string;
+  downloadUrl: string;
+}
+
+interface AiWorkspaceDockProps {
+  isZh: boolean;
+  activeTab: WorkspaceTab;
+  onTabChange: (tab: WorkspaceTab) => void;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onClose: () => void;
+  browserUrl: string;
+  browserHistory: string[];
+  browserHistoryIdx: number;
+  onNavigateBrowser: (urlOrQuery: string) => void;
+  onBrowserBack: () => void;
+  onBrowserForward: () => void;
+  onBrowserHome: () => void;
+  browserSearchResults: WorkspaceSearchResult[];
+  browserSearching: boolean;
+  browserSearchQuery: string;
+  workPanel: WorkspaceActivityPanel | null;
+  onClearWorkPanel: () => void;
+  activeFileName: string | null;
+  fileRefreshTick: number;
+  onSelectFile: (name: string | null) => void;
+  onAskAi: (prompt: string, mode?: 'general' | 'deep' | 'research' | 'code' | 'translate') => void;
+  onFilesCountChange?: (count: number) => void;
+}
+
+const QUICK_SITES = [
+  { label: 'Wikipedia', descZh: '全球百科词条', descEn: 'Free encyclopedia', url: 'https://zh.wikipedia.org' },
+  { label: 'GitHub', descZh: '代码仓库与开源项目', descEn: 'Open source code', url: 'https://github.com' },
+  { label: 'MDN Docs', descZh: 'Web 开发权威文档', descEn: 'Web platform docs', url: 'https://developer.mozilla.org' },
+  { label: 'arXiv', descZh: '前沿科研论文预印本', descEn: 'Scientific preprints', url: 'https://arxiv.org' },
+  { label: 'Bing', descZh: '必应实时网页搜索', descEn: 'Web search engine', url: 'https://www.bing.com' },
+  { label: '百度', descZh: '中文资讯与百科检索', descEn: 'Chinese search', url: 'https://www.baidu.com' },
+  { label: '知乎', descZh: '深度问答与专题讨论', descEn: 'Q&A community', url: 'https://www.zhihu.com' },
+  { label: 'Hacker News', descZh: '全球科技热点讨论', descEn: 'Tech community', url: 'https://news.ycombinator.com' },
+];
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes || 0))} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function isPreviewableHtml(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.svg');
+}
+
+function isRunnableJs(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.ts');
+}
+
+function buildSandboxRunnerHtml(code: string, runId: string): string {
+  const escapedCode = JSON.stringify(code);
+  const escapedRunId = JSON.stringify(runId);
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+(function () {
+  var runId = ${escapedRunId};
+  var logs = [];
+  function serialize(v) {
+    if (typeof v === 'string') return v;
+    if (typeof v === 'undefined') return 'undefined';
+    if (v === null) return 'null';
+    if (v instanceof Error) return v.stack || v.message || String(v);
+    try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); }
+  }
+  console.log = function () { logs.push({ level: 'log', text: Array.prototype.slice.call(arguments).map(serialize).join(' ') }); };
+  console.warn = function () { logs.push({ level: 'warn', text: Array.prototype.slice.call(arguments).map(serialize).join(' ') }); };
+  console.error = function () { logs.push({ level: 'error', text: Array.prototype.slice.call(arguments).map(serialize).join(' ') }); };
+  try {
+    var fn = new Function(${escapedCode});
+    var result = fn();
+    if (result && typeof result.then === 'function') {
+      result.then(function (val) {
+        if (typeof val !== 'undefined') logs.push({ level: 'result', text: serialize(val) });
+        parent.postMessage({ type: 'one-ai-sandbox-result', runId: runId, ok: true, logs: logs }, '*');
+      }).catch(function (err) {
+        logs.push({ level: 'error', text: serialize(err) });
+        parent.postMessage({ type: 'one-ai-sandbox-result', runId: runId, ok: false, logs: logs }, '*');
+      });
+    } else {
+      if (typeof result !== 'undefined') logs.push({ level: 'result', text: serialize(result) });
+      parent.postMessage({ type: 'one-ai-sandbox-result', runId: runId, ok: true, logs: logs }, '*');
+    }
+  } catch (err) {
+    logs.push({ level: 'error', text: serialize(err) });
+    parent.postMessage({ type: 'one-ai-sandbox-result', runId: runId, ok: false, logs: logs }, '*');
+  }
+})();
+</script>
+</body>
+</html>`;
+}
+
+export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
+  isZh,
+  activeTab,
+  onTabChange,
+  expanded,
+  onToggleExpand,
+  onClose,
+  browserUrl,
+  browserHistory,
+  browserHistoryIdx,
+  onNavigateBrowser,
+  onBrowserBack,
+  onBrowserForward,
+  onBrowserHome,
+  browserSearchResults,
+  browserSearching,
+  browserSearchQuery,
+  workPanel,
+  onClearWorkPanel,
+  activeFileName,
+  fileRefreshTick,
+  onSelectFile,
+  onAskAi,
+  onFilesCountChange,
+}) => {
+  // Mini Browser state
+  const [addressInput, setAddressInput] = useState(browserUrl || browserSearchQuery || '');
+  const [iframeReloadKey, setIframeReloadKey] = useState(0);
+  const [readingPage, setReadingPage] = useState(false);
+
+  // Mini Computer state
+  const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [fileFilter, setFileFilter] = useState('');
+  const [showNewFileInput, setShowNewFileInput] = useState(false);
+  const [newFileName, setNewFileName] = useState('');
+  const [editorContent, setEditorContent] = useState('');
+  const [savedContent, setSavedContent] = useState('');
+  const [fileLoading, setFileLoading] = useState(false);
+  const [savingFile, setSavingFile] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
+  const [computerView, setComputerView] = useState<'edit' | 'preview' | 'run'>('edit');
+  const [copiedFile, setCopiedFile] = useState(false);
+
+  // Sandboxed JS runner state
+  const [runnerSrcDoc, setRunnerSrcDoc] = useState<string>('');
+  const [runnerLogs, setRunnerLogs] = useState<Array<{ level: string; text: string }>>([]);
+  const [runnerActive, setRunnerActive] = useState(false);
+  const activeRunIdRef = useRef<string>('');
+  const runTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setAddressInput(browserUrl || browserSearchQuery || '');
+  }, [browserUrl, browserSearchQuery]);
+
+  const profileKey = useMemo(() => getAiProfileKey(), []);
+
+  const fetchFilesList = useCallback(async () => {
+    setFilesLoading(true);
+    try {
+      const res = await fetch(apiUrl(`/api/ai/files?profileKey=${encodeURIComponent(profileKey)}`));
+      const data = await res.json().catch(() => null);
+      if (data?.success && Array.isArray(data.files)) {
+        setFiles(data.files);
+        onFilesCountChange?.(data.files.length);
+      }
+    } catch {
+    } finally {
+      setFilesLoading(false);
+    }
+  }, [onFilesCountChange, profileKey]);
+
+  useEffect(() => {
+    void fetchFilesList();
+  }, [fetchFilesList, fileRefreshTick]);
+
+  // Load selected file content
+  useEffect(() => {
+    if (!activeFileName) {
+      setEditorContent('');
+      setSavedContent('');
+      return;
+    }
+    let cancelled = false;
+    setFileLoading(true);
+    fetch(apiUrl(`/api/ai/files/${encodeURIComponent(activeFileName)}/content?profileKey=${encodeURIComponent(profileKey)}`))
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && typeof data.content === 'string') {
+          setEditorContent(data.content);
+          setSavedContent(data.content);
+          if (isPreviewableHtml(activeFileName)) {
+            setComputerView('preview');
+          } else if (isRunnableJs(activeFileName)) {
+            setComputerView('edit');
+          } else {
+            setComputerView('edit');
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setFileLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFileName, fileRefreshTick, profileKey]);
+
+  // Listen for sandboxed JS execution output
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      const payload = ev.data;
+      if (!payload || payload.type !== 'one-ai-sandbox-result') return;
+      if (payload.runId !== activeRunIdRef.current) return;
+      if (runTimeoutRef.current) {
+        window.clearTimeout(runTimeoutRef.current);
+        runTimeoutRef.current = null;
+      }
+      setRunnerActive(false);
+      setRunnerLogs(
+        Array.isArray(payload.logs) && payload.logs.length > 0
+          ? payload.logs
+          : [{ level: 'log', text: isZh ? '运行完成（无控制台输出）' : 'Finished (no console output)' }]
+      );
+    };
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (runTimeoutRef.current) window.clearTimeout(runTimeoutRef.current);
+    };
+  }, [isZh]);
+
+  const handleSaveCurrentFile = async (overrideName?: string, overrideContent?: string) => {
+    const targetName = (overrideName ?? activeFileName ?? '').trim();
+    const targetContent = overrideContent ?? editorContent;
+    if (!targetName) return;
+    setSavingFile(true);
+    try {
+      const res = await fetch(apiUrl('/api/ai/files'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: targetName, content: targetContent, profileKey }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success && data.file?.name) {
+        setSavedContent(targetContent);
+        setSaveNotice(isZh ? '已保存' : 'Saved');
+        setTimeout(() => setSaveNotice(''), 1800);
+        await fetchFilesList();
+        if (data.file.name !== activeFileName) {
+          onSelectFile(data.file.name);
+        }
+      }
+    } catch {
+    } finally {
+      setSavingFile(false);
+    }
+  };
+
+  const handleCreateQuickFile = async (name: string, content: string, openView: 'edit' | 'preview' = 'edit') => {
+    const clean = name.trim();
+    if (!clean) return;
+    setSavingFile(true);
+    try {
+      const res = await fetch(apiUrl('/api/ai/files'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: clean, content, profileKey }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success && data.file?.name) {
+        setShowNewFileInput(false);
+        setNewFileName('');
+        await fetchFilesList();
+        onSelectFile(data.file.name);
+        setEditorContent(content);
+        setSavedContent(content);
+        setComputerView(openView);
+      }
+    } catch {
+    } finally {
+      setSavingFile(false);
+    }
+  };
+
+  const handleDeleteFile = async (name: string) => {
+    try {
+      const res = await fetch(
+        apiUrl(`/api/ai/files/${encodeURIComponent(name)}?profileKey=${encodeURIComponent(profileKey)}`),
+        { method: 'DELETE' }
+      );
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
+        if (activeFileName === name) {
+          onSelectFile(null);
+          setEditorContent('');
+          setSavedContent('');
+        }
+        await fetchFilesList();
+      }
+    } catch {}
+  };
+
+  const handleRunSandboxCode = () => {
+    const code = editorContent.trim();
+    if (!code) return;
+    setComputerView('run');
+    const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    activeRunIdRef.current = runId;
+    setRunnerActive(true);
+    setRunnerLogs([]);
+    setRunnerSrcDoc(buildSandboxRunnerHtml(code, runId));
+    if (runTimeoutRef.current) window.clearTimeout(runTimeoutRef.current);
+    runTimeoutRef.current = window.setTimeout(() => {
+      if (activeRunIdRef.current === runId) {
+        setRunnerActive(false);
+        setRunnerLogs([{ level: 'error', text: isZh ? '执行超时（已自动中止，限制 3 秒）' : 'Execution timed out (3s limit)' }]);
+      }
+    }, 3000);
+  };
+
+  const handleSummarizeCurrentPage = async () => {
+    if (!browserUrl || readingPage) return;
+    setReadingPage(true);
+    try {
+      const res = await fetch(apiUrl('/api/browser/fetch-preview'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: browserUrl }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
+        const excerpt = String(data.content || data.description || '').replace(/\s+/g, ' ').slice(0, 2600);
+        const prompt = isZh
+          ? `请帮我深度提炼这个网页的核心内容与可执行要点：\n标题：${data.title || browserUrl}\n网址：${browserUrl}\n正文摘录：${excerpt}`
+          : `Summarize key insights and actionable takeaways from this webpage:\nTitle: ${data.title || browserUrl}\nURL: ${browserUrl}\nExcerpt: ${excerpt}`;
+        onAskAi(prompt, 'deep');
+      } else {
+        onAskAi(isZh ? `帮我分析一下这个网页：${browserUrl}` : `Analyze this webpage: ${browserUrl}`, 'research');
+      }
+    } catch {
+      onAskAi(isZh ? `帮我分析一下这个网页：${browserUrl}` : `Analyze this webpage: ${browserUrl}`, 'research');
+    } finally {
+      setReadingPage(false);
+    }
+  };
+
+  const handleSaveResearchReport = async () => {
+    if (!workPanel) return;
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    const md = [
+      `# ${workPanel.query || (isZh ? '联网调研记录' : 'Web Research Notes')}`,
+      '',
+      `## ${isZh ? '执行过程' : 'Execution Steps'}`,
+      ...workPanel.steps.map((s, i) => `${i + 1}. ${s}`),
+      '',
+      `## ${isZh ? '参考来源' : 'Sources'}`,
+      ...workPanel.results.map((r, i) => `${i + 1}. [${r.title || r.url}](${r.url})`),
+    ].join('\n');
+    await handleCreateQuickFile(`research-${stamp}.md`, md, 'preview');
+    onTabChange('computer');
+  };
+
+  const filteredFiles = useMemo(() => {
+    const q = fileFilter.trim().toLowerCase();
+    if (!q) return files;
+    return files.filter((f) => f.name.toLowerCase().includes(q));
+  }, [files, fileFilter]);
+
+  const isDirty = activeFileName !== null && editorContent !== savedContent;
+  const activeFileEntry = files.find((f) => f.name === activeFileName) || null;
+  const canBack = browserHistoryIdx > 0;
+  const canForward = browserHistoryIdx >= 0 && browserHistoryIdx < browserHistory.length - 1;
+
+  return (
+    <aside className="flex h-full min-h-0 flex-col border-l border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)]">
+      {/* Top Workspace Tabs */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2">
+        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+          <button
+            type="button"
+            onClick={() => onTabChange('browser')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === 'browser'
+                ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span>{isZh ? '小浏览器' : 'Browser'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onTabChange('computer')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === 'computer'
+                ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+            }`}
+          >
+            <Laptop className="h-3.5 w-3.5" />
+            <span>{isZh ? '小电脑' : 'Computer'}</span>
+            {files.length > 0 && (
+              <span className="font-mono text-[11px] opacity-75 tabular-nums">({files.length})</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onTabChange('tasks')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === 'tasks'
+                ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+            }`}
+          >
+            {workPanel && !workPanel.done ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+            ) : (
+              <ListChecks className="h-3.5 w-3.5" />
+            )}
+            <span>{isZh ? '任务流' : 'Tasks'}</span>
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            className="hidden h-7 w-7 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer lg:inline-flex"
+            title={expanded ? (isZh ? '恢复分屏' : 'Split view') : (isZh ? '放大工作台' : 'Expand workspace')}
+          >
+            {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+            title={isZh ? '收起工作台' : 'Close workspace'}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 1: MINI BROWSER */}
+      {activeTab === 'browser' && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Browser Toolbar */}
+          <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 px-2.5 py-2">
+            <button
+              type="button"
+              onClick={onBrowserBack}
+              disabled={!canBack}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] disabled:opacity-30 cursor-pointer"
+              title={isZh ? '后退' : 'Back'}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onBrowserForward}
+              disabled={!canForward}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] disabled:opacity-30 cursor-pointer"
+              title={isZh ? '前进' : 'Forward'}
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => (browserUrl ? setIframeReloadKey((k) => k + 1) : onBrowserHome())}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
+              title={isZh ? '刷新' : 'Reload'}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onBrowserHome}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
+              title={isZh ? '小浏览器主页' : 'Browser home'}
+            >
+              <Home className="h-3.5 w-3.5" />
+            </button>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (addressInput.trim()) onNavigateBrowser(addressInput.trim());
+              }}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1 focus-within:border-[var(--color-one-accent)]"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0 text-[var(--color-one-text-dim)]" />
+              <input
+                type="text"
+                value={addressInput}
+                onChange={(e) => setAddressInput(e.target.value)}
+                placeholder={isZh ? '输入网址或搜索关键词…' : 'Enter URL or search web…'}
+                className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
+              />
+            </form>
+
+            {browserUrl && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleSummarizeCurrentPage()}
+                  disabled={readingPage}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-[var(--color-one-accent-soft)] px-2 text-[11px] font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer whitespace-nowrap"
+                  title={isZh ? '让 AI 读取并总结当前网页' : 'Ask AI to summarize this page'}
+                >
+                  {readingPage ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                  <span>{isZh ? 'AI 读页' : 'Read'}</span>
+                </button>
+                <a
+                  href={browserUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]"
+                  title={isZh ? '外部浏览器打开' : 'Open externally'}
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </>
+            )}
+          </div>
+
+          {/* Live AI browsing progress bar */}
+          {workPanel && !workPanel.done && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-sky-500/10 px-3 py-1.5 text-xs text-sky-700 dark:text-sky-300">
+              <div className="flex min-w-0 items-center gap-2">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                <span className="truncate">{workPanel.steps[workPanel.steps.length - 1] || workPanel.query}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onTabChange('tasks')}
+                className="shrink-0 text-[11px] font-medium underline cursor-pointer"
+              >
+                {isZh ? '看详情' : 'Details'}
+              </button>
+            </div>
+          )}
+
+          {/* Browser Viewport */}
+          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--color-one-bg)]">
+            {browserUrl ? (
+              <iframe
+                key={`${browserUrl}_${iframeReloadKey}`}
+                title={browserUrl}
+                src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserUrl)}`)}
+                className="h-full w-full bg-white"
+                sandbox="allow-scripts allow-forms allow-popups"
+              />
+            ) : browserSearching ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-xs text-[var(--color-one-text-muted)]">
+                <Loader2 className="h-5 w-5 animate-spin text-[var(--color-one-accent)]" />
+                <span>{isZh ? `正在全网检索「${browserSearchQuery}」…` : `Searching "${browserSearchQuery}"…`}</span>
+              </div>
+            ) : browserSearchResults.length > 0 ? (
+              <div className="space-y-2 p-3">
+                <div className="flex items-center justify-between text-xs text-[var(--color-one-text-muted)]">
+                  <span>
+                    {isZh
+                      ? `「${browserSearchQuery}」的检索结果（点击直接在小浏览器打开）`
+                      : `Results for "${browserSearchQuery}"`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onBrowserHome}
+                    className="text-[11px] hover:text-[var(--color-one-text)] cursor-pointer"
+                  >
+                    {isZh ? '返回主页' : 'Home'}
+                  </button>
+                </div>
+                {browserSearchResults.map((item, idx) => (
+                  <div
+                    key={`${item.url}_${idx}`}
+                    className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3 transition-colors hover:border-[var(--color-one-accent)]/50"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onNavigateBrowser(item.url)}
+                      className="block w-full text-left cursor-pointer"
+                    >
+                      <div className="text-sm font-medium text-[var(--color-one-accent)] hover:underline">
+                        {item.title || item.url}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--color-one-text-dim)]">
+                        {item.url}
+                      </div>
+                      {item.snippet && (
+                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--color-one-text-muted)]">
+                          {item.snippet}
+                        </p>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="p-4">
+                <div className="mb-3">
+                  <h3 className="text-sm font-semibold text-[var(--color-one-text)]">
+                    {isZh ? '内置安全小浏览器' : 'Built-in Mini Browser'}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--color-one-text-muted)]">
+                    {isZh
+                      ? '可直接输入网址或关键词浏览，也可在左侧文字或语音对 AI 说“帮我打开维基百科 / 查一下最新动态”。'
+                      : 'Browse URLs or search directly here, or ask AI in chat/voice to open sites and summarize pages.'}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {QUICK_SITES.map((site) => (
+                    <button
+                      key={site.url}
+                      type="button"
+                      onClick={() => onNavigateBrowser(site.url)}
+                      className="flex flex-col items-start rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--color-one-accent)]/50 cursor-pointer"
+                    >
+                      <span className="text-xs font-semibold text-[var(--color-one-text)]">{site.label}</span>
+                      <span className="mt-0.5 text-[11px] text-[var(--color-one-text-muted)]">
+                        {isZh ? site.descZh : site.descEn}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: MINI COMPUTER */}
+      {activeTab === 'computer' && (
+        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+          {/* File Explorer Sidebar */}
+          <div className="flex max-h-44 shrink-0 flex-col border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/40 sm:max-h-none sm:w-48 sm:border-r sm:border-b-0">
+            <div className="flex items-center justify-between gap-1 border-b border-[var(--color-one-border)] px-2.5 py-2">
+              <span className="text-[11px] font-semibold text-[var(--color-one-text-muted)]">
+                {isZh ? '小电脑文件' : 'Workspace Files'}
+              </span>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowNewFileInput((v) => !v)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
+                  title={isZh ? '新建文件' : 'New file'}
+                >
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void fetchFilesList()}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
+                  title={isZh ? '刷新文件列表' : 'Refresh'}
+                >
+                  <RefreshCw className={`h-3 w-3 ${filesLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {showNewFileInput && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = newFileName.trim();
+                  if (!clean) return;
+                  const starter = clean.endsWith('.html')
+                    ? '<!DOCTYPE html>\n<html lang="zh-CN">\n<head><meta charset="utf-8"><title>Mini App</title><style>body{font-family:system-ui;padding:24px;background:#f8fafc;color:#0f172a}</style></head>\n<body>\n  <h2>ONE AI 小电脑预览</h2>\n  <p>在这里编写或让 AI 生成交互页面。</p>\n</body>\n</html>'
+                    : clean.endsWith('.js')
+                      ? '// 点击上方「沙箱运行」立即执行\nconst items = [12, 25, 38, 45];\nconst total = items.reduce((a, b) => a + b, 0);\nconsole.log("合计:", total, "均值:", total / items.length);\n'
+                      : `# ${clean}\n\n`;
+                  void handleCreateQuickFile(clean, starter, clean.endsWith('.html') ? 'preview' : 'edit');
+                }}
+                className="flex items-center gap-1 border-b border-[var(--color-one-border)] px-2 py-1.5"
+              >
+                <input
+                  type="text"
+                  value={newFileName}
+                  onChange={(e) => setNewFileName(e.target.value)}
+                  placeholder="demo.html / note.md"
+                  autoFocus
+                  className="min-w-0 flex-1 rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-1 font-mono text-[11px] outline-none focus:border-[var(--color-one-accent)]"
+                />
+                <button
+                  type="submit"
+                  className="rounded-md bg-[var(--color-one-accent)] px-2 py-1 text-[11px] font-medium text-white cursor-pointer"
+                >
+                  {isZh ? '建' : 'Add'}
+                </button>
+              </form>
+            )}
+
+            {files.length > 4 && (
+              <div className="border-b border-[var(--color-one-border)] px-2 py-1.5">
+                <input
+                  type="text"
+                  value={fileFilter}
+                  onChange={(e) => setFileFilter(e.target.value)}
+                  placeholder={isZh ? '筛选文件…' : 'Filter files…'}
+                  className="w-full rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-1 text-[11px] outline-none"
+                />
+              </div>
+            )}
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-1.5 space-y-0.5">
+              {filteredFiles.length === 0 ? (
+                <div className="px-2 py-4 text-center text-[11px] text-[var(--color-one-text-dim)]">
+                  {isZh ? '暂无文件' : 'No files yet'}
+                </div>
+              ) : (
+                filteredFiles.map((f) => {
+                  const selected = f.name === activeFileName;
+                  return (
+                    <div
+                      key={f.name}
+                      className={`group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                        selected
+                          ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)] font-medium'
+                          : 'text-[var(--color-one-text)] hover:bg-[var(--color-one-surface)]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectFile(f.name)}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
+                      >
+                        {isPreviewableHtml(f.name) || isRunnableJs(f.name) ? (
+                          <FileCode2 className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                        ) : (
+                          <FileText className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                        )}
+                        <span className="truncate font-mono text-[11px]">{f.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteFile(f.name)}
+                        className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                        title={isZh ? '删除' : 'Delete'}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Main Mini Computer Canvas */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--color-one-bg)]">
+            {activeFileName ? (
+              <>
+                {/* File Toolbar */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-1.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-mono text-xs font-semibold text-[var(--color-one-text)]">
+                      {activeFileName}
+                    </span>
+                    {isDirty && (
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" title={isZh ? '有未保存更改' : 'Unsaved'} />
+                    )}
+                    {saveNotice && (
+                      <span className="text-[11px] text-emerald-600 dark:text-emerald-400">{saveNotice}</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setComputerView('edit')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                        computerView === 'edit'
+                          ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                          : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)]'
+                      }`}
+                    >
+                      <Code2 className="h-3 w-3" />
+                      <span>{isZh ? '编辑' : 'Edit'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setComputerView('preview')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                        computerView === 'preview'
+                          ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                          : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)]'
+                      }`}
+                    >
+                      <Eye className="h-3 w-3" />
+                      <span>{isZh ? '预览' : 'Preview'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRunSandboxCode}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                        computerView === 'run'
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)]'
+                      }`}
+                      title={isZh ? '在隔离沙箱中运行 JS 代码' : 'Run JS in sandbox'}
+                    >
+                      <Play className="h-3 w-3" />
+                      <span>{isZh ? '运行' : 'Run'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Action strip */}
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/40 px-3 py-1.5 text-[11px]">
+                  <span className="font-mono text-[var(--color-one-text-dim)] tabular-nums">
+                    {formatBytes(new Blob([editorContent]).size)} · {editorContent.split('\n').length} {isZh ? '行' : 'lines'}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveCurrentFile()}
+                      disabled={savingFile || !isDirty}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-text)] hover:border-[var(--color-one-accent)] disabled:opacity-40 cursor-pointer"
+                    >
+                      <Save className="h-3 w-3" />
+                      <span>{isZh ? '保存' : 'Save'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAskAi(
+                          isZh
+                            ? `请帮我优化或完善小电脑中的文件「${activeFileName}」，并返回改进后的完整内容（附带 [[CREATE_FILE:${activeFileName}]]...[[/CREATE_FILE]] 直接更新）：\n\`\`\`\n${editorContent.slice(0, 6000)}\n\`\`\``
+                            : `Please improve workspace file "${activeFileName}" and save it back with [[CREATE_FILE:${activeFileName}]]...[[/CREATE_FILE]]:\n\`\`\`\n${editorContent.slice(0, 6000)}\n\`\`\``,
+                          'code'
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>{isZh ? 'AI 优化' : 'AI Edit'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          void navigator.clipboard.writeText(editorContent);
+                          setCopiedFile(true);
+                          setTimeout(() => setCopiedFile(false), 1500);
+                        } catch {}
+                      }}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] cursor-pointer"
+                      title={isZh ? '复制全文' : 'Copy'}
+                    >
+                      {copiedFile ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    </button>
+                    {activeFileEntry && (
+                      <a
+                        href={apiUrl(activeFileEntry.downloadUrl)}
+                        download={activeFileEntry.name}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)]"
+                        title={isZh ? '下载到本地' : 'Download'}
+                      >
+                        <Download className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Main Body */}
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  {fileLoading ? (
+                    <div className="flex h-full items-center justify-center text-xs text-[var(--color-one-text-muted)]">
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      <span>{isZh ? '加载文件中…' : 'Loading file…'}</span>
+                    </div>
+                  ) : computerView === 'edit' ? (
+                    <textarea
+                      value={editorContent}
+                      onChange={(e) => setEditorContent(e.target.value)}
+                      spellCheck={false}
+                      className="h-full w-full resize-none bg-[var(--color-one-bg)] p-3 font-mono text-[12.5px] leading-6 text-[var(--color-one-text)] outline-none"
+                    />
+                  ) : computerView === 'preview' ? (
+                    isPreviewableHtml(activeFileName) ? (
+                      <iframe
+                        title={activeFileName}
+                        srcDoc={editorContent}
+                        sandbox="allow-scripts"
+                        className="h-full w-full bg-white"
+                      />
+                    ) : (
+                      <div className="h-full overflow-y-auto p-4 text-sm leading-7 text-[var(--color-one-text)] whitespace-pre-wrap break-words">
+                        {activeFileName.toLowerCase().endsWith('.json')
+                          ? (() => {
+                              try {
+                                return JSON.stringify(JSON.parse(editorContent), null, 2);
+                              } catch {
+                                return editorContent;
+                              }
+                            })()
+                          : editorContent}
+                      </div>
+                    )
+                  ) : (
+                    <div className="flex h-full flex-col bg-[#0f172a] text-slate-100">
+                      <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1.5 font-mono">
+                          <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+                          {isZh ? '隔离沙箱控制台 (JS)' : 'Isolated JS Sandbox Console'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRunSandboxCode}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-500/30 cursor-pointer"
+                        >
+                          <Play className="h-3 w-3" />
+                          <span>{isZh ? '重新运行' : 'Re-run'}</span>
+                        </button>
+                      </div>
+                      <div className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-xs space-y-1.5">
+                        {runnerActive ? (
+                          <div className="flex items-center gap-2 text-sky-300">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>{isZh ? '正在执行…' : 'Running…'}</span>
+                          </div>
+                        ) : runnerLogs.length === 0 ? (
+                          <div className="text-slate-400">
+                            {isZh ? '点击「运行」在安全隔离沙箱中执行当前 JS 代码。' : 'Click Run to execute JS safely.'}
+                          </div>
+                        ) : (
+                          runnerLogs.map((entry, idx) => (
+                            <pre
+                              key={idx}
+                              className={`whitespace-pre-wrap break-words rounded-md px-2 py-1 ${
+                                entry.level === 'error'
+                                  ? 'bg-rose-500/15 text-rose-300'
+                                  : entry.level === 'warn'
+                                    ? 'bg-amber-500/15 text-amber-200'
+                                    : entry.level === 'result'
+                                      ? 'bg-emerald-500/15 text-emerald-300'
+                                      : 'text-slate-200'
+                              }`}
+                            >
+                              {entry.level === 'result' ? `=> ${entry.text}` : entry.text}
+                            </pre>
+                          ))
+                        )}
+                      </div>
+                      {runnerSrcDoc && (
+                        <iframe
+                          title="js-sandbox-runner"
+                          srcDoc={runnerSrcDoc}
+                          sandbox="allow-scripts"
+                          className="hidden"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center p-6 text-center">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-accent)]">
+                  <FolderOpen className="h-5 w-5" />
+                </div>
+                <h3 className="mt-3 text-sm font-semibold text-[var(--color-one-text)]">
+                  {isZh ? 'ONE AI 内置小电脑' : 'ONE AI Mini Computer'}
+                </h3>
+                <p className="mt-1 max-w-xs text-xs leading-relaxed text-[var(--color-one-text-muted)]">
+                  {isZh
+                    ? '支持读写文件、实时预览交互 HTML 页面、隔离沙箱运行 JS 脚本，以及一键保存 AI 生成的方案与代码。'
+                    : 'Create, edit, live-preview HTML apps, run sandboxed JS, and save files generated by ONE AI.'}
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCreateQuickFile(
+                        'mini-dashboard.html',
+                        `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ONE AI 效率看板</title>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; padding: 20px; }
+  .card { max-width: 440px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; }
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  .timer { font-size: 42px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 16px 0; color: #0284c7; }
+  button { border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 600; cursor: pointer; margin-right: 8px; }
+  .primary { background: #0284c7; color: #fff; }
+  .ghost { background: #e2e8f0; color: #334155; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2>专注番茄钟</h2>
+    <div id="clock" class="timer">25:00</div>
+    <button class="primary" onclick="toggle()">开始 / 暂停</button>
+    <button class="ghost" onclick="reset()">重置</button>
+  </div>
+  <script>
+    let sec = 1500, t = null;
+    const render = () => {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      document.getElementById('clock').textContent = m + ':' + s;
+    };
+    function toggle() {
+      if (t) { clearInterval(t); t = null; return; }
+      t = setInterval(() => { if (sec > 0) { sec--; render(); } }, 1000);
+    }
+    function reset() { clearInterval(t); t = null; sec = 1500; render(); }
+  </script>
+</body>
+</html>`,
+                        'preview'
+                      )
+                    }
+                    className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2 text-xs font-medium text-[var(--color-one-text)] hover:border-[var(--color-one-accent)] cursor-pointer"
+                  >
+                    {isZh ? '新建交互网页演示' : 'New Interactive HTML'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAskAi(
+                        isZh
+                          ? '请帮我做一个精美的交互式预算计算器单页 HTML 工具，并用 [[CREATE_FILE:budget-tool.html]]...[[/CREATE_FILE]] 直接存到我的小电脑里。'
+                          : 'Build a clean interactive budget calculator HTML app and save it via [[CREATE_FILE:budget-tool.html]]...[[/CREATE_FILE]].',
+                        'code'
+                      )
+                    }
+                    className="rounded-xl bg-[var(--color-one-accent-soft)] px-3 py-2 text-xs font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
+                  >
+                    {isZh ? '让 AI 写工具并存进来' : 'Ask AI to Build App'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: LIVE TASKS & SOURCES */}
+      {activeTab === 'tasks' && (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+          {workPanel ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--color-one-text)] truncate">
+                    {workPanel.query || (isZh ? '当前联网任务' : 'Active Task')}
+                  </div>
+                  <div className="text-[11px] text-[var(--color-one-text-muted)]">
+                    {workPanel.done
+                      ? isZh ? '任务已完成' : 'Completed'
+                      : isZh ? '正在实时执行…' : 'Running live…'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveResearchReport()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--color-one-accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-one-accent)] cursor-pointer"
+                  >
+                    <Save className="h-3 w-3" />
+                    <span>{isZh ? '存到小电脑' : 'Save Note'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClearWorkPanel}
+                    className="rounded-lg border border-[var(--color-one-border)] px-2 py-1 text-[11px] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+                  >
+                    {isZh ? '清空' : 'Clear'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] p-3 space-y-2">
+                {workPanel.steps.map((step, i) => {
+                  const isRunningStep = i === workPanel.steps.length - 1 && !workPanel.done;
+                  return (
+                    <div key={i} className="flex items-start gap-2 text-xs leading-relaxed">
+                      {isRunningStep ? (
+                        <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-sky-500" />
+                      ) : (
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                      )}
+                      <span className="text-[var(--color-one-text)]">{step}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {workPanel.results.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[var(--color-one-text-muted)]">
+                    {isZh ? '点击来源直接在小浏览器打开' : 'Click any source to open in Mini Browser'}
+                  </div>
+                  {workPanel.results.map((r, idx) => (
+                    <div
+                      key={`${r.url}_${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-3 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigateBrowser(r.url);
+                          onTabChange('browser');
+                        }}
+                        className="min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div className="truncate text-xs font-medium text-[var(--color-one-accent)] hover:underline">
+                          {r.title || r.url}
+                        </div>
+                        <div className="truncate font-mono text-[10px] text-[var(--color-one-text-dim)]">
+                          {r.url}
+                        </div>
+                      </button>
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]"
+                        title={isZh ? '外部打开' : 'Open externally'}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center p-6 text-center">
+              <ListChecks className="h-7 w-7 text-[var(--color-one-text-dim)]" />
+              <p className="mt-2 text-xs text-[var(--color-one-text-muted)]">
+                {isZh
+                  ? '当你让 AI 联网查资料、打开网站或批量处理任务时，每一步实时执行过程和来源都会在这里透明呈现。'
+                  : 'Live web research steps, browser actions, and sources will appear here.'}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+};

@@ -4387,19 +4387,143 @@ function resolveAiMemoryOwnerId(authUserId?: string, rawProfileKey?: string): st
   return cleanKey.startsWith('anon_') ? cleanKey : `anon_${cleanKey}`;
 }
 
-// 文字聊天上网查资料：命中查/搜/链接/最新等意图时先真查，返回给模型的资料上下文（查不到返回空）
-async function buildTextResearchContext(promptText: string): Promise<{ context: string; sources: Array<{ title: string; url: string }> }> {
+function resolveAiWorkspaceDir(authUserId?: string, rawProfileKey?: string): { dir: string; scope: string } | null {
+  if (authUserId && authUserId.trim()) {
+    const safeId = authUserId.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+    if (!safeId) return null;
+    const scope = `user_${safeId}`;
+    return { dir: path.resolve(process.cwd(), 'data', 'ai-files', scope), scope };
+  }
+  const cleanKey = typeof rawProfileKey === 'string'
+    ? rawProfileKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 56)
+    : '';
+  if (!cleanKey || cleanKey === 'default' || cleanKey === 'guest' || cleanKey.length < 8) {
+    return null;
+  }
+  const scope = cleanKey.startsWith('anon_') ? cleanKey : `anon_${cleanKey}`;
+  return { dir: path.resolve(process.cwd(), 'data', 'ai-files', scope), scope };
+}
+
+function resolveAiWorkspaceDirFromReq(req: express.Request): { dir: string; scope: string; profileKeyParam: string } | null {
+  const authUser = getAuthUser(req);
+  const rawKey =
+    (typeof req.query.profileKey === 'string' && req.query.profileKey) ||
+    (typeof req.body?.profileKey === 'string' && req.body.profileKey) ||
+    (typeof req.headers['x-ai-profile-key'] === 'string' && req.headers['x-ai-profile-key']) ||
+    '';
+  const resolved = resolveAiWorkspaceDir(authUser?.id, rawKey);
+  if (!resolved) return null;
+  return { ...resolved, profileKeyParam: authUser?.id ? '' : rawKey.trim() };
+}
+
+interface WorkspaceBrowserIntent {
+  openUrl?: string;
+  openLabel?: string;
+  searchQuery?: string;
+}
+
+function detectWorkspaceBrowserIntent(promptText: string): WorkspaceBrowserIntent {
+  const text = String(promptText || '').trim();
+  if (!text) return {};
+  const explicitUrl = text.match(/https?:\/\/[^\s"'<>，。！？）)]+/i);
+  if (explicitUrl) {
+    const cleanUrl = explicitUrl[0].replace(/[.,;:!?]+$/, '');
+    const safe = parseSafePublicUrlSync(cleanUrl);
+    if (safe) return { openUrl: safe.toString(), openLabel: safe.hostname };
+  }
+
+  const wantsOpen = /(打开|访问|进入|浏览|看看|前往|open|browse|visit|go to|launch)/i.test(text);
+  const siteShortcuts: Array<{ pattern: RegExp; url: string; label: string }> = [
+    { pattern: /(维基百科|wikipedia)/i, url: 'https://zh.wikipedia.org', label: 'Wikipedia' },
+    { pattern: /(github)/i, url: 'https://github.com', label: 'GitHub' },
+    { pattern: /(百度|baidu)/i, url: 'https://www.baidu.com', label: '百度' },
+    { pattern: /(知乎|zhihu)/i, url: 'https://www.zhihu.com', label: '知乎' },
+    { pattern: /(必应|bing)/i, url: 'https://www.bing.com', label: 'Bing' },
+    { pattern: /(b站|哔哩哔哩|bilibili)/i, url: 'https://www.bilibili.com', label: 'Bilibili' },
+    { pattern: /(mdn)/i, url: 'https://developer.mozilla.org', label: 'MDN Web Docs' },
+    { pattern: /(arxiv)/i, url: 'https://arxiv.org', label: 'arXiv' },
+    { pattern: /(豆瓣|douban)/i, url: 'https://www.douban.com', label: '豆瓣' },
+    { pattern: /(hacker\s*news|hn)/i, url: 'https://news.ycombinator.com', label: 'Hacker News' },
+  ];
+
+  if (wantsOpen) {
+    for (const s of siteShortcuts) {
+      if (s.pattern.test(text)) {
+        return { openUrl: s.url, openLabel: s.label };
+      }
+    }
+    const domainMatch = text.match(/\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|io|dev|ai|cn|edu|gov|app|co|me)(?:\/[^\s"'<>，。]*)?)\b/i);
+    if (domainMatch) {
+      const safe = parseSafePublicUrlSync(`https://${domainMatch[1]}`);
+      if (safe) return { openUrl: safe.toString(), openLabel: safe.hostname };
+    }
+  }
+
+  if (/(打开浏览器|小浏览器|上网搜|帮我搜|搜一下|查一下|查一查|最新新闻|帮我查)/.test(text)) {
+    const cleanedQuery = text
+      .replace(/(帮我|请|麻烦|用|在|打开)?(小浏览器|浏览器)?(上网|在线)?(搜一下|查一下|查一查|搜索|打开)/g, '')
+      .trim()
+      .slice(0, 100);
+    if (cleanedQuery.length >= 2) {
+      return { searchQuery: cleanedQuery };
+    }
+  }
+  return {};
+}
+
+function extractAndSaveAiCreatedFile(
+  rawText: string,
+  workspaceDir: string | null,
+  profileKeyParam: string
+): { cleanedText: string; createdFile?: { name: string; downloadUrl: string; size: number } } {
+  const match = rawText.match(/\[\[CREATE_FILE:([^\]]+)\]\]\s*([\s\S]*?)\s*\[\[\/CREATE_FILE\]\]/i);
+  if (!match || !workspaceDir) {
+    return { cleanedText: rawText.replace(/\[\[CREATE_FILE:[^\]]+\]\]|\[\[\/CREATE_FILE\]\]/gi, '') };
+  }
+  const requestedName = match[1].trim();
+  const body = match[2].replace(/^```[a-zA-Z0-9_+-]*\n?/, '').replace(/\n?```$/, '').slice(0, 1024 * 1024);
+  const cleanedText = rawText.replace(match[0], '').trim();
+  const target = resolveConfinedFilePath(workspaceDir, requestedName, 'one-ai-note.md');
+  if (!target) {
+    return { cleanedText };
+  }
+  try {
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    fs.writeFileSync(target.resolvedPath, body, 'utf8');
+    const stat = fs.statSync(target.resolvedPath);
+    const qs = profileKeyParam ? `?profileKey=${encodeURIComponent(profileKeyParam)}` : '';
+    return {
+      cleanedText,
+      createdFile: {
+        name: target.safeName,
+        downloadUrl: `/api/ai/files/${encodeURIComponent(target.safeName)}${qs}`,
+        size: stat.size,
+      },
+    };
+  } catch {
+    return { cleanedText };
+  }
+}
+
+// 文字聊天上网查资料：命中查/搜/链接/最新等意图或 research 模式时先真查，返回给模型的资料上下文（查不到返回空）
+async function buildTextResearchContext(
+  promptText: string,
+  forceResearch = false
+): Promise<{ context: string; sources: Array<{ title: string; url: string }> }> {
   const empty = { context: '', sources: [] as Array<{ title: string; url: string }> };
-  const urlMatch = promptText.match(/https?:\/\/[^\s"'<>，。]+/i);
+  const browserIntent = detectWorkspaceBrowserIntent(promptText);
+  const urlMatch = browserIntent.openUrl || promptText.match(/https?:\/\/[^\s"'<>，。]+/i)?.[0] || '';
   const wantsResearch =
+    forceResearch ||
     Boolean(urlMatch) ||
-    /(查一下|查一查|帮我查|搜一下|帮我搜|搜索|上网|打开浏览器|浏览器|最新|新闻|今天|现在.*(价格|多少钱|天气)|帮我找|找一下|看看这个链接|这个链接|在哪里打开|在哪打开|你查|查查|搜搜)/.test(promptText);
+    Boolean(browserIntent.searchQuery) ||
+    /(查一下|查一查|帮我查|搜一下|帮我搜|搜索|上网|打开浏览器|浏览器|最新|新闻|今天|现在.*(价格|多少钱|天气)|帮我找|找一下|看看这个链接|这个链接|在哪里打开|在哪打开|你查|查查|搜搜|调研|官网)/.test(promptText);
   if (!wantsResearch) return empty;
   try {
     const research = await Promise.race([
       (async () => {
         if (urlMatch) {
-          const safeUrl = (await assertSafePublicUrl(urlMatch[0])).toString();
+          const safeUrl = (await assertSafePublicUrl(urlMatch)).toString();
           const doc = await fetchAndExtract(safeUrl);
           return {
             results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
@@ -4407,7 +4531,8 @@ async function buildTextResearchContext(promptText: string): Promise<{ context: 
             pageTitle: doc.title,
           };
         }
-        const hits = await searchWebProviders(promptText.slice(0, 120), 5, 'zh');
+        const searchQ = (browserIntent.searchQuery || promptText).slice(0, 120);
+        const hits = await searchWebProviders(searchQ, 5, 'zh');
         let pageText = '';
         let pageTitle = '';
         if (hits[0]?.url) {
@@ -4555,8 +4680,19 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
     : undefined;
 
-  // 文字聊天查资料：用户要查/搜/打开链接/问最新消息时，先真的上网查，再让模型根据结果回答
-  const { context: researchContext, sources: researchSources } = cleanAttachments.length === 0 ? await buildTextResearchContext(userPrompt) : { context: '', sources: [] as Array<{ title: string; url: string }> };
+  // 文字聊天查资料与内置工作台意图识别（小浏览器 + 小电脑）
+  const workspaceScope = resolveAiWorkspaceDir(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined);
+  const workspaceProfileParam = authUser?.id ? '' : (typeof rawProfileKey === 'string' ? rawProfileKey.trim() : '');
+  const browserIntent = cleanAttachments.length === 0 ? detectWorkspaceBrowserIntent(userPrompt) : {};
+  const { context: researchContext, sources: researchSources } =
+    cleanAttachments.length === 0
+      ? await buildTextResearchContext(userPrompt, mode === 'research')
+      : { context: '', sources: [] as Array<{ title: string; url: string }> };
+
+  const hubCapabilityHint =
+    channel === 'hub'
+      ? '【ONE AI 旗舰工作台能力：你身旁内置了「小浏览器」和「小电脑」工作区。1) 用户要求上网查资料、打开网站、看链接时，系统已自动在小浏览器中打开并为你抓取实时内容，请直接给出高密度、有来源的分析结论，切勿说自己不能上网或打不开浏览器。2) 用户要求创建/保存文件、写报告、做交互 HTML 小工具、写脚本时，请在回复末尾附带 [[CREATE_FILE:合适的文件名.扩展名]]\n完整文件内容\n[[/CREATE_FILE]]，系统会自动把文件存进用户的「小电脑」工作区并立即打开预览/运行。3) 涉及代码或完整文档时请使用规范代码块（```html / ```ts / ```python / ```markdown 等）方便用户一键运行或保存。】'
+      : '【ONE AI 的真实能力（你确实具备，被问到就如实介绍、被要求就直接做，不要说不知道或做不到）：上网查资料并列来源；在网站上打开页面、点链接、填表单、登录提交办事；生成图片、做短视频；写文件存服务器给下载链接；操作用户设备（打开App/链接、拨号、短信、邮件、地图、复制分享、下载、日历提醒、拍照看图、读文件）；实时语音对话；放音乐、开书、页面导航、记住用户的事。】';
 
   const ctx = prepareDialogueContext({
     userId,
@@ -4567,7 +4703,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     mode,
     clientHistory: conversationHistory,
     requestedMaxTokens,
-    pageContext: [formattedPageContext, researchContext, '【ONE AI 的真实能力（你确实具备，被问到就如实介绍、被要求就直接做，不要说不知道或做不到）：上网查资料并列来源；在网站上打开页面、点链接、填表单、登录提交办事；生成图片、做短视频；写文件存服务器给下载链接；操作用户设备（打开App/链接、拨号、短信、邮件、地图、复制分享、下载、日历提醒、拍照看图、读文件）；实时语音对话；放音乐、开书、页面导航、记住用户的事。】'].filter(Boolean).join('\n\n') || undefined,
+    pageContext: [formattedPageContext, researchContext, hubCapabilityHint].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
@@ -4579,10 +4715,21 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   });
 
   const shouldStream = stream === true;
+  const preserveCodeBlocks = channel === 'hub' || mode === 'code';
+  const buildWorkspaceAction = (createdFile?: { name: string; downloadUrl: string; size: number }) => {
+    const openUrl = browserIntent.openUrl || (researchSources.length > 0 && mode === 'research' ? researchSources[0].url : undefined);
+    const openLabel = browserIntent.openLabel || (researchSources.length > 0 && openUrl === researchSources[0].url ? researchSources[0].title : undefined);
+    const searchQuery = !openUrl ? browserIntent.searchQuery : undefined;
+    if (!openUrl && !searchQuery && !createdFile) return undefined;
+    return { openUrl, openLabel, searchQuery, createdFile };
+  };
+
   markIdempotencyStarted(quota.subjectKey, cleanIdem);
   try {
   const emitDirectAnswer = (rawReplyText: string, modelLabel: string) => {
-    const cleanText = stripAiControlTags(rawReplyText).reply || rawReplyText.trim();
+    const extracted = extractAndSaveAiCreatedFile(rawReplyText, workspaceScope?.dir || null, workspaceProfileParam);
+    const cleanText = stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply || extracted.cleanedText.trim();
+    const workspaceAction = buildWorkspaceAction(extracted.createdFile);
     const savedMemories = persistTurnAndExtractMemories({
       ctx,
       rawUserInput: userPrompt,
@@ -4603,12 +4750,14 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       res.write(
         `${JSON.stringify({
           done: true,
+          reply: cleanText,
           tokens: Math.ceil(cleanText.length / 2),
           model: modelLabel,
           sessionId: ctx.session.id,
           intent: ctx.intent.kind,
           recalledMemories: recalledPayload,
           researchSources,
+          workspaceAction,
           savedMemories,
         })}\n`
       );
@@ -4621,6 +4770,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       intent: ctx.intent.kind,
       recalledMemories: recalledPayload,
       researchSources,
+      workspaceAction,
       savedMemories,
       message: {
         role: 'assistant',
@@ -4800,9 +4950,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       });
 
       if (result.success) {
+        const extracted = extractAndSaveAiCreatedFile(result.content || streamedText, workspaceScope?.dir || null, workspaceProfileParam);
         const finalContent =
-          stripAiControlTags(result.content || streamedText, { preserveCodeBlocks: mode === 'code' }).reply ||
-          (result.content || streamedText).trim();
+          stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply ||
+          extracted.cleanedText.trim();
+        const workspaceAction = buildWorkspaceAction(extracted.createdFile);
         const savedMemories = persistTurnAndExtractMemories({
           ctx,
           rawUserInput: userPrompt,
@@ -4831,13 +4983,15 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
                 summary: m.summary,
               })),
               researchSources,
+              workspaceAction,
               savedMemories,
             })}\n`
           );
         }
       } else {
         const fallback = await generateContextAwareFallbackReply(ctx, mode);
-        const cleanFallback = stripAiControlTags(fallback.text, { preserveCodeBlocks: mode === 'code' }).reply || fallback.text;
+        const cleanFallback = stripAiControlTags(fallback.text, { preserveCodeBlocks }).reply || fallback.text;
+        const workspaceAction = buildWorkspaceAction();
         const savedMemories = persistTurnAndExtractMemories({
           ctx,
           rawUserInput: userPrompt,
@@ -4854,6 +5008,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           res.write(
             `${JSON.stringify({
               done: true,
+              reply: cleanFallback,
               tokens: Math.ceil(cleanFallback.length / 2),
               model: 'ONE AI',
               sessionId: ctx.session.id,
@@ -4864,6 +5019,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
                 summary: m.summary,
               })),
               researchSources,
+              workspaceAction,
               savedMemories,
             })}\n`
           );
@@ -4876,7 +5032,8 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         return;
       }
       const fallback = await generateContextAwareFallbackReply(ctx, mode);
-      const cleanFallback = stripAiControlTags(fallback.text).reply || fallback.text;
+      const cleanFallback = stripAiControlTags(fallback.text, { preserveCodeBlocks }).reply || fallback.text;
+      const workspaceAction = buildWorkspaceAction();
       const savedMemories = persistTurnAndExtractMemories({
         ctx,
         rawUserInput: userPrompt,
@@ -4893,6 +5050,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         res.write(
           `${JSON.stringify({
             done: true,
+            reply: cleanFallback,
             tokens: Math.ceil(cleanFallback.length / 2),
             model: 'ONE AI',
             sessionId: ctx.session.id,
@@ -4902,6 +5060,8 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
               category: m.category,
               summary: m.summary,
             })),
+            researchSources,
+            workspaceAction,
             savedMemories,
           })}\n`
         );
@@ -4913,9 +5073,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const result = await runOneAiOrGateway();
 
   if (result.success) {
+    const extracted = extractAndSaveAiCreatedFile(result.content, workspaceScope?.dir || null, workspaceProfileParam);
     const cleanReply =
-      stripAiControlTags(result.content, { preserveCodeBlocks: mode === 'code' }).reply ||
-      result.content.trim();
+      stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply ||
+      extracted.cleanedText.trim();
+    const workspaceAction = buildWorkspaceAction(extracted.createdFile);
     const savedMemories = persistTurnAndExtractMemories({
       ctx,
       rawUserInput: userPrompt,
@@ -4939,6 +5101,8 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         category: m.category,
         summary: m.summary,
       })),
+      researchSources,
+      workspaceAction,
       savedMemories,
       message: {
         role: 'assistant',
@@ -6805,12 +6969,116 @@ app.get('/api/browser/page', async (req, res) => {
   }
 });
 
-// AI 的小电脑工作区：AI 生成的文件存在服务器上，用户可下载（需登录且严格路径隔离）
+// AI 的小电脑工作区：严格按用户/会话隔离、路径隔离的文件工作台 API
+app.get('/api/ai/files', (req, res) => {
+  const ws = resolveAiWorkspaceDirFromReq(req);
+  if (!ws) return res.status(401).json({ success: false, error: 'Unauthorized workspace' });
+  try {
+    if (!fs.existsSync(ws.dir)) {
+      return res.json({ success: true, files: [] });
+    }
+    const qs = ws.profileKeyParam ? `?profileKey=${encodeURIComponent(ws.profileKeyParam)}` : '';
+    const entries = fs.readdirSync(ws.dir, { withFileTypes: true })
+      .filter((d) => d.isFile())
+      .map((d) => {
+        const resolved = resolveConfinedFilePath(ws.dir, d.name);
+        if (!resolved) return null;
+        const stat = fs.statSync(resolved.resolvedPath);
+        const ext = path.extname(resolved.safeName).toLowerCase().replace(/^\./, '');
+        return {
+          name: resolved.safeName,
+          size: stat.size,
+          updatedAt: stat.mtimeMs,
+          ext,
+          downloadUrl: `/api/ai/files/${encodeURIComponent(resolved.safeName)}${qs}`,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 100);
+    return res.json({ success: true, files: entries });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Unable to list workspace files' });
+  }
+});
+
+app.post('/api/ai/files', (req, res) => {
+  const ws = resolveAiWorkspaceDirFromReq(req);
+  if (!ws) return res.status(401).json({ success: false, error: 'Unauthorized workspace' });
+  const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const rawContent = typeof req.body?.content === 'string' ? req.body.content : '';
+  if (!rawName) return res.status(400).json({ success: false, error: 'File name is required' });
+  if (rawContent.length > 1024 * 1024) {
+    return res.status(413).json({ success: false, error: 'File content exceeds 1 MB limit' });
+  }
+  const target = resolveConfinedFilePath(ws.dir, rawName);
+  if (!target) return res.status(400).json({ success: false, error: 'Invalid file name' });
+  try {
+    fs.mkdirSync(ws.dir, { recursive: true });
+    fs.writeFileSync(target.resolvedPath, rawContent, 'utf8');
+    const stat = fs.statSync(target.resolvedPath);
+    const ext = path.extname(target.safeName).toLowerCase().replace(/^\./, '');
+    const qs = ws.profileKeyParam ? `?profileKey=${encodeURIComponent(ws.profileKeyParam)}` : '';
+    return res.json({
+      success: true,
+      file: {
+        name: target.safeName,
+        size: stat.size,
+        updatedAt: stat.mtimeMs,
+        ext,
+        downloadUrl: `/api/ai/files/${encodeURIComponent(target.safeName)}${qs}`,
+      },
+    });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Failed to save workspace file' });
+  }
+});
+
+app.get('/api/ai/files/:name/content', (req, res) => {
+  const ws = resolveAiWorkspaceDirFromReq(req);
+  if (!ws) return res.status(401).json({ success: false, error: 'Unauthorized workspace' });
+  const resolved = resolveConfinedFilePath(ws.dir, String(req.params.name || ''));
+  if (!resolved) return res.status(400).json({ success: false, error: 'Invalid file name' });
+  if (!fs.existsSync(resolved.resolvedPath) || !fs.statSync(resolved.resolvedPath).isFile()) {
+    return res.status(404).json({ success: false, error: 'File not found' });
+  }
+  const stat = fs.statSync(resolved.resolvedPath);
+  if (stat.size > 512 * 1024) {
+    return res.status(413).json({ success: false, error: 'File too large for inline editor' });
+  }
+  const content = fs.readFileSync(resolved.resolvedPath, 'utf8');
+  const ext = path.extname(resolved.safeName).toLowerCase().replace(/^\./, '');
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json({
+    success: true,
+    name: resolved.safeName,
+    size: stat.size,
+    updatedAt: stat.mtimeMs,
+    ext,
+    content,
+  });
+});
+
+app.delete('/api/ai/files/:name', (req, res) => {
+  const ws = resolveAiWorkspaceDirFromReq(req);
+  if (!ws) return res.status(401).json({ success: false, error: 'Unauthorized workspace' });
+  const resolved = resolveConfinedFilePath(ws.dir, String(req.params.name || ''));
+  if (!resolved) return res.status(400).json({ success: false, error: 'Invalid file name' });
+  if (!fs.existsSync(resolved.resolvedPath) || !fs.statSync(resolved.resolvedPath).isFile()) {
+    return res.status(404).json({ success: false, error: 'File not found' });
+  }
+  try {
+    fs.unlinkSync(resolved.resolvedPath);
+    return res.json({ success: true, deleted: resolved.safeName });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Failed to delete file' });
+  }
+});
+
 app.get('/api/ai/files/:name', (req, res) => {
-  const user = requireSessionUser(req, res);
-  if (!user) return;
-  const baseDir = path.resolve(process.cwd(), 'data', 'ai-files');
-  const resolved = resolveConfinedFilePath(baseDir, String(req.params.name || ''));
+  const ws = resolveAiWorkspaceDirFromReq(req);
+  if (!ws) return res.status(401).send('unauthorized');
+  const resolved = resolveConfinedFilePath(ws.dir, String(req.params.name || ''));
   if (!resolved) return res.status(400).send('bad name');
   if (!fs.existsSync(resolved.resolvedPath) || !fs.statSync(resolved.resolvedPath).isFile()) {
     return res.status(404).send('not found');

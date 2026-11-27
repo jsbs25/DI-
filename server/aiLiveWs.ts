@@ -688,19 +688,38 @@ export function attachAiLiveWs(
                     try {
                       const fsMod = await import('node:fs');
                       const pathMod = await import('node:path');
-                      const dir = pathMod.resolve(process.cwd(), 'data', 'ai-files');
-                      const target = resolveConfinedFilePath(dir, String(args.name || 'ONE-AI.txt'), 'ONE-AI.txt');
-                      if (!target) {
-                        immediateResponses.push({ id: call.id, name, response: { ok: false, error: '非法文件名。' } });
+                      const scopeId = authUser?.id
+                        ? `user_${authUser.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)}`
+                        : (() => {
+                            const ck = urlProfileKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 56);
+                            return ck.length >= 8 ? (ck.startsWith('anon_') ? ck : `anon_${ck}`) : '';
+                          })();
+                      if (!scopeId) {
+                        immediateResponses.push({ id: call.id, name, response: { ok: false, error: '当前会话暂无法写入工作区。' } });
                       } else {
-                        const contentStr = String(args.content || '').slice(0, 2 * 1024 * 1024);
-                        fsMod.mkdirSync(dir, { recursive: true });
-                        fsMod.writeFileSync(target.resolvedPath, contentStr, 'utf8');
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: { ok: true, fileName: target.safeName, downloadUrl: `/api/ai/files/${encodeURIComponent(target.safeName)}` },
-                        });
+                        const dir = pathMod.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+                        const target = resolveConfinedFilePath(dir, String(args.name || 'ONE-AI.txt'), 'ONE-AI.txt');
+                        if (!target) {
+                          immediateResponses.push({ id: call.id, name, response: { ok: false, error: '非法文件名。' } });
+                        } else {
+                          const contentStr = String(args.content || '').slice(0, 1024 * 1024);
+                          fsMod.mkdirSync(dir, { recursive: true });
+                          fsMod.writeFileSync(target.resolvedPath, contentStr, 'utf8');
+                          const qs = !authUser?.id && urlProfileKey ? `?profileKey=${encodeURIComponent(urlProfileKey)}` : '';
+                          const downloadUrl = `/api/ai/files/${encodeURIComponent(target.safeName)}${qs}`;
+                          safeSend(clientWs, {
+                            type: 'tool_activity',
+                            activity: 'create_file',
+                            status: 'done',
+                            fileName: target.safeName,
+                            downloadUrl,
+                          });
+                          immediateResponses.push({
+                            id: call.id,
+                            name,
+                            response: { ok: true, fileName: target.safeName, downloadUrl },
+                          });
+                        }
                       }
                     } catch {
                       immediateResponses.push({ id: call.id, name, response: { ok: false, error: '文件没能创建。' } });
