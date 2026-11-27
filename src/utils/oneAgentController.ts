@@ -334,27 +334,6 @@ export async function executeGeminiToolCall(
       };
     }
 
-    case 'open_game': {
-      const game = typeof args.game === 'string' ? args.game.trim() : '';
-      h.onNavigateTab?.('game');
-      if (typeof window !== 'undefined' && game) {
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('one-game-launch', { detail: { game } }));
-        }, 120);
-      }
-      return {
-        ok: true,
-        summary: game
-          ? isZh
-            ? `已进入游戏中心 (${game})`
-            : `Opened Game Center (${game})`
-          : isZh
-            ? '已进入火星游戏中心'
-            : 'Opened Mars Game Center',
-        response: { ok: true, game },
-      };
-    }
-
     case 'control_earth_globe': {
       const action = String(args.action || 'fly_to');
       if (action === 'open_command_palette') {
@@ -401,18 +380,10 @@ export async function executeGeminiToolCall(
     case 'browser_and_search': {
       const mode = String(args.mode || 'browser_url_or_search');
       const query = typeof args.query === 'string' ? args.query.trim() : '';
-      if (mode === 'global_search') {
-        h.onGlobalSearchAction?.(query);
-        return {
-          ok: true,
-          summary: isZh ? `已全站搜索 ${query}` : `Global search "${query}"`,
-          response: { ok: true, mode, query },
-        };
-      }
       h.onBrowserSearchAction?.(query);
       return {
         ok: true,
-        summary: isZh ? `外部浏览器打开 ${query || '主页'}` : `External browser "${query || 'home'}"`,
+        summary: isZh ? `站内小浏览器打开 ${query || '主页'}` : `In-site mini browser "${query || 'home'}"`,
         response: { ok: true, mode, query },
       };
     }
@@ -651,70 +622,13 @@ export async function executeGeminiToolCall(
 
     case 'social_and_community': {
       const action = String(args.action || '');
-      if (action === 'create_post') {
-        const content = typeof args.content === 'string' ? args.content.trim() : '';
-        if (!content) {
-          return { ok: false, summary: 'Missing post content', response: { ok: false, error: 'content required' } };
-        }
-        await h.onCreatePost?.({
-          content,
-          category: typeof args.category === 'string' ? args.category : 'life',
-        });
-        h.onNavigateTab?.('feed');
-        return {
-          ok: true,
-          summary: isZh ? '已发布动态到发现广场' : 'Published post to Discover Feed',
-          response: { ok: true, action, content },
-        };
-      }
-      if (action === 'filter_country') {
-        const code = typeof args.targetId === 'string' ? args.targetId.toUpperCase() : null;
-        h.onFilterCountry?.(code);
-        h.onNavigateTab?.('feed');
-        return {
-          ok: true,
-          summary: isZh ? `已按国家筛选动态 (${code || '全部'})` : `Filtered feed (${code || 'all'})`,
-          response: { ok: true, countryCode: code },
-        };
-      }
-      if (action === 'create_article') {
-        const title = typeof args.title === 'string' ? args.title.trim() : 'Untitled';
-        const content = typeof args.content === 'string' ? args.content.trim() : '';
-        await h.onCreateArticle?.({
-          title,
-          content,
-          category: typeof args.category === 'string' ? args.category : 'thought',
-        });
-        h.onNavigateTab?.('creator');
-        return {
-          ok: true,
-          summary: isZh ? `已发布文章 ${title}` : `Published article "${title}"`,
-          response: { ok: true, title },
-        };
-      }
-      if (action === 'join_community' && typeof args.targetId === 'string') {
-        h.onToggleJoinCommunity?.(args.targetId);
-        h.onNavigateTab?.('community');
-        return {
-          ok: true,
-          summary: isZh ? '已更新社区加入状态' : 'Updated community membership',
-          response: { ok: true, communityId: args.targetId },
-        };
-      }
+      // 已下线模块（发现动态/创作/社区/知识图谱）的动作已移除（用户定版：网站只保留五大核心）
       if (action === 'open_book' && typeof args.targetId === 'string') {
         h.onOpenBook?.(args.targetId);
         return {
           ok: true,
           summary: isZh ? '已在图书馆打开书籍' : 'Opened book in Library',
           response: { ok: true, bookId: args.targetId },
-        };
-      }
-      if (action === 'open_knowledge' && typeof args.targetId === 'string') {
-        h.onOpenKnowledge?.(args.targetId);
-        return {
-          ok: true,
-          summary: isZh ? '已定位知识图谱节点' : 'Focused knowledge node',
-          response: { ok: true, nodeId: args.targetId },
         };
       }
       if (action === 'open_profile') {

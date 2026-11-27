@@ -52,6 +52,12 @@ export function getDailyOutfitIndex(edition: CompanionEdition, date = new Date()
 // 十套衣服懒加载：outfits[0] 同步可用，其余九套动态导入后拼成完整数组（按 edition 缓存）
 const outfitsCache = new Map<string, string[]>();
 
+// loader 返回值可能是静态文件 URL（/companions/*.png）或旧 base64 文本，统一成可用的图片 src
+const toImageSrc = (s: string) => {
+  const t = s.trim();
+  return t.startsWith('data:') || t.startsWith('/') || t.startsWith('http') ? t : `data:image/png;base64,${t}`;
+};
+
 export async function loadEditionOutfits(edition: CompanionEdition): Promise<string[]> {
   const cached = outfitsCache.get(edition.id);
   if (cached) return cached;
@@ -62,7 +68,7 @@ export async function loadEditionOutfits(edition: CompanionEdition): Promise<str
       if (!loader) return;
       try {
         const mod = await loader();
-        result[i] = `data:image/png;base64,${mod.default.trim()}`;
+        result[i] = toImageSrc(mod.default);
       } catch {
         result[i] = edition.avatarSrc;
       }
@@ -118,12 +124,12 @@ export function activityLabel(activity: CompanionActivity, isZh: boolean): strin
 type VariantLoader = () => Promise<{ default: string }>;
 const VARIANT_LOADERS: Record<string, Partial<Record<Exclude<CompanionOutfitKey, 'base'>, VariantLoader>>> = {
   xiaoxiao: {
-    eating: () => import('../../assets/companions/xiaoxiao-eating.b64.txt?raw'),
-    sleep: () => import('../../assets/companions/xiaoxiao-sleep.b64.txt?raw'),
+    eating: () => Promise.resolve({ default: '/companions/xiaoxiao-eating.png' }),
+    sleep: () => Promise.resolve({ default: '/companions/xiaoxiao-sleep.png' }),
   },
   chengcheng: {
-    eating: () => import('../../assets/companions/chengcheng-eating.b64.txt?raw'),
-    sleep: () => import('../../assets/companions/chengcheng-sleep.b64.txt?raw'),
+    eating: () => Promise.resolve({ default: '/companions/chengcheng-eating.png' }),
+    sleep: () => Promise.resolve({ default: '/companions/chengcheng-sleep.png' }),
   },
 };
 
@@ -138,7 +144,7 @@ export async function loadOutfitSrc(editionId: string, key: CompanionOutfitKey):
   if (!loader) return null;
   try {
     const mod = await loader();
-    const src = `data:image/png;base64,${mod.default.trim()}`;
+    const src = toImageSrc(mod.default);
     variantCache.set(cacheKey, src);
     return src;
   } catch {

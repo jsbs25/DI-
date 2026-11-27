@@ -1,59 +1,10 @@
 // 定制款 AI 伴侣（限量两份，绑定会员编号，其他会员没有）
 // No.1（会员编号 00001，用户本人）= 成成（小男孩）；No.2（会员编号 00002，用户妻子）= 晓晓（小女孩）。
-// 形象用设计图（用户确认的调皮版），以 base64 文本存放并以 data URL 内嵌；
+// 形象用设计图（用户确认的调皮版），图片以静态文件 /companions/*.png 提供（见下方 png 函数说明）；
 // 活体动画（呼吸/蹦跳/走路摇晃/说话弹跳）在 CompanionAvatar 里，换装图在 companionLife 里懒加载。
-import xiaoxiaoB64 from '../../assets/companions/xiaoxiao.b64.txt?raw';
-import chengchengB64 from '../../assets/companions/chengcheng.b64.txt?raw';
-import xiaoxiaoNeutralB64 from '../../assets/companions/xiaoxiao-neutral.b64.txt?raw';
-import xiaoxiaoBlinkB64 from '../../assets/companions/xiaoxiao-blink.b64.txt?raw';
-import xiaoxiaoTalkB64 from '../../assets/companions/xiaoxiao-talk.b64.txt?raw';
-import xiaoxiaoTalkSmallB64 from '../../assets/companions/xiaoxiao-talk-small.b64.txt?raw';
-import xiaoxiaoTalkWideB64 from '../../assets/companions/xiaoxiao-talk-wide.b64.txt?raw';
-import xiaoxiaoWaveB64 from '../../assets/companions/xiaoxiao-wave.b64.txt?raw';
-import chengchengNeutralB64 from '../../assets/companions/chengcheng-neutral.b64.txt?raw';
-import chengchengBlinkB64 from '../../assets/companions/chengcheng-blink.b64.txt?raw';
-import chengchengTalkB64 from '../../assets/companions/chengcheng-talk.b64.txt?raw';
-import chengchengTalkSmallB64 from '../../assets/companions/chengcheng-talk-small.b64.txt?raw';
-import chengchengTalkWideB64 from '../../assets/companions/chengcheng-talk-wide.b64.txt?raw';
-import chengchengWaveB64 from '../../assets/companions/chengcheng-wave.b64.txt?raw';
-import xiaoxiaoWalkMidB64 from '../../assets/companions/xiaoxiao-walk-mid.b64.txt?raw';
-import chengchengWalkMidB64 from '../../assets/companions/chengcheng-walk-mid.b64.txt?raw';
-import xiaoxiaoWalkAB64 from '../../assets/companions/xiaoxiao-walk-a.b64.txt?raw';
-import xiaoxiaoWalkBB64 from '../../assets/companions/xiaoxiao-walk-b.b64.txt?raw';
-import xiaoxiaoStudyB64 from '../../assets/companions/xiaoxiao-study.b64.txt?raw';
-import xiaoxiaoDanceAB64 from '../../assets/companions/xiaoxiao-dance-a.b64.txt?raw';
-import xiaoxiaoDanceBB64 from '../../assets/companions/xiaoxiao-dance-b.b64.txt?raw';
-import xiaoxiaoLookLeftB64 from '../../assets/companions/xiaoxiao-look-left.b64.txt?raw';
-import xiaoxiaoLookRightB64 from '../../assets/companions/xiaoxiao-look-right.b64.txt?raw';
-import xiaoxiaoLookUpB64 from '../../assets/companions/xiaoxiao-look-up.b64.txt?raw';
-import chengchengLookLeftB64 from '../../assets/companions/chengcheng-look-left.b64.txt?raw';
-import chengchengLookRightB64 from '../../assets/companions/chengcheng-look-right.b64.txt?raw';
-import chengchengLookUpB64 from '../../assets/companions/chengcheng-look-up.b64.txt?raw';
-import chengchengWalkAB64 from '../../assets/companions/chengcheng-walk-a.b64.txt?raw';
-import chengchengWalkBB64 from '../../assets/companions/chengcheng-walk-b.b64.txt?raw';
-import chengchengStudyB64 from '../../assets/companions/chengcheng-study.b64.txt?raw';
-import chengchengDanceAB64 from '../../assets/companions/chengcheng-dance-a.b64.txt?raw';
-import chengchengDanceBB64 from '../../assets/companions/chengcheng-dance-b.b64.txt?raw';
-import memberGirlNeutralB64 from '../../assets/companions/member-girl-neutral.b64.txt?raw';
-import memberGirlBlinkB64 from '../../assets/companions/member-girl-blink.b64.txt?raw';
-import memberGirlTalkB64 from '../../assets/companions/member-girl-talk.b64.txt?raw';
-import memberGirlTalkSmallB64 from '../../assets/companions/member-girl-talk-small.b64.txt?raw';
-import memberGirlTalkWideB64 from '../../assets/companions/member-girl-talk-wide.b64.txt?raw';
-import memberGirlWaveB64 from '../../assets/companions/member-girl-wave.b64.txt?raw';
-import memberGirlStudyB64 from '../../assets/companions/member-girl-study.b64.txt?raw';
-import memberGirlDanceB64 from '../../assets/companions/member-girl-dance.b64.txt?raw';
-import memberGirlB64 from '../../assets/companions/member-girl.b64.txt?raw';
-import memberPandaNeutralB64 from '../../assets/companions/member-panda-neutral.b64.txt?raw';
-import memberPandaBlinkB64 from '../../assets/companions/member-panda-blink.b64.txt?raw';
-import memberPandaTalkB64 from '../../assets/companions/member-panda-talk.b64.txt?raw';
-import memberPandaTalkSmallB64 from '../../assets/companions/member-panda-talk-small.b64.txt?raw';
-import memberPandaTalkWideB64 from '../../assets/companions/member-panda-talk-wide.b64.txt?raw';
-import memberPandaWaveB64 from '../../assets/companions/member-panda-wave.b64.txt?raw';
-import memberPandaStudyB64 from '../../assets/companions/member-panda-study.b64.txt?raw';
-import memberPandaOutfitAB64 from '../../assets/companions/member-panda-outfit-a.b64.txt?raw';
-import memberPandaDanceAB64 from '../../assets/companions/member-panda-dance-a.b64.txt?raw';
-import memberPandaDanceBB64 from '../../assets/companions/member-panda-dance-b.b64.txt?raw';
-const png = (b64: string) => `data:image/png;base64,${b64.trim()}`;
+// 伙伴图片走静态文件（public/companions/*.png，prebuild 从 src/assets/companions/*.b64.txt 解码生成），
+// 不再以 base64 内嵌进主 JS 包（主包 17.5MB 的主要来源）；浏览器按需加载，PWA 运行时缓存。
+const png = (name: string) => `/companions/${name}.png`;
 
 export interface CompanionEdition {
   id: 'xiaoxiao' | 'chengcheng' | 'member-girl' | 'member-panda';
@@ -119,40 +70,40 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     taglineZh: '沙金色头发的小女孩，陪你读书学语言',
     taglineEn: 'Sandy-gold hair, here to read and learn with you',
     voiceName: 'Zephyr',
-    avatarSrc: png(xiaoxiaoB64),
-    outfits: [png(xiaoxiaoB64)],
+    avatarSrc: png('xiaoxiao'),
+    outfits: [png('xiaoxiao')],
     outfitLoaders: [
       null,
-      () => import('../../assets/companions/xiaoxiao-alt.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-outfit3.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-outfit4.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-outfit5.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-outfit6.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-outfit7.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-outfit8.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-rain.b64.txt?raw'),
-      () => import('../../assets/companions/xiaoxiao-cold.b64.txt?raw'),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-alt.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-outfit3.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-outfit4.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-outfit5.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-outfit6.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-outfit7.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-outfit8.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-rain.png' }),
+      () => Promise.resolve({ default: '/companions/xiaoxiao-cold.png' }),
     ],
     rainOutfitIndex: 8,
     coldOutfitIndex: 9,
     faceSrcs: {
-      neutral: png(xiaoxiaoNeutralB64),
-      blink: png(xiaoxiaoBlinkB64),
-      talk: png(xiaoxiaoTalkB64),
-      talkSmall: png(xiaoxiaoTalkSmallB64),
-      talkWide: png(xiaoxiaoTalkWideB64),
-      wave: png(xiaoxiaoWaveB64),
-      lookLeft: png(xiaoxiaoLookLeftB64),
-      lookRight: png(xiaoxiaoLookRightB64),
-      lookUp: png(xiaoxiaoLookUpB64),
+      neutral: png('xiaoxiao-neutral'),
+      blink: png('xiaoxiao-blink'),
+      talk: png('xiaoxiao-talk'),
+      talkSmall: png('xiaoxiao-talk-small'),
+      talkWide: png('xiaoxiao-talk-wide'),
+      wave: png('xiaoxiao-wave'),
+      lookLeft: png('xiaoxiao-look-left'),
+      lookRight: png('xiaoxiao-look-right'),
+      lookUp: png('xiaoxiao-look-up'),
     },
     activitySrcs: {
-      walkA: png(xiaoxiaoWalkAB64),
-      walkMid: png(xiaoxiaoWalkMidB64),
-      walkB: png(xiaoxiaoWalkBB64),
-      study: png(xiaoxiaoStudyB64),
-      danceA: png(xiaoxiaoDanceAB64),
-      danceB: png(xiaoxiaoDanceBB64),
+      walkA: png('xiaoxiao-walk-a'),
+      walkMid: png('xiaoxiao-walk-mid'),
+      walkB: png('xiaoxiao-walk-b'),
+      study: png('xiaoxiao-study'),
+      danceA: png('xiaoxiao-dance-a'),
+      danceB: png('xiaoxiao-dance-b'),
     },
     theme: {
       from: '#E8C88A',
@@ -188,40 +139,40 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     taglineZh: '胖胖的小男孩，陪你打卡、听音乐、玩游戏',
     taglineEn: 'Chubby and cheerful, here for check-ins, music and games',
     voiceName: 'Puck',
-    avatarSrc: png(chengchengB64),
-    outfits: [png(chengchengB64)],
+    avatarSrc: png('chengcheng'),
+    outfits: [png('chengcheng')],
     outfitLoaders: [
       null,
-      () => import('../../assets/companions/chengcheng-alt.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-outfit3.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-outfit4.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-outfit5.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-outfit6.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-outfit7.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-outfit8.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-rain.b64.txt?raw'),
-      () => import('../../assets/companions/chengcheng-cold.b64.txt?raw'),
+      () => Promise.resolve({ default: '/companions/chengcheng-alt.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-outfit3.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-outfit4.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-outfit5.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-outfit6.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-outfit7.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-outfit8.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-rain.png' }),
+      () => Promise.resolve({ default: '/companions/chengcheng-cold.png' }),
     ],
     rainOutfitIndex: 8,
     coldOutfitIndex: 9,
     faceSrcs: {
-      neutral: png(chengchengNeutralB64),
-      blink: png(chengchengBlinkB64),
-      talk: png(chengchengTalkB64),
-      talkSmall: png(chengchengTalkSmallB64),
-      talkWide: png(chengchengTalkWideB64),
-      wave: png(chengchengWaveB64),
-      lookLeft: png(chengchengLookLeftB64),
-      lookRight: png(chengchengLookRightB64),
-      lookUp: png(chengchengLookUpB64),
+      neutral: png('chengcheng-neutral'),
+      blink: png('chengcheng-blink'),
+      talk: png('chengcheng-talk'),
+      talkSmall: png('chengcheng-talk-small'),
+      talkWide: png('chengcheng-talk-wide'),
+      wave: png('chengcheng-wave'),
+      lookLeft: png('chengcheng-look-left'),
+      lookRight: png('chengcheng-look-right'),
+      lookUp: png('chengcheng-look-up'),
     },
     activitySrcs: {
-      walkA: png(chengchengWalkAB64),
-      walkMid: png(chengchengWalkMidB64),
-      walkB: png(chengchengWalkBB64),
-      study: png(chengchengStudyB64),
-      danceA: png(chengchengDanceAB64),
-      danceB: png(chengchengDanceBB64),
+      walkA: png('chengcheng-walk-a'),
+      walkMid: png('chengcheng-walk-mid'),
+      walkB: png('chengcheng-walk-b'),
+      study: png('chengcheng-study'),
+      danceA: png('chengcheng-dance-a'),
+      danceB: png('chengcheng-dance-b'),
     },
     theme: {
       from: '#F2C14E',
@@ -274,38 +225,38 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     taglineZh: '圆滚滚的小伙伴，陪你读书学语言',
     taglineEn: 'A round little buddy, here to read and learn with you',
     voiceName: 'Zephyr',
-    avatarSrc: png(memberGirlB64),
-    outfits: [png(memberGirlB64)],
+    avatarSrc: png('member-girl'),
+    outfits: [png('member-girl')],
     outfitLoaders: [
       null,
-      () => import('../../assets/companions/member-girl-outfit-b.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-c.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-d.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-e.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-f.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-g.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-h.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-i.b64.txt?raw'),
-      () => import('../../assets/companions/member-girl-outfit-j.b64.txt?raw'),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-b.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-c.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-d.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-e.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-f.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-g.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-h.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-i.png' }),
+      () => Promise.resolve({ default: '/companions/member-girl-outfit-j.png' }),
     ],
     faceSrcs: {
-      neutral: png(memberGirlNeutralB64),
-      blink: png(memberGirlBlinkB64),
-      talk: png(memberGirlTalkB64),
-      talkSmall: png(memberGirlTalkSmallB64),
-      talkWide: png(memberGirlTalkWideB64),
-      wave: png(memberGirlWaveB64),
-      lookLeft: png(memberGirlNeutralB64),
-      lookRight: png(memberGirlNeutralB64),
-      lookUp: png(memberGirlNeutralB64),
+      neutral: png('member-girl-neutral'),
+      blink: png('member-girl-blink'),
+      talk: png('member-girl-talk'),
+      talkSmall: png('member-girl-talk-small'),
+      talkWide: png('member-girl-talk-wide'),
+      wave: png('member-girl-wave'),
+      lookLeft: png('member-girl-neutral'),
+      lookRight: png('member-girl-neutral'),
+      lookUp: png('member-girl-neutral'),
     },
     activitySrcs: {
-      walkA: png(memberGirlB64),
-      walkMid: png(memberGirlB64),
-      walkB: png(memberGirlB64),
-      study: png(memberGirlStudyB64),
-      danceA: png(memberGirlDanceB64),
-      danceB: png(memberGirlDanceB64),
+      walkA: png('member-girl'),
+      walkMid: png('member-girl'),
+      walkB: png('member-girl'),
+      study: png('member-girl-study'),
+      danceA: png('member-girl-dance'),
+      danceB: png('member-girl-dance'),
     },
     theme: {
       from: '#A8D8F0',
@@ -341,38 +292,38 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     taglineZh: '圆滚滚的大熊猫，陪你读书学语言',
     taglineEn: 'A chubby panda buddy, here to read and learn with you',
     voiceName: 'Puck',
-    avatarSrc: png(memberPandaOutfitAB64),
-    outfits: [png(memberPandaOutfitAB64)],
+    avatarSrc: png('member-panda-outfit-a'),
+    outfits: [png('member-panda-outfit-a')],
     outfitLoaders: [
       null,
-      () => import('../../assets/companions/member-panda-outfit-b.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda-outfit-c.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda-outfit-d.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda-outfit-e.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda-outfit-f.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda-outfit-g.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda-outfit-h.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda-outfit-i.b64.txt?raw'),
-      () => import('../../assets/companions/member-panda.b64.txt?raw'),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-b.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-c.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-d.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-e.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-f.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-g.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-h.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda-outfit-i.png' }),
+      () => Promise.resolve({ default: '/companions/member-panda.png' }),
     ],
     faceSrcs: {
-      neutral: png(memberPandaNeutralB64),
-      blink: png(memberPandaBlinkB64),
-      talk: png(memberPandaTalkB64),
-      talkSmall: png(memberPandaTalkSmallB64),
-      talkWide: png(memberPandaTalkWideB64),
-      wave: png(memberPandaWaveB64),
-      lookLeft: png(memberPandaNeutralB64),
-      lookRight: png(memberPandaNeutralB64),
-      lookUp: png(memberPandaNeutralB64),
+      neutral: png('member-panda-neutral'),
+      blink: png('member-panda-blink'),
+      talk: png('member-panda-talk'),
+      talkSmall: png('member-panda-talk-small'),
+      talkWide: png('member-panda-talk-wide'),
+      wave: png('member-panda-wave'),
+      lookLeft: png('member-panda-neutral'),
+      lookRight: png('member-panda-neutral'),
+      lookUp: png('member-panda-neutral'),
     },
     activitySrcs: {
-      walkA: png(memberPandaOutfitAB64),
-      walkMid: png(memberPandaOutfitAB64),
-      walkB: png(memberPandaOutfitAB64),
-      study: png(memberPandaStudyB64),
-      danceA: png(memberPandaDanceAB64),
-      danceB: png(memberPandaDanceBB64),
+      walkA: png('member-panda-outfit-a'),
+      walkMid: png('member-panda-outfit-a'),
+      walkB: png('member-panda-outfit-a'),
+      study: png('member-panda-study'),
+      danceA: png('member-panda-dance-a'),
+      danceB: png('member-panda-dance-b'),
     },
     theme: {
       from: '#8FC97F',

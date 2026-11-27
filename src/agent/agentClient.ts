@@ -340,24 +340,8 @@ export async function speakSpiritReply(
 
     if (mySeq !== spiritAudioSeq) return;
 
-    // 3. Last-resort local SpeechSynthesis fallback (steady volume/rate/pitch, never erratic)
-    if (!phrasePlayed && 'speechSynthesis' in window) {
-      await new Promise<void>((resolve) => {
-        try {
-          window.speechSynthesis.cancel();
-          const u = new SpeechSynthesisUtterance(p.text);
-          u.lang = mapSpeechLocale(lang);
-          u.volume = 0.85;
-          u.rate = 1.0;
-          u.pitch = 1.0;
-          u.onend = () => resolve();
-          u.onerror = () => resolve();
-          window.speechSynthesis.speak(u);
-        } catch {
-          resolve();
-        }
-      });
-    }
+    // 用户定版（2026-11-27）：全站只用谷歌声音，本地机械合成音（SpeechSynthesis）兜底已移除；
+    // 谷歌声音取不到时宁可不出声，也不播机械音。
 
     if (mySeq !== spiritAudioSeq) return;
     if (i < phraseList.length - 1) {

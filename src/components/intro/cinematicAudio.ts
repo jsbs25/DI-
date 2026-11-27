@@ -283,25 +283,8 @@ export class CinematicAudioController {
         // fall through gracefully
       }
 
-      if (this.disposed || this.isMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-      try {
-        const synth = window.speechSynthesis;
-        synth.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'en-US';
-        utterance.rate = 0.96;
-        utterance.pitch = 1.0;
-        utterance.volume = 0.82;
-        const voice = this.cachedEnglishVoice || this.resolveEnglishVoice();
-        if (voice) utterance.voice = voice;
-        utterance.onstart = duckPad;
-        utterance.onend = restorePad;
-        utterance.onerror = restorePad;
-        this.duckTimer = window.setTimeout(restorePad, 6500);
-        synth.speak(utterance);
-      } catch {
-        restorePad();
-      }
+      // 用户定版（2026-11-27）：全站只用谷歌声音，浏览器机械合成音兜底已移除（取不到声音就不出声）
+      restorePad();
     })();
   }
 
