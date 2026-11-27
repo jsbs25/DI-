@@ -354,7 +354,8 @@ interface ScoredCandidate {
   video: any;
 }
 
-function scoreCandidate(args: {
+// 导出供单元测试直接验证打分全链路（含年份防误认、续集、官方加分）
+export function scoreCandidate(args: {
   title: string;
   author: string;
   durationSeconds: number;
