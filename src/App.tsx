@@ -805,7 +805,8 @@ export default function App() {
   }
 
   const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'globe';
-  const showMobileTabBar = !isBossSession && !immersive && !isViewportWorkspace;
+  // 庭院主页自带底部导航（HomeBottomNav，中间是活 AI），主页时不再叠加全局 MobileTabBar，避免手机上出现两个导航栏
+  const showMobileTabBar = !isBossSession && !immersive && !isViewportWorkspace && currentTab !== 'globe';
 
   return (
     <PlayerProvider>
