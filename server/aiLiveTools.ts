@@ -366,6 +366,21 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'web_agent',
+    description:
+      'Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        steps: {
+          type: Type.STRING,
+          description: 'JSON array of steps: [{"action":"open","url":"https://..."},{"action":"submit_form","fields":{"username":"...","password":"..."}},{"action":"open","url":"..."},{"action":"submit_form","fields":{...}}]. submit_form uses the form on the current page.',
+        },
+      },
+      required: ['steps'],
+    },
+  },
+  {
     name: 'web_research',
     description:
       'Search the live web and read page content to answer with fresh, sourced facts. Use whenever the user asks about recent/current events, news, prices, schedules, specific facts you are unsure of, or gives a link to look at. Returns search results plus extracted page text; summarize it in your own words and mention sources naturally.',
