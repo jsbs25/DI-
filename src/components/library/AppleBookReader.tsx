@@ -1740,6 +1740,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   // 阅读器打开时伙伴改坐书页上，悬浮入口先藏起来（关阅读器恢复）
   useEffect(() => {
     window.dispatchEvent(new Event('one-reader-open'));
+    window.dispatchEvent(new CustomEvent('one-activity-detail', { detail: { detail: `在书库看《${book.title}》` } }));
     return () => {
       window.dispatchEvent(new Event('one-reader-close'));
     };

@@ -1744,6 +1744,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         JSON.stringify({
           type: 'init',
           lang,
+          memberNumber: props.memberNumber || '',
           aiName,
           sessionId: voiceSessionIdRef.current,
           voiceName: voiceNameRef.current,
