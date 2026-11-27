@@ -189,6 +189,29 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'device_action',
+    description:
+      'Operate the user\'s device from the page: open a URL in the device browser, copy text to clipboard, open the system share sheet, open Maps for a place, dial a phone number, or open the mail app. Use when the user asks to open something on their phone/computer, copy, share, navigate to a place, call, or email.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        action: {
+          type: Type.STRING,
+          description: 'One of: open_url, copy_text, share_text, open_map, call_number, open_email',
+        },
+        value: {
+          type: Type.STRING,
+          description: 'URL / text / place name / phone number / email address depending on action.',
+        },
+        label: {
+          type: Type.STRING,
+          description: 'Optional short human label for what is being opened/shared.',
+        },
+      },
+      required: ['action', 'value'],
+    },
+  },
+  {
     name: 'control_appearance',
     description:
       'Switch website theme (light/dark/toggle) or interface language (zh, en, ar, es, fr, ru).',

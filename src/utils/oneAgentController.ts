@@ -417,6 +417,43 @@ export async function executeGeminiToolCall(
       };
     }
 
+    case 'device_action': {
+      const action = String(args.action || '');
+      const value = typeof args.value === 'string' ? args.value.trim() : '';
+      const label = typeof args.label === 'string' ? args.label.trim() : '';
+      try {
+        if (action === 'open_url' && /^https?:\/\//i.test(value)) {
+          window.open(value, '_blank', 'noopener,noreferrer');
+          return { ok: true, summary: isZh ? `已在浏览器打开 ${label || value}` : `Opened ${label || value}`, response: { ok: true, action, value } };
+        }
+        if (action === 'copy_text' && value) {
+          await navigator.clipboard.writeText(value);
+          return { ok: true, summary: isZh ? '已复制到剪贴板' : 'Copied to clipboard', response: { ok: true, action } };
+        }
+        if (action === 'share_text' && value) {
+          if (navigator.share) {
+            await navigator.share({ title: label || 'EARTH ONE', text: value });
+            return { ok: true, summary: isZh ? '已打开分享' : 'Share opened', response: { ok: true, action } };
+          }
+          await navigator.clipboard.writeText(value);
+          return { ok: true, summary: isZh ? '已复制，可粘贴分享' : 'Copied for sharing', response: { ok: true, action } };
+        }
+        if (action === 'open_map' && value) {
+          window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value)}`, '_blank', 'noopener,noreferrer');
+          return { ok: true, summary: isZh ? `已打开地图：${value}` : `Map: ${value}`, response: { ok: true, action, value } };
+        }
+        if (action === 'call_number' && value) {
+          window.location.href = `tel:${value.replace(/[^\d+]/g, '')}`;
+          return { ok: true, summary: isZh ? `拨打 ${value}` : `Calling ${value}`, response: { ok: true, action, value } };
+        }
+        if (action === 'open_email' && value) {
+          window.location.href = `mailto:${value}`;
+          return { ok: true, summary: isZh ? `打开邮件：${value}` : `Mail: ${value}`, response: { ok: true, action, value } };
+        }
+      } catch {}
+      return { ok: false, summary: isZh ? '这个操作没能完成' : 'Action failed', response: { ok: false, action } };
+    }
+
     case 'control_appearance': {
       const parts: string[] = [];
       if (typeof args.theme === 'string') {
