@@ -191,17 +191,17 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'device_action',
     description:
-      'Operate the user\'s device from the page: open a URL in the device browser, copy text to clipboard, open the system share sheet, open Maps for a place, dial a phone number, or open the mail app. Use when the user asks to open something on their phone/computer, copy, share, navigate to a place, call, or email.',
+      'Operate the user\'s device from the page: open a URL in the device browser, copy text to clipboard, open the system share sheet, open Maps for a place, dial a phone number, open the mail or SMS app, download a text file, create a calendar reminder (.ics), vibrate, send a notification, or read the current location. Use when the user asks to open something on their phone/computer, copy, share, navigate, call, text, email, save a file, set a reminder, or where they are.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         action: {
           type: Type.STRING,
-          description: 'One of: open_url, copy_text, share_text, open_map, call_number, open_email',
+          description: 'One of: open_url, copy_text, share_text, open_map, call_number, open_email, send_sms, download_text, add_calendar, vibrate, notify, get_location',
         },
         value: {
           type: Type.STRING,
-          description: 'URL / text / place name / phone number / email address depending on action.',
+          description: 'URL / text / place name / phone number / email depending on action. send_sms: "number|message". add_calendar: "title|startISO|endISO|note". get_location/vibrate: empty.',
         },
         label: {
           type: Type.STRING,
@@ -344,6 +344,25 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
         },
       },
       required: ['query'],
+    },
+  },
+  {
+    name: 'web_submit',
+    description:
+      'Do real work on a website for the user: open a page, find its form, fill the given fields and submit it (e.g. submit homework, send a message, register, search a site). Returns what the site answered. Only for public forms; if the site needs login, say so honestly and ask the user for the site details.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        url: {
+          type: Type.STRING,
+          description: 'The page URL containing the form.',
+        },
+        fields: {
+          type: Type.STRING,
+          description: 'JSON object of field name → value to fill, e.g. {"name":"FUC","content":"..."}',
+        },
+      },
+      required: ['url', 'fields'],
     },
   },
   {
