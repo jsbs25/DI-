@@ -475,15 +475,42 @@ export async function searchYouTubeMusic(query: string, limit = 12, allowFallbac
 
 export async function getYouTubeDiscoveryMusic(genre = 'all', limit = 10): Promise<EmbeddableMusicTrack[]> {
   const g = genre.toLowerCase();
-  const queryMap: Record<string, string> = {
-    all: 'Official Music Video Hit Songs 2025 2026',
-    mandopop: '华语流行热门单曲 Official MV',
-    pop: 'Pop Hit Single Official Music Video',
-    jkpop: 'K-Pop J-Pop Hit Single Official MV',
-    piano: 'Relaxing Piano Solo Classical Lo-Fi Music',
-    youtube: 'Official Music Video Trending Hits',
+  // 每个分类一组种子词，每次随机抽一个，避免每次打开都是同一批结果
+  const queryPools: Record<string, string[]> = {
+    all: [
+      'Official Music Video Hit Songs 2025 2026',
+      'Top Hits 2026 Official Music Video',
+      'Trending Music Videos This Week',
+      'Best Pop Songs Official MV',
+    ],
+    mandopop: [
+      '华语流行热门单曲 Official MV',
+      '华语新歌 官方MV 2025',
+      '国语流行 热门 MV',
+    ],
+    pop: [
+      'Pop Hit Single Official Music Video',
+      'Top 40 Hits Official MV',
+      'Billboard Hot 100 Official Video',
+    ],
+    jkpop: [
+      'K-Pop J-Pop Hit Single Official MV',
+      'Kpop MV New Release',
+      'Jpop Hit Song Official MV',
+    ],
+    piano: [
+      'Relaxing Piano Solo Classical Lo-Fi Music',
+      'Beautiful Piano Music Relaxing',
+      'Piano Covers Popular Songs',
+    ],
+    youtube: [
+      'Official Music Video Trending Hits',
+      'Music Video Trending Now',
+      'Viral Songs Official MV',
+    ],
   };
-  const q = queryMap[g] || queryMap.all;
+  const pool = queryPools[g] || queryPools.all;
+  const q = pool[Math.floor(Math.random() * pool.length)];
   const live = await searchYouTubeMusic(q, limit, false);
   if (live.length > 0) return live;
   return getVerifiedYouTubeFallback(g, limit);

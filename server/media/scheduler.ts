@@ -148,6 +148,20 @@ function interleaveLists<T>(a: T[], b: T[]): T[] {
   return out;
 }
 
+/** Fisher-Yates 洗牌（返回新数组，不改原数组） */
+function shuffleArray<T>(list: T[]): T[] {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function pickRandom<T>(list: T[]): T {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
 export async function dispatchUnifiedMusicSearch(options: {
   query: string;
   genre?: string;
@@ -175,31 +189,40 @@ export async function dispatchUnifiedMusicSearch(options: {
     }
   }
 
+  const isDiscovery = !q;
   const cacheKey = `ytbili_music:${options.region}:${genre}:${q.toLowerCase()}:${limit}`;
   const cached = searchCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
+    // 发现模式：缓存存的是大池，每次返回随机抽一批，打开即不同
+    if (isDiscovery) {
+      return { ...cached.payload, tracks: shuffleArray(cached.payload.tracks).slice(0, limit) };
+    }
     return cached.payload;
   }
 
-  const biliQueryMap: Record<string, string> = {
-    all: '热门音乐 MV 无损音质',
-    mandopop: '华语流行 音乐 MV',
-    pop: '欧美流行 音乐 MV',
-    jkpop: '日语 韩语 热门音乐 MV',
-    piano: '钢琴 纯音乐 轻音乐',
-    bilibili: '音乐 现场 Live',
+  // 每个分类一组种子词，每次随机抽一个，避免每次打开都是同一批
+  const biliQueryPools: Record<string, string[]> = {
+    all: ['热门音乐 MV 无损音质', '华语热歌 MV 2025', '流行音乐 现场版', '音乐排行榜 热门单曲'],
+    mandopop: ['华语流行 音乐 MV', '华语新歌 官方MV', '国语流行 热门单曲'],
+    pop: ['欧美流行 音乐 MV', '欧美热歌 官方MV', 'Billboard 热门单曲'],
+    jkpop: ['日语 韩语 热门音乐 MV', 'Kpop MV 最新', 'Jpop 热门单曲 MV'],
+    piano: ['钢琴 纯音乐 轻音乐', '钢琴曲 经典名曲', '轻音乐 治愈 纯音乐'],
+    bilibili: ['音乐 现场 Live', '翻唱 热门', '音乐区 热门'],
   };
 
   const wantYouTube = genre !== 'bilibili';
   const wantBilibili = genre !== 'youtube';
 
+  // 发现模式多抓一倍形成大池，洗牌后截取；搜索模式保持原量与相关性
+  const perProviderLimit = isDiscovery ? limit : Math.ceil(limit / 2);
+
   const biliPromise = wantBilibili
     ? withTimeout(
         (q
-          ? searchBilibiliVideos(`${q} 音乐`, Math.ceil(limit / 2))
+          ? searchBilibiliVideos(`${q} 音乐`, perProviderLimit)
           : genre === 'all' || genre === 'bilibili'
-            ? getBilibiliTrendingMusic(Math.ceil(limit / 2))
-            : searchBilibiliVideos(biliQueryMap[genre] || biliQueryMap.all, Math.ceil(limit / 2))
+            ? getBilibiliTrendingMusic(perProviderLimit)
+            : searchBilibiliVideos(pickRandom(biliQueryPools[genre] || biliQueryPools.all), perProviderLimit)
         )
           .then((rows) => ({ ok: true, rows: rows.map((r) => bilibiliToUnifiedMusicTrack(r, options.region)) }))
           .catch((e: any) => ({ ok: false, rows: [] as any[], reason: e?.message || 'failed' })),
@@ -210,7 +233,7 @@ export async function dispatchUnifiedMusicSearch(options: {
 
   const ytPromise = wantYouTube
     ? withTimeout(
-        (q ? searchYouTubeMusic(q, Math.ceil(limit / 2)) : getYouTubeDiscoveryMusic(genre, Math.ceil(limit / 2)))
+        (q ? searchYouTubeMusic(q, perProviderLimit) : getYouTubeDiscoveryMusic(genre, perProviderLimit))
           .then((rows) => ({ ok: true, rows: rows.map((r) => enrichMusicTrack(r, options.region)) }))
           .catch((e: any) => ({ ok: false, rows: [] as any[], reason: e?.message || 'failed' })),
         8500,
@@ -233,18 +256,24 @@ export async function dispatchUnifiedMusicSearch(options: {
 
   const seen = new Set<string>();
   const deduped: any[] = [];
+  // 发现模式保留整个大池（上限 2 倍），搜索模式截到 limit
+  const poolCap = isDiscovery ? limit * 2 : limit;
   for (const item of interleaved) {
     if (!item || !item.embedUrl) continue;
     const key = String(item.sourceUrl || item.id || '');
     if (!key || seen.has(key)) continue;
     seen.add(key);
     deduped.push(item);
-    if (deduped.length >= limit) break;
+    if (deduped.length >= poolCap) break;
   }
 
   const payload = { tracks: deduped, providersQueried, mode: 'youtube-bilibili' };
   if (deduped.length > 0) {
     searchCache.set(cacheKey, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, payload });
+  }
+  // 发现模式每次随机轮换一批；搜索模式保持相关性顺序
+  if (isDiscovery) {
+    return { ...payload, tracks: shuffleArray(deduped).slice(0, limit) };
   }
   return payload;
 }
