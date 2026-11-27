@@ -197,11 +197,11 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
       properties: {
         action: {
           type: Type.STRING,
-          description: 'One of: open_url, copy_text, share_text, open_map, call_number, open_email, send_sms, download_text, add_calendar, vibrate, notify, get_location',
+          description: 'One of: open_url, copy_text, share_text, open_map, call_number, open_email, send_sms, download_text, add_calendar, vibrate, notify, get_location, open_app, run_shortcut',
         },
         value: {
           type: Type.STRING,
-          description: 'URL / text / place name / phone number / email depending on action. send_sms: "number|message". add_calendar: "title|startISO|endISO|note". get_location/vibrate: empty.',
+          description: 'URL / text / place name / phone number / email depending on action. send_sms: "number|message". add_calendar: "title|startISO|endISO|note". get_location/vibrate: empty. open_app: "appName" or "appName|param" (wechat, whatsapp, telegram, alipay, youtube, bilibili, maps, camera, photos, settings). run_shortcut: "shortcutName" or "shortcutName|input text" — runs an iOS Shortcut the user created, which can operate other apps and smart-home devices.',
         },
         label: {
           type: Type.STRING,

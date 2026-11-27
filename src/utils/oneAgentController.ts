@@ -492,6 +492,35 @@ export async function executeGeminiToolCall(
           }
           return { ok: false, summary: isZh ? '通知没开' : 'Notifications off', response: { ok: false, action } };
         }
+        if (action === 'open_app' && value) {
+          // 打开手机里的其他 App：value = 应用名 或 应用名|参数
+          const [appRaw, ...restParts] = value.split('|');
+          const app = appRaw.trim().toLowerCase();
+          const param = restParts.join('|').trim();
+          const schemes: Record<string, string> = {
+            wechat: 'weixin://', '微信': 'weixin://',
+            whatsapp: `https://wa.me/${param.replace(/[^\d]/g, '')}${param.includes('?') ? '' : ''}`,
+            telegram: param ? `https://t.me/${encodeURIComponent(param.replace(/^@/, ''))}` : 'tg://',
+            alipay: 'alipay://', '支付宝': 'alipay://',
+            youtube: param ? `https://www.youtube.com/results?search_query=${encodeURIComponent(param)}` : 'https://www.youtube.com',
+            bilibili: param ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(param)}` : 'https://www.bilibili.com', '哔哩哔哩': 'https://www.bilibili.com',
+            maps: param ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(param)}` : 'https://maps.google.com',
+            camera: 'camera://', '相机': 'camera://',
+            photos: 'photos-redirect://', '相册': 'photos-redirect://',
+            settings: 'app-settings:', '设置': 'app-settings:',
+          };
+          const url = schemes[app];
+          if (!url) return { ok: false, summary: isZh ? `还不会打开 ${appRaw}` : `Can't open ${appRaw} yet`, response: { ok: false, action } };
+          window.location.href = url;
+          return { ok: true, summary: isZh ? `正在打开 ${label || appRaw}` : `Opening ${label || appRaw}`, response: { ok: true, action, value } };
+        }
+        if (action === 'run_shortcut' && value) {
+          // iOS 快捷指令：value = 指令名 或 指令名|输入文字。用户在「快捷指令」App 里建好同名指令，AI 就能触发它干活（开App、发消息、控制家里设备等）
+          const [name, ...restParts] = value.split('|');
+          const input = restParts.join('|').trim();
+          window.location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(name.trim())}${input ? `&input=text&text=${encodeURIComponent(input)}` : ''}`;
+          return { ok: true, summary: isZh ? `运行快捷指令：${name.trim()}` : `Shortcut: ${name.trim()}`, response: { ok: true, action, value } };
+        }
         if (action === 'get_location') {
           const pos = await new Promise<GeolocationPosition | null>((resolve) => {
             if (!navigator.geolocation) return resolve(null);
