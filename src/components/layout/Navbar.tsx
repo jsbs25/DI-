@@ -114,7 +114,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     ? getCompanionEdition(crossAvatarMember)
     : (!currentUser?.isBoss ? getMemberCompanionEdition(memberGender) : null);
   const companionAvatarSrc = companionEdition?.avatarSrc;
-  const displayAvatar = companionAvatarSrc || currentUser?.avatar;
+  // 用户自己换的头像优先（个人中心上传）；没换过才用伴侣形象
+  const customAvatar = currentUser?.avatar?.startsWith('/api/messenger/avatar/') ? currentUser.avatar : undefined;
+  const displayAvatar = customAvatar || companionAvatarSrc || currentUser?.avatar;
   const agentSnap = useAgentUiState();
   const isGardenDay = agentSnap.gardenDaylight > 0.44;
   const t = translations[lang] || translations.zh;
@@ -454,7 +456,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   title={currentUser.displayName}
                 >
                   <span className="relative h-6 w-6 sm:h-7 sm:w-7 shrink-0">
-                    {companionEdition ? (
+                    {companionEdition && !customAvatar ? (
                       <CompanionAvatar edition={companionEdition} size={28} phase="idle" />
                     ) : (
                       <img src={displayAvatar} alt={currentUser.displayName} className="h-full w-full rounded-full object-cover ring-1 ring-sky-300/35" />
@@ -468,7 +470,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {userDropdownOpen && (
                   <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-sky-300/22 bg-[#eef6ff]/92 dark:bg-[#071326]/92 backdrop-blur-2xl py-2 text-xs shadow-2xl">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-sky-900/10 dark:border-sky-300/14 px-3.5 py-2.5">
-                      {companionEdition ? (
+                      {companionEdition && !customAvatar ? (
                         <CompanionAvatar edition={companionEdition} size={36} phase="idle" />
                       ) : (
                         <img src={displayAvatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0 ring-1 ring-sky-300/35" />

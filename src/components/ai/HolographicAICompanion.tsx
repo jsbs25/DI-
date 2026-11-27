@@ -2127,6 +2127,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     partnerNoticeTimerRef.current = window.setTimeout(() => setPartnerNotice(null), ms);
   }, []);
 
+  // 通知角标：主页中间 AI 上亮红点（HomeBottomNav 监听）
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('one-partner-notice-badge', { detail: { active: Boolean(partnerNotice || pendingShare) } })
+    );
+  }, [partnerNotice, pendingShare]);
+
   const announcePartnerLine = useCallback(
     (phrase: string) => {
       appendEntry('assistant', phrase, { emotion: 'happy' });
@@ -2201,6 +2208,27 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       if (!d?.id || seenDeliveryIdsRef.current.has(d.id)) return;
       seenDeliveryIdsRef.current.add(d.id);
       try { navigator.vibrate?.([120, 60, 120]); } catch {}
+      // 轻响提醒：两声柔和的提示音（浏览器没解锁音频时静默跳过）
+      try {
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AC) {
+          const ctx = new AC();
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.07, ctx.currentTime + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.5);
+          gain.connect(ctx.destination);
+          [880, 1174.66].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            osc.connect(gain);
+            osc.start(ctx.currentTime + i * 0.14);
+            osc.stop(ctx.currentTime + i * 0.14 + 0.28);
+          });
+          window.setTimeout(() => void ctx.close().catch(() => {}), 800);
+        }
+      } catch {}
       const senderLabel = d.from === '00001' ? '老公' : '老婆';
       if (d.kind === 'call') {
         announcePartnerLine(d.text || (isZh ? `你${senderLabel}在找你` : `Your ${d.from === '00001' ? 'husband' : 'wife'} is looking for you`));
@@ -3092,7 +3120,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       {/* 全局伙伴通知：悬浮球隐藏时（庭院主页中间 AI 上方 / 阅读器）也弹出聊天框，不绑悬浮页 */}
       {companionEdition && !hudOpen && (isGardenHome || readerOpen || !showLauncher) && (pendingShare || partnerNotice) && (
         <div
-          className="fixed left-1/2 z-[70] w-[min(88vw,340px)] -translate-x-1/2"
+          className="eo-partner-pop fixed left-1/2 z-[70] w-[min(88vw,340px)] -translate-x-1/2"
           style={{ bottom: 'calc(5.4rem + env(safe-area-inset-bottom, 0px))' }}
         >
           <div
@@ -3582,6 +3610,34 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   {s.label}
                 </button>
               ))}
+            </div>
+          )}
+
+          {pendingShare && (
+            <div
+              className={`flex items-center gap-2 border-t px-3 py-2 ${
+                isDarkSurface ? 'border-sky-300/14 bg-sky-400/[0.06]' : 'border-sky-900/10 bg-sky-50/80'
+              }`}
+            >
+              <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
+                {partnerNotice || cheerBubble}
+              </span>
+              <button
+                type="button"
+                onClick={() => acceptPartnerShareRef.current()}
+                className="shrink-0 rounded-full bg-sky-500 px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-sm transition hover:bg-sky-400 cursor-pointer"
+              >
+                {isZh ? '接受' : 'Accept'}
+              </button>
+              <button
+                type="button"
+                onClick={() => declinePartnerShareRef.current()}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold transition cursor-pointer ${
+                  isDarkSurface ? 'bg-white/10 text-sky-100 hover:bg-white/20' : 'bg-slate-900/5 text-slate-700 hover:bg-slate-900/10'
+                }`}
+              >
+                {isZh ? '拒绝' : 'Decline'}
+              </button>
             </div>
           )}
 
