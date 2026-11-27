@@ -806,7 +806,8 @@ export default function App() {
 
   const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'globe';
   // 庭院主页自带底部导航（HomeBottomNav，中间是活 AI），主页时不再叠加全局 MobileTabBar，避免手机上出现两个导航栏
-  const showMobileTabBar = !isBossSession && !immersive && !isViewportWorkspace && currentTab !== 'globe';
+  // 导航只留在主界面（庭院自带导航）；功能页内不再显示底部导航，避免挡住内容，靠左上角返回键回主页
+  const showMobileTabBar = false;
 
   return (
     <PlayerProvider>
@@ -1275,6 +1276,16 @@ export default function App() {
 
       <OfflineIndicator lang={lang} />
       </div>
+      {currentTab !== 'globe' && !isBossSession && (
+        <button
+          type="button"
+          onClick={() => navigateToTab('globe')}
+          aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
+          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white shadow-lg backdrop-blur transition active:scale-95"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+      )}
       <MobileTabBar
         currentTab={currentTab}
         onSelectTab={navigateToTab}
