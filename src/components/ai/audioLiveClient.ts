@@ -85,12 +85,16 @@ export class AudioLiveClient {
   public getEnergies(): { input: number; output: number } {
     let output = 0;
     if (this.outputAnalyser && this.isPlayingOutput()) {
-      this.outputAnalyser.getByteFrequencyData(this.analyserData);
-      let sum = 0;
-      for (let i = 0; i < this.analyserData.length; i++) {
-        sum += this.analyserData[i];
+      // 时域 RMS 对音节起伏最敏感，口型跟着一个字一个字走
+      const td = new Uint8Array(this.outputAnalyser.fftSize);
+      this.outputAnalyser.getByteTimeDomainData(td);
+      let sumSq = 0;
+      for (let i = 0; i < td.length; i++) {
+        const v = (td[i] - 128) / 128;
+        sumSq += v * v;
       }
-      output = Math.min(1, sum / (this.analyserData.length * 140));
+      const rms = Math.sqrt(sumSq / Math.max(1, td.length));
+      output = Math.min(1, rms * 3.2);
     }
     return {
       input: this.micEnergy,

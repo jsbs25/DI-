@@ -137,15 +137,15 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         } else if (mouthLevel !== undefined) {
           // 口型跟声音对齐：声音大张嘴、声音小闭嘴，迟滞防抖，不乱动
           const lvl = mouthLevelRef.current;
-          if (lvl > 0.1) open = true;
-          else if (lvl < 0.05) open = false;
+          if (lvl > 0.055) open = true;
+          else if (lvl < 0.028) open = false;
           setFace(open ? 'talk' : 'neutral');
         } else {
           open = !open;
           setFace(open ? 'talk' : 'neutral');
         }
         const pause = mouthLevel === undefined && !open && Math.random() < 0.14;
-        later(tick, mouthLevel !== undefined ? 80 : pause ? rand(320, 560) : rand(95, 240));
+        later(tick, mouthLevel !== undefined ? 60 : pause ? rand(320, 560) : rand(95, 240));
       };
       tick();
       const speakBlink = () => {
@@ -473,19 +473,27 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       )}
       </span>
       </span>
-      {/* 像 Pip 头像一样戴耳机（圆圈框模式） */}
+      {/* 可爱小耳机（圆圈框模式）：细头梁 + 小耳罩 + 星星点缀，颜色跟伙伴主题走，不遮脸 */}
       {!frameless && !sleeping && !imgFailed && (
         <svg
           aria-hidden="true"
           viewBox="0 0 100 100"
           className="pointer-events-none absolute inset-0 h-full w-full"
-          style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.25))' }}
+          style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.18))' }}
         >
-          <path d="M22 44 C22 20 34 9 50 9 C66 9 78 20 78 44" fill="none" stroke="#2f3542" strokeWidth="5.5" strokeLinecap="round" />
-          <rect x="15" y="40" width="13" height="24" rx="6.5" fill="#2f3542" />
-          <rect x="72" y="40" width="13" height="24" rx="6.5" fill="#2f3542" />
-          <rect x="18.5" y="45" width="6" height="14" rx="3" fill="#57606f" />
-          <rect x="75.5" y="45" width="6" height="14" rx="3" fill="#57606f" />
+          <defs>
+            <linearGradient id={`eo-hp-${edition.id}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor={edition.theme.from} />
+              <stop offset="100%" stopColor={edition.theme.to} />
+            </linearGradient>
+          </defs>
+          <path d="M24 42 C24 22 35 12 50 12 C65 12 76 22 76 42" fill="none" stroke={`url(#eo-hp-${edition.id})`} strokeWidth="3.6" strokeLinecap="round" />
+          <rect x="17.5" y="38" width="11" height="19" rx="5.5" fill={`url(#eo-hp-${edition.id})`} stroke="rgba(255,255,255,0.75)" strokeWidth="1.2" />
+          <rect x="71.5" y="38" width="11" height="19" rx="5.5" fill={`url(#eo-hp-${edition.id})`} stroke="rgba(255,255,255,0.75)" strokeWidth="1.2" />
+          <rect x="20.6" y="42.5" width="4.8" height="10" rx="2.4" fill="rgba(255,255,255,0.55)" />
+          <rect x="74.6" y="42.5" width="4.8" height="10" rx="2.4" fill="rgba(255,255,255,0.55)" />
+          <path d="M23 30.5 l1.1 2.3 2.5.35 -1.8 1.75.45 2.5 -2.25-1.2 -2.25 1.2.45-2.5 -1.8-1.75 2.5-.35z" fill="#ffd93d" stroke="rgba(255,255,255,0.8)" strokeWidth="0.5" />
+          <path d="M77 30.5 l1.1 2.3 2.5.35 -1.8 1.75.45 2.5 -2.25-1.2 -2.25 1.2.45-2.5 -1.8-1.75 2.5-.35z" fill="#ffd93d" stroke="rgba(255,255,255,0.8)" strokeWidth="0.5" />
         </svg>
       )}
     </span>
