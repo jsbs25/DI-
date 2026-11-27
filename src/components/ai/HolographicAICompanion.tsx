@@ -30,6 +30,7 @@ import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
+import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
@@ -1035,6 +1036,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     };
   }, [stopVoiceSession]);
 
+  // 夫妻通话一旦激活（自己拨出或接听对方来电），实时语音会话立刻让出麦克风/扬声器，
+  // 避免 AI 的声音漏进通话、通话声音被 AI 麦克风收走造成回声。
+  useEffect(() => {
+    const onCallActive = () => stopVoiceSession();
+    window.addEventListener('one-couple-call-active', onCallActive);
+    return () => window.removeEventListener('one-couple-call-active', onCallActive);
+  }, [stopVoiceSession]);
+
   // Speak via Gemini TTS (POST /api/ai/tts), expressive keyless server TTS phrases (GET /api/ai/tts), or SpeechSynthesis fallback
   const speakFallbackReply = useCallback(
     async (text: string, replyEmotion: CompanionEmotion) => {
@@ -1931,6 +1940,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             { id: newId, role: 'assistant', text: piece, emotion: emotionRef.current },
           ];
         });
+        return;
+      }
+
+      if (msg.type === 'couple_call_start') {
+        // 用户对 AI 说了「打电话」：真拨夫妻通话；等 AI 说完确认句就停掉实时语音，
+        // 把麦克风/扬声器让给通话（防回声、防 AI 在通话中抢话）
+        void startCoupleVoiceCall(msg.video === true);
+        window.setTimeout(() => stopVoiceSession(), 1600);
         return;
       }
 

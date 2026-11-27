@@ -52,7 +52,7 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
     >
       <div className="rounded-3xl border border-pink-200/70 bg-[#fdf2f8]/95 px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.35)] backdrop-blur-md">
         {showVideo && (
-          <div className="relative mb-2.5 overflow-hidden rounded-2xl bg-black aspect-[4/3]">
+          <div className="relative mb-2.5 overflow-hidden rounded-2xl bg-black aspect-[16/9]">
             {remoteVideoOn ? (
               <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
             ) : (

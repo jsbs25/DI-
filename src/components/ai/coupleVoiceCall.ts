@@ -29,11 +29,76 @@ const FALLBACK_ICE: RTCIceServer[] = [
   { urls: 'stun:stun.qq.com:3478' },
 ];
 
+// 回声消除/降噪/自动增益必须用 { ideal: true } 形式：iOS Safari/PWA 对裸布尔 true
+// 有时会忽略（尤其音视频一起取流时），ideal 形式才能稳定生效。
 const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
-  echoCancellation: true,
-  noiseSuppression: true,
-  autoGainControl: true,
+  echoCancellation: { ideal: true },
+  noiseSuppression: { ideal: true },
+  autoGainControl: { ideal: true },
+  channelCount: { ideal: 1 },
 };
+
+// 超高清：优先 1080p（iPhone 前置支持），设备不支持时浏览器按 ideal 自动降档；
+// 绝不用 exact，避免 OverconstrainedError 让取流整体失败。取流失败再退 720p，最后退纯语音。
+const VIDEO_CONSTRAINTS_HD: MediaTrackConstraints = {
+  facingMode: 'user',
+  width: { ideal: 1920 },
+  height: { ideal: 1080 },
+  frameRate: { ideal: 30 },
+};
+const VIDEO_CONSTRAINTS_SD: MediaTrackConstraints = {
+  facingMode: 'user',
+  width: { ideal: 1280 },
+  height: { ideal: 720 },
+  frameRate: { ideal: 30 },
+};
+
+/** 拿到麦克风轨道后校验回声消除是否真的开了，没开就用 applyConstraints 补强一次。 */
+function hardenAudioTrack(track: MediaStreamTrack | undefined): void {
+  if (!track) return;
+  try {
+    const s = track.getSettings() as MediaTrackSettings & { echoCancellation?: boolean };
+    if (s.echoCancellation !== true) {
+      void track.applyConstraints(AUDIO_CONSTRAINTS).catch(() => {});
+    }
+  } catch {}
+}
+
+/** 视频发送端调优：码率拉满约 4Mbps、保分辨率不降画质（弱网先降帧率）。 */
+function tuneVideoSender(sender: RTCRtpSender | null): void {
+  if (!sender) return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+    params.encodings[0].maxBitrate = 4_000_000;
+    params.encodings[0].maxFramerate = 30;
+    (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
+      'maintain-resolution';
+    void sender.setParameters(params).catch(() => {});
+  } catch {}
+}
+
+/** 编码优先 H.264（iPhone 硬编、画质稳）；浏览器不支持时静默跳过。 */
+function preferH264(transceiver: RTCRtpTransceiver | null | undefined): void {
+  if (!transceiver) return;
+  try {
+    const caps = (RTCRtpSender as unknown as {
+      getCapabilities?: (kind: string) => RTCRtpCapabilities | null;
+    }).getCapabilities?.('video');
+    if (!caps?.codecs?.length) return;
+    const h264 = caps.codecs.filter((c) => /h264/i.test(c.mimeType));
+    if (!h264.length) return;
+    const rest = caps.codecs.filter((c) => !/h264/i.test(c.mimeType));
+    transceiver.setCodecPreferences([...h264, ...rest]);
+  } catch {}
+}
+
+/** 通知全站：夫妻通话已激活，AI 实时语音会话应让出麦克风/扬声器（防回声、防 AI 抢话）。 */
+function announceCallActive(): void {
+  try {
+    window.dispatchEvent(new CustomEvent('one-couple-call-active'));
+  } catch {}
+}
 
 let snapshot: CoupleCallSnapshot = {
   phase: 'idle', isCaller: false, muted: false, seconds: 0, note: '', partnerLabel: '',
@@ -116,6 +181,8 @@ function ensureRemoteAudio(): HTMLAudioElement {
   if (remoteAudio) return remoteAudio;
   const el = document.createElement('audio');
   el.autoplay = true;
+  // 播放音量略降：扬声器能量小一点，漏进麦克风的回声就弱一点（回声消除之外的兜底）
+  el.volume = 0.85;
   el.setAttribute('playsinline', '');
   el.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;bottom:0;';
   document.body.appendChild(el);
@@ -209,23 +276,31 @@ function cameraErrorNote(err: unknown): string {
   return '摄像头打不开，先语音聊着。';
 }
 
-/** 取麦克风（可带摄像头）。摄像头失败自动退回纯语音并提示，不让通话失败。 */
+/** 取麦克风（可带摄像头）。视频先试 1080p，失败退 720p，再失败退纯语音并提示，不让通话失败。 */
 async function getMicAndMaybeCamera(withVideo: boolean): Promise<{ stream: MediaStream; videoTrack: MediaStreamTrack | null }> {
   if (withVideo) {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: AUDIO_CONSTRAINTS,
-        video: { facingMode: 'user' },
-      });
-      return { stream, videoTrack: stream.getVideoTracks()[0] || null };
-    } catch (err) {
-      // 可能是摄像头被拒：退回纯语音（若麦克风也失败，下面的调用会抛错由外层提示）
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
-      setNote(cameraErrorNote(err));
-      return { stream, videoTrack: null };
+    for (const video of [VIDEO_CONSTRAINTS_HD, VIDEO_CONSTRAINTS_SD]) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: AUDIO_CONSTRAINTS,
+          video,
+        });
+        hardenAudioTrack(stream.getAudioTracks()[0]);
+        return { stream, videoTrack: stream.getVideoTracks()[0] || null };
+      } catch (err) {
+        const name = (err as { name?: string })?.name || '';
+        // 权限被拒就不用再试更低档位了，直接退纯语音
+        if (name === 'NotAllowedError' || name === 'SecurityError') break;
+      }
     }
+    // 摄像头被拒/不可用：退回纯语音（若麦克风也失败，下面的调用会抛错由外层提示）
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
+    hardenAudioTrack(stream.getAudioTracks()[0]);
+    setNote('摄像头没打开，先语音聊着。');
+    return { stream, videoTrack: null };
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
+  hardenAudioTrack(stream.getAudioTracks()[0]);
   return { stream, videoTrack: null };
 }
 
@@ -270,6 +345,8 @@ function createPeer(asCaller: boolean): RTCPeerConnection {
     }
   };
   const onConnected = () => {
+    // 协商完成后 setParameters 才稳定生效，连接建立时再调一次视频码率
+    tuneVideoSender(videoSender);
     if (snapshot.phase === 'connecting' || snapshot.phase === 'calling') {
       emit({ phase: 'connected', seconds: 0 });
       setNote('');
@@ -312,8 +389,11 @@ function createPeer(asCaller: boolean): RTCPeerConnection {
   if (asCaller) {
     // 预协商视频通道：之后开/关摄像头只换轨道，不用重新协商
     const vt = peer.addTransceiver('video', { direction: 'sendrecv' });
+    preferH264(vt);
     videoSender = vt.sender;
-    if (localVideoTrack) void videoSender.replaceTrack(localVideoTrack).catch(() => {});
+    if (localVideoTrack) {
+      void videoSender.replaceTrack(localVideoTrack).then(() => tuneVideoSender(videoSender)).catch(() => {});
+    }
   }
   return peer;
 }
@@ -321,8 +401,11 @@ function createPeer(asCaller: boolean): RTCPeerConnection {
 /** 被叫：从远端 offer 建立的 transceiver 里找到视频发送端，之后开摄像头直接换轨道。 */
 function captureVideoSender(peer: RTCPeerConnection): void {
   const vt = peer.getTransceivers().find((t) => t.receiver.track?.kind === 'video');
+  preferH264(vt);
   videoSender = vt?.sender || null;
-  if (videoSender && localVideoTrack) void videoSender.replaceTrack(localVideoTrack).catch(() => {});
+  if (videoSender && localVideoTrack) {
+    void videoSender.replaceTrack(localVideoTrack).then(() => tuneVideoSender(videoSender)).catch(() => {});
+  }
 }
 
 async function flushCandidates(): Promise<void> {
@@ -500,6 +583,7 @@ export async function startCoupleVoiceCall(withVideo = false): Promise<void> {
   stream.getAudioTracks().forEach((t) => peer.addTrack(t, stream));
   isCaller = true;
   emit({ phase: 'calling', isCaller: true });
+  announceCallActive();
   try {
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
@@ -551,6 +635,7 @@ export async function answerCoupleVoiceCall(): Promise<void> {
   const peer = createPeer(false);
   stream.getAudioTracks().forEach((t) => peer.addTrack(t, stream));
   emit({ phase: 'connecting' });
+  announceCallActive();
   setNote('');
   try {
     await peer.setRemoteDescription(incomingOffer);
@@ -608,10 +693,20 @@ export async function toggleCoupleCamera(): Promise<void> {
     return;
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
-    const track = stream.getVideoTracks()[0];
+    let track: MediaStreamTrack | undefined;
+    for (const video of [VIDEO_CONSTRAINTS_HD, VIDEO_CONSTRAINTS_SD]) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+        track = stream.getVideoTracks()[0];
+        if (track) break;
+      } catch (err) {
+        const name = (err as { name?: string })?.name || '';
+        if (name === 'NotAllowedError' || name === 'SecurityError') throw err;
+      }
+    }
     if (!track) throw new Error('no-video-track');
     await videoSender.replaceTrack(track);
+    tuneVideoSender(videoSender);
     attachLocalVideoTrack(track);
   } catch (err) {
     setNote(cameraErrorNote(err));

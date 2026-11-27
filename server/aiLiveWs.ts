@@ -34,7 +34,7 @@ import {
   formatPageContextForModel,
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
-import { getPartnerPresence, sendPartnerDelivery } from './partnerPresence.ts';
+import { getPartnerPresence, isFixedMember, isPartnerOnline, partnerLabelFor, sendPartnerDelivery } from './partnerPresence.ts';
 import { answerWithLiveKnowledge } from './liveKnowledge.ts';
 import { fetchAndExtract, searchWebProviders } from './webFetcher.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
@@ -652,20 +652,49 @@ export function attachAiLiveWs(
                       response: { ok: presence.ok, partnerLabel: presence.partnerLabel, status: presence.status, online: presence.online },
                     });
                   } else if (name === 'send_to_partner') {
-                    const sent = sendPartnerDelivery(latestMemberNumber, {
-                      kind: args.kind,
-                      text: args.text,
-                      bookId: args.bookId,
-                      bookTitle: args.bookTitle,
-                      songTitle: args.songTitle,
-                      songArtist: args.songArtist,
-                      tab: args.tab,
-                    });
-                    immediateResponses.push({
-                      id: call.id,
-                      name,
-                      response: { ok: sent.ok, partnerOnline: sent.partnerOnline, partnerLabel: sent.partnerLabel, status: sent.status },
-                    });
+                    const kindRaw = String(args.kind || '').trim();
+                    if (kindRaw === 'voice-call' || kindRaw === 'video-call') {
+                      // 真打电话：工具在服务器执行，通话必须由用户自己这台设备发起。
+                      // 通过实时语音的 WS 通道把「拨号」动作下发给调用方客户端，
+                      // 客户端收到后走夫妻通话引擎真拨号，对方任何页面弹接/不接。
+                      if (!isFixedMember(latestMemberNumber)) {
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: { ok: false, error: '只有夫妻定制款（001/002）能打电话，这个账号没有这个功能。' },
+                        });
+                      } else {
+                        const video = kindRaw === 'video-call';
+                        safeSend(clientWs, { type: 'couple_call_start', video });
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: {
+                            ok: true,
+                            action: 'calling',
+                            video,
+                            partnerOnline: isPartnerOnline(latestMemberNumber),
+                            partnerLabel: partnerLabelFor(latestMemberNumber),
+                            status: video ? '正在拨打视频电话' : '正在拨打语音电话',
+                          },
+                        });
+                      }
+                    } else {
+                      const sent = sendPartnerDelivery(latestMemberNumber, {
+                        kind: args.kind,
+                        text: args.text,
+                        bookId: args.bookId,
+                        bookTitle: args.bookTitle,
+                        songTitle: args.songTitle,
+                        songArtist: args.songArtist,
+                        tab: args.tab,
+                      });
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: sent.ok, partnerOnline: sent.partnerOnline, partnerLabel: sent.partnerLabel, status: sent.status },
+                      });
+                    }
                   } else if (name === 'set_companion_emotion') {
                     safeSend(clientWs, {
                       type: 'emotion',

@@ -16,6 +16,7 @@ import {
   stripAiControlTags,
 } from '../ai/contextOrchestrator.ts';
 import { normalizeConversationHistory } from '../aiConversation.ts';
+import { isFixedMember, partnerLabelFor } from '../partnerPresence.ts';
 import {
   generateLanguageQuizPack,
   generateSpokenRescue,
@@ -674,6 +675,41 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       }
 
       const parsedComm = extractFriendAndMessage(cleanPrompt);
+
+      // 夫妻定制款（00001/00002）：对老婆/老公说「打电话」= 真拨夫妻语音/视频通话，
+      // 不走好友会话解析、不走确认门，直接下发拨号动作给客户端通话引擎。
+      const callerMemberNumber = String((authUser as any)?.memberNumber || (authUser as any)?.earthId || '');
+      const spouseHint =
+        /老婆|老公|妻子|丈夫|媳妇|wife|husband/i.test(cleanPrompt) ||
+        /老婆|老公/.test(parsedComm.targetHint) ||
+        (!parsedComm.targetHint && isFixedMember(callerMemberNumber));
+      if (
+        (parsedComm.kind === 'start_audio_call' || parsedComm.kind === 'start_video_call') &&
+        spouseHint &&
+        isFixedMember(callerMemberNumber)
+      ) {
+        const video = parsedComm.kind === 'start_video_call';
+        const label = partnerLabelFor(callerMemberNumber);
+        const pronoun = callerMemberNumber === '00001' ? '她' : '他';
+        steps.push({
+          id: 'step_couple_call',
+          label: isZh ? `正在给${label}拨打${video ? '视频' : '语音'}电话` : 'Placing the couple call',
+          status: 'completed',
+          timestamp: nowIso(),
+        });
+        return res.json({
+          success: true,
+          sessionId,
+          module: 'communication',
+          model: 'ONE AI',
+          reply: isZh
+            ? `好，正在给你${label}打${video ? '视频' : ''}电话，等${pronoun}接听…`
+            : `Calling your partner now…`,
+          steps,
+          clientActions: [{ type: 'couple_call', video }],
+        });
+      }
+
       const target = resolveUserConversationTarget(deps.store, authUser.id, parsedComm.targetHint);
 
       if (!target) {
