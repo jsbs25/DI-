@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="format-detection" content="telephone=no" />
-    <title>EARTH ONE — One Origin. Boundless Connection.</title>
-    <meta name="description" content="EARTH ONE — One World. Infinite Possibilities. 一个世界，无限可能。A unified spatial digital world for real-time communication, cinema, audio acoustics, library, and intelligence." />
+    <title>ONE 独一 · 燃灯同学学习庭院</title>
+    <meta name="description" content="独一·燃灯同学学习庭院：AI 伙伴、语言中心、图书馆、音乐与通讯中心，陪你读书学语言。" />
     <meta name="theme-color" content="#050b16" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -24,6 +24,8 @@
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
+          var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (statusBar) statusBar.setAttribute('content', isDark ? 'black-translucent' : 'default');
         } catch (e) {}
       })();
     </script>
@@ -31,8 +33,8 @@
     <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png?v=one1" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=one1" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico?v=one1" />
-    <meta property="og:title" content="ONE — One World. Infinite Possibilities." />
-    <meta property="og:description" content="一个世界，无限可能。A unified digital world for discovery, creation, intelligence, music, library, and connection." />
+    <meta property="og:title" content="ONE 独一 · 燃灯同学学习庭院" />
+    <meta property="og:description" content="独一·燃灯同学学习庭院：AI 伙伴、语言中心、图书馆、音乐与通讯中心，陪你读书学语言。" />
     <meta property="og:image" content="/earth-one-cover.jpg" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />

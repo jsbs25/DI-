@@ -257,7 +257,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         className={`eo-original-vars fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[var(--one-safe-top)] ${headerSurface}`}
         style={{ WebkitBackdropFilter: isGardenHome ? 'none' : 'blur(12px)' }}
       >
-        <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5 lg:px-8">
+        <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
           <div className="flex min-w-0 items-center justify-self-start">
             {isGardenHome ? (
