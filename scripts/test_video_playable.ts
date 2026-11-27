@@ -108,6 +108,10 @@ async function main() {
 
     // 年份对不上（翻拍版误认）
     assert.equal(vp.yearMismatchPenalty('Night of the Living Dead (1990) Full Movie', '1968'), 20, '1990 翻拍版不是 1968 原版');
+    // 全链路：1990 翻拍版全长视频找 1968 原版时必须被压到可信线以下（生产实测回归）
+    const notldQ = { title: '活死人之夜', originalTitle: 'Night of the Living Dead', year: '1968', runtimeMinutes: 96, mediaType: 'movie' as const };
+    assert.ok(vp.scoreCandidate({ title: 'Night of the Living Dead (1990) Full Movie', author: 'Horror', durationSeconds: 88 * 60, platform: 'youtube', q: notldQ }) < 55, '1990 翻拍版不得冒充 1968 原版');
+    assert.ok(vp.scoreCandidate({ title: 'Night of the Living Dead (1968) Full Movie', author: 'Horror', durationSeconds: 96 * 60, platform: 'youtube', q: notldQ }) >= 55, '1968 原版全长应通过');
     assert.equal(vp.yearMismatchPenalty('Night of the Living Dead (1968)', '1968'), 0);
     assert.equal(vp.yearMismatchPenalty('Night of the Living Dead Full Movie', '1968'), 0, '标题无年份不扣');
     assert.equal(vp.yearMismatchPenalty('功夫 完整版', ''), 0, '目标年份未知不扣');
