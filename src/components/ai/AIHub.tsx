@@ -1099,7 +1099,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (liveActiveRef.current) {
           setLivePhase('listening');
           livePhaseRef.current = 'listening';
-          setLiveStatusNote(isZh ? '全双工实时对话中 · 随时开口打断' : 'Live duplex active · Speak anytime');
+          setLiveStatusNote('');
         }
         return;
       }

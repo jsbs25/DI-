@@ -368,6 +368,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const [fallbackListening, setFallbackListening] = useState<boolean>(false);
   const [sendingText, setSendingText] = useState<boolean>(false);
   const [waveBars, setWaveBars] = useState<number[]>([0.14, 0.22, 0.3, 0.18, 0.26, 0.2, 0.14]);
+  const [tutorOutputLevel, setTutorOutputLevel] = useState(0);
   const [encouragementCount, setEncouragementCount] = useState<number>(0);
 
   // Dynamic per-turn teaching suggestions (NEVER frozen on opening greeting once conversation begins!)
@@ -828,6 +829,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           prev === 'speaking' || prev === 'listening' ? (playing ? 'speaking' : 'listening') : prev
         );
       }
+      setTutorOutputLevel(output);
       const energy = Math.max(input, output);
       const base = Math.min(1, 0.14 + energy * 1.45);
       setWaveBars([
@@ -1768,6 +1770,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 prev === 'speaking' || prev === 'listening' ? (playing ? 'speaking' : 'listening') : prev
               );
             }
+            setTutorOutputLevel(output);
             const energy = Math.max(input, output);
             const base = Math.min(1, 0.14 + energy * 1.4);
             setWaveBars([
@@ -2086,6 +2089,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   size={104}
                   phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
                   behavior={status === 'thinking' || status === 'connecting' ? 'studying' : 'normal'}
+                  mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
                 />
                 <div className="absolute bottom-2 flex h-5 items-center gap-1">
                   {waveBars.map((val, idx) => (
