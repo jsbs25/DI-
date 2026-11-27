@@ -418,10 +418,22 @@ export async function getCommunicationCapabilities(): Promise<CallCapabilitiesIn
 export async function issueMediaToken(
   call: CallRecord,
   userId: string,
-  opts?: { canPublish?: boolean; canSubscribe?: boolean; store?: any; allowWebRtcFallback?: boolean }
+  opts?: { canPublish?: boolean; canSubscribe?: boolean; store?: any; allowWebRtcFallback?: boolean; forceProvider?: 'livekit' | 'webrtc' }
 ): Promise<import('./types.ts').CallTokenResponse> {
   const perm = canIssueMediaToken(call, userId, opts?.store);
   if (!perm.ok) return { ok: false, reason: perm.error, provider: 'none' };
+  // 客户端弱网看门狗触发引擎切换时强制指定引擎（LiveKit 卡死 → 切 P2P，反之亦然）
+  if (opts?.forceProvider === 'webrtc') {
+    call.mediaProvider = 'webrtc';
+    return {
+      ok: true,
+      callId: call.id,
+      roomName: call.roomName,
+      provider: 'webrtc',
+      expiresInSec: 3600,
+      iceServers: getWebRtcIceServers(),
+    };
+  }
   const apiKey = (process.env.LIVEKIT_API_KEY || '').trim();
   const apiSecret = (process.env.LIVEKIT_API_SECRET || '').trim();
   const url = (process.env.LIVEKIT_PUBLIC_URL || process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim();
@@ -449,7 +461,9 @@ export async function issueMediaToken(
     at.addGrant({ roomJoin: true, room: call.roomName, canPublish: opts?.canPublish ?? true, canSubscribe: opts?.canSubscribe ?? true });
     const token = await at.toJwt();
     call.mediaProvider = 'livekit';
-    return { ok: true, callId: call.id, roomName: call.roomName, token, url, expiresInSec: 600, provider: 'livekit' };
+    // 随 LiveKit token 一起下发 ICE 列表（含免费 TURN 兜底），客户端 room.connect 时传 rtcConfig，
+    // 保证 SFU 内置 TURN 未开/UDP 被挡时媒体通道仍可走中继建连，而不是无限「媒体重连中」
+    return { ok: true, callId: call.id, roomName: call.roomName, token, url, expiresInSec: 600, provider: 'livekit', iceServers: getWebRtcIceServers() };
   } catch {
     if (opts?.allowWebRtcFallback) {
       call.mediaProvider = 'webrtc';

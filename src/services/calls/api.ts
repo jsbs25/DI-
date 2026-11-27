@@ -25,7 +25,7 @@ export const callApi = {
   cancel: (id: string) => apiCall(`/api/calls/${id}/cancel`, { method: 'POST', body: '{}' }),
   end: (id: string, reason?: string) => apiCall(`/api/calls/${id}/end`, { method: 'POST', body: JSON.stringify({ reason }) }),
   leave: (id: string) => apiCall(`/api/calls/${id}/leave`, { method: 'POST', body: '{}' }),
-  token: (id: string) => apiCall(`/api/calls/${id}/token`, { method: 'POST', body: JSON.stringify({ transport: 'webrtc' }) }),
+  token: (id: string, forceProvider?: 'livekit' | 'webrtc') => apiCall(`/api/calls/${id}/token`, { method: 'POST', body: JSON.stringify({ transport: 'webrtc', ...(forceProvider ? { forceProvider } : {}) }) }),
   signal: (id: string, payload: { toUserId?: string; signal: any }) =>
     apiCall(`/api/calls/${id}/signal`, { method: 'POST', body: JSON.stringify(payload) }),
   signals: (id: string, afterSeq = 0) => apiCall(`/api/calls/${id}/signals?afterSeq=${afterSeq}`),

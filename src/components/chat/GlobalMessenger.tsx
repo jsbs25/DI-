@@ -32,6 +32,23 @@ import { CallCenterPanel, type CallLogEntry, type CallCapabilitiesSummary } from
 import { startClearVoiceRecorder, type VoiceRecorderSession } from '../../utils/voiceMessageAudio.ts';
 import { showBackgroundLocalNotification, updateAppBadge } from '../../utils/pushNotifications.ts';
 
+/** 按消息 id 去重（保留首次出现），防 WS 广播与 HTTP 响应竞态产生重复条目 */
+function dedupeMessagesById(list: ChatMessage[]): ChatMessage[] {
+  const seen = new Set<string>();
+  const out: ChatMessage[] = [];
+  for (const m of list) {
+    if (seen.has(m.id)) continue;
+    seen.add(m.id);
+    out.push(m);
+  }
+  return out;
+}
+
+/** 把乐观消息（tmp_ 条目）替换为服务端消息并去重；WS 广播若已先到并替换过，这里不会产生第二条 */
+function replaceOptimisticMessage(prev: ChatMessage[], clientId: string, message: ChatMessage): ChatMessage[] {
+  return dedupeMessagesById(prev.map(m => (m.id === clientId ? message : m)));
+}
+
 const VoiceAudioPlayer: React.FC<{ src: string; durationSec?: number; isMe?: boolean }> = ({ src, durationSec, isMe }) => {
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
   const ctxRef = React.useRef<AudioContext | null>(null);
@@ -510,6 +527,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   const mediaSessionRef = useRef<ICallMediaSession | null>(null);
   const mediaJoinedCallIdRef = useRef<string | null>(null);
   const mediaTokenRef = useRef<string | null>(null);
+  // 弱网看门狗 + 引擎自动切换：当前引擎、连接/重连计时、切换次数与冷却
+  const mediaProviderRef = useRef<string>('');
+  const mediaWatchdogRef = useRef<{ timer: ReturnType<typeof setInterval> | null; connectingSince: number; reconnectingSince: number; lastPhase: string }>({ timer: null, connectingSince: 0, reconnectingSince: 0, lastPhase: '' });
+  const mediaSwitchRef = useRef<{ count: number; lastAt: number; switching: boolean }>({ count: 0, lastAt: 0, switching: false });
   const dismissedCallIdsRef = useRef<Set<string>>(new Set());
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const [playbackRetryTick, setPlaybackRetryTick] = useState(0);
@@ -534,6 +555,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   const [voiceLevel, setVoiceLevel] = useState(0);
   const [voiceSending, setVoiceSending] = useState(false);
   const voiceSessionRef = useRef<VoiceRecorderSession | null>(null);
+  // 语音发送防重入锁（同步 ref，不等 React 重渲染），防双击/双触发发两次
+  const voiceSendInFlightRef = useRef(false);
   const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastQuickActionSeqRef = useRef(0);
 
@@ -1175,9 +1198,19 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           const viewed = getViewedConversationId();
           if (targetCid === activeConvIdRef.current) {
             setMessages(prev => {
-              const map = new Map(prev.map(m => [m.id, m]));
-              map.set(incomingMsg.id, incomingMsg);
-              return Array.from(map.values()).sort((a, b) => {
+              // 自己刚发的消息：广播可能抢在 HTTP 响应前到达。用 clientMsgId 命中乐观条目直接替换，
+              // 而不是新增一条（否则响应回来再替换 tmp_ 条目就会出现两条一模一样的消息）
+              const cid = incomingMsg.clientMsgId;
+              let next: ChatMessage[];
+              if (cid && prev.some(m => m.id === cid)) {
+                pendingClientIds.current.delete(cid);
+                next = prev.map(m => (m.id === cid ? incomingMsg : m));
+              } else {
+                const map = new Map(prev.map(m => [m.id, m]));
+                map.set(incomingMsg.id, incomingMsg);
+                next = Array.from(map.values());
+              }
+              return dedupeMessagesById(next).sort((a, b) => {
                 const ta = new Date(a.createdAt).getTime(), tb = new Date(b.createdAt).getTime();
                 if (ta !== tb) return ta - tb;
                 return String(a.id).localeCompare(String(b.id));
@@ -1368,6 +1401,11 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           return;
         }
         if (type === 'call_signal' && msg.callId && msg.fromUserId && msg.signal) {
+          // 对方弱网触发引擎切换：本端跟随切到同一引擎（双方必须在同一引擎才能互通）
+          if (msg.signal.type === 'engine_switch' && (msg.signal.provider === 'livekit' || msg.signal.provider === 'webrtc') && activeCallRef.current?.id === msg.callId) {
+            void performEngineSwitch(activeCallRef.current, msg.signal.provider);
+            return;
+          }
           if (mediaJoinedCallIdRef.current === msg.callId && mediaSessionRef.current?.handleRemoteSignal) {
             void mediaSessionRef.current.handleRemoteSignal(msg.fromUserId, msg.signal, msg.seq);
           }
@@ -1564,7 +1602,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               try {
                 const data = await api(`/api/conversations/${activeConv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: text, replyToId: optimistic.replyToId, targetLanguage: targetTranslateLang, autoTranslate, clientMsgId: clientId }) });
                 pendingClientIds.current.delete(clientId);
-                if (data.success && data.message) setMessages(prev => prev.map(m => m.id === clientId ? data.message : m));
+                if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
               } catch { pendingClientIds.current.delete(clientId); setMessages(prev => prev.map(m => m.id === clientId ? { ...m, status: 'failed' } : m)); }
             })();
           }
@@ -1572,7 +1610,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       } else {
         const data = await api(`/api/conversations/${activeConv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: text, replyToId: optimistic.replyToId, targetLanguage: targetTranslateLang, autoTranslate, clientMsgId: clientId }) });
         pendingClientIds.current.delete(clientId);
-        if (data.success && data.message) setMessages(prev => prev.map(m => m.id === clientId ? data.message : m));
+        if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
         await onRefreshConversations?.();
       }
     } catch (err: any) {
@@ -1662,7 +1700,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           setMessages(prev => [...prev, optimistic].sort((a,b)=>{ const ta=new Date(a.createdAt).getTime(), tb=new Date(b.createdAt).getTime(); if(ta!==tb) return ta-tb; return String(a.id).localeCompare(String(b.id)); }));
           const data = await api(`/api/conversations/${activeConv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: '', attachments: [att], clientMsgId: clientId }) });
           pendingClientIds.current.delete(clientId);
-          if (data.success && data.message) setMessages(prev => prev.map(m => m.id === clientId ? data.message : m));
+          if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
           await onRefreshConversations?.();
           setPendingUploads(prev => prev.map(p => p.id === item.id ? { ...p, status: 'done', progress: 100 } : p));
         } catch (e: any) {
@@ -1885,7 +1923,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             try {
               const data = await api(`/api/conversations/${activeConv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: text, replyToId, attachments, clientMsgId: clientId }) });
               pendingClientIds.current.delete(clientId);
-              if (data.success && data.message) setMessages(prev => prev.map(m => m.id === clientId ? data.message : m));
+              if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
               await onRefreshConversations?.();
             } catch {
               pendingClientIds.current.delete(clientId);
@@ -1897,7 +1935,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       } else {
         const data = await api(`/api/conversations/${activeConv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: text, replyToId, attachments, clientMsgId: clientId }) });
         pendingClientIds.current.delete(clientId);
-        if (data.success && data.message) setMessages(prev => prev.map(m => m.id === clientId ? data.message : m));
+        if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
         await onRefreshConversations?.();
       }
     } catch {
@@ -1997,15 +2035,19 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   };
 
   const sendVoiceRecording = async () => {
+    // 防重入：双击/双触发时第二次直接返回，避免同一段语音上传两次、发两条消息
+    if (voiceSendInFlightRef.current) return;
     const session = voiceSessionRef.current;
     const conv = activeConv;
     if (!session || !conv) { stopVoiceRecordingCleanup(); return; }
+    voiceSendInFlightRef.current = true;
+    // 先把 session ref 置空再 await，防止等待期间再次进入拿到同一个 session
+    voiceSessionRef.current = null;
     const fallbackDuration = Math.max(1, voiceSeconds);
     if (voiceTimerRef.current) { clearInterval(voiceTimerRef.current); voiceTimerRef.current = null; }
     setVoiceSending(true);
     try {
       const recorded = await session.stopAndFinalize();
-      voiceSessionRef.current = null;
       setIsRecordingVoice(false);
       setVoiceSeconds(0);
       setVoiceLevel(0);
@@ -2022,12 +2064,13 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       setMessages(prev => [...prev, optimistic]);
       const data = await api(`/api/conversations/${conv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: '', attachments: [att], clientMsgId: clientId }) });
       pendingClientIds.current.delete(clientId);
-      if (data.success && data.message) setMessages(prev => prev.map(m => m.id === clientId ? data.message : m));
+      if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
       await onRefreshConversations?.();
     } catch (e: any) {
       setConnError(e?.message || '语音发送失败');
       stopVoiceRecordingCleanup();
     } finally {
+      voiceSendInFlightRef.current = false;
       setVoiceSending(false);
     }
   };
@@ -2204,14 +2247,85 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     setNotice(msg);
   };
 
+  const stopMediaWatchdog = () => {
+    if (mediaWatchdogRef.current.timer) { clearInterval(mediaWatchdogRef.current.timer); mediaWatchdogRef.current.timer = null; }
+    mediaWatchdogRef.current.connectingSince = 0;
+    mediaWatchdogRef.current.reconnectingSince = 0;
+    mediaWatchdogRef.current.lastPhase = '';
+  };
+
   const cleanupCallMedia = async (reason = 'ended') => {
+    stopMediaWatchdog();
     mediaJoinedCallIdRef.current = null;
     mediaTokenRef.current = null;
+    mediaProviderRef.current = '';
     const s = mediaSessionRef.current;
     mediaSessionRef.current = null;
     try { await s?.disconnect(reason); } catch {}
     setAudioPlaybackBlocked(false);
     setMediaState({ phase: 'idle', canPlaybackAudio: false, participants: {} });
+  };
+
+  /**
+   * 弱网引擎自动切换：当前引擎连接超时/重连太久/失败时，断开并用另一引擎重连同一通话。
+   * 切换前通过信令通知对方一起切（双方必须在同一引擎才能互通）；每通话最多切 2 次、间隔至少 15 秒，防乒乓。
+   */
+  const performEngineSwitch = async (call: any, target: 'livekit' | 'webrtc') => {
+    if (!call?.id) return;
+    const sw = mediaSwitchRef.current;
+    if (sw.switching || sw.count >= 2) return;
+    if (Date.now() - sw.lastAt < 15000) return;
+    if (mediaProviderRef.current === target && mediaSessionRef.current) return;
+    if (activeCallRef.current?.id !== call.id) return;
+    sw.switching = true;
+    sw.count += 1;
+    sw.lastAt = Date.now();
+    setCallMediaNote(lang==='ar'?'الشبكة ضعيفة، تم التبديل إلى قناة احتياطية…':lang==='en'?'Weak network, switched to backup channel…':'网络较差，已切换备用通道…');
+    try {
+      const info = await callApi.token(call.id, target);
+      await cleanupCallMedia('replace');
+      await joinCallMedia(call, info, undefined, true, true);
+    } catch {
+      // 切换失败保持现状（旧会话已断开时界面会显示失败，用户可手动重连）
+    } finally {
+      sw.switching = false;
+    }
+  };
+
+  const requestEngineSwitch = (reason: string) => {
+    const call = activeCallRef.current;
+    if (!call?.id || mediaJoinedCallIdRef.current !== call.id) return;
+    const sw = mediaSwitchRef.current;
+    if (sw.switching || sw.count >= 2 || Date.now() - sw.lastAt < 15000) return;
+    const target: 'livekit' | 'webrtc' = mediaProviderRef.current === 'livekit' ? 'webrtc' : 'livekit';
+    // 通知对方一起切到同一引擎（信令走 WS 优先、HTTP 兜底）
+    const signal = { type: 'engine_switch', provider: target, reason };
+    if (wsRef.current?.readyState === 1) {
+      try { wsRef.current.send(JSON.stringify({ type: 'call_signal', callId: call.id, signal })); } catch { void callApi.signal(call.id, { signal }).catch(() => {}); }
+    } else {
+      void callApi.signal(call.id, { signal }).catch(() => {});
+    }
+    void performEngineSwitch(call, target);
+  };
+
+  const startMediaWatchdog = (callId: string) => {
+    stopMediaWatchdog();
+    mediaWatchdogRef.current.timer = setInterval(() => {
+      if (mediaJoinedCallIdRef.current !== callId) return;
+      const wd = mediaWatchdogRef.current;
+      const now = Date.now();
+      const phase = wd.lastPhase;
+      if (phase === 'connected') { wd.connectingSince = 0; wd.reconnectingSince = 0; return; }
+      if (phase === 'connecting' || phase === 'acquiring') {
+        if (!wd.connectingSince) wd.connectingSince = now;
+        else if (now - wd.connectingSince > 12000) requestEngineSwitch('connect-timeout');
+      } else if (phase === 'reconnecting') {
+        if (!wd.reconnectingSince) wd.reconnectingSince = now;
+        else if (now - wd.reconnectingSince > 20000) requestEngineSwitch('reconnect-timeout');
+      } else if (phase === 'failed') {
+        requestEngineSwitch('failed');
+      }
+    }, 2000);
   };
 
   const syncCallStateToServer = async (callId: string, patch: any) => {
@@ -2222,12 +2336,18 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     call: any,
     media?: any,
     deviceOverrides?: { micEnabled?: boolean; cameraEnabled?: boolean; screenSharing?: boolean },
-    reconnect = false
+    reconnect = false,
+    fromSwitch = false
   ) => {
     if (!call?.id) return;
     const isTerminal = ['ended','rejected','missed','busy','failed','canceled'].includes(call.status);
     if (isTerminal) return;
     if (mediaJoinedCallIdRef.current === call.id && mediaSessionRef.current) return;
+    if (!fromSwitch) {
+      // 新通话（非引擎切换重连）：重置切换计数与看门狗计时
+      mediaSwitchRef.current = { count: 0, lastAt: 0, switching: false };
+      stopMediaWatchdog();
+    }
     let info = media;
     if (!info || (!info.ok && info.provider !== 'webrtc' && !info.token)) {
       try { info = await callApi.token(call.id); } catch (e:any) { info = e?.body || { ok:false, reason: e?.message || 'MEDIA_ERROR' }; }
@@ -2247,8 +2367,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     }
     mediaTokenRef.current = info.token || `webrtc_${call.id}`;
     mediaJoinedCallIdRef.current = call.id;
+    mediaProviderRef.current = info.provider === 'livekit' ? 'livekit' : 'webrtc';
     const session = createCallMediaSession(info.provider);
     mediaSessionRef.current = session;
+    startMediaWatchdog(call.id);
     const initMic = deviceOverrides?.micEnabled !== undefined ? deviceOverrides.micEnabled : callDevices.micEnabled !== false;
     const initCam = call.kind === 'video'
       ? (deviceOverrides?.cameraEnabled !== undefined ? deviceOverrides.cameraEnabled : callDevices.cameraEnabled !== false)
@@ -2301,6 +2423,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         pollSignals: (afterSeq) => callApi.signals(call.id, afterSeq),
         onState: (st) => {
           setMediaState(st);
+          mediaWatchdogRef.current.lastPhase = st.phase;
           const curServerStatus = activeCallRef.current?.status;
           const phaseChanged = st.phase !== lastReportedPhase;
           if (st.phase === 'connected') {
@@ -4359,6 +4482,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     </>
                   )}
                   {typeof stats.rttMs === 'number' && <><span className="text-white/25">·</span><span>{stats.rttMs} ms</span></>}
+                </div>
+              )}
+              {mediaState.micError && (
+                <div className="mx-auto max-w-lg px-3 py-2 rounded-xl border border-rose-400/50 bg-rose-500/15 text-rose-100 text-xs flex flex-wrap items-center justify-center gap-2">
+                  <MicOff className="w-4 h-4 text-rose-300 shrink-0" />
+                  <span>{lang==='ar'?'تم رفض إذن الميكروفون، يمكنك الاستماع فقط الآن. اسمح بالميكروفون من أيقونة القفل في شريط العنوان ثم اضغط زر الميكروفون للمحاولة مرة أخرى.':lang==='en'?'Microphone permission denied — listen-only for now. Allow the microphone via the lock icon in the address bar, then tap the mic button to retry.':'麦克风权限被拒绝，当前只能收听。请点浏览器地址栏的锁图标允许麦克风，然后点麦克风按钮重试。'}</span>
                 </div>
               )}
               {(mediaPhase === 'reconnecting' || mediaState.weakNetwork || stats?.weakNetwork) && (
