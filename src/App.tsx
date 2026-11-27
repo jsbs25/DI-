@@ -1165,8 +1165,9 @@ export default function App() {
       {currentUser && <AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} />}
       {currentUser && <OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} />}
 
-      {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示） */}
-      <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />
+      {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示）。
+          在 AI 中心时改由 CoupleChatPanel 渲染通话界面，这里不再同时渲染，避免两个窗口/两套按钮。 */}
+      {currentTab !== 'aihub' && <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />}
 
       <HolographicAICompanion
         lang={lang}

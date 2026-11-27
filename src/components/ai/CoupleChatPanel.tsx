@@ -168,15 +168,18 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
 
         {shownNote && <div className="mb-2 text-[12px] text-[#6b7280]">{shownNote}</div>}
 
-        {/* 视频画面：对方大窗 + 自己小窗（静音预览） */}
+        {/* 视频画面：对方做主画面，自己右下角小窗（画中画，静音预览）；
+            对方未开摄像头时主画面只显示等待提示，不拿自己的画面顶替。 */}
         {callPhase !== 'idle' && callPhase !== 'ringing' && (voice.videoOn || voice.remoteVideoOn) && (
           <div className="relative mb-2 overflow-hidden rounded-2xl bg-black aspect-[16/9]">
             {voice.remoteVideoOn ? (
               <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
             ) : (
-              <video ref={localVideoRef} autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />
+              <div className="flex h-full w-full items-center justify-center bg-[#1f2937] px-4 text-center text-[12px] text-white/70">
+                {isZh ? `等${partnerLabel}开摄像头…` : 'Waiting for partner video…'}
+              </div>
             )}
-            {voice.remoteVideoOn && voice.videoOn && (
+            {voice.videoOn && (
               <video
                 ref={localVideoRef}
                 autoPlay

@@ -56,9 +56,11 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
             {remoteVideoOn ? (
               <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
             ) : (
-              <video ref={localVideoRef} autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />
+              <div className="flex h-full w-full items-center justify-center bg-[#1f2937] px-4 text-center text-[12px] text-white/70">
+                {isZh ? `等${partner}开摄像头…` : 'Waiting for partner video…'}
+              </div>
             )}
-            {remoteVideoOn && videoOn && (
+            {videoOn && (
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -66,11 +68,6 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
                 muted
                 className="absolute bottom-2 right-2 aspect-[3/4] w-[72px] -scale-x-100 rounded-xl border border-white/40 object-cover shadow"
               />
-            )}
-            {!remoteVideoOn && videoOn && (
-              <span className="absolute bottom-2 left-2 rounded-full bg-black/55 px-2 py-0.5 text-[10.5px] text-white">
-                {isZh ? `等${partner}开摄像头` : 'Waiting for video'}
-              </span>
             )}
           </div>
         )}
