@@ -50,7 +50,7 @@ import {
   requireAdminMiddleware,
 } from './server/oneAi/quotaAndSecurity.ts';
 import type { PrivacyMode, UnifiedContentPart, UnifiedMessage } from './server/oneAi/types.ts';
-import { getGeminiClient, getGeminiTtsClient } from './server/geminiClient.ts';
+import { getGeminiClient, getGeminiLiveClient, getGeminiTtsClient } from './server/geminiClient.ts';
 import {
   hasUnifiedLiveEngine,
   isGeminiModelInCooldown,
@@ -6525,7 +6525,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
 const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string; voice: string }>();
 // 实时语音健康检查：逐个试实时模型能不能连上，方便排查（不返回任何密钥）
 app.get('/api/ai/live-health', async (_req, res) => {
-  const ai = getGeminiClient();
+  const ai = getGeminiLiveClient();
   if (!ai) return res.json({ success: false, hasKey: false, models: [] });
   const candidates = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-preview-12-2025'];
   const results: Array<{ model: string; ok: boolean; error?: string }> = [];
