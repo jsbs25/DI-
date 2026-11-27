@@ -106,6 +106,12 @@ async function main() {
     assert.equal(vp.durationScore(45 * 60, tvQ), 30);
     assert.equal(vp.durationScore(5 * 60, tvQ), -1);
 
+    // 年份对不上（翻拍版误认）
+    assert.equal(vp.yearMismatchPenalty('Night of the Living Dead (1990) Full Movie', '1968'), 20, '1990 翻拍版不是 1968 原版');
+    assert.equal(vp.yearMismatchPenalty('Night of the Living Dead (1968)', '1968'), 0);
+    assert.equal(vp.yearMismatchPenalty('Night of the Living Dead Full Movie', '1968'), 0, '标题无年份不扣');
+    assert.equal(vp.yearMismatchPenalty('功夫 完整版', ''), 0, '目标年份未知不扣');
+
     // 集数
     assert.equal(vp.episodeScore('繁花 第3集', 1, 3), 15);
     assert.equal(vp.episodeScore('繁花 第4集', 1, 3), -1, '别的集数要淘汰');
