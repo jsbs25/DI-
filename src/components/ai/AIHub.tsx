@@ -1800,49 +1800,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           {/* Clean Airy Conversation Canvas */}
           <div className="min-h-0 flex-1 overflow-y-auto px-5">
             <div className="mx-auto flex w-full max-w-[620px] flex-col py-3 sm:py-5">
-              {messages.length === 0 ? (
-                /* Single Serene Muse-Style Briefing Card */
-                <div className="w-full max-w-[540px] rounded-[26px] bg-[#ebebee] px-6 py-5 text-[15px] leading-[1.7] text-[#111827]">
-                  <div className="mb-3 font-medium text-[#111827]">
-                    {isZh ? '随时可以开始：' : 'Ready when you are:'}
-                  </div>
-                  <ul className="space-y-3 pl-4 list-disc marker:text-[#111827]">
-                    <li>
-                      <button
-                        type="button"
-                        onClick={toggleHubLiveVoice}
-                        className="text-left hover:underline cursor-pointer"
-                      >
-                        {isZh
-                          ? '点击上方头像即可随时开启实时语音对话，边说边办事，随时打断。'
-                          : 'Tap my avatar above for instant real-time voice conversation anytime.'}
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => void handleSend(isZh ? '帮我在小浏览器里打开 GitHub，并查一下本周最热门的开源 AI 项目。' : 'Open GitHub in the mini browser and summarize top trending open-source AI projects.', 'research')}
-                        className="text-left hover:underline cursor-pointer"
-                      >
-                        {isZh
-                          ? '直接说“帮我打开网站 / 查一下最新资料”，我会在内置小浏览器里帮你查好并整理来源。'
-                          : 'Ask me to open any website or research online inside the built-in Mini Browser.'}
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => void handleSend(isZh ? '帮我做一个简洁好看的日常计划与专注番茄钟单页 HTML 工具，并用 [[CREATE_FILE:focus-planner.html]]...[[/CREATE_FILE]] 存到我的小电脑里直接预览。' : 'Build a clean daily focus timer HTML app and save it via [[CREATE_FILE:focus-planner.html]]...[[/CREATE_FILE]].', 'code')}
-                        className="text-left hover:underline cursor-pointer"
-                      >
-                        {isZh
-                          ? '需要写文档、做交互网页或跑代码时，我会直接存进内置小电脑并实时预览。'
-                          : 'Ask me to write documents, build interactive web tools, or run code in the built-in Mini Computer.'}
-                      </button>
-                    </li>
-                  </ul>
-                </div>
-              ) : (
+              {messages.length > 0 && (
                 <div className="space-y-4 pb-4">
                   {messages.map((msg) => {
                     const isUser = msg.role === 'user';
