@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 
 // TMDB 搜剧看片（正规版）：TMDB 只提供目录数据（海报/简介/选集/演员/正版平台），
-// 播放一律走站内媒体搜索命中的 YouTube/B站官方嵌入；找不到可播源时只显示正版平台信息。
+// 播放走服务端正片匹配（/api/video/playable）：只认 B站官方/YouTube官方/Internet Archive 公版，
+// 匹配不到可信正片时只显示正版平台信息，不拿垃圾视频充数。
 // 数据经本站服务端 /api/tmdb/* 代理，TMDB 密钥不下发前端。
 
 interface TmdbSummary {
@@ -74,6 +75,12 @@ interface TvmazeEpisode {
   runtime: number | null;
 }
 
+// 站内正片（服务端打分匹配后的可信源，带来源标注）
+type PlayableVideo = VideoItem & { sourceLabel?: string; matchScore?: number };
+
+// 每日推荐条目（TMDB 摘要 + 站内可播标记）
+type DailyItem = TmdbSummary & { playable?: boolean };
+
 const WATCH_REGION_LABELS: Record<string, string> = {
   JO: '约旦',
   US: '美国',
@@ -111,8 +118,8 @@ export const TmdbAttribution: React.FC<{ isZh: boolean }> = ({ isZh }) => (
     <p className="text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
       This product uses the TMDB API but is not endorsed or certified by TMDB.
       {isZh
-        ? ' 本站搜剧数据由 TMDB 提供，未获 TMDB 背书或认证；播放平台信息由 JustWatch 提供，剧集补充信息由 TVmaze 提供。'
-        : ' Watch provider data by JustWatch; episode data supplemented by TVmaze.'}
+        ? ' 本站搜剧数据由 TMDB 提供，未获 TMDB 背书或认证；播放平台信息由 JustWatch 提供，剧集补充信息由 TVmaze 提供；经典老片来自 Internet Archive 公版/CC 馆藏，站内播放均使用各平台官方嵌入播放器。'
+        : ' Watch provider data by JustWatch; episode data supplemented by TVmaze; classic films from the Internet Archive public-domain/CC collection. All playback uses official platform embeds.'}
     </p>
   </div>
 );
@@ -131,11 +138,17 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
   const [episodes, setEpisodes] = useState<TmdbEpisode[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(false);
 
-  const [playable, setPlayable] = useState<VideoItem[]>([]);
+  const [playable, setPlayable] = useState<PlayableVideo[]>([]);
   const [playableLoading, setPlayableLoading] = useState(false);
   const [playableChecked, setPlayableChecked] = useState(false);
   const [playableLabel, setPlayableLabel] = useState('');
   const playableSeqRef = useRef(0);
+
+  // 每日推荐（TMDB trending/popular 按日期轮换）与经典老片（Internet Archive 公版）
+  const [daily, setDaily] = useState<DailyItem[]>([]);
+  const [dailyDate, setDailyDate] = useState('');
+  const [dailyLoading, setDailyLoading] = useState(false);
+  const [classics, setClassics] = useState<PlayableVideo[]>([]);
 
   const [tvmazeEpisodes, setTvmazeEpisodes] = useState<TvmazeEpisode[]>([]);
   const [omdbRatings, setOmdbRatings] = useState<OmdbRatings | null>(null);
@@ -170,25 +183,35 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     [query, lang, isZh]
   );
 
+  // 正片匹配：服务端按标题/时长/官方账号打分，只回可信正片（B站官方/YouTube官方/档案馆公版）
   const lookupPlayable = useCallback(
-    async (queries: string[], label: string) => {
+    async (d: TmdbDetail, ep?: TmdbEpisode) => {
       const seq = ++playableSeqRef.current;
       setPlayableLoading(true);
       setPlayableChecked(false);
       setPlayable([]);
-      setPlayableLabel(label);
+      setPlayableLabel(
+        d.mediaType === 'tv' && ep ? `${d.title} · ${isZh ? `第${ep.episodeNumber}集` : `E${ep.episodeNumber}`}` : d.title
+      );
       try {
-        for (const q of queries) {
-          if (!q.trim()) continue;
-          const res = await fetch(
-            `/api/media/search?mediaType=video&q=${encodeURIComponent(q.trim())}&region=${region}&limit=8`
-          );
-          const data = await res.json().catch(() => ({}));
-          if (playableSeqRef.current !== seq) return;
-          if (data?.success && Array.isArray(data.videos) && data.videos.length > 0) {
-            setPlayable(data.videos);
-            break;
-          }
+        const params = new URLSearchParams({
+          title: d.title,
+          originalTitle: d.originalTitle || '',
+          year: d.year || '',
+          mediaType: d.mediaType,
+          region,
+        });
+        if (d.runtime) params.set('runtime', String(d.runtime));
+        if (d.mediaType === 'tv' && ep) {
+          params.set('season', String(season));
+          params.set('episode', String(ep.episodeNumber));
+          if (ep.runtime) params.set('episodeRuntime', String(ep.runtime));
+        }
+        const res = await fetch(`/api/video/playable?${params.toString()}`);
+        const data = await res.json().catch(() => ({}));
+        if (playableSeqRef.current !== seq) return;
+        if (data?.success && Array.isArray(data.sources)) {
+          setPlayable(data.sources);
         }
       } catch {
         // 查不到就走正版平台信息
@@ -199,7 +222,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         }
       }
     },
-    [region]
+    [region, season, isZh]
   );
 
   const openDetail = useCallback(
@@ -217,7 +240,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           const d = data.detail as TmdbDetail;
           setDetail(d);
           if (d.mediaType === 'movie') {
-            void lookupPlayable([d.title, d.originalTitle], d.title);
+            void lookupPlayable(d);
           } else if (d.seasons.length > 0) {
             setSeason(d.seasons[0].seasonNumber);
           }
@@ -358,20 +381,34 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
   const playEpisode = (ep: TmdbEpisode) => {
     if (!detail) return;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const queries = isZh
-      ? [
-          `${detail.title} 第${ep.episodeNumber}集`,
-          `${detail.title} S${pad(season)}E${pad(ep.episodeNumber)}`,
-          detail.title,
-        ]
-      : [
-          `${detail.title} S${pad(season)}E${pad(ep.episodeNumber)}`,
-          `${detail.originalTitle} S${pad(season)}E${pad(ep.episodeNumber)}`,
-          detail.title,
-        ];
-    void lookupPlayable(queries, `${detail.title} · ${isZh ? `第${ep.episodeNumber}集` : `E${ep.episodeNumber}`}`);
+    void lookupPlayable(detail, ep);
   };
+
+  // 每日推荐 + 经典老片（首页区块，未搜索时显示）
+  useEffect(() => {
+    let cancelled = false;
+    setDailyLoading(true);
+    fetch(`/api/tmdb/daily?lang=${lang}&region=${region}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        setDaily(Array.isArray(data.results) ? data.results : []);
+        setDailyDate(String(data.date || ''));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setDailyLoading(false);
+      });
+    fetch(`/api/video/classics?region=${region}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.success && Array.isArray(data.videos)) setClassics(data.videos);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, region]);
 
   const closeDetail = () => {
     playableSeqRef.current += 1;
@@ -595,11 +632,130 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         )
       )}
 
+      {/* 每日推荐（未搜索时显示；TMDB 按日期轮换，站内可播的排前面） */}
       {!showFavorites && !searched && !searching && (
-        <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-14 text-center text-sm text-[var(--color-one-text-muted)]">
-          {isZh
-            ? '输入片名搜剧：出海报、简介和选集，站内能播的直接播。'
-            : 'Search a title to see posters, synopsis and episodes.'}
+        <div className="space-y-8">
+          <div>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                {isZh ? '每日推荐' : 'Daily Picks'}
+              </h2>
+              {dailyDate && (
+                <span className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-one-text-muted)]">
+                  {dailyDate}
+                </span>
+              )}
+              {dailyLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+            </div>
+            {daily.length > 0 ? (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+                {daily.map((item) => (
+                  <button
+                    key={`daily-${item.mediaType}-${item.id}`}
+                    type="button"
+                    onClick={() => void openDetail(item)}
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded-[20px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-left shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)]"
+                  >
+                    <div className="relative aspect-[2/3] overflow-hidden bg-slate-900">
+                      {item.posterUrl ? (
+                        <img
+                          src={item.posterUrl}
+                          alt={item.title}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-500">
+                          {item.mediaType === 'tv' ? <Tv className="h-8 w-8" /> : <Clapperboard className="h-8 w-8" />}
+                        </div>
+                      )}
+                      <span className="absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                        {item.mediaType === 'tv' ? (isZh ? '剧集' : 'TV') : isZh ? '电影' : 'Movie'}
+                      </span>
+                      {item.playable && (
+                        <span className="absolute right-2 top-2 inline-flex items-center gap-0.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                          <Play className="h-2.5 w-2.5 fill-current" />
+                          {isZh ? '站内可播' : 'Watch here'}
+                        </span>
+                      )}
+                      {item.rating > 0 && (
+                        <span className="absolute bottom-2 right-2 inline-flex items-center gap-0.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 backdrop-blur-sm">
+                          <Star className="h-3 w-3 fill-current" />
+                          {item.rating.toFixed(1)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-0.5 p-3">
+                      <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-white">{item.title}</h3>
+                      <p className="text-[11px] text-[var(--color-one-text-muted)]">
+                        {item.year || '—'}
+                        {item.originalTitle && item.originalTitle !== item.title ? ` · ${item.originalTitle}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              !dailyLoading && (
+                <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-10 text-center text-sm text-[var(--color-one-text-muted)]">
+                  {isZh
+                    ? '输入片名搜剧：出海报、简介和选集，站内能播的直接播。'
+                    : 'Search a title to see posters, synopsis and episodes.'}
+                </div>
+              )
+            )}
+          </div>
+
+          {/* 经典老片：Internet Archive 公版/CC 馆藏，点开直接播 */}
+          {classics.length > 0 && (
+            <div>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  {isZh ? '经典老片' : 'Classic Films'}
+                </h2>
+                <span className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-one-text-muted)]">
+                  Internet Archive · {isZh ? '公版/CC · 站内直接播' : 'Public domain / CC'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+                {classics.map((vid) => (
+                  <button
+                    key={vid.id}
+                    type="button"
+                    onClick={() => onPlayVideo(vid)}
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded-[20px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-left shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)]"
+                  >
+                    <div className="relative aspect-[4/3] overflow-hidden bg-slate-900">
+                      <img
+                        src={vid.thumbnailUrl}
+                        alt={vid.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors group-hover:bg-black/10">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-slate-900 shadow-lg transition-transform group-hover:scale-105">
+                          <Play className="ml-0.5 h-4 w-4 fill-current" />
+                        </div>
+                      </div>
+                      {vid.duration && vid.duration !== '00:00' && (
+                        <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white backdrop-blur-sm">
+                          {vid.duration}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-0.5 p-3">
+                      <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-white">{vid.title}</h3>
+                      <p className="text-[11px] text-[var(--color-one-text-muted)]">
+                        {(vid as any).archiveYear || ''}
+                        {(vid as any).archiveLicense ? ` · ${(vid as any).archiveLicense}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -826,9 +982,11 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                             </span>
                             <span className="min-w-0">
                               <span className="block truncate text-xs font-semibold text-[var(--color-one-text)]">{vid.title}</span>
-                              <span className="mt-0.5 block text-[11px] text-[var(--color-one-text-muted)]">
-                                {vid.source || vid.providerName || ''}
-                                {vid.duration ? ` · ${vid.duration}` : ''}
+                              <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-one-text-muted)]">
+                                <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                  {vid.sourceLabel || vid.source || vid.providerName || ''}
+                                </span>
+                                {vid.duration ? <span>{vid.duration}</span> : null}
                               </span>
                             </span>
                           </button>
@@ -841,8 +999,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                             ? '点上面任意一集，找站内可播的正版源。'
                             : 'Pick an episode above to find playable sources.'
                           : isZh
-                            ? '站内暂时没有这部作品的可播源，可以去下方「在哪里看」里的正版平台看。'
-                            : 'No in-app source for this title yet. See "Where to Watch" below for official platforms.'}
+                            ? '站内暂无这部作品的可信正片（只认 B站官方、YouTube 官方与档案馆公版），可以去下方「在哪里看」里的正版平台看。'
+                            : 'No trusted in-app source for this title yet (official Bilibili/YouTube or public-domain archive only). See "Where to Watch" below.'}
                       </p>
                     ) : (
                       <p className="text-xs text-[var(--color-one-text-muted)]">

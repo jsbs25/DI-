@@ -298,3 +298,69 @@ export async function searchTmdbForAi(
   cacheSet(cacheKey, out, SEARCH_TTL_MS);
   return out;
 }
+
+// 每日推荐：trending/popular 电影+电视剧混合，以日期为种子轮换（每天不一样）。
+// 同一天内结果稳定（缓存键含日期），跨天自动换一批。
+function seededShuffle<T>(items: T[], seedText: string): T[] {
+  let seed = 2166136261;
+  for (let i = 0; i < seedText.length; i++) {
+    seed ^= seedText.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+  const rand = () => {
+    seed = Math.imul(seed ^ (seed >>> 15), 2246822519);
+    seed ^= seed >>> 13;
+    return (seed >>> 0) / 4294967296;
+  };
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export function dailySeedDate(now = new Date()): string {
+  // 以 Asia/Amman 日期为准（用户时区），保证当地零点后换一批
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Amman' }).format(now);
+}
+
+export async function getTmdbDailyRecommendations(
+  apiKey: string,
+  siteLang?: string,
+  limit = 24
+): Promise<{ date: string; results: TmdbTitleSummary[] }> {
+  const language = tmdbLanguage(siteLang);
+  const date = dailySeedDate();
+  const cacheKey = `tmdb:daily:${date}:${language}`;
+  const cached = cacheGet<{ date: string; results: TmdbTitleSummary[] }>(cacheKey);
+  if (cached) return cached;
+
+  const endpoints: Array<{ path: string; type: 'movie' | 'tv' }> = [
+    { path: '/trending/movie/week', type: 'movie' },
+    { path: '/trending/tv/week', type: 'tv' },
+    { path: '/movie/popular', type: 'movie' },
+    { path: '/tv/popular', type: 'tv' },
+  ];
+  const seen = new Set<string>();
+  const pool: TmdbTitleSummary[] = [];
+  await Promise.allSettled(
+    endpoints.map(async ({ path, type }) => {
+      const data = await tmdbFetch(apiKey, path, { language, page: '1' });
+      const rows = Array.isArray(data?.results) ? data.results : [];
+      for (const r of rows) {
+        const s = toSummary(r, type);
+        if (!s || !s.posterUrl) continue;
+        const key = `${s.mediaType}-${s.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pool.push(s);
+      }
+    })
+  );
+
+  const shuffled = seededShuffle(pool, `one-daily-${date}`);
+  const out = { date, results: shuffled.slice(0, Math.max(6, Math.min(30, limit))) };
+  cacheSet(cacheKey, out, 6 * 60 * 60 * 1000);
+  return out;
+}
