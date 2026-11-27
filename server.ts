@@ -6523,6 +6523,28 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
 });
 
 const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string; voice: string }>();
+// 实时语音健康检查：逐个试实时模型能不能连上，方便排查（不返回任何密钥）
+app.get('/api/ai/live-health', async (_req, res) => {
+  const ai = getGeminiClient();
+  if (!ai) return res.json({ success: false, hasKey: false, models: [] });
+  const candidates = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-preview-12-2025'];
+  const results: Array<{ model: string; ok: boolean; error?: string }> = [];
+  for (const model of candidates) {
+    try {
+      const session = await ai.live.connect({
+        model,
+        config: { responseModalities: ['AUDIO'] } as any,
+        callbacks: { onopen: () => {}, onmessage: () => {}, onerror: () => {}, onclose: () => {} },
+      });
+      try { session.close(); } catch {}
+      results.push({ model, ok: true });
+    } catch (err: any) {
+      results.push({ model, ok: false, error: String(err?.message || err).slice(0, 200) });
+    }
+  }
+  return res.json({ success: true, hasKey: true, models: results });
+});
+
 // 语音转文字（实时对话兜底通道）：浏览器没有听写能力时，前端录音发来这里转文字
 app.post('/api/ai/voice-turn', async (req, res) => {
   const { audioBase64, mimeType = 'audio/webm', lang = 'zh' } = req.body || {};

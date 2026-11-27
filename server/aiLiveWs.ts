@@ -961,7 +961,41 @@ export function attachAiLiveWs(
               });
               geminiSession = retrySession;
               return retrySession;
-            } catch {}
+            } catch (retryErr: any) {
+              console.error('[ai-live] fallback model failed:', String(retryErr?.message || retryErr).slice(0, 300));
+              // 再换第三个实时模型试
+              try {
+                const thirdSession = await ai.live.connect({
+                  model: 'gemini-3.1-flash-live-preview',
+                  config: liveConfig as any,
+                  callbacks: {
+                    onopen: () => {
+                      if (!isClosing) safeSend(clientWs, { type: 'ready', engine: 'gemini-3.1-flash-live-preview', voiceName: resolvedVoice, sessionMode: latestSessionMode, recalledMemoriesCount: recalledMemories.length });
+                    },
+                    onmessage: async (message: LiveServerMessage) => {
+                      if (isClosing) return;
+                      const sc = message.serverContent;
+                      if (sc?.interrupted) safeSend(clientWs, { type: 'interrupted' });
+                      if (sc?.inputTranscription?.text) safeSend(clientWs, { type: 'input_transcript', text: sc.inputTranscription.text });
+                      if (sc?.outputTranscription?.text) {
+                        const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
+                        if (cleanChunk) safeSend(clientWs, { type: 'output_transcript', text: cleanChunk });
+                      }
+                      for (const part of sc?.modelTurn?.parts ?? []) {
+                        if (part.inlineData?.data) safeSend(clientWs, { type: 'audio', data: part.inlineData.data });
+                      }
+                      if (sc?.turnComplete) safeSend(clientWs, { type: 'turn_complete' });
+                    },
+                    onerror: () => {},
+                    onclose: () => { geminiSession = null; if (!isClosing) safeSend(clientWs, { type: 'closed' }); },
+                  },
+                });
+                geminiSession = thirdSession;
+                return thirdSession;
+              } catch (thirdErr: any) {
+                console.error('[ai-live] third model failed:', String(thirdErr?.message || thirdErr).slice(0, 300));
+              }
+            }
           }
           safeSend(clientWs, {
             type: 'live_unavailable',
