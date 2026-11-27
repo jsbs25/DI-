@@ -7,10 +7,14 @@ import chengchengB64 from '../../assets/companions/chengcheng.b64.txt?raw';
 import xiaoxiaoNeutralB64 from '../../assets/companions/xiaoxiao-neutral.b64.txt?raw';
 import xiaoxiaoBlinkB64 from '../../assets/companions/xiaoxiao-blink.b64.txt?raw';
 import xiaoxiaoTalkB64 from '../../assets/companions/xiaoxiao-talk.b64.txt?raw';
+import xiaoxiaoTalkSmallB64 from '../../assets/companions/xiaoxiao-talk-small.b64.txt?raw';
+import xiaoxiaoTalkWideB64 from '../../assets/companions/xiaoxiao-talk-wide.b64.txt?raw';
 import xiaoxiaoWaveB64 from '../../assets/companions/xiaoxiao-wave.b64.txt?raw';
 import chengchengNeutralB64 from '../../assets/companions/chengcheng-neutral.b64.txt?raw';
 import chengchengBlinkB64 from '../../assets/companions/chengcheng-blink.b64.txt?raw';
 import chengchengTalkB64 from '../../assets/companions/chengcheng-talk.b64.txt?raw';
+import chengchengTalkSmallB64 from '../../assets/companions/chengcheng-talk-small.b64.txt?raw';
+import chengchengTalkWideB64 from '../../assets/companions/chengcheng-talk-wide.b64.txt?raw';
 import chengchengWaveB64 from '../../assets/companions/chengcheng-wave.b64.txt?raw';
 import xiaoxiaoWalkMidB64 from '../../assets/companions/xiaoxiao-walk-mid.b64.txt?raw';
 import chengchengWalkMidB64 from '../../assets/companions/chengcheng-walk-mid.b64.txt?raw';
@@ -33,6 +37,8 @@ import chengchengDanceBB64 from '../../assets/companions/chengcheng-dance-b.b64.
 import memberGirlNeutralB64 from '../../assets/companions/member-girl-neutral.b64.txt?raw';
 import memberGirlBlinkB64 from '../../assets/companions/member-girl-blink.b64.txt?raw';
 import memberGirlTalkB64 from '../../assets/companions/member-girl-talk.b64.txt?raw';
+import memberGirlTalkSmallB64 from '../../assets/companions/member-girl-talk-small.b64.txt?raw';
+import memberGirlTalkWideB64 from '../../assets/companions/member-girl-talk-wide.b64.txt?raw';
 import memberGirlWaveB64 from '../../assets/companions/member-girl-wave.b64.txt?raw';
 import memberGirlStudyB64 from '../../assets/companions/member-girl-study.b64.txt?raw';
 import memberGirlDanceB64 from '../../assets/companions/member-girl-dance.b64.txt?raw';
@@ -40,6 +46,8 @@ import memberGirlB64 from '../../assets/companions/member-girl.b64.txt?raw';
 import memberPandaNeutralB64 from '../../assets/companions/member-panda-neutral.b64.txt?raw';
 import memberPandaBlinkB64 from '../../assets/companions/member-panda-blink.b64.txt?raw';
 import memberPandaTalkB64 from '../../assets/companions/member-panda-talk.b64.txt?raw';
+import memberPandaTalkSmallB64 from '../../assets/companions/member-panda-talk-small.b64.txt?raw';
+import memberPandaTalkWideB64 from '../../assets/companions/member-panda-talk-wide.b64.txt?raw';
 import memberPandaWaveB64 from '../../assets/companions/member-panda-wave.b64.txt?raw';
 import memberPandaStudyB64 from '../../assets/companions/member-panda-study.b64.txt?raw';
 import memberPandaOutfitAB64 from '../../assets/companions/member-panda-outfit-a.b64.txt?raw';
@@ -69,6 +77,9 @@ export interface CompanionEdition {
     neutral: string;
     blink: string;
     talk: string;
+    // 口型四档（像 Pip 头像那样跟声音大小走）：微张 / 大张，缺省时退回 talk
+    talkSmall?: string;
+    talkWide?: string;
     wave: string;
     // 目光自由游走：不用一直盯着屏幕，可以看左/看右/看上
     lookLeft: string;
@@ -128,6 +139,8 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       neutral: png(xiaoxiaoNeutralB64),
       blink: png(xiaoxiaoBlinkB64),
       talk: png(xiaoxiaoTalkB64),
+      talkSmall: png(xiaoxiaoTalkSmallB64),
+      talkWide: png(xiaoxiaoTalkWideB64),
       wave: png(xiaoxiaoWaveB64),
       lookLeft: png(xiaoxiaoLookLeftB64),
       lookRight: png(xiaoxiaoLookRightB64),
@@ -195,6 +208,8 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       neutral: png(chengchengNeutralB64),
       blink: png(chengchengBlinkB64),
       talk: png(chengchengTalkB64),
+      talkSmall: png(chengchengTalkSmallB64),
+      talkWide: png(chengchengTalkWideB64),
       wave: png(chengchengWaveB64),
       lookLeft: png(chengchengLookLeftB64),
       lookRight: png(chengchengLookRightB64),
@@ -277,6 +292,8 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       neutral: png(memberGirlNeutralB64),
       blink: png(memberGirlBlinkB64),
       talk: png(memberGirlTalkB64),
+      talkSmall: png(memberGirlTalkSmallB64),
+      talkWide: png(memberGirlTalkWideB64),
       wave: png(memberGirlWaveB64),
       lookLeft: png(memberGirlNeutralB64),
       lookRight: png(memberGirlNeutralB64),
@@ -342,6 +359,8 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       neutral: png(memberPandaNeutralB64),
       blink: png(memberPandaBlinkB64),
       talk: png(memberPandaTalkB64),
+      talkSmall: png(memberPandaTalkSmallB64),
+      talkWide: png(memberPandaTalkWideB64),
       wave: png(memberPandaWaveB64),
       lookLeft: png(memberPandaNeutralB64),
       lookRight: png(memberPandaNeutralB64),
