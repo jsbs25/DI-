@@ -360,7 +360,7 @@ async function harvestEntry(entry: HarvestNovelEntry): Promise<Book | null> {
   };
 }
 
-let cycleIndex = 0;
+let wikisourceCooldownUntil = 0;
 
 /**
  * Prunes ancient primer clutter, promotes curated romance/modern titles,
@@ -391,15 +391,22 @@ export async function runBookHarvest(options?: { maxBackfill?: number }): Promis
     });
   }
 
-  const existingIds = new Set(store.books.map((b) => b.id));
-  const missingEntries = CURATED_MODERN_NOVELS.filter((entry) => !existingIds.has(entry.id));
+  const existingById = new Map(store.books.map((b) => [b.id, b]));
+  const missingEntries = CURATED_MODERN_NOVELS.filter((entry) => {
+    const existing = existingById.get(entry.id);
+    return !existing || !Array.isArray(existing.chapters) || existing.chapters.length === 0;
+  });
 
   if (missingEntries.length > 0) {
     const batch = missingEntries.slice(0, maxBackfill);
     const logs: string[] = [];
     for (let i = 0; i < batch.length; i++) {
       const entry = batch[i];
-      if (i > 0) await new Promise((r) => setTimeout(r, entry.kind === 'wikisource' ? 1700 : 500));
+      if (entry.kind === 'wikisource' && Date.now() < wikisourceCooldownUntil) {
+        logs.push(`${entry.title}:cooldown`);
+        continue;
+      }
+      if (i > 0) await new Promise((r) => setTimeout(r, entry.kind === 'wikisource' ? 2200 : 500));
       try {
         const book = await harvestEntry(entry);
         if (!book) {
@@ -409,23 +416,17 @@ export async function runBookHarvest(options?: { maxBackfill?: number }): Promis
         store.addBook(book);
         logs.push(`${entry.title}:${book.chapters.length}ch`);
       } catch (err: any) {
-        logs.push(`${entry.title}:err(${err?.message || err})`);
+        const msg = String(err?.message || err || '');
+        if (entry.kind === 'wikisource' && /\b429\b/.test(msg)) {
+          wikisourceCooldownUntil = Date.now() + 6 * 60 * 60 * 1000;
+          logs.push(`${entry.title}:rate-limited-deferred`);
+        } else {
+          logs.push(`${entry.title}:skipped`);
+        }
       }
     }
     return `[BookHarvest] pruned=${pruned}, backfilled ${batch.length} modern/romance novels (${logs.join(', ')})`;
   }
 
-  const entry = CURATED_MODERN_NOVELS[cycleIndex % CURATED_MODERN_NOVELS.length];
-  cycleIndex += 1;
-
-  try {
-    const book = await harvestEntry(entry);
-    if (!book) {
-      return `[BookHarvest] ${entry.title}: skipped refresh`;
-    }
-    store.addBook(book);
-    return `[BookHarvest] refreshed modern novel ${entry.title} (${book.chapters.length}ch)`;
-  } catch (err: any) {
-    return `[BookHarvest] ${entry.title} failed: ${err?.message || err}`;
-  }
+  return `[BookHarvest] catalog ready (${CURATED_MODERN_NOVELS.length} curated novels available, pruned=${pruned})`;
 }

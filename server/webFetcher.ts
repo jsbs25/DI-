@@ -49,6 +49,26 @@ export interface ExtractedPage {
 const USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 EARTH-ONE-Ingestion/1.0';
 
+const WIKIMEDIA_USER_AGENT =
+  'EarthOneLibrary/2.0 (https://github.com/jsbs25/DI-; educational-digital-library) node-fetch/20';
+
+function selectUserAgentForUrl(url: string): string {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (
+      host === 'wikimedia.org' ||
+      host.endsWith('.wikimedia.org') ||
+      host === 'wikipedia.org' ||
+      host.endsWith('.wikipedia.org') ||
+      host === 'wikisource.org' ||
+      host.endsWith('.wikisource.org')
+    ) {
+      return WIKIMEDIA_USER_AGENT;
+    }
+  } catch {}
+  return USER_AGENT;
+}
+
 const DEFAULT_TIMEOUT_MS = 9000;
 const GOOGLE_SEARCH_LOCALES = {
   en: { hl: 'en', gl: 'us' },
@@ -67,7 +87,7 @@ async function fetchText(url: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): P
   const { response: res } = await safePublicFetch(url, {
     timeoutMs,
     headers: {
-      'User-Agent': USER_AGENT,
+      'User-Agent': selectUserAgentForUrl(url),
       Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
       'Accept-Language': 'en,zh-CN;q=0.8,zh;q=0.6'
     }
