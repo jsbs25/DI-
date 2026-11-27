@@ -43,12 +43,21 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  // 视频画面挂载：对方画面 + 自己小窗（静音，只看画面不回放声音）
+  // 视频画面挂载：对方画面 + 自己小窗（静音，只看画面不回放声音）。
+  // 绑完流显式 play()：iOS Safari 在轨道后加入已绑定的流时不会自动起播，不补这一下主窗口会黑屏。
   useEffect(() => {
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = getCoupleRemoteStream();
+    const el = remoteVideoRef.current;
+    if (el) {
+      el.srcObject = getCoupleRemoteStream();
+      void el.play().catch(() => {});
+    }
   }, [voice.mediaVersion, voice.remoteVideoOn, callPhase]);
   useEffect(() => {
-    if (localVideoRef.current) localVideoRef.current.srcObject = getCoupleLocalPreviewStream();
+    const el = localVideoRef.current;
+    if (el) {
+      el.srcObject = getCoupleLocalPreviewStream();
+      void el.play().catch(() => {});
+    }
   }, [voice.mediaVersion, voice.videoOn, callPhase]);
 
   const sendPartner = useCallback(
@@ -195,7 +204,9 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
         {callPhase === 'ringing' && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2.5 ring-1 ring-pink-200">
             <span className="text-[13px] font-medium text-[#111827]">
-              {isZh ? `${partnerLabel}想跟你语音聊天` : 'Incoming voice call'}
+              {isZh
+                ? voice.incomingVideo ? `${partnerLabel}想跟你视频聊天` : `${partnerLabel}想跟你语音聊天`
+                : voice.incomingVideo ? 'Incoming video call' : 'Incoming voice call'}
             </span>
             <span className="flex gap-2">
               <button

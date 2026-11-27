@@ -15,6 +15,7 @@ type IceCandidateEntry = { seq: number; from: string; candidate: string };
 type CoupleCallRecord = {
   callId: string;
   caller: string;
+  withVideo: boolean;
   status: CoupleCallStatus;
   offer: string | null;
   offerVersion: number;
@@ -65,8 +66,9 @@ export type CoupleCallStartResult =
   | { ok: true; callId: string }
   | { ok: false; error: 'not-couple' | 'busy' | 'glare' | 'bad-offer'; callId?: string };
 
-/** 发起呼叫：保存 offer，状态 ringing。对方正在呼叫我时返回 glare（我转被叫）。 */
-export function startCoupleCall(fromMember: unknown, offerRaw: unknown): CoupleCallStartResult {
+/** 发起呼叫：保存 offer，状态 ringing。对方正在呼叫我时返回 glare（我转被叫）。
+ *  withVideo 标记这是视频电话，被叫接听时据此自动打开自己的摄像头，两边都能看到对方。 */
+export function startCoupleCall(fromMember: unknown, offerRaw: unknown, withVideoRaw?: unknown): CoupleCallStartResult {
   const from = String(fromMember || '').trim();
   if (!isFixedMember(from)) return { ok: false, error: 'not-couple' };
   const offer = cleanSignal(offerRaw, MAX_SDP_LEN);
@@ -82,6 +84,7 @@ export function startCoupleCall(fromMember: unknown, offerRaw: unknown): CoupleC
   currentCall = {
     callId: `cc_${now.toString(36)}_${(callSeq += 1)}`,
     caller: from,
+    withVideo: withVideoRaw === true,
     status: 'ringing',
     offer,
     offerVersion: 1,
@@ -167,6 +170,7 @@ export function endCoupleCall(fromMember: unknown, reasonRaw: unknown): boolean 
 export type CoupleCallStateView = {
   callId: string;
   caller: string;
+  withVideo: boolean;
   status: CoupleCallStatus;
   offer: string | null;
   offerVersion: number;
@@ -192,6 +196,7 @@ export function getCoupleCallState(memberNumber: unknown, afterSeqRaw: unknown):
   return {
     callId: currentCall.callId,
     caller: currentCall.caller,
+    withVideo: currentCall.withVideo,
     status: currentCall.status,
     offer: isCaller ? null : currentCall.offer,
     offerVersion: currentCall.offerVersion,

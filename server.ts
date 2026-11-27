@@ -7176,7 +7176,7 @@ app.get('/api/partner/pending', (req, res) => {
 // 夫妻语音通话（状态式信令：offer/answer/ICE 候选存服务器状态，可重复读不丢，
 // 任何页面原地接听；ICE 服务器含 TURN 兜底）
 app.post('/api/partner/call/start', (req, res) => {
-  const result = startCoupleCall(req.body?.memberNumber, req.body?.offer);
+  const result = startCoupleCall(req.body?.memberNumber, req.body?.offer, req.body?.withVideo);
   return res.json({ success: result.ok, ...result, iceServers: getCoupleCallIceServers() });
 });
 
