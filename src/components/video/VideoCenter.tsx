@@ -29,6 +29,7 @@ import {
   sortVideoSources,
   subscribeMediaScheduler,
 } from '../../services/media/scheduler.ts';
+import { TmdbDramaSearch } from './TmdbDramaSearch.tsx';
 
 interface VideoCenterProps {
   videos: VideoItem[];
@@ -52,6 +53,26 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
   const [videoFallbackNotice, setVideoFallbackNotice] = useState<string | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
+
+  // 搜剧看片（TMDB 目录）：后台填了密钥才出现；未配置时只有原精选目录，不报错
+  const [tmdbConfigured, setTmdbConfigured] = useState(false);
+  const [mode, setMode] = useState<'drama' | 'catalog'>('catalog');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/tmdb/status')
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.configured) {
+          setTmdbConfigured(true);
+          setMode('drama');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     void probeClientMediaConnectivity();
@@ -260,7 +281,32 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
           </div>
         </div>
 
-        {/* Search Input */}
+        {/* Mode Tabs: 搜剧看片（TMDB）/ 精选影像（原目录） */}
+        {tmdbConfigured && (
+          <div className="mt-4 inline-flex items-center rounded-full border border-slate-200 bg-white p-1 text-xs shadow-2xs dark:border-white/10 dark:bg-white/5">
+            {(
+              [
+                { id: 'drama', zh: '搜剧看片', en: 'Search & Watch' },
+                { id: 'catalog', zh: '精选影像', en: 'Curated' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                onClick={() => setMode(m.id)}
+                className={`rounded-full px-4 py-1.5 font-medium transition ${
+                  mode === m.id
+                    ? 'bg-sky-600 text-white dark:bg-white dark:text-slate-900'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                {isZh ? m.zh : m.en}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Search Input (catalog mode only; drama mode has its own search) */}
+        {mode === 'catalog' && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -298,8 +344,13 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             <span>{isZh ? '搜索影像' : 'Search Videos'}</span>
           </button>
         </div>
+        )}
       </div>
 
+      {mode === 'drama' && tmdbConfigured ? (
+        <TmdbDramaSearch lang={lang} region={effectiveRegion} onPlayVideo={openVideo} />
+      ) : (
+        <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
         {videos.map((vid) => {
           const isLiked = likedMap[vid.id] || vid.liked;
@@ -400,6 +451,8 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
         <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-sm text-[var(--color-one-text-muted)]">
           {isZh ? '暂无匹配视频内容，可尝试搜索关键词。' : 'No videos matched your query.'}
         </div>
+      )}
+        </>
       )}
 
       {selectedVideo && (
