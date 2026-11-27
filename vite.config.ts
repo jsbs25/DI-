@@ -96,10 +96,23 @@ export default defineConfig(() => {
                 cleanupOutdatedCaches: true,
                 skipWaiting: true,
                 clientsClaim: true,
-                maximumFileSizeToCacheInBytes: 26 * 1024 * 1024,
+                // 预缓存瘦身（2026-11-27）：伙伴图/书图/品牌图不再进预缓存（此前 39MB），
+                // 只预缓存应用外壳（JS/CSS/HTML/图标），图片走运行时 CacheFirst 按需缓存。
+                maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+                globIgnores: ['companions/**', 'assets/**/*.jpg', 'assets/**/*.png', 'brand-identity/**'],
                 navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
-                runtimeCaching: [],
+                runtimeCaching: [
+                  {
+                    urlPattern: /\.(?:png|jpg|jpeg|svg|webp)$/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'one-images',
+                      expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                      cacheableResponse: { statuses: [0, 200] },
+                    },
+                  },
+                ],
               },
               devOptions: {
                 enabled: false,

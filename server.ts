@@ -158,6 +158,7 @@ import {
   sendPartnerDelivery,
   takePartnerDeliveries,
   detectPartnerShareIntent,
+  isFixedMember,
 } from './server/partnerPresence.ts';
 import {
   startCoupleCall,
@@ -316,6 +317,18 @@ function getSessionUser(req: express.Request) {
 
 function getAuthUser(req: express.Request) {
   return getSessionUser(req);
+}
+
+// 夫妻通道鉴权：必须已登录，且会话会员编号为固定账号 00001/00002；编号一律以会话为准，
+// 不接受客户端自报 memberNumber（防冒充夫妻账号读对方活动/传话/接管通话信令）。
+function requireFixedMemberNumber(req: express.Request, res: express.Response): string | null {
+  const user = getAuthUser(req) as any;
+  const mn = String(user?.memberNumber || user?.earthId || '').trim();
+  if (!user || !isFixedMember(mn)) {
+    res.status(401).json({ success: false, error: 'Unauthorized' });
+    return null;
+  }
+  return mn;
 }
 
 function isPlaceholderAppUrl(value: string | undefined | null): boolean {
@@ -987,10 +1000,7 @@ app.post('/api/boss/wechat-contact', async (req, res) => {
   return res.json({ success: true, qr: updated.qr, wechatId: updated.wechatId });
 });
 
-app.get('/api/key-applications/payment-qrs', (req, res) => {
-  const qrs = store.paymentQrConfig();
-  res.json({ success: true, wechat: qrs.wechat || '', alipay: qrs.alipay || '', autoConfirm: Boolean(store.payNotifyKey()) });
-});
+// 收款码公开取图接口已关闭（用户定版 2026-11-27：全站无收款码，申请走加微信线下付款）。
 
 // 申请人扫码付款后点「我已付款」（个人码无回调，Boss 后台人工核对确认）。
 app.post('/api/key-applications/paid', async (req, res) => {
@@ -1140,77 +1150,8 @@ app.post('/api/boss/pay-notify-settings', async (req, res) => {
   return res.json({ success: true, configured: updated.configured });
 });
 
-// 自动到账回调（兼容易支付 / V免签协议）：验签通过后按订单号（申请编号）精确匹配，
-// 否则按金额匹配唯一一笔待处理申请自动发码；多笔同额不乱发，打标注留 Boss 人工处理。
-// 未在 Boss 后台配置验签密钥时本接口不生效。个人码本身无回调，需配合到账监听端使用。
-const handlePayNotify = async (req: any, res: any) => {
-  const key = store.payNotifyKey();
-  if (!key) return res.status(200).send('fail');
-  const params: Record<string, string> = {};
-  const src = { ...(req.query || {}), ...(req.body || {}) };
-  for (const [k, v] of Object.entries(src)) params[k] = String(v ?? '');
-  const sign = String(params.sign || '').toLowerCase();
-  if (!sign) return res.status(200).send('fail');
-
-  let provider = '';
-  let orderNo = '';
-  let amountYuan = NaN;
-  let tradeRef = '';
-  if (params.payId !== undefined) {
-    // V免签：sign = md5(payId + param + type + price + reallyPrice + key)
-    provider = 'vmq';
-    const expect = createHash('md5')
-      .update(`${params.payId || ''}${params.param || ''}${params.type || ''}${params.price || ''}${params.reallyPrice || ''}${key}`)
-      .digest('hex');
-    if (expect !== sign) return res.status(200).send('fail');
-    orderNo = String(params.param || '').trim();
-    amountYuan = parseFloat(String(params.reallyPrice || params.price || ''));
-    tradeRef = String(params.payId || '');
-  } else if (params.pid !== undefined || params.trade_status !== undefined) {
-    // 易支付：参数（除 sign/sign_type/空值）按键排序拼 k=v&... + key 后 MD5
-    provider = 'epay';
-    const joined = Object.keys(params)
-      .filter((k) => k !== 'sign' && k !== 'sign_type' && params[k] !== '')
-      .sort()
-      .map((k) => `${k}=${params[k]}`)
-      .join('&');
-    const expect = createHash('md5').update(`${joined}${key}`).digest('hex');
-    if (expect !== sign) return res.status(200).send('fail');
-    if (params.trade_status && params.trade_status !== 'TRADE_SUCCESS') return res.status(200).send('success');
-    orderNo = String(params.out_trade_no || '').trim();
-    amountYuan = parseFloat(String(params.money || ''));
-    tradeRef = String(params.trade_no || '');
-  } else {
-    return res.status(200).send('fail');
-  }
-
-  await store.mutate(async () => {
-    let target: KeyApplicationRecord | undefined;
-    if (orderNo) {
-      target = store.listKeyApplications().find(
-        (a) => a.claimCode.toUpperCase() === orderNo.toUpperCase() && (a.status === 'pending' || a.status === 'paid'),
-      );
-    }
-    if (!target) {
-      const matches = store.matchKeyApplicationsByAmount(amountYuan);
-      if (matches.length === 1) {
-        target = matches[0];
-      } else if (matches.length > 1) {
-        store.noteKeyApplications(matches.map((a) => a.id), `自动回调到账 ¥${amountYuan}，同额待处理有多笔，需人工确认`);
-        store.addAudit(undefined, 'pay_notify_ambiguous', `provider=${provider} amount=${amountYuan} matches=${matches.length}`, req.ip);
-      } else {
-        store.addAudit(undefined, 'pay_notify_unmatched', `provider=${provider} amount=${amountYuan} order=${orderNo || '-'}`, req.ip);
-      }
-    }
-    if (target) {
-      store.confirmKeyApplicationPayment(target.id, 'webhook', { paymentProvider: provider, paymentRef: tradeRef });
-      store.addAudit(undefined, 'pay_notify_confirmed', `provider=${provider} claim=${target.claimCode} amount=${amountYuan}`, req.ip);
-    }
-  });
-  return res.status(200).send('success');
-};
-app.get('/api/payments/notify', handlePayNotify);
-app.post('/api/payments/notify', handlePayNotify);
+// （易支付/V免签自动到账回调处理函数已删除，见下方说明。）
+// 易支付/V免签自动到账回调已关闭（用户定版 2026-11-27：自动回调搁置，Boss 后台人工确认发码）。
 
 // 支付回调预留位：将来接 Lemon Squeezy/Gumroad 等代收平台时走这里验签后调用 confirmKeyApplicationPayment。
 app.post('/api/payments/webhook', (req, res) => {
@@ -1248,10 +1189,7 @@ app.get('/api/boss/fish-voice', (req, res) => {
   res.json({ success: true, settings: store.getFishVoiceSettingsMasked() });
 });
 
-// 首页点价格时才取收款码（不直接挂在页面上）
-app.get('/api/site/pay-qr', (req, res) => {
-  res.json({ success: true, qrDataUrl: store.paySettings.qrDataUrl || '' });
-});
+// 收款码公开取图接口已关闭（用户定版 2026-11-27：全站无收款码，申请走加微信线下付款）。
 
 app.get('/api/boss/pay-qr', (req, res) => {
   const boss = requireBossUser(req, res);
@@ -7628,53 +7566,72 @@ app.get('/api/browser/youtube-search', async (req, res) => {
 
 // 夫妻定制款互相感知：固定账号客户端上报当前活动（仅 00001/00002 生效）
 // 上报响应顺带带回待送达的互叫/分享消息，对方伙伴会出声询问是否接受
+// 鉴权：必须登录且会话为固定账号，编号以会话为准（requireFixedMemberNumber）
 app.post('/api/presence/report', (req, res) => {
-  const ok = reportPartnerPresence(req.body?.memberNumber, req.body?.activity, req.body?.detail);
-  const deliveries = takePartnerDeliveries(req.body?.memberNumber);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const ok = reportPartnerPresence(mn, req.body?.activity, req.body?.detail);
+  const deliveries = takePartnerDeliveries(mn);
   return res.json({ success: true, recorded: ok, deliveries });
 });
 
 // 夫妻互叫 + 互动分享：发送方把叫人/书/歌/页面/留言放进传话通道（仅 00001/00002）
 app.post('/api/partner/send', (req, res) => {
-  const result = sendPartnerDelivery(req.body?.memberNumber, req.body || {});
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const result = sendPartnerDelivery(mn, req.body || {});
   return res.json({ success: result.ok, ...result });
 });
 
 // 接收方轮询待送达消息（取走即清）
 app.get('/api/partner/pending', (req, res) => {
-  const deliveries = takePartnerDeliveries(req.query?.memberNumber);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const deliveries = takePartnerDeliveries(mn);
   return res.json({ success: true, deliveries });
 });
 
 // 夫妻语音通话（状态式信令：offer/answer/ICE 候选存服务器状态，可重复读不丢，
 // 任何页面原地接听；ICE 服务器含 TURN 兜底）
 app.post('/api/partner/call/start', (req, res) => {
-  const result = startCoupleCall(req.body?.memberNumber, req.body?.offer, req.body?.withVideo);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const result = startCoupleCall(mn, req.body?.offer, req.body?.withVideo);
   return res.json({ success: result.ok, ...result, iceServers: getCoupleCallIceServers() });
 });
 
 app.post('/api/partner/call/offer', (req, res) => {
-  const ok = updateCoupleCallOffer(req.body?.memberNumber, req.body?.offer);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const ok = updateCoupleCallOffer(mn, req.body?.offer);
   return res.json({ success: ok });
 });
 
 app.post('/api/partner/call/answer', (req, res) => {
-  const ok = answerCoupleCall(req.body?.memberNumber, req.body?.answer);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const ok = answerCoupleCall(mn, req.body?.answer);
   return res.json({ success: ok });
 });
 
 app.post('/api/partner/call/candidate', (req, res) => {
-  const ok = addCoupleCallCandidate(req.body?.memberNumber, req.body?.candidate);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const ok = addCoupleCallCandidate(mn, req.body?.candidate);
   return res.json({ success: ok });
 });
 
 app.post('/api/partner/call/end', (req, res) => {
-  const ok = endCoupleCall(req.body?.memberNumber, req.body?.reason);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const ok = endCoupleCall(mn, req.body?.reason);
   return res.json({ success: ok });
 });
 
 app.get('/api/partner/call/state', (req, res) => {
-  const call = getCoupleCallState(req.query?.memberNumber, req.query?.afterSeq);
+  const mn = requireFixedMemberNumber(req, res);
+  if (!mn) return;
+  const call = getCoupleCallState(mn, req.query?.afterSeq);
   return res.json({ success: true, call, iceServers: getCoupleCallIceServers() });
 });
 
@@ -7786,46 +7743,10 @@ app.get('/api/ai/tts', async (req, res) => {
     return res.send(cached);
   }
 
-  // 优先用 Fish 浑厚男声（用户选定的自然声音），失败才回退百度/有道/Google 机械合成
-  const fishCfgGet = store.fishVoiceConfig();
-  if (fishCfgGet.apiKey && fishCfgGet.voiceId) {
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
-      const fishRes = await fetch('https://api.fish.audio/v1/tts', {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: { Authorization: `Bearer ${fishCfgGet.apiKey}`, model: 's2.1-pro-free', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: cleanText, format: 'mp3', reference_id: fishCfgGet.voiceId, latency: 'normal', temperature: 0.5, top_p: 0.6 }),
-      }).finally(() => clearTimeout(timer));
-      if (fishRes.ok) {
-        const buf = Buffer.from(await fishRes.arrayBuffer());
-        if (buf.length > 400) {
-          if (ttsAudioCache.size >= 220) {
-            const oldestKey = ttsAudioCache.keys().next().value;
-            if (oldestKey) ttsAudioCache.delete(oldestKey);
-          }
-          ttsAudioCache.set(cacheKey, buf);
-          res.setHeader('Content-Type', 'audio/mpeg');
-          res.setHeader('Cache-Control', 'public, max-age=3600');
-          return res.send(buf);
-        }
-      }
-    } catch {}
-  }
-
-  const providers =
-    langParam === 'zh'
-      ? [
-          `https://fanyi.baidu.com/gettts?lan=zh&text=${encodeURIComponent(cleanText)}&spd=${spdNum}&source=web`,
-          `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(cleanText)}&le=zh`,
-          `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=zh-CN&client=tw-ob&ttsspeed=1`,
-        ]
-      : [
-          `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=en&client=tw-ob&ttsspeed=1`,
-          `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(cleanText)}&type=2`,
-          `https://fanyi.baidu.com/gettts?lan=en&text=${encodeURIComponent(cleanText)}&spd=${spdNum}&source=web`,
-        ];
+  // 用户定版（2026-11-27）：全站声音只用谷歌声音，Fish 克隆音与百度/有道机械音停用
+  const providers = [
+    `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${langParam === 'zh' ? 'zh-CN' : 'en'}&client=tw-ob&ttsspeed=1`,
+  ];
 
   for (const url of providers) {
     const ctrl = new AbortController();
@@ -7835,11 +7756,7 @@ app.get('/api/ai/tts', async (req, res) => {
         signal: ctrl.signal,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
-          Referer: url.includes('baidu')
-            ? 'https://fanyi.baidu.com/'
-            : url.includes('youdao')
-              ? 'https://dict.youdao.com/'
-              : 'https://translate.google.com/',
+          Referer: 'https://translate.google.com/',
         },
       });
       if (!upstream.ok) continue;
@@ -9932,8 +9849,8 @@ async function startServer() {
   attachMessengerWs(wss as any);
   const aiLiveWss = new WebSocketServer({ noServer: true });
   attachAiLiveWs(aiLiveWss as any, (wsReq) => {
-    const u = getAuthUser(wsReq as any);
-    return u ? { id: u.id, name: u.displayName || u.username } : undefined;
+    const u = getAuthUser(wsReq as any) as any;
+    return u ? { id: u.id, name: u.displayName || u.username, memberNumber: String(u.memberNumber || u.earthId || '') } : undefined;
   });
 
   httpServer.on('upgrade', (request, socket, head) => {

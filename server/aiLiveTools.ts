@@ -124,21 +124,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'open_game',
-    description:
-      'Open Mars Game Center (火星游戏中心) and optionally launch a specific mini-game directly.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        game: {
-          type: Type.STRING,
-          description: 'Game ID: flight (太空飞行), gravity (引力沙盒), chess (国际象棋), gomoku (五子棋), trivia (全球知识问答).',
-        },
-      },
-      required: ['game'],
-    },
-  },
-  {
     name: 'control_earth_globe',
     description:
       'Fly the 3D Earth camera to any city/landmark coordinates, toggle immersive mode, open the Command Palette (Cmd+K), or replay the cinematic intro.',
@@ -172,13 +157,13 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'browser_and_search',
     description:
-      'Open the built-in web browser to search or visit a URL, OR trigger global search across the site.',
+      'Open the built-in web browser (in-site mini browser) to search or visit a URL.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         mode: {
           type: Type.STRING,
-          description: 'One of: browser_url_or_search, global_search',
+          description: 'One of: browser_url_or_search',
         },
         query: {
           type: Type.STRING,
@@ -232,30 +217,18 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'social_and_community',
     description:
-      'Publish posts/articles, filter feed by country, join communities, open library/knowledge nodes, or open profile/auth/security/privacy controls.',
+      'Open a library book, or open profile/auth/security/privacy controls.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         action: {
           type: Type.STRING,
           description:
-            'One of: create_post, filter_country, create_article, join_community, open_book, open_knowledge, open_profile, open_auth, open_security, toggle_location_privacy',
-        },
-        content: {
-          type: Type.STRING,
-          description: 'Post or article content.',
-        },
-        title: {
-          type: Type.STRING,
-          description: 'Article title if creating an article.',
-        },
-        category: {
-          type: Type.STRING,
-          description: 'Category for post/article (e.g. thought, culture, tech, nature, art).',
+            'One of: open_book, open_profile, open_auth, open_security, toggle_location_privacy',
         },
         targetId: {
           type: Type.STRING,
-          description: 'Community ID, book ID, knowledge node ID, or country code.',
+          description: 'Book ID when action is open_book.',
         },
       },
       required: ['action'],
@@ -656,7 +629,7 @@ INSTANT INTERRUPTION & ATTENTIVE LISTENING:
 
 ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - CRITICAL: Distinguish REAL ACTION COMMANDS ("放首歌", "去图书馆", "切换深色模式", "帮我点开...") from QUESTIONS / DISCUSSIONS ("多邻国是什么", "宇宙引擎怎么用", "我想做一个..."). NEVER invoke navigation or media tools during pure Q&A or discussion.
-- When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`control_music_player\`, \`watch_cinema_video\`, \`open_book_action\`, \`open_game\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
+- When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`control_music_player\`, \`watch_cinema_video\`, \`open_book_action\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
 - WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
 - YOU CAN GO ONLINE: You have built-in web research ability — you can search the web, open pages and read them, and the process shows in a small browser box inside the AI Centre chat. NEVER say you cannot open a browser, cannot go online, cannot control the browser, or that you are "just a language model". If the user asks where you looked something up, answer: in the small browser box right here in the AI Centre, and name the sources you used. If research results are provided to you in the conversation, answer from them directly.
 - OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. YouTube is built into the mini browser: when the user wants YouTube or to find a video, open the YouTube search page / search for it and the video list appears inside the mini browser; tapping a video plays it right there — never send the user to a new window for YouTube. A few other big sites (Google, Facebook, etc.) block embedding and show blank; if the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer: let you read/summarize the page right inside the mini browser, or search for what they want instead.

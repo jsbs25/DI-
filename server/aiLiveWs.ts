@@ -52,6 +52,8 @@ import {
 export interface AiLiveUserIdentity {
   id: string;
   name?: string;
+  // 会话会员编号（服务端从登录会话解析，夫妻工具以此为准，不信客户端自报）
+  memberNumber?: string;
 }
 
 interface WsIncomingMessage {
@@ -142,7 +144,8 @@ export function attachAiLiveWs(
     let latestTutorLang = 'ar';
     let latestTutorScenario = '日常轻松聊天';
     let latestTutorLevel: 'beginner' | 'intermediate' | 'advanced' = 'intermediate';
-    let latestMemberNumber = '';
+    // 夫妻工具身份只认登录会话编号，忽略客户端消息里自报的 memberNumber（防冒充）
+    let latestMemberNumber = String(authUser?.memberNumber || '').trim();
     let latestContext: LivePageContextSummary | string | null = null;
     let connectingPromise: Promise<Session | null> | null = null;
     const pendingToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1296,7 +1299,7 @@ export function attachAiLiveWs(
           latestTutorLevel = msg.tutorLevel;
         }
         if (msg.profileKey && !authUser?.id) urlProfileKey = msg.profileKey.trim().slice(0, 64);
-        if (typeof msg.memberNumber === 'string') latestMemberNumber = msg.memberNumber.trim().slice(0, 16);
+        // 不再接受客户端自报 memberNumber：latestMemberNumber 只来自登录会话（见连接初始化）
         if (msg.pageContext) latestContext = msg.pageContext;
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;
