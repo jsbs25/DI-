@@ -490,12 +490,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [emotionReason, setEmotionReason] = useState('');
 
   const [voiceName, setVoiceName] = useState<string>(() => {
+    // 声音性别跟伙伴走：女生伙伴用女声、男生伙伴用男声（晓晓 Zephyr / 成成 Puck / 奶团 Zephyr / 胖达 Puck）。
+    // 伙伴自带声音优先于旧的全局偏好，避免女伙伴顶着低沉男声；声线设置里仍可手动改。
+    if (companionEdition?.voiceName) return companionEdition.voiceName;
     try {
       const saved = localStorage.getItem(VOICE_PREF_KEY);
       if (saved && VOICE_OPTIONS.some((v) => v.id === saved)) return saved;
     } catch {}
-    // 定制款会员默认用其形象的声音（晓晓 Zephyr / 成成 Puck），仍可在声线设置里改
-    return companionEdition?.voiceName || 'Kore';
+    return 'Kore';
   });
 
   // 切换伙伴（奶团/胖达/晓晓/成成）时，实时对话声音跟着换成该伙伴的声音
@@ -2894,7 +2896,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} mouthLevel={voiceActive ? energySnapshot.output : undefined} />
                   </button>
                 ) : (
                   <button

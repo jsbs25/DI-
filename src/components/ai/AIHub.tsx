@@ -1651,6 +1651,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           : 'idle'
                   }
                   behavior={isLoading || livePhase === 'thinking' || (workPanel && !workPanel.done) ? 'studying' : 'normal'}
+                  mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                 />
               </div>
 

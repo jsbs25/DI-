@@ -18,6 +18,8 @@ interface CompanionAvatarProps {
   frameless?: boolean;
   // 像真人一样的行为：真走路（迈步帧）、坐着用笔记本电脑学习、听歌跳舞
   behavior?: CompanionBehavior;
+  // 实时语音输出能量 0~1：说话时口型跟着声音走——有声张嘴、无声闭嘴，一个字一个字对
+  mouthLevel?: number;
 }
 
 type FaceFrame = 'neutral' | 'blink' | 'talk' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
@@ -36,7 +38,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   srcOverride,
   frameless = false,
   behavior = 'normal',
+  mouthLevel,
 }) => {
+  const mouthLevelRef = useRef(0);
+  mouthLevelRef.current = mouthLevel ?? 0;
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
@@ -122,27 +127,30 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
     if (speaking) {
-      // 说话：嘴巴开合节奏有快有慢，偶尔停顿分句，说话时也会自然眨眼
+      // 说话口型：有实时声音能量时跟着声音走（有声张嘴、无声闭嘴，一个字一个字对）；
+      // 没有能量数据时（朗读等）用自然开合节奏兜底。眨眼放慢，像真人。
       let open = false;
       let blinking = false;
       const tick = () => {
         if (blinking) {
           setFace('blink');
+        } else if (mouthLevel !== undefined) {
+          setFace(mouthLevelRef.current > 0.07 ? 'talk' : 'neutral');
         } else {
           open = !open;
           setFace(open ? 'talk' : 'neutral');
         }
-        const pause = !open && Math.random() < 0.14;
-        later(tick, pause ? rand(320, 560) : rand(95, 240));
+        const pause = mouthLevel === undefined && !open && Math.random() < 0.14;
+        later(tick, mouthLevel !== undefined ? 80 : pause ? rand(320, 560) : rand(95, 240));
       };
       tick();
       const speakBlink = () => {
         later(() => {
           blinking = true;
           setFace('blink');
-          later(() => { blinking = false; }, 130);
+          later(() => { blinking = false; }, 150);
           speakBlink();
-        }, rand(2400, 5200));
+        }, rand(3600, 7200));
       };
       speakBlink();
     } else {
@@ -159,13 +167,13 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         later(() => {
           if (faceRef.current === 'neutral') {
             blinkOnce(() => {
-              if (Math.random() < 0.25) {
-                later(() => { if (faceRef.current === 'neutral') blinkOnce(); }, 110);
+              if (Math.random() < 0.12) {
+                later(() => { if (faceRef.current === 'neutral') blinkOnce(); }, 130);
               }
             });
           }
           blinkLoop();
-        }, rand(2200, 5200));
+        }, rand(3600, 7200));
       };
       blinkLoop();
       // 调皮眨眼吐舌
@@ -222,7 +230,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       alive = false;
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [layered, speaking, edition.id]);
+  }, [layered, speaking, edition.id, mouthLevel !== undefined]);
 
   const animClass = behaviorActive
     ? behavior === 'dancing'
