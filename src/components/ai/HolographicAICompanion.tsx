@@ -1062,32 +1062,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       pauseMusicForVoice(false);
       setPhase('speaking');
 
-      const speakUttAndWait = (phraseText: string): Promise<boolean> =>
-        new Promise((resolve) => {
-          if (mySeq !== speakSeqRef.current || mutedOutputRef.current || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-            resolve(false);
-            return;
-          }
-          try {
-            window.speechSynthesis.cancel();
-            const utt = new SpeechSynthesisUtterance(phraseText);
-            utt.lang = isZh ? 'zh-CN' : 'en-US';
-            utt.volume = 0.85;
-            utt.rate = 1.0;
-            utt.pitch = 1.0;
-            let settled = false;
-            const done = (ok: boolean) => {
-              if (settled) return;
-              settled = true;
-              resolve(ok);
-            };
-            utt.onend = () => done(true);
-            utt.onerror = () => done(false);
-            window.speechSynthesis.speak(utt);
-          } catch {
-            resolve(false);
-          }
-        });
+      // 用户定版（2026-11-27）：全站只用谷歌声音，浏览器机械合成音兜底已移除（取不到声音就不出声）
+      const speakUttAndWait = (_phraseText: string): Promise<boolean> => Promise.resolve(false);
 
       const finishAll = () => {
         if (mySeq === speakSeqRef.current) {

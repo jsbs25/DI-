@@ -230,41 +230,12 @@ const WORLD_BCP_MAP: Record<string, string> = {
   it: 'it-IT',
 };
 
-function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, resolvedLang: string, seq: number) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-    opts.onEnd?.();
-    return;
-  }
+function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, _resolvedLang: string, seq: number) {
+  // 用户定版（2026-11-27）：全站只用谷歌声音，浏览器机械合成音兜底已移除。
+  // 谷歌声音取不到时直接结束（触发 onError/onEnd 让界面状态正常收尾），不播机械音。
   if (seq !== activePlaySeq) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(opts.text);
-    const targetBcp = WORLD_BCP_MAP[resolvedLang] || 'en-US';
-    utt.lang = targetBcp;
-    utt.rate = typeof opts.rate === 'number' ? Math.max(0.65, Math.min(1.4, opts.rate)) : resolvedLang === 'ar' ? 0.9 : 0.96;
-    const voices = window.speechSynthesis.getVoices();
-    const prefix = targetBcp.slice(0, 2);
-    const preferred =
-      voices.find((v) => v.lang.toLowerCase().startsWith(prefix) && /natural|neural|google|samantha|mei|ting|maged/i.test(v.name)) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
-    if (preferred) utt.voice = preferred;
-    utt.onstart = () => {
-      if (seq === activePlaySeq) opts.onStart?.();
-    };
-    utt.onend = () => {
-      if (seq === activePlaySeq) opts.onEnd?.();
-    };
-    utt.onerror = () => {
-      if (seq === activePlaySeq) {
-        opts.onError?.();
-        opts.onEnd?.();
-      }
-    };
-    window.speechSynthesis.speak(utt);
-  } catch {
-    opts.onError?.();
-    opts.onEnd?.();
-  }
+  opts.onError?.();
+  opts.onEnd?.();
 }
 
 export function stopExpressiveSpeech(): void {
