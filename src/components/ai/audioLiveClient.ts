@@ -200,10 +200,11 @@ export class AudioLiveClient {
       const assistantPlaying = this.isPlayingOutput() || this.isAssistantOutputting;
       let bargeTriggered = false;
 
-      // Sensitive barge-in tuned for normal/gentle voice with hardware AEC enabled:
-      // triggers in 64ms on clear speech (> 0.036) or 128ms on soft speech (> 0.022 / 2.2x floor).
-      const softThreshold = Math.max(0.022, this.noiseFloor * 2.2);
-      const instantThreshold = Math.max(0.036, this.noiseFloor * 3.1);
+      // Barge-in thresholds deliberately strict: on phone speakers the AI's own
+      // voice leaks into the mic and used to trigger false barge-ins, making the
+      // AI hear itself and self-answer. Real close speech is much louder.
+      const softThreshold = Math.max(0.05, this.noiseFloor * 3.5);
+      const instantThreshold = Math.max(0.085, this.noiseFloor * 5);
 
       if (assistantPlaying) {
         this.preRollFrames.push(b64);
@@ -213,7 +214,7 @@ export class AudioLiveClient {
 
         if (rms > softThreshold) {
           this.consecutiveSpeechFrames += rms > instantThreshold ? 2 : 1;
-          if (this.consecutiveSpeechFrames >= 2 && nowTs - this.lastBargeInAt > 240) {
+          if (this.consecutiveSpeechFrames >= 3 && nowTs - this.lastBargeInAt > 400) {
             this.lastBargeInAt = nowTs;
             this.consecutiveSpeechFrames = 0;
             this.flushOutput();
@@ -239,8 +240,26 @@ export class AudioLiveClient {
       }
 
       if (!assistantPlaying) {
-        this.preRollFrames = [];
-        if (nowTs >= this.echoSuppressUntil || rms > softThreshold) {
+        if (nowTs < this.echoSuppressUntil) {
+          // AI 刚说完的回声抑制期：先缓冲不上送，防止麦克风把 AI 自己的尾音
+          // 当成用户说话发回服务器（自问自答）。用户真开口时把缓冲一起补发，不丢字。
+          this.preRollFrames.push(b64);
+          if (this.preRollFrames.length > 12) {
+            this.preRollFrames.shift();
+          }
+        } else if (this.preRollFrames.length > 0) {
+          if (rms > softThreshold) {
+            const buffered = this.preRollFrames;
+            this.preRollFrames = [];
+            for (const frame of buffered) {
+              callbacks.onMicPcmBase64(frame);
+            }
+            callbacks.onMicPcmBase64(b64);
+          } else {
+            this.preRollFrames = [];
+            callbacks.onMicPcmBase64(b64);
+          }
+        } else {
           callbacks.onMicPcmBase64(b64);
         }
       }
@@ -298,7 +317,7 @@ export class AudioLiveClient {
     src.onended = () => {
       this.activeSources.delete(src);
       if (this.activeSources.size === 0 && !this.isAssistantOutputting) {
-        this.echoSuppressUntil = Date.now() + 200;
+        this.echoSuppressUntil = Date.now() + 800;
         this.onOutputIdleCallback?.();
       }
       try {
