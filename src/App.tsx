@@ -119,7 +119,10 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   // 001/002 专属：拥有爱情的主界面（普通会员没有）
   const loveEdition = getCompanionEdition(currentUser?.memberNumber);
-  const isWifePinkTheme = loveEdition?.id === 'chengcheng';
+  // 002 粉色范围定版：只有庭院主页（globe）的文字/界面是粉色；
+  // 建筑原色、顶栏原色、点进功能页后全部恢复原来的颜色。
+  // 粉色跟账号走（妻子 002），不跟伴侣形象走。
+  const isWifePinkTheme = currentUser?.memberNumber === '00002' && currentTab === 'globe';
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('pink-theme', isWifePinkTheme);
@@ -133,7 +136,7 @@ export default function App() {
     return () => {
       root.classList.remove('pink-theme');
     };
-  }, [isWifePinkTheme, theme]);
+  }, [isWifePinkTheme, theme, currentTab]);
   const [nodes, setNodes] = useState<GlobeUserNode[]>([]);
   const [countries, setCountries] = useState<GlobeCountryStat[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -377,7 +380,16 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ memberNumber: mn, activity: activityMap[currentTab] || '在网站里', detail }),
-      }).catch(() => {});
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          // 夫妻互叫/分享：对方传来的消息交给悬浮伙伴出声询问
+          const deliveries = Array.isArray(data?.deliveries) ? data.deliveries : [];
+          for (const d of deliveries) {
+            window.dispatchEvent(new CustomEvent('one-partner-delivery', { detail: d }));
+          }
+        })
+        .catch(() => {});
     };
     const onDetail = (e: Event) => {
       const d = (e as CustomEvent).detail;
@@ -844,6 +856,7 @@ export default function App() {
         collapsed={showGlobeTools ? false : true}
         onToggleCollapsed={() => setShowGlobeTools((v) => !v)}
         hidden={!showDesktopSidebar}
+        wifeNames={currentUser?.memberNumber === '00002'}
       />
 
       <div className={showDesktopSidebar ? 'lg:pl-[72px]' : ''}>
@@ -994,7 +1007,7 @@ export default function App() {
         </div>
       )}
 
-      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} />
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} wifeNames={currentUser?.memberNumber === '00002'} />
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
@@ -1035,7 +1048,7 @@ export default function App() {
         {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} />}
 
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
-        {currentTab === 'venus' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} /></div>}
+        {currentTab === 'venus' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (

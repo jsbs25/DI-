@@ -34,7 +34,7 @@ import {
   formatPageContextForModel,
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
-import { getPartnerPresence } from './partnerPresence.ts';
+import { getPartnerPresence, sendPartnerDelivery } from './partnerPresence.ts';
 import { answerWithLiveKnowledge } from './liveKnowledge.ts';
 import { fetchAndExtract, searchWebProviders } from './webFetcher.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
@@ -601,6 +601,21 @@ export function attachAiLiveWs(
                       id: call.id,
                       name,
                       response: { ok: presence.ok, partnerLabel: presence.partnerLabel, status: presence.status, online: presence.online },
+                    });
+                  } else if (name === 'send_to_partner') {
+                    const sent = sendPartnerDelivery(latestMemberNumber, {
+                      kind: args.kind,
+                      text: args.text,
+                      bookId: args.bookId,
+                      bookTitle: args.bookTitle,
+                      songTitle: args.songTitle,
+                      songArtist: args.songArtist,
+                      tab: args.tab,
+                    });
+                    immediateResponses.push({
+                      id: call.id,
+                      name,
+                      response: { ok: sent.ok, partnerOnline: sent.partnerOnline, partnerLabel: sent.partnerLabel, status: sent.status },
                     });
                   } else if (name === 'set_companion_emotion') {
                     safeSend(clientWs, {

@@ -148,7 +148,12 @@ import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, bro
 import { getSystemHealthSnapshot, startEventLoopMonitor } from './server/systemHealth.ts';
 import { gzipSync } from 'node:zlib';
 import { attachAiLiveWs } from './server/aiLiveWs.ts';
-import { reportPresence as reportPartnerPresence } from './server/partnerPresence.ts';
+import {
+  reportPresence as reportPartnerPresence,
+  sendPartnerDelivery,
+  takePartnerDeliveries,
+  detectPartnerShareIntent,
+} from './server/partnerPresence.ts';
 import { addCall, getCallById, listCallsForUser, ensureCallsArray } from './server/calls/index.ts';
 import { createCallRecord, acceptCall as acceptCallRecord, rejectCall as rejectCallRecord, cancelCall as cancelCallRecord, endCall as endCallRecord, leaveCall as leaveCallRecord, getActiveCallForUser, issueMediaToken, markActive, markReconnecting, canIssueMediaToken, isActiveCallStatus, cleanupStaleCalls, cleanupStaleCallsDetailed, getCommunicationCapabilities } from './server/calls/service.ts';
 import { pushCallSignal, listCallSignalsForUser, clearCallSignals } from './server/calls/signals.ts';
@@ -4812,6 +4817,23 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     });
   };
 
+  // 夫妻互叫 + 互动分享（文字意图）：只对固定账号 00001/00002，
+  // 识别到「帮我叫一下我老婆」「把这本书分享给我老婆」等直接走传话通道，不经模型。
+  if (cleanAttachments.length === 0) {
+    const partnerIntent = detectPartnerShareIntent(
+      userPrompt,
+      (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+      (pageContext as any) || null
+    );
+    if (partnerIntent) {
+      if (partnerIntent.needInfoReply) {
+        return emitDirectAnswer(partnerIntent.needInfoReply, 'ONE AI');
+      }
+      const sent = sendPartnerDelivery((authUser as any)?.memberNumber || (authUser as any)?.earthId, partnerIntent);
+      return emitDirectAnswer(sent.status, 'ONE AI');
+    }
+  }
+
   const runOneAiOrGateway = async (onDelta?: (delta: string) => void) => {
     const useUnifiedCore =
       !resolvedModelId.startsWith('ollama:') &&
@@ -7059,9 +7081,23 @@ app.get('/api/ai/files', (req, res) => {
 });
 
 // 夫妻定制款互相感知：固定账号客户端上报当前活动（仅 00001/00002 生效）
+// 上报响应顺带带回待送达的互叫/分享消息，对方伙伴会出声询问是否接受
 app.post('/api/presence/report', (req, res) => {
   const ok = reportPartnerPresence(req.body?.memberNumber, req.body?.activity, req.body?.detail);
-  return res.json({ success: true, recorded: ok });
+  const deliveries = takePartnerDeliveries(req.body?.memberNumber);
+  return res.json({ success: true, recorded: ok, deliveries });
+});
+
+// 夫妻互叫 + 互动分享：发送方把叫人/书/歌/页面/留言放进传话通道（仅 00001/00002）
+app.post('/api/partner/send', (req, res) => {
+  const result = sendPartnerDelivery(req.body?.memberNumber, req.body || {});
+  return res.json({ success: result.ok, ...result });
+});
+
+// 接收方轮询待送达消息（取走即清）
+app.get('/api/partner/pending', (req, res) => {
+  const deliveries = takePartnerDeliveries(req.query?.memberNumber);
+  return res.json({ success: true, deliveries });
 });
 
 app.post('/api/ai/files', (req, res) => {
