@@ -256,10 +256,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [editingMemoryText, setEditingMemoryText] = useState('');
   const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
 
-  // Built-in Mini Browser & Mini Computer Workspace state
-  const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1180 : false
-  );
+  const [showHubMenu, setShowHubMenu] = useState(false);
+  const hubMenuRef = useRef<HTMLDivElement>(null);
+
+  // Built-in Mini Browser & Mini Computer Workspace state (opens cleanly on demand or when AI opens a site/file)
+  const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(false);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('browser');
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [browserUrl, setBrowserUrl] = useState('');
@@ -1403,38 +1404,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     { id: 'translate', label: isZh ? '翻译写作' : 'Write', icon: Languages },
   ];
 
-  const starters: Array<{ title: string; desc: string; prompt: string; mode: AiCapabilityMode; icon: React.ComponentType<{ className?: string }> }> = [
-    {
-      title: isZh ? '小浏览器联网调研' : 'Live Web Research',
-      desc: isZh ? '直接打开小浏览器查最新资料，并提炼结构化结论' : 'Search live sources in the built-in Mini Browser',
-      prompt: isZh ? '帮我上网查一下 2026 年最值得关注的开源 AI Agent 框架对比，并把核心来源列出来。' : 'Search the web for top open-source AI agent frameworks and compare their strengths with sources.',
-      mode: 'research',
-      icon: Globe,
-    },
-    {
-      title: isZh ? '小电脑构建交互工具' : 'Build in Mini Computer',
-      desc: isZh ? '让 AI 编写完整 HTML 工具并自动保存、实时预览' : 'Generate an interactive HTML app and live-preview it',
-      prompt: isZh ? '请帮我做一个简洁实用的个人日常计划与专注计时器单页 HTML 工具，并用 [[CREATE_FILE:daily-focus.html]]...[[/CREATE_FILE]] 存到小电脑里直接预览。' : 'Build a sleek daily planner and focus timer HTML app and save it via [[CREATE_FILE:daily-focus.html]]...[[/CREATE_FILE]].',
-      mode: 'code',
-      icon: Laptop,
-    },
-    {
-      title: isZh ? '深度分析与决策方案' : 'Deep Strategy & Analysis',
-      desc: isZh ? '系统拆解复杂问题、权衡利弊并形成行动清单' : 'Break down complex trade-offs into clear next steps',
-      prompt: isZh ? '帮我系统梳理一个产品从 0 到 1 上线前最关键的 5 项验收清单与风险控制方案。' : 'Outline the 5 most critical launch readiness checks and risk mitigations for a new product.',
-      mode: 'deep',
-      icon: Brain,
-    },
-    {
-      title: isZh ? '打开网页并提炼要点' : 'Open & Analyze Websites',
-      desc: isZh ? '在 AI 中心内置打开维基百科 / GitHub 等站点' : 'Open sites like GitHub or Wikipedia inside AI Hub',
-      prompt: isZh ? '帮我在小浏览器里打开 GitHub，并介绍一下高效筛选优质开源项目的 4 个核心维度。' : 'Open GitHub in the mini browser and explain 4 key signals for evaluating open-source projects.',
-      mode: 'general',
-      icon: Sparkles,
-    },
-  ];
-
   const openWorkspaceTo = (tab: WorkspaceTab) => {
+    setShowHubMenu(false);
     if (workspaceOpen && workspaceTab === tab) {
       setWorkspaceOpen(false);
     } else {
@@ -1443,14 +1414,26 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     }
   };
 
+  useEffect(() => {
+    if (!showHubMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (hubMenuRef.current && !hubMenuRef.current.contains(e.target as Node)) {
+        setShowHubMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [showHubMenu]);
+
+  const companionDisplayName = isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn;
+
   return (
     <div
-      className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[520px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
+      className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[520px] flex-col bg-[#ffffff] text-[#111827]"
       style={{
-        // Muse 式浅色工作台界面：白底、浅灰表面、高对比文字（仅 AI 中心内生效）
         ['--color-one-bg' as string]: '#ffffff',
-        ['--color-one-surface' as string]: '#f4f4f6',
-        ['--color-one-surface-soft' as string]: '#ececf0',
+        ['--color-one-surface' as string]: '#f7f7f9',
+        ['--color-one-surface-soft' as string]: '#ededf0',
         ['--color-one-text' as string]: '#111827',
         ['--color-one-text-muted' as string]: '#6b7280',
         ['--color-one-text-dim' as string]: '#9ca3af',
@@ -1458,110 +1441,161 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         ['--color-one-border-strong' as string]: '#d1d5db',
       }}
     >
-      {/* Top Workstation Command Header */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)]/90 px-3 py-2 backdrop-blur-md sm:px-5">
-        <div className="flex min-w-0 items-center gap-2">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs font-medium text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]/50 cursor-pointer whitespace-nowrap"
-              aria-label={isZh ? '返回庭院' : 'Back to garden'}
-            >
-              <span aria-hidden="true" className="text-sm leading-none">‹</span>
-              <span>{isZh ? '返回' : 'Back'}</span>
-            </button>
-          )}
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold tracking-tight text-[var(--color-one-text)]">
-              {isZh ? 'ONE AI 智能中心' : 'ONE AI Hub'}
-            </h1>
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-          <button
-            type="button"
-            onClick={() => openWorkspaceTo('browser')}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              workspaceOpen && workspaceTab === 'browser'
-                ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
-                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]/50'
-            }`}
-          >
-            <Globe className="h-3.5 w-3.5" />
-            <span>{isZh ? '小浏览器' : 'Browser'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openWorkspaceTo('computer')}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              workspaceOpen && workspaceTab === 'computer'
-                ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
-                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]/50'
-            }`}
-          >
-            <Laptop className="h-3.5 w-3.5" />
-            <span>{isZh ? '小电脑' : 'Computer'}</span>
-            {workspaceFileCount > 0 && (
-              <span className="font-mono text-[11px] opacity-75 tabular-nums">({workspaceFileCount})</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowMemoryDrawer((v) => !v)}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              showMemoryDrawer
-                ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
-                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-            }`}
-          >
-            <Brain className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{isZh ? '记忆' : 'Memory'}</span>
-            {memories.length > 0 && (
-              <span className="font-mono text-[11px] opacity-75 tabular-nums">({memories.length})</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleClearChat}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-xs font-medium text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer whitespace-nowrap"
-            title={isZh ? '开启新对话' : 'New conversation'}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
-          </button>
-
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowAdminConsole(true)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
-              title={isZh ? 'AI 管理控制台' : 'AI Admin Console'}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Main Split Body: Left AI Chat & Live Voice + Right Built-in Mini Browser & Mini Computer */}
+      {/* Main Split Container: Pure White Muse Canvas on Left + On-Demand Mini Browser / Mini Computer on Right */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Pane: Chat + Live Avatar */}
+        {/* Left Pane: Ultra-Clean Muse Chat & Clickable Live Voice Avatar */}
         <section
-          className={`flex min-h-0 min-w-0 flex-col transition-all ${
+          className={`relative flex min-h-0 min-w-0 flex-col bg-[#ffffff] transition-all ${
             workspaceOpen
               ? workspaceExpanded
-                ? 'hidden lg:hidden'
+                ? 'hidden'
                 : 'hidden lg:flex lg:w-[48%] xl:w-[46%]'
               : 'flex w-full'
           }`}
         >
-          {/* Compact Clickable Live-Voice Avatar Bar */}
-          <div className="mx-auto flex w-full max-w-[780px] shrink-0 flex-col items-center px-3 pt-3 pb-1 sm:px-6">
+          {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill */}
+          <div className="relative mx-auto flex w-full max-w-[660px] shrink-0 flex-col items-center px-5 pt-6 pb-3 sm:pt-8">
+            {/* Single Floating '=' Menu Button (matching Muse screenshot) */}
+            <div ref={hubMenuRef} className="absolute left-5 top-6 z-30 sm:top-8">
+              <button
+                type="button"
+                onClick={() => setShowHubMenu((v) => !v)}
+                aria-label={isZh ? '打开工作台菜单' : 'Open menu'}
+                aria-expanded={showHubMenu}
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#111827] shadow-[0_6px_22px_rgba(15,23,42,0.09)] ring-1 ring-black/[0.04] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer"
+              >
+                <span className="flex flex-col gap-[5px]" aria-hidden="true">
+                  <span className="block h-[2px] w-[15px] rounded-full bg-[#111827]" />
+                  <span className="block h-[2px] w-[15px] rounded-full bg-[#111827]" />
+                </span>
+              </button>
+
+              {showHubMenu && (
+                <div className="absolute left-0 top-13 w-60 rounded-2xl bg-white p-2 shadow-[0_18px_48px_rgba(15,23,42,0.14)] ring-1 ring-black/[0.06]">
+                  <div className="space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => openWorkspaceTo('browser')}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer ${
+                        workspaceOpen && workspaceTab === 'browser'
+                          ? 'bg-[#eff6ff] text-[#0284c7]'
+                          : 'text-[#111827] hover:bg-[#f4f4f6]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Globe className="h-4 w-4 opacity-75" />
+                        <span>{isZh ? '内置小浏览器' : 'Mini Browser'}</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openWorkspaceTo('computer')}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer ${
+                        workspaceOpen && workspaceTab === 'computer'
+                          ? 'bg-[#eff6ff] text-[#0284c7]'
+                          : 'text-[#111827] hover:bg-[#f4f4f6]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Laptop className="h-4 w-4 opacity-75" />
+                        <span>{isZh ? '内置小电脑' : 'Mini Computer'}</span>
+                      </span>
+                      {workspaceFileCount > 0 && (
+                        <span className="font-mono text-[11px] text-[#6b7280] tabular-nums">{workspaceFileCount}</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHubMenu(false);
+                        setShowMemoryDrawer((v) => !v);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[#111827] hover:bg-[#f4f4f6] cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Brain className="h-4 w-4 opacity-75" />
+                        <span>{isZh ? '长期记忆' : 'Memory'}</span>
+                      </span>
+                      {memories.length > 0 && (
+                        <span className="font-mono text-[11px] text-[#6b7280] tabular-nums">{memories.length}</span>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="my-1.5 border-t border-black/[0.06] pt-1.5">
+                    <div className="px-3 pb-1 text-[11px] font-medium text-[#9ca3af]">
+                      {isZh ? '当前模式' : 'Mode'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 px-1">
+                      {modes.map((m) => {
+                        const active = capabilityMode === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              setCapabilityMode(m.id);
+                              setShowHubMenu(false);
+                            }}
+                            className={`rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#111827] text-white'
+                                : 'text-[#4b5563] hover:bg-[#f4f4f6]'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="mt-1.5 space-y-0.5 border-t border-black/[0.06] pt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHubMenu(false);
+                        handleClearChat();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#374151] hover:bg-[#f4f4f6] cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 opacity-75" />
+                      <span>{isZh ? '开启新对话' : 'New chat'}</span>
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHubMenu(false);
+                          setShowAdminConsole(true);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#374151] hover:bg-[#f4f4f6] cursor-pointer"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5 opacity-75" />
+                        <span>{isZh ? '管理控制台' : 'Admin Console'}</span>
+                      </button>
+                    )}
+                    {onBack && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHubMenu(false);
+                          onBack();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#6b7280] hover:bg-[#f4f4f6] cursor-pointer"
+                      >
+                        <span className="w-3.5 text-center text-sm leading-none">‹</span>
+                        <span>{isZh ? '返回庭院' : 'Back to garden'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Centered Living Avatar + Overlapping Pure-White Name Pill (Clickable for Live Voice) */}
             <button
               type="button"
               onClick={toggleHubLiveVoice}
@@ -1573,68 +1607,55 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               }
               title={
                 liveVoiceActive
-                  ? isZh ? '点击头像结束实时对话' : 'Tap to end live voice'
-                  : isZh ? '点击头像开启实时语音对话' : 'Tap to start live voice'
+                  ? isZh ? '点击结束实时对话' : 'Tap to end live voice'
+                  : isZh ? '点击头像开启实时语音对话' : 'Tap avatar to talk live'
               }
-              className={`group relative overflow-hidden rounded-full bg-white transition-all duration-300 cursor-pointer active:scale-95 ${
-                liveVoiceActive
-                  ? livePhase === 'speaking' || isSpeaking
-                    ? 'shadow-[0_0_0_4px_rgba(56,189,248,0.45),0_12px_36px_rgba(14,165,233,0.42)] ring-2 ring-sky-400'
-                    : livePhase === 'listening'
-                      ? 'shadow-[0_0_0_4px_rgba(52,211,153,0.42),0_12px_36px_rgba(16,185,129,0.36)] ring-2 ring-emerald-400'
-                      : 'shadow-[0_0_0_4px_rgba(167,139,250,0.4),0_12px_32px_rgba(139,92,246,0.32)] ring-2 ring-violet-400'
-                  : 'shadow-[0_8px_24px_rgba(3,10,24,0.35)] ring-2 ring-white/90 hover:scale-[1.03]'
-              }`}
+              className="group relative flex flex-col items-center cursor-pointer focus:outline-none active:scale-[0.97] transition-transform"
             >
-              <CompanionAvatar
-                edition={hubCompanionEdition}
-                size={workspaceOpen || messages.length > 0 ? 116 : 156}
-                phase={
-                  isSpeaking || livePhase === 'speaking'
-                    ? 'speaking'
-                    : livePhase === 'listening' || isListening
-                      ? 'listening'
-                      : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
-                        ? 'thinking'
-                        : 'idle'
-                }
-                behavior={isLoading || livePhase === 'thinking' || (workPanel && !workPanel.done) ? 'studying' : 'normal'}
-              />
-              <span className="pointer-events-none absolute inset-x-0 bottom-1.5 flex justify-center">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium backdrop-blur-md transition ${
-                    liveVoiceActive
-                      ? 'bg-emerald-500/90 text-white shadow-sm'
-                      : 'bg-slate-900/65 text-white/95 group-hover:bg-sky-600/90'
-                  }`}
-                >
-                  <Mic className={`h-2.5 w-2.5 ${liveVoiceActive ? 'animate-pulse' : ''}`} />
-                  <span>{liveVoiceActive ? (isZh ? '通话中' : 'Live') : (isZh ? '点我对话' : 'Tap to talk')}</span>
-                </span>
+              <div
+                className={`relative overflow-hidden rounded-full bg-[#f5f5f7] transition-all duration-300 ${
+                  liveVoiceActive
+                    ? livePhase === 'speaking' || isSpeaking
+                      ? 'shadow-[0_0_0_4px_rgba(56,189,248,0.35),0_10px_28px_rgba(14,165,233,0.28)] ring-2 ring-sky-400'
+                      : livePhase === 'listening'
+                        ? 'shadow-[0_0_0_4px_rgba(52,211,153,0.35),0_10px_28px_rgba(16,185,129,0.25)] ring-2 ring-emerald-400'
+                        : 'shadow-[0_0_0_4px_rgba(167,139,250,0.32),0_10px_24px_rgba(139,92,246,0.22)] ring-2 ring-violet-400'
+                    : 'shadow-[0_6px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.04] group-hover:scale-[1.03]'
+                }`}
+              >
+                <CompanionAvatar
+                  edition={hubCompanionEdition}
+                  size={104}
+                  phase={
+                    isSpeaking || livePhase === 'speaking'
+                      ? 'speaking'
+                      : livePhase === 'listening' || isListening
+                        ? 'listening'
+                        : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
+                          ? 'thinking'
+                          : 'idle'
+                  }
+                  behavior={isLoading || livePhase === 'thinking' || (workPanel && !workPanel.done) ? 'studying' : 'normal'}
+                />
+              </div>
+
+              <span className="relative z-10 -mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-1 text-[16px] font-semibold tracking-tight text-[#111827] shadow-[0_6px_20px_rgba(15,23,42,0.10)] ring-1 ring-black/[0.04]">
+                {liveVoiceActive && (
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isSpeaking || livePhase === 'speaking'
+                        ? 'bg-sky-500 animate-pulse'
+                        : 'bg-emerald-500 animate-pulse'
+                    }`}
+                  />
+                )}
+                <span>{companionDisplayName}</span>
               </span>
             </button>
 
-            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--color-one-text-muted)]">
-              <span className="rounded-full bg-white px-3.5 py-0.5 text-[14px] font-bold text-[#111827] shadow-[0_4px_14px_rgba(15,23,42,0.10)] ring-1 ring-black/5">
-                {isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}
-              </span>
-              <span>
-                {liveStatusNote
-                  ? liveStatusNote
-                  : isSpeaking || livePhase === 'speaking'
-                    ? isZh ? '正在说话 · 随时开口打断' : 'Speaking · Interrupt anytime'
-                    : livePhase === 'connecting'
-                      ? isZh ? '正在连接实时语音…' : 'Connecting…'
-                      : livePhase === 'listening' || isListening
-                        ? isZh ? '正在聆听 · 直接说话即可' : 'Listening…'
-                        : isLoading || livePhase === 'thinking'
-                          ? isZh ? '正在处理任务…' : 'Working…'
-                          : isZh ? '点击头像即可实时语音对话' : 'Tap avatar for live voice'}
-              </span>
-            </div>
-
+            {/* Minimal Live Voice Controls (only shown while actively in a voice call) */}
             {liveVoiceActive && (
-              <div className="mt-1.5 flex items-center gap-2 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-1">
+              <div className="mt-2.5 flex items-center gap-2 rounded-full bg-[#f4f4f6] px-3 py-1 text-xs text-[#4b5563] ring-1 ring-black/[0.04]">
                 <div className="flex h-3.5 items-center gap-0.5">
                   {[0.45, 0.8, 1.0, 0.75, 0.55, 0.9, 0.6].map((w, idx) => {
                     const lvl = Math.max(liveEnergy.input, liveEnergy.output);
@@ -1644,51 +1665,58 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         key={idx}
                         style={{ transform: `scaleY(${scale})` }}
                         className={`h-3 w-1 rounded-full transition-transform duration-75 ${
-                          isSpeaking || livePhase === 'speaking' ? 'bg-sky-400' : 'bg-emerald-400'
+                          isSpeaking || livePhase === 'speaking' ? 'bg-sky-500' : 'bg-emerald-500'
                         }`}
                       />
                     );
                   })}
                 </div>
+                <span className="text-[11px] font-medium">
+                  {liveStatusNote ||
+                    (isSpeaking || livePhase === 'speaking'
+                      ? isZh ? '正在说话' : 'Speaking'
+                      : livePhase === 'connecting'
+                        ? isZh ? '连接中…' : 'Connecting…'
+                        : isZh ? '正在聆听' : 'Listening')}
+                </span>
                 {(isSpeaking || livePhase === 'speaking') && (
                   <button
                     type="button"
                     onClick={() => stopLiveAiOutput(true)}
-                    className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-500 hover:bg-rose-500/25 cursor-pointer"
+                    className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[#111827] shadow-xs cursor-pointer"
                   >
-                    <Square className="h-2.5 w-2.5 fill-current" />
-                    <span>{isZh ? '打断' : 'Interrupt'}</span>
+                    {isZh ? '打断' : 'Stop'}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setLiveMuted((m) => !m)}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
-                  title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音 AI 语音' : 'Mute AI')}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-white cursor-pointer"
+                  title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音' : 'Mute')}
                 >
-                  {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-rose-500" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
                 <button
                   type="button"
                   onClick={stopHubLiveVoice}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-500/15 px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-text-muted)] hover:bg-rose-500/15 hover:text-rose-500 cursor-pointer"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-white hover:text-rose-500 cursor-pointer"
+                  title={isZh ? '结束通话' : 'End call'}
                 >
-                  <X className="h-3 w-3" />
-                  <span>{isZh ? '结束' : 'End'}</span>
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             )}
           </div>
 
-          {/* Memory Drawer */}
+          {/* Memory Drawer (only shown when opened via '=' menu) */}
           {showMemoryDrawer && (
-            <div className="mx-auto mb-2 w-full max-w-[780px] shrink-0 px-3 sm:px-6">
-              <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3.5">
+            <div className="mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5">
+              <div className="rounded-[22px] bg-[#f4f4f6] p-4 ring-1 ring-black/[0.04]">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--color-one-text)]">
-                    {isZh ? '长期记忆库（跨会话持续生效）' : 'Persistent Memory'}
+                  <span className="text-xs font-semibold text-[#111827]">
+                    {isZh ? '长期记忆' : 'Persistent Memory'}
                   </span>
-                  <button type="button" onClick={() => setShowMemoryDrawer(false)} className="text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer">
+                  <button type="button" onClick={() => setShowMemoryDrawer(false)} className="text-[#6b7280] hover:text-[#111827] cursor-pointer">
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -1696,7 +1724,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   <select
                     value={newMemoryCategory}
                     onChange={(e) => setNewMemoryCategory(e.target.value as MemoryItem['category'])}
-                    className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2 text-xs outline-none"
+                    className="h-8 rounded-xl bg-white px-2.5 text-xs text-[#111827] ring-1 ring-black/[0.06] outline-none"
                   >
                     {(Object.keys(CATEGORY_LABELS) as MemoryItem['category'][]).map((cat) => (
                       <option key={cat} value={cat}>{isZh ? CATEGORY_LABELS[cat].zh : CATEGORY_LABELS[cat].en}</option>
@@ -1707,24 +1735,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     value={newMemoryText}
                     onChange={(e) => setNewMemoryText(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAddMemory(); } }}
-                    placeholder={isZh ? '添加一条重要背景、偏好或项目目标…' : 'Add a durable preference or goal…'}
-                    className="h-8 flex-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2.5 text-xs outline-none focus:border-[var(--color-one-accent)]"
+                    placeholder={isZh ? '添加一条重要偏好或目标…' : 'Add a preference or goal…'}
+                    className="h-8 flex-1 rounded-xl bg-white px-3 text-xs text-[#111827] ring-1 ring-black/[0.06] outline-none focus:ring-[#111827]/25"
                   />
-                  <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-sky-500 px-3 text-xs font-semibold text-white hover:bg-sky-600 cursor-pointer shrink-0">
+                  <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-8 items-center justify-center gap-1 rounded-xl bg-[#111827] px-3 text-xs font-medium text-white hover:bg-[#1f2937] cursor-pointer shrink-0">
                     <Plus className="h-3.5 w-3.5" />
                     <span>{isZh ? '保存' : 'Save'}</span>
                   </button>
                 </div>
                 {memoryLoading ? (
-                  <p className="text-xs text-[var(--color-one-text-muted)]">{isZh ? '读取中…' : 'Loading…'}</p>
+                  <p className="text-xs text-[#6b7280]">{isZh ? '读取中…' : 'Loading…'}</p>
                 ) : memories.length === 0 ? (
-                  <p className="text-xs text-[var(--color-one-text-muted)]">{isZh ? '暂无长期记忆。在对话中直接说“记住…”也会自动沉淀到这里。' : 'No saved memories yet.'}</p>
+                  <p className="text-xs text-[#6b7280]">{isZh ? '暂无长期记忆，对话中说“记住…”也会自动存进来。' : 'No saved memories yet.'}</p>
                 ) : (
                   <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
                     {memories.map((m) => (
-                      <div key={m.id} className="flex items-start justify-between gap-2 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/60 px-2.5 py-1.5 text-xs">
+                      <div key={m.id} className="flex items-start justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs ring-1 ring-black/[0.04]">
                         <div className="min-w-0 flex-1">
-                          <span className="mr-2 text-[11px] font-medium text-[var(--color-one-accent)]">
+                          <span className="mr-2 text-[11px] font-medium text-[#6b7280]">
                             {isZh ? CATEGORY_LABELS[m.category]?.zh || m.category : CATEGORY_LABELS[m.category]?.en || m.category}
                           </span>
                           {editingMemoryId === m.id ? (
@@ -1733,18 +1761,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                 type="text"
                                 value={editingMemoryText}
                                 onChange={(e) => setEditingMemoryText(e.target.value)}
-                                className="h-7 flex-1 rounded-md border border-[var(--color-one-accent)] bg-[var(--color-one-surface)] px-2 text-xs outline-none"
+                                className="h-7 flex-1 rounded-lg bg-[#f4f4f6] px-2 text-xs outline-none"
                               />
-                              <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-md bg-sky-500 px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
-                              <button type="button" onClick={() => setEditingMemoryId(null)} className="text-[11px] text-[var(--color-one-text-muted)] cursor-pointer">{isZh ? '取消' : 'Cancel'}</button>
+                              <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-lg bg-[#111827] px-2.5 py-0.5 text-[11px] text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
+                              <button type="button" onClick={() => setEditingMemoryId(null)} className="text-[11px] text-[#6b7280] cursor-pointer">{isZh ? '取消' : 'Cancel'}</button>
                             </div>
                           ) : (
-                            <span className="text-[var(--color-one-text)] break-words">{m.summary}</span>
+                            <span className="text-[#111827] break-words">{m.summary}</span>
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                          <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)] cursor-pointer"><Edit3 className="h-3 w-3" /></button>
-                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"><Trash2 className="h-3 w-3" /></button>
+                          <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[#9ca3af] hover:text-[#111827] cursor-pointer"><Edit3 className="h-3 w-3" /></button>
+                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[#9ca3af] hover:text-rose-500 cursor-pointer"><Trash2 className="h-3 w-3" /></button>
                         </div>
                       </div>
                     ))}
@@ -1754,51 +1782,53 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           )}
 
-          {/* Chat Thread */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6">
-            <div className="mx-auto flex w-full max-w-[780px] flex-col py-3 sm:py-5">
+          {/* Clean Airy Conversation Canvas */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-5">
+            <div className="mx-auto flex w-full max-w-[620px] flex-col py-3 sm:py-5">
               {messages.length === 0 ? (
-                <div className="my-auto flex flex-col items-center py-4 sm:py-8 text-center">
-                  <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--color-one-text)] text-balance">
-                    {isZh ? '全能 AI 工作台 · 随时为你办事' : 'ONE AI Executive Workstation'}
-                  </h2>
-                  <p className="mt-1.5 max-w-md text-xs sm:text-sm text-[var(--color-one-text-muted)] leading-relaxed">
-                    {isZh
-                      ? '支持实时语音、深度思考、内置小浏览器联网查资料，以及内置小电脑写文件、预览网页与运行代码。'
-                      : 'Live voice, deep reasoning, built-in Mini Browser for web research, and Mini Computer for files, previews & code.'}
-                  </p>
-
-                  <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2 text-left">
-                    {starters.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.title}
-                          type="button"
-                          onClick={() => {
-                            setCapabilityMode(item.mode);
-                            void handleSend(item.prompt, item.mode);
-                          }}
-                          className="group flex items-start gap-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3.5 transition-colors hover:border-[var(--color-one-accent)]/60 cursor-pointer"
-                        >
-                          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]">
-                            <Icon className="h-4 w-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-medium text-[var(--color-one-text)] group-hover:text-[var(--color-one-accent)] transition-colors">
-                              {item.title}
-                            </div>
-                            <div className="mt-0.5 text-xs text-[var(--color-one-text-muted)] leading-relaxed">
-                              {item.desc}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+                /* Single Serene Muse-Style Briefing Card */
+                <div className="w-full max-w-[540px] rounded-[26px] bg-[#ebebee] px-6 py-5 text-[15px] leading-[1.7] text-[#111827]">
+                  <div className="mb-3 font-medium text-[#111827]">
+                    {isZh ? '随时可以开始：' : 'Ready when you are:'}
                   </div>
+                  <ul className="space-y-3 pl-4 list-disc marker:text-[#111827]">
+                    <li>
+                      <button
+                        type="button"
+                        onClick={toggleHubLiveVoice}
+                        className="text-left hover:underline cursor-pointer"
+                      >
+                        {isZh
+                          ? '点击上方头像即可随时开启实时语音对话，边说边办事，随时打断。'
+                          : 'Tap my avatar above for instant real-time voice conversation anytime.'}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => void handleSend(isZh ? '帮我在小浏览器里打开 GitHub，并查一下本周最热门的开源 AI 项目。' : 'Open GitHub in the mini browser and summarize top trending open-source AI projects.', 'research')}
+                        className="text-left hover:underline cursor-pointer"
+                      >
+                        {isZh
+                          ? '直接说“帮我打开网站 / 查一下最新资料”，我会在内置小浏览器里帮你查好并整理来源。'
+                          : 'Ask me to open any website or research online inside the built-in Mini Browser.'}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => void handleSend(isZh ? '帮我做一个简洁好看的日常计划与专注番茄钟单页 HTML 工具，并用 [[CREATE_FILE:focus-planner.html]]...[[/CREATE_FILE]] 存到我的小电脑里直接预览。' : 'Build a clean daily focus timer HTML app and save it via [[CREATE_FILE:focus-planner.html]]...[[/CREATE_FILE]].', 'code')}
+                        className="text-left hover:underline cursor-pointer"
+                      >
+                        {isZh
+                          ? '需要写文档、做交互网页或跑代码时，我会直接存进内置小电脑并实时预览。'
+                          : 'Ask me to write documents, build interactive web tools, or run code in the built-in Mini Computer.'}
+                      </button>
+                    </li>
+                  </ul>
                 </div>
               ) : (
-                <div className="space-y-5 pb-4">
+                <div className="space-y-4 pb-4">
                   {messages.map((msg) => {
                     const isUser = msg.role === 'user';
                     const { thought, answer } = parseThoughtAndAnswer(msg.content);
@@ -1807,7 +1837,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     if (isUser) {
                       return (
                         <div key={msg.id} className="flex justify-end">
-                          <div className="max-w-[86%] sm:max-w-[78%] rounded-2xl border border-sky-400/25 bg-gradient-to-br from-sky-600/90 to-cyan-600/85 dark:from-sky-500/30 dark:to-cyan-500/20 px-4 py-2.5 text-sm sm:text-[15px] leading-relaxed text-white dark:text-sky-50">
+                          <div className="max-w-[84%] rounded-[22px] bg-[#e6f1ff] px-4 py-3 text-[15px] leading-[1.65] text-[#0f172a]">
                             {Array.isArray(msg.images) && msg.images.length > 0 && (
                               <div className="mb-2 flex flex-wrap gap-2">
                                 {msg.images.map((src, i) => (
@@ -1822,100 +1852,82 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     }
 
                     return (
-                      <div key={msg.id} className="space-y-2">
-                        <div className="flex items-center gap-2 text-xs text-[var(--color-one-text-dim)]">
-                          <span className="font-semibold text-[var(--color-one-accent)]">{msg.model || 'ONE AI'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">{msg.timestamp}</span>
-                          {msg.recalledMemories && msg.recalledMemories.length > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{isZh ? `关联 ${msg.recalledMemories.length} 条记忆` : `${msg.recalledMemories.length} memories`}</span>
-                            </>
-                          )}
-                        </div>
-
+                      <div key={msg.id} className="group flex flex-col items-start space-y-2">
                         {thought && (
-                          <div className="overflow-hidden rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/70">
+                          <div className="w-full max-w-[92%] overflow-hidden rounded-2xl bg-[#f5f5f7] ring-1 ring-black/[0.04]">
                             <button
                               type="button"
                               onClick={() => setExpandedThoughts((prev) => ({ ...prev, [msg.id]: !isThoughtOpen }))}
-                              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+                              className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[#6b7280] hover:text-[#111827] cursor-pointer"
                             >
                               <span>{isZh ? '思考过程' : 'Reasoning trace'}</span>
                               {isThoughtOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                             </button>
                             {isThoughtOpen && (
-                              <div className="max-h-52 overflow-y-auto border-t border-[var(--color-one-border)] px-3 py-2 font-mono text-xs leading-6 text-[var(--color-one-text-muted)] whitespace-pre-wrap">
+                              <div className="max-h-52 overflow-y-auto border-t border-black/[0.05] px-4 py-2.5 font-mono text-xs leading-6 text-[#4b5563] whitespace-pre-wrap">
                                 {thought}
                               </div>
                             )}
                           </div>
                         )}
 
-                        <div className="rounded-[20px] bg-[#f2f2f4] px-4 py-3 text-[15px] leading-relaxed text-[#111827]">
+                        <div className="w-fit max-w-[92%] rounded-[26px] bg-[#ebebee] px-5 py-4 text-[15px] leading-[1.7] text-[#111827]">
                           <FormattedMessageContent
                             text={answer}
                             isZh={isZh}
                             onSaveCodeToComputer={(code, codeLang) => void handleSaveCodeBlockToComputer(code, codeLang)}
                           />
-                        </div>
 
-                        {/* Created File Action Card */}
-                        {msg.createdFile && (
-                          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <FileCode2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                              <span className="truncate font-mono font-medium text-[var(--color-one-text)]">
-                                {msg.createdFile.name}
-                              </span>
+                          {/* Created File Card */}
+                          {msg.createdFile && (
+                            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-xs ring-1 ring-black/[0.05]">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <FileCode2 className="h-4 w-4 shrink-0 text-[#0284c7]" />
+                                <span className="truncate font-mono font-medium text-[#111827]">
+                                  {msg.createdFile.name}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveFileName(msg.createdFile!.name);
+                                  setFileRefreshTick((t) => t + 1);
+                                  setWorkspaceOpen(true);
+                                  setWorkspaceTab('computer');
+                                }}
+                                className="shrink-0 rounded-full bg-[#111827] px-3 py-1 text-[11px] font-medium text-white hover:bg-[#1f2937] cursor-pointer"
+                              >
+                                {isZh ? '小电脑打开' : 'Open'}
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveFileName(msg.createdFile!.name);
-                                setFileRefreshTick((t) => t + 1);
-                                setWorkspaceOpen(true);
-                                setWorkspaceTab('computer');
-                              }}
-                              className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 cursor-pointer"
-                            >
-                              {isZh ? '在小电脑打开' : 'Open in Computer'}
-                            </button>
-                          </div>
-                        )}
+                          )}
 
-                        {/* Research Sources -> Click opens inside Mini Browser */}
-                        {Array.isArray(msg.sources) && msg.sources.length > 0 && (
-                          <div className="space-y-1 pt-1">
-                            <div className="text-[11px] font-medium text-[var(--color-one-text-muted)]">
-                              {isZh ? '参考来源（点击在小浏览器打开）' : 'Sources (click to open in Mini Browser)'}
-                            </div>
-                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {/* Research Sources -> Click opens inside Mini Browser */}
+                          {Array.isArray(msg.sources) && msg.sources.length > 0 && (
+                            <div className="mt-3 space-y-1.5">
                               {msg.sources.map((src, idx) => (
                                 <button
                                   key={`${src.url}_${idx}`}
                                   type="button"
                                   onClick={() => void navigateMiniBrowser(src.url, true)}
-                                  className="flex items-center gap-2 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--color-one-accent)]/60 cursor-pointer"
+                                  className="flex w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs text-[#111827] ring-1 ring-black/[0.05] hover:bg-[#f9fafb] cursor-pointer"
                                 >
-                                  <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--color-one-accent)]" />
-                                  <span className="min-w-0 flex-1 truncate text-[var(--color-one-text)]">
-                                    {src.title || src.url}
-                                  </span>
+                                  <Globe className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+                                  <span className="min-w-0 flex-1 truncate">{src.title || src.url}</span>
                                 </button>
                               ))}
                             </div>
-                          </div>
-                        )}
+                          )}
+                        </div>
 
-                        <div className="flex items-center gap-3 pt-0.5 text-xs text-[var(--color-one-text-dim)]">
-                          <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
-                            {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[var(--color-one-accent)]" /> : <Copy className="h-3.5 w-3.5" />}
+                        {/* Subtle Quiet Micro-Actions */}
+                        <div className="flex items-center gap-3 pl-2 text-[11px] text-[#9ca3af] opacity-80 transition-opacity group-hover:opacity-100">
+                          <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer">
+                            {copiedId === msg.id ? <Check className="h-3 w-3 text-[#0284c7]" /> : <Copy className="h-3 w-3" />}
                             <span>{copiedId === msg.id ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
                           </button>
-                          <button type="button" onClick={() => void speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--color-one-text)] cursor-pointer">
-                            <Volume2 className="h-3.5 w-3.5" />
+                          <button type="button" onClick={() => void speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer">
+                            <Volume2 className="h-3 w-3" />
                             <span>{isZh ? '朗读' : 'Speak'}</span>
                           </button>
                         </div>
@@ -1924,12 +1936,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   })}
 
                   {isLoading && !streamingMessageId && (
-                    <div className="flex items-center gap-2 text-xs sm:text-sm text-[var(--color-one-text-muted)]">
-                      <Loader2 className="h-4 w-4 text-[var(--color-one-accent)] animate-spin" />
+                    <div className="inline-flex items-center gap-2 rounded-[22px] bg-[#ebebee] px-4 py-2.5 text-xs text-[#6b7280]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111827]" />
                       <span>
                         {workPanel && !workPanel.done
                           ? workPanel.steps[workPanel.steps.length - 1]
-                          : isZh ? '正在思考并调动工具…' : 'Thinking…'}
+                          : isZh ? '正在思考…' : 'Thinking…'}
                       </span>
                     </div>
                   )}
@@ -1939,39 +1951,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           </div>
 
-          {/* Mode Selector + Compact Composer Bar */}
-          <div className="mx-auto w-full max-w-[780px] shrink-0 px-3 pt-1.5 pb-2 sm:px-6">
-            <div className="mb-1.5 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-              {modes.map((m) => {
-                const Icon = m.icon;
-                const active = capabilityMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setCapabilityMode(m.id)}
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
-                        : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
-                    }`}
-                  >
-                    <Icon className="h-3 w-3" />
-                    <span>{m.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
+          {/* Ultra-Minimal Floating Pill Composer */}
+          <div className="mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 pb-4">
             {attachedImages.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {attachedImages.map((src, idx) => (
                   <div key={idx} className="relative">
-                    <img src={src} alt="upload" className="h-12 w-12 rounded-xl border border-[var(--color-one-border)] object-cover" />
+                    <img src={src} alt="upload" className="h-12 w-12 rounded-xl object-cover ring-1 ring-black/10" />
                     <button
                       type="button"
                       onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
-                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-white cursor-pointer"
+                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#111827] text-white cursor-pointer"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -1980,7 +1970,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
-            <div className="flex items-end gap-1.5 rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-2.5 py-2 focus-within:border-[var(--color-one-accent)] transition-colors">
+            <div className="flex items-end gap-1.5 rounded-[28px] bg-[#f3f3f5] px-2.5 py-2 ring-1 ring-black/[0.05] transition-all focus-within:bg-white focus-within:shadow-[0_8px_28px_rgba(15,23,42,0.08)] focus-within:ring-black/[0.12]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1995,7 +1985,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6b7280] hover:bg-black/[0.05] hover:text-[#111827] cursor-pointer"
                 title={isZh ? '上传图片' : 'Attach image'}
               >
                 <ImagePlus className="h-4 w-4" />
@@ -2009,7 +1999,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   setPromptInput(e.target.value);
                   const el = e.currentTarget;
                   el.style.height = 'auto';
-                  el.style.height = `${Math.min(140, Math.max(36, el.scrollHeight))}px`;
+                  el.style.height = `${Math.min(130, Math.max(36, el.scrollHeight))}px`;
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -2017,27 +2007,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     void handleSend();
                   }
                 }}
-                placeholder={
-                  capabilityMode === 'research'
-                    ? isZh ? '输入想联网调研的问题，或粘贴网址让 AI 打开分析…' : 'Ask to research online or paste a URL…'
-                    : capabilityMode === 'code'
-                      ? isZh ? '让 AI 写代码、做交互 HTML 工具并自动存到小电脑…' : 'Describe code or interactive app to build…'
-                      : capabilityMode === 'translate'
-                        ? isZh ? '粘贴需要翻译、润色或深度解读的段落…' : 'Paste text to translate, polish, or analyze…'
-                        : isZh ? '直接向 ONE AI 下达任务（如：打开 GitHub / 查最新消息 / 写个文件存小电脑）…' : 'Ask ONE AI anything (browse, research, code, create files)…'
-                }
-                className="max-h-[140px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
+                placeholder={isZh ? `给 ${companionDisplayName} 发消息…` : `Message ${companionDisplayName}…`}
+                className="max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[15px] text-[#111827] placeholder:text-[#9ca3af] outline-none"
               />
 
               <button
                 type="button"
                 onClick={toggleHubLiveVoice}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
                   liveVoiceActive || isListening
-                    ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
-                    : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'
+                    ? 'bg-emerald-500/15 text-emerald-600'
+                    : 'text-[#6b7280] hover:bg-black/[0.05] hover:text-[#111827]'
                 }`}
-                title={liveVoiceActive ? (isZh ? '结束实时语音对话' : 'End live voice') : (isZh ? '开启实时语音对话' : 'Start live voice')}
+                title={liveVoiceActive ? (isZh ? '结束实时语音' : 'End live voice') : (isZh ? '实时语音对话' : 'Start live voice')}
               >
                 <Mic className={`h-4 w-4 ${liveVoiceActive ? 'animate-pulse' : ''}`} />
               </button>
@@ -2046,8 +2028,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 <button
                   type="button"
                   onClick={handleAbort}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 cursor-pointer"
-                  title={isZh ? '停止生成' : 'Stop'}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white hover:bg-[#374151] cursor-pointer"
+                  title={isZh ? '停止' : 'Stop'}
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
@@ -2056,7 +2038,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!promptInput.trim() && attachedImages.length === 0}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 disabled:opacity-30 cursor-pointer transition-all"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white hover:bg-[#1f2937] disabled:opacity-25 cursor-pointer transition-all"
                   title={isZh ? '发送' : 'Send'}
                 >
                   <ArrowUp className="h-4 w-4" />
@@ -2066,7 +2048,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           </div>
         </section>
 
-        {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace */}
+        {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace (opens cleanly on demand) */}
         {workspaceOpen && (
           <div className={workspaceExpanded ? 'h-full w-full' : 'h-full w-full lg:w-[52%] xl:w-[54%]'}>
             <AiWorkspaceDock
