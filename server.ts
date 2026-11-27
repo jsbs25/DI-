@@ -192,9 +192,11 @@ import { getRegisteredProviders } from './server/media/providers.ts';
 import { probeDirectMediaUrl, probeEmbedUrl } from './server/media/probe.ts';
 import { CURATED_GLOBAL_CN_MUSIC, enrichMusicTrack, enrichVideoItem, getCombinedEnrichedVideos } from './server/media/catalog.ts';
 import { dispatchUnifiedMusicSearch, dispatchUnifiedVideoSearch, resolveRegionFromRequest } from './server/media/scheduler.ts';
-import { searchTmdbTitles, getTmdbDetail, getTmdbSeasonEpisodes, searchTmdbForAi } from './server/tmdbCatalog.ts';
+import { searchTmdbTitles, getTmdbDetail, getTmdbSeasonEpisodes, searchTmdbForAi, getTmdbDailyRecommendations } from './server/tmdbCatalog.ts';
 import { getTvmazeEpisodes } from './server/tvmazeCatalog.ts';
 import { getOmdbRatings } from './server/omdbRatings.ts';
+import { findPlayableSources, hasPlayableSource, archiveFilmToVideo } from './server/videoPlayable.ts';
+import { getArchiveOrgClassics } from './server/archiveOrgCatalog.ts';
 import { searchOpenImages } from './server/openImageCrawler.ts';
 import { discoveryDb } from './server/discovery/database/db.ts';
 import { executeUnifiedSearch } from './server/discovery/search/unifiedSearchEngine.ts';
@@ -8020,6 +8022,95 @@ app.get('/api/tmdb/season', async (req, res) => {
     if (code === 'TMDB_NOT_FOUND') return res.status(404).json({ success: false, error: '没有找到这一季。' });
     if (code === 'TMDB_API_KEY_INVALID') return res.json({ success: false, configured: true, error: 'TMDB 密钥无效，请在 Boss 后台检查搜剧目录设置。' });
     return res.status(502).json({ success: false, configured: true, error: '搜剧服务暂时不可用，请稍后重试。' });
+  }
+});
+
+// 站内正版播放匹配：只返回可信正片（B站官方/YouTube官方/Internet Archive 公版），
+// 匹配不到返回空数组，前端显示「站内暂无正片，去正版平台看」。打分规则见 server/videoPlayable.ts。
+app.get('/api/video/playable', async (req, res) => {
+  const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 120) : '';
+  if (!title) return res.json({ success: true, sources: [] });
+  const regionCtx = resolveRegionFromRequest(req);
+  try {
+    const sources = await findPlayableSources({
+      title,
+      originalTitle: typeof req.query.originalTitle === 'string' ? req.query.originalTitle.trim().slice(0, 120) : '',
+      year: typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '',
+      runtimeMinutes: Number(req.query.runtime || 0) || null,
+      mediaType: req.query.mediaType === 'tv' ? 'tv' : 'movie',
+      season: Number(req.query.season || 0) || null,
+      episode: Number(req.query.episode || 0) || null,
+      episodeRuntimeMinutes: Number(req.query.episodeRuntime || 0) || null,
+      region: regionCtx.region,
+    });
+    return res.json({
+      success: true,
+      sources: sources.map((s) => ({ ...s.video, sourceLabel: s.sourceLabel, matchScore: s.matchScore })),
+    });
+  } catch (err: any) {
+    return res.json({ success: true, sources: [], error: err?.message || 'playable lookup failed' });
+  }
+});
+
+// 经典老片：Internet Archive 公版/CC 馆藏热门电影（官方嵌入播放，许可明确才收录）
+app.get('/api/video/classics', async (req, res) => {
+  const regionCtx = resolveRegionFromRequest(req);
+  try {
+    const films = await getArchiveOrgClassics(18);
+    const videos = films.map((f) => ({
+      ...archiveFilmToVideo(f, regionCtx.region),
+      sourceLabel: `Internet Archive · ${f.licenseLabel}`,
+      archiveYear: f.year,
+      archiveLicense: f.licenseLabel,
+    }));
+    return res.json({ success: true, videos });
+  } catch (err: any) {
+    return res.json({ success: true, videos: [], error: err?.message || 'classics failed' });
+  }
+});
+
+// 每日推荐：TMDB trending/popular 以日期为种子轮换；前 12 部做站内可播检查（带缓存），
+// 可播的排前面并带 playable 标记。整包响应缓存 30 分钟，避免反复查 B站/YouTube。
+const dailyResponseCache = new Map<string, { expiresAt: number; payload: any }>();
+app.get('/api/tmdb/daily', async (req, res) => {
+  const apiKey = store.tmdbApiKey();
+  if (!apiKey) return res.json({ success: true, configured: false, results: [] });
+  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'zh';
+  const regionCtx = resolveRegionFromRequest(req);
+  const cacheKey = `daily:${lang}:${regionCtx.region}`;
+  const hit = dailyResponseCache.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return res.json(hit.payload);
+  try {
+    const { date, results } = await getTmdbDailyRecommendations(apiKey, lang, 24);
+    const checkCount = Math.min(12, results.length);
+    const flags = await Promise.all(
+      results.slice(0, checkCount).map(async (r) => {
+        try {
+          return await Promise.race([
+            hasPlayableSource({
+              title: r.title,
+              originalTitle: r.originalTitle,
+              year: r.year,
+              mediaType: r.mediaType,
+              region: regionCtx.region,
+            }),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 8000)),
+          ]);
+        } catch {
+          return false;
+        }
+      })
+    );
+    const enriched = results.map((r, i) => ({ ...r, playable: i < checkCount ? Boolean(flags[i]) : false }));
+    const ordered = [...enriched].sort((a, b) => Number(b.playable) - Number(a.playable));
+    const payload = { success: true, configured: true, date, results: ordered };
+    if (dailyResponseCache.size > 20) dailyResponseCache.clear();
+    dailyResponseCache.set(cacheKey, { expiresAt: Date.now() + 30 * 60 * 1000, payload });
+    return res.json(payload);
+  } catch (err: any) {
+    const code = String(err?.message || '');
+    if (code === 'TMDB_API_KEY_INVALID') return res.json({ success: false, configured: true, error: 'TMDB 密钥无效，请在 Boss 后台检查搜剧目录设置。', results: [] });
+    return res.status(502).json({ success: false, configured: true, error: '每日推荐暂时不可用，请稍后重试。', results: [] });
   }
 });
 
