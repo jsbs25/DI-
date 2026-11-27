@@ -715,6 +715,24 @@ export function attachAiLiveWs(
                                 currentUrl = r.url || currentUrl;
                                 currentHtml = await r.text();
                                 log.push(`打开 ${currentUrl}（${r.status}）`);
+                              } else if (step.action === 'click_link') {
+                                // 像真人点链接：按链接文字找到页面上的链接并点进去
+                                const want = String(step.text || '').trim();
+                                const linkRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+                                let found = '';
+                                let m: RegExpExecArray | null;
+                                while ((m = linkRe.exec(currentHtml)) !== null) {
+                                  const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+                                  if (label && want && label.includes(want)) { found = m[1]; break; }
+                                }
+                                if (!found) { log.push(`没找到「${want}」这个链接`); continue; }
+                                currentUrl = new URL(found, currentUrl).toString();
+                                safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: `点进「${want}」` });
+                                const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                                saveCookies(r);
+                                currentUrl = r.url || currentUrl;
+                                currentHtml = await r.text();
+                                log.push(`点进「${want}」→ ${currentUrl}（${r.status}）`);
                               } else if (step.action === 'submit_form') {
                                 const formMatch = currentHtml.match(/<form[^>]*>/i);
                                 if (!formMatch) { log.push('当前页面没有表单'); continue; }

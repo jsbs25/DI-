@@ -374,7 +374,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
       properties: {
         steps: {
           type: Type.STRING,
-          description: 'JSON array of steps: [{"action":"open","url":"https://..."},{"action":"submit_form","fields":{"username":"...","password":"..."}},{"action":"open","url":"..."},{"action":"submit_form","fields":{...}}]. submit_form uses the form on the current page.',
+          description: 'JSON array of steps: [{"action":"open","url":"https://..."},{"action":"submit_form","fields":{"username":"...","password":"..."}},{"action":"click_link","text":"提交作业"},{"action":"submit_form","fields":{...}}]. submit_form uses the form on the current page; click_link follows a link by its visible text, like a person browsing.',
         },
       },
       required: ['steps'],
