@@ -344,15 +344,15 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const [targetLangCode, setTargetLangCode] = useState<string>('ar');
   const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
   const [level, setLevel] = useState<TutorLevel>('beginner');
-  // 陪练声音默认跟伙伴性别走（女生伙伴女声、男生伙伴男声），用户在下拉里改过才用改过的
-  const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice') || tutorCompanionEdition.voiceName || 'Kore'; } catch { return tutorCompanionEdition.voiceName || 'Kore'; } });
+  // 陪练声音默认低沉男声 Charon（用户定版：像真人一样低沉自然），用户在下拉里改过才用改过的
+  const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice-v2') || 'Charon'; } catch { return 'Charon'; } });
   const lastTutorEditionIdRef = useRef<string | null>(tutorCompanionEdition.id);
   useEffect(() => {
     if (tutorCompanionEdition.id !== lastTutorEditionIdRef.current) {
       lastTutorEditionIdRef.current = tutorCompanionEdition.id;
       try {
-        if (!localStorage.getItem('eo-tutor-voice')) setTutorVoice(tutorCompanionEdition.voiceName || 'Kore');
-      } catch { setTutorVoice(tutorCompanionEdition.voiceName || 'Kore'); }
+        if (!localStorage.getItem('eo-tutor-voice-v2')) setTutorVoice('Charon');
+      } catch { setTutorVoice('Charon'); }
     }
   }, [tutorCompanionEdition]);
   // 始终持有最新选中的声音，避免各 useCallback 闭包捕获到初始值（曾导致选了低沉男声仍是女声）
@@ -2042,7 +2042,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     const nextVoice = e.target.value;
                     setTutorVoice(nextVoice);
                     tutorVoiceRef.current = nextVoice;
-                    try { localStorage.setItem('eo-tutor-voice', nextVoice); } catch {}
+                    try { localStorage.setItem('eo-tutor-voice-v2', nextVoice); } catch {}
                     // 实时会话进行中换声：重新 init，让服务端用新声音重连 Gemini Live
                     const liveWs = wsRef.current;
                     if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {

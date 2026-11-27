@@ -396,6 +396,7 @@ html.dark .eo-original-vars {
   [lang^="ar-"] {
     font-family: 'Noto Naskh Arabic', 'Amiri', 'Scheherazade New', 'Geeza Pro', 'Traditional Arabic', serif;
     letter-spacing: 0 !important;
+    line-height: 1.9;
     font-feature-settings: "liga" 1, "calt" 1, "mark" 1, "mkmk" 1;
   }
   .font-arabic-book {
