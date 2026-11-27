@@ -467,18 +467,20 @@ export function attachAiLiveWs(
               automaticActivityDetection: isTutorMode
                 ? {
                     disabled: false,
-                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                    // 低灵敏度起音：扬声器回声/环境声不容易被误判成学员说话，避免自问自答
+                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
                     // 教学对话要耐心等学员把一句话说完：静默满 1.3 秒才判定说完（学员常停顿想词），避免抢话
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                    prefixPaddingMs: 200,
+                    prefixPaddingMs: 300,
                     silenceDurationMs: 1300,
                   }
                 : {
                     disabled: false,
-                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                    // 低灵敏度起音：扬声器回声/环境声不容易被误判成用户说话，避免自问自答
+                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
                     // 等用户把话说完：静默满 1.1 秒才判定说完，避免抢话/自问自答
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                    prefixPaddingMs: 200,
+                    prefixPaddingMs: 300,
                     silenceDurationMs: 1100,
                   },
               activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
