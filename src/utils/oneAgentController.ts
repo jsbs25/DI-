@@ -450,6 +450,58 @@ export async function executeGeminiToolCall(
           window.location.href = `mailto:${value}`;
           return { ok: true, summary: isZh ? `打开邮件：${value}` : `Mail: ${value}`, response: { ok: true, action, value } };
         }
+        if (action === 'send_sms' && value) {
+          const [num, ...rest] = value.split('|');
+          const body = rest.join('|').trim();
+          window.location.href = `sms:${num.replace(/[^\d+]/g, '')}${body ? `?&body=${encodeURIComponent(body)}` : ''}`;
+          return { ok: true, summary: isZh ? `打开短信：${num}` : `SMS: ${num}`, response: { ok: true, action, value } };
+        }
+        if (action === 'download_text' && value) {
+          const blob = new Blob([value], { type: 'text/plain;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `${label || 'ONE-AI'}.txt`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+          return { ok: true, summary: isZh ? '已下载到设备' : 'Downloaded', response: { ok: true, action } };
+        }
+        if (action === 'add_calendar' && value) {
+          // value: 标题|开始ISO|结束ISO|备注
+          const [title, start, end, note] = value.split('|').map((s) => s.trim());
+          const fmt = (iso: string) => (iso || '').replace(/[-:]/g, '').replace(/\.\d+/, '');
+          const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `SUMMARY:${title || '提醒'}`, `DTSTART:${fmt(start)}`, `DTEND:${fmt(end || start)}`, note ? `DESCRIPTION:${note}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+          const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'event.ics';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+          return { ok: true, summary: isZh ? `已生成日历提醒：${title || ''}` : `Calendar: ${title || ''}`, response: { ok: true, action } };
+        }
+        if (action === 'vibrate') {
+          navigator.vibrate?.([120, 60, 120]);
+          return { ok: true, summary: isZh ? '已振动提醒' : 'Vibrated', response: { ok: true, action } };
+        }
+        if (action === 'notify' && value) {
+          if ('Notification' in window) {
+            const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+            if (perm === 'granted') {
+              new Notification(label || 'ONE AI', { body: value });
+              return { ok: true, summary: isZh ? '已发通知' : 'Notified', response: { ok: true, action } };
+            }
+          }
+          return { ok: false, summary: isZh ? '通知没开' : 'Notifications off', response: { ok: false, action } };
+        }
+        if (action === 'get_location') {
+          const pos = await new Promise<GeolocationPosition | null>((resolve) => {
+            if (!navigator.geolocation) return resolve(null);
+            navigator.geolocation.getCurrentPosition((p) => resolve(p), () => resolve(null), { timeout: 8000 });
+          });
+          if (pos) {
+            return { ok: true, summary: isZh ? '已拿到位置' : 'Location ready', response: { ok: true, action, lat: pos.coords.latitude, lng: pos.coords.longitude } };
+          }
+          return { ok: false, summary: isZh ? '没拿到位置' : 'No location', response: { ok: false, action } };
+        }
       } catch {}
       return { ok: false, summary: isZh ? '这个操作没能完成' : 'Action failed', response: { ok: false, action } };
     }

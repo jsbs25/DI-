@@ -668,6 +668,48 @@ export function attachAiLiveWs(
                           response: { ok: false, error: 'Empty query' },
                         });
                       }
+                    } else if (name === 'web_submit') {
+                      const targetUrl = String(args.url || '').trim();
+                      let fieldsObj: Record<string, string> = {};
+                      try { fieldsObj = JSON.parse(String(args.fields || '{}')); } catch {}
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: targetUrl, url: targetUrl });
+                      try {
+                        const result = await Promise.race([
+                          (async () => {
+                            const pageRes = await fetch(targetUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36' } });
+                            const html = await pageRes.text();
+                            const formMatch = html.match(/<form[^>]*>/i);
+                            if (!formMatch) return { ok: false, error: '这个页面上没找到可以提交的表单。' };
+                            const formTag = formMatch[0];
+                            const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
+                            const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
+                            const submitUrl = new URL(actionAttr || targetUrl, targetUrl).toString();
+                            const params = new URLSearchParams();
+                            for (const [k, v] of Object.entries(fieldsObj)) params.set(k, String(v));
+                            safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交表单' });
+                            const submitRes = method === 'POST'
+                              ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0' }, body: params.toString(), redirect: 'follow' })
+                              : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'follow' });
+                            const outText = (await submitRes.text()).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+                            return { ok: submitRes.ok, status: submitRes.status, resultText: outText, submittedTo: submitUrl };
+                          })(),
+                          new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+                        ]);
+                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '提交完成', results: [{ title: targetUrl, url: targetUrl }] });
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: result ? { ok: true, ...result } : { ok: false, error: '提交超时了。' },
+                        });
+                      } catch {
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: { ok: false, error: '提交失败，这个网站可能需要登录。' },
+                        });
+                      } finally {
+                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
+                      }
                     } else if (name === 'web_research') {
                       const q = String(args.query || '').trim();
                       const directUrl = String(args.url || '').trim();
