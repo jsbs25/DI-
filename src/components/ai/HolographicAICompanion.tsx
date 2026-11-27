@@ -468,7 +468,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [listeningMode, setListeningMode] = useState<VoiceListeningMode>(() => readVoiceListeningMode());
 
   useEffect(() => {
-    const onOpenHud = () => setHudOpen(true);
+    const onOpenHud = () => { setHudOpen(true); setFullscreenChat(true); };
     window.addEventListener('one-open-live-companion', onOpenHud);
     return () => window.removeEventListener('one-open-live-companion', onOpenHud);
   }, []);
@@ -2713,8 +2713,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               </div>
             )}
             <div
-              className="relative inline-flex items-center"
+              className={`relative inline-flex items-center gap-1 rounded-full border p-1 transition-all duration-300 backdrop-blur-2xl ${activeBorderClass}`}
+              style={{ WebkitBackdropFilter: 'blur(20px)' }}
             >
+              <span
+                aria-hidden="true"
+                className={`eo-orb-breathe pointer-events-none absolute -inset-1 rounded-full border ${
+                  isDarkSurface
+                    ? 'border-sky-300/35 bg-sky-400/[0.08]'
+                    : 'border-sky-500/25 bg-sky-500/[0.06]'
+                }`}
+              />
               <button
                 type="button"
                 onPointerDown={handleOrbPointerDown}
