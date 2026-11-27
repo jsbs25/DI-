@@ -263,7 +263,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
 
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center ${hopping ? 'eo-alive-hop' : ''} ${frameless ? '' : 'overflow-hidden rounded-full'}`}
+      className={`relative inline-flex shrink-0 items-center justify-center ${frameless ? '' : 'overflow-hidden rounded-full'}`}
       style={{
         width: size,
         height: size,
