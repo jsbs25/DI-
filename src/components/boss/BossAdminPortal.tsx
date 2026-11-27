@@ -1434,7 +1434,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   <div>
                     <div className={`text-sm font-semibold ${t.heading}`}>{L('通话服务（LiveKit）', 'Call Service (LiveKit)')}{livekitSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
                     <p className={`mt-1 text-xs ${t.muted}`}>
-                      {L('填 LiveKit Cloud 项目的 URL、API Key、API Secret 后保存即生效（在 LiveKit Cloud 后台的项目设置里复制这三项）。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。服务器环境变量里已有配置时以环境变量为准。', 'Paste the URL, API Key and API Secret from your LiveKit Cloud project settings and save to apply. Secrets stay on the server only.')}
+                      {L('填 LiveKit Cloud 项目的 URL、API Key、API Secret 后保存即生效（在 LiveKit Cloud 后台的项目设置里复制这三项）。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。表单填了以表单为准；表单为空时用服务器环境变量的配置。', 'Paste the URL, API Key and API Secret from your LiveKit Cloud project settings and save to apply. Secrets stay on the server only.')}
                     </p>
                   </div>
                   <div className="grid grid-cols-1 gap-3">

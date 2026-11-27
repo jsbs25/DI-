@@ -313,7 +313,7 @@ export function getWebRtcIceServers(): RTCIceServer[] {
   return list;
 }
 
-// Boss 后台保存的 LiveKit 连接配置（存服务器数据文件）；环境变量优先，未设置时用这里的值。
+// Boss 后台保存的 LiveKit 连接配置（存服务器数据文件）；表单优先，表单为空时用环境变量。
 // 密钥只在服务端内存里使用，绝不下发前端、绝不写日志。
 let livekitConfigOverride: { url: string; apiKey: string; apiSecret: string } | null = null;
 
@@ -331,13 +331,14 @@ export interface ResolvedLivekitConfig {
   internalUrl: string;
 }
 
-// 统一解析 LiveKit 配置：环境变量优先，其次 Boss 后台保存的值；两者皆空时行为与旧版一致。
+// 统一解析 LiveKit 配置：Boss 后台表单保存的值优先，表单为空时用环境变量；两者皆空时行为与旧版一致。
 export function resolveLivekitConfig(): ResolvedLivekitConfig {
-  const apiKey = (process.env.LIVEKIT_API_KEY || '').trim() || (livekitConfigOverride?.apiKey || '');
-  const apiSecret = (process.env.LIVEKIT_API_SECRET || '').trim() || (livekitConfigOverride?.apiSecret || '');
-  const publicUrl = (process.env.LIVEKIT_PUBLIC_URL || process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim()
-    || (livekitConfigOverride?.url || '');
-  const internalUrl = (process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim() || publicUrl;
+  const apiKey = (livekitConfigOverride?.apiKey || '') || (process.env.LIVEKIT_API_KEY || '').trim();
+  const apiSecret = (livekitConfigOverride?.apiSecret || '') || (process.env.LIVEKIT_API_SECRET || '').trim();
+  const formUrl = (livekitConfigOverride?.url || '');
+  const publicUrl = formUrl
+    || (process.env.LIVEKIT_PUBLIC_URL || process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim();
+  const internalUrl = formUrl || (process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim() || publicUrl;
   return { apiKey, apiSecret, publicUrl, internalUrl };
 }
 

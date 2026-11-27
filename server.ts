@@ -138,8 +138,8 @@ import { getMailProvider, mailStatus, normalizeGoogleOrQQAccount, setMailCredent
 
 // 邮件凭据：环境变量优先，其次 Boss 后台保存的设置（服务器数据文件）
 setMailCredentialsOverride({ user: store.mailConfig().smtpUser, pass: store.mailConfig().smtpPass });
-// 通话服务 LiveKit 配置：环境变量优先，其次 Boss 后台保存的设置（服务器数据文件）
-setLivekitConfigOverride({ url: store.livekitConfig().url, apiKey: store.livekitConfig().apiKey, apiSecret: store.livekitConfig().apiSecret });
+// 通话服务 LiveKit 配置：Boss 后台表单优先，表单为空时用环境变量（表单存服务器数据文件）
+setLivekitConfigOverride({ url: store.livekitSettings.url, apiKey: store.livekitSettings.apiKey, apiSecret: store.livekitSettings.apiSecret });
 import { createChallenge, deleteChallenge, verifyChallenge, canSendTo, releaseSendSlot, normalizePhone, isValidE164 } from './server/otp.ts';
 import {
   getUserPushSubscriptionCount,
@@ -1357,7 +1357,7 @@ app.post('/api/boss/livekit-settings', async (req, res) => {
       settings = store.setLivekitSettings(req.body || {});
       store.addAudit(boss.id, 'livekit_settings_update', 'LiveKit settings updated', req.ip);
     });
-    setLivekitConfigOverride({ url: store.livekitConfig().url, apiKey: store.livekitConfig().apiKey, apiSecret: store.livekitConfig().apiSecret });
+    setLivekitConfigOverride({ url: store.livekitSettings.url, apiKey: store.livekitSettings.apiKey, apiSecret: store.livekitSettings.apiSecret });
     return res.json({ success: true, settings });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
