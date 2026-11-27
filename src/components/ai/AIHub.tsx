@@ -18,6 +18,7 @@ import {
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
+import { CoupleChatPanel } from './CoupleChatPanel.tsx';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import {
   AiWorkspaceDock,
@@ -1814,6 +1815,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
           </div>
+
+          {/* 夫妻聊天（仅固定账号 001/002）：文字直聊 + 语音通话，以中间 AI 为主 */}
+          <CoupleChatPanel memberNumber={memberNumber} isZh={isZh} />
 
           {/* Memory Drawer (only shown when opened via '=' menu) */}
           {showMemoryDrawer && (
