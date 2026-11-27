@@ -155,7 +155,7 @@ export function inferUserGoalAndSuggestions(
           ? [
               { label: '发一条动态', prompt: '帮我发一条问候全世界的动态' },
               { label: '去消息通话', prompt: '打开信息与通话' },
-              { label: '回到 3D 地球', prompt: '回到首页 3D 地球' },
+              { label: '回到庭院主页', prompt: '回到庭院主页' },
             ]
           : [
               { label: 'Post Update', prompt: 'Create a global greeting post for me' },
@@ -203,7 +203,7 @@ export function inferUserGoalAndSuggestions(
           ? [
               { label: '去星环影院', prompt: '带我去星环影院看宇宙纪录片' },
               { label: '去音乐空间', prompt: '进入金星音乐空间听歌' },
-              { label: '回 3D 地球', prompt: '回到 3D 地球首页' },
+              { label: '回庭院主页', prompt: '回到庭院主页' },
             ]
           : [
               { label: 'Saturn Cinema', prompt: 'Go to Saturn Cinema and play a space doc' },
@@ -229,7 +229,7 @@ export function inferUserGoalAndSuggestions(
     case 'globe':
     default:
       return {
-        goal: isZh ? '用户正在 EARTH ONE 3D 地球首页探索空间与各项功能' : 'User is on EARTH ONE Home exploring spaces and capabilities',
+        goal: isZh ? '用户正在 ONE 庭院主页探索各项功能' : 'User is on ONE Home exploring capabilities',
         suggestions: isZh
           ? [
               { label: '放首好听的歌', prompt: '帮我放一首放松的轻音乐' },

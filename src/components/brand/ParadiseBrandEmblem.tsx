@@ -14,7 +14,7 @@ interface ParadiseBrandEmblemProps {
 /**
  * ParadiseBrandEmblem
  *
- * Clean, single-layer presentation of the EARTH ONE logo (`/earth-one-icon.png`)
+ * Clean, single-layer presentation of the ONE logo (`/earth-one-icon.png`)
  * without any overlapping secondary rings or duplicate marks.
  * Adapts border hairline & ambient glow softly to Paradise World day/night tones.
  */
@@ -75,7 +75,7 @@ export const ParadiseBrandEmblem: React.FC<ParadiseBrandEmblemProps> = ({
               isLightLike ? 'text-[#1b2b24]' : 'text-[#f7f4ec]'
             }`}
           >
-            EARTH ONE
+            ONE
           </div>
           {subtitle && (
             <div
@@ -100,7 +100,7 @@ export const ParadiseBrandEmblem: React.FC<ParadiseBrandEmblemProps> = ({
             isLightLike ? 'text-[#1b2c24]' : 'text-[#f7f4ec]'
           }`}
         >
-          EARTH ONE
+          ONE
         </span>
         {subtitle && (
           <span

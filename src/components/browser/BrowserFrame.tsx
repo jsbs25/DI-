@@ -168,12 +168,12 @@ export function BrowserFrame({
               <button
                 type="button"
                 onClick={onBackToGlobe}
-                aria-label="返回数字地球"
-                title="返回人类数字地球"
+                aria-label="返回庭院主页"
+                title="返回庭院主页"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-cyan-400/10 hover:text-cyan-100 hover:border-cyan-400/20 text-[11px] font-medium transition cursor-pointer"
               >
                 <Globe className="h-3.5 w-3.5 text-blue-400" />
-                <span className="hidden sm:inline">🌍 人类地球</span>
+                <span className="hidden sm:inline">庭院主页</span>
               </button>
             )}
           </div>

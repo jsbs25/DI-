@@ -897,12 +897,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       try {
         const bridge = (window as any).earthOneDesktop;
         if (bridge?.showNotification) {
-          const r = bridge.showNotification({ id: n.id, title: n.title || 'EARTH ONE', body: n.body || '', conversationId: n.conversationId || null, type: n.type || '' });
+          const r = bridge.showNotification({ id: n.id, title: n.title || 'ONE', body: n.body || '', conversationId: n.conversationId || null, type: n.type || '' });
           if (r && typeof r.then === 'function') r.then((res: any) => { if (res && res.ok === false && (res.error === 'unsupported' || res.error === 'denied')) setNotice(lang==='ar'?'إذن إشعارات سطح المكتب غير متاح.':lang==='en'?'Desktop notification permission unavailable.':'桌面通知权限不可用。'); }).catch(()=>{});
         } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           const isCall = n.type === 'call_invite';
           void showBackgroundLocalNotification({
-            title: n.title || (isCall ? 'EARTH ONE 来电' : 'EARTH ONE 新消息'),
+            title: n.title || (isCall ? 'ONE 来电' : 'ONE 新消息'),
             body: n.body || '',
             tag: isCall && n.callId ? `call:${n.callId}` : n.conversationId ? `conv:${n.conversationId}` : `ntf:${n.id}`,
             isCall,
@@ -1293,7 +1293,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 id: n.id,
                 conversationId: n.conversationId || 'conv_global',
                 senderId: n.actorId,
-                senderName: n.actorName || n.title || 'EARTH ONE',
+                senderName: n.actorName || n.title || 'ONE',
                 senderAvatar: n.actorAvatar,
                 conversationName: n.title || '系统通知',
                 preview: (n.body || '收到新通知').slice(0, 90),
@@ -1328,7 +1328,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               const isVideo = msg.call.kind === 'video';
               void showBackgroundLocalNotification({
                 title: isVideo ? `${callerName} 邀请你视频通话` : `${callerName} 邀请你语音通话`,
-                body: '点击立即返回 EARTH ONE 接听通话',
+                body: '点击立即返回 ONE 接听通话',
                 tag: `call:${msg.call.id}`,
                 isCall: true,
                 requireInteraction: true,

@@ -17,7 +17,7 @@ import {
   isBossIdentifier,
   isBossUser,
 } from './server/store.ts';
-import type { AccessKeyDuration, AccessKeyRecord } from './src/types/index.ts';
+import type { AccessKeyDuration, AccessKeyRecord, KeyApplicationRecord } from './src/types/index.ts';
 import { toPublicUser } from './server/privacy.ts';
 import { canViewProfileByPolicy, canSearchByField } from './server/privacyPolicy.ts';
 import {
@@ -877,8 +877,8 @@ app.post('/api/boss/keys/:id/extend', async (req, res) => {
   const keyId = String(req.params.id || '').trim();
   const duration = String(req.body?.duration || '1m').trim() as AccessKeyDuration;
   if (!keyId) return res.status(400).json({ success: false, error: '缺少钥匙码 ID。' });
-  if (!['1m', '2m', '3m', '1y'].includes(duration)) {
-    return res.status(400).json({ success: false, error: '延期时长仅支持 1m / 2m / 3m / 1y。' });
+  if (!['1m', '2m', '3m', '6m', '1y'].includes(duration)) {
+    return res.status(400).json({ success: false, error: '延期时长仅支持 1m / 2m / 3m / 6m / 1y。' });
   }
   try {
     let updated!: AccessKeyRecord;
@@ -890,6 +890,328 @@ app.post('/api/boss/keys/:id/extend', async (req, res) => {
   } catch (err: any) {
     return res.status(404).json({ success: false, error: err?.message || '延期失败。' });
   }
+});
+
+// -------------------------------------------------------------
+// 钥匙码申请（解锁页公开入口）：访客填邮箱+选时长提交申请，
+// Boss 在后台确认后自动生成钥匙码，申请人凭邮箱+申请编号领取。
+// 支付通道未定：先 Boss 手动确认；将来接支付回调时走 /api/payments/webhook。
+// -------------------------------------------------------------
+const KEY_APPLICATION_BASE_PRICES: Record<string, string> = {
+  '1m': '¥19.9',
+  '2m': '¥40',
+  '3m': '¥60',
+  '1y': '¥240',
+};
+
+function keyApplicationPriceFor(duration: string): string {
+  if (duration === '6m') return store.keyApplicationPrice6m();
+  return KEY_APPLICATION_BASE_PRICES[duration] || '';
+}
+
+app.get('/api/key-applications/prices', (req, res) => {
+  res.json({
+    success: true,
+    prices: {
+      '1m': KEY_APPLICATION_BASE_PRICES['1m'],
+      '2m': KEY_APPLICATION_BASE_PRICES['2m'],
+      '3m': KEY_APPLICATION_BASE_PRICES['3m'],
+      '6m': store.keyApplicationPrice6m(),
+      '1y': KEY_APPLICATION_BASE_PRICES['1y'],
+    },
+  });
+});
+
+app.post('/api/key-applications', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const duration = String(req.body?.duration || '').trim() as AccessKeyDuration;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, error: '请输入有效的邮箱地址。' });
+  }
+  if (!Object.prototype.hasOwnProperty.call(ACCESS_KEY_DURATIONS, duration)) {
+    return res.status(400).json({ success: false, error: '请选择有效的时长：1 个月、2 个月、3 个月、6 个月或 1 年。' });
+  }
+  const amount = keyApplicationPriceFor(duration);
+  if (!amount) {
+    return res.status(400).json({ success: false, error: '该时长价格待定，暂时不能申请。' });
+  }
+  try {
+    let created!: KeyApplicationRecord;
+    await store.mutate(async () => {
+      created = store.createKeyApplication(email, duration, amount);
+      store.addAudit(undefined, 'key_application_created', `claim=${created.claimCode} duration=${duration}`, req.ip);
+    });
+    return res.json({
+      success: true,
+      claimCode: created.claimCode,
+      email: created.email,
+      duration: created.duration,
+      amount: created.amount,
+      status: created.status,
+    });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '申请提交失败，请重试。' });
+  }
+});
+
+// 收款码展示（公开）：Boss 后台上传的微信/支付宝二维码；没配置时前端显示「请联系管理员付款」。
+// Boss 微信联系方式（公开）：申请页展示，申请人加微信线下付款；未配置时前端显示占位。
+app.get('/api/key-applications/wechat-contact', (req, res) => {
+  const wc = store.wechatContactConfig();
+  res.json({ success: true, qr: wc.qr || '', wechatId: wc.wechatId || '' });
+});
+
+app.get('/api/boss/wechat-contact', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const wc = store.wechatContactConfig();
+  res.json({ success: true, qr: wc.qr || '', wechatId: wc.wechatId || '' });
+});
+
+app.post('/api/boss/wechat-contact', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const patch: { qr?: string; wechatId?: string } = {};
+  if (typeof req.body?.qr === 'string') patch.qr = req.body.qr;
+  if (typeof req.body?.wechatId === 'string') patch.wechatId = req.body.wechatId;
+  let updated = { qr: '', wechatId: '' };
+  await store.mutate(async () => {
+    updated = store.updateWechatContactSettings(patch);
+    store.addAudit(boss.id, 'wechat_contact_updated', `qr=${updated.qr ? 'set' : 'empty'} id=${updated.wechatId ? 'set' : 'empty'}`, req.ip);
+  });
+  return res.json({ success: true, qr: updated.qr, wechatId: updated.wechatId });
+});
+
+app.get('/api/key-applications/payment-qrs', (req, res) => {
+  const qrs = store.paymentQrConfig();
+  res.json({ success: true, wechat: qrs.wechat || '', alipay: qrs.alipay || '', autoConfirm: Boolean(store.payNotifyKey()) });
+});
+
+// 申请人扫码付款后点「我已付款」（个人码无回调，Boss 后台人工核对确认）。
+app.post('/api/key-applications/paid', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const email = String(req.body?.email || '').trim();
+  const claimCode = String(req.body?.claimCode || '').trim();
+  if (!email || !claimCode) {
+    return res.status(400).json({ success: false, error: '请输入邮箱和申请编号。' });
+  }
+  try {
+    let updated!: KeyApplicationRecord;
+    await store.mutate(async () => {
+      updated = store.markKeyApplicationPaid(email, claimCode);
+      store.addAudit(undefined, 'key_application_paid_claimed', `claim=${updated.claimCode}`, req.ip);
+    });
+    return res.json({ success: true, status: updated.status });
+  } catch (err: any) {
+    return res.status(404).json({ success: false, error: err?.message || '没有找到这条申请。' });
+  }
+});
+
+app.get('/api/boss/payment-qrs', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const qrs = store.paymentQrConfig();
+  res.json({ success: true, wechat: qrs.wechat || '', alipay: qrs.alipay || '' });
+});
+
+app.post('/api/boss/payment-qrs', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const patch: { wechat?: string; alipay?: string } = {};
+  if (typeof req.body?.wechat === 'string') patch.wechat = req.body.wechat;
+  if (typeof req.body?.alipay === 'string') patch.alipay = req.body.alipay;
+  let updated = { wechat: '', alipay: '' };
+  await store.mutate(async () => {
+    updated = store.updatePaymentQrSettings(patch);
+    store.addAudit(boss.id, 'payment_qrs_updated', `wechat=${updated.wechat ? 'set' : 'empty'} alipay=${updated.alipay ? 'set' : 'empty'}`, req.ip);
+  });
+  return res.json({ success: true, wechat: updated.wechat, alipay: updated.alipay });
+});
+
+app.get('/api/key-applications/claim', (req, res) => {
+  const email = String(req.query?.email || '').trim();
+  const claimCode = String(req.query?.claimCode || '').trim();
+  if (!email || !claimCode) {
+    return res.status(400).json({ success: false, error: '请输入邮箱和申请编号。' });
+  }
+  const app = store.findKeyApplicationByClaim(email, claimCode);
+  if (!app) {
+    return res.status(404).json({ success: false, error: '没有找到这条申请，请核对邮箱和申请编号。' });
+  }
+  return res.json({
+    success: true,
+    status: app.status,
+    duration: app.duration,
+    amount: app.amount,
+    createdAt: app.createdAt,
+    keyCode: app.status === 'approved' ? app.keyCode : undefined,
+  });
+});
+
+app.get('/api/boss/key-applications', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, applications: store.listKeyApplications() });
+});
+
+app.post('/api/boss/key-applications/:id/approve', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const appId = String(req.params.id || '').trim();
+  if (!appId) return res.status(400).json({ success: false, error: '缺少申请 ID。' });
+  try {
+    let approved!: KeyApplicationRecord;
+    await store.mutate(async () => {
+      approved = store.confirmKeyApplicationPayment(appId, 'boss', { bossUserId: boss.id });
+      store.addAudit(boss.id, 'key_application_approved', `claim=${approved.claimCode}`, req.ip);
+    });
+    // 邮件服务已配置时顺手把钥匙码发到申请人邮箱；没配置或发送失败都不影响领取（凭编号查询）。
+    void sendMailOrBlock(
+      approved.email,
+      'ONE · 您的钥匙码已开通 / Your ONE access key is ready',
+      `您好，您在 ONE（独一·燃灯同学学习庭院）申请的钥匙码已经开通。\n\n钥匙码：${approved.keyCode}\n时长：${ACCESS_KEY_DURATIONS[approved.duration]?.label || approved.duration}\n\n打开网站，在解锁页输入这串钥匙码即可进入。\n申请编号：${approved.claimCode}`,
+    ).catch(() => undefined);
+    return res.json({ success: true, application: approved });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '确认失败。' });
+  }
+});
+
+app.post('/api/boss/key-applications/:id/reject', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const appId = String(req.params.id || '').trim();
+  if (!appId) return res.status(400).json({ success: false, error: '缺少申请 ID。' });
+  try {
+    let rejected!: KeyApplicationRecord;
+    await store.mutate(async () => {
+      rejected = store.rejectKeyApplication(appId);
+      store.addAudit(boss.id, 'key_application_rejected', `claim=${rejected.claimCode}`, req.ip);
+    });
+    return res.json({ success: true, application: rejected });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '拒绝失败。' });
+  }
+});
+
+app.get('/api/boss/key-application-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, price6m: store.keyApplicationPrice6m() });
+});
+
+app.post('/api/boss/key-application-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const price6m = typeof req.body?.price6m === 'string' ? req.body.price6m : '';
+  let updated = { price6m: '' };
+  await store.mutate(async () => {
+    updated = store.updateKeyApplicationSettings({ price6m });
+    store.addAudit(boss.id, 'key_application_settings_updated', `price6m=${updated.price6m || '(待定)'}`, req.ip);
+  });
+  return res.json({ success: true, price6m: updated.price6m });
+});
+
+app.get('/api/boss/pay-notify-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, configured: Boolean(store.payNotifyKey()) });
+});
+
+app.post('/api/boss/pay-notify-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const key = typeof req.body?.key === 'string' ? req.body.key : '';
+  let updated = { configured: false };
+  await store.mutate(async () => {
+    updated = store.updatePayNotifySettings(key);
+    store.addAudit(boss.id, 'pay_notify_settings_updated', `configured=${updated.configured}`, req.ip);
+  });
+  return res.json({ success: true, configured: updated.configured });
+});
+
+// 自动到账回调（兼容易支付 / V免签协议）：验签通过后按订单号（申请编号）精确匹配，
+// 否则按金额匹配唯一一笔待处理申请自动发码；多笔同额不乱发，打标注留 Boss 人工处理。
+// 未在 Boss 后台配置验签密钥时本接口不生效。个人码本身无回调，需配合到账监听端使用。
+const handlePayNotify = async (req: any, res: any) => {
+  const key = store.payNotifyKey();
+  if (!key) return res.status(200).send('fail');
+  const params: Record<string, string> = {};
+  const src = { ...(req.query || {}), ...(req.body || {}) };
+  for (const [k, v] of Object.entries(src)) params[k] = String(v ?? '');
+  const sign = String(params.sign || '').toLowerCase();
+  if (!sign) return res.status(200).send('fail');
+
+  let provider = '';
+  let orderNo = '';
+  let amountYuan = NaN;
+  let tradeRef = '';
+  if (params.payId !== undefined) {
+    // V免签：sign = md5(payId + param + type + price + reallyPrice + key)
+    provider = 'vmq';
+    const expect = createHash('md5')
+      .update(`${params.payId || ''}${params.param || ''}${params.type || ''}${params.price || ''}${params.reallyPrice || ''}${key}`)
+      .digest('hex');
+    if (expect !== sign) return res.status(200).send('fail');
+    orderNo = String(params.param || '').trim();
+    amountYuan = parseFloat(String(params.reallyPrice || params.price || ''));
+    tradeRef = String(params.payId || '');
+  } else if (params.pid !== undefined || params.trade_status !== undefined) {
+    // 易支付：参数（除 sign/sign_type/空值）按键排序拼 k=v&... + key 后 MD5
+    provider = 'epay';
+    const joined = Object.keys(params)
+      .filter((k) => k !== 'sign' && k !== 'sign_type' && params[k] !== '')
+      .sort()
+      .map((k) => `${k}=${params[k]}`)
+      .join('&');
+    const expect = createHash('md5').update(`${joined}${key}`).digest('hex');
+    if (expect !== sign) return res.status(200).send('fail');
+    if (params.trade_status && params.trade_status !== 'TRADE_SUCCESS') return res.status(200).send('success');
+    orderNo = String(params.out_trade_no || '').trim();
+    amountYuan = parseFloat(String(params.money || ''));
+    tradeRef = String(params.trade_no || '');
+  } else {
+    return res.status(200).send('fail');
+  }
+
+  await store.mutate(async () => {
+    let target: KeyApplicationRecord | undefined;
+    if (orderNo) {
+      target = store.listKeyApplications().find(
+        (a) => a.claimCode.toUpperCase() === orderNo.toUpperCase() && (a.status === 'pending' || a.status === 'paid'),
+      );
+    }
+    if (!target) {
+      const matches = store.matchKeyApplicationsByAmount(amountYuan);
+      if (matches.length === 1) {
+        target = matches[0];
+      } else if (matches.length > 1) {
+        store.noteKeyApplications(matches.map((a) => a.id), `自动回调到账 ¥${amountYuan}，同额待处理有多笔，需人工确认`);
+        store.addAudit(undefined, 'pay_notify_ambiguous', `provider=${provider} amount=${amountYuan} matches=${matches.length}`, req.ip);
+      } else {
+        store.addAudit(undefined, 'pay_notify_unmatched', `provider=${provider} amount=${amountYuan} order=${orderNo || '-'}`, req.ip);
+      }
+    }
+    if (target) {
+      store.confirmKeyApplicationPayment(target.id, 'webhook', { paymentProvider: provider, paymentRef: tradeRef });
+      store.addAudit(undefined, 'pay_notify_confirmed', `provider=${provider} claim=${target.claimCode} amount=${amountYuan}`, req.ip);
+    }
+  });
+  return res.status(200).send('success');
+};
+app.get('/api/payments/notify', handlePayNotify);
+app.post('/api/payments/notify', handlePayNotify);
+
+// 支付回调预留位：将来接 Lemon Squeezy/Gumroad 等代收平台时走这里验签后调用 confirmKeyApplicationPayment。
+app.post('/api/payments/webhook', (req, res) => {
+  return res.status(501).json({ success: false, error: '支付通道尚未配置。' });
 });
 
 // -------------------------------------------------------------

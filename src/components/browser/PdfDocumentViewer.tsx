@@ -2991,7 +2991,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       className="text-[11px] tracking-[0.2em] mb-2.5 font-sans"
                       style={{ color: palette.muted }}
                     >
-                      EARTH ONE · {isZh ? '典藏精排电子版' : 'WORLD LIBRARY EDITION'}
+                      ONE · {isZh ? '典藏精排电子版' : 'WORLD LIBRARY EDITION'}
                     </div>
                     <h1
                       className="font-semibold tracking-tight leading-snug mx-auto max-w-2xl"

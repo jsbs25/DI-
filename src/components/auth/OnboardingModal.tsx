@@ -135,7 +135,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <ParadiseBrandEmblem variant="medallion" size={28} surface="dark" />
               </span>
               <span className="font-medium tracking-[0.16em] uppercase">
-                {isZh ? 'EARTH ONE · 初始档案' : 'EARTH ONE · PROFILE'}
+                {isZh ? 'ONE · 初始档案' : 'ONE · PROFILE'}
               </span>
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
@@ -164,7 +164,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 {isZh ? '建立你的数字身份' : 'Shape Your Identity'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {isZh ? '选择头像与称呼，让世界上的伙伴认出你。' : 'Choose how you appear to fellow guests across EARTH ONE.'}
+                {isZh ? '选择头像与称呼，让世界上的伙伴认出你。' : 'Choose how you appear to fellow guests across ONE.'}
               </p>
             </div>
 
@@ -460,7 +460,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 className="flex items-center space-x-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-slate-950 font-semibold text-xs shadow-lg shadow-sky-500/25 transition-all cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{isLoading ? (isZh ? '正在进入…' : 'Entering…') : (isZh ? '步入 EARTH ONE' : 'Enter EARTH ONE')}</span>
+                <span>{isLoading ? (isZh ? '正在进入…' : 'Entering…') : (isZh ? '步入 ONE' : 'Enter ONE')}</span>
               </button>
             </div>
           </div>

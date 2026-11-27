@@ -1895,7 +1895,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
           title: activeTab.title,
           author: activeTab.author || 'Web Author',
           content: activeTab.content || '',
-          aiSummary: aiOutput || 'Summary saved from EARTH ONE AI Companion.',
+          aiSummary: aiOutput || 'Summary saved from ONE AI Companion.',
           tags: ['Web Harvest', 'Earth Research', 'Library Import']
         })
       });
@@ -2952,7 +2952,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 <div className="border-b border-white/10 pb-6 mb-6">
                   <div className="flex items-center space-x-3 mb-3 text-xs text-slate-400">
                     <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-2.5 py-1 font-medium text-cyan-100">阅读模式 · 服务端提取正文</span>
-                    <span>{activeTab.author || 'EARTH ONE Knowledge Archive'}</span>
+                    <span>{activeTab.author || 'ONE Knowledge Archive'}</span>
                     <span>·</span>
                     <span>{activeTab.readTime || '3 min read'}</span>
                   </div>
@@ -3313,10 +3313,10 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   {request.permission === 'notifications' ? <Bell className="h-5 w-5" /> : <MapPin className="h-5 w-5" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h2 id="browser-permission-title" className="text-base font-semibold text-white">EARTH ONE 站点权限请求</h2>
+                  <h2 id="browser-permission-title" className="text-base font-semibold text-white">ONE 站点权限请求</h2>
                   <p className="mt-2 text-sm leading-relaxed text-slate-300">以下网站请求访问{capability}：</p>
                   <code data-browser-permission-origin className="mt-2 block break-all rounded-lg border border-white/[0.08] bg-black/30 px-3 py-2 text-xs text-cyan-100">{request.origin}</code>
-                  <p className="mt-3 text-xs leading-relaxed text-slate-400">默认拒绝。允许仅在 EARTH ONE 本次运行中对该来源的{capability}请求生效；退出应用后自动清除。</p>
+                  <p className="mt-3 text-xs leading-relaxed text-slate-400">默认拒绝。允许仅在 ONE 本次运行中对该来源的{capability}请求生效；退出应用后自动清除。</p>
                   {browserPermissionState.pending.length > 1 && <p className="mt-2 text-[11px] text-slate-500">另有 {browserPermissionState.pending.length - 1} 项请求等待处理。</p>}
                 </div>
               </div>
@@ -3339,13 +3339,13 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   <Shield className="h-5 w-5" />
                   <h2 className="text-lg font-semibold text-white">会话站点权限</h2>
                 </div>
-                <p className="mt-2 max-w-lg text-xs leading-relaxed text-slate-400">仅显示本次应用运行内由你明确允许的通知和位置信息权限。授权只在内存中，不写入磁盘，退出 EARTH ONE 后全部清除。</p>
+                <p className="mt-2 max-w-lg text-xs leading-relaxed text-slate-400">仅显示本次应用运行内由你明确允许的通知和位置信息权限。授权只在内存中，不写入磁盘，退出 ONE 后全部清除。</p>
               </div>
               <button type="button" onClick={() => setIsPermissionsOpen(false)} aria-label="关闭会话站点权限" className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-white/[0.06] hover:text-white"><X className="h-5 w-5" /></button>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-5">
               {browserPermissionState.grants.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-400">此会话没有已允许的站点权限。网站请求将由 EARTH ONE 明确询问，默认拒绝。</p>
+                <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-400">此会话没有已允许的站点权限。网站请求将由 ONE 明确询问，默认拒绝。</p>
               ) : (
                 <>
                   <div className="flex items-center justify-between gap-3">
