@@ -190,6 +190,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [savingLivekitSettings, setSavingLivekitSettings] = useState(false);
   const [tmdbSettings, setTmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
   const [savingTmdbSettings, setSavingTmdbSettings] = useState(false);
+  const [omdbSettings, setOmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
+  const [savingOmdbSettings, setSavingOmdbSettings] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   // 钥匙码申请（解锁页访客提交）
   const [keyApplications, setKeyApplications] = useState<any[]>([]);
@@ -278,6 +280,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const tres = await fetch('/api/boss/tmdb-settings');
           const tdata = await tres.json().catch(() => ({}));
           if (tres.ok && tdata?.success && tdata.settings) setTmdbSettings((prev) => ({ ...prev, hasApiKey: Boolean(tdata.settings.hasApiKey), configured: Boolean(tdata.settings.configured) }));
+          const omres = await fetch('/api/boss/omdb-settings');
+          const omdata = await omres.json().catch(() => ({}));
+          if (omres.ok && omdata?.success && omdata.settings) setOmdbSettings((prev) => ({ ...prev, hasApiKey: Boolean(omdata.settings.hasApiKey), configured: Boolean(omdata.settings.configured) }));
           const ares = await fetch('/api/boss/key-applications');
           const adata = await ares.json().catch(() => ({}));
           if (ares.ok && adata?.success) setKeyApplications(adata.applications || []);
@@ -616,6 +621,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingLivekitSettings(false);
+    }
+  };
+
+  const handleSaveOmdbSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingOmdbSettings) return;
+    setSavingOmdbSettings(true);
+    try {
+      const res = await fetch('/api/boss/omdb-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: omdbSettings.apiKey }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setOmdbSettings((prev) => ({ ...prev, apiKey: '', hasApiKey: Boolean(data.settings?.hasApiKey), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('OMDb 评分设置已保存，影片详情将显示 IMDb 等评分。', 'OMDb settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingOmdbSettings(false);
     }
   };
 
@@ -1503,6 +1532,25 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingTmdbSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingTmdbSettings ? L('保存中…', 'Saving…') : L('保存搜剧目录设置', 'Save TMDB Settings')}
+                  </button>
+                </form>
+
+                {/* OMDb Ratings Settings */}
+                <form onSubmit={handleSaveOmdbSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('OMDb 评分', 'OMDb Ratings')}{omdbSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('影片详情里补 IMDb、烂番茄、Metacritic 评分用。在 omdbapi.com/apikey.aspx 选 FREE 免费版，用邮箱注册后密钥会发到邮箱，填进来保存即生效。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。表单填了以表单为准；表单为空时用服务器环境变量 OMDB_API_KEY。', 'Adds IMDb / Rotten Tomatoes / Metacritic ratings to title details. Register a FREE key at omdbapi.com/apikey.aspx and paste it here. Secrets stay on the server only.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('OMDb API 密钥', 'OMDb API Key')}{omdbSettings.hasApiKey ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={omdbSettings.apiKey} onChange={(e) => setOmdbSettings({ ...omdbSettings, apiKey: e.target.value })} placeholder={L('OMDb 邮件里收到的密钥', 'Key from your OMDb email')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingOmdbSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingOmdbSettings ? L('保存中…', 'Saving…') : L('保存 OMDb 评分设置', 'Save OMDb Settings')}
                   </button>
                 </form>
 

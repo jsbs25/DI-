@@ -192,7 +192,9 @@ import { getRegisteredProviders } from './server/media/providers.ts';
 import { probeDirectMediaUrl, probeEmbedUrl } from './server/media/probe.ts';
 import { CURATED_GLOBAL_CN_MUSIC, enrichMusicTrack, enrichVideoItem, getCombinedEnrichedVideos } from './server/media/catalog.ts';
 import { dispatchUnifiedMusicSearch, dispatchUnifiedVideoSearch, resolveRegionFromRequest } from './server/media/scheduler.ts';
-import { searchTmdbTitles, getTmdbDetail, getTmdbSeasonEpisodes } from './server/tmdbCatalog.ts';
+import { searchTmdbTitles, getTmdbDetail, getTmdbSeasonEpisodes, searchTmdbForAi } from './server/tmdbCatalog.ts';
+import { getTvmazeEpisodes } from './server/tvmazeCatalog.ts';
+import { getOmdbRatings } from './server/omdbRatings.ts';
 import { searchOpenImages } from './server/openImageCrawler.ts';
 import { discoveryDb } from './server/discovery/database/db.ts';
 import { executeUnifiedSearch } from './server/discovery/search/unifiedSearchEngine.ts';
@@ -1318,6 +1320,28 @@ app.post('/api/boss/tmdb-settings', async (req, res) => {
     await store.mutate(async () => {
       settings = store.setTmdbSettings(req.body || {});
       store.addAudit(boss.id, 'tmdb_settings_update', 'TMDB settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+app.get('/api/boss/omdb-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getOmdbSettingsMasked() });
+});
+
+app.post('/api/boss/omdb-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setOmdbSettings(req.body || {});
+      store.addAudit(boss.id, 'omdb_settings_update', 'OMDb settings updated', req.ip);
     });
     return res.json({ success: true, settings });
   } catch (err: any) {
@@ -5151,6 +5175,27 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       ? await buildTextResearchContext(userPrompt, mode === 'research', emitProgress)
       : { context: '', sources: [] as Array<{ title: string; url: string }> };
 
+  // 搜剧意图：服务端先真搜一遍，把结果卡片随回复下发，并让模型基于真实结果回答
+  const movieInstantAction = cleanAttachments.length === 0 ? parseInstantAgentAction(userPrompt, true) : null;
+  let movieResults: Array<{ id: number; mediaType: string; title: string; year: string; posterUrl: string | null; rating: number }> = [];
+  let movieContext = '';
+  if (movieInstantAction?.type === 'search_movies') {
+    const tmdbKey = store.tmdbApiKey();
+    if (tmdbKey) {
+      try {
+        const found = await searchTmdbForAi(tmdbKey, movieInstantAction.query, 'zh');
+        movieResults = found.map((r) => ({ id: r.id, mediaType: r.mediaType, title: r.title, year: r.year, posterUrl: r.posterUrl, rating: r.rating }));
+        if (movieResults.length > 0) {
+          movieContext = `【搜剧结果：系统已按用户要求在视频中心目录里搜到以下作品，海报卡片会直接展示给用户（点开可看详情、收藏、看正版平台信息）：${movieResults.map((r, i) => `${i + 1}.《${r.title}》(${r.year || '年份未知'}，评分 ${r.rating || '暂无'})`).join('；')}。请结合这些真实结果简短介绍或推荐，不要编造目录里没有的作品，也不要承诺有盗版播放源。】`;
+        } else {
+          movieContext = '【搜剧结果：视频中心目录里没有搜到匹配的作品。请如实告诉用户没找到，建议换个片名或演员名再试，不要编造片名。】';
+        }
+      } catch {
+        // 搜剧失败不影响正常聊天
+      }
+    }
+  }
+
   const hubCapabilityHint =
     channel === 'hub'
       ? '【ONE AI 旗舰工作台能力：你身旁内置了「小浏览器」和「小电脑」工作区。1) 用户要求上网查资料、打开网站、看链接时，系统已自动在小浏览器中打开并为你抓取实时内容，请直接给出高密度、有来源的分析结论，切勿说自己不能上网或打不开浏览器。2) 用户要求创建/保存文件、写报告、做交互 HTML 小工具、写脚本时，请在回复末尾附带 [[CREATE_FILE:合适的文件名.扩展名]]\n完整文件内容\n[[/CREATE_FILE]]，系统会自动把文件存进用户的「小电脑」工作区并立即打开预览/运行。3) 涉及代码或完整文档时请使用规范代码块（```html / ```ts / ```python / ```markdown 等）方便用户一键运行或保存。】'
@@ -5165,7 +5210,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     mode,
     clientHistory: conversationHistory,
     requestedMaxTokens,
-    pageContext: [formattedPageContext, researchContext, hubCapabilityHint].filter(Boolean).join('\n\n') || undefined,
+    pageContext: [formattedPageContext, researchContext, movieContext, hubCapabilityHint].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
@@ -5212,6 +5257,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           intent: ctx.intent.kind,
           recalledMemories: recalledPayload,
           researchSources,
+          movieResults,
           workspaceAction,
           savedMemories,
         })}\n`
@@ -5225,6 +5271,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       intent: ctx.intent.kind,
       recalledMemories: recalledPayload,
       researchSources,
+      movieResults,
       workspaceAction,
       savedMemories,
       message: {
@@ -5455,6 +5502,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
                 summary: m.summary,
               })),
               researchSources,
+              movieResults,
               workspaceAction,
               savedMemories,
             })}\n`
@@ -5491,6 +5539,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
                 summary: m.summary,
               })),
               researchSources,
+              movieResults,
               workspaceAction,
               savedMemories,
             })}\n`
@@ -5533,6 +5582,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
               summary: m.summary,
             })),
             researchSources,
+            movieResults,
             workspaceAction,
             savedMemories,
           })}\n`
@@ -5574,6 +5624,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         summary: m.summary,
       })),
       researchSources,
+      movieResults,
       workspaceAction,
       savedMemories,
       message: {
@@ -6156,6 +6207,9 @@ function convertInlineActionToToolCall(act: Record<string, any>): { name: string
   if (type === 'browser_search' && typeof act.query === 'string') {
     return { name: 'browser_and_search', args: { mode: 'search', query: act.query } };
   }
+  if (type === 'search_movies' && typeof act.query === 'string') {
+    return { name: 'search_movies', args: { query: act.query } };
+  }
   if (type === 'fly_to' && typeof act.lat === 'number' && typeof act.lng === 'number') {
     return {
       name: 'control_earth_globe',
@@ -6237,6 +6291,8 @@ function extractDeterministicFallbackTools(
       tools.push({ name: 'open_book_action', args: { query: instant.query, action: 'read' } });
     } else if (instant.type === 'browser_search') {
       tools.push({ name: 'browser_and_search', args: { mode: 'search', query: instant.query } });
+    } else if (instant.type === 'search_movies') {
+      tools.push({ name: 'search_movies', args: { query: instant.query } });
     } else if (instant.type === 'fly_to') {
       tools.push({
         name: 'control_earth_globe',
@@ -6380,7 +6436,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   const promptNeedsActionTools =
     !isHypotheticalOrDiscussion &&
     (detTools.length > 0 ||
-      /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
+      /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|搜剧|找片|找电影|找电视剧|推荐.*(?:电影|电视剧|剧|片)|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
         cleanPrompt
       ));
 
@@ -6857,7 +6913,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     const promptNeedsActionTools =
       !isHypotheticalOrDiscussion &&
       (detTools.length > 0 ||
-        /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
+        /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|搜剧|找片|找电影|找电视剧|推荐.*(?:电影|电视剧|剧|片)|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
           cleanPrompt
         ));
     const actionToolDeclarations = AI_COMPANION_TOOLS.filter((t) => t.name !== 'set_companion_emotion');
@@ -7851,6 +7907,102 @@ app.get('/api/tmdb/detail', async (req, res) => {
     if (code === 'TMDB_API_KEY_INVALID') return res.json({ success: false, configured: true, error: 'TMDB 密钥无效，请在 Boss 后台检查搜剧目录设置。' });
     return res.status(502).json({ success: false, configured: true, error: '搜剧服务暂时不可用，请稍后重试。' });
   }
+});
+
+// AI 搜剧：ONE AI 工具 search_movies 用；片名搜不到时按人名（演员/导演）搜代表作
+app.get('/api/tmdb/ai-search', async (req, res) => {
+  const apiKey = store.tmdbApiKey();
+  if (!apiKey) return res.json({ success: true, configured: false, results: [] });
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+  if (!q) return res.json({ success: true, configured: true, results: [] });
+  try {
+    const results = await searchTmdbForAi(apiKey, q, typeof req.query.lang === 'string' ? req.query.lang : undefined);
+    return res.json({
+      success: true,
+      configured: true,
+      results: results.map((r) => ({
+        id: r.id,
+        mediaType: r.mediaType,
+        title: r.title,
+        year: r.year,
+        posterUrl: r.posterUrl,
+        rating: r.rating,
+      })),
+    });
+  } catch (err: any) {
+    return res.status(502).json({ success: false, configured: true, error: err?.message || 'TMDB request failed.' });
+  }
+});
+
+// TVmaze 剧集补充：免费免密钥；匹配不到返回 matched:false，前端回退 TMDB 剧集数据
+app.get('/api/tvmaze/episodes', async (req, res) => {
+  const imdbId = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim().slice(0, 20) : '';
+  const tvdbId = Number(req.query.tvdbId || 0) || null;
+  const name = typeof req.query.name === 'string' ? req.query.name.trim().slice(0, 120) : '';
+  const year = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '';
+  if (!imdbId && !tvdbId && !name) return res.json({ success: true, matched: false, episodes: [] });
+  try {
+    const out = await getTvmazeEpisodes({ imdbId: imdbId || null, tvdbId, name, year });
+    return res.json({ success: true, matched: out.matched, episodes: out.episodes });
+  } catch (err: any) {
+    return res.json({ success: true, matched: false, episodes: [], error: err?.message || 'TVmaze request failed.' });
+  }
+});
+
+// OMDb 评分补充：密钥未配置时 configured:false，前端不显示评分区块
+app.get('/api/omdb/ratings', async (req, res) => {
+  const apiKey = store.omdbApiKey();
+  if (!apiKey) return res.json({ success: true, configured: false, ratings: null });
+  const imdbId = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim().slice(0, 20) : '';
+  if (!imdbId) return res.json({ success: true, configured: true, ratings: null });
+  try {
+    const ratings = await getOmdbRatings(apiKey, imdbId);
+    return res.json({ success: true, configured: true, ratings });
+  } catch (err: any) {
+    return res.json({ success: true, configured: true, ratings: null, error: err?.message || 'OMDb request failed.' });
+  }
+});
+
+// 影视收藏：按登录用户隔离（夫妻固定账号与普通会员各自独立）
+app.get('/api/video/favorites', (req, res) => {
+  const user = getSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: '请先登录。' });
+  return res.json({ success: true, favorites: store.listVideoFavorites(user.id) });
+});
+
+app.post('/api/video/favorites', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const user = getSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: '请先登录。' });
+  const mediaType = req.body?.mediaType === 'tv' ? 'tv' : 'movie';
+  const tmdbId = Number(req.body?.tmdbId || 0);
+  if (!tmdbId) return res.status(400).json({ success: false, error: '缺少作品编号。' });
+  let favorite: any;
+  await store.mutate(async () => {
+    favorite = store.addVideoFavorite(user.id, {
+      mediaType,
+      tmdbId,
+      title: String(req.body?.title || ''),
+      originalTitle: String(req.body?.originalTitle || ''),
+      year: String(req.body?.year || ''),
+      posterUrl: typeof req.body?.posterUrl === 'string' ? req.body.posterUrl : null,
+      rating: Number(req.body?.rating || 0),
+    });
+  });
+  return res.json({ success: true, favorite, favorites: store.listVideoFavorites(user.id) });
+});
+
+app.post('/api/video/favorites/remove', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const user = getSessionUser(req);
+  if (!user) return res.status(401).json({ success: false, error: '请先登录。' });
+  const mediaType = req.body?.mediaType === 'tv' ? 'tv' : 'movie';
+  const tmdbId = Number(req.body?.tmdbId || 0);
+  if (!tmdbId) return res.status(400).json({ success: false, error: '缺少作品编号。' });
+  await store.mutate(async () => {
+    store.removeVideoFavorite(user.id, mediaType, tmdbId);
+  });
+  return res.json({ success: true, favorites: store.listVideoFavorites(user.id) });
 });
 
 app.get('/api/tmdb/season', async (req, res) => {

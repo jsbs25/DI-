@@ -297,6 +297,30 @@ export interface VideoItem {
   mediaSources?: import('./media.ts').MediaSourceDescriptor[];
 }
 
+// 影视收藏（存本站数据库，按登录用户隔离）
+export interface VideoFavorite {
+  id: string;
+  userId: string;
+  mediaType: 'movie' | 'tv';
+  tmdbId: number;
+  title: string;
+  originalTitle: string;
+  year: string;
+  posterUrl: string | null;
+  rating: number;
+  createdAt: string;
+}
+
+// AI 搜剧结果卡片（聊天里展示，点开进视频中心详情）
+export interface MovieCardItem {
+  id: number;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  year: string;
+  posterUrl: string | null;
+  rating: number;
+}
+
 export interface Community {
   id: string;
   name: string;

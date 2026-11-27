@@ -165,6 +165,9 @@ export interface TmdbTitleDetail extends TmdbTitleSummary {
   cast: Array<{ name: string; character: string; profileUrl: string | null }>;
   seasons: Array<{ seasonNumber: number; name: string; episodeCount: number; airDate: string | null }>;
   watchProviders: TmdbWatchProviders | null;
+  // 外部编号：OMDb 评分（imdb）与 TVmaze 剧集匹配（imdb/tvdb）用
+  imdbId: string | null;
+  tvdbId: number | null;
 }
 
 export async function getTmdbDetail(
@@ -179,7 +182,7 @@ export async function getTmdbDetail(
   if (cached) return cached;
   const data = await tmdbFetch(apiKey, `/${mediaType}/${id}`, {
     language,
-    append_to_response: 'credits,watch/providers',
+    append_to_response: 'credits,watch/providers,external_ids',
   });
   const summary = toSummary(data, mediaType);
   if (!summary) throw new Error('TMDB_NOT_FOUND');
@@ -216,6 +219,8 @@ export async function getTmdbDetail(
             }))
         : [],
     watchProviders: pickWatchProviders(data?.['watch/providers']),
+    imdbId: data?.external_ids?.imdb_id ? String(data.external_ids.imdb_id) : null,
+    tvdbId: Number(data?.external_ids?.tvdb_id || 0) || null,
   };
   cacheSet(cacheKey, detail, DETAIL_TTL_MS);
   return detail;
@@ -252,4 +257,44 @@ export async function getTmdbSeasonEpisodes(
   }));
   cacheSet(cacheKey, episodes, DETAIL_TTL_MS);
   return episodes;
+}
+
+// AI 搜剧：先按片名搜；结果太少时按人名搜（演员/导演的代表作），让「周星驰的喜剧」这类说法也能命中。
+export async function searchTmdbForAi(
+  apiKey: string,
+  query: string,
+  siteLang?: string
+): Promise<TmdbTitleSummary[]> {
+  const q = String(query || '').trim().slice(0, 80);
+  if (!q) return [];
+  const language = tmdbLanguage(siteLang);
+  const cacheKey = `tmdb:ai-search:${language}:${q.toLowerCase()}`;
+  const cached = cacheGet<TmdbTitleSummary[]>(cacheKey);
+  if (cached) return cached;
+
+  const byTitle = await searchTmdbTitles(apiKey, q, siteLang);
+  let results = byTitle;
+  if (byTitle.length < 3) {
+    try {
+      const personData = await tmdbFetch(apiKey, '/search/person', { query: q, language, page: '1' });
+      const people = Array.isArray(personData?.results) ? personData.results : [];
+      const person = people.find((p: any) => Number(p?.id) > 0);
+      if (person) {
+        const credits = await tmdbFetch(apiKey, `/person/${Number(person.id)}/combined_credits`, { language });
+        const cast = Array.isArray(credits?.cast) ? credits.cast : [];
+        const fromPerson = cast
+          .map((c: any) => toSummary(c))
+          .filter((r: TmdbTitleSummary | null): r is TmdbTitleSummary => Boolean(r))
+          .sort((a: TmdbTitleSummary, b: TmdbTitleSummary) => b.popularity - a.popularity)
+          .slice(0, 12);
+        const seen = new Set(byTitle.map((r) => `${r.mediaType}-${r.id}`));
+        results = [...byTitle, ...fromPerson.filter((r: TmdbTitleSummary) => !seen.has(`${r.mediaType}-${r.id}`))];
+      }
+    } catch {
+      // 人名搜不到就只用片名结果，不报错
+    }
+  }
+  const out = results.slice(0, 8);
+  cacheSet(cacheKey, out, SEARCH_TTL_MS);
+  return out;
 }

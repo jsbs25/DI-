@@ -54,6 +54,7 @@ export type OneAgentAction =
       reply: string;
     }
   | { type: 'navigate_tab'; tab: string; reply: string }
+  | { type: 'search_movies'; query: string; reply: string }
   | { type: 'browser_search'; query: string; reply: string }
   | { type: 'fly_to'; lat: number; lng: number; place: string; reply: string }
   | { type: 'set_theme'; theme: 'dark' | 'light'; reply: string }
@@ -102,6 +103,7 @@ export interface ExecutedToolFeedback {
   ok: boolean;
   summary: string;
   response: Record<string, unknown>;
+  movies?: import('../types/index.ts').MovieCardItem[];
 }
 
 const RANDOM_DOCUMENTARY_TOPICS = [
@@ -312,6 +314,49 @@ export async function executeGeminiToolCall(
         summary: isZh ? `星环影院搜索 ${query}` : `Cinema playing "${query}"`,
         response: { ok: true, query, platform, autoPlay },
       };
+    }
+
+    case 'search_movies': {
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      if (!query) {
+        return {
+          ok: false,
+          summary: isZh ? '缺少片名或演员名' : 'Missing title or person name',
+          response: { ok: false, error: 'Query required' },
+        };
+      }
+      try {
+        const res = await fetch(`/api/tmdb/ai-search?q=${encodeURIComponent(query)}&lang=${h.lang}`);
+        const data: any = await res.json().catch(() => ({}));
+        const rows: any[] = Array.isArray(data?.results) ? data.results : [];
+        const movies = rows.slice(0, 6).map((r) => ({
+          id: Number(r?.id || 0),
+          mediaType: r?.mediaType === 'tv' ? ('tv' as const) : ('movie' as const),
+          title: String(r?.title || ''),
+          year: String(r?.year || ''),
+          posterUrl: r?.posterUrl ? String(r.posterUrl) : null,
+          rating: Number(r?.rating || 0),
+        }));
+        if (!movies.length) {
+          return {
+            ok: false,
+            summary: isZh ? `视频中心里没搜到「${query}」` : `No catalogue match for "${query}"`,
+            response: { ok: false, query, results: [] },
+          };
+        }
+        return {
+          ok: true,
+          summary: isZh ? `为你找到 ${movies.length} 部作品，点卡片看详情` : `Found ${movies.length} titles, tap a card for details`,
+          response: { ok: true, query, results: movies },
+          movies,
+        };
+      } catch {
+        return {
+          ok: false,
+          summary: isZh ? '搜剧服务暂时不可用' : 'Movie search unavailable',
+          response: { ok: false, query },
+        };
+      }
     }
 
     case 'open_book_action': {
@@ -937,6 +982,18 @@ function extractDocumentaryQuery(raw: string): string {
   return RANDOM_DOCUMENTARY_TOPICS[idx];
 }
 
+function extractMovieQuery(raw: string): string {
+  let q = raw
+    .replace(/^(帮我|请|麻烦|我想|我要|给我|能不能|可以|你能|你帮我)?\s*(找|搜|搜索|推荐|想找|想看|有没有|看)?\s*(一下|一?[部个]|几部|好看的)?\s*/i, '')
+    .replace(/(的)?(电影|电视剧|剧集|剧|片子|片|作品)$/i, '')
+    .replace(/[。！!？?，,、\s]+$/g, '')
+    .trim();
+  // 「周星驰的喜剧」→ 保留人名 + 类型词
+  q = q.replace(/的(?=(喜剧|动作片|科幻片|爱情片|悬疑片|恐怖片|动画片|战争片|剧情片|电影|电视剧|剧)$)/, ' ').trim();
+  if (!q || /^(电影|电视剧|剧|片|作品|好看的|好看|好看的电影|好看的剧)$/.test(q)) return '';
+  return q.slice(0, 60);
+}
+
 export function parseInstantAgentAction(
   text: string,
   isZh: boolean,
@@ -990,6 +1047,21 @@ export function parseInstantAgentAction(
           ? '好呀，马上打开音乐空间为你放首歌。'
           : 'Opening Music Space and starting a track for you!',
     };
+  }
+
+  if (
+    /搜剧|找片|找电影|找电视剧|找剧|找.*(?:电影|电视剧|剧集|剧|喜剧|动作片|科幻片|爱情片|悬疑片|恐怖片|动画片|战争片|剧情片)|搜.*(?:电影|电视剧|剧集|剧)|推荐.*(?:电影|电视剧|剧集|剧|片)|想看.*(?:电影|电视剧|剧集|剧)|有没有.*(?:电影|电视剧|剧集|剧|片)|search.*(?:movie|tv show|film)|find.*(?:movie|tv show|film)|recommend.*(?:movie|tv show|film)/i.test(
+      raw
+    )
+  ) {
+    const query = extractMovieQuery(raw);
+    if (query) {
+      return {
+        type: 'search_movies',
+        query,
+        reply: isZh ? `好，我去视频中心帮你找「${query}」。` : `Searching the video centre for "${query}".`,
+      };
+    }
   }
 
   if (/纪录片|记录片|看电影|看视频|看大片|看片|影院|星环影院|documentary|watch.*(movie|video|film|doc)/i.test(raw)) {

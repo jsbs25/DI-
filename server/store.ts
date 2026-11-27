@@ -37,6 +37,7 @@ import {
   CrawlerTask,
   CrawledPage,
   BrowserBookmark,
+  VideoFavorite,
   SavedArticle,
   LinkedIdentity,
   FriendRequest,
@@ -725,6 +726,7 @@ class DataStore {
   crawlerTasks: CrawlerTask[] = [];
   crawledPages: CrawledPage[] = [];
   browserBookmarks: BrowserBookmark[] = [];
+  videoFavorites: VideoFavorite[] = [];
   savedArticles: SavedArticle[] = [];
 
   // Social / messenger
@@ -750,6 +752,8 @@ class DataStore {
   livekitSettings: { url: string; apiKey: string; apiSecret: string } = { url: '', apiKey: '', apiSecret: '' };
   // 搜剧目录 TMDB 配置（Boss 后台填写 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 TMDB_API_KEY；密钥绝不进代码仓库）
   tmdbSettings: { apiKey: string } = { apiKey: '' };
+  // OMDb 评分配置（Boss 后台填写免费 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 OMDB_API_KEY；密钥绝不进代码仓库）
+  omdbSettings: { apiKey: string } = { apiKey: '' };
   // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
   paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
 
@@ -868,6 +872,7 @@ class DataStore {
       crawlerTasks: this.crawlerTasks,
       crawledPages: this.crawledPages,
       browserBookmarks: this.browserBookmarks,
+      videoFavorites: this.videoFavorites,
       savedArticles: this.savedArticles,
       friendRequests: this.friendRequests,
       blockedBy: this.blockedBy,
@@ -898,6 +903,7 @@ class DataStore {
       mailSettings: this.mailSettings,
       livekitSettings: this.livekitSettings,
       tmdbSettings: this.tmdbSettings,
+      omdbSettings: this.omdbSettings,
       paySettings: this.paySettings,
       lastSavedAt: new Date().toISOString()
     };
@@ -1003,6 +1009,7 @@ class DataStore {
       this.crawlerTasks = data.crawlerTasks && data.crawlerTasks.length > 0 ? data.crawlerTasks : [...SEED_CRAWLER_TASKS];
       this.crawledPages = data.crawledPages && data.crawledPages.length > 0 ? data.crawledPages : [...SEED_CRAWLED_PAGES];
       this.browserBookmarks = data.browserBookmarks || [];
+      this.videoFavorites = Array.isArray(data.videoFavorites) ? data.videoFavorites : [];
       this.savedArticles = data.savedArticles || [];
       this.friendRequests = data.friendRequests || [];
       this.blockedBy = data.blockedBy || {};
@@ -1085,6 +1092,10 @@ class DataStore {
       const tks = (data as any).tmdbSettings;
       if (tks && typeof tks === 'object') {
         this.tmdbSettings = { apiKey: String(tks.apiKey || '') };
+      }
+      const oks = (data as any).omdbSettings;
+      if (oks && typeof oks === 'object') {
+        this.omdbSettings = { apiKey: String(oks.apiKey || '') };
       }
       const ps = (data as any).paySettings;
       if (ps && typeof ps === 'object') {
@@ -1971,6 +1982,69 @@ class DataStore {
     this.tmdbSettings = next;
     this.persist();
     return this.getTmdbSettingsMasked();
+  }
+
+  // OMDb 评分：后台表单优先，表单为空时用环境变量 OMDB_API_KEY
+  omdbApiKey(): string {
+    return this.omdbSettings.apiKey.trim() || (process.env.OMDB_API_KEY || '').trim();
+  }
+
+  getOmdbSettingsMasked() {
+    const key = this.omdbApiKey();
+    return {
+      hasApiKey: Boolean(key),
+      configured: Boolean(key),
+    };
+  }
+
+  setOmdbSettings(partial: Partial<{ apiKey: string }>) {
+    const next = { ...this.omdbSettings };
+    if (typeof partial.apiKey === 'string' && partial.apiKey.trim()) next.apiKey = partial.apiKey.trim().slice(0, 512);
+    this.omdbSettings = next;
+    this.persist();
+    return this.getOmdbSettingsMasked();
+  }
+
+  // 影视收藏：按登录用户隔离，夫妻固定账号与普通会员各自独立、互不可见
+  listVideoFavorites(userId: string): VideoFavorite[] {
+    return this.videoFavorites
+      .filter((f) => f.userId === userId)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
+
+  addVideoFavorite(
+    userId: string,
+    item: { mediaType: 'movie' | 'tv'; tmdbId: number; title: string; originalTitle?: string; year?: string; posterUrl?: string | null; rating?: number }
+  ): VideoFavorite {
+    const mediaType = item.mediaType === 'tv' ? 'tv' : 'movie';
+    const tmdbId = Number(item.tmdbId || 0);
+    const existing = this.videoFavorites.find((f) => f.userId === userId && f.mediaType === mediaType && f.tmdbId === tmdbId);
+    if (existing) return existing;
+    const fav: VideoFavorite = {
+      id: `vfav_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      userId,
+      mediaType,
+      tmdbId,
+      title: String(item.title || '').slice(0, 200),
+      originalTitle: String(item.originalTitle || '').slice(0, 200),
+      year: String(item.year || '').slice(0, 8),
+      posterUrl: item.posterUrl ? String(item.posterUrl).slice(0, 512) : null,
+      rating: Math.round(Number(item.rating || 0) * 10) / 10,
+      createdAt: new Date().toISOString(),
+    };
+    this.videoFavorites.unshift(fav);
+    this.persist();
+    return fav;
+  }
+
+  removeVideoFavorite(userId: string, mediaType: 'movie' | 'tv', tmdbId: number): boolean {
+    const before = this.videoFavorites.length;
+    this.videoFavorites = this.videoFavorites.filter(
+      (f) => !(f.userId === userId && f.mediaType === mediaType && f.tmdbId === Number(tmdbId || 0))
+    );
+    if (this.videoFavorites.length === before) return false;
+    this.persist();
+    return true;
   }
 
   // 邮箱验证码登录：只允许已绑定并验证过邮箱的账号（账号仍由钥匙码开通，邮箱只是登录方式）

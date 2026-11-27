@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { VideoItem, Language } from '../../types/index.ts';
+import { VideoItem, Language, VideoFavorite } from '../../types/index.ts';
 import type { ResolvedRegion } from '../../types/media.ts';
 import {
   AlertTriangle,
   CalendarDays,
   Clapperboard,
   ExternalLink,
+  Heart,
   Loader2,
   Play,
   Search,
   Star,
+  Trash2,
   Tv,
   X,
 } from 'lucide-react';
@@ -51,7 +53,38 @@ interface TmdbDetail extends TmdbSummary {
     rent: TmdbProvider[];
     buy: TmdbProvider[];
   } | null;
+  imdbId: string | null;
+  tvdbId: number | null;
 }
+
+interface OmdbRatings {
+  imdbRating: string | null;
+  imdbVotes: string | null;
+  rottenTomatoes: string | null;
+  metacritic: string | null;
+}
+
+interface TvmazeEpisode {
+  season: number;
+  episode: number;
+  name: string;
+  airDate: string | null;
+  overview: string;
+  stillUrl: string | null;
+  runtime: number | null;
+}
+
+const WATCH_REGION_LABELS: Record<string, string> = {
+  JO: '约旦',
+  US: '美国',
+  GB: '英国',
+  AE: '阿联酋',
+  SA: '沙特',
+  EG: '埃及',
+  CN: '中国大陆',
+  TW: '台湾',
+  HK: '香港',
+};
 
 interface TmdbEpisode {
   episodeNumber: number;
@@ -66,6 +99,7 @@ interface TmdbDramaSearchProps {
   lang: Language;
   region: ResolvedRegion;
   onPlayVideo: (video: VideoItem) => void;
+  openDetailRequest?: { seq: number; mediaType: 'movie' | 'tv'; id: number; title: string } | null;
 }
 
 const TMDB_LOGO_URL =
@@ -76,12 +110,14 @@ export const TmdbAttribution: React.FC<{ isZh: boolean }> = ({ isZh }) => (
     <img src={TMDB_LOGO_URL} alt="TMDB" className="h-4 w-auto shrink-0" loading="lazy" />
     <p className="text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
       This product uses the TMDB API but is not endorsed or certified by TMDB.
-      {isZh ? ' 本站搜剧数据由 TMDB 提供，未获 TMDB 背书或认证。' : ''}
+      {isZh
+        ? ' 本站搜剧数据由 TMDB 提供，未获 TMDB 背书或认证；播放平台信息由 JustWatch 提供，剧集补充信息由 TVmaze 提供。'
+        : ' Watch provider data by JustWatch; episode data supplemented by TVmaze.'}
     </p>
   </div>
 );
 
-export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, onPlayVideo }) => {
+export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, onPlayVideo, openDetailRequest }) => {
   const isZh = lang === 'zh';
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -100,6 +136,13 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
   const [playableChecked, setPlayableChecked] = useState(false);
   const [playableLabel, setPlayableLabel] = useState('');
   const playableSeqRef = useRef(0);
+
+  const [tvmazeEpisodes, setTvmazeEpisodes] = useState<TvmazeEpisode[]>([]);
+  const [omdbRatings, setOmdbRatings] = useState<OmdbRatings | null>(null);
+
+  const [favorites, setFavorites] = useState<VideoFavorite[]>([]);
+  const [favEnabled, setFavEnabled] = useState(false);
+  const [showFavorites, setShowFavorites] = useState(false);
 
   const handleSearch = useCallback(
     async (override?: string) => {
@@ -208,6 +251,111 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     };
   }, [detail?.id, detail?.mediaType, season, lang]);
 
+  // TVmaze 剧集补充：详情打开后按编号/剧名+年份匹配，匹配不到就只用 TMDB 数据
+  useEffect(() => {
+    setTvmazeEpisodes([]);
+    if (!detail || detail.mediaType !== 'tv') return;
+    let cancelled = false;
+    const params = new URLSearchParams();
+    if (detail.imdbId) params.set('imdbId', detail.imdbId);
+    if (detail.tvdbId) params.set('tvdbId', String(detail.tvdbId));
+    params.set('name', detail.originalTitle || detail.title);
+    if (detail.year) params.set('year', detail.year);
+    fetch(`/api/tvmaze/episodes?${params.toString()}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.success && Array.isArray(data.episodes)) setTvmazeEpisodes(data.episodes);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [detail?.id, detail?.mediaType, detail?.imdbId, detail?.tvdbId, detail?.originalTitle, detail?.title, detail?.year]);
+
+  // OMDb 评分补充：密钥未配置时接口返回空，不显示评分行
+  useEffect(() => {
+    setOmdbRatings(null);
+    if (!detail?.imdbId) return;
+    let cancelled = false;
+    fetch(`/api/omdb/ratings?imdbId=${encodeURIComponent(detail.imdbId)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.success && data.ratings) setOmdbRatings(data.ratings);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [detail?.id, detail?.imdbId]);
+
+  // 影视收藏：按登录用户存本站数据库
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/video/favorites')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        setFavEnabled(true);
+        setFavorites(Array.isArray(data.favorites) ? data.favorites : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // AI 搜剧卡片点开：直接打开对应详情
+  const openDetailRequestSeqRef = useRef(0);
+  useEffect(() => {
+    if (!openDetailRequest || openDetailRequest.seq === openDetailRequestSeqRef.current) return;
+    openDetailRequestSeqRef.current = openDetailRequest.seq;
+    void openDetail({
+      id: openDetailRequest.id,
+      mediaType: openDetailRequest.mediaType,
+      title: openDetailRequest.title,
+      originalTitle: '',
+      year: '',
+      posterUrl: null,
+      backdropUrl: null,
+      rating: 0,
+      overview: '',
+      popularity: 0,
+    });
+  }, [openDetailRequest, openDetail]);
+
+  const isFavorite = (mediaType: 'movie' | 'tv', id: number) =>
+    favorites.some((f) => f.mediaType === mediaType && f.tmdbId === id);
+
+  const toggleFavorite = useCallback(
+    async (item: { mediaType: 'movie' | 'tv'; id: number; title: string; originalTitle?: string; year?: string; posterUrl?: string | null; rating?: number }) => {
+      const fav = isFavorite(item.mediaType, item.id);
+      try {
+        const res = await fetch(fav ? '/api/video/favorites/remove' : '/api/video/favorites', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            fav
+              ? { mediaType: item.mediaType, tmdbId: item.id }
+              : {
+                  mediaType: item.mediaType,
+                  tmdbId: item.id,
+                  title: item.title,
+                  originalTitle: item.originalTitle || '',
+                  year: item.year || '',
+                  posterUrl: item.posterUrl || null,
+                  rating: item.rating || 0,
+                }
+          ),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data?.success && Array.isArray(data.favorites)) setFavorites(data.favorites);
+      } catch {
+        // 收藏失败不打断浏览
+      }
+    },
+    [favorites]
+  );
+
   const playEpisode = (ep: TmdbEpisode) => {
     if (!detail) return;
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -242,6 +390,35 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         { key: 'buy', zh: '购买', en: 'Buy', items: detail.watchProviders.buy },
       ].filter((g) => g.items.length > 0)
     : [];
+
+  // TMDB 与 TVmaze 剧集合并：TMDB 优先（中文），缺失字段用 TVmaze 补
+  const displayEpisodes: TmdbEpisode[] = (() => {
+    const byKey = new Map(tvmazeEpisodes.map((e) => [`${e.season}-${e.episode}`, e]));
+    if (episodes.length > 0) {
+      return episodes.map((ep) => {
+        const tv = byKey.get(`${season}-${ep.episodeNumber}`);
+        if (!tv) return ep;
+        return {
+          ...ep,
+          name: ep.name || tv.name,
+          overview: ep.overview || tv.overview,
+          airDate: ep.airDate || tv.airDate,
+          stillUrl: ep.stillUrl || tv.stillUrl,
+          runtime: ep.runtime || tv.runtime,
+        };
+      });
+    }
+    return tvmazeEpisodes
+      .filter((e) => e.season === season)
+      .map((e) => ({
+        episodeNumber: e.episode,
+        name: e.name,
+        overview: e.overview,
+        airDate: e.airDate,
+        stillUrl: e.stillUrl,
+        runtime: e.runtime,
+      }));
+  })();
 
   return (
     <div className="space-y-5">
@@ -279,6 +456,19 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
           <span>{isZh ? '搜剧' : 'Search'}</span>
         </button>
+        {favEnabled && (
+          <button
+            onClick={() => setShowFavorites((v) => !v)}
+            className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition ${
+              showFavorites
+                ? 'bg-rose-500 text-white hover:bg-rose-400'
+                : 'border border-slate-200 bg-white text-slate-700 hover:border-rose-300 hover:text-rose-600 dark:border-white/15 dark:bg-white/5 dark:text-white'
+            }`}
+          >
+            <Heart className={`h-3.5 w-3.5 ${showFavorites ? 'fill-current' : ''}`} />
+            <span>{isZh ? '我的收藏' : 'Favorites'}{favorites.length > 0 ? ` (${favorites.length})` : ''}</span>
+          </button>
+        )}
       </div>
 
       {error && (
@@ -288,8 +478,72 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         </div>
       )}
 
+      {/* Favorites */}
+      {showFavorites &&
+        (favorites.length > 0 ? (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+            {favorites.map((fav) => (
+              <div
+                key={fav.id}
+                className="group relative flex flex-col overflow-hidden rounded-[20px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-left shadow-[var(--shadow-one-sm)]"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openDetail({
+                      id: fav.tmdbId,
+                      mediaType: fav.mediaType,
+                      title: fav.title,
+                      originalTitle: fav.originalTitle,
+                      year: fav.year,
+                      posterUrl: fav.posterUrl,
+                      backdropUrl: null,
+                      rating: fav.rating,
+                      overview: '',
+                      popularity: 0,
+                    })
+                  }
+                  className="flex cursor-pointer flex-col text-left"
+                >
+                  <div className="relative aspect-[2/3] overflow-hidden bg-slate-900">
+                    {fav.posterUrl ? (
+                      <img src={fav.posterUrl} alt={fav.title} loading="lazy" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-slate-500">
+                        {fav.mediaType === 'tv' ? <Tv className="h-8 w-8" /> : <Clapperboard className="h-8 w-8" />}
+                      </div>
+                    )}
+                    {fav.rating > 0 && (
+                      <span className="absolute bottom-2 right-2 inline-flex items-center gap-0.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 backdrop-blur-sm">
+                        <Star className="h-3 w-3 fill-current" />
+                        {fav.rating.toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-0.5 p-3">
+                    <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-white">{fav.title}</h3>
+                    <p className="text-[11px] text-[var(--color-one-text-muted)]">{fav.year || '—'}</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleFavorite({ mediaType: fav.mediaType, id: fav.tmdbId, title: fav.title })}
+                  className="absolute right-2 top-2 rounded-lg bg-black/55 p-1.5 text-white backdrop-blur-sm transition hover:bg-rose-500"
+                  aria-label={isZh ? '取消收藏' : 'Remove favorite'}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-14 text-center text-sm text-[var(--color-one-text-muted)]">
+            {isZh ? '还没有收藏。搜到喜欢的片子，点详情右上角的爱心收藏。' : 'No favorites yet. Tap the heart in a title detail to save it.'}
+          </div>
+        ))}
+
       {/* Results */}
-      {results.length > 0 ? (
+      {!showFavorites && results.length > 0 ? (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
           {results.map((item) => (
             <button
@@ -332,6 +586,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           ))}
         </div>
       ) : (
+        !showFavorites &&
         searched &&
         !searching && (
           <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-sm text-[var(--color-one-text-muted)]">
@@ -340,7 +595,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         )
       )}
 
-      {!searched && !searching && (
+      {!showFavorites && !searched && !searching && (
         <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-14 text-center text-sm text-[var(--color-one-text-muted)]">
           {isZh
             ? '输入片名搜剧：出海报、简介和选集，站内能播的直接播。'
@@ -368,6 +623,25 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                     <div className="aspect-video w-full bg-slate-900" />
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+                  {favEnabled && (
+                    <button
+                      onClick={() =>
+                        void toggleFavorite({
+                          mediaType: detail.mediaType,
+                          id: detail.id,
+                          title: detail.title,
+                          originalTitle: detail.originalTitle,
+                          year: detail.year,
+                          posterUrl: detail.posterUrl,
+                          rating: detail.rating,
+                        })
+                      }
+                      className="absolute right-14 top-3 rounded-xl bg-black/50 p-2 text-white hover:bg-black/70"
+                      aria-label={isZh ? '收藏' : 'Favorite'}
+                    >
+                      <Heart className={`h-5 w-5 ${isFavorite(detail.mediaType, detail.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    </button>
+                  )}
                   <button
                     onClick={closeDetail}
                     className="absolute right-3 top-3 rounded-xl bg-black/50 p-2 text-white hover:bg-black/70"
@@ -400,6 +674,28 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                 </div>
 
                 <div className="space-y-5 p-5">
+                  {omdbRatings && (omdbRatings.imdbRating || omdbRatings.rottenTomatoes || omdbRatings.metacritic) && (
+                    <div className="flex flex-wrap gap-2">
+                      {omdbRatings.imdbRating && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-300">
+                          <Star className="h-3 w-3 fill-current" />
+                          IMDb {omdbRatings.imdbRating}
+                          {omdbRatings.imdbVotes ? <span className="font-normal opacity-70">({omdbRatings.imdbVotes})</span> : null}
+                        </span>
+                      )}
+                      {omdbRatings.rottenTomatoes && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-300/60 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 dark:border-rose-400/30 dark:bg-rose-500/10 dark:text-rose-300">
+                          {isZh ? '烂番茄' : 'Rotten Tomatoes'} {omdbRatings.rottenTomatoes}
+                        </span>
+                      )}
+                      {omdbRatings.metacritic && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/60 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+                          Metacritic {omdbRatings.metacritic}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {detail.overview && (
                     <p className="text-sm leading-relaxed text-[var(--color-one-text-muted)]">{detail.overview}</p>
                   )}
@@ -458,7 +754,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {episodes.map((ep) => (
+                          {displayEpisodes.map((ep) => (
                             <button
                               key={ep.episodeNumber}
                               onClick={() => playEpisode(ep)}
@@ -484,6 +780,9 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                                   )}
                                   {ep.runtime ? <span>· {ep.runtime} {isZh ? '分钟' : 'min'}</span> : null}
                                 </span>
+                                {ep.overview && (
+                                  <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--color-one-text-muted)]">{ep.overview}</span>
+                                )}
                               </span>
                             </button>
                           ))}
@@ -536,54 +835,59 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                         ))}
                       </div>
                     ) : playableChecked ? (
-                      <div className="space-y-3">
-                        <p className="text-xs text-[var(--color-one-text-muted)]">
-                          {detail.mediaType === 'tv' && !playableLabel
-                            ? isZh
-                              ? '点上面任意一集，找站内可播的正版源。'
-                              : 'Pick an episode above to find playable sources.'
-                            : isZh
-                              ? '站内暂时没有这部作品的可播源，可以去下面这些正版平台看。'
-                              : 'No in-app source for this title yet. Watch it on these official platforms:'}
-                        </p>
-                        {providerGroups.length > 0 && (
-                          <div className="space-y-2">
-                            {providerGroups.map((g) => (
-                              <div key={g.key} className="flex flex-wrap items-center gap-2">
-                                <span className="text-[11px] font-medium text-[var(--color-one-text-dim)]">
-                                  {isZh ? g.zh : g.en}
-                                </span>
-                                {g.items.map((p) => (
-                                  <span
-                                    key={p.name}
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] py-1 pl-1 pr-2.5 text-xs text-[var(--color-one-text)]"
-                                  >
-                                    {p.logoUrl && <img src={p.logoUrl} alt={p.name} className="h-5 w-5 rounded-full object-cover" loading="lazy" />}
-                                    {p.name}
-                                  </span>
-                                ))}
-                              </div>
-                            ))}
-                            {detail.watchProviders?.link && (
-                              <a
-                                href={detail.watchProviders.link}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                {isZh ? '查看正版观看方式（TMDB）' : 'Where to watch (TMDB)'}
-                              </a>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                      <p className="text-xs text-[var(--color-one-text-muted)]">
+                        {detail.mediaType === 'tv' && !playableLabel
+                          ? isZh
+                            ? '点上面任意一集，找站内可播的正版源。'
+                            : 'Pick an episode above to find playable sources.'
+                          : isZh
+                            ? '站内暂时没有这部作品的可播源，可以去下方「在哪里看」里的正版平台看。'
+                            : 'No in-app source for this title yet. See "Where to Watch" below for official platforms.'}
+                      </p>
                     ) : (
                       <p className="text-xs text-[var(--color-one-text-muted)]">
                         {isZh ? '点任意一集，找站内可播的正版源。' : 'Pick an episode to find playable sources.'}
                       </p>
                     )}
                   </div>
+
+                  {providerGroups.length > 0 && (
+                    <div>
+                      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-one-text-dim)]">
+                        {isZh ? '在哪里看' : 'Where to Watch'}
+                        {detail.watchProviders?.region
+                          ? ` · ${isZh ? WATCH_REGION_LABELS[detail.watchProviders.region] || detail.watchProviders.region : detail.watchProviders.region}`
+                          : ''}
+                      </h3>
+                      <div className="space-y-2">
+                        {providerGroups.map((g) => (
+                          <div key={g.key} className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-medium text-[var(--color-one-text-dim)]">{isZh ? g.zh : g.en}</span>
+                            {g.items.map((p) => (
+                              <span
+                                key={p.name}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] py-1 pl-1 pr-2.5 text-xs text-[var(--color-one-text)]"
+                              >
+                                {p.logoUrl && <img src={p.logoUrl} alt={p.name} className="h-5 w-5 rounded-full object-cover" loading="lazy" />}
+                                {p.name}
+                              </span>
+                            ))}
+                          </div>
+                        ))}
+                        {detail.watchProviders?.link && (
+                          <a
+                            href={detail.watchProviders.link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            {isZh ? '查看全部正版观看方式（TMDB）' : 'All official ways to watch (TMDB)'}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   <TmdbAttribution isZh={isZh} />
                 </div>
