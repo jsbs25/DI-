@@ -173,7 +173,7 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
 
               <section className="rounded-xl border border-emerald-300/15 bg-emerald-300/[0.035] p-4 text-[11px] leading-relaxed text-emerald-50/80">
                 <h3 className="mb-1 text-xs font-semibold text-emerald-100">明确保留，不会删除</h3>
-                <p>下载文件、用户创建的 PDF、Library 与已归档文章、EARTH ONE 账号和应用数据、服务器数据，以及所有未勾选项目。网站数据清除只作用于独立的 Browser Chromium 会话，不影响 EARTH ONE 登录或应用站点存储。</p>
+                <p>下载文件、用户创建的 PDF、Library 与已归档文章、ONE 账号和应用数据、服务器数据，以及所有未勾选项目。网站数据清除只作用于独立的 Browser Chromium 会话，不影响 ONE 登录或应用站点存储。</p>
                 <p className="mt-2">清除网站数据时，当前 Browser 标签会暂时卸载，清理后再恢复原网址；网页重新加载后可能再次创建新的 Cookie 或站点数据。历史记录也可能因这些恢复导航产生新的访问条目。</p>
               </section>
             </>

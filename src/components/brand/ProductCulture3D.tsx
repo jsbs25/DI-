@@ -594,7 +594,7 @@ export const ProductCulture3D: React.FC<ProductCulture3DProps> = ({
           key="culture-webgl"
           ref={stageRef}
           className="absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing"
-          aria-label="EARTH ONE Immersive Cosmos & 3D Entrance"
+          aria-label="ONE Immersive Entrance"
         />
       ) : (
         <div key="culture-fallback" className="absolute inset-0 flex items-center justify-center bg-[#020308] p-8">

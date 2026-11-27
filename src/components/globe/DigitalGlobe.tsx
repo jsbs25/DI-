@@ -1298,7 +1298,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
             type="button"
             onClick={() => zoomCameraBy(0.84)}
             className="p-2.5 rounded-xl hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
-            title={lang === 'zh' ? '放大地球' : 'Zoom in'}
+            title={lang === 'zh' ? '放大' : 'Zoom in'}
             aria-label="Zoom in"
           >
             <ZoomIn className="w-4 h-4" />
@@ -1307,7 +1307,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
             type="button"
             onClick={() => zoomCameraBy(1.18)}
             className="p-2.5 rounded-xl hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
-            title={lang === 'zh' ? '缩小地球' : 'Zoom out'}
+            title={lang === 'zh' ? '缩小' : 'Zoom out'}
             aria-label="Zoom out"
           >
             <ZoomOut className="w-4 h-4" />

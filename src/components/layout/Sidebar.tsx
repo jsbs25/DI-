@@ -44,7 +44,7 @@ interface NavItem {
 // (Academy / News / Developer / Personal Space) are intentionally omitted so
 // the navigation never points at a non-existent page.
 const NAV_ITEMS: NavItem[] = [
-  { tab: 'globe', icon: Home, label: { zh: '首页 · 数字地球', en: 'HOME · GLOBE' } },
+  { tab: 'globe', icon: Home, label: { zh: '庭院主页', en: 'HOME' } },
   { tab: 'universe', icon: Orbit, label: { zh: '探索 · 3D宇宙', en: 'EXPLORE · UNIVERSE' } },
   { tab: 'saturn', icon: Film, label: { zh: '影视中心', en: 'CINEMA' } },
   { tab: 'venus', icon: Music2, label: { zh: '音乐馆', en: 'MUSIC' } },

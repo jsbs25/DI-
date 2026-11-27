@@ -51,6 +51,7 @@ const KEY_DURATION_OPTIONS: Array<{ id: AccessKeyDuration; labelZh: string; labe
   { id: '1m', labelZh: '1 个月 (30天)', labelEn: '1 Month (30d)' },
   { id: '2m', labelZh: '2 个月 (60天)', labelEn: '2 Months (60d)' },
   { id: '3m', labelZh: '3 个月 (90天)', labelEn: '3 Months (90d)' },
+  { id: '6m', labelZh: '6 个月 (180天)', labelEn: '6 Months (180d)' },
   { id: '1y', labelZh: '1 年 (365天)', labelEn: '1 Year (365d)' },
 ];
 
@@ -186,6 +187,19 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [mailSettings, setMailSettings] = useState({ smtpUser: '', smtpPass: '', hasSmtpPass: false, configured: false });
   const [savingMailSettings, setSavingMailSettings] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
+  // 钥匙码申请（解锁页访客提交）
+  const [keyApplications, setKeyApplications] = useState<any[]>([]);
+  const [price6mInput, setPrice6mInput] = useState('');
+  const [savingPrice6m, setSavingPrice6m] = useState(false);
+  const [payQrs, setPayQrs] = useState<{ wechat: string; alipay: string }>({ wechat: '', alipay: '' });
+  const [uploadingQr, setUploadingQr] = useState<'wechat' | 'alipay' | null>(null);
+  const [payNotifyConfigured, setPayNotifyConfigured] = useState(false);
+  const [payNotifyKeyInput, setPayNotifyKeyInput] = useState('');
+  const [savingPayNotify, setSavingPayNotify] = useState(false);
+  const [wechatContact, setWechatContact] = useState<{ qr: string; wechatId: string }>({ qr: '', wechatId: '' });
+  const [wechatIdInput, setWechatIdInput] = useState('');
+  const [savingWechatContact, setSavingWechatContact] = useState(false);
+  const [decidingAppId, setDecidingAppId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
 
@@ -254,6 +268,24 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const mres = await fetch('/api/boss/mail-settings');
           const mdata = await mres.json().catch(() => ({}));
           if (mres.ok && mdata?.success && mdata.settings) setMailSettings((prev) => ({ ...prev, smtpUser: mdata.settings.smtpUser || '', hasSmtpPass: Boolean(mdata.settings.hasSmtpPass), configured: Boolean(mdata.settings.configured) }));
+          const ares = await fetch('/api/boss/key-applications');
+          const adata = await ares.json().catch(() => ({}));
+          if (ares.ok && adata?.success) setKeyApplications(adata.applications || []);
+          const sres = await fetch('/api/boss/key-application-settings');
+          const sdata = await sres.json().catch(() => ({}));
+          if (sres.ok && sdata?.success) setPrice6mInput(sdata.price6m || '');
+          const qres = await fetch('/api/boss/payment-qrs');
+          const qdata = await qres.json().catch(() => ({}));
+          if (qres.ok && qdata?.success) setPayQrs({ wechat: qdata.wechat || '', alipay: qdata.alipay || '' });
+          const nres = await fetch('/api/boss/pay-notify-settings');
+          const ndata = await nres.json().catch(() => ({}));
+          if (nres.ok && ndata?.success) setPayNotifyConfigured(Boolean(ndata.configured));
+          const wres = await fetch('/api/boss/wechat-contact');
+          const wdata = await wres.json().catch(() => ({}));
+          if (wres.ok && wdata?.success) {
+            setWechatContact({ qr: wdata.qr || '', wechatId: wdata.wechatId || '' });
+            setWechatIdInput(wdata.wechatId || '');
+          }
         } else if (targetSection === 'users') {
           const res = await fetch('/api/boss/users');
           const data = await res.json();
@@ -333,6 +365,127 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingFixed(false);
+    }
+  };
+
+  const handleSavePrice6m = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPrice6m) return;
+    setSavingPrice6m(true);
+    try {
+      const res = await fetch('/api/boss/key-application-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ price6m: price6mInput.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setPrice6mInput(data.price6m || '');
+        flashBanner('ok', data.price6m ? L('6 个月价格已保存，解锁页立即生效。', '6-month price saved and live.') : L('6 个月价格已清空，解锁页显示待定。', '6-month price cleared (shows TBD).'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingPrice6m(false);
+    }
+  };
+
+  const handleUploadQr = async (kind: 'wechat' | 'alipay', file: File | null) => {
+    if (!file) return;
+    setUploadingQr(kind);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取图片失败'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/boss/payment-qrs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [kind]: dataUrl }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) setPayQrs({ wechat: data.wechat || '', alipay: data.alipay || '' });
+    } catch {
+      // ignore
+    } finally {
+      setUploadingQr(null);
+    }
+  };
+
+  const handleSaveWechatContact = async (patch: { qr?: string; wechatId?: string }) => {
+    setSavingWechatContact(true);
+    try {
+      const res = await fetch('/api/boss/wechat-contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setWechatContact({ qr: data.qr || '', wechatId: data.wechatId || '' });
+        setWechatIdInput(data.wechatId || '');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSavingWechatContact(false);
+    }
+  };
+
+  const handleUploadWechatQr = async (file: File | null) => {
+    if (!file) return;
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.readAsDataURL(file);
+    }).catch(() => '');
+    if (dataUrl) await handleSaveWechatContact({ qr: dataUrl });
+  };
+
+  const handleSavePayNotify = async (e: any) => {
+    e.preventDefault();
+    setSavingPayNotify(true);
+    try {
+      const res = await fetch('/api/boss/pay-notify-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: payNotifyKeyInput.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setPayNotifyConfigured(Boolean(data.configured));
+        setPayNotifyKeyInput('');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSavingPayNotify(false);
+    }
+  };
+
+  const handleDecideApplication = async (appId: string, action: 'approve' | 'reject') => {
+    if (decidingAppId) return;
+    setDecidingAppId(appId);
+    try {
+      const res = await fetch(`/api/boss/key-applications/${encodeURIComponent(appId)}/${action}`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        flashBanner('ok', action === 'approve'
+          ? L('已确认，钥匙码已生成，申请人凭邮箱+申请编号即可领取。', 'Approved — key generated; applicant can claim it with email + application number.')
+          : L('已拒绝该申请。', 'Application rejected.'));
+        await loadSectionData('keys');
+      } else {
+        flashBanner('err', data?.error || L('操作失败，请重试。', 'Action failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，操作失败。', 'Network error, action failed.'));
+    } finally {
+      setDecidingAppId(null);
     }
   };
 
@@ -768,7 +921,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
               <Shield className="h-4 w-4" />
             </span>
             <span className={`truncate text-sm font-semibold tracking-tight ${t.heading}`}>
-              {L('EARTH ONE 管理后台', 'EARTH ONE Console')}
+              {L('ONE 管理后台', 'ONE Console')}
             </span>
           </div>
           <button
@@ -1302,6 +1455,131 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                     </button>
                   </div>
                 </form>
+
+                {/* Key Applications from unlock page */}
+                <div className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>
+                      {L('钥匙码申请（解锁页访客提交）', 'Key Applications')}
+                      {keyApplications.filter((a) => a.status === 'pending' || a.status === 'paid').length > 0 && (
+                        <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-600">
+                          {L('待处理', 'Pending')} {keyApplications.filter((a) => a.status === 'pending' || a.status === 'paid').length}
+                        </span>
+                      )}
+                    </div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('访客在解锁页填邮箱+选时长提交申请。你确认收到付款后点「确认开通」，系统自动生成钥匙码，申请人凭邮箱+申请编号在解锁页领取（邮件服务配好时也会自动发邮件）。', 'Visitors apply with email + duration. Confirm payment here to auto-generate a key; applicants claim it with email + application number.')}
+                    </p>
+                  </div>
+                  <form onSubmit={handleSavePrice6m} className="flex items-end gap-2">
+                    <label className="block space-y-1.5 flex-1 max-w-[260px]">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('6 个月价格（留空 = 待定，不可选）', '6-month price (empty = TBD)')}</span>
+                      <input type="text" value={price6mInput} onChange={(e) => setPrice6mInput(e.target.value)} placeholder="¥120" className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`} />
+                    </label>
+                    <button type="submit" disabled={savingPrice6m} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                      {savingPrice6m ? L('保存中…', 'Saving…') : L('保存价格', 'Save Price')}
+                    </button>
+                  </form>
+                  <div className="flex flex-wrap gap-4">
+                    {([
+                      { kind: 'wechat' as const, label: L('微信收款码', 'WeChat QR'), src: payQrs.wechat },
+                      { kind: 'alipay' as const, label: L('支付宝收款码', 'Alipay QR'), src: payQrs.alipay },
+                    ]).map((slot) => (
+                      <div key={slot.kind} className="space-y-1.5">
+                        <div className={`text-xs font-medium ${t.subtext}`}>{slot.label}</div>
+                        {slot.src ? (
+                          <img src={slot.src} alt={slot.label} className="w-24 h-24 rounded-lg border bg-white object-contain" />
+                        ) : (
+                          <div className={`w-24 h-24 rounded-lg border border-dashed flex items-center justify-center text-[11px] ${t.muted}`}>{L('未上传', 'Empty')}</div>
+                        )}
+                        <label className={`inline-flex h-8 cursor-pointer items-center rounded-lg px-3 text-[11px] font-semibold transition ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                          {uploadingQr === slot.kind ? L('上传中…', 'Uploading…') : L('上传/更换图片', 'Upload image')}
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { void handleUploadQr(slot.kind, e.target.files?.[0] || null); e.target.value = ''; }} />
+                        </label>
+                      </div>
+                    ))}
+                    <p className={`w-full text-[11px] ${t.muted}`}>{L('收款码目前不在申请页展示（先走加微信线下付款）；槽位保留，以后要用时在这里上传。', 'Payment QRs are not shown on the apply page for now (offline WeChat payment first).')}</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <div className="space-y-1.5">
+                        <div className={`text-xs font-medium ${t.subtext}`}>{L('微信加好友二维码（申请页展示）', 'WeChat QR (shown on apply page)')}</div>
+                        {wechatContact.qr ? (
+                          <img src={wechatContact.qr} alt={L('微信加好友二维码', 'WeChat QR')} className="w-24 h-24 rounded-lg border bg-white object-contain p-1" />
+                        ) : (
+                          <div className={`w-24 h-24 rounded-lg border border-dashed flex items-center justify-center text-[11px] ${t.muted}`}>{L('未上传', 'Empty')}</div>
+                        )}
+                        <label className={`inline-flex h-8 cursor-pointer items-center rounded-lg px-3 text-[11px] font-semibold transition ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                          {savingWechatContact ? L('保存中…', 'Saving…') : L('上传/更换二维码', 'Upload QR')}
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => { void handleUploadWechatQr(e.target.files?.[0] || null); e.target.value = ''; }} />
+                        </label>
+                      </div>
+                      <form onSubmit={(e) => { e.preventDefault(); void handleSaveWechatContact({ wechatId: wechatIdInput }); }} className="flex items-end gap-2">
+                        <label className="block space-y-1.5 max-w-[240px]">
+                          <span className={`text-xs font-medium ${t.subtext}`}>{L('微信号（申请页展示）', 'WeChat ID')}</span>
+                          <input type="text" value={wechatIdInput} onChange={(e) => setWechatIdInput(e.target.value)} placeholder={L('填你的微信号', 'Your WeChat ID')} className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`} />
+                        </label>
+                        <button type="submit" disabled={savingWechatContact} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                          {L('保存微信号', 'Save')}
+                        </button>
+                      </form>
+                    </div>
+                    <p className={`text-[11px] ${t.muted}`}>{L('申请人选好时长后会看到你的微信，加好友线下付款，你在微信里发钥匙码（或在下方申请列表点确认开通，申请人凭邮箱+编号领取）。没填时申请页显示「微信号待公布」。', 'Applicants see your WeChat after applying and pay offline.')}</p>
+                  </div>
+                  <form onSubmit={handleSavePayNotify} className="space-y-1.5">
+                    <div className="flex items-end gap-2">
+                      <label className="block space-y-1.5 flex-1 max-w-[320px]">
+                        <span className={`text-xs font-medium ${t.subtext}`}>
+                          {L('自动到账回调密钥（易支付/V免签）', 'Auto-pay notify key')}
+                          {payNotifyConfigured && <span className="ml-2 text-emerald-600">{L('已配置', 'Configured')}</span>}
+                        </span>
+                        <input type="password" value={payNotifyKeyInput} onChange={(e) => setPayNotifyKeyInput(e.target.value)} placeholder={payNotifyConfigured ? L('已配置，留空保存则停用', 'Configured; save empty to disable') : L('填入回调验签密钥', 'Enter notify key')} className={`h-10 w-full rounded-lg border px-3 text-xs outline-none ${t.input}`} />
+                      </label>
+                      <button type="submit" disabled={savingPayNotify} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                        {savingPayNotify ? L('保存中…', 'Saving…') : L('保存密钥', 'Save Key')}
+                      </button>
+                    </div>
+                    <p className={`text-[11px] ${t.muted}`}>{L('回调地址：/api/payments/notify（兼容易支付与 V免签协议）。配置后到账自动发码；没配置时走上面的人工确认。个人码本身没有回调，还需配合到账监听端或支付平台使用。', 'Notify URL: /api/payments/notify (Epay/Vmq compatible).')}</p>
+                  </form>
+                  {keyApplications.length === 0 ? (
+                    <p className={`text-xs ${t.muted}`}>{L('暂无申请。', 'No applications yet.')}</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {keyApplications.slice(0, 30).map((a) => (
+                        <div key={a.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border px-3 py-2 text-xs ${t.filterGroup}`}>
+                          <span className="font-mono font-semibold">{a.claimCode}</span>
+                          <span className="break-all">{a.email}</span>
+                          <span>{KEY_DURATION_OPTIONS.find((d) => d.id === a.duration)?.labelZh || a.duration}</span>
+                          <span className="font-semibold">{a.amount}</span>
+                          <span className={t.muted}>{formatDateTime(a.createdAt)}</span>
+                          {a.paymentNote && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-600">{a.paymentNote}</span>}
+                          {a.status === 'paid' && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-600">{L('已付款待确认', 'Paid, awaiting confirmation')}</span>}
+                          {a.status === 'pending' || a.status === 'paid' ? (
+                            <span className="ml-auto inline-flex gap-1.5">
+                              <button type="button" disabled={decidingAppId === a.id} onClick={() => void handleDecideApplication(a.id, 'approve')} className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 cursor-pointer">
+                                {decidingAppId === a.id ? '…' : L('确认开通', 'Approve')}
+                              </button>
+                              <button type="button" disabled={decidingAppId === a.id} onClick={() => void handleDecideApplication(a.id, 'reject')} className="rounded-md bg-rose-600/90 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50 cursor-pointer">
+                                {L('拒绝', 'Reject')}
+                              </button>
+                            </span>
+                          ) : a.status === 'approved' ? (
+                            <span className="ml-auto inline-flex items-center gap-2">
+                              <span className="text-emerald-600 font-medium">{L('已开通', 'Approved')}</span>
+                              {a.keyCode && (
+                                <button type="button" onClick={() => void copyText(a.keyCode, a.id)} className="font-mono text-[11px] underline underline-offset-2 cursor-pointer">
+                                  {copiedId === a.id ? L('已复制', 'Copied') : a.keyCode}
+                                </button>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="ml-auto text-rose-500 font-medium">{L('已拒绝', 'Rejected')}</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 {/* Status Filter Segmented Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-3">

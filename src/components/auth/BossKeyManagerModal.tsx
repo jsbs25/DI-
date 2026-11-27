@@ -107,7 +107,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
 
   const buildShareMessage = (item: BossAccessKeyItem) => {
     const label = item.durationLabel || DURATION_OPTIONS.find((d) => d.id === item.duration)?.zh || item.duration;
-    return `EARTH ONE 专属解锁码：${item.code}\n有效期：${label}（首次解锁开始计时）\n打开网站直接输入此钥匙码即可进入，无需注册账号。`;
+    return `ONE 专属解锁码：${item.code}\n有效期：${label}（首次解锁开始计时）\n打开网站直接输入此钥匙码即可进入，无需注册账号。`;
   };
 
   const handleGenerate = async (e: React.FormEvent) => {

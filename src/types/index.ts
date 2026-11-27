@@ -23,7 +23,30 @@ export interface LinkedIdentity {
 
 export type AccountStatus = 'active' | 'suspended' | 'restricted' | 'deleted';
 
-export type AccessKeyDuration = '1m' | '2m' | '3m' | '1y';
+export type AccessKeyDuration = '1m' | '2m' | '3m' | '6m' | '1y';
+
+/** 访客在解锁页提交的钥匙码申请（Boss 确认后生成钥匙码，凭邮箱+申请编号领取）。 */
+export interface KeyApplicationRecord {
+  id: string;
+  /** 申请编号（领取凭证，与邮箱一起用），如 SQ-XXXXXXXX */
+  claimCode: string;
+  email: string;
+  duration: AccessKeyDuration;
+  /** 提交时的价格快照文本（如 ¥20）；6 个月未定价时不允许提交 */
+  amount: string;
+  /** pending=待付款，paid=申请人已点「我已付款」待 Boss 确认，approved=已开通，rejected=已拒绝 */
+  status: 'pending' | 'paid' | 'approved' | 'rejected';
+  createdAt: string;
+  decidedAt?: string;
+  /** 确认后生成的钥匙码 */
+  keyId?: string;
+  keyCode?: string;
+  /** 支付通道预留：将来接 Lemon Squeezy/Gumroad 等回调时记录来源与流水号 */
+  paymentProvider?: string;
+  paymentRef?: string;
+  /** 自动到账回调异常标注（如金额匹配到多笔待处理，需人工确认） */
+  paymentNote?: string;
+}
 
 export interface AccessKeyRecord {
   id: string;

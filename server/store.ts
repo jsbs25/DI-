@@ -43,6 +43,7 @@ import {
   SecurityAuditEvent,
   AccessKeyDuration,
   AccessKeyRecord,
+  KeyApplicationRecord,
   AccountStatus
 } from '../src/types/index.ts';
 
@@ -127,6 +128,7 @@ export const ACCESS_KEY_DURATIONS: Record<AccessKeyDuration, { days: number; lab
   '1m': { days: 30, label: '1 个月', labelEn: '1 Month' },
   '2m': { days: 60, label: '2 个月', labelEn: '2 Months' },
   '3m': { days: 90, label: '3 个月', labelEn: '3 Months' },
+  '6m': { days: 180, label: '6 个月', labelEn: '6 Months' },
   '1y': { days: 365, label: '1 年', labelEn: '1 Year' },
 };
 
@@ -690,6 +692,16 @@ class DataStore {
   accounts: Map<string, AuthAccount> = new Map(); // keyed by email, username, and userId
   sessions: Map<string, string> = new Map(); // token -> userId
   accessKeys: AccessKeyRecord[] = [];
+  // 解锁页钥匙码申请（访客提交，Boss 确认后生成钥匙码）
+  keyApplications: KeyApplicationRecord[] = [];
+  // 钥匙码申请设置：6 个月价格（Boss 后台填写，存服务器数据文件；留空 = 待定，不可选）
+  keyApplicationSettings: { price6m: string } = { price6m: '' };
+  // 钥匙码申请收款码（Boss 后台上传微信/支付宝二维码图，存服务器数据文件，不进代码仓库）
+  paymentQrSettings: { wechat: string; alipay: string } = { wechat: '', alipay: '' };
+  // 自动到账回调验签密钥（易支付/V免签兼容；Boss 后台填写，存服务器数据文件；未填时回调接口不生效）
+  payNotifySettings: { key: string } = { key: '' };
+  // Boss 微信联系方式（加好友二维码图 + 微信号，Boss 后台填写，存服务器数据文件；申请页展示，线下付款发码）
+  wechatContactSettings: { qr: string; wechatId: string } = { qr: '', wechatId: 'YsuF0202' };
 
   // Digital Library & Ingestion collections
   books: Book[] = [];
@@ -853,6 +865,11 @@ class DataStore {
       accounts: serializableAccounts,
       sessions: serializableSessions,
       accessKeys: this.accessKeys,
+      keyApplications: this.keyApplications,
+      keyApplicationSettings: this.keyApplicationSettings,
+      paymentQrSettings: this.paymentQrSettings,
+      payNotifySettings: this.payNotifySettings,
+      wechatContactSettings: this.wechatContactSettings,
       bossRecovery: this.bossRecovery,
       bossPasswordRevision: this.bossPasswordRevision,
       fixedAccountSettings: this.fixedAccountSettings,
@@ -997,6 +1014,23 @@ class DataStore {
       }
 
       this.accessKeys = Array.isArray(data.accessKeys) ? data.accessKeys : [];
+      this.keyApplications = Array.isArray((data as any).keyApplications) ? (data as any).keyApplications : [];
+      const kas = (data as any).keyApplicationSettings;
+      if (kas && typeof kas === 'object') {
+        this.keyApplicationSettings = { price6m: String(kas.price6m || '') };
+      }
+      const pqs = (data as any).paymentQrSettings;
+      if (pqs && typeof pqs === 'object') {
+        this.paymentQrSettings = { wechat: String(pqs.wechat || ''), alipay: String(pqs.alipay || '') };
+      }
+      const pns = (data as any).payNotifySettings;
+      if (pns && typeof pns === 'object') {
+        this.payNotifySettings = { key: String(pns.key || '') };
+      }
+      const wcs = (data as any).wechatContactSettings;
+      if (wcs && typeof wcs === 'object') {
+        this.wechatContactSettings = { qr: String(wcs.qr || ''), wechatId: String(wcs.wechatId || '') || 'YsuF0202' };
+      }
       this.bossRecovery =
         data.bossRecovery && typeof data.bossRecovery === 'object' && data.bossRecovery.hash && data.bossRecovery.salt
           ? {
@@ -2824,6 +2858,194 @@ class DataStore {
     }
     this.persist();
     return key;
+  }
+
+  // -------------------------------------------------------------
+  // 钥匙码申请（解锁页访客提交 → Boss 确认 → 自动生成钥匙码 → 凭邮箱+申请编号领取）
+  // 支付通道未定：先由 Boss 在后台手动确认；将来接 Lemon Squeezy/Gumroad 等
+  // 支付回调时，webhook 验签后同样调用 confirmKeyApplicationPayment 即可。
+  // -------------------------------------------------------------
+  keyApplicationPrice6m(): string {
+    return String(this.keyApplicationSettings.price6m || '').trim();
+  }
+
+  updateKeyApplicationSettings(patch: { price6m?: string }): { price6m: string } {
+    if (typeof patch.price6m === 'string') {
+      this.keyApplicationSettings.price6m = patch.price6m.trim().slice(0, 20);
+    }
+    this.persist();
+    return { ...this.keyApplicationSettings };
+  }
+
+  createKeyApplication(email: string, duration: AccessKeyDuration, amount: string): KeyApplicationRecord {
+    const spec = ACCESS_KEY_DURATIONS[duration];
+    if (!spec) {
+      throw new Error('请选择有效的时长：1 个月、2 个月、3 个月、6 个月或 1 年。');
+    }
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const pendingCount = this.keyApplications.filter(
+      (a) => a.email === cleanEmail && a.status === 'pending',
+    ).length;
+    if (pendingCount >= 3) {
+      throw new Error('该邮箱已有待处理的申请，请等处理完再提交。');
+    }
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const recentCount = this.keyApplications.filter(
+      (a) => a.email === cleanEmail && new Date(a.createdAt).getTime() > dayAgo,
+    ).length;
+    if (recentCount >= 5) {
+      throw new Error('申请次数过多，请明天再试。');
+    }
+    let claimCode = '';
+    let guard = 0;
+    do {
+      const bytes = crypto.randomBytes(8);
+      const chars: string[] = [];
+      for (let i = 0; i < 8; i++) {
+        chars.push(ACCESS_KEY_ALPHABET[bytes[i] % ACCESS_KEY_ALPHABET.length]);
+      }
+      claimCode = `SQ-${chars.join('')}`;
+      guard += 1;
+    } while (this.keyApplications.some((a) => a.claimCode === claimCode) && guard < 10);
+    const record: KeyApplicationRecord = {
+      id: `kapp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      claimCode,
+      email: cleanEmail,
+      duration,
+      amount: String(amount || '').trim().slice(0, 20),
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    this.keyApplications.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  listKeyApplications(): KeyApplicationRecord[] {
+    return [...this.keyApplications];
+  }
+
+  paymentQrConfig(): { wechat: string; alipay: string } {
+    return { ...this.paymentQrSettings };
+  }
+
+  updatePaymentQrSettings(patch: { wechat?: string; alipay?: string }): { wechat: string; alipay: string } {
+    const clean = (v: unknown) => {
+      const s = String(v || '');
+      return s.startsWith('data:image/') ? s.slice(0, 2_000_000) : '';
+    };
+    if (typeof patch.wechat === 'string') this.paymentQrSettings.wechat = clean(patch.wechat);
+    if (typeof patch.alipay === 'string') this.paymentQrSettings.alipay = clean(patch.alipay);
+    this.persist();
+    return { ...this.paymentQrSettings };
+  }
+
+  /** 申请人扫码付款后点「我已付款」：状态 pending → paid，等 Boss 核对确认。 */
+  markKeyApplicationPaid(email: string, claimCode: string): KeyApplicationRecord {
+    const app = this.findKeyApplicationByClaim(email, claimCode);
+    if (!app) {
+      throw new Error('没有找到这条申请，请核对邮箱和申请编号。');
+    }
+    if (app.status === 'pending') {
+      app.status = 'paid';
+      this.persist();
+    }
+    return app;
+  }
+
+  findKeyApplicationByClaim(email: string, claimCode: string): KeyApplicationRecord | undefined {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanCode = String(claimCode || '').trim().toUpperCase();
+    return this.keyApplications.find((a) => a.email === cleanEmail && a.claimCode.toUpperCase() === cleanCode);
+  }
+
+  wechatContactConfig(): { qr: string; wechatId: string } {
+    return { ...this.wechatContactSettings };
+  }
+
+  updateWechatContactSettings(patch: { qr?: string; wechatId?: string }): { qr: string; wechatId: string } {
+    if (typeof patch.qr === 'string') {
+      const s = patch.qr;
+      this.wechatContactSettings.qr = s.startsWith('data:image/') ? s.slice(0, 2_000_000) : '';
+    }
+    if (typeof patch.wechatId === 'string') {
+      this.wechatContactSettings.wechatId = patch.wechatId.trim().slice(0, 64);
+    }
+    this.persist();
+    return { ...this.wechatContactSettings };
+  }
+
+  payNotifyKey(): string {
+    return String(this.payNotifySettings.key || '').trim();
+  }
+
+  updatePayNotifySettings(key: string): { configured: boolean } {
+    this.payNotifySettings = { key: String(key || '').trim().slice(0, 200) };
+    this.persist();
+    return { configured: Boolean(this.payNotifySettings.key) };
+  }
+
+  /** 自动到账回调按金额匹配：返回金额相同且待处理（pending/paid）的申请。 */
+  matchKeyApplicationsByAmount(amountYuan: number): KeyApplicationRecord[] {
+    if (!Number.isFinite(amountYuan) || amountYuan <= 0) return [];
+    return this.keyApplications.filter((a) => {
+      if (a.status !== 'pending' && a.status !== 'paid') return false;
+      const num = parseFloat(String(a.amount || '').replace(/[^0-9.]/g, ''));
+      return Number.isFinite(num) && Math.abs(num - amountYuan) < 0.005;
+    });
+  }
+
+  /** 自动回调无法唯一匹配时给相关申请打标注，Boss 后台人工处理。 */
+  noteKeyApplications(ids: string[], note: string): void {
+    let changed = false;
+    for (const app of this.keyApplications) {
+      if (ids.includes(app.id)) {
+        app.paymentNote = note;
+        changed = true;
+      }
+    }
+    if (changed) this.persist();
+  }
+
+  /** 付款确认统一入口：Boss 手动确认（source='boss'）或将来支付回调（source='webhook'）都走这里。 */
+  confirmKeyApplicationPayment(
+    applicationId: string,
+    source: 'boss' | 'webhook',
+    opts?: { bossUserId?: string; paymentProvider?: string; paymentRef?: string },
+  ): KeyApplicationRecord {
+    const app = this.keyApplications.find((a) => a.id === applicationId);
+    if (!app) {
+      throw new Error('未找到该申请。');
+    }
+    if (app.status === 'approved') {
+      return app;
+    }
+    if (app.status === 'rejected') {
+      throw new Error('该申请已被拒绝，不能确认。');
+    }
+    const key = this.createAccessKey(opts?.bossUserId || 'system', app.duration, `申请 ${app.claimCode}`);
+    app.status = 'approved';
+    app.decidedAt = new Date().toISOString();
+    app.keyId = key.id;
+    app.keyCode = key.code;
+    if (opts?.paymentProvider) app.paymentProvider = opts.paymentProvider;
+    if (opts?.paymentRef) app.paymentRef = opts.paymentRef;
+    this.persist();
+    return app;
+  }
+
+  rejectKeyApplication(applicationId: string): KeyApplicationRecord {
+    const app = this.keyApplications.find((a) => a.id === applicationId);
+    if (!app) {
+      throw new Error('未找到该申请。');
+    }
+    if (app.status === 'approved') {
+      throw new Error('该申请已确认开通，不能拒绝。');
+    }
+    app.status = 'rejected';
+    app.decidedAt = new Date().toISOString();
+    this.persist();
+    return app;
   }
 
   listUsersForBoss() {

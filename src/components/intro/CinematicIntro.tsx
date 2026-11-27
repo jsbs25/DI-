@@ -1161,7 +1161,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
         </div>
 
         <h1 className="text-[clamp(2rem,4.4vw,3.35rem)] font-semibold tracking-[0.3em] text-[#F7F5F0] drop-shadow-[0_4px_24px_rgba(0,0,0,0.58)] pl-[0.3em]">
-          EARTH ONE
+          ONE
         </h1>
 
         <div

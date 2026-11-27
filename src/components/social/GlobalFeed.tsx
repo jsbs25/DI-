@@ -221,7 +221,7 @@ export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, active
                           <span className="rounded bg-[var(--color-one-surface-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-one-text-muted)]">{post.countryCode}</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--color-one-text-muted)]">
-                          <button type="button" onClick={(e) => { e.stopPropagation(); if (onFlyToCoordinates) { const cMatch = countries.find(c => c.code.toLowerCase() === post.countryCode.toLowerCase()); onFlyToCoordinates(cMatch ? cMatch.lat : 31.23, cMatch ? cMatch.lng : 121.47); } }} className="group/geo inline-flex items-center gap-1 text-left transition hover:text-sky-600 dark:hover:text-sky-300" title={isZh ? '在地球上定位' : 'Locate on globe'}>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); if (onFlyToCoordinates) { const cMatch = countries.find(c => c.code.toLowerCase() === post.countryCode.toLowerCase()); onFlyToCoordinates(cMatch ? cMatch.lat : 31.23, cMatch ? cMatch.lng : 121.47); } }} className="group/geo inline-flex items-center gap-1 text-left transition hover:text-sky-600 dark:hover:text-sky-300" title={isZh ? '在地图上定位' : 'Locate on map'}>
                             <MapPin className="h-3 w-3 text-[var(--color-one-accent)] transition-transform group-hover/geo:scale-110" /><span className="group-hover/geo:underline">{post.cityName}, {post.countryName}</span>
                           </button>
                           <span>·</span><span>{new Date(post.createdAt).toLocaleDateString()}</span>

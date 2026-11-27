@@ -131,7 +131,7 @@ const PLACE_COORDS: Array<{ names: string[]; lat: number; lng: number; zh: strin
 ];
 
 const SPACE_LABELS: Record<string, { zh: string; en: string }> = {
-  globe: { zh: '首页 · 3D地球', en: 'Home' },
+  globe: { zh: '庭院主页', en: 'Home' },
   feed: { zh: '发现动态', en: 'Discover Feed' },
   chat: { zh: '信息与通话', en: 'Messages & Calls' },
   venus: { zh: '音乐空间', en: 'Music Space' },
