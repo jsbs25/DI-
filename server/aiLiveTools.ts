@@ -1,5 +1,6 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
 import type { AIMemoryRecord } from './ai/memoryStore.ts';
+import { isToolRegistryEnabled, toGeminiDeclarations } from './ai/toolRegistry.ts';
 
 export type CompanionEmotion =
   | 'calm'
@@ -541,6 +542,14 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
 ];
+
+/**
+ * 里程碑① 工具中心开关：ONE_AI_TOOL_REGISTRY=1 时语音声明由注册表生成
+ * （与上方手写数组逐字一致，verify 脚本 diff 核对）；默认关 → 手写数组（回滚路径）。
+ */
+export function getVoiceToolDeclarations(): FunctionDeclaration[] {
+  return isToolRegistryEnabled() ? toGeminiDeclarations('voice') : AI_COMPANION_TOOLS;
+}
 
 export interface LivePageContextSummary {
   currentTab?: string;

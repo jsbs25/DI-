@@ -161,7 +161,7 @@ export class OneAiDatabase {
         weight_health REAL NOT NULL,
         default_privacy_mode TEXT NOT NULL DEFAULT 'no_training',
         max_first_byte_timeout_ms INTEGER NOT NULL DEFAULT 4500,
-        allow_paid_endpoints INTEGER NOT NULL DEFAULT 1,
+        allow_paid_endpoints INTEGER NOT NULL DEFAULT 0,
         min_context_length INTEGER NOT NULL DEFAULT 8192,
         requires_vision INTEGER NOT NULL DEFAULT 0,
         requires_tools INTEGER NOT NULL DEFAULT 0,
@@ -260,6 +260,24 @@ export class OneAiDatabase {
         expires_at TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+
+      -- 里程碑① 工具中心审计（只加表，只写不读业务；评测/排查读）
+      CREATE TABLE IF NOT EXISTS ai_tool_audit (
+        id TEXT PRIMARY KEY,
+        task_id TEXT,
+        session_id TEXT,
+        user_id TEXT,
+        tool_name TEXT NOT NULL,
+        args_summary TEXT,
+        ok INTEGER NOT NULL,
+        error_code TEXT,
+        duration_ms INTEGER,
+        step_index INTEGER,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_tool_audit_tool_time ON ai_tool_audit(tool_name, created_at);
+      CREATE INDEX IF NOT EXISTS idx_tool_audit_user_time ON ai_tool_audit(user_id, created_at);
     `);
   }
 
@@ -1140,7 +1158,8 @@ export class OneAiDatabase {
         pol.wh,
         pol.priv,
         pol.ttftMax,
-        pol.paid ? 1 : 0,
+        // 费用防线（里程碑①）：付费端点默认关闭，Boss 显式开启才可用（种子不再默认放行）
+        0,
         pol.minCtx,
         pol.vision ? 1 : 0,
         pol.tools ? 1 : 0,
@@ -1867,6 +1886,47 @@ export class OneAiDatabase {
         entry.errorCategory,
         entry.createdAt
       );
+  }
+
+  /** 里程碑① 工具审计写入（只写；失败由调用方吞掉，绝不影响工具执行） */
+  public insertToolAudit(entry: {
+    id: string;
+    taskId?: string | null;
+    sessionId?: string | null;
+    userId?: string | null;
+    toolName: string;
+    argsSummary?: string | null;
+    ok: boolean;
+    errorCode?: string | null;
+    durationMs?: number | null;
+    stepIndex?: number | null;
+    createdAt: string;
+  }) {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO ai_tool_audit
+          (id, task_id, session_id, user_id, tool_name, args_summary, ok, error_code, duration_ms, step_index, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        entry.id,
+        entry.taskId ?? null,
+        entry.sessionId ?? null,
+        entry.userId ?? null,
+        entry.toolName,
+        entry.argsSummary ?? null,
+        entry.ok ? 1 : 0,
+        entry.errorCode ?? null,
+        entry.durationMs ?? null,
+        entry.stepIndex ?? null,
+        entry.createdAt
+      );
+  }
+
+  public listToolAudit(limit = 50): Array<Record<string, unknown>> {
+    return this.db
+      .prepare('SELECT * FROM ai_tool_audit ORDER BY created_at DESC LIMIT ?')
+      .all(Math.max(1, Math.min(500, limit))) as Array<Record<string, unknown>>;
   }
 
   public getUserDailyUsageCount(subjectKey: string): { requestsToday: number; tokensToday: number } {
