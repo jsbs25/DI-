@@ -101,7 +101,12 @@ export class AudioLiveClient {
   public async ensureOutputReady() {
     if (!this.outputCtx) {
       const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-      this.outputCtx = new Ctx({ sampleRate: 24000 });
+      try {
+        this.outputCtx = new Ctx({ sampleRate: 24000 });
+      } catch {
+        // iOS 等浏览器不支持指定采样率时用默认采样率，播放时会自动重采样
+        this.outputCtx = new Ctx();
+      }
       this.outputGain = this.outputCtx.createGain();
       this.outputGain.gain.value = 0.88;
 
@@ -144,7 +149,13 @@ export class AudioLiveClient {
     this.micStream = stream;
 
     const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    const inputCtx = new Ctx({ sampleRate: 16000 });
+    let inputCtx: AudioContext;
+    try {
+      inputCtx = new Ctx({ sampleRate: 16000 });
+    } catch {
+      // 不支持指定采样率时用默认采样率，下方已有重采样到 16k 的逻辑
+      inputCtx = new Ctx();
+    }
     if (inputCtx.state === 'suspended') {
       await inputCtx.resume();
     }
