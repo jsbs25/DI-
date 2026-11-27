@@ -385,7 +385,18 @@ function scoreCandidate(args: {
   if (hasFullMarker(title)) score += 8;
   const year = String(q.year || '').slice(0, 4);
   if (year && /^\d{4}$/.test(year) && title.includes(year)) score += 5;
+  score -= yearMismatchPenalty(title, q.year);
   return score;
+}
+
+// 年份对不上重罚：找 1968 年的《活死人之夜》时，标题写着 (1990) 的是翻拍版，
+// 是另一部片。标题里出现四位年份且与目标年份不一致时扣分（无年份不扣）。
+export function yearMismatchPenalty(title: string, year?: string): number {
+  const y = String(year || '').slice(0, 4);
+  if (!/^\d{4}$/.test(y)) return 0;
+  const years = String(title || '').match(/(?:19|20)\d{2}/g);
+  if (!years || years.length === 0) return 0;
+  return years.includes(y) ? 0 : 20;
 }
 
 // ---------- 候选 → VideoItem 形状 ----------
