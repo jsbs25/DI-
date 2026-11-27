@@ -53,6 +53,28 @@ const getYouTubeEmbedUrl = (raw: string): string | null => {
   }
 };
 
+// YouTube 非视频页（首页/搜索页）：在小浏览器里做成原生搜索+列表，点视频直接在里面播，不跳出
+const getYouTubeSearchQuery = (raw: string): string | null => {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^www\.|^m\./, '');
+    if (host !== 'youtube.com' && host !== 'youtube-nocookie.com') return null;
+    if (u.pathname === '/results') return u.searchParams.get('search_query') || '';
+    if (u.pathname === '/' || u.pathname === '') return '';
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+interface YtVideoItem {
+  id: string;
+  title: string;
+  thumb: string;
+  duration: string;
+  channel: string;
+}
+
 const BLOCKED_EMBED_HOSTS = [
   'youtube.com',
   'youtu.be',
@@ -237,7 +259,46 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   }, [browserUrl, iframeReloadKey]);
 
   const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
-  const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && isBlockedEmbedHost(browserUrl));
+  const ytSearchQuery = browserUrl && !ytEmbedUrl ? getYouTubeSearchQuery(browserUrl) : null;
+  const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && ytSearchQuery === null && isBlockedEmbedHost(browserUrl));
+
+  // 内置 YouTube 搜索（全部在小浏览器里完成，不跳出）
+  const [ytInput, setYtInput] = useState('');
+  const [ytVideos, setYtVideos] = useState<YtVideoItem[]>([]);
+  const [ytLoading, setYtLoading] = useState(false);
+  const [ytError, setYtError] = useState('');
+  const ytSearchedRef = useRef('');
+
+  const runYtSearch = useCallback(async (query: string) => {
+    const q = query.trim();
+    if (!q) return;
+    ytSearchedRef.current = q;
+    setYtLoading(true);
+    setYtError('');
+    try {
+      const res = await fetch(apiUrl(`/api/browser/youtube-search?q=${encodeURIComponent(q)}`));
+      const data = await res.json();
+      if (ytSearchedRef.current !== q) return;
+      if (data?.success && Array.isArray(data.videos) && data.videos.length > 0) {
+        setYtVideos(data.videos as YtVideoItem[]);
+      } else {
+        setYtVideos([]);
+        setYtError(data?.error || '没搜到，换个词试试');
+      }
+    } catch {
+      if (ytSearchedRef.current === q) setYtError('搜索失败，稍后再试');
+    } finally {
+      if (ytSearchedRef.current === q) setYtLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (ytSearchQuery === null) return;
+    if (ytSearchQuery) {
+      setYtInput(ytSearchQuery);
+      if (ytSearchedRef.current !== ytSearchQuery) void runYtSearch(ytSearchQuery);
+    }
+  }, [ytSearchQuery, runYtSearch]);
 
   // Mini Computer state
   const [files, setFiles] = useState<WorkspaceFileEntry[]>([]);
@@ -682,6 +743,61 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </div>
                   )}
                 </>
+              ) : ytSearchQuery !== null ? (
+                <div className="flex h-full flex-col">
+                  <div className="flex items-center gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5">
+                    <span className="shrink-0 rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">YouTube</span>
+                    <input
+                      value={ytInput}
+                      onChange={(e) => setYtInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void runYtSearch(ytInput);
+                      }}
+                      placeholder={isZh ? '搜视频，点开直接在这里播…' : 'Search videos…'}
+                      className="min-w-0 flex-1 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-3 py-1.5 text-base text-[var(--color-one-text)] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void runYtSearch(ytInput)}
+                      disabled={ytLoading || !ytInput.trim()}
+                      className="shrink-0 rounded-full bg-red-600 px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:bg-red-500 disabled:opacity-40 cursor-pointer"
+                    >
+                      {isZh ? '搜索' : 'Search'}
+                    </button>
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                    {ytLoading ? (
+                      <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--color-one-text-muted)]">
+                        <WorkingDots className="text-red-500" />
+                        <span>{isZh ? '正在 YouTube 里找…' : 'Searching YouTube…'}</span>
+                      </div>
+                    ) : ytVideos.length > 0 ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        {ytVideos.map((v) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => onNavigateBrowser(`https://www.youtube.com/watch?v=${v.id}`)}
+                            className="group text-left cursor-pointer"
+                          >
+                            <span className="relative block overflow-hidden rounded-xl bg-black">
+                              <img src={v.thumb} alt="" className="aspect-video w-full object-cover transition group-hover:scale-105" loading="lazy" />
+                              {v.duration && (
+                                <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 py-px text-[10px] font-medium text-white">{v.duration}</span>
+                              )}
+                            </span>
+                            <span className="mt-1.5 line-clamp-2 block text-[12px] font-medium leading-snug text-[var(--color-one-text)]">{v.title}</span>
+                            {v.channel && <span className="block truncate text-[11px] text-[var(--color-one-text-muted)]">{v.channel}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="py-10 text-center text-xs leading-relaxed text-[var(--color-one-text-muted)]">
+                        {ytError || (isZh ? '输入想看的，点搜索，视频直接在这里播放，不用跳出去。' : 'Search and watch right here.')}
+                      </div>
+                    )}
+                  </div>
+                </div>
               ) : blockedEmbed ? (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <Globe className="h-8 w-8 text-[var(--color-one-text-dim)]" />
@@ -692,23 +808,14 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   </div>
                   <div className="max-w-full truncate text-[11px] text-[var(--color-one-text-muted)]">{browserUrl}</div>
                   <div className="flex flex-wrap items-center justify-center gap-2">
-                    <a
-                      href={browserUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-one-accent)] px-4 py-2 text-[12.5px] font-semibold text-white shadow-sm transition hover:brightness-110"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      {isZh ? '在新窗口打开' : 'Open in new window'}
-                    </a>
                     <button
                       type="button"
                       onClick={() => void handleSummarizeCurrentPage()}
                       disabled={readingPage}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-2 text-[12.5px] font-semibold text-[var(--color-one-text)] transition hover:brightness-105 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-one-accent)] px-4 py-2 text-[12.5px] font-semibold text-white shadow-sm transition hover:brightness-110 cursor-pointer"
                     >
                       {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                      {isZh ? '让 AI 读这个页面' : 'Ask AI to read it'}
+                      {isZh ? '让 AI 读这个页面（就在这里看）' : 'Read it here with AI'}
                     </button>
                     <button
                       type="button"
@@ -718,6 +825,15 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       {isZh ? '返回主页' : 'Home'}
                     </button>
                   </div>
+                  <a
+                    href={browserUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--color-one-text-muted)] underline-offset-2 transition hover:text-[var(--color-one-text)] hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    {isZh ? '实在想去原站，再点这里' : 'Open original site'}
+                  </a>
                   <div className="max-w-[320px] text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
                     {isZh ? '想看视频的话，把视频链接发给 AI，它能在小浏览器里直接播放。' : 'Send a video link and it will play here directly.'}
                   </div>
