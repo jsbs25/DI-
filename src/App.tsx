@@ -177,6 +177,7 @@ export default function App() {
   const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [venusQuickAction, setVenusQuickAction] = useState<VenusAgentAction | null>(null);
   const [saturnQuickAction, setSaturnQuickAction] = useState<SaturnAgentAction | null>(null);
+  const [movieQuickAction, setMovieQuickAction] = useState<{ seq: number; mediaType: 'movie' | 'tv'; id: number; title: string } | null>(null);
   const [libraryQuickAction, setLibraryQuickAction] = useState<LibraryAgentAction | null>(null);
   const [learningQuickAction, setLearningQuickAction] = useState<LearningAgentAction | null>(null);
   const [aiHubSelfDevGoal, setAiHubSelfDevGoal] = useState<string>('');
@@ -409,6 +410,23 @@ export default function App() {
     return () => { clearInterval(timer); window.removeEventListener('one-activity-detail', onDetail as EventListener); };
   }, [currentTab, currentUser?.memberNumber]);
   useEffect(() => { initWebVitalsMonitor(); }, []);
+
+  // AI 搜剧卡片点开：跳到视频中心并打开详情
+  useEffect(() => {
+    const onOpenMovie = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      if (!d || !Number(d.id)) return;
+      setMovieQuickAction({
+        seq: Date.now(),
+        mediaType: d.mediaType === 'tv' ? 'tv' : 'movie',
+        id: Number(d.id),
+        title: String(d.title || ''),
+      });
+      navigateToTab('video');
+    };
+    window.addEventListener('one-open-movie-detail', onOpenMovie as EventListener);
+    return () => window.removeEventListener('one-open-movie-detail', onOpenMovie as EventListener);
+  }, []);
 
   useEffect(() => {
     if (currentTab === 'settings') setIsSecurityModalOpen(true);
@@ -1119,7 +1137,7 @@ export default function App() {
         )}
         {false && currentTab === 'crawler' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><CrawlerDashboard lang={lang} /></div>}
         {false && currentTab === 'creator' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CreatorHub articles={articles} onCreateArticle={handleCreateArticle} lang={lang} /></div>}
-        {currentTab === 'video' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VideoCenter videos={videos} lang={lang} /></div>}
+        {currentTab === 'video' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
         {false && currentTab === 'game' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><GameCenter currentUser={currentUser} lang={lang} /></div>}
         {false && currentTab === 'community' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CommunityList communities={communities} onToggleJoin={handleToggleJoinCommunity} lang={lang} /></div>}
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}

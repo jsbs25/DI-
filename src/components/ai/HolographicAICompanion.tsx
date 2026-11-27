@@ -121,6 +121,7 @@ interface TranscriptEntry {
   text: string;
   emotion?: CompanionEmotion;
   interrupted?: boolean;
+  movies?: import('../../types/index.ts').MovieCardItem[];
 }
 
 export interface HolographicAICompanionProps {
@@ -1314,7 +1315,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             const fb = await executeGeminiToolCall(tc.name, tc.args || {}, controlHandlersRef.current);
             if (fb.summary) {
               actionSummaries.push(fb.summary);
-              appendEntry('action', fb.summary);
+              appendEntry('action', fb.summary, fb.movies?.length ? { movies: fb.movies } : undefined);
             }
           }
         }
@@ -2000,7 +2001,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           }
           const fb = await executeGeminiToolCall(call.name, call.args || {}, controlHandlersRef.current);
           if (fb.summary) {
-            appendEntry('action', fb.summary);
+            appendEntry('action', fb.summary, fb.movies?.length ? { movies: fb.movies } : undefined);
           }
           responses.push({
             id: call.id,
@@ -3571,12 +3572,47 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               transcript.map((item) => {
                 if (item.role === 'action') {
                   return (
-                    <div
-                      key={item.id}
-                      className={`flex items-center gap-1.5 text-[11px] px-1 ${isDarkSurface ? 'text-cyan-300' : 'text-sky-600'}`}
-                    >
-                      <Zap className="h-3 w-3 shrink-0" />
-                      <span>{item.text}</span>
+                    <div key={item.id} className="space-y-1.5">
+                      <div
+                        className={`flex items-center gap-1.5 text-[11px] px-1 ${isDarkSurface ? 'text-cyan-300' : 'text-sky-600'}`}
+                      >
+                        <Zap className="h-3 w-3 shrink-0" />
+                        <span>{item.text}</span>
+                      </div>
+                      {item.movies && item.movies.length > 0 && (
+                        <div className="flex gap-2 overflow-x-auto pb-1 pl-1">
+                          {item.movies.map((m) => (
+                            <button
+                              key={`${m.mediaType}-${m.id}`}
+                              type="button"
+                              onClick={() =>
+                                window.dispatchEvent(
+                                  new CustomEvent('one-open-movie-detail', {
+                                    detail: { mediaType: m.mediaType, id: m.id, title: m.title },
+                                  })
+                                )
+                              }
+                              className={`w-20 shrink-0 overflow-hidden rounded-xl border text-left ${
+                                isDarkSurface ? 'border-white/15 bg-white/5' : 'border-slate-200 bg-white'
+                              }`}
+                            >
+                              {m.posterUrl ? (
+                                <img src={m.posterUrl} alt={m.title} loading="lazy" className="aspect-[2/3] w-full object-cover" />
+                              ) : (
+                                <div className="flex aspect-[2/3] w-full items-center justify-center bg-slate-800 text-[10px] text-slate-400">
+                                  {m.mediaType === 'tv' ? 'TV' : 'FILM'}
+                                </div>
+                              )}
+                              <div className="p-1.5">
+                                <p className="line-clamp-1 text-[10px] font-semibold">{m.title}</p>
+                                <p className="text-[9px] opacity-70">
+                                  {m.year || '—'}{m.rating > 0 ? ` · ★${m.rating.toFixed(1)}` : ''}
+                                </p>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 }

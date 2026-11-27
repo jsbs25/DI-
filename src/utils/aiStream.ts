@@ -30,6 +30,7 @@ export interface AIStreamResult {
   researchSources?: AIResearchSource[];
   workspaceAction?: AIWorkspaceAction;
   savedMemories?: Array<{ action: string; summary: string }>;
+  movieResults?: import('../types/index.ts').MovieCardItem[];
 }
 
 export interface AIResearchProgress {
@@ -66,6 +67,7 @@ export async function readAIStream(
       researchSources: Array.isArray(data.researchSources) ? data.researchSources : undefined,
       workspaceAction: data.workspaceAction && typeof data.workspaceAction === 'object' ? data.workspaceAction : undefined,
       savedMemories: Array.isArray(data.savedMemories) ? data.savedMemories : undefined,
+      movieResults: Array.isArray(data.movieResults) ? data.movieResults : undefined,
     };
   }
 
@@ -97,6 +99,7 @@ export async function readAIStream(
         researchSources: Array.isArray(chunk.researchSources) ? chunk.researchSources : undefined,
         workspaceAction: chunk.workspaceAction && typeof chunk.workspaceAction === 'object' ? chunk.workspaceAction : undefined,
         savedMemories: Array.isArray(chunk.savedMemories) ? chunk.savedMemories : undefined,
+        movieResults: Array.isArray(chunk.movieResults) ? chunk.movieResults : undefined,
       };
     }
   };

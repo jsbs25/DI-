@@ -90,6 +90,7 @@ interface Message {
   sources?: AIResearchSource[];
   createdFile?: { name: string; downloadUrl: string; size?: number };
   savedCount?: number;
+  movies?: import('../../types/index.ts').MovieCardItem[];
 }
 
 interface MemoryItem {
@@ -834,6 +835,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 sources: sources.length > 0 ? sources : undefined,
                 createdFile: createdFile || undefined,
                 savedCount: streamResult.savedMemories?.length || 0,
+                movies: streamResult.movieResults?.length ? streamResult.movieResults : undefined,
               }
             : m
         )
@@ -1363,10 +1365,48 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
 
       if (msg.type === 'tool_call' && Array.isArray(msg.calls)) {
+        void (async () => {
         const responses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
         for (const call of msg.calls) {
           const args = call.args || {};
-          if (call.name === 'browser_and_search' || call.name === 'open_browser') {
+          if (call.name === 'search_movies') {
+            const query = String(args.query || '').trim();
+            let movies: import('../../types/index.ts').MovieCardItem[] = [];
+            if (query) {
+              try {
+                const res = await fetch(`/api/tmdb/ai-search?q=${encodeURIComponent(query)}&lang=${lang}`);
+                const data: any = await res.json().catch(() => ({}));
+                const rows: any[] = Array.isArray(data?.results) ? data.results : [];
+                movies = rows.slice(0, 6).map((r) => ({
+                  id: Number(r?.id || 0),
+                  mediaType: r?.mediaType === 'tv' ? ('tv' as const) : ('movie' as const),
+                  title: String(r?.title || ''),
+                  year: String(r?.year || ''),
+                  posterUrl: r?.posterUrl ? String(r.posterUrl) : null,
+                  rating: Number(r?.rating || 0),
+                }));
+              } catch {
+                movies = [];
+              }
+            }
+            if (movies.length > 0) {
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `movies_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  role: 'assistant' as const,
+                  content: lang === 'zh' ? `为你找到 ${movies.length} 部作品，点卡片看详情：` : `Found ${movies.length} titles, tap a card for details:`,
+                  timestamp: new Date().toISOString(),
+                  movies,
+                },
+              ]);
+            }
+            responses.push({
+              id: call.id,
+              name: call.name,
+              response: { ok: movies.length > 0, query, results: movies.map((m) => ({ title: m.title, year: m.year, rating: m.rating })) },
+            });
+          } else if (call.name === 'browser_and_search' || call.name === 'open_browser') {
             const target = String(args.url || args.query || '').trim();
             if (target) {
               void navigateMiniBrowser(target, true);
@@ -1383,6 +1423,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (ws.readyState === WebSocket.OPEN && responses.length > 0) {
           ws.send(JSON.stringify({ type: 'tool_response', responses }));
         }
+        })();
         return;
       }
 
@@ -2011,6 +2052,40 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               >
                                 {isZh ? '小电脑打开' : 'Open'}
                               </button>
+                            </div>
+                          )}
+
+                          {/* Movie Search Cards -> Click opens video centre detail */}
+                          {Array.isArray(msg.movies) && msg.movies.length > 0 && (
+                            <div className="mt-3 flex gap-2.5 overflow-x-auto pb-1">
+                              {msg.movies.map((m) => (
+                                <button
+                                  key={`${m.mediaType}-${m.id}`}
+                                  type="button"
+                                  onClick={() =>
+                                    window.dispatchEvent(
+                                      new CustomEvent('one-open-movie-detail', {
+                                        detail: { mediaType: m.mediaType, id: m.id, title: m.title },
+                                      })
+                                    )
+                                  }
+                                  className="w-24 shrink-0 overflow-hidden rounded-2xl bg-white text-left ring-1 ring-black/[0.05] hover:bg-[#f9fafb] cursor-pointer"
+                                >
+                                  {m.posterUrl ? (
+                                    <img src={m.posterUrl} alt={m.title} loading="lazy" className="aspect-[2/3] w-full object-cover" />
+                                  ) : (
+                                    <div className="flex aspect-[2/3] w-full items-center justify-center bg-slate-800 text-[10px] text-slate-400">
+                                      {m.mediaType === 'tv' ? 'TV' : 'FILM'}
+                                    </div>
+                                  )}
+                                  <div className="p-2">
+                                    <p className="line-clamp-1 text-[11px] font-semibold text-[#111827]">{m.title}</p>
+                                    <p className="text-[10px] text-[#6b7280]">
+                                      {m.year || '—'}{m.rating > 0 ? ` · ★${m.rating.toFixed(1)}` : ''}
+                                    </p>
+                                  </div>
+                                </button>
+                              ))}
                             </div>
                           )}
 

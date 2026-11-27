@@ -109,6 +109,25 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'search_movies',
+    description:
+      'Search the ONE video centre film/TV catalogue by title, actor, director, or genre (e.g. 周星驰的喜剧). Returns real catalogue titles with posters, year, and rating as tappable cards in chat. Use this whenever the user asks to find, search, or recommend a movie or TV show. Never invent titles that are not in the results.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        query: {
+          type: Type.STRING,
+          description: 'Title, person name, or genre keywords to search (keep the person name and genre, e.g. 周星驰 喜剧).',
+        },
+        mediaType: {
+          type: Type.STRING,
+          description: 'Optional: movie, tv, or all (default all).',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'open_book_action',
     description:
       'Open Randeng Library (燃灯同学的书库) and search/open a specific book or reading topic.',

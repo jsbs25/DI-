@@ -34,9 +34,10 @@ import { TmdbDramaSearch } from './TmdbDramaSearch.tsx';
 interface VideoCenterProps {
   videos: VideoItem[];
   lang: Language;
+  movieQuickAction?: { seq: number; mediaType: 'movie' | 'tv'; id: number; title: string } | null;
 }
 
-export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos, lang }) => {
+export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos, lang, movieQuickAction }) => {
   const t = translations[lang];
   const isZh = lang === 'zh';
 
@@ -73,6 +74,11 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
       cancelled = true;
     };
   }, []);
+
+  // AI 搜剧卡片点开：切到搜剧模式并打开详情
+  useEffect(() => {
+    if (movieQuickAction) setMode('drama');
+  }, [movieQuickAction]);
 
   useEffect(() => {
     void probeClientMediaConnectivity();
@@ -348,7 +354,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
       </div>
 
       {mode === 'drama' && tmdbConfigured ? (
-        <TmdbDramaSearch lang={lang} region={effectiveRegion} onPlayVideo={openVideo} />
+        <TmdbDramaSearch lang={lang} region={effectiveRegion} onPlayVideo={openVideo} openDetailRequest={movieQuickAction} />
       ) : (
         <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
