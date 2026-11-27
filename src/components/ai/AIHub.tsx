@@ -1804,7 +1804,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               className="group relative flex flex-col items-center cursor-pointer focus:outline-none active:scale-[0.97] transition-transform"
             >
               <div
-                className={`relative overflow-hidden rounded-full bg-[#f5f5f7] transition-all duration-300 ${
+                className={`relative overflow-hidden rounded-full bg-white transition-all duration-300 ${
                   liveVoiceActive
                     ? livePhase === 'speaking' || isSpeaking
                       ? 'shadow-[0_0_0_4px_rgba(56,189,248,0.35),0_10px_28px_rgba(14,165,233,0.28)] ring-2 ring-sky-400'

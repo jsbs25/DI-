@@ -89,7 +89,8 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
         <div className="flex items-center gap-2.5">
           {edition && !showVideo && (
             <span className="shrink-0 overflow-hidden rounded-full bg-white/80">
-              <CompanionAvatar edition={edition} size={36} phase={phase === 'connected' ? 'speaking' : 'idle'} />
+              {/* 通话中伙伴本身没在出声，不许假装说话（不说话一律闭嘴，2026-11-27 定版） */}
+              <CompanionAvatar edition={edition} size={36} phase="idle" />
             </span>
           )}
           <div className="min-w-0 flex-1 text-left">

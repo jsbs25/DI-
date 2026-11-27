@@ -251,9 +251,10 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       lookUp: png('member-girl-neutral'),
     },
     activitySrcs: {
-      walkA: png('member-girl'),
-      walkMid: png('member-girl'),
-      walkB: png('member-girl'),
+      // 不说话一律闭嘴（2026-11-27 定版）：走路帧用闭嘴常态图，不用吐舌设计图
+      walkA: png('member-girl-neutral'),
+      walkMid: png('member-girl-neutral'),
+      walkB: png('member-girl-neutral'),
       study: png('member-girl-study'),
       danceA: png('member-girl-dance'),
       danceB: png('member-girl-dance'),
@@ -318,9 +319,10 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       lookUp: png('member-panda-neutral'),
     },
     activitySrcs: {
-      walkA: png('member-panda-outfit-a'),
-      walkMid: png('member-panda-outfit-a'),
-      walkB: png('member-panda-outfit-a'),
+      // 不说话一律闭嘴（2026-11-27 定版）：走路帧用闭嘴常态图，不用吐舌设计图
+      walkA: png('member-panda-neutral'),
+      walkMid: png('member-panda-neutral'),
+      walkB: png('member-panda-neutral'),
       study: png('member-panda-study'),
       danceA: png('member-panda-dance-a'),
       danceB: png('member-panda-dance-b'),

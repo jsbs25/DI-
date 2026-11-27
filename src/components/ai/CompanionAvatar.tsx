@@ -186,32 +186,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         }, rand(3600, 7200));
       };
       blinkLoop();
-      // 调皮眨眼吐舌
-      const playfulLoop = () => {
-        later(() => {
-          if (faceRef.current === 'neutral') {
-            setFace('playful');
-            later(() => { if (faceRef.current === 'playful') setFace('neutral'); }, 1100);
-          }
-          playfulLoop();
-        }, rand(8000, 15000));
-      };
-      playfulLoop();
-      // 挥手打招呼（出现时先挥一次，之后偶尔挥）
-      later(() => {
-        setFace('wave');
-        later(() => { if (faceRef.current === 'wave') setFace('neutral'); }, 1800);
-      }, 600);
-      const waveLoop = () => {
-        later(() => {
-          if (faceRef.current === 'neutral') {
-            setFace('wave');
-            later(() => { if (faceRef.current === 'wave') setFace('neutral'); }, 1800);
-          }
-          waveLoop();
-        }, rand(26000, 42000));
-      };
-      waveLoop();
+      // 用户定版（2026-11-27）：不说话时一律闭嘴——闲置随机小动作只用闭嘴帧
+      // （眨眼、目光游走），不再切到吐舌（playful）/张嘴挥手（wave）帧，
+      // 嘴只在真正说话、由声音能量驱动时才开。
       // 目光自由游走：他是自由自在的人，不用一直盯着屏幕；偶尔连着看两个方向
       const gazeLoop = () => {
         later(() => {
@@ -267,7 +244,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       : behavior === 'dancing'
         ? [edition.activitySrcs.danceA, edition.activitySrcs.danceB]
         : [edition.activitySrcs.study];
-  const imgSrc = srcOverride || edition.avatarSrc;
+  // 无覆盖图时默认用闭嘴常态帧（avatarSrc 是吐舌设计图，不能当静止图用）
+  const imgSrc = srcOverride || edition.faceSrcs.neutral;
   const faceSrc: Record<FaceFrame, string> = {
     neutral: edition.faceSrcs.neutral,
     blink: edition.faceSrcs.blink,
@@ -290,9 +268,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         ...(frameless
           ? {}
           : {
-              // 单层红白圆圈（白底带一点红，不要双层边框），只有一层柔和投影
+              // 单层红白圆圈（纯白底，用户定版 2026-11-27：不要彩色/渐变背景），只有一层柔和投影
               boxShadow: '0 4px 14px rgba(0,0,0,0.22), inset 0 0 0 2px rgba(214,69,69,0.28)',
-              background: 'linear-gradient(180deg, #ffffff 55%, #ffecec 100%)',
+              background: '#ffffff',
             }),
       }}
       aria-label={edition.name}
