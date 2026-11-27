@@ -572,6 +572,41 @@ export async function executeGeminiToolCall(
             return { ok: false, summary: isZh ? '读不到剪贴板' : 'Clipboard unavailable', response: { ok: false, action } };
           }
         }
+        if (action === 'take_photo' || action === 'read_file') {
+          const picked = await new Promise<{ name: string; type: string; dataUrl: string; text?: string } | null>((resolve) => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = action === 'take_photo' ? 'image/*' : '.txt,.md,.csv,.json,.pdf,image/*';
+            if (action === 'take_photo') (input as any).capture = 'environment';
+            input.style.display = 'none';
+            document.body.appendChild(input);
+            const cleanup = () => { try { input.remove(); } catch {} };
+            input.onchange = async () => {
+              const file = input.files?.[0];
+              cleanup();
+              if (!file) return resolve(null);
+              const dataUrl = await new Promise<string>((r) => {
+                const reader = new FileReader();
+                reader.onload = () => r(String(reader.result || ''));
+                reader.onerror = () => r('');
+                reader.readAsDataURL(file);
+              });
+              let text: string | undefined;
+              if (file.type.startsWith('text/') || /\.(txt|md|csv|json)$/i.test(file.name)) {
+                text = (await file.text().catch(() => '')).slice(0, 6000);
+              }
+              resolve({ name: file.name, type: file.type, dataUrl, text });
+            };
+            input.oncancel = () => { cleanup(); resolve(null); };
+            input.click();
+          });
+          if (!picked) return { ok: false, summary: isZh ? '没有选文件' : 'No file picked', response: { ok: false, action } };
+          return {
+            ok: true,
+            summary: isZh ? `已拿到：${picked.name}` : `Got: ${picked.name}`,
+            response: { ok: true, action, name: picked.name, type: picked.type, text: picked.text || '', imageDataUrl: picked.type.startsWith('image/') ? picked.dataUrl.slice(0, 900000) : '' },
+          };
+        }
         if (action === 'get_location') {
           const pos = await new Promise<GeolocationPosition | null>((resolve) => {
             if (!navigator.geolocation) return resolve(null);
