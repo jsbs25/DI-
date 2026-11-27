@@ -26,7 +26,7 @@ export interface GeneratedImageResult {
 interface ImageNodeRuntime {
   id: string;
   labelZh: string;
-  kind: 'workers_ai' | 'huggingface' | 'zhipu_free' | 'one_studio';
+  kind: 'workers_ai' | 'huggingface' | 'zhipu_free' | 'one_studio' | 'pollinations';
   cooldownUntil: number;
   successCount: number;
   failCount: number;
