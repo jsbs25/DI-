@@ -16,7 +16,18 @@ if (!isNativeApp() && import.meta.env.VITE_PLATFORM !== 'android') {
   const registerPwa = () => import(/* @vite-ignore */ 'virtual:pwa-register');
   void registerPwa()
     .then((mod: any) => {
-      mod?.registerSW?.({ immediate: true });
+      const updateSW = mod?.registerSW?.({
+        immediate: true,
+        // 发现新版立刻更新并刷新，避免新旧版本混在一起
+        onNeedRefresh() { void updateSW?.(true); },
+        onRegisteredSW(_swUrl: string, registration: ServiceWorkerRegistration | undefined) {
+          if (!registration) return;
+          window.setInterval(() => { void registration.update().catch(() => {}); }, 60_000);
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') void registration.update().catch(() => {});
+          });
+        },
+      });
     })
     .catch(() => {});
 }
