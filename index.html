@@ -25,7 +25,8 @@
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
           var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-          if (statusBar) statusBar.setAttribute('content', isDark ? 'black-translucent' : 'default');
+          // 始终全屏铺满（添加到桌面时内容直达顶部，不再被状态栏顶下去一截）
+          if (statusBar) statusBar.setAttribute('content', 'black-translucent');
         } catch (e) {}
       })();
     </script>

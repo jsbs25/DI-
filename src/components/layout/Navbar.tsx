@@ -21,7 +21,6 @@ import {
   BellRing,
   KeyRound,
   Crown,
-  MessageCircle,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
@@ -56,9 +55,6 @@ interface NavbarProps {
   onOpenKnowledge?: (nodeId: string) => void;
   onReplayIntro?: () => void;
   onOpenCommand?: () => void;
-  unreadCommCount?: number;
-  onOpenCommCenter?: () => void;
-  commWidgetSlot?: React.ReactNode;
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
@@ -98,9 +94,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOnboarding,
   onToggleLocationPrivacy,
   onReplayIntro,
-  unreadCommCount = 0,
-  onOpenCommCenter,
-  commWidgetSlot,
 }) => {
   const isGardenHome = currentTab === 'globe';
   // 002 粉色范围定版：最上面顶栏（时间/温度/个人账号）不要粉色，恢复原来的颜色
@@ -230,9 +223,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const headerSurface = pinkTheme
     ? 'border-b border-pink-300/35 bg-[#5c1f3d]/95 text-pink-50'
     : isGardenHome
-      ? isGardenDay
-        ? 'border-b border-sky-300/20 bg-[#061122]/95 text-[#eef6ff]'
-        : 'border-b border-sky-300/18 bg-[#050c1a]/96 text-[#eef6ff]'
+      ? 'border-b border-transparent bg-transparent text-[#eef6ff]'
       : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd] dark:bg-[#061020] text-[#0b192c] dark:text-[#eef6ff]';
 
   const navItemHover = pinkTheme
@@ -257,9 +248,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Unified Floating Cool Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
         className={`eo-original-vars fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[var(--one-safe-top)] ${headerSurface}`}
-        style={{ WebkitBackdropFilter: isGardenHome ? 'none' : 'blur(12px)' }}
       >
-        <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
+        <div className={`mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))] ${isGardenHome ? '[text-shadow:0_1px_6px_rgba(2,8,20,0.5)]' : ''}`}>
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
           <div className="flex min-w-0 items-center justify-self-start">
             {isGardenHome ? (
@@ -349,37 +339,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {currentUser && (
-              commWidgetSlot ? (
-                commWidgetSlot
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => (onOpenCommCenter ? onOpenCommCenter() : onSelectTab('chat'))}
-                  title={
-                    unreadCommCount > 0
-                      ? lang === 'zh'
-                        ? `通讯中心（${unreadCommCount} 条未读消息）`
-                        : `Messages (${unreadCommCount} unread)`
-                      : lang === 'zh'
-                        ? '打开通讯中心'
-                        : 'Open Messages'
-                  }
-                  aria-label={unreadCommCount > 0 ? `Messages (${unreadCommCount} unread)` : 'Open Messages'}
-                  className={`relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
-                >
-                  <MessageCircle className={`h-4 w-4 ${unreadCommCount > 0 ? 'text-sky-400' : ''}`} />
-                  {unreadCommCount > 0 && (
-                    <span
-                      data-testid="navbar-unread-badge"
-                      className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[0_2px_6px_rgba(244,63,94,0.6)]"
-                    >
-                      {unreadCommCount > 99 ? '99+' : unreadCommCount}
-                    </span>
-                  )}
-                </button>
-              )
-            )}
 
             {currentUser && (
               <button
