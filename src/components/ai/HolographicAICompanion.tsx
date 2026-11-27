@@ -438,6 +438,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [voiceActive, setVoiceActive] = useState(false);
   const [hudOpen, setHudOpen] = useState(false);
+  const [readerOpen, setReaderOpen] = useState(false);
   const [fullscreenChat, setFullscreenChat] = useState(false);
   const hudOpenRef = useRef(false);
   hudOpenRef.current = hudOpen;
@@ -470,11 +471,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   useEffect(() => {
     const onOpenHud = () => { setHudOpen(true); setFullscreenChat(true); };
     const onCloseHud = () => { setHudOpen(false); setFullscreenChat(false); };
+    const onReaderOpen = () => setReaderOpen(true);
+    const onReaderClose = () => setReaderOpen(false);
     window.addEventListener('one-open-live-companion', onOpenHud);
     window.addEventListener('one-close-live-companion', onCloseHud);
+    window.addEventListener('one-reader-open', onReaderOpen);
+    window.addEventListener('one-reader-close', onReaderClose);
     return () => {
       window.removeEventListener('one-open-live-companion', onOpenHud);
       window.removeEventListener('one-close-live-companion', onCloseHud);
+      window.removeEventListener('one-reader-open', onReaderOpen);
+      window.removeEventListener('one-reader-close', onReaderClose);
     };
   }, []);
 
@@ -2614,7 +2621,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </div>
           )}
       {/* Scene-Integrated Floating Sakura Lantern / Botanical Medallion AI Launcher */}
-      {showLauncher && !isGardenHome && (
+      {showLauncher && !readerOpen && !isGardenHome && (
         placement === 'center-bottom' ? (
           <div
             id="globe-ai-launcher"
