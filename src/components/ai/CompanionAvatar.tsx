@@ -22,7 +22,7 @@ interface CompanionAvatarProps {
   mouthLevel?: number;
 }
 
-type FaceFrame = 'neutral' | 'blink' | 'talk' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
+type FaceFrame = 'neutral' | 'blink' | 'talk' | 'talkSmall' | 'talkWide' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
 
 // 真活体伴侣：角色本身在动，不是整张图片晃。
 // 基础装扮时用分层表情帧动画：常态脸、定时眨眼、说话时嘴巴开合、
@@ -127,27 +127,30 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
     if (speaking) {
-      // 说话口型：有实时声音能量时跟着声音走（有声张嘴、无声闭嘴，一个字一个字对）；
-      // 没有能量数据时（朗读等）用自然开合节奏兜底。眨眼放慢，像真人。
-      let open = false;
+      // 说话口型（像 Pip 头像那样）：嘴跟着声音大小平滑开合，四档——闭嘴/微张/张嘴/大张，
+      // 声音大张大一点、声音小张小一点、没声闭嘴，一个字一个字对。
+      // 没有能量数据时（朗读等）用自然节奏在四档间走动兜底。眨眼放慢，像真人。
+      let band = 0; // 0 闭嘴 1 微张 2 张嘴 3 大张
       let blinking = false;
       let smoothLvl = 0;
+      const BAND_FRAMES: FaceFrame[] = ['neutral', 'talkSmall', 'talk', 'talkWide'];
       const tick = () => {
         if (blinking) {
           setFace('blink');
         } else if (mouthLevel !== undefined) {
-          // 口型跟声音对齐（像 Pip 头像那样）：声音能量先平滑（起音快、收音稍慢），
-          // 再按平滑后的大小开合，迟滞防抖，一个字一个字对，不乱动
+          // 声音能量先平滑（起音快、收音稍慢），再按大小落到四档；档位带迟滞，不乱跳
           const raw = mouthLevelRef.current;
           smoothLvl = raw > smoothLvl ? smoothLvl * 0.35 + raw * 0.65 : smoothLvl * 0.55 + raw * 0.45;
-          if (smoothLvl > 0.05) open = true;
-          else if (smoothLvl < 0.026) open = false;
-          setFace(open ? 'talk' : 'neutral');
+          const target = smoothLvl < 0.03 ? 0 : smoothLvl < 0.1 ? 1 : smoothLvl < 0.22 ? 2 : 3;
+          if (target > band) band = target;
+          else if (target < band && smoothLvl < [0, 0.022, 0.08, 0.17][band]) band = target;
+          setFace(BAND_FRAMES[band]);
         } else {
-          open = !open;
-          setFace(open ? 'talk' : 'neutral');
+          // 无能量兜底：闭→微→张→微→闭…自然走动，偶尔大张
+          band = band === 0 ? 1 : band === 1 ? (Math.random() < 0.7 ? 2 : 0) : band === 2 ? (Math.random() < 0.25 ? 3 : 1) : 2;
+          setFace(BAND_FRAMES[band]);
         }
-        const pause = mouthLevel === undefined && !open && Math.random() < 0.14;
+        const pause = mouthLevel === undefined && band === 0 && Math.random() < 0.14;
         later(tick, mouthLevel !== undefined ? 60 : pause ? rand(320, 560) : rand(95, 240));
       };
       tick();
@@ -269,6 +272,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     neutral: edition.faceSrcs.neutral,
     blink: edition.faceSrcs.blink,
     talk: edition.faceSrcs.talk,
+    talkSmall: edition.faceSrcs.talkSmall || edition.faceSrcs.talk,
+    talkWide: edition.faceSrcs.talkWide || edition.faceSrcs.talk,
     wave: edition.faceSrcs.wave,
     playful: edition.avatarSrc,
     lookLeft: edition.faceSrcs.lookLeft,
