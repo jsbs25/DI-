@@ -61,7 +61,25 @@ export function isPartnerOnline(memberNumber: unknown): boolean {
 
 // ── 夫妻互叫 + 互动分享传话通道 ─────────────────────────────────────────────
 
-export type PartnerDeliveryKind = 'call' | 'book' | 'song' | 'page' | 'message' | 'share-result';
+export type PartnerDeliveryKind =
+  | 'call'
+  | 'book'
+  | 'song'
+  | 'page'
+  | 'message'
+  | 'share-result'
+  | 'chat-invite'
+  | 'chat-accept'
+  | 'chat-decline'
+  | 'chat-msg'
+  | 'chat-end';
+
+// 夫妻聊天会话状态：邀请→同意→双方直接聊天→任一方结束
+const coupleChatSession = { active: false, invitedBy: '', startedAt: 0 };
+
+export function getCoupleChatSession(): { active: boolean; invitedBy: string; startedAt: number } {
+  return { ...coupleChatSession };
+}
 
 export type PartnerDelivery = {
   id: string;
@@ -82,8 +100,9 @@ const pendingDeliveries = new Map<string, PartnerDelivery[]>();
 let deliverySeq = 0;
 
 function deliveryTtlMs(kind: PartnerDeliveryKind): number {
-  // 叫人要趁热；分享类可以等对方上线再送达
-  return kind === 'call' || kind === 'share-result' ? 3 * 60_000 : 30 * 60_000;
+  // 叫人/聊天邀请要趁热；分享类可以等对方上线再送达
+  if (kind === 'call' || kind === 'share-result' || kind.startsWith('chat-')) return 3 * 60_000;
+  return 30 * 60_000;
 }
 
 function cleanStr(v: unknown, max: number): string | undefined {
@@ -113,15 +132,52 @@ export function sendPartnerDelivery(
   }
   const kindRaw = String(input?.kind || '').trim();
   const kind: PartnerDeliveryKind =
-    kindRaw === 'book' || kindRaw === 'song' || kindRaw === 'page' || kindRaw === 'message' || kindRaw === 'share-result'
+    kindRaw === 'book' ||
+    kindRaw === 'song' ||
+    kindRaw === 'page' ||
+    kindRaw === 'message' ||
+    kindRaw === 'share-result' ||
+    kindRaw === 'chat-invite' ||
+    kindRaw === 'chat-accept' ||
+    kindRaw === 'chat-decline' ||
+    kindRaw === 'chat-msg' ||
+    kindRaw === 'chat-end'
       ? kindRaw
       : 'call';
   const senderLabel = from === FIXED_MEMBER_1 ? '老公' : '老婆';
+
+  // 夫妻聊天会话状态流转
+  if (kind === 'chat-invite') {
+    coupleChatSession.invitedBy = from;
+  } else if (kind === 'chat-accept') {
+    coupleChatSession.active = true;
+    coupleChatSession.startedAt = Date.now();
+  } else if (kind === 'chat-decline') {
+    coupleChatSession.invitedBy = '';
+  } else if (kind === 'chat-end') {
+    coupleChatSession.active = false;
+    coupleChatSession.invitedBy = '';
+  } else if (kind === 'chat-msg' && !coupleChatSession.active) {
+    return { ok: false, partnerOnline: isPartnerOnline(from), partnerLabel: label, status: '聊天已经结束啦，想聊的话重新邀请一下吧。' };
+  }
+
   const delivery: PartnerDelivery = {
     id: `pd_${Date.now().toString(36)}_${(deliverySeq += 1)}`,
     from,
     kind,
-    text: cleanStr(input?.text, 200) || (kind === 'call' ? `你${senderLabel}在找你` : undefined),
+    text:
+      cleanStr(input?.text, kind === 'chat-msg' ? 500 : 200) ||
+      (kind === 'call'
+        ? `你${senderLabel}在找你`
+        : kind === 'chat-invite'
+          ? `你${senderLabel}想跟你聊天，你想聊吗？`
+          : kind === 'chat-accept'
+            ? '好，聊天开始啦'
+            : kind === 'chat-decline'
+              ? '现在不方便，先不聊啦'
+              : kind === 'chat-end'
+                ? '聊天结束啦'
+                : undefined),
     bookId: cleanStr(input?.bookId, 120),
     bookTitle: cleanStr(input?.bookTitle, 120),
     songTitle: cleanStr(input?.songTitle, 120),
@@ -132,7 +188,7 @@ export function sendPartnerDelivery(
   };
   const queue = pendingDeliveries.get(partner) || [];
   queue.push(delivery);
-  pendingDeliveries.set(partner, queue.slice(-5));
+  pendingDeliveries.set(partner, queue.slice(-20));
   const online = isPartnerOnline(from);
   const what =
     kind === 'call'
@@ -145,7 +201,17 @@ export function sendPartnerDelivery(
             ? `已经把这个页面分享给${label}啦`
             : kind === 'message'
               ? `已经帮你把话带给${label}啦`
-              : '已经传过去啦';
+              : kind === 'chat-invite'
+                ? `已经邀请${label}聊天啦`
+                : kind === 'chat-accept'
+                  ? '聊天开始啦，你们直接聊吧'
+                  : kind === 'chat-decline'
+                    ? '已经回绝啦'
+                    : kind === 'chat-msg'
+                      ? '发过去啦'
+                      : kind === 'chat-end'
+                        ? '聊天结束啦'
+                        : '已经传过去啦';
   return {
     ok: true,
     partnerOnline: online,
@@ -193,6 +259,11 @@ export function detectPartnerShareIntent(
   const label = partnerLabelFor(memberNumber);
   const ctx: PageCtxLike = pageContext && typeof pageContext === 'object' ? pageContext : {};
   const quoted = text.match(/《([^》]{1,80})》/)?.[1]?.trim();
+
+  // 夫妻聊天邀请：我想跟我老婆聊天 / 想和老公聊聊
+  if (/(想|要)(跟|和)?(我)?(老婆|老公)(聊|聊天|聊聊|说说话)/.test(text) || /(跟|和)(我)?(老婆|老公)聊天/.test(text)) {
+    return { kind: 'chat-invite' };
+  }
 
   // 留言：告诉我老婆说…… / 跟我老公说……
   const msgMatch = text.match(/(?:告诉|跟|和|对)(?:我)?(?:老婆|老公)(?:说|讲)[:：]?\s*(.{1,120})/);

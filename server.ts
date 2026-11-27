@@ -7080,6 +7080,70 @@ app.get('/api/ai/files', (req, res) => {
   }
 });
 
+// 小浏览器内置 YouTube：服务端搜视频，客户端在小浏览器里直接列表+播放，不跳出页面
+app.get('/api/browser/youtube-search', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  if (!q) return res.json({ success: true, videos: [] });
+  try {
+    const { response: upstream } = await safePublicFetch(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=zh-CN`,
+      {
+        timeoutMs: 15000,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          Cookie: 'CONSENT=YES+cb.20240101-00-p0.en+FX+001; SOCS=CAISHAgCEhJnd3NfMjAyNDAxMDEtMF9SQzIaAmVuIAEaBgiA_LyaBg',
+        },
+      }
+    );
+    const html = await upstream.text();
+    const marker = 'var ytInitialData = ';
+    const start = html.indexOf(marker);
+    if (start < 0) return res.json({ success: false, videos: [], error: 'YouTube 搜索暂时不可用' });
+    // 平衡括号扫描取出完整 JSON
+    let depth = 0;
+    let end = -1;
+    for (let i = start + marker.length; i < html.length; i += 1) {
+      const ch = html[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    if (end < 0) return res.json({ success: false, videos: [], error: 'YouTube 搜索暂时不可用' });
+    const data = JSON.parse(html.slice(start + marker.length, end));
+    const videos: Array<{ id: string; title: string; thumb: string; duration: string; channel: string }> = [];
+    const seen = new Set<string>();
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object' || videos.length >= 24) return;
+      const obj = node as Record<string, unknown>;
+      const vr = obj.videoRenderer as Record<string, unknown> | undefined;
+      if (vr && typeof vr.videoId === 'string' && !seen.has(vr.videoId)) {
+        seen.add(vr.videoId);
+        const titleRuns = (vr.title as { runs?: Array<{ text?: string }> } | undefined)?.runs || [];
+        const thumbs = (vr.thumbnail as { thumbnails?: Array<{ url?: string }> } | undefined)?.thumbnails || [];
+        const ownerRuns = (vr.ownerText as { runs?: Array<{ text?: string }> } | undefined)?.runs || [];
+        videos.push({
+          id: vr.videoId,
+          title: titleRuns.map((r) => r.text || '').join('') || '视频',
+          thumb: thumbs.length ? String(thumbs[thumbs.length - 1].url || '') : `https://i.ytimg.com/vi/${vr.videoId}/mqdefault.jpg`,
+          duration: String((vr.lengthText as { simpleText?: string } | undefined)?.simpleText || ''),
+          channel: ownerRuns.map((r) => r.text || '').join(''),
+        });
+      }
+      for (const v of Object.values(obj)) walk(v);
+    };
+    walk(data);
+    return res.json({ success: true, videos });
+  } catch {
+    return res.json({ success: false, videos: [], error: 'YouTube 搜索暂时不可用' });
+  }
+});
+
 // 夫妻定制款互相感知：固定账号客户端上报当前活动（仅 00001/00002 生效）
 // 上报响应顺带带回待送达的互叫/分享消息，对方伙伴会出声询问是否接受
 app.post('/api/presence/report', (req, res) => {

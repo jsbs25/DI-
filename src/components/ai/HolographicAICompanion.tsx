@@ -49,7 +49,18 @@ import { dispatchAgentClientActions } from '../../agent/agentClient.ts';
 interface PartnerDelivery {
   id: string;
   from: string;
-  kind: 'call' | 'book' | 'song' | 'page' | 'message' | 'share-result';
+  kind:
+    | 'call'
+    | 'book'
+    | 'song'
+    | 'page'
+    | 'message'
+    | 'share-result'
+    | 'chat-invite'
+    | 'chat-accept'
+    | 'chat-decline'
+    | 'chat-msg'
+    | 'chat-end';
   text?: string;
   bookId?: string;
   bookTitle?: string;
@@ -101,7 +112,7 @@ type VoicePhase =
 
 interface TranscriptEntry {
   id: string;
-  role: 'user' | 'assistant' | 'action';
+  role: 'user' | 'assistant' | 'action' | 'partner';
   text: string;
   emotion?: CompanionEmotion;
   interrupted?: boolean;
@@ -2127,6 +2138,36 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     partnerNoticeTimerRef.current = window.setTimeout(() => setPartnerNotice(null), ms);
   }, []);
 
+  // 夫妻聊天会话：邀请→同意→双方直接在聊天框里聊→任一方点结束
+  const [coupleChatActive, setCoupleChatActive] = useState(false);
+  const coupleChatActiveRef = useRef(false);
+  coupleChatActiveRef.current = coupleChatActive;
+
+  const sendPartnerKind = useCallback(
+    (kind: PartnerDelivery['kind'], text?: string) => {
+      const mn = (props.memberNumber || '').trim();
+      if (mn !== '00001' && mn !== '00002') return;
+      fetch(apiUrl('/api/partner/send'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberNumber: mn, kind, text }),
+      }).catch(() => {});
+    },
+    [props.memberNumber]
+  );
+
+  const endCoupleChat = useCallback(
+    (notifyPartner: boolean) => {
+      if (!coupleChatActiveRef.current) return;
+      setCoupleChatActive(false);
+      if (notifyPartner) sendPartnerKind('chat-end');
+      appendEntry('assistant', isZh ? '聊天结束啦，想聊的时候再叫我帮你邀请。' : 'Chat ended. Ask me anytime to invite again.', { emotion: 'calm' });
+    },
+    [appendEntry, isZh, sendPartnerKind]
+  );
+  const endCoupleChatRef = useRef(endCoupleChat);
+  endCoupleChatRef.current = endCoupleChat;
+
   // 通知角标：主页中间 AI 上亮红点（HomeBottomNav 监听）
   useEffect(() => {
     window.dispatchEvent(
@@ -2169,6 +2210,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     setPartnerNotice(null);
     setCheerBubble(null);
     const senderLabel = d.from === '00001' ? '老公' : '老婆';
+    if (d.kind === 'chat-invite') {
+      sendPartnerKind('chat-accept');
+      setCoupleChatActive(true);
+      setHudOpen(true);
+      announcePartnerLine(isZh ? `好，聊天开始啦，你直接跟${senderLabel}聊吧，我在旁边看着。` : 'Chat started — talk directly, I will be right here.');
+      return;
+    }
     if (d.kind === 'book') {
       dispatchAgentClientActions([
         d.bookId ? { type: 'open_book_by_id', bookId: d.bookId } : { type: 'open_book', query: d.bookTitle || '' },
@@ -2186,7 +2234,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       announcePartnerLine(isZh ? `${senderLabel}说：${d.text || ''}` : `${senderLabel} says: ${d.text || ''}`);
     }
     notifyShareResult(d, true);
-  }, [announcePartnerLine, isZh, notifyShareResult]);
+  }, [announcePartnerLine, isZh, notifyShareResult, sendPartnerKind]);
   const acceptPartnerShareRef = useRef(acceptPartnerShare);
   acceptPartnerShareRef.current = acceptPartnerShare;
 
@@ -2198,8 +2246,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     setPartnerNotice(null);
     setCheerBubble(null);
     announcePartnerLine(isZh ? '好，那就不打扰啦。' : 'Okay, no problem.');
-    notifyShareResult(d, false);
-  }, [announcePartnerLine, isZh, notifyShareResult]);
+    if (d.kind === 'chat-invite') sendPartnerKind('chat-decline');
+    else notifyShareResult(d, false);
+  }, [announcePartnerLine, isZh, notifyShareResult, sendPartnerKind]);
   const declinePartnerShareRef = useRef(declinePartnerShare);
   declinePartnerShareRef.current = declinePartnerShare;
 
@@ -2246,16 +2295,38 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         );
         return;
       }
+      if (d.kind === 'chat-accept') {
+        setCoupleChatActive(true);
+        setHudOpen(true);
+        announcePartnerLine(isZh ? `${senderLabel}同意啦，聊天开始，你们直接聊吧。` : `${senderLabel} accepted — chat started.`);
+        return;
+      }
+      if (d.kind === 'chat-decline') {
+        announcePartnerLine(isZh ? `${senderLabel}说现在不方便，先不聊啦，没关系。` : `${senderLabel} is busy right now, no worries.`);
+        return;
+      }
+      if (d.kind === 'chat-msg') {
+        if (d.text) appendEntry('partner', d.text);
+        return;
+      }
+      if (d.kind === 'chat-end') {
+        endCoupleChatRef.current(false);
+        return;
+      }
       // 分享类：出声询问是否接受
       const question = isZh
-        ? d.kind === 'book'
-          ? `你${senderLabel}给你分享了一本书《${d.bookTitle || '一本书'}》，你要不要接受？`
-          : d.kind === 'song'
-            ? `你${senderLabel}给你分享了一首歌《${d.songTitle || '一首歌'}》，你要不要接受？`
-            : d.kind === 'page'
-              ? `你${senderLabel}给你分享了一个页面，你要不要接受？`
-              : `你${senderLabel}给你留了一句话，要听吗？`
-        : `Your ${d.from === '00001' ? 'husband' : 'wife'} shared something with you. Accept?`;
+        ? d.kind === 'chat-invite'
+          ? `你${senderLabel}想跟你聊天，你想聊吗？`
+          : d.kind === 'book'
+            ? `你${senderLabel}给你分享了一本书《${d.bookTitle || '一本书'}》，你要不要接受？`
+            : d.kind === 'song'
+              ? `你${senderLabel}给你分享了一首歌《${d.songTitle || '一首歌'}》，你要不要接受？`
+              : d.kind === 'page'
+                ? `你${senderLabel}给你分享了一个页面，你要不要接受？`
+                : `你${senderLabel}给你留了一句话，要听吗？`
+        : d.kind === 'chat-invite'
+          ? `Your ${d.from === '00001' ? 'husband' : 'wife'} wants to chat with you. Join?`
+          : `Your ${d.from === '00001' ? 'husband' : 'wife'} shared something with you. Accept?`;
       setPendingShare(d);
       appendEntry('assistant', question, { emotion: 'happy' });
       showPartnerNotice(question, 120000);
@@ -2302,12 +2373,20 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       } catch {}
     };
     void pull();
-    const timer = window.setInterval(pull, 8000);
+    // 夫妻聊天中/邀请待确认时加快轮询，消息才跟得上
+    let timer = 0;
+    const loop = () => {
+      timer = window.setTimeout(() => {
+        void pull();
+        loop();
+      }, coupleChatActiveRef.current || pendingShareRef.current ? 2500 : 8000);
+    };
+    loop();
     const onEvent = (e: Event) => handlePartnerDeliveryRef.current((e as CustomEvent).detail as PartnerDelivery);
     window.addEventListener('one-partner-delivery', onEvent as EventListener);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       window.removeEventListener('one-partner-delivery', onEvent as EventListener);
     };
   }, [props.memberNumber]);
@@ -2385,7 +2464,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
       // 夫妻分享待确认时，打字回答「接受/不要」直接生效，不走模型
       if (pendingShareRef.current) {
-        if (/^(接受|好|要|打开|听|嗯|行|可以|好的|打开吧)/.test(raw)) {
+        if (/^(接受|好|要|打开|听|嗯|行|可以|好的|打开吧|想聊|聊)/.test(raw)) {
           appendEntry('user', raw);
           acceptPartnerShareRef.current();
           return;
@@ -2395,6 +2474,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           declinePartnerShareRef.current();
           return;
         }
+      }
+
+      // 夫妻聊天中：打的字直接发给对方，不走 AI；说「结束/不聊了」就结束
+      if (coupleChatActiveRef.current) {
+        appendEntry('user', raw);
+        if (/^(结束|结束聊天|不聊了|先不聊了|拜拜|再见)$/.test(raw)) {
+          endCoupleChatRef.current(true);
+          return;
+        }
+        sendPartnerKind('chat-msg', raw);
+        return;
       }
 
       // Interrupt any active speech immediately when user submits a command
@@ -2410,7 +2500,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
       await runCompanionTurnApi(raw, voiceActiveRef.current || autoSpeakTextRef.current);
     },
-    [appendEntry, liveModeEngine, runCompanionTurnApi, stopAllOutputImmediately, textInput]
+    [appendEntry, liveModeEngine, runCompanionTurnApi, sendPartnerKind, stopAllOutputImmediately, textInput]
   );
 
   // Draggable launcher orb positioning
@@ -3120,7 +3210,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       {/* 全局伙伴通知：悬浮球隐藏时（庭院主页中间 AI 上方 / 阅读器）也弹出聊天框，不绑悬浮页 */}
       {companionEdition && !hudOpen && (isGardenHome || readerOpen || !showLauncher) && (pendingShare || partnerNotice) && (
         <div
-          className="eo-partner-pop fixed left-1/2 z-[70] w-[min(88vw,340px)] -translate-x-1/2"
+          className="eo-partner-pop fixed left-1/2 z-[70] w-[min(88vw,340px)] max-w-[calc(100vw-24px)]"
           style={{ bottom: 'calc(5.4rem + env(safe-area-inset-bottom, 0px))' }}
         >
           <div
@@ -3483,6 +3573,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   );
                 }
                 const isUser = item.role === 'user';
+                const isPartner = item.role === 'partner';
                 return (
                   <div
                     key={item.id}
@@ -3494,11 +3585,20 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                           ? isDarkSurface
                             ? 'bg-sky-400/20 border border-sky-300/28 text-[#eef6ff]'
                             : 'bg-sky-500/15 border border-sky-500/25 text-[#0b192c]'
-                          : isDarkSurface
-                            ? 'bg-white/[0.06] border border-sky-300/14 text-slate-100'
-                            : 'bg-white/80 border border-sky-900/10 text-slate-800'
+                          : isPartner
+                            ? isDarkSurface
+                              ? 'bg-rose-400/15 border border-rose-300/30 text-rose-50'
+                              : 'bg-rose-100/80 border border-rose-300/50 text-rose-950'
+                            : isDarkSurface
+                              ? 'bg-white/[0.06] border border-sky-300/14 text-slate-100'
+                              : 'bg-white/80 border border-sky-900/10 text-slate-800'
                       }`}
                     >
+                      {isPartner && (
+                        <span className="mb-0.5 block text-[10px] font-semibold opacity-70">
+                          {props.memberNumber === '00001' ? (isZh ? '老婆' : 'Wife') : isZh ? '老公' : 'Husband'}
+                        </span>
+                      )}
                       <span>{item.text}</span>
                       {item.interrupted && (
                         <span className="ml-1.5 text-[10px] opacity-65">
@@ -3641,6 +3741,27 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </div>
           )}
 
+          {coupleChatActive && (
+            <div
+              className={`flex items-center gap-2 border-t px-3 py-2 ${
+                isDarkSurface ? 'border-rose-300/20 bg-rose-400/[0.08]' : 'border-rose-300/40 bg-rose-50/90'
+              }`}
+            >
+              <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
+                {isZh
+                  ? `夫妻聊天中，你打的字直接发给${props.memberNumber === '00001' ? '老婆' : '老公'}`
+                  : 'Couple chat on — your messages go straight to your partner'}
+              </span>
+              <button
+                type="button"
+                onClick={() => endCoupleChat(true)}
+                className="shrink-0 rounded-full bg-rose-500 px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-sm transition hover:bg-rose-400 cursor-pointer"
+              >
+                {isZh ? '结束聊天' : 'End chat'}
+              </button>
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -3674,9 +3795,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
               placeholder={
-                isZh
-                  ? '直接说或输入任何指令 / 问题…'
-                  : 'Speak or type any command or question…'
+                coupleChatActive
+                  ? isZh
+                    ? `跟${props.memberNumber === '00001' ? '老婆' : '老公'}说点什么…`
+                    : 'Say something to your partner…'
+                  : isZh
+                    ? '直接说或输入任何指令 / 问题…'
+                    : 'Speak or type any command or question…'
               }
               className={`min-w-0 flex-1 h-9 rounded-xl border px-3 text-xs outline-none ${
                 isDarkSurface
