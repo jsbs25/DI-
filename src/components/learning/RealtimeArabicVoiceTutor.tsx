@@ -1808,6 +1808,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         return;
       }
 
+      if (msg.type === 'self_echo_dropped') {
+        // 服务器判定刚才是 AI 自己的回声：清掉误识别的用户草稿
+        liveUserTextRef.current = '';
+        setLiveUserDraft('');
+        return;
+      }
+
       if (msg.type === 'input_transcript' && msg.text) {
         dropAudioUntilRef.current = 0;
         liveUserTextRef.current = appendTranscriptChunk(liveUserTextRef.current, String(msg.text));

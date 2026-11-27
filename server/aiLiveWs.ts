@@ -41,6 +41,7 @@ import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
+import { isSelfEcho } from './ai/selfEchoFilter.ts';
 import {
   assertSafePublicUrl,
   readResponseBufferWithLimit,
@@ -149,9 +150,26 @@ export function attachAiLiveWs(
     let currentAssistantSpeech = '';
     let suppressAudioUntilNextTurn = false;
     let suppressAudioUntilMs = 0;
+    // 自回声过滤状态：AI 最近几轮输出 + 本轮用户语音开始时间 + 本轮模型回复是否抑制
+    let recentAssistantSpeech: Array<{ text: string; at: number }> = [];
+    let lastAssistantTurnEndedAt = 0;
+    let userSpeechStartedAt = 0;
+    let suppressModelTurn = false;
+    let echoCheckedThisTurn = false;
+    let lastTutorAudioEndAt = 0;
+    const rememberAssistantSpeech = (text: string) => {
+      const clean = (text || '').trim();
+      if (!clean) return;
+      recentAssistantSpeech.push({ text: clean, at: Date.now() });
+      if (recentAssistantSpeech.length > 3) recentAssistantSpeech = recentAssistantSpeech.slice(-3);
+      lastAssistantTurnEndedAt = Date.now();
+    };
 
     // Predictive clause-pipelined 24kHz PCM voice stream controller for World Language Live Tutor
     const predictiveTutor = createPredictiveTutorController((payload) => {
+      if ((payload as { type?: string })?.type === 'tutor_audio_end') {
+        lastTutorAudioEndAt = Date.now();
+      }
       if (!isClosing) safeSend(clientWs, payload);
     });
 
@@ -288,6 +306,7 @@ export function attachAiLiveWs(
         const clean =
           stripAiControlTags(rawReplyText, { preserveCodeBlocks: params.mode === 'code' }).reply ||
           rawReplyText.trim();
+        rememberAssistantSpeech(clean);
         const savedMemories = persistTurnAndExtractMemories({
           ctx,
           rawUserInput: params.prompt,
@@ -533,6 +552,8 @@ export function attachAiLiveWs(
               if (sc?.interrupted) {
                 suppressAudioUntilNextTurn = false;
                 suppressAudioUntilMs = 0;
+                suppressModelTurn = false;
+                echoCheckedThisTurn = false;
                 currentAssistantSpeech = '';
                 safeSend(clientWs, { type: 'interrupted' });
               }
@@ -541,6 +562,7 @@ export function attachAiLiveWs(
                 // New user speech recognized by Gemini Live — release local barge-in suppression
                 suppressAudioUntilNextTurn = false;
                 suppressAudioUntilMs = 0;
+                if (!bufferedUserSpeech) userSpeechStartedAt = Date.now();
                 bufferedUserSpeech += sc.inputTranscription.text;
                 safeSend(clientWs, {
                   type: 'input_transcript',
@@ -548,8 +570,32 @@ export function attachAiLiveWs(
                 });
               }
 
+              // 自回声过滤：模型开始回复前判定一次——这段「用户语音」若是 AI 刚说的话
+              // 被麦克风拾回去的回声（文本高度相似 + 发生在 AI 说完的短窗口内），
+              // 就抑制本轮回复、不记入记忆，避免 AI 自己回答自己。
+              if (
+                !echoCheckedThisTurn &&
+                bufferedUserSpeech.trim() &&
+                (sc?.outputTranscription?.text || sc?.modelTurn?.parts?.length)
+              ) {
+                echoCheckedThisTurn = true;
+                const isTutor = latestSessionMode !== 'companion';
+                const windowMs = isTutor ? 1800 : 3000;
+                const threshold = isTutor ? 0.9 : 0.8;
+                const withinWindow =
+                  lastAssistantTurnEndedAt > 0 && userSpeechStartedAt - lastAssistantTurnEndedAt <= windowMs;
+                if (
+                  withinWindow &&
+                  isSelfEcho(bufferedUserSpeech, recentAssistantSpeech.map((r) => r.text), threshold)
+                ) {
+                  suppressModelTurn = true;
+                  bufferedUserSpeech = '';
+                  safeSend(clientWs, { type: 'self_echo_dropped' });
+                }
+              }
+
               const dropStaleAudio =
-                suppressAudioUntilNextTurn && Date.now() < suppressAudioUntilMs;
+                suppressModelTurn || (suppressAudioUntilNextTurn && Date.now() < suppressAudioUntilMs);
 
               if (sc?.outputTranscription?.text) {
                 if (!dropStaleAudio) {
@@ -979,6 +1025,9 @@ export function attachAiLiveWs(
                 if (latestSessionMode !== 'arabic-tutor') {
                   flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
                 }
+                if (!suppressModelTurn) rememberAssistantSpeech(currentAssistantSpeech);
+                suppressModelTurn = false;
+                echoCheckedThisTurn = false;
                 currentAssistantSpeech = '';
                 safeSend(clientWs, { type: 'turn_complete' });
               }
@@ -1067,6 +1116,8 @@ export function attachAiLiveWs(
         currentAssistantSpeech = '';
         suppressAudioUntilNextTurn = true;
         suppressAudioUntilMs = Date.now() + 1800;
+        suppressModelTurn = false;
+        echoCheckedThisTurn = false;
         predictiveTutor.cancel();
         cancelActiveTurn('client_barge_in');
         safeSend(clientWs, { type: 'interrupted', reason: 'client_barge_in' });
@@ -1104,6 +1155,22 @@ export function attachAiLiveWs(
       if (msg.type === 'tutor_commit') {
         const finalText = typeof msg.text === 'string' ? msg.text.trim() : '';
         if (!finalText) return;
+        // 自回声过滤：AI 语音刚播完 1.5 秒内、且与 AI 上一句几乎一字不差的输入，
+        // 多半是扬声器漏音被识别回去的，直接丢弃；学员正常跟读在播完之后开口，不受影响。
+        const histForEcho = Array.isArray(msg.history)
+          ? (msg.history as Array<{ role?: string; text?: string }>)
+              .filter((h) => h && typeof h.text === 'string' && h.text.trim())
+          : [];
+        const lastAssistantForEcho = [...histForEcho].reverse().find((h) => h.role === 'assistant')?.text || '';
+        if (
+          lastTutorAudioEndAt > 0 &&
+          Date.now() - lastTutorAudioEndAt <= 1500 &&
+          lastAssistantForEcho &&
+          isSelfEcho(finalText, [String(lastAssistantForEcho)], 0.9)
+        ) {
+          safeSend(clientWs, { type: 'self_echo_dropped' });
+          return;
+        }
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;
         const hist = Array.isArray(msg.history)
@@ -1142,6 +1209,21 @@ export function attachAiLiveWs(
         }
         if (msg.profileKey && !authUser?.id) {
           urlProfileKey = msg.profileKey.trim().slice(0, 64);
+        }
+        // 自回声过滤：这段输入若是 AI 刚说的话被拾回去的回声，直接丢弃不回复
+        if (
+          lastAssistantTurnEndedAt > 0 &&
+          Date.now() - lastAssistantTurnEndedAt <= 4000 &&
+          isSelfEcho(prompt, recentAssistantSpeech.map((r) => r.text), 0.85)
+        ) {
+          safeSend(clientWs, { type: 'self_echo_dropped', turnId: msg.turnId || null });
+          safeSend(clientWs, {
+            type: 'done',
+            turnId: typeof msg.turnId === 'string' && msg.turnId ? msg.turnId : `turn_${Date.now()}`,
+            reply: '',
+            selfEchoDropped: true,
+          });
+          return;
         }
         if (msg.pageContext) latestContext = msg.pageContext;
         await executeOrchestratedTurn({
@@ -1189,6 +1271,8 @@ export function attachAiLiveWs(
         if (msg.pageContext) latestContext = msg.pageContext;
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;
+        suppressModelTurn = false;
+        echoCheckedThisTurn = false;
         closeGeminiSession();
         await connectGeminiLive(latestLang, latestVoice, latestContext);
         return;
