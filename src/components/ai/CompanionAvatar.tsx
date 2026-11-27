@@ -131,14 +131,17 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       // 没有能量数据时（朗读等）用自然开合节奏兜底。眨眼放慢，像真人。
       let open = false;
       let blinking = false;
+      let smoothLvl = 0;
       const tick = () => {
         if (blinking) {
           setFace('blink');
         } else if (mouthLevel !== undefined) {
-          // 口型跟声音对齐：声音大张嘴、声音小闭嘴，迟滞防抖，不乱动
-          const lvl = mouthLevelRef.current;
-          if (lvl > 0.055) open = true;
-          else if (lvl < 0.028) open = false;
+          // 口型跟声音对齐（像 Pip 头像那样）：声音能量先平滑（起音快、收音稍慢），
+          // 再按平滑后的大小开合，迟滞防抖，一个字一个字对，不乱动
+          const raw = mouthLevelRef.current;
+          smoothLvl = raw > smoothLvl ? smoothLvl * 0.35 + raw * 0.65 : smoothLvl * 0.55 + raw * 0.45;
+          if (smoothLvl > 0.05) open = true;
+          else if (smoothLvl < 0.026) open = false;
           setFace(open ? 'talk' : 'neutral');
         } else {
           open = !open;
