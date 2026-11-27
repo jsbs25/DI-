@@ -33,15 +33,15 @@ export const ParadiseBrandEmblem: React.FC<ParadiseBrandEmblemProps> = ({
       style={{
         width: size,
         height: size,
-        background: '#070a13',
+        background: '#eef1f7',
         boxShadow: isLightLike
-          ? '0 4px 14px rgba(10, 14, 24, 0.22), 0 0 0 1.5px rgba(214, 183, 127, 0.65)'
-          : '0 6px 20px rgba(4, 9, 16, 0.52), 0 0 0 1px rgba(214, 183, 127, 0.42)',
+          ? '0 4px 14px rgba(10, 14, 24, 0.18), 0 0 0 1.5px rgba(167, 173, 182, 0.55)'
+          : '0 6px 20px rgba(4, 9, 16, 0.45), 0 0 0 1px rgba(214, 183, 127, 0.42)',
       }}
     >
       <img
-        src="/earth-one-icon.png?v=duyi"
-        alt="独一 DUYI — EARTH ONE"
+        src="/earth-one-symbol.png?v=one2"
+        alt="ONE 独一 · 燃灯同学"
         className="h-full w-full object-cover"
         draggable={false}
       />
