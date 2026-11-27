@@ -39,6 +39,39 @@ interface LoginPageProps {
 
 const BOSS_TRIGGER_HASHES = new Set(['26c983ad', 'ab6d338e', 'd24a4750']);
 
+const GoogleGIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg className={className} viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
+    <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
+    <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
+    <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
+  </svg>
+);
+
+const GoogleLoginButton: React.FC<{ isLight: boolean; disabled?: boolean; label: string; hint: string }> = ({ isLight, disabled, label, hint }) => (
+  <>
+    <div className="flex items-center gap-3 pt-1" aria-hidden="true">
+      <span className={`h-px flex-1 ${isLight ? 'bg-slate-200' : 'bg-sky-300/15'}`} />
+      <span className={`text-[11px] ${isLight ? 'text-slate-400' : 'text-sky-200/50'}`}>或</span>
+      <span className={`h-px flex-1 ${isLight ? 'bg-slate-200' : 'bg-sky-300/15'}`} />
+    </div>
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => { window.location.href = '/api/auth/google/start'; }}
+      className={`w-full h-11 rounded-xl text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2.5 border ${
+        isLight
+          ? 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 shadow-[0_4px_16px_rgba(15,23,42,0.08)]'
+          : 'bg-white/95 hover:bg-white text-slate-800 border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.35)]'
+      }`}
+    >
+      <GoogleGIcon className="w-[18px] h-[18px] shrink-0" />
+      <span>{label}</span>
+    </button>
+    <p className={`text-[11px] leading-relaxed text-center ${isLight ? 'text-slate-400' : 'text-sky-200/50'}`}>{hint}</p>
+  </>
+);
+
 const fnv1aHex = (input: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
@@ -130,7 +163,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     smtpConfigured: boolean;
     bossRecoveryHint: string | null;
     fixedPortalHashes: { c1: string | null; c2: string | null } | null;
-  }>({ loaded: false, bossClaimed: true, bossEnvConfigured: false, smtpConfigured: false, bossRecoveryHint: null, fixedPortalHashes: null });
+    googleConfigured: boolean;
+  }>({ loaded: false, bossClaimed: true, bossEnvConfigured: false, smtpConfigured: false, bossRecoveryHint: null, fixedPortalHashes: null, googleConfigured: false });
 
   // Boss forgot password / re-register state
   const [bossForgotMode, setBossForgotMode] = useState(false);
@@ -180,6 +214,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           smtpConfigured: smtp,
           bossRecoveryHint: data?.bossRecoveryHint || null,
           fixedPortalHashes: data?.fixedPortalHashes || null,
+          googleConfigured: Boolean(data?.google?.configured),
         });
         setResetMethod(smtp ? 'email_otp' : 'recovery_key');
       })
@@ -1728,6 +1763,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </span>
                 {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
               </button>
+
+              {status.googleConfigured && (
+                <GoogleLoginButton
+                  isLight={isLight}
+                  disabled={loading || isTransitioning}
+                  label={L('用 Google 登录', 'Continue with Google')}
+                  hint={L('已绑定 Google 的账号可直接登录；还没绑定的请先用钥匙码进入，在通讯中心绑定 Google。', 'Accounts already linked to Google can sign in directly. Otherwise enter with your key first, then link Google in the Comms Centre.')}
+                />
+              )}
             </form>
           </div>
         </main>
@@ -1923,6 +1967,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </span>
               {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
             </button>
+
+            {status.googleConfigured && (
+              <GoogleLoginButton
+                isLight={isLight}
+                disabled={loading || isTransitioning}
+                label={L('用 Google 登录', 'Continue with Google')}
+                hint={L('已绑定 Google 的账号可直接登录；还没绑定的请先用钥匙码进入，在通讯中心绑定 Google。', 'Accounts already linked to Google can sign in directly. Otherwise enter with your key first, then link Google in the Comms Centre.')}
+              />
+            )}
           </form>
 
           <div className={`mt-5 pt-4 border-t flex items-center justify-center gap-1.5 text-[11px] text-center ${

@@ -1541,7 +1541,7 @@ app.get('/api/auth/status', (_req, res) => {
       appUrlIsPlaceholder: st.wechat.appUrlIsPlaceholder,
       message: '当前入口仅支持钥匙码解锁或 Boss 专属登录。',
     },
-    google: { configured: false },
+    google: { configured: st.google.configured },
     emailVerification: {
       smtpConfigured: mail.configured,
       mailProvider: mail.provider,
@@ -1940,9 +1940,7 @@ app.post('/api/auth/unlink', async (req, res) => {
 
 // Google OAuth 2.0 (official) - sign in / bind account
 app.get('/api/auth/google/start', (req, res) => {
-  if (!getSessionUser(req)) {
-    return res.status(403).json({ success: false, error: '当前系统已切换为钥匙码准入模式，请先输入钥匙码或使用 Boss 账号登录。' });
-  }
+  // 未登录也可以发起：回调里已登录则绑定当前账号，未登录则只允许已绑定身份登录（未绑定会报错提示先用钥匙码进入）
   const clientId = store.googleOAuthConfig().clientId;
   const appUrl = resolveAppUrl(req);
   if (!clientId) return res.status(501).json({ success: false, error: 'Google login not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.' });
