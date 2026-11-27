@@ -103,8 +103,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   commWidgetSlot,
 }) => {
   const isGardenHome = currentTab === 'globe';
-  // 002（妻子）专属粉色导航
-  const pinkTheme = getCompanionEdition(currentUser?.memberNumber)?.id === 'chengcheng';
+  // 002 粉色范围定版：最上面顶栏（时间/温度/个人账号）不要粉色，恢复原来的颜色
+  const pinkTheme = false;
+  // 002 专属模块名（只改她看到的页面标题）
+  const isWife002 = currentUser?.memberNumber === '00002';
   // 定制账号的个人头像用对方的伴侣形象（001 头像=成成、AI=晓晓；002 头像=晓晓、AI=成成）
   const crossAvatarMember = currentUser?.memberNumber === '00001' ? '00002' : currentUser?.memberNumber === '00002' ? '00001' : undefined;
   const memberGender = (() => { try { return localStorage.getItem('eo-member-companion-gender') === 'boy' ? 'boy' as const : 'girl' as const; } catch { return 'girl' as const; } })();
@@ -252,7 +254,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
       {/* Unified Floating Cool Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
-        className={`fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[var(--one-safe-top)] ${headerSurface}`}
+        className={`eo-original-vars fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[var(--one-safe-top)] ${headerSurface}`}
         style={{ WebkitBackdropFilter: isGardenHome ? 'none' : 'blur(12px)' }}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:px-5 lg:px-8">
@@ -295,7 +297,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       ? SUBPAGE_TITLES[currentTab].ar
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
-                        : SUBPAGE_TITLES[currentTab].zh}
+                        : isWife002
+                          ? ({ library: '晓晓的书库', 'arabic-learning': '晓晓的语言中心', chat: '晓晓的电话厅', venus: '晓晓的音乐馆' } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
+                          : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}
               </>

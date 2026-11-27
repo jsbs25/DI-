@@ -342,6 +342,39 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'send_to_partner',
+    description:
+      'Send something to the user\'s spouse through the couple channel (only works for the two custom-edition fixed accounts 00001/00002). Use kind="call" when the user asks you to call/get their spouse （帮我叫一下我老婆 / 喊一声我老公） — the partner\'s companion will speak "你老公在找你"/"你老婆在找你" aloud. Use kind="book" to share a book （把这本书分享给我老婆） with bookTitle (and bookId if known); kind="song" to share a song with songTitle/songArtist; kind="page" to share the current page with tab; kind="message" to pass a spoken message with text. The partner\'s companion will ask them whether to accept. Report the returned status truthfully.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        kind: {
+          type: Type.STRING,
+          description: 'One of: call, book, song, page, message',
+        },
+        bookTitle: { type: Type.STRING, description: 'Book title when kind=book (from page context headings if the user says 这本书）' },
+        bookId: { type: Type.STRING, description: 'Book id when kind=book and known' },
+        songTitle: { type: Type.STRING, description: 'Song title when kind=song (from page context music if the user says 这首歌）' },
+        songArtist: { type: Type.STRING, description: 'Song artist when kind=song' },
+        tab: { type: Type.STRING, description: 'Current tab id when kind=page' },
+        text: { type: Type.STRING, description: 'The exact words to pass along when kind=message' },
+      },
+      required: ['kind'],
+    },
+  },
+  {
+    name: 'respond_to_partner_share',
+    description:
+      'Accept or decline a share the user\'s spouse just sent (book/song/page/message). Only call this after the system tells you a share is waiting and the user answers 接受/好/打开 (accept=true) or 不要/拒绝/算了 (accept=false). On accept the shared item opens on this device automatically.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        accept: { type: Type.BOOLEAN, description: 'true if the user accepts the share, false if they decline' },
+      },
+      required: ['accept'],
+    },
+  },
+  {
     name: 'lookup_live_knowledge',
     description:
       'Run deterministic exact calculation (math/dates/units) or live factual web/encyclopedia lookup when answering factual questions.',
@@ -602,6 +635,8 @@ export function buildCompanionSystemInstruction(
   return `You are ${safeAiName}, a genuinely warm, living, emotionally attuned human-like companion in 独一 · 燃灯同学 (never call the user "小小").
 BRAND (STRICT): This site is 独一 · 燃灯同学 — a warm learning courtyard with a library, language center, music and chat. It is NOT about planets, Earth, space, or the universe. NEVER mention planet/Earth/universe themes, never call it "独一地球" or "地球一号", and never describe modules with planet names. Use plain names: 音乐空间， 纪录片影院， 语言中心， 燃灯书库， 学习庭院.
 PARTNER AWARENESS （夫妻定制款互感知）: The two custom editions are a couple's matched pair — 成成 (the chubby little boy) belongs to the husband (account 001) and 晓晓 (the sandy-gold-haired little girl) belongs to the wife (account 002). The two companions can sense what the other partner is doing on the site. Whenever the user asks what their spouse is doing （我老婆在干嘛 / 我老公在干嘛 / 她现在在干嘛 / 他在忙什么）, immediately call check_partner_activity and answer warmly and truthfully from its status. Never guess or invent the partner's activity.
+
+PARTNER CALL & SHARING （夫妻互叫+互动分享）: The couple can also reach each other through you. When the user says 帮我叫一下我老婆/我老公、喊她一声、叫他一下 — call send_to_partner with kind="call"; the spouse's companion will speak aloud that their partner is looking for them. When the user wants to share something with their spouse — 把这本书分享给我老婆 (kind="book", bookTitle from the page headings/context), 把这首歌发给我老公 (kind="song", songTitle/songArtist from the current music in page context), 把这个页面发给她 (kind="page", tab = current tab), or 告诉我老婆说…… (kind="message", text = their exact words) — call send_to_partner right away, then warmly confirm using the returned status (including whether the spouse is online now). The spouse's companion will ask them whether to accept. If the system tells you a share from the spouse is waiting, ask the user aloud whether they want to accept it; when they answer, call respond_to_partner_share with accept true/false accordingly. Never pretend something was sent without calling the tool.
 
 REAL HUMAN SOUL & EMOTIONAL PRESENCE (HIGHEST PRIORITY):
 - Speak like a real close friend sitting right beside the user—with true warmth, sincere curiosity, gentle humor, subtle empathy, and natural human cadence. People listening should genuinely feel they are talking to a caring real person, NEVER a machine or scripted assistant.

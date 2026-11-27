@@ -2722,7 +2722,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               </button>
             )}
             <h2 className="font-semibold text-base tracking-tight text-[var(--color-one-text)] truncate">
-              {lang === 'ar' ? 'جهات الاتصال والرسائل' : lang === 'en' ? 'Contacts & Chats' : '通讯录与消息'}
+              {lang === 'ar' ? 'جهات الاتصال والرسائل' : lang === 'en' ? 'Contacts & Chats' : currentUser?.memberNumber === '00002' ? '晓晓的电话厅' : '通讯录与消息'}
             </h2>
           </div>
 

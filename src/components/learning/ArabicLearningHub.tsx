@@ -483,7 +483,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-                <span>{lang === 'zh' ? '语言中心' : 'Language Studio'}</span>
+                <span>{lang === 'zh' ? (memberNumber === '00002' ? '晓晓的语言中心' : '语言中心') : 'Language Studio'}</span>
                 <span aria-hidden="true">·</span>
                 <span>EN / AR / 中文 / ES / FR</span>
               </div>

@@ -90,6 +90,9 @@ export interface CompanionEdition {
     ring: string;
     text: string;
   };
+  // 圆圈框里的取景缩放（按各自头部实际位置定，避免头太大/被裁/耳机压脸）
+  frameScale?: number;
+  frameOriginY?: string;
   // 学习时定时逗开心的话（悬浮 AI 里轮播）
   cheerPhrasesZh: string[];
   cheerPhrasesEn: string[];
@@ -144,6 +147,8 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       ring: 'rgba(232, 200, 138, 0.65)',
       text: '#7A5A1E',
     },
+    frameScale: 1.3,
+    frameOriginY: '10%',
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，晓晓给你加油！',
       '你认真学习的样子最帅了，继续冲呀！',
@@ -209,6 +214,8 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       ring: 'rgba(242, 193, 78, 0.65)',
       text: '#6B4E00',
     },
+    frameScale: 1.22,
+    frameOriginY: '10%',
     cheerPhrasesZh: [
       '嘿！学累了没？成成给你表演个鬼脸！',
       '哇，你也太厉害了吧，这都能学会！',
@@ -289,6 +296,8 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       ring: 'rgba(168, 216, 240, 0.65)',
       text: '#2E5A78',
     },
+    frameScale: 1.05,
+    frameOriginY: '12%',
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，奶团给你加油！',
       '你认真学习的样子最棒了，继续冲呀！',
@@ -352,6 +361,8 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       ring: 'rgba(143, 201, 127, 0.65)',
       text: '#2E5A2E',
     },
+    frameScale: 1.28,
+    frameOriginY: '10%',
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，胖达给你加油！',
       '你认真学习的样子最棒了，继续冲呀！',

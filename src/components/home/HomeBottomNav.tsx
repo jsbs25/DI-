@@ -49,6 +49,11 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   const getLabel = (item: NavItem) => {
     if (lang === 'ar') return item.ar;
     if (lang === 'en') return item.en;
+    // 002 专属模块名（pinkTheme 即 002 本人，只改她看到的入口文字）
+    if (pinkTheme) {
+      const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', comm: '晓晓的电话厅', music: '晓晓的音乐馆' };
+      if (wifeZh[item.id]) return wifeZh[item.id];
+    }
     return item.zh;
   };
 

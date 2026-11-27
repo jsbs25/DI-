@@ -2720,7 +2720,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               className="flex shrink-0 cursor-pointer items-center gap-2 text-left whitespace-nowrap"
             >
               <span className="font-serif text-[15.5px] font-semibold tracking-tight text-[var(--color-one-text)]">
-                燃灯同学的书库
+                {currentUser?.memberNumber === '00002' ? '晓晓的书库' : '燃灯同学的书库'}
               </span>
             </button>
           </div>
@@ -2935,7 +2935,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     PERSONAL ARCHIVE · AI READING
                   </p>
                   <h1 className="mt-3 font-serif text-[34px] font-semibold tracking-[-0.025em] text-[var(--color-one-text)] sm:text-[46px] sm:leading-[1.12]">
-                    燃灯同学的书库
+                    {currentUser?.memberNumber === '00002' ? '晓晓的书库' : '燃灯同学的书库'}
                   </h1>
                   <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[var(--color-one-text-muted)]">
                     检索全球文献与个人藏书，极速流式 AI 识字精排与每日总结

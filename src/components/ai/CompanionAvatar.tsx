@@ -450,7 +450,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 draggable={false}
                 onError={() => setImgFailed(true)}
                 className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                style={{ opacity: face === key ? 1 : 0, ...(frameless ? {} : { transform: 'scale(1.5)', transformOrigin: '50% 6%' }) }}
+                style={{ opacity: face === key ? 1 : 0, ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
           </span>
@@ -462,7 +462,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             draggable={false}
             onError={() => setImgFailed(true)}
             className={`${animClass} h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-            style={frameless ? undefined : { transform: 'scale(1.5)', transformOrigin: '50% 6%' }}
+            style={frameless ? undefined : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }}
           />
         )
       ) : (
@@ -476,29 +476,6 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       )}
       </span>
       </span>
-      {/* 可爱小耳机（圆圈框模式）：细头梁 + 小耳罩 + 星星点缀，颜色跟伙伴主题走，不遮脸 */}
-      {!frameless && !sleeping && !imgFailed && (
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 100 100"
-          className="pointer-events-none absolute inset-0 h-full w-full"
-          style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.18))' }}
-        >
-          <defs>
-            <linearGradient id={`eo-hp-${edition.id}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={edition.theme.from} />
-              <stop offset="100%" stopColor={edition.theme.to} />
-            </linearGradient>
-          </defs>
-          <path d="M24 42 C24 22 35 12 50 12 C65 12 76 22 76 42" fill="none" stroke={`url(#eo-hp-${edition.id})`} strokeWidth="3.6" strokeLinecap="round" />
-          <rect x="17.5" y="38" width="11" height="19" rx="5.5" fill={`url(#eo-hp-${edition.id})`} stroke="rgba(255,255,255,0.75)" strokeWidth="1.2" />
-          <rect x="71.5" y="38" width="11" height="19" rx="5.5" fill={`url(#eo-hp-${edition.id})`} stroke="rgba(255,255,255,0.75)" strokeWidth="1.2" />
-          <rect x="20.6" y="42.5" width="4.8" height="10" rx="2.4" fill="rgba(255,255,255,0.55)" />
-          <rect x="74.6" y="42.5" width="4.8" height="10" rx="2.4" fill="rgba(255,255,255,0.55)" />
-          <path d="M23 30.5 l1.1 2.3 2.5.35 -1.8 1.75.45 2.5 -2.25-1.2 -2.25 1.2.45-2.5 -1.8-1.75 2.5-.35z" fill="#ffd93d" stroke="rgba(255,255,255,0.8)" strokeWidth="0.5" />
-          <path d="M77 30.5 l1.1 2.3 2.5.35 -1.8 1.75.45 2.5 -2.25-1.2 -2.25 1.2.45-2.5 -1.8-1.75 2.5-.35z" fill="#ffd93d" stroke="rgba(255,255,255,0.8)" strokeWidth="0.5" />
-        </svg>
-      )}
     </span>
   );
 };
