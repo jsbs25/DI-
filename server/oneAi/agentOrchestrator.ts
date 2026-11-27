@@ -12,7 +12,7 @@ import { isConversationalFramingNotCommand } from '../ai/intentAnalyzer.ts';
 import {
   persistTurnAndExtractMemories,
   prepareDialogueContext,
-  companionPersonaForMemberNumber,
+  resolveCompanionPersona,
   stripAiControlTags,
 } from '../ai/contextOrchestrator.ts';
 import { normalizeConversationHistory } from '../aiConversation.ts';
@@ -1519,7 +1519,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         userTier: quota.userTier,
         prompt: cleanPrompt,
         messages: [
-          { role: 'system', content: `你是陪伴在用户身边的暖心伙伴「${customAiName}」。请像靠谱的好朋友帮对方查完资料后真诚讲出来一样，严格依据给出的真实检索摘要讲清重点并自然附上真实来源标题或链接，绝不编造链接，不要用 Markdown 符号或冷冰冰的客服腔，也不要称呼用户为“小小”。` },
+          { role: 'system', content: `你是陪伴在用户身边的伙伴「${customAiName}」。请像靠谱的好朋友帮对方查完资料后讲出来一样（可以带你自己的性格和语气），严格依据给出的真实检索摘要讲清重点并自然附上真实来源标题或链接，绝不编造链接，不要用 Markdown 符号或冷冰冰的客服腔，也不要称呼用户为“小小”。` },
           { role: 'user', content: `用户问题：${cleanPrompt}\n真实检索信息：${evidencePayload}` },
         ],
         mode: 'research',
@@ -1672,13 +1672,17 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       prompt: cleanPrompt,
       mode: 'general',
       clientHistory: histArray,
-      companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
+      // 伙伴人设：固定账号按编号（防冒充），大众款（胖达/奶团）按客户端传来的伙伴名字
+      companionPersona: resolveCompanionPersona({
+        memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+        aiName: customAiName,
+      }),
     });
 
     const unifiedMessages: UnifiedMessage[] = [
       {
         role: 'system',
-        content: `${ctx.systemPrompt}\n当前你正陪在用户身边的 3D 湖畔花园里，像一个真正有温度、有情感、懂对方心思的好朋友那样自然对话。你的名字是「${customAiName}」（切勿把用户叫作小小）。回复策略：先敏锐接住对方的情绪或刚刚说出的具体内容，用真情实感的日常口吻自然回应，再逻辑连贯地顺着上下文往下推进，绝不突然跳话题、绝不重复已经问过的话，也绝不带任何冷冰冰的客服腔或 Markdown 符号。请在回复最开头附带一个情绪标签 [[EMO:calm]]、[[EMO:cheerful]]、[[EMO:affectionate]]、[[EMO:empathetic]]、[[EMO:playful]]、[[EMO:excited]] 或 [[EMO:curious]]（随后直接接温暖自然的真人化口语）；不向普通用户暴露任何底层模型厂商或技术标识。`,
+        content: `${ctx.systemPrompt}\n当前你正陪在用户身边的 3D 湖畔花园里，像一个有性格、有情绪、懂对方心思的真人伙伴那样自然对话（性格和脾气按上方人设来，不要一味温柔顺从）。你的名字是「${customAiName}」（切勿把用户叫作小小）。回复策略：先敏锐接住对方的情绪或刚刚说出的具体内容，用真情实感的日常口吻自然回应，再逻辑连贯地顺着上下文往下推进，绝不突然跳话题、绝不重复已经问过的话，也绝不带任何冷冰冰的客服腔或 Markdown 符号。请在回复最开头附带一个情绪标签 [[EMO:calm]]、[[EMO:cheerful]]、[[EMO:affectionate]]、[[EMO:empathetic]]、[[EMO:playful]]、[[EMO:excited]] 或 [[EMO:curious]]（随后直接接有性格、有情绪的真人化口语）；不向普通用户暴露任何底层模型厂商或技术标识。`,
       },
     ];
     for (const h of ctx.mergedHistory) {

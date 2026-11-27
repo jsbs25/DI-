@@ -41,6 +41,7 @@ import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
+import { resolveCompanionPersona } from './ai/companionPersona.ts';
 import { isSelfEcho } from './ai/selfEchoFilter.ts';
 import {
   assertSafePublicUrl,
@@ -476,7 +477,14 @@ export function attachAiLiveWs(
       const isTutorMode = latestSessionMode === 'arabic-tutor' || latestSessionMode === 'world-tutor';
       const systemInstruction = isTutorMode
         ? buildWorldLanguageVoiceTutorSystemInstruction(latestTutorLang, latestTutorLevel, latestTutorScenario)
-        : buildCompanionSystemInstruction(lang, pageContext, recalledMemories, latestAiName);
+        : buildCompanionSystemInstruction(
+            lang,
+            pageContext,
+            recalledMemories,
+            latestAiName,
+            // 伙伴人设：固定账号按编号（防冒充），大众款按客户端传来的伙伴名字
+            resolveCompanionPersona({ memberNumber: latestMemberNumber, aiName: latestAiName })
+          );
 
       connectingPromise = (async () => {
         let liveConfig: Record<string, unknown> = {};
