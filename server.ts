@@ -4556,7 +4556,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     mode,
     clientHistory: conversationHistory,
     requestedMaxTokens,
-    pageContext: [formattedPageContext, researchContext].filter(Boolean).join('\n\n') || undefined,
+    pageContext: [formattedPageContext, researchContext, '【ONE AI 的真实能力（你确实具备，被问到就如实介绍、被要求就直接做，不要说不知道或做不到）：上网查资料并列来源；在网站上打开页面、点链接、填表单、登录提交办事；生成图片、做短视频；写文件存服务器给下载链接；操作用户设备（打开App/链接、拨号、短信、邮件、地图、复制分享、下载、日历提醒、拍照看图、读文件）；实时语音对话；放音乐、开书、页面导航、记住用户的事。】'].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
   });
 
