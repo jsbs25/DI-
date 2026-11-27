@@ -1594,7 +1594,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               ))}
               <div className="eo-layer-anim" style={{ animation: 'eoLayerIn 0.6s ease-out both' }}>
                 {edition ? (
-                  <CompanionAvatar edition={edition} size={128} phase="speaking" />
+                  <CompanionAvatar edition={edition} size={128} phase="idle" />
                 ) : (
                   <div className="flex h-32 w-32 items-center justify-center rounded-full bg-white/10 text-4xl text-white">ONE</div>
                 )}
