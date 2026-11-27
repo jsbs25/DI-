@@ -748,6 +748,8 @@ class DataStore {
   mailSettings: { smtpUser: string; smtpPass: string } = { smtpUser: '', smtpPass: '' };
   // 通话服务 LiveKit 配置（Boss 后台填写 URL/API Key/API Secret，存服务器数据文件；后台表单优先，表单为空时用环境变量；密钥绝不进代码仓库）
   livekitSettings: { url: string; apiKey: string; apiSecret: string } = { url: '', apiKey: '', apiSecret: '' };
+  // 搜剧目录 TMDB 配置（Boss 后台填写 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 TMDB_API_KEY；密钥绝不进代码仓库）
+  tmdbSettings: { apiKey: string } = { apiKey: '' };
   // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
   paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
 
@@ -895,6 +897,7 @@ class DataStore {
       googleOAuthSettings: this.googleOAuthSettings,
       mailSettings: this.mailSettings,
       livekitSettings: this.livekitSettings,
+      tmdbSettings: this.tmdbSettings,
       paySettings: this.paySettings,
       lastSavedAt: new Date().toISOString()
     };
@@ -1078,6 +1081,10 @@ class DataStore {
       const lks = (data as any).livekitSettings;
       if (lks && typeof lks === 'object') {
         this.livekitSettings = { url: String(lks.url || ''), apiKey: String(lks.apiKey || ''), apiSecret: String(lks.apiSecret || '') };
+      }
+      const tks = (data as any).tmdbSettings;
+      if (tks && typeof tks === 'object') {
+        this.tmdbSettings = { apiKey: String(tks.apiKey || '') };
       }
       const ps = (data as any).paySettings;
       if (ps && typeof ps === 'object') {
@@ -1942,6 +1949,28 @@ class DataStore {
     this.livekitSettings = next;
     this.persist();
     return this.getLivekitSettingsMasked();
+  }
+
+  // 搜剧目录 TMDB：后台表单优先，表单为空时用环境变量 TMDB_API_KEY
+  tmdbApiKey(): string {
+    return this.tmdbSettings.apiKey.trim() || (process.env.TMDB_API_KEY || '').trim();
+  }
+
+  // 接口返回一律打码：只回「是否已保存/已生效」，密钥绝不下发前端
+  getTmdbSettingsMasked() {
+    const key = this.tmdbApiKey();
+    return {
+      hasApiKey: Boolean(key),
+      configured: Boolean(key),
+    };
+  }
+
+  setTmdbSettings(partial: Partial<{ apiKey: string }>) {
+    const next = { ...this.tmdbSettings };
+    if (typeof partial.apiKey === 'string' && partial.apiKey.trim()) next.apiKey = partial.apiKey.trim().slice(0, 512);
+    this.tmdbSettings = next;
+    this.persist();
+    return this.getTmdbSettingsMasked();
   }
 
   // 邮箱验证码登录：只允许已绑定并验证过邮箱的账号（账号仍由钥匙码开通，邮箱只是登录方式）
