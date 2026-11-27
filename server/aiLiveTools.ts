@@ -468,6 +468,21 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'make_video',
+    description:
+      'Make a short video for the user: generate scene images from the free image pool and compose them into a downloadable video with slow zoom motion. Use when the user asks to make/generate a video.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        prompt: {
+          type: Type.STRING,
+          description: 'What the video should show.',
+        },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
     name: 'generate_image',
     description:
       'Generate a bespoke image or dialogue scene illustration immediately using EARTH ONE free-quota recomposed AI image pool and display it above the 3D Spirit.',
