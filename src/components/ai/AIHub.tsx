@@ -3,6 +3,7 @@ import { Language } from '../../types/index.ts';
 import {
   readAIStream,
   type AIRecalledMemorySummary,
+  type AIResearchProgress,
   type AIResearchSource,
   type AIWorkspaceAction,
 } from '../../utils/aiStream.ts';
@@ -25,6 +26,7 @@ import {
   type WorkspaceTab,
 } from './AiWorkspaceDock.tsx';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
+import { WorkingDots } from './WorkingDots.tsx';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
@@ -54,6 +56,15 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+
+/** 从「帮我查一下X」这类话里抠出真正要搜的词 */
+function extractSearchQueryFromText(text: string): string {
+  const cleaned = text
+    .replace(/^(帮我|请|麻烦|帮忙)?\s*(用|在)?\s*(小浏览器|浏览器)?\s*(上网|在线)?\s*(搜一下|查一下|查一查|搜索|查查|搜搜|查|搜)\s*/i, '')
+    .replace(/^(帮我|请|麻烦|帮忙)\s*/i, '')
+    .trim();
+  return (cleaned.length >= 2 ? cleaned : text).slice(0, 100);
+}
 
 interface AIHubProps {
   lang: Language;
@@ -278,6 +289,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
+  const browserSearchAbortRef = useRef<AbortController | null>(null);
+  const browserSearchCacheRef = useRef(new Map<string, { results: WorkspaceSearchResult[]; at: number }>());
+  const autoSearchedQueryRef = useRef('');
   const hubTtsAbortRef = useRef<AbortController | null>(null);
   const liveActiveRef = useRef(false);
   const livePhaseRef = useRef<'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error'>('idle');
@@ -516,27 +530,41 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const q = parsed.query;
       setBrowserUrl('');
       setBrowserSearchQuery(q);
+      // 同一关键词 5 分钟内搜过就直接用缓存结果，不再重复请求
+      const cacheKey = `${isZh ? 'zh' : 'en'}|${q.toLowerCase()}`;
+      const cachedSearch = browserSearchCacheRef.current.get(cacheKey);
+      if (cachedSearch && Date.now() - cachedSearch.at < 5 * 60 * 1000) {
+        setBrowserSearchResults(cachedSearch.results);
+        setBrowserSearching(false);
+        return;
+      }
+      // 新搜索取消上一次还没回来的旧搜索，避免结果串台
+      browserSearchAbortRef.current?.abort();
+      const searchAbort = new AbortController();
+      browserSearchAbortRef.current = searchAbort;
       setBrowserSearching(true);
       try {
         const res = await fetch(
-          apiUrl(`/api/browser/search?q=${encodeURIComponent(q)}&lang=${isZh ? 'zh' : 'en'}`)
+          apiUrl(`/api/browser/search?q=${encodeURIComponent(q)}&lang=${isZh ? 'zh' : 'en'}`),
+          { signal: searchAbort.signal }
         );
         const data = await res.json().catch(() => null);
+        if (searchAbort.signal.aborted) return;
         if (data?.success && Array.isArray(data.results)) {
-          setBrowserSearchResults(
-            data.results.map((r: any) => ({
-              title: String(r.title || r.url || ''),
-              url: String(r.url || ''),
-              snippet: typeof r.snippet === 'string' ? r.snippet : '',
-            })).filter((r: WorkspaceSearchResult) => /^https?:\/\//i.test(r.url))
-          );
+          const mapped = data.results.map((r: any) => ({
+            title: String(r.title || r.url || ''),
+            url: String(r.url || ''),
+            snippet: typeof r.snippet === 'string' ? r.snippet : '',
+          })).filter((r: WorkspaceSearchResult) => /^https?:\/\//i.test(r.url));
+          browserSearchCacheRef.current.set(cacheKey, { results: mapped, at: Date.now() });
+          setBrowserSearchResults(mapped);
         } else {
           setBrowserSearchResults([]);
         }
       } catch {
-        setBrowserSearchResults([]);
+        if (!searchAbort.signal.aborted) setBrowserSearchResults([]);
       } finally {
-        setBrowserSearching(false);
+        if (!searchAbort.signal.aborted) setBrowserSearching(false);
       }
     }
   }, [browserHistoryIdx, isZh]);
@@ -598,13 +626,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       if (Array.isArray(sources) && sources.length > 0) {
         setBrowserSearchQuery(action.searchQuery);
         setBrowserSearchResults(sources.map((s) => ({ title: s.title, url: s.url })));
+        // 直接把 AI 读过的第一个来源页面打开在小浏览器里，用户能亲眼看到它看了什么
         if (!action?.createdFile?.name) {
-          setBrowserUrl('');
-          setWorkspaceOpen(true);
-          setWorkspaceTab('browser');
+          void navigateMiniBrowser(sources[0].url, true);
         }
-      } else {
+      } else if (autoSearchedQueryRef.current !== action.searchQuery) {
         void navigateMiniBrowser(action.searchQuery, !action?.createdFile?.name);
+      } else if (!action?.createdFile?.name) {
+        setWorkspaceOpen(true);
+        setWorkspaceTab('browser');
       }
     }
   }, [navigateMiniBrowser]);
@@ -646,12 +676,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       activeMode === 'research' ||
       /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend);
     if (looksLikeWebTask) {
+      const autoQuery = extractSearchQueryFromText(textToSend);
       setWorkPanel({
         query: textToSend.slice(0, 80),
-        steps: [isZh ? `正在联网检索「${textToSend.slice(0, 40)}」…` : `Researching "${textToSend.slice(0, 40)}"…`],
+        steps: [isZh ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…` : `Searching "${autoQuery.slice(0, 40)}" in the mini browser…`],
         results: [],
         done: false,
       });
+      // 不用等用户说「打开浏览器」：查资料类任务直接弹出小浏览器，在里面真实搜索、打开页面
+      const urlInText = textToSend.match(/https?:\/\/[^\s"'<>，。]+/i)?.[0];
+      autoSearchedQueryRef.current = autoQuery;
+      void navigateMiniBrowser(urlInText || autoQuery, true);
     }
 
     const priorMessages = messages.slice(-16);
@@ -695,12 +730,56 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         { id: activeStreamId!, role: 'assistant', content: '', model: 'ONE AI', mode: activeMode, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
       ]);
       let replyContent = '';
+      const handleResearchProgress = (p: AIResearchProgress) => {
+        // 服务端调研进度实时同步到小浏览器 + 任务流：搜什么、找到什么、打开哪个页面都看得见
+        if (p.stage === 'search' && p.query) {
+          setWorkPanel((prev) => ({
+            query: prev?.query || p.query!.slice(0, 80),
+            steps: [...(prev?.steps || []), isZh ? `正在搜索「${p.query!.slice(0, 40)}」…` : `Searching "${p.query!.slice(0, 40)}"…`],
+            results: prev?.results || [],
+            done: false,
+          }));
+          return;
+        }
+        if (p.stage === 'results' && Array.isArray(p.results) && p.results.length > 0) {
+          const found = p.results
+            .map((r) => ({ title: String(r.title || r.url || ''), url: String(r.url || ''), snippet: typeof r.snippet === 'string' ? r.snippet : '' }))
+            .filter((r) => /^https?:\/\//i.test(r.url));
+          if (p.query) setBrowserSearchQuery(p.query);
+          setBrowserSearchResults(found);
+          setWorkPanel((prev) => ({
+            query: prev?.query || (p.query || '').slice(0, 80),
+            steps: [...(prev?.steps || []), isZh ? `找到 ${found.length} 个相关网页` : `Found ${found.length} pages`],
+            results: found.map((r) => ({ title: r.title, url: r.url })),
+            done: false,
+          }));
+          return;
+        }
+        if (p.stage === 'open' && p.url) {
+          void navigateMiniBrowser(p.url, true);
+          setWorkPanel((prev) => ({
+            query: prev?.query || '',
+            steps: [...(prev?.steps || []), isZh ? `正在打开《${String(p.title || p.url)}》…` : `Opening "${String(p.title || p.url)}"…`],
+            results: prev?.results || [],
+            done: false,
+          }));
+          return;
+        }
+        if (p.stage === 'read') {
+          setWorkPanel((prev) => ({
+            query: prev?.query || '',
+            steps: [...(prev?.steps || []), isZh ? `已读完《${String(p.title || p.url || '')}》，正在整理结论…` : `Finished reading "${String(p.title || p.url || '')}", preparing the answer…`],
+            results: prev?.results || [],
+            done: false,
+          }));
+        }
+      };
       const streamResult = await readAIStream(res, (delta) => {
         setStreamingMessageId(activeStreamId);
         replyContent += delta;
         const display = stripAiTags(replyContent, true);
         setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: display } : m)));
-      });
+      }, handleResearchProgress);
       replyContent = stripAiTags(streamResult.reply || replyContent, true).trim();
       if (streamResult.sessionId && streamResult.sessionId !== sessionId) setSessionId(streamResult.sessionId);
 
@@ -712,13 +791,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           query: prev?.query || textToSend.slice(0, 80),
           steps: [
             ...(prev?.steps || []),
-            isZh ? `已获取 ${sources.length} 个实时网页来源并完成整理` : `Found and synthesized ${sources.length} live sources`,
+            isZh ? `干完了：已查阅 ${sources.length} 个网页来源，结论在下面` : `Done: reviewed ${sources.length} web sources — answer below`,
           ],
           results: sources,
           done: true,
         }));
       } else if (looksLikeWebTask) {
-        setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
+        setWorkPanel((prev) => (prev ? { ...prev, steps: [...prev.steps, isZh ? '干完了' : 'Done'], done: true } : prev));
       }
 
       if (streamResult.workspaceAction) {
@@ -1193,6 +1272,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             const q = String(msg.query || msg.url || '').trim();
             setWorkspaceOpen(true);
             setWorkspaceTab('browser');
+            if (q && !/^https?:\/\//i.test(q)) setBrowserSearchQuery(q);
             if (/^https?:\/\//i.test(String(msg.url || ''))) {
               void navigateMiniBrowser(String(msg.url), true);
             }
@@ -1205,6 +1285,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           } else if (msg.status === 'step') {
             if (msg.step === 'open' && typeof msg.url === 'string' && /^https?:\/\//i.test(msg.url)) {
               void navigateMiniBrowser(msg.url, true);
+            }
+            if (msg.step === 'results' && Array.isArray(msg.results)) {
+              // 语音查到的结果也真实呈现在小浏览器结果列表里（标题/链接/摘要逐条可见）
+              const found = msg.results
+                .map((r: any) => ({ title: String(r.title || r.url || ''), url: String(r.url || ''), snippet: typeof r.snippet === 'string' ? r.snippet : '' }))
+                .filter((r: WorkspaceSearchResult) => /^https?:\/\//i.test(r.url));
+              if (found.length > 0) {
+                setBrowserUrl('');
+                setBrowserSearchResults(found);
+              }
             }
             setWorkPanel((prev) => {
               const base = prev || { query: '', steps: [], results: [], done: false };
@@ -1912,12 +2002,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
                   {isLoading && !streamingMessageId && (
                     <div className="inline-flex items-center gap-2 rounded-[22px] bg-[#ebebee] px-4 py-2.5 text-xs text-[#6b7280]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111827]" />
+                      <WorkingDots className="text-[#111827]" />
                       <span>
                         {workPanel && !workPanel.done
                           ? workPanel.steps[workPanel.steps.length - 1]
                           : isZh ? '正在思考…' : 'Thinking…'}
                       </span>
+                    </div>
+                  )}
+                  {workPanel && !workPanel.done && streamingMessageId && (
+                    <div className="inline-flex items-center gap-2 px-2 py-1 text-xs text-[#6b7280]">
+                      <WorkingDots className="text-[#0284c7]" />
+                      <span className="truncate">{workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
                     </div>
                   )}
                   <div ref={chatEndRef} />

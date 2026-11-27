@@ -4506,10 +4506,20 @@ function extractAndSaveAiCreatedFile(
   }
 }
 
+export interface TextResearchProgress {
+  stage: 'search' | 'results' | 'open' | 'read' | 'done';
+  query?: string;
+  url?: string;
+  title?: string;
+  results?: Array<{ title: string; url: string; snippet?: string }>;
+}
+
 // 文字聊天上网查资料：命中查/搜/链接/最新等意图或 research 模式时先真查，返回给模型的资料上下文（查不到返回空）
+// onProgress 把「在搜什么 / 找到什么 / 打开哪个页面」实时推给前端，让小浏览器里能看见全过程
 async function buildTextResearchContext(
   promptText: string,
-  forceResearch = false
+  forceResearch = false,
+  onProgress?: (p: TextResearchProgress) => void
 ): Promise<{ context: string; sources: Array<{ title: string; url: string }> }> {
   const empty = { context: '', sources: [] as Array<{ title: string; url: string }> };
   const browserIntent = detectWorkspaceBrowserIntent(promptText);
@@ -4525,7 +4535,9 @@ async function buildTextResearchContext(
       (async () => {
         if (urlMatch) {
           const safeUrl = (await assertSafePublicUrl(urlMatch)).toString();
+          onProgress?.({ stage: 'open', url: safeUrl });
           const doc = await fetchAndExtract(safeUrl);
+          onProgress?.({ stage: 'read', url: doc.url, title: doc.title });
           return {
             results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
             pageText: String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400),
@@ -4533,10 +4545,14 @@ async function buildTextResearchContext(
           };
         }
         const searchQ = (browserIntent.searchQuery || promptText).slice(0, 120);
+        onProgress?.({ stage: 'search', query: searchQ });
         const hits = await searchWebProviders(searchQ, 5, 'zh');
+        const hitList = hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url, snippet: h.snippet }));
+        if (hitList.length > 0) onProgress?.({ stage: 'results', query: searchQ, results: hitList });
         let pageText = '';
         let pageTitle = '';
         if (hits[0]?.url) {
+          onProgress?.({ stage: 'open', url: hits[0].url, title: hits[0].title });
           try {
             const doc = await Promise.race([
               fetchAndExtract(hits[0].url),
@@ -4545,17 +4561,19 @@ async function buildTextResearchContext(
             if (doc) {
               pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
               pageTitle = doc.title || hits[0].title;
+              onProgress?.({ stage: 'read', url: doc.url, title: pageTitle });
             }
           } catch {}
         }
         return {
-          results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url, snippet: h.snippet })),
+          results: hitList,
           pageText,
           pageTitle,
         };
       })(),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 14000)),
     ]);
+    onProgress?.({ stage: 'done' });
     if (!research || (research.results.length === 0 && !research.pageText)) return empty;
     return {
       context: [
@@ -4685,9 +4703,27 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const workspaceScope = resolveAiWorkspaceDir(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined);
   const workspaceProfileParam = authUser?.id ? '' : (typeof rawProfileKey === 'string' ? rawProfileKey.trim() : '');
   const browserIntent = cleanAttachments.length === 0 ? detectWorkspaceBrowserIntent(userPrompt) : {};
+
+  // 流式请求先把 NDJSON 通道打开：调研阶段就能把「在搜什么/打开哪个页面」实时推给前端小浏览器
+  const abortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+  let emitProgress: ((p: TextResearchProgress) => void) | undefined;
+  if (stream === true) {
+    res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.flushHeaders();
+    emitProgress = (p) => {
+      if (!res.writableEnded) res.write(`${JSON.stringify({ progress: p })}\n`);
+    };
+  }
+
   const { context: researchContext, sources: researchSources } =
     cleanAttachments.length === 0
-      ? await buildTextResearchContext(userPrompt, mode === 'research')
+      ? await buildTextResearchContext(userPrompt, mode === 'research', emitProgress)
       : { context: '', sources: [] as Array<{ title: string; url: string }> };
 
   const hubCapabilityHint =
@@ -4706,13 +4742,6 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     requestedMaxTokens,
     pageContext: [formattedPageContext, researchContext, hubCapabilityHint].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
-  });
-
-  const abortController = new AbortController();
-  res.on('close', () => {
-    if (!res.writableEnded) {
-      abortController.abort();
-    }
   });
 
   const shouldStream = stream === true;
@@ -4744,9 +4773,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     }));
 
     if (shouldStream) {
-      res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-transform');
-      res.flushHeaders();
+      if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
+      if (!res.headersSent) res.flushHeaders();
       res.write(`${JSON.stringify({ delta: cleanText })}\n`);
       res.write(
         `${JSON.stringify({
@@ -4938,9 +4967,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   }
 
   if (shouldStream) {
-    res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.flushHeaders();
+    if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
+    if (!res.headersSent) res.flushHeaders();
     let streamedText = '';
     try {
       const result = await runOneAiOrGateway((token) => {
@@ -6933,9 +6962,22 @@ app.post('/api/ai/tts', async (req, res) => {
 
 const ttsAudioCache = new Map<string, Buffer>();
 // AI 中心内置浏览器：服务器代理打开网页（去掉禁止嵌入的头，链接改走代理），在 AI 中心小框里真浏览
+// 小浏览器页面短缓存：同一页面短时间内重复打开/后退前进直接命中，不再重复抓取
+const browserPageCache = new Map<string, { body: Buffer | string; contentType: string; expiresAt: number }>();
+const BROWSER_PAGE_CACHE_TTL_MS = 90 * 1000;
+const BROWSER_PAGE_CACHE_MAX = 60;
+
 app.get('/api/browser/page', async (req, res) => {
   const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
   if (!parseSafePublicUrlSync(target)) return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required.');
+  const cachedPage = browserPageCache.get(target);
+  if (cachedPage && cachedPage.expiresAt > Date.now()) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
+    res.setHeader('Cache-Control', 'private, max-age=90');
+    res.setHeader('Content-Type', cachedPage.contentType);
+    return res.send(cachedPage.body);
+  }
   try {
     const { response: upstream, finalUrl } = await safePublicFetch(target, {
       timeoutMs: 12000,
@@ -6946,7 +6988,14 @@ app.get('/api/browser/page', async (req, res) => {
     res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
     if (!ctype.includes('text/html')) {
       const buf = await readResponseBufferWithLimit(upstream, 5 * 1024 * 1024);
-      res.setHeader('Content-Type', ctype || 'application/octet-stream');
+      const finalCtype = ctype || 'application/octet-stream';
+      if (browserPageCache.size >= BROWSER_PAGE_CACHE_MAX) {
+        const oldest = browserPageCache.keys().next().value;
+        if (oldest !== undefined) browserPageCache.delete(oldest);
+      }
+      browserPageCache.set(target, { body: buf, contentType: finalCtype, expiresAt: Date.now() + BROWSER_PAGE_CACHE_TTL_MS });
+      res.setHeader('Cache-Control', 'private, max-age=90');
+      res.setHeader('Content-Type', finalCtype);
       return res.send(buf);
     }
     let html = (await readResponseBufferWithLimit(upstream, 5 * 1024 * 1024)).toString('utf8');
@@ -6962,6 +7011,12 @@ app.get('/api/browser/page', async (req, res) => {
       } catch { return _m; }
     });
     html = html.replace(/<base[^>]*>/gi, '');
+    if (browserPageCache.size >= BROWSER_PAGE_CACHE_MAX) {
+      const oldest = browserPageCache.keys().next().value;
+      if (oldest !== undefined) browserPageCache.delete(oldest);
+    }
+    browserPageCache.set(target, { body: html, contentType: 'text/html; charset=utf-8', expiresAt: Date.now() + BROWSER_PAGE_CACHE_TTL_MS });
+    res.setHeader('Cache-Control', 'private, max-age=90');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.send(html);
   } catch {

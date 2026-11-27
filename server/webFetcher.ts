@@ -70,6 +70,76 @@ function selectUserAgentForUrl(url: string): string {
 }
 
 const DEFAULT_TIMEOUT_MS = 9000;
+const SEARCH_PROVIDER_TIMEOUT_MS = 5500;
+
+// ---------------------------------------------------------------------------
+// Short-TTL in-memory cache + in-flight dedupe (mini browser / research speed)
+// ---------------------------------------------------------------------------
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const EXTRACT_CACHE_TTL_MS = 10 * 60 * 1000;
+const RAW_HTML_CACHE_TTL_MS = 2 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 240;
+
+const searchResultCache = new Map<string, CacheEntry<SearchResult[]>>();
+const extractCache = new Map<string, CacheEntry<ExtractedPage>>();
+const rawHtmlCache = new Map<string, CacheEntry<string>>();
+const inflight = new Map<string, Promise<unknown>>();
+
+function cacheGet<T>(cache: Map<string, CacheEntry<T>>, key: string): T | undefined {
+  const hit = cache.get(key);
+  if (!hit) return undefined;
+  if (hit.expiresAt <= Date.now()) {
+    cache.delete(key);
+    return undefined;
+  }
+  return hit.value;
+}
+
+function cacheSet<T>(cache: Map<string, CacheEntry<T>>, key: string, value: T, ttlMs: number): void {
+  if (cache.size >= CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+/** Run `fn` once per key while in flight; concurrent callers share the promise. */
+function dedupe<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inflight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const promise = fn().finally(() => {
+    if (inflight.get(key) === promise) inflight.delete(key);
+  });
+  inflight.set(key, promise as Promise<unknown>);
+  return promise;
+}
+
+/**
+ * Provider-level search cache shared by every search path (mini browser
+ * /api/browser/search, text-chat research, voice research), so a query the
+ * mini browser just ran is instant when the AI research asks again.
+ * Fetches at least 10 results and slices to the requested limit.
+ */
+async function cachedProviderSearch(
+  provider: string,
+  query: string,
+  limit: number,
+  langKey: string,
+  run: (fetchLimit: number) => Promise<SearchResult[]>
+): Promise<SearchResult[]> {
+  const key = `${provider}|${langKey}|${query.trim().toLowerCase()}`;
+  const cached = cacheGet(searchResultCache, key);
+  if (cached && cached.length >= limit) return cached.slice(0, limit);
+  const results = await dedupe(key, () => run(Math.max(limit, 10)));
+  if (results.length > 0) cacheSet(searchResultCache, key, results, SEARCH_CACHE_TTL_MS);
+  return results.slice(0, limit);
+}
 const GOOGLE_SEARCH_LOCALES = {
   en: { hl: 'en', gl: 'us' },
   zh: { hl: 'zh-cn', gl: 'cn' },
@@ -256,6 +326,12 @@ function extractImages(html: string, baseUrl: string): string[] {
 // ---------------------------------------------------------------------------
 
 export async function fetchAndExtract(url: string): Promise<ExtractedPage> {
+  const cached = cacheGet(extractCache, url);
+  if (cached) return cached;
+  return dedupe(`extract|${url}`, () => fetchAndExtractUncached(url));
+}
+
+async function fetchAndExtractUncached(url: string): Promise<ExtractedPage> {
   const start = Date.now();
   const html = await fetchText(url);
   const latencyMs = Date.now() - start;
@@ -273,7 +349,7 @@ export async function fetchAndExtract(url: string): Promise<ExtractedPage> {
   const links = extractLinks(html, url).slice(0, 16);
   const images = extractImages(html, url);
 
-  return {
+  const page: ExtractedPage = {
     url,
     title: title || hostname,
     author,
@@ -289,6 +365,8 @@ export async function fetchAndExtract(url: string): Promise<ExtractedPage> {
     latencyMs,
     httpStatus: 200
   };
+  cacheSet(extractCache, url, page, EXTRACT_CACHE_TTL_MS);
+  return page;
 }
 
 // ---------------------------------------------------------------------------
@@ -297,7 +375,13 @@ export async function fetchAndExtract(url: string): Promise<ExtractedPage> {
 
 /** Fetch the raw HTML of a page (server-side, no CORS/iframe restrictions). */
 export async function fetchRawHtml(url: string): Promise<string> {
-  return fetchText(url, 12000);
+  const cached = cacheGet(rawHtmlCache, url);
+  if (cached !== undefined) return cached;
+  return dedupe(`raw|${url}`, async () => {
+    const html = await fetchText(url, 12000);
+    cacheSet(rawHtmlCache, url, html, RAW_HTML_CACHE_TTL_MS);
+    return html;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -318,35 +402,35 @@ export async function searchWeb(
   const q = query.trim();
   if (!q) return [];
 
+  const google = (l: number) => cachedProviderSearch('google', q, l, '', (fl) => searchGoogle(q, fl));
+  const bing = (l: number) => cachedProviderSearch('bing', q, l, '', (fl) => searchBing(q, fl));
+  const ddg = (l: number) => cachedProviderSearch('ddg', q, l, '', (fl) => searchDuckDuckGo(q, fl));
+  const wiki = (l: number) => cachedProviderSearch('wiki', q, l, lang, (fl) => searchWikipedia(q, fl, lang));
+
   if (engine === 'google') {
-    const r = await searchGoogle(q, limit);
-    return r.length > 0 ? r : await searchBing(q, limit);
+    const r = await google(limit);
+    return r.length > 0 ? r : await bing(limit);
   }
   if (engine === 'bing') {
-    const r = await searchBing(q, limit);
-    return r.length > 0 ? r : await searchWikipedia(q, limit, lang);
+    const r = await bing(limit);
+    return r.length > 0 ? r : await wiki(limit);
   }
   if (engine === 'duckduckgo') {
-    const r = await searchDuckDuckGo(q, limit);
-    return r.length > 0 ? r : await searchWikipedia(q, limit, lang);
+    const r = await ddg(limit);
+    return r.length > 0 ? r : await wiki(limit);
   }
   if (engine === 'wikipedia') {
-    return searchWikipedia(q, limit, lang);
+    return wiki(limit);
   }
 
-  // auto: 优先 Serper.dev（真实 Google 搜索结果），未配置 key 时回退 Bing/DDG/Wikipedia
-  const google = await searchGoogle(q, limit);
-  if (google.length > 0) return google;
+  // auto: 三家并行跑（不再串行等一家超时才试下一家），按 Google > Bing > DDG 优先级取第一份非空结果；
+  // 全空才用 Wikipedia 兜底。最坏耗时从三家之和降到最慢一家。
+  const [g, b, d] = await Promise.all([google(limit), bing(limit), ddg(limit)]);
+  if (g.length > 0) return g;
+  if (b.length > 0) return b.map(result => ({ ...result, source: 'web' as const }));
+  if (d.length > 0) return d.map(result => ({ ...result, source: 'web' as const }));
 
-  // auto: prefer broad search providers for normal queries. Wikipedia is a
-  // fallback for knowledge lookups, not the default result set for every query.
-  const bing = await searchBing(q, limit);
-  if (bing.length > 0) return bing.map(result => ({ ...result, source: 'web' as const }));
-
-  const ddg = await searchDuckDuckGo(q, limit);
-  if (ddg.length > 0) return ddg.map(result => ({ ...result, source: 'web' as const }));
-
-  return (await searchWikipedia(q, limit, lang)).map(result => ({ ...result, source: 'web' as const }));
+  return (await wiki(limit)).map(result => ({ ...result, source: 'web' as const }));
 }
 
 export async function searchWebProviders(
@@ -358,9 +442,9 @@ export async function searchWebProviders(
   if (!q) return [];
 
   const [google, duckDuckGo, bing] = await Promise.all([
-    searchGoogle(q, limit),
-    searchDuckDuckGo(q, limit),
-    searchBing(q, limit)
+    cachedProviderSearch('google', q, limit, '', (fl) => searchGoogle(q, fl)),
+    cachedProviderSearch('ddg', q, limit, '', (fl) => searchDuckDuckGo(q, fl)),
+    cachedProviderSearch('bing', q, limit, '', (fl) => searchBing(q, fl))
   ]);
   const relevantResults = [...google, ...duckDuckGo, ...bing]
     .map(result => ({ ...result, source: 'web' as const }))
@@ -385,7 +469,7 @@ export async function searchWebProviders(
     });
 
   if (relevantResults.length) return relevantResults.slice(0, limit * 3);
-  const wikipedia = await searchWikipedia(q, limit, lang);
+  const wikipedia = await cachedProviderSearch('wiki', q, limit, lang, (fl) => searchWikipedia(q, fl, lang));
   return wikipedia
     .filter(result => {
       const terms = q.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [q.toLocaleLowerCase()];
@@ -416,7 +500,8 @@ export async function searchGoogle(query: string, limit = 10): Promise<SearchRes
         'X-API-KEY': key,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ q, num: Math.min(limit, 20), hl: 'zh-cn', gl: 'cn' })
+      body: JSON.stringify({ q, num: Math.min(limit, 20), hl: 'zh-cn', gl: 'cn' }),
+      signal: AbortSignal.timeout(5000)
     });
 
     if (!res.ok) return [];
@@ -625,7 +710,7 @@ async function searchBing(query: string, limit: number): Promise<SearchResult[]>
   try {
     const html = await fetchText(
       `https://www.bing.com/search?q=${encodeURIComponent(query)}&count=${limit}`,
-      7000
+      SEARCH_PROVIDER_TIMEOUT_MS
     );
 
     const results: SearchResult[] = [];
@@ -671,7 +756,7 @@ async function searchDuckDuckGo(query: string, limit: number): Promise<SearchRes
   try {
     const html = await fetchText(
       `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
-      7000
+      SEARCH_PROVIDER_TIMEOUT_MS
     );
 
     const results: SearchResult[] = [];
@@ -732,19 +817,18 @@ async function searchWikipedia(
     const opensearchUrl = `https://${host}/w/api.php?action=opensearch&search=${encodeURIComponent(
       query
     )}&limit=${limit}&namespace=0&format=json&origin=*`;
-    const json = await fetchText(opensearchUrl, 7000);
+    const json = await fetchText(opensearchUrl, SEARCH_PROVIDER_TIMEOUT_MS);
     const parsed = JSON.parse(json);
     // opensearch shape: [query, [titles], [descriptions], [urls]]
     const titles: string[] = parsed[1] || [];
     const urls: string[] = parsed[3] || [];
 
-    const results: SearchResult[] = [];
-    for (let i = 0; i < titles.length; i++) {
-      if (!titles[i] || !urls[i]) continue;
-      const snippet = await fetchWikipediaExtract(urls[i]);
-      results.push({ title: titles[i], url: urls[i], snippet });
-      if (results.length >= limit) break;
-    }
+    const pairs = titles
+      .map((title, i) => ({ title, url: urls[i] }))
+      .filter((p) => p.title && p.url)
+      .slice(0, limit);
+    const snippets = await Promise.all(pairs.map((p) => fetchWikipediaExtract(p.url)));
+    const results: SearchResult[] = pairs.map((p, i) => ({ title: p.title, url: p.url, snippet: snippets[i] || '' }));
 
     return results;
   } catch {

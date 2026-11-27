@@ -32,9 +32,18 @@ export interface AIStreamResult {
   savedMemories?: Array<{ action: string; summary: string }>;
 }
 
+export interface AIResearchProgress {
+  stage: 'search' | 'results' | 'open' | 'read' | 'done';
+  query?: string;
+  url?: string;
+  title?: string;
+  results?: Array<{ title: string; url: string; snippet?: string }>;
+}
+
 export async function readAIStream(
   response: Response,
-  onDelta: (delta: string) => void
+  onDelta: (delta: string) => void,
+  onProgress?: (progress: AIResearchProgress) => void
 ): Promise<AIStreamResult> {
   if (!response.ok) {
     const data = await response.json().catch(() => null);
@@ -72,6 +81,9 @@ export async function readAIStream(
     if (!line.trim()) return;
     const chunk = JSON.parse(line);
     if (chunk.error) throw new Error(String(chunk.error));
+    if (chunk.progress && typeof chunk.progress === 'object' && typeof chunk.progress.stage === 'string') {
+      onProgress?.(chunk.progress as AIResearchProgress);
+    }
     if (typeof chunk.delta === 'string') onDelta(chunk.delta);
     if (chunk.done) {
       completed = true;
