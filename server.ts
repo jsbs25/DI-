@@ -6528,8 +6528,9 @@ app.get('/api/ai/live-health', async (_req, res) => {
   const ai = getGeminiLiveClient();
   if (!ai) return res.json({ success: false, hasKey: false, models: [] });
   const candidates = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-preview-12-2025'];
-  const results: Array<{ model: string; ok: boolean; error?: string }> = [];
+  const results: Array<{ model: string; ok: boolean; fullOk?: boolean; error?: string; fullError?: string }> = [];
   for (const model of candidates) {
+    const entry: { model: string; ok: boolean; fullOk?: boolean; error?: string; fullError?: string } = { model, ok: false };
     try {
       const session = await ai.live.connect({
         model,
@@ -6537,10 +6538,31 @@ app.get('/api/ai/live-health', async (_req, res) => {
         callbacks: { onopen: () => {}, onmessage: () => {}, onerror: () => {}, onclose: () => {} },
       });
       try { session.close(); } catch {}
-      results.push({ model, ok: true });
+      entry.ok = true;
     } catch (err: any) {
-      results.push({ model, ok: false, error: String(err?.message || err).slice(0, 200) });
+      entry.error = String(err?.message || err).slice(0, 200);
     }
+    // 再用和正式对话一样的完整配置测一次（带工具/语音/转写），排查配置被拒
+    try {
+      const full = await ai.live.connect({
+        model,
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          systemInstruction: '你是 ONE AI，用中文简短回答。',
+          tools: [{ functionDeclarations: [{ name: 'ping', description: 'ping', parameters: { type: 'OBJECT', properties: {} } }] }],
+        } as any,
+        callbacks: { onopen: () => {}, onmessage: () => {}, onerror: () => {}, onclose: () => {} },
+      });
+      try { full.close(); } catch {}
+      entry.fullOk = true;
+    } catch (err: any) {
+      entry.fullOk = false;
+      entry.fullError = String(err?.message || err).slice(0, 200);
+    }
+    results.push(entry);
   }
   return res.json({ success: true, hasKey: true, models: results });
 });
