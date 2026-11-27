@@ -2070,7 +2070,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     const id = setInterval(() => {
       const e = audioClientRef.current?.getEnergies() || { input: 0, output: 0 };
       setEnergySnapshot(e);
-    }, 65);
+    }, 50);
     return () => clearInterval(id);
   }, [voiceActive, hudOpen]);
 

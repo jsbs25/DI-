@@ -1325,7 +1325,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           output: isSpeakingRef.current ? 0.65 : 0,
         });
       }
-    }, 75);
+    }, 50);
     return () => window.clearInterval(id);
   }, [liveVoiceActive]);
 
