@@ -55,15 +55,15 @@ interface DiscoveryStats {
 }
 
 const PLANET_LABELS: Record<string, { label: string; icon: string; color: string }> = {
-  all: { label: '全部星球', icon: '🌌', color: 'from-blue-600 to-indigo-600' },
+  all: { label: '全部分类', icon: '🌌', color: 'from-blue-600 to-indigo-600' },
   sun: { label: '太阳 · AI智能', icon: '☀️', color: 'from-amber-500 to-yellow-600' },
   earth: { label: '地球 · 人类生活', icon: '🌍', color: 'from-blue-600 to-cyan-600' },
-  moon: { label: '月球 · 教育学习', icon: '🌙', color: 'from-slate-400 to-sky-500' },
+  moon: { label: '教育学习', icon: '🌙', color: 'from-slate-400 to-sky-500' },
   jupiter: { label: '木星 · 智能浏览', icon: '🪐', color: 'from-cyan-600 to-teal-600' },
-  saturn: { label: '土星 · 影视影音', icon: '🪐', color: 'from-amber-600 to-orange-600' },
-  mars: { label: '火星 · 软件游戏', icon: '🔴', color: 'from-orange-600 to-red-600' },
+  saturn: { label: '影视影音', icon: '🪐', color: 'from-amber-600 to-orange-600' },
+  mars: { label: '软件游戏', icon: '🔴', color: 'from-orange-600 to-red-600' },
   neptune: { label: '海王星 · 世界图书馆', icon: '🔵', color: 'from-indigo-600 to-blue-700' },
-  venus: { label: '金星 · 音乐艺术', icon: '💖', color: 'from-pink-500 to-rose-600' },
+  venus: { label: '音乐艺术', icon: '💖', color: 'from-pink-500 to-rose-600' },
   mercury: { label: '水星 · 即时资讯', icon: '⚪', color: 'from-teal-600 to-emerald-600' },
   uranus: { label: '天王星 · 开源科研', icon: '🟣', color: 'from-violet-600 to-purple-600' }
 };
@@ -589,7 +589,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">归属星球</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">所属分类</label>
                   <select
                     value={addPlanet}
                     onChange={e => setAddPlanet(e.target.value)}
@@ -597,12 +597,12 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                   >
                     <option value="sun">☀️ 太阳 (AI与智能工具)</option>
                     <option value="earth">🌍 地球 (现实生活服务)</option>
-                    <option value="moon">🌙 月球 (教育与语言学习)</option>
+                    <option value="moon">📚 教育与语言学习</option>
                     <option value="jupiter">🪐 木星 (全球互联网与浏览器)</option>
-                    <option value="saturn">🪐 土星 (影视影音文化)</option>
-                    <option value="mars">🔴 火星 (软件与游戏应用)</option>
+                    <option value="saturn">🎬 影视影音文化</option>
+                    <option value="mars">🎮 软件与游戏应用</option>
                     <option value="neptune">🔵 海王星 (世界数字图书馆)</option>
-                    <option value="venus">💖 金星 (艺术与音乐创作)</option>
+                    <option value="venus">🎵 艺术与音乐创作</option>
                     <option value="mercury">⚪ 水星 (即时资讯与宏观数据)</option>
                     <option value="uranus">🟣 天王星 (开源项目与科研)</option>
                   </select>

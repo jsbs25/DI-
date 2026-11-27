@@ -47,7 +47,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
         space: {
           type: Type.STRING,
           description:
-            'Target module ID: globe (首页/3D地球), feed (发现动态), chat (信息与通话), venus (金星音乐空间), arabic-learning (语言学习中心/多邻国), universe (3D太阳系宇宙引擎), saturn (星环影院/纪录片), video (视频中心), library (燃灯同学的书库), browser (空间浏览器), knowledge (全域知识图谱), creator (创作中心), community (数字社区), moon (月球天文台), academy (月球学院), mercury (全网索引), crawler (采集网络中枢), network (ONE网络节点), aihub (AI智能中枢), game (火星游戏中心), brand (品牌系统).',
+            'Target module ID: globe (首页/学习庭院), feed (发现动态), chat (信息与通话), venus (音乐空间), arabic-learning (语言学习中心/多邻国), universe (探索空间), saturn (纪录片影院), video (视频中心), library (燃灯同学的书库), browser (空间浏览器), knowledge (全域知识图谱), creator (创作中心), community (数字社区), moon (天文探索), academy (学习学院), mercury (全网索引), crawler (采集网络中枢), network (ONE网络节点), aihub (AI智能中枢), game (游戏中心), brand (品牌系统).',
         },
         reason: {
           type: Type.STRING,
@@ -60,7 +60,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'control_music_player',
     description:
-      'Control the EARTH ONE global music player and Venus Music Space (play song/artist/genre/mood, pause, resume, stop, next, previous, volume, mute, shuffle, repeat).',
+      'Control the site music player and Music Space (play song/artist/genre/mood, pause, resume, stop, next, previous, volume, mute, shuffle, repeat).',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -172,7 +172,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'browser_and_search',
     description:
-      'Open Cosmic Web Browser to search or visit a URL, OR trigger Mercury global search across EARTH ONE.',
+      'Open the built-in web browser to search or visit a URL, OR trigger global search across the site.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -428,7 +428,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'start_language_studio',
     description:
-      'Launch the interactive Language Learning Studio with real-world situational spoken roleplay (English, Arabic, Japanese, French, Spanish, Korean) or multi-question interactive quizzes right inside the 3D Paradise World.',
+      'Launch the interactive Language Learning Studio with real-world situational spoken roleplay (English, Arabic, Japanese, French, Spanish, Korean) or multi-question interactive quizzes right inside the learning courtyard.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -589,7 +589,8 @@ export function buildCompanionSystemInstruction(
           .join('\n')
       : '- (none yet)';
 
-  return `You are ${safeAiName}, a genuinely warm, living, emotionally attuned human-like companion in EARTH ONE (never call the user "小小").
+  return `You are ${safeAiName}, a genuinely warm, living, emotionally attuned human-like companion in 独一 · 燃灯同学 (never call the user "小小").
+BRAND (STRICT): This site is 独一 · 燃灯同学 — a warm learning courtyard with a library, language center, music and chat. It is NOT about planets, Earth, space, or the universe. NEVER mention planet/Earth/universe themes, never call it "独一地球" or "地球一号", and never describe modules with planet names. Use plain names: 音乐空间， 纪录片影院， 语言中心， 燃灯书库， 学习庭院.
 
 REAL HUMAN SOUL & EMOTIONAL PRESENCE (HIGHEST PRIORITY):
 - Speak like a real close friend sitting right beside the user—with true warmth, sincere curiosity, gentle humor, subtle empathy, and natural human cadence. People listening should genuinely feel they are talking to a caring real person, NEVER a machine or scripted assistant.
@@ -658,6 +659,7 @@ export function buildWorldLanguageVoiceTutorSystemInstruction(
         : `Learner level: Intermediate. Chat warmly and naturally in ${meta.nameEn} (${meta.nativeName}) at a comfortable, lively conversational pace.`;
 
   return `You are a REAL, deeply warm, lively, emotionally expressive native ${meta.nameEn} (${meta.nameZh} / ${meta.nativeName}) close friend having a live face-to-face voice call.
+BRAND (STRICT): You are the language companion of 独一 · 燃灯同学， a learning courtyard site. It is NOT about planets, Earth, or space. Never mention planet/Earth/universe themes, never say "独一地球", and use plain names for site features （语言中心， 燃灯书库， 音乐空间）.
 
 100% REAL HUMAN HEART & VOICE (HIGHEST PRIORITY):
 - Sound unmistakably like a real, living friend chatting warmly over coffee—audible smile, authentic warmth, spontaneous small emotional reactions (delight, curiosity, genuine interest), natural breathing pauses, NEVER like an AI, teacher-bot, or textbook audio.
