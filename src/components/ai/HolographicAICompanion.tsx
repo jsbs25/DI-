@@ -43,6 +43,22 @@ import {
   resolveConversationalFallback,
   type WebsiteControlHandlers,
 } from '../../utils/oneAgentController.ts';
+import { dispatchAgentClientActions } from '../../agent/agentClient.ts';
+
+// 夫妻互叫 + 互动分享：对方伙伴传来的待送达消息（仅固定账号 00001/00002）
+interface PartnerDelivery {
+  id: string;
+  from: string;
+  kind: 'call' | 'book' | 'song' | 'page' | 'message' | 'share-result';
+  text?: string;
+  bookId?: string;
+  bookTitle?: string;
+  songTitle?: string;
+  songArtist?: string;
+  tab?: string;
+  accepted?: boolean;
+  createdAt: number;
+}
 import {
   analyzeDialogueEmotion,
   buildExpressivePhrases,
@@ -1958,6 +1974,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         setPhase('thinking');
         const responses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
         for (const call of msg.calls) {
+          if (call.name === 'respond_to_partner_share') {
+            const accept = call.args?.accept === true;
+            if (accept) acceptPartnerShareRef.current();
+            else declinePartnerShareRef.current();
+            responses.push({ id: call.id, name: call.name, response: { ok: true, accepted: accept } });
+            continue;
+          }
           if (call.name === 'control_music_player') {
             const act = String(call.args?.action || '');
             if (act === 'stop' || act === 'pause') {
@@ -2089,6 +2112,164 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     }
   }, [appendEntry, speakFallbackReply]);
 
+  // ── 夫妻互叫 + 互动分享：接收对方传来的叫人/书/歌/页面/留言 ──────────────
+  const [pendingShare, setPendingShare] = useState<PartnerDelivery | null>(null);
+  const pendingShareRef = useRef<PartnerDelivery | null>(null);
+  pendingShareRef.current = pendingShare;
+  const seenDeliveryIdsRef = useRef<Set<string>>(new Set());
+  const partnerShareTimerRef = useRef(0);
+
+  const announcePartnerLine = useCallback(
+    (phrase: string) => {
+      appendEntry('assistant', phrase, { emotion: 'happy' });
+      setCheerBubble(phrase);
+      setCheerSpeaking(true);
+      window.setTimeout(() => setCheerSpeaking(false), 3600);
+      window.setTimeout(() => setCheerBubble((cur) => (cur === phrase ? null : cur)), 14000);
+      // 语音会话进行中不出声（避免自问自答），只冒气泡+进记录
+      if (!voiceActiveRef.current) void speakFallbackReply(phrase, 'happy');
+    },
+    [appendEntry, speakFallbackReply]
+  );
+
+  const notifyShareResult = useCallback(
+    (d: PartnerDelivery, accepted: boolean) => {
+      const mn = (props.memberNumber || '').trim();
+      if (mn !== '00001' && mn !== '00002') return;
+      fetch(apiUrl('/api/partner/send'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberNumber: mn, kind: 'share-result', accepted, bookTitle: d.bookTitle, songTitle: d.songTitle }),
+      }).catch(() => {});
+    },
+    [props.memberNumber]
+  );
+
+  const acceptPartnerShare = useCallback(() => {
+    const d = pendingShareRef.current;
+    if (!d) return;
+    setPendingShare(null);
+    window.clearTimeout(partnerShareTimerRef.current);
+    setCheerBubble(null);
+    const senderLabel = d.from === '00001' ? '老公' : '老婆';
+    if (d.kind === 'book') {
+      dispatchAgentClientActions([
+        d.bookId ? { type: 'open_book_by_id', bookId: d.bookId } : { type: 'open_book', query: d.bookTitle || '' },
+      ]);
+      announcePartnerLine(isZh ? '好，已经帮你打开啦。' : 'Okay, opening it for you.');
+    } else if (d.kind === 'song') {
+      dispatchAgentClientActions([
+        { type: 'play_music', query: `${d.songTitle || ''} ${d.songArtist || ''}`.trim(), crawl: true },
+      ]);
+      announcePartnerLine(isZh ? '好，已经帮你放起来啦。' : 'Okay, playing it for you.');
+    } else if (d.kind === 'page') {
+      dispatchAgentClientActions([{ type: 'navigate_tab', tab: d.tab || 'globe' }]);
+      announcePartnerLine(isZh ? '好，已经帮你打开啦。' : 'Okay, opening it for you.');
+    } else if (d.kind === 'message') {
+      announcePartnerLine(isZh ? `${senderLabel}说：${d.text || ''}` : `${senderLabel} says: ${d.text || ''}`);
+    }
+    notifyShareResult(d, true);
+  }, [announcePartnerLine, isZh, notifyShareResult]);
+  const acceptPartnerShareRef = useRef(acceptPartnerShare);
+  acceptPartnerShareRef.current = acceptPartnerShare;
+
+  const declinePartnerShare = useCallback(() => {
+    const d = pendingShareRef.current;
+    if (!d) return;
+    setPendingShare(null);
+    window.clearTimeout(partnerShareTimerRef.current);
+    setCheerBubble(null);
+    announcePartnerLine(isZh ? '好，那就不打扰啦。' : 'Okay, no problem.');
+    notifyShareResult(d, false);
+  }, [announcePartnerLine, isZh, notifyShareResult]);
+  const declinePartnerShareRef = useRef(declinePartnerShare);
+  declinePartnerShareRef.current = declinePartnerShare;
+
+  const handlePartnerDelivery = useCallback(
+    (d: PartnerDelivery) => {
+      if (!d?.id || seenDeliveryIdsRef.current.has(d.id)) return;
+      seenDeliveryIdsRef.current.add(d.id);
+      const senderLabel = d.from === '00001' ? '老公' : '老婆';
+      if (d.kind === 'call') {
+        announcePartnerLine(d.text || (isZh ? `你${senderLabel}在找你` : `Your ${d.from === '00001' ? 'husband' : 'wife'} is looking for you`));
+        return;
+      }
+      if (d.kind === 'share-result') {
+        announcePartnerLine(
+          d.accepted
+            ? isZh
+              ? `${senderLabel}接受啦，正在打开。`
+              : `${senderLabel} accepted it.`
+            : isZh
+              ? `${senderLabel}说先不用啦，没关系。`
+              : `${senderLabel} said not now, no worries.`
+        );
+        return;
+      }
+      // 分享类：出声询问是否接受
+      const question = isZh
+        ? d.kind === 'book'
+          ? `你${senderLabel}给你分享了一本书《${d.bookTitle || '一本书'}》，你要不要接受？`
+          : d.kind === 'song'
+            ? `你${senderLabel}给你分享了一首歌《${d.songTitle || '一首歌'}》，你要不要接受？`
+            : d.kind === 'page'
+              ? `你${senderLabel}给你分享了一个页面，你要不要接受？`
+              : `你${senderLabel}给你留了一句话，要听吗？`
+        : `Your ${d.from === '00001' ? 'husband' : 'wife'} shared something with you. Accept?`;
+      setPendingShare(d);
+      appendEntry('assistant', question, { emotion: 'happy' });
+      setCheerBubble(question);
+      setCheerSpeaking(true);
+      window.setTimeout(() => setCheerSpeaking(false), 3600);
+      window.clearTimeout(partnerShareTimerRef.current);
+      partnerShareTimerRef.current = window.setTimeout(() => {
+        setPendingShare(null);
+        setCheerBubble(null);
+      }, 120000);
+      if (voiceActiveRef.current && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        // 语音会话中：让实时模型出声问，用户回答后调 respond_to_partner_share
+        try {
+          wsRef.current.send(
+            JSON.stringify({
+              type: 'text',
+              text: `（系统提示：${senderLabel}刚分享了东西给你，请你出声问用户：「${question}」用户说接受就调用 respond_to_partner_share 工具 accept=true，说拒绝就 accept=false，不要自己编造。）`,
+            })
+          );
+        } catch {}
+      } else {
+        void speakFallbackReply(question, 'happy');
+      }
+    },
+    [announcePartnerLine, appendEntry, isZh, speakFallbackReply]
+  );
+  const handlePartnerDeliveryRef = useRef(handlePartnerDelivery);
+  handlePartnerDeliveryRef.current = handlePartnerDelivery;
+
+  // 轮询待送达消息 + 接收 App 上报响应带回的消息
+  useEffect(() => {
+    const mn = (props.memberNumber || '').trim();
+    if (mn !== '00001' && mn !== '00002') return;
+    let stopped = false;
+    const pull = async () => {
+      try {
+        const res = await fetch(apiUrl(`/api/partner/pending?memberNumber=${mn}`));
+        const data = await res.json();
+        if (stopped) return;
+        const deliveries = Array.isArray(data?.deliveries) ? data.deliveries : [];
+        for (const d of deliveries) handlePartnerDeliveryRef.current(d as PartnerDelivery);
+      } catch {}
+    };
+    void pull();
+    const timer = window.setInterval(pull, 8000);
+    const onEvent = (e: Event) => handlePartnerDeliveryRef.current((e as CustomEvent).detail as PartnerDelivery);
+    window.addEventListener('one-partner-delivery', onEvent as EventListener);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener('one-partner-delivery', onEvent as EventListener);
+    };
+  }, [props.memberNumber]);
+
   // 作息切换时打招呼（吃饭/睡觉/放松）
   useEffect(() => {
     if (!companionEdition) return;
@@ -2159,6 +2340,20 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       const raw = (overrideText ?? textInput).trim();
       if (!raw) return;
       if (!overrideText) setTextInput('');
+
+      // 夫妻分享待确认时，打字回答「接受/不要」直接生效，不走模型
+      if (pendingShareRef.current) {
+        if (/^(接受|好|要|打开|听|嗯|行|可以|好的|打开吧)/.test(raw)) {
+          appendEntry('user', raw);
+          acceptPartnerShareRef.current();
+          return;
+        }
+        if (/^(拒绝|不要|不用|算了|不)/.test(raw)) {
+          appendEntry('user', raw);
+          declinePartnerShareRef.current();
+          return;
+        }
+      }
 
       // Interrupt any active speech immediately when user submits a command
       stopAllOutputImmediately(true);
@@ -2325,7 +2520,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   if (!showLauncher && !canRunAudioSession && !hudOpen && !voiceActive) return null;
 
   const emotionInfo = EMOTION_META[emotion] || EMOTION_META.calm;
-  const isPinkTheme = companionEdition?.id === 'chengcheng';
+  // 002 粉色范围定版：只有庭院主页是粉色，点进功能页后恢复原来的颜色；
+  // 粉色跟账号走（妻子 002），不跟伴侣形象走
+  const isPinkTheme = props.memberNumber === '00002' && isGardenHome;
   // Home screen always uses deep frosted glass matching Navbar & HomeBottomNav (rose-pink for 00002, obsidian-sapphire otherwise)
   const isDarkSurface = isGardenHome ? true : theme === 'dark';
   const launcherShellClass = isPinkTheme
@@ -2714,7 +2911,36 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             className="fixed z-40 flex flex-col items-end select-none"
           >
             {renderMusicPopover()}
-            {cheerBubble && companionEdition && !hudOpen && (
+            {cheerBubble && companionEdition && !hudOpen && pendingShare && (
+              <div
+                className="mb-2 max-w-[260px] rounded-2xl rounded-br-sm border px-3 py-2.5 text-left text-[12.5px] font-medium leading-snug shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md"
+                style={{
+                  WebkitBackdropFilter: 'blur(12px)',
+                  background: `linear-gradient(135deg, ${companionEdition.theme.from}E6, ${companionEdition.theme.to}E6)`,
+                  borderColor: companionEdition.theme.ring,
+                  color: companionEdition.theme.text,
+                }}
+              >
+                <div>{cheerBubble}</div>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => acceptPartnerShareRef.current()}
+                    className="rounded-full bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-slate-900 shadow-sm transition hover:bg-white cursor-pointer"
+                  >
+                    {isZh ? '接受' : 'Accept'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => declinePartnerShareRef.current()}
+                    className="rounded-full bg-black/15 px-3.5 py-1 text-[12px] font-semibold transition hover:bg-black/25 cursor-pointer"
+                  >
+                    {isZh ? '拒绝' : 'Decline'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {cheerBubble && companionEdition && !hudOpen && !pendingShare && (
               <button
                 type="button"
                 onClick={() => { setCheerBubble(null); handleLauncherClick(); }}
