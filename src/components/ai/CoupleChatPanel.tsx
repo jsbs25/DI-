@@ -170,7 +170,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
 
         {/* 视频画面：对方大窗 + 自己小窗（静音预览） */}
         {callPhase !== 'idle' && callPhase !== 'ringing' && (voice.videoOn || voice.remoteVideoOn) && (
-          <div className="relative mb-2 overflow-hidden rounded-2xl bg-black aspect-[4/3]">
+          <div className="relative mb-2 overflow-hidden rounded-2xl bg-black aspect-[16/9]">
             {voice.remoteVideoOn ? (
               <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
             ) : (

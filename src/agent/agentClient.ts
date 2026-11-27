@@ -13,6 +13,7 @@ import {
   stopSteadyVoice,
   unlockSteadyVoiceAudio,
 } from '../utils/steadyVoicePlayer.ts';
+import { startCoupleVoiceCall } from '../components/ai/coupleVoiceCall.ts';
 
 export interface LearningAgentAction {
   seq: number;
@@ -108,6 +109,10 @@ export function dispatchAgentClientActions(actions: Array<Record<string, unknown
           conversationId: typeof act.conversationId === 'string' ? act.conversationId : undefined,
           targetUserId: typeof act.targetUserId === 'string' ? act.targetUserId : undefined,
         });
+        break;
+      case 'couple_call':
+        // 夫妻定制款真拨号：走全局通话引擎，对方任何页面弹接/不接
+        void startCoupleVoiceCall(act.video === true);
         break;
       case 'open_auth':
         registeredHandlers.onOpenAuth?.();
