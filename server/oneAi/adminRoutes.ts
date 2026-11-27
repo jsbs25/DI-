@@ -6,6 +6,12 @@ import { validateExternalAiBaseUrl } from './crypto.ts';
 import { isOneAiAdmin, requireAdminMiddleware } from './quotaAndSecurity.ts';
 import { autoActivateReadyEndpoints, probeAndVerifyEndpoint, runGlobalModelDiscovery } from './discovery.ts';
 import { runObjectiveBenchmark } from './evaluator.ts';
+import {
+  listEvalSuiteMeta,
+  runEvalSuite,
+  type EvalChatFn,
+  type EvalSuiteResult,
+} from './evalSuite.ts';
 import { oneAiRouter } from './router.ts';
 import { createSelfDevRouter } from './selfDevRoutes.ts';
 
@@ -372,6 +378,112 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
       ledger: oneAiDb.listRecentLedger(80),
       adminAudit: oneAiDb.listAdminAuditLogs(60),
     });
+  });
+
+  // ---- 系统评测套件（前置步：评测基线） ----
+  // 经 loopback 走真实 /api/ai/chat 管线对"系统"跑，不改现有链路；结果存 ai_model_evaluations。
+  let evalSuiteRunning = false;
+
+  const buildLoopbackChatFn = (): EvalChatFn => {
+    const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+    return async ({ prompt, sessionId, profileKey }) => {
+      const started = Date.now();
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/ai/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, sessionId, profileKey, stream: false }),
+          signal: AbortSignal.timeout(95_000),
+        });
+        const data: any = await res.json().catch(() => ({}));
+        const text = String(data?.reply || data?.message?.content || '');
+        return {
+          text,
+          latencyMs: Date.now() - started,
+          httpStatus: res.status,
+          error: res.ok ? undefined : String(data?.error || `HTTP ${res.status}`),
+        };
+      } catch (err: any) {
+        return { text: '', latencyMs: Date.now() - started, error: err?.message || String(err) };
+      }
+    };
+  };
+
+  const summarizeSystemRun = (rec: { id: string; suiteVersion: string; systemVersion?: string; overallScore: number; avgTtftMs: number; passedCases: number; totalCases: number; runAt: string; reportJson: string }) => {
+    let categoryScores: any = null;
+    let toolSuccessRate: number | null = null;
+    let memoryHitRate: number | null = null;
+    try {
+      const parsed = JSON.parse(rec.reportJson);
+      categoryScores = parsed.categoryScores || null;
+      toolSuccessRate = typeof parsed.toolSuccessRate === 'number' ? parsed.toolSuccessRate : null;
+      memoryHitRate = typeof parsed.memoryHitRate === 'number' ? parsed.memoryHitRate : null;
+    } catch {}
+    return {
+      id: rec.id,
+      suiteVersion: rec.suiteVersion,
+      systemVersion: rec.systemVersion || '',
+      overallScore: rec.overallScore,
+      avgLatencyMs: rec.avgTtftMs,
+      passedCases: rec.passedCases,
+      totalCases: rec.totalCases,
+      runAt: rec.runAt,
+      categoryScores,
+      toolSuccessRate,
+      memoryHitRate,
+    };
+  };
+
+  router.get('/eval-suite', (_req, res) => {
+    const runs = oneAiDb.listSystemEvaluations(20).map(summarizeSystemRun);
+    res.json({ success: true, meta: listEvalSuiteMeta(), runs, running: evalSuiteRunning });
+  });
+
+  router.get('/eval-suite/runs/:id', (req, res) => {
+    const rec = oneAiDb.listSystemEvaluations(50).find((r) => r.id === req.params.id);
+    if (!rec) return res.status(404).json({ success: false, error: '评测记录不存在' });
+    let detail: any = null;
+    try {
+      detail = JSON.parse(rec.reportJson);
+    } catch {}
+    res.json({ success: true, run: summarizeSystemRun(rec), detail });
+  });
+
+  router.post('/eval-suite/run', async (req, res) => {
+    const admin: User = (req as any).__oneAiAdmin;
+    if (evalSuiteRunning) {
+      return res.status(409).json({ success: false, error: '评测正在运行中，请等本轮跑完。' });
+    }
+    evalSuiteRunning = true;
+    const runStartedAt = new Date().toISOString();
+    try {
+      const systemVersion = req.body?.systemVersion ? String(req.body.systemVersion).slice(0, 64) : '';
+      const result: EvalSuiteResult = await runEvalSuite(buildLoopbackChatFn(), {
+        systemVersion,
+        delayMs: 1500,
+      });
+      const record = oneAiDb.recordSystemEvaluation(result);
+      // 跑后核对账本：本轮窗口内付费调用必须为 0
+      const paidCalls = oneAiDb
+        .listRecentLedger(300)
+        .filter((e) => e.createdAt >= runStartedAt && e.estimatedCostUsd > 0).length;
+      oneAiDb.recordAdminAudit(admin.id, 'run_eval_suite', record.id, {
+        overallScore: result.overallScore,
+        passedCases: result.passedCases,
+        runCases: result.runCases,
+        paidCalls,
+      });
+      res.json({
+        success: true,
+        run: summarizeSystemRun(record),
+        paidCalls,
+        results: result.results,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || '评测运行失败' });
+    } finally {
+      evalSuiteRunning = false;
+    }
   });
 
   router.use('/self-dev', createSelfDevRouter());
