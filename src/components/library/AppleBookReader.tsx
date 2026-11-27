@@ -36,6 +36,8 @@ import {
 import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, Language } from '../../types/index.ts';
 import { isRtlLanguage } from './bookEmbedUrl.ts';
 import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
+import { ReadingCompanion } from './ReadingCompanion.tsx';
+import type { CompanionEdition } from '../ai/companionEditions.ts';
 import {
   PrecisionTranslationPanel,
   type PrecisionPageTranslationState,
@@ -611,6 +613,7 @@ export interface AppleBookReaderProps {
     detail?: ReadingProgressDetail
   ) => void;
   onAnnotationsChange?: (annotations: BookAnnotation[]) => void;
+  companionEdition?: CompanionEdition;
 }
 
 export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
@@ -629,6 +632,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   onSessionExitSummary,
   onSaveProgress,
   onAnnotationsChange,
+  companionEdition,
 }) => {
   const isZh = lang === 'zh';
   const [prefs, setPrefs] = useState<AppleReaderPrefs>(loadPrefs);
@@ -1733,9 +1737,32 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     onAnnotationsChange?.(next);
   };
 
+  // 阅读器打开时伙伴改坐书页上，悬浮入口先藏起来（关阅读器恢复）
+  useEffect(() => {
+    window.dispatchEvent(new Event('one-reader-open'));
+    return () => {
+      window.dispatchEvent(new Event('one-reader-close'));
+    };
+  }, []);
+
   const handleAiExplain = async () => {
     const passage = selectedText.trim() || leftPage?.paragraphs[0] || activeChapter.title;
     if (!passage) return;
+    await runAiExplain(passage);
+  };
+
+  // 点书页上坐着的伙伴：分析当前这一页（整页正文）
+  const handleAnalyzeCurrentPage = async () => {
+    const pageText = [...(leftPage?.paragraphs || []), ...(rightPage?.paragraphs || [])]
+      .join('\n\n')
+      .trim()
+      .slice(0, 4000);
+    const passage = pageText || leftPage?.paragraphs[0] || activeChapter.title;
+    if (!passage) return;
+    await runAiExplain(passage);
+  };
+
+  const runAiExplain = async (passage: string) => {
     setAiOpen(true);
     setAiLoading(true);
     setAiAnswer(null);
@@ -5115,6 +5142,16 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           </div>
         </div>
       </footer>
+
+      {/* 伙伴坐在书页上边缘：点它分析当前这一页 */}
+      {companionEdition && (
+        <ReadingCompanion
+          edition={companionEdition}
+          lang={lang}
+          busy={aiLoading}
+          onAnalyze={() => void handleAnalyzeCurrentPage()}
+        />
+      )}
     </div>
   );
 };

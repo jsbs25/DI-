@@ -48,7 +48,7 @@ import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, Boo
 import { EpubReader } from './EpubReader.tsx';
 import { AppleBookReader, type ReadingProgressDetail } from './AppleBookReader.tsx';
 
-import { getCompanionEdition } from '../ai/companionEditions.ts';
+import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 import { PdfDocumentViewer } from '../browser/PdfDocumentViewer.tsx';
 import { CleanReadingProse, stripReadingSymbols } from './CleanReadingProse.tsx';
 import { getBookEmbedUrl, getBookPdfUrl, isRtlLanguage } from './bookEmbedUrl.ts';
@@ -4600,7 +4600,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ===================================================================== */}
       {/* APPLE BOOKS FULL-SCREEN READER                                       */}
       {/* ===================================================================== */}
-      {/* 伴侣只有一个（悬浮 AI 里的那个）：读书时他在悬浮入口坐着用笔记本电脑陪学，这里不放第二个 */}
+      {/* 伴侣只有一个：打开书时他改坐书页上边缘陪读（点他分析这一页），悬浮入口同时藏起来 */}
       {readingBook && activeChapter && (
         <AppleBookReader
           key={`apple_reader_${readerSessionId}`}
@@ -4648,6 +4648,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             }
           }}
           onAnnotationsChange={setAnnotations}
+          companionEdition={
+            getCompanionEdition(currentUser?.memberNumber) ??
+            getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })())
+          }
         />
       )}
 
