@@ -491,6 +491,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     return companionEdition?.voiceName || 'Kore';
   });
 
+  // 切换伙伴（奶团/胖达/晓晓/成成）时，实时对话声音跟着换成该伙伴的声音
+  const lastEditionIdRef = useRef<string | null>(companionEdition?.id ?? null);
+  useEffect(() => {
+    const id = companionEdition?.id ?? null;
+    if (id && id !== lastEditionIdRef.current) {
+      lastEditionIdRef.current = id;
+      if (companionEdition?.voiceName) setVoiceName(companionEdition.voiceName);
+    }
+  }, [companionEdition]);
+
   const [textInput, setTextInput] = useState('');
   const [isSendingText, setIsSendingText] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
