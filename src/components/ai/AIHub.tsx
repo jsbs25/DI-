@@ -1429,7 +1429,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   return (
     <div
-      className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[520px] flex-col bg-[#ffffff] text-[#111827]"
+      className="flex h-full min-h-0 flex-col bg-[#ffffff] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[#111827]"
       style={{
         ['--color-one-bg' as string]: '#ffffff',
         ['--color-one-surface' as string]: '#f7f7f9',
@@ -1594,6 +1594,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 </div>
               )}
             </div>
+
+            {onBack && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (liveVoiceActive) stopHubLiveVoice();
+                  window.dispatchEvent(new Event('one-close-live-companion'));
+                  onBack();
+                }}
+                aria-label={isZh ? '返回主页' : 'Back to home'}
+                className="absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#111827] shadow-[0_6px_22px_rgba(15,23,42,0.09)] ring-1 ring-black/[0.04] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer sm:top-8"
+              >
+                <X className="h-[18px] w-[18px]" strokeWidth={2} />
+              </button>
+            )}
 
             {/* Centered Living Avatar + Overlapping Pure-White Name Pill (Clickable for Live Voice) */}
             <button

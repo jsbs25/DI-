@@ -351,7 +351,7 @@ export default function App() {
     };
   }, []);
 
-  const isViewportWorkspace = ['chat'].includes(currentTab);
+  const isViewportWorkspace = ['chat', 'aihub'].includes(currentTab);
   const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'saturn', 'venus', 'mercury', 'moon', 'academy', 'library', 'arabic-learning', 'knowledge', 'network', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
   useEffect(() => { initWebVitalsMonitor(); }, []);
@@ -804,7 +804,7 @@ export default function App() {
     );
   }
 
-  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'globe';
+  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'globe' && currentTab !== 'aihub';
   // 庭院主页自带底部导航（HomeBottomNav，中间是活 AI），主页时不再叠加全局 MobileTabBar，避免手机上出现两个导航栏
   // 导航只留在主界面（庭院自带导航）；功能页内不再显示底部导航，避免挡住内容，靠左上角返回键回主页
   const showMobileTabBar = false;
@@ -824,7 +824,7 @@ export default function App() {
       />
 
       <div className={showDesktopSidebar ? 'lg:pl-[72px]' : ''}>
-      {currentTab !== 'library' && (
+      {currentTab !== 'library' && currentTab !== 'aihub' && (
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
@@ -1051,7 +1051,7 @@ export default function App() {
           onIncomingAlert={handleIncomingAlert}
           onUnreadSummaryChange={setUnreadSummary}
         />
-        {currentTab === 'aihub' && <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} /></div>}
+        {currentTab === 'aihub' && <div className="h-full w-full max-w-full bg-[#ffffff] text-[#111827]"><AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} /></div>}
         <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}>
           <div className="min-h-[100dvh] w-full max-w-full pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
             <DigitalLibrary
@@ -1276,7 +1276,7 @@ export default function App() {
 
       <OfflineIndicator lang={lang} />
       </div>
-      {currentTab !== 'globe' && !isBossSession && (
+      {currentTab !== 'globe' && currentTab !== 'aihub' && !isBossSession && (
         <button
           type="button"
           onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
