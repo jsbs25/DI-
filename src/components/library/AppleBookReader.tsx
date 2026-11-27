@@ -687,6 +687,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   const [aiOpen, setAiOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
+  const [companionQuestion, setCompanionQuestion] = useState('');
   const [aiCitation, setAiCitation] = useState<BookAnnotation['citation'] | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
@@ -1753,14 +1754,54 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   };
 
   // 点书页上坐着的伙伴：分析当前这一页（整页正文）
-  const handleAnalyzeCurrentPage = async () => {
-    const pageText = [...(leftPage?.paragraphs || []), ...(rightPage?.paragraphs || [])]
+  const currentPageText = () =>
+    [...(leftPage?.paragraphs || []), ...(rightPage?.paragraphs || [])]
       .join('\n\n')
       .trim()
       .slice(0, 4000);
-    const passage = pageText || leftPage?.paragraphs[0] || activeChapter.title;
+
+  const handleAnalyzeCurrentPage = async () => {
+    const passage = currentPageText() || leftPage?.paragraphs[0] || activeChapter.title;
     if (!passage) return;
     await runAiExplain(passage);
+  };
+
+  // 问伙伴：拿着当前这一页的内容，直接向伙伴提问（走 deep-explain 的 question 参数）
+  const handleAskCompanion = async () => {
+    const question = companionQuestion.trim();
+    if (!question || aiLoading) return;
+    const passage = currentPageText() || (activeChapter.content || '').slice(0, 4000) || activeChapter.title;
+    setAiOpen(true);
+    setAiLoading(true);
+    setAiAnswer(null);
+    setAiCitation(null);
+    try {
+      const res = await fetch('/api/library/ai/deep-explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookId: book.id,
+          title: `${book.title} · ${activeChapter.title}`,
+          chapterTitle: activeChapter.title,
+          chapterIndex,
+          passage,
+          question,
+          pageNumber: spreadLeftIdx + 1,
+          lang: isZh ? 'zh' : 'en',
+        }),
+      });
+      const data = await res.json();
+      if (data?.success && data.explanation) {
+        setAiAnswer(data.explanation);
+        setCompanionQuestion('');
+      } else {
+        setAiAnswer(data?.error || (isZh ? '暂时没能回答，请稍后再试。' : 'Could not answer right now.'));
+      }
+    } catch {
+      setAiAnswer(isZh ? '网络暂时波动，请稍后重试。' : 'Network error, please retry.');
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   const runAiExplain = async (passage: string) => {
@@ -4357,6 +4398,88 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             </div>
           )}
 
+          {/* 陪读伙伴独立面板：点书页上的伙伴分析/提问时，结果在这里直接显示（不依赖选中文字） */}
+          {aiOpen && !selectedText && (
+            <div
+              className="absolute bottom-5 left-1/2 z-40 w-[min(94vw,510px)] -translate-x-1/2 rounded-2xl p-3 shadow-2xl backdrop-blur-2xl"
+              style={{
+                backgroundColor: theme.popoverBg,
+                border: `1px solid ${theme.border}`,
+                color: theme.ink,
+              }}
+            >
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: theme.accent }}>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{isZh ? 'AI 伴读解读' : 'AI Reading Companion'}</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  {aiAnswer && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveHighlight(activeHighlightColor, noteDraft || 'AI 伴读笔记', aiAnswer)}
+                      className="text-[11px] font-medium underline cursor-pointer"
+                      style={{ color: theme.accent }}
+                    >
+                      {isZh ? '存入笔记' : 'Save to Notes'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setAiOpen(false)}
+                    aria-label={isZh ? '关闭' : 'Close'}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg cursor-pointer opacity-60 hover:opacity-100"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-56 overflow-y-auto text-xs leading-relaxed">
+                {aiLoading ? (
+                  <div className="py-2 opacity-75">{isZh ? '伙伴正在精读这一页…' : 'Reading this page for you…'}</div>
+                ) : aiAnswer ? (
+                  <CleanReadingProse text={aiAnswer} compact mutedColor={theme.muted} accentColor={theme.accent} />
+                ) : (
+                  <div className="py-2 opacity-75">
+                    {isZh ? '想问这一页的什么？打字问我，或者点伙伴选「分析这一页」。' : 'Ask me anything about this page.'}
+                  </div>
+                )}
+                {aiCitation?.sourceUrl && (
+                  <a
+                    href={aiCitation.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-2 inline-flex items-center gap-1 text-[10px] opacity-75 hover:opacity-100"
+                  >
+                    <span>{aiCitation.location}</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+              <div className="mt-2 flex items-center gap-1.5">
+                <input
+                  value={companionQuestion}
+                  onChange={(e) => setCompanionQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleAskCompanion();
+                  }}
+                  placeholder={isZh ? '问伙伴这一页的问题…' : 'Ask about this page…'}
+                  className="min-w-0 flex-1 rounded-xl px-3 py-2 text-base outline-none"
+                  style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}`, color: theme.ink }}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleAskCompanion()}
+                  disabled={aiLoading || !companionQuestion.trim()}
+                  className="shrink-0 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer transition hover:opacity-85 disabled:opacity-40"
+                  style={{ backgroundColor: theme.accent, color: '#041225' }}
+                >
+                  {isZh ? '问伙伴' : 'Ask'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Tap-Any-Word Floating AI Dictionary Card (Frosted Glass) */}
           {lookupWord && (
             <div
@@ -5144,13 +5267,17 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         </div>
       </footer>
 
-      {/* 伙伴坐在书页上边缘：点它分析当前这一页 */}
+      {/* 伙伴坐在书页上边缘：点它弹出真功能菜单（分析/朗读/翻译/问伙伴） */}
       {companionEdition && (
         <ReadingCompanion
           edition={companionEdition}
           lang={lang}
           busy={aiLoading}
+          speaking={isSpeaking}
           onAnalyze={() => void handleAnalyzeCurrentPage()}
+          onReadAloud={() => void handleToggleReadAloud()}
+          onTranslatePage={() => setPrecisionTranslateActive(true)}
+          onAsk={() => setAiOpen(true)}
         />
       )}
     </div>
