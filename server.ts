@@ -3825,7 +3825,8 @@ app.post('/api/calls/:id/token', async (req, res) => {
   const user = requireSessionUser(req, res); if (!user) return;
   const call = getCallById(store, req.params.id);
   if (!call || !(call.participantIds || []).includes(user.id)) return res.status(404).json({ success: false, error: 'Call not found' });
-  const tok = await issueMediaToken(call, user.id, { store, allowWebRtcFallback: req.body?.transport !== 'livekit' });
+  const forceProvider = req.body?.forceProvider === 'webrtc' || req.body?.forceProvider === 'livekit' ? req.body.forceProvider : undefined;
+  const tok = await issueMediaToken(call, user.id, { store, allowWebRtcFallback: req.body?.transport !== 'livekit', forceProvider });
   if (!tok.ok) return res.status(tok.blocked ? 503 : 403).json({ success: false, ...tok });
   res.json({ success: true, ...tok });
 });

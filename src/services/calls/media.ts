@@ -7,7 +7,8 @@ import {
   type RemoteTrack,
   type RemoteTrackPublication,
   type Participant,
-  createLocalTracks,
+  createLocalAudioTrack,
+  createLocalVideoTrack,
   VideoPresets,
   type LocalTrack,
 } from 'livekit-client';
@@ -132,7 +133,7 @@ export function setPreferredClarityMode(mode: CallClarityMode): void {
 }
 
 function buildHdAudioConstraints(deviceId?: string): MediaTrackConstraints {
-  return {
+  const constraints: MediaTrackConstraints = {
     ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
     echoCancellation: true,
     noiseSuppression: true,
@@ -141,6 +142,42 @@ function buildHdAudioConstraints(deviceId?: string): MediaTrackConstraints {
     sampleSize: { ideal: 16 },
     channelCount: { ideal: 1 },
   };
+  // voiceIsolation：Chrome 桌面端更强的语音隔离降噪（治通话杂音），不支持的浏览器自动忽略
+  (constraints as any).voiceIsolation = true;
+  return constraints;
+}
+
+/**
+ * 采集后校验回声消除/降噪/自动增益是否真的生效（部分浏览器/设备会静默忽略约束，
+ * 表面开了、实际没开 → 通话杂音重）。没生效的用 applyConstraints 重申一次。
+ * 返回实际生效值摘要，供诊断展示。
+ */
+function verifyAndRepairAudioTrack(track: MediaStreamTrack | null): { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean; sampleRate?: number } | null {
+  if (!track || typeof track.getSettings !== 'function') return null;
+  try {
+    const s: any = track.getSettings();
+    const needsRepair = s.echoCancellation === false || s.noiseSuppression === false || s.autoGainControl === false;
+    if (needsRepair && typeof track.applyConstraints === 'function') {
+      void track.applyConstraints(buildHdAudioConstraints(typeof s.deviceId === 'string' ? s.deviceId : undefined)).catch(() => {});
+    }
+    return {
+      echoCancellation: typeof s.echoCancellation === 'boolean' ? s.echoCancellation : undefined,
+      noiseSuppression: typeof s.noiseSuppression === 'boolean' ? s.noiseSuppression : undefined,
+      autoGainControl: typeof s.autoGainControl === 'boolean' ? s.autoGainControl : undefined,
+      sampleRate: typeof s.sampleRate === 'number' ? s.sampleRate : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 弱网时把接收端抖动缓冲调大（200–300ms），减少断续/杂音感；正常时恢复默认（null）。 */
+function applyJitterBufferTarget(receiver: any, weakNetwork: boolean) {
+  if (!receiver || !('jitterBufferTarget' in receiver)) return;
+  try {
+    const target = weakNetwork ? 250 : null;
+    if (receiver.jitterBufferTarget !== target) receiver.jitterBufferTarget = target;
+  } catch {}
 }
 
 function buildHdVideoConstraints(
@@ -405,12 +442,17 @@ export interface CallAudioDiagnostics {
   qualityLimitationReason?: string;
   bitrateTier?: 'ultra' | 'high' | 'medium' | 'low';
   iceTransportPolicy?: RTCIceTransportPolicy;
+  // 本地音频轨实际生效的语音处理（getSettings 校验结果），用于诊断杂音问题
+  audioProcessing?: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean; sampleRate?: number };
 }
 
 export interface CallMediaState {
   phase: CallMediaPhase;
   roomName?: string;
   error?: string;
+  // 麦克风采集失败原因（权限被拒/无设备/被占用）。与通用 error 分开，界面据此显示
+  // 「只能收听，请允许麦克风权限」的明确提示，且不被「重连中」横幅盖住。
+  micError?: string;
   reason?: string;
   canPlaybackAudio: boolean;
   connectionQuality?: string;
@@ -703,6 +745,9 @@ export class LiveKitCallSession implements ICallMediaSession {
   private prevInVideoBytes = 0;
   private prevStatsAt = 0;
   private deviceChangeHandler: (() => void) | null = null;
+  // 弱网自动暂停视频发布（保音频）标记；网络恢复后自动恢复，不动用户手动开关状态
+  private autoPausedVideo = false;
+  private audioProcessing: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean; sampleRate?: number } | null = null;
 
   getState() { return this.state; }
   getRoom() { return this.room; }
@@ -810,6 +855,20 @@ export class LiveKitCallSession implements ICallMediaSession {
       const camPub = room.localParticipant?.getTrackPublication?.(Track.Source.Camera);
       const micPub = room.localParticipant?.getTrackPublication?.(Track.Source.Microphone);
       hasLocalAudio = !!micPub?.track && !micPub?.isMuted;
+
+      // 弱网时调大远端音频抖动缓冲，减少断续感；正常时恢复默认
+      const weakNow = !!this.state.weakNetwork;
+      const remotes: any[] = Array.from(room.remoteParticipants?.values?.() || []);
+      for (const rp of remotes) {
+        const audioPubs: any[] = Array.from(rp.audioTrackPublications?.values?.() || []);
+        for (const pub of audioPubs) {
+          applyJitterBufferTarget(pub?.track?.receiver, weakNow);
+        }
+      }
+      // 本地音频轨降噪生效状态（采集时已校验；轨被替换/重申请时这里兜底刷新一次）
+      if (!this.audioProcessing && micPub?.track?.mediaStreamTrack) {
+        this.audioProcessing = verifyAndRepairAudioTrack(micPub.track.mediaStreamTrack);
+      }
 
       const pcs: RTCPeerConnection[] = [];
       const engine = room.engine;
@@ -926,6 +985,7 @@ export class LiveKitCallSession implements ICallMediaSession {
         videoRecvFps,
         videoCodec: videoCodec || 'H264',
         qualityLimitationReason: qualityLimitationReason || 'none',
+        audioProcessing: this.audioProcessing || undefined,
       },
     });
   }
@@ -969,6 +1029,8 @@ export class LiveKitCallSession implements ICallMediaSession {
         autoGainControl: true,
         sampleRate: 48000,
         channelCount: 1,
+        // Chrome 桌面端语音隔离降噪（治杂音），不支持的浏览器自动忽略
+        ...({ voiceIsolation: true } as any),
       },
       videoCaptureDefaults: {
         resolution: mapLiveKitPresetResolution(this.videoQuality),
@@ -1007,10 +1069,13 @@ export class LiveKitCallSession implements ICallMediaSession {
       .on(RoomEvent.ConnectionQualityChanged, (quality: any, participant: any) => {
         if (participant?.isLocal || participant?.identity === room.localParticipant?.identity) {
           const q = String(quality || '').toLowerCase();
+          const weak = q === 'poor' || q === 'lost';
           this.emit({
             connectionQuality: q || 'good',
-            weakNetwork: q === 'poor' || q === 'lost',
+            weakNetwork: weak,
           });
+          // 弱网音频优先：连接质量 poor/lost 时自动暂停摄像头视频发布保语音，恢复后自动续上
+          void this.applyWeakNetworkVideoPolicy(room, weak);
         }
         this.refreshParticipants();
       })
@@ -1032,42 +1097,53 @@ export class LiveKitCallSession implements ICallMediaSession {
 
     try {
       this.emit({ phase: 'connecting' });
-      await room.connect(opts.url || '', opts.token || '', { autoSubscribe: true });
+      // 带上服务端下发的 ICE 列表（含免费 TURN）作中继兜底：SFU 内置 TURN 未开或 UDP 被挡时，
+      // 媒体通道仍可走 TURN 中继建连，不再无限「媒体重连中」
+      await room.connect(opts.url || '', opts.token || '', {
+        autoSubscribe: true,
+        rtcConfig: { iceServers: opts.iceServers?.length ? opts.iceServers : DEFAULT_STUN_SERVERS },
+      });
       this.emit({ phase: room.state === ConnectionState.Connected ? 'connected' : 'connecting', canPlaybackAudio: room.canPlaybackAudio });
 
       const wantAudio = opts.initialMicEnabled !== false;
       const wantVideo = opts.kind === 'video' ? (opts.initialCameraEnabled !== false) : false;
-      try {
-        if (wantAudio || wantVideo) {
-          let tracks: LocalTrack[];
-          const lkAudioOpts = wantAudio
-            ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
-            : false;
-          const lkVideoOpts = wantVideo
-            ? { facingMode: 'user' as const, resolution: mapLiveKitPresetResolution(this.videoQuality) }
-            : false;
+      // 音频/视频分开采集：麦克风被拒不再拖垮视频和入会，失败只记 micError 继续（有视频发视频，都没有就只收听）
+      if (wantAudio) {
+        try {
+          const audioTrack = await createLocalAudioTrack({
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            sampleRate: 48000,
+            channelCount: 1,
+            ...({ voiceIsolation: true } as any),
+          });
+          applyAudioTrackSpeechHint(audioTrack.mediaStreamTrack);
+          this.audioProcessing = verifyAndRepairAudioTrack(audioTrack.mediaStreamTrack);
+          await room.localParticipant.publishTrack(audioTrack);
+        } catch (e: any) {
+          this.emit({ micError: friendlyMediaError(e) });
+        }
+      }
+      if (wantVideo) {
+        try {
+          let videoTrack: LocalTrack;
           try {
-            tracks = await createLocalTracks({
-              audio: lkAudioOpts,
-              video: lkVideoOpts,
+            videoTrack = await createLocalVideoTrack({
+              facingMode: 'user' as const,
+              resolution: mapLiveKitPresetResolution(this.videoQuality),
             });
           } catch {
-            tracks = await createLocalTracks({
-              audio: lkAudioOpts,
-              video: wantVideo ? { facingMode: 'user' as const, resolution: VideoPresets.h720.resolution } : false,
+            videoTrack = await createLocalVideoTrack({
+              facingMode: 'user' as const,
+              resolution: VideoPresets.h720.resolution,
             });
           }
-          for (const t of tracks) {
-            if (t.kind === Track.Kind.Video) {
-              applyVideoTrackDetailHint(t.mediaStreamTrack, 'motion');
-            } else if (t.kind === Track.Kind.Audio) {
-              applyAudioTrackSpeechHint(t.mediaStreamTrack);
-            }
-            await room.localParticipant.publishTrack(t);
-          }
+          applyVideoTrackDetailHint(videoTrack.mediaStreamTrack, 'motion');
+          await room.localParticipant.publishTrack(videoTrack);
+        } catch (e: any) {
+          this.emit({ error: friendlyMediaError(e) });
         }
-      } catch (e: any) {
-        this.emit({ error: friendlyMediaError(e) });
       }
       try { await room.startAudio(); } catch {}
       await this.refreshDeviceLists();
@@ -1078,6 +1154,29 @@ export class LiveKitCallSession implements ICallMediaSession {
       this.emit({ phase: 'failed', error: friendlyMediaError(e) });
       throw e;
     }
+  }
+
+  /**
+   * 弱网音频优先（LiveKit 路径）：连接质量 poor/lost 时暂停摄像头轨发布（mute，不卸载），
+   * 把带宽让给音频；质量恢复 good/excellent 后自动恢复。屏幕共享不暂停。
+   * 只在用户原本开着摄像头时动作，用户手动关的不会被自动打开。
+   */
+  private async applyWeakNetworkVideoPolicy(room: Room, weak: boolean) {
+    try {
+      const lp: any = room.localParticipant;
+      const pub = lp.getTrackPublication ? lp.getTrackPublication(Track.Source.Camera) : null;
+      const track: any = pub?.track;
+      if (!track) return;
+      if (weak && !this.autoPausedVideo && !track.isMuted) {
+        this.autoPausedVideo = true;
+        await track.mute();
+        this.refreshParticipants();
+      } else if (!weak && this.autoPausedVideo) {
+        this.autoPausedVideo = false;
+        await track.unmute();
+        this.refreshParticipants();
+      }
+    } catch {}
   }
 
   private async applyLiveKitVideoParams() {
@@ -1116,7 +1215,21 @@ export class LiveKitCallSession implements ICallMediaSession {
 
   async setMicrophoneEnabled(enabled: boolean) {
     const room = this.room; if (!room) return;
-    try { await room.localParticipant.setMicrophoneEnabled(enabled); } catch (e: any) { this.emit({ error: friendlyMediaError(e) }); }
+    try {
+      await room.localParticipant.setMicrophoneEnabled(enabled);
+      if (enabled) {
+        // 重新申请成功：清掉权限错误，并校验降噪/回声消除是否真生效
+        const pub: any = room.localParticipant.getTrackPublication?.(Track.Source.Microphone);
+        const mt: MediaStreamTrack | undefined = pub?.track?.mediaStreamTrack;
+        if (mt) {
+          applyAudioTrackSpeechHint(mt);
+          this.audioProcessing = verifyAndRepairAudioTrack(mt);
+        }
+        this.emit({ micError: undefined });
+      }
+    } catch (e: any) {
+      this.emit(enabled ? { micError: friendlyMediaError(e) } : { error: friendlyMediaError(e) });
+    }
     this.refreshParticipants();
   }
 
@@ -1389,6 +1502,9 @@ export class WebRTCCallSession implements ICallMediaSession {
   private lastConnectedPollAt = 0;
   private deviceChangeHandler: (() => void) | null = null;
   private onlineHandler: (() => void) | null = null;
+  // 极端弱网自动暂停摄像头保音频标记；网络恢复后自动恢复
+  private autoPausedVideo = false;
+  private audioProcessing: { echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean; sampleRate?: number } | null = null;
 
   getState() { return this.state; }
 
@@ -1489,8 +1605,10 @@ export class WebRTCCallSession implements ICallMediaSession {
           if (this.localAudioTrack) {
             this.localAudioTrack.enabled = this.micEnabled;
             applyAudioTrackSpeechHint(this.localAudioTrack);
+            this.audioProcessing = verifyAndRepairAudioTrack(this.localAudioTrack);
           }
         } catch (audioErr: any) {
+          this.emit({ micError: friendlyMediaError(audioErr) });
           if (!wantVideo) throw audioErr;
         }
       }
@@ -1998,6 +2116,25 @@ export class WebRTCCallSession implements ICallMediaSession {
       cpuOrBwLimited;
     const weakNetwork = severeLoss || moderateLoss;
 
+    // 弱网时调大远端音频抖动缓冲，减少断续/杂音感；正常时恢复默认
+    for (const entry of this.peers.values()) {
+      try {
+        for (const receiver of entry.pc.getReceivers()) {
+          if (receiver.track?.kind === 'audio') applyJitterBufferTarget(receiver, weakNetwork);
+        }
+      } catch {}
+    }
+    // 极端弱网（持续严重丢包）自动暂停摄像头保音频；网络恢复后自动恢复（屏幕共享不动）
+    if (this.localVideoTrack && !this.screenShareEnabled) {
+      if (severeLoss && this.badNetStreak >= 2 && !this.autoPausedVideo && this.cameraEnabled) {
+        this.autoPausedVideo = true;
+        this.localVideoTrack.enabled = false;
+      } else if (!weakNetwork && this.autoPausedVideo) {
+        this.autoPausedVideo = false;
+        this.localVideoTrack.enabled = this.cameraEnabled;
+      }
+    }
+
     if (this.cameraEnabled || this.screenShareEnabled || this.opts?.kind === 'video') {
       if (severeLoss) {
         this.badNetStreak += 1;
@@ -2086,6 +2223,7 @@ export class WebRTCCallSession implements ICallMediaSession {
         qualityLimitationReason: qualityLimitationReason || 'none',
         bitrateTier: this.bitrateTier,
         iceTransportPolicy: this.iceTransportPolicy,
+        audioProcessing: this.audioProcessing || undefined,
       },
     });
   }
@@ -2497,11 +2635,14 @@ export class WebRTCCallSession implements ICallMediaSession {
         const t = s.getAudioTracks()[0] || null;
         if (t) {
           this.localAudioTrack = t;
+          applyAudioTrackSpeechHint(t);
+          this.audioProcessing = verifyAndRepairAudioTrack(t);
+          this.emit({ micError: undefined });
           this.startAudioCaptureAndMonitor();
           await this.replaceAudioTrackOnPeers(t);
         }
       } catch (e: any) {
-        this.emit({ error: friendlyMediaError(e) });
+        this.emit({ micError: friendlyMediaError(e) });
       }
     }
     if (this.localAudioTrack) this.localAudioTrack.enabled = enabled;

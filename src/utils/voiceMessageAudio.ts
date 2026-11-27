@@ -223,9 +223,13 @@ export async function startClearVoiceRecorder(options?: {
         try { stream.getTracks().forEach((t) => t.stop()); } catch {}
       };
 
+      // 幂等：重复调用 stopAndFinalize 返回同一个 Promise，避免双触发产生两份录音/两次上传
+      let finalizePromise: Promise<{ file: File; durationSec: number } | null> | null = null;
       return {
         cancel: cleanupPcm,
-        stopAndFinalize: async () => {
+        stopAndFinalize: () => {
+          if (!finalizePromise) {
+            finalizePromise = (async () => {
           // Wait briefly so the tail end of the final word finishes entering ScriptProcessor
           await new Promise((r) => setTimeout(r, TAIL_PRESERVE_MS));
           const nativeRate = ctx.sampleRate || 48000;
@@ -245,6 +249,9 @@ export async function startClearVoiceRecorder(options?: {
           const durationSec = Math.max(1, Math.round(enhanced.length / TARGET_SAMPLE_RATE));
           const file = new File([wavBuffer], `voice-${Date.now()}.wav`, { type: 'audio/wav' });
           return { file, durationSec };
+            })();
+          }
+          return finalizePromise;
         },
       };
     } catch {
@@ -278,9 +285,13 @@ export async function startClearVoiceRecorder(options?: {
     try { stream.getTracks().forEach((t) => t.stop()); } catch {}
   };
 
+  // 幂等：重复调用返回同一个 Promise，避免双触发产生两次上传
+  let finalizePromise: Promise<{ file: File; durationSec: number } | null> | null = null;
   return {
     cancel: cleanupMr,
-    stopAndFinalize: async () => {
+    stopAndFinalize: () => {
+      if (!finalizePromise) {
+        finalizePromise = (async () => {
       await new Promise((r) => setTimeout(r, TAIL_PRESERVE_MS));
       try {
         rec.requestData();
@@ -304,6 +315,9 @@ export async function startClearVoiceRecorder(options?: {
       const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime });
       return { file, durationSec };
+        })();
+      }
+      return finalizePromise;
     },
   };
 }
