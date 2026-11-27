@@ -1,5 +1,5 @@
 // 定制款 AI 伴侣（限量两份，绑定会员编号，其他会员没有）
-// No.1（会员编号 00001，用户本人）= 晓晓；No.2（会员编号 00002，用户妻子）= 成成。
+// No.1（会员编号 00001，用户本人）= 成成（小男孩）；No.2（会员编号 00002，用户妻子）= 晓晓（小女孩）。
 // 形象用设计图（用户确认的调皮版），以 base64 文本存放并以 data URL 内嵌；
 // 活体动画（呼吸/蹦跳/走路摇晃/说话弹跳）在 CompanionAvatar 里，换装图在 companionLife 里懒加载。
 import xiaoxiaoB64 from '../../assets/companions/xiaoxiao.b64.txt?raw';
@@ -98,8 +98,8 @@ export interface CompanionEdition {
 export const COMPANION_EDITIONS: CompanionEdition[] = [
   {
     id: 'xiaoxiao',
-    editionNo: 1,
-    memberNumber: '00001',
+    editionNo: 2,
+    memberNumber: '00002',
     name: '晓晓',
     nameEn: 'Xiaoxiao',
     taglineZh: '沙金色头发的小女孩，陪你读书学语言',
@@ -163,8 +163,8 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
   },
   {
     id: 'chengcheng',
-    editionNo: 2,
-    memberNumber: '00002',
+    editionNo: 1,
+    memberNumber: '00001',
     name: '成成',
     nameEn: 'Chengcheng',
     taglineZh: '胖胖的小男孩，陪你打卡、听音乐、玩游戏',
@@ -232,7 +232,7 @@ export function getCompanionEdition(
   memberNumber?: string | null,
   _isBoss?: boolean,
 ): CompanionEdition | null {
-  // Boss 不占编号、没有定制款；定制款只属于固定账号 00001（晓晓）与 00002（成成）。
+  // Boss 不占编号、没有定制款；定制款只属于固定账号 00001（成成）与 00002（晓晓）。
   const normalized = (memberNumber || '').trim();
   if (!normalized) return null;
   return COMPANION_EDITIONS.find((e) => e.memberNumber === normalized) || null;
