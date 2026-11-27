@@ -19,6 +19,9 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
   useEffect(() => {
     const el = remoteVideoRef.current;
     if (el) {
+      // 命令式再设一次 muted：React 的 muted 属性在部分浏览器上不落到元素属性，
+      // 对方流里带音频轨道时 iOS 会因自动播放策略拒绝 play()，画面就黑屏。
+      el.muted = true;
       el.srcObject = getCoupleRemoteStream();
       void el.play().catch(() => {});
     }
@@ -27,6 +30,7 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
   useEffect(() => {
     const el = localVideoRef.current;
     if (el) {
+      el.muted = true;
       el.srcObject = getCoupleLocalPreviewStream();
       void el.play().catch(() => {});
     }

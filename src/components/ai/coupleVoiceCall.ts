@@ -132,6 +132,7 @@ let localVideoTrack: MediaStreamTrack | null = null;
 let localPreviewStream: MediaStream | null = null;
 let remoteMediaStream: MediaStream | null = null;
 let videoSender: RTCRtpSender | null = null;
+let videoTransceiver: RTCRtpTransceiver | null = null;
 let remoteAudio: HTMLAudioElement | null = null;
 let callId = '';
 let isCaller = false;
@@ -251,6 +252,7 @@ function cleanupCall(): void {
   localPreviewStream = null;
   remoteMediaStream = null;
   videoSender = null;
+  videoTransceiver = null;
   if (remoteAudio) remoteAudio.srcObject = null;
   callId = '';
   isCaller = false;
@@ -392,6 +394,7 @@ function createPeer(asCaller: boolean): RTCPeerConnection {
     // 预协商视频通道：之后开/关摄像头只换轨道，不用重新协商
     const vt = peer.addTransceiver('video', { direction: 'sendrecv' });
     preferH264(vt);
+    videoTransceiver = vt;
     videoSender = vt.sender;
     if (localVideoTrack) {
       void videoSender.replaceTrack(localVideoTrack).then(() => tuneVideoSender(videoSender)).catch(() => {});
@@ -400,13 +403,23 @@ function createPeer(asCaller: boolean): RTCPeerConnection {
   return peer;
 }
 
-/** 被叫：从远端 offer 建立的 transceiver 里找到视频发送端，之后开摄像头直接换轨道。 */
-function captureVideoSender(peer: RTCPeerConnection): void {
+/** 被叫：从远端 offer 建立的 transceiver 里找到视频发送端，之后开摄像头直接换轨道。
+ *  关键：远端 offer 建出的 transceiver 方向默认是 recvonly，replaceTrack 不会改方向，
+ *  不显式改成 sendrecv 的话 answer 会把视频协商成 recvonly —— 被叫永远发不出画面，
+ *  主叫那边只能看到「等对方开摄像头」。所以必须先改方向、再等换轨道完成，最后才能 createAnswer。 */
+async function captureVideoSender(peer: RTCPeerConnection): Promise<void> {
   const vt = peer.getTransceivers().find((t) => t.receiver.track?.kind === 'video');
   preferH264(vt);
+  videoTransceiver = vt || null;
   videoSender = vt?.sender || null;
+  if (vt) {
+    try { vt.direction = 'sendrecv'; } catch {}
+  }
   if (videoSender && localVideoTrack) {
-    void videoSender.replaceTrack(localVideoTrack).then(() => tuneVideoSender(videoSender)).catch(() => {});
+    try {
+      await videoSender.replaceTrack(localVideoTrack);
+      tuneVideoSender(videoSender);
+    } catch {}
   }
 }
 
@@ -435,7 +448,7 @@ async function applyReOffer(offerJson: string): Promise<void> {
   try {
     await pc.setRemoteDescription(JSON.parse(offerJson) as RTCSessionDescriptionInit);
     remoteDescSet = true;
-    captureVideoSender(pc);
+    await captureVideoSender(pc);
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     await post('/api/partner/call/answer', { answer: JSON.stringify(pc.localDescription) });
@@ -588,6 +601,10 @@ export async function startCoupleVoiceCall(withVideo = false): Promise<void> {
   emit({ phase: 'calling', isCaller: true });
   announceCallActive();
   try {
+    // 等摄像头轨道真正挂到发送端再生成 offer，避免竞态下 offer 里视频方向不对
+    if (videoSender && localVideoTrack) {
+      try { await videoSender.replaceTrack(localVideoTrack); } catch {}
+    }
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
     const res = await post('/api/partner/call/start', { offer: JSON.stringify(peer.localDescription), withVideo });
@@ -646,7 +663,7 @@ export async function answerCoupleVoiceCall(): Promise<void> {
   try {
     await peer.setRemoteDescription(incomingOffer);
     remoteDescSet = true;
-    captureVideoSender(peer);
+    await captureVideoSender(peer);
     const answer = await peer.createAnswer();
     await peer.setLocalDescription(answer);
     await post('/api/partner/call/answer', { answer: JSON.stringify(peer.localDescription) });
@@ -711,6 +728,10 @@ export async function toggleCoupleCamera(): Promise<void> {
       }
     }
     if (!track) throw new Error('no-video-track');
+    // 保险：确保视频通道方向是双向的（被叫侧默认 recvonly 时只换轨道发不出画面）
+    if (videoTransceiver) {
+      try { videoTransceiver.direction = 'sendrecv'; } catch {}
+    }
     await videoSender.replaceTrack(track);
     tuneVideoSender(videoSender);
     attachLocalVideoTrack(track);
