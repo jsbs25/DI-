@@ -21,6 +21,7 @@ export default defineConfig(() => {
                 'favicon.svg',
                 'apple-touch-icon.png',
                 'earth-one-icon.png',
+                'earth-one-symbol.png',
                 'earth-one-cover.jpg',
               ],
               manifest: {

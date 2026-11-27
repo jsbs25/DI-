@@ -475,113 +475,22 @@ export interface BrandMarkProps {
 }
 
 export const BrandMark: React.FC<BrandMarkProps> = ({
-  concept,
-  mode = 'dark',
   lockup = 'symbol',
   size = 128,
-  micro = false,
-  showGrid = false,
   className = ''
 }) => {
-  const palette = getPaletteForMode(mode);
-
-  if (lockup === 'symbol') {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 128 128"
-        xmlns="http://www.w3.org/2000/svg"
-        className={className}
-        role="img"
-        aria-label={`独一 ONE — ${concept} brand symbol`}
-      >
-        {showGrid && (
-          <g stroke={palette.grid} strokeWidth="0.7" fill="none">
-            <rect x="16" y="16" width="96" height="96" strokeDasharray="3 3" />
-            <circle cx="64" cy="64" r="42.5" strokeDasharray="2 2" />
-            <circle cx="64" cy="64" r="24" strokeDasharray="2 2" />
-            <line x1="64" y1="6" x2="64" y2="122" />
-            <line x1="6" y1="64" x2="122" y2="64" />
-            <line x1="12" y1="12" x2="116" y2="116" strokeDasharray="3 3" />
-            <line x1="116" y1="12" x2="12" y2="116" strokeDasharray="3 3" />
-          </g>
-        )}
-        {renderSymbolPrimitives(concept, palette, micro)}
-      </svg>
-    );
-  }
-
-  if (lockup === 'en') {
-    return (
-      <svg
-        width={Math.round(size * 2.6)}
-        height={size}
-        viewBox="0 0 260 100"
-        xmlns="http://www.w3.org/2000/svg"
-        className={className}
-        role="img"
-        aria-label="ONE wordmark"
-      >
-        {renderOneWordmarkPaths(palette.primary, 40, 22, 1.28)}
-      </svg>
-    );
-  }
-
-  if (lockup === 'zh') {
-    return (
-      <svg
-        width={Math.round(size * 2.2)}
-        height={size}
-        viewBox="0 0 220 100"
-        xmlns="http://www.w3.org/2000/svg"
-        className={className}
-        role="img"
-        aria-label="独一 中文品牌字标"
-      >
-        {renderDuyiWordmarkPaths(palette.primary, 44, 20, 1.38)}
-      </svg>
-    );
-  }
-
-  if (lockup === 'full-vertical') {
-    return (
-      <svg
-        width={Math.round(size * 1.35)}
-        height={Math.round(size * 1.5)}
-        viewBox="0 0 240 268"
-        xmlns="http://www.w3.org/2000/svg"
-        className={className}
-        role="img"
-        aria-label={`独一 ONE — ${concept} vertical lockup`}
-      >
-        <g transform="translate(56, 16)">
-          {renderSymbolPrimitives(concept, palette, false)}
-        </g>
-        {renderDuyiWordmarkPaths(palette.primary, 75, 162, 0.96)}
-        {renderOneWordmarkPaths(palette.secondary, 69, 218, 0.76)}
-      </svg>
-    );
-  }
-
-  // full-horizontal
+  // 全站 logo 已统一为用户定版的新 logo（缎带圆环 + 1 + One），旧概念图不再使用。
+  const isSymbol = lockup === 'symbol';
   return (
-    <svg
-      width={Math.round(size * 3.4)}
+    <img
+      src={isSymbol ? '/earth-one-symbol.png?v=one2' : '/earth-one-icon.png?v=one2'}
+      alt="ONE 独一 · 燃灯同学"
+      width={size}
       height={size}
-      viewBox="0 0 440 128"
-      xmlns="http://www.w3.org/2000/svg"
       className={className}
-      role="img"
-      aria-label={`独一 ONE — ${concept} horizontal lockup`}
-    >
-      <g transform="translate(8, 0)">
-        {renderSymbolPrimitives(concept, palette, false)}
-      </g>
-      <line x1="158" y1="36" x2="158" y2="92" stroke={palette.secondary} strokeOpacity="0.28" strokeWidth="1.5" />
-      {renderDuyiWordmarkPaths(palette.primary, 178, 40, 1.05)}
-      {renderOneWordmarkPaths(palette.secondary, 294, 42, 0.92)}
-    </svg>
+      style={{ objectFit: 'contain', borderRadius: isSymbol ? '22%' : undefined }}
+      draggable={false}
+    />
   );
 };
 
