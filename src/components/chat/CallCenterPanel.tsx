@@ -602,7 +602,13 @@ export const CallCenterPanel: React.FC<CallCenterPanelProps> = ({
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="relative shrink-0">
-                  <img src={contact.avatar} alt={contact.displayName} className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-white/10" />
+                  {contact.avatar ? (
+                    <img src={contact.avatar} alt={contact.displayName} className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-white/10" />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-sm font-semibold text-slate-500">
+                      {(contact.displayName || '?').slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
                   {contact.isOnline && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-950" />}
                 </div>
                 <div className="min-w-0">

@@ -2827,7 +2827,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {integrations.map(it => (
                 <div key={it.id} className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/50 p-2 text-[11px]">
                   <div className="flex items-center justify-between gap-2"><span className="font-medium text-[var(--color-one-text)]">{it.name}</span>
-                    {it.id==='google' ? <button onClick={connectGoogle} className="px-2.5 py-1 rounded-lg bg-sky-500 text-white font-medium cursor-pointer">Google</button>
+                    {it.id==='google' ? <button onClick={connectGoogle} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-sky-500 text-white cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'Google':'未配置'}</button>
                     : it.id==='wechat' ? <button onClick={connectWechat} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-sky-500 text-white cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'微信登录':'未配置'}</button>
                     : <span className="text-[11px] text-[var(--color-one-text-dim)]">{it.status}</span>}
                   </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MessageCircle, Phone, Video, Users, X, ArrowUpRight } from 'lucide-react';
 import type { Conversation, Language, User } from '../../types/index.ts';
+import { apiUrl } from '../../apiBase.ts';
 
 interface FloatingCommWidgetProps {
   lang: Language;
@@ -72,10 +73,17 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
   }, [open]);
 
   // Fetch real friend presence when opened
+  // 注意：服务端好友接口是 /api/messenger/friends（旧的 /api/friends 不存在，
+  // 会被 SPA 兜底返回 HTML，json 解析失败后好友列表永远为空）。
   useEffect(() => {
     if (!open || !currentUser) return;
     let cancelled = false;
-    fetch('/api/friends')
+    let tkn = '';
+    try { tkn = localStorage.getItem('earth_one_token') || ''; } catch {}
+    fetch(apiUrl('/api/messenger/friends'), {
+      credentials: 'include',
+      headers: tkn ? { Authorization: `Bearer ${tkn}` } : undefined,
+    })
       .then((r) => r.json())
       .then((d) => {
         if (!cancelled && Array.isArray(d?.friends)) {
