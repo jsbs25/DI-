@@ -20,6 +20,8 @@ export interface CoupleCallSnapshot {
   partnerLabel: string;
   videoOn: boolean;
   remoteVideoOn: boolean;
+  /** 来电是视频电话（主叫拨视频时为 true），被叫接听时自动打开自己的摄像头。 */
+  incomingVideo: boolean;
   mediaVersion: number;
 }
 
@@ -102,7 +104,7 @@ function announceCallActive(): void {
 
 let snapshot: CoupleCallSnapshot = {
   phase: 'idle', isCaller: false, muted: false, seconds: 0, note: '', partnerLabel: '',
-  videoOn: false, remoteVideoOn: false, mediaVersion: 0,
+  videoOn: false, remoteVideoOn: false, incomingVideo: false, mediaVersion: 0,
 };
 const listeners = new Set<() => void>();
 
@@ -259,7 +261,7 @@ function cleanupCall(): void {
   remoteDescSet = false;
   pendingCandidates = [];
   restartAttempted = false;
-  emit({ phase: 'idle', isCaller: false, muted: false, seconds: 0, videoOn: false, remoteVideoOn: false, mediaVersion: snapshot.mediaVersion + 1 });
+  emit({ phase: 'idle', isCaller: false, muted: false, seconds: 0, videoOn: false, remoteVideoOn: false, incomingVideo: false, mediaVersion: snapshot.mediaVersion + 1 });
 }
 
 function micErrorNote(err: unknown): string {
@@ -444,6 +446,7 @@ async function applyReOffer(offerJson: string): Promise<void> {
 interface CallStateView {
   callId: string;
   caller: string;
+  withVideo?: boolean;
   status: string;
   offer: string | null;
   offerVersion: number;
@@ -497,7 +500,7 @@ async function pollOnce(): Promise<void> {
       .filter(Boolean) as RTCIceCandidateInit[];
     lastSeq = view.lastSeq;
     if (incomingOffer) {
-      emit({ phase: 'ringing', isCaller: false });
+      emit({ phase: 'ringing', isCaller: false, incomingVideo: view.withVideo === true });
       setNote('');
       startRingAlert();
     }
@@ -587,7 +590,7 @@ export async function startCoupleVoiceCall(withVideo = false): Promise<void> {
   try {
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
-    const res = await post('/api/partner/call/start', { offer: JSON.stringify(peer.localDescription) });
+    const res = await post('/api/partner/call/start', { offer: JSON.stringify(peer.localDescription), withVideo });
     if (Array.isArray(res?.iceServers) && res.iceServers.length) iceServersCache = res.iceServers as RTCIceServer[];
     if (!res?.success) {
       cleanupCall();
@@ -624,14 +627,17 @@ export async function answerCoupleVoiceCall(): Promise<void> {
   unlockAudio();
   stopRingAlert();
   let stream: MediaStream;
+  let videoTrack: MediaStreamTrack | null;
   try {
-    ({ stream } = await getMicAndMaybeCamera(false));
+    // 对方拨的是视频电话就连摄像头一起开，接通后两边都能看到对方；摄像头被拒自动退纯语音
+    ({ stream, videoTrack } = await getMicAndMaybeCamera(snapshot.incomingVideo));
   } catch (err) {
     setNote(micErrorNote(err));
     startRingAlert();
     return;
   }
   localStream = stream;
+  if (videoTrack) attachLocalVideoTrack(videoTrack);
   const peer = createPeer(false);
   stream.getAudioTracks().forEach((t) => peer.addTrack(t, stream));
   emit({ phase: 'connecting' });

@@ -13,14 +13,23 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
   const call = useCoupleVoiceCall(memberNumber);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const { phase, partnerLabel, seconds, muted, note, videoOn, remoteVideoOn, mediaVersion } = call;
+  const { phase, partnerLabel, seconds, muted, note, videoOn, remoteVideoOn, incomingVideo, mediaVersion } = call;
 
+  // 绑完流显式 play()：iOS Safari 在轨道后加入已绑定的流时不会自动起播，不补这一下主窗口会黑屏
   useEffect(() => {
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = getCoupleRemoteStream();
+    const el = remoteVideoRef.current;
+    if (el) {
+      el.srcObject = getCoupleRemoteStream();
+      void el.play().catch(() => {});
+    }
   }, [mediaVersion, remoteVideoOn, phase]);
 
   useEffect(() => {
-    if (localVideoRef.current) localVideoRef.current.srcObject = getCoupleLocalPreviewStream();
+    const el = localVideoRef.current;
+    if (el) {
+      el.srcObject = getCoupleLocalPreviewStream();
+      void el.play().catch(() => {});
+    }
   }, [mediaVersion, videoOn, phase]);
 
   if (!call.isCouple) return null;
@@ -35,7 +44,9 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
 
   const title =
     phase === 'ringing'
-      ? isZh ? `${partner}想跟你语音聊天` : `${partner} is calling`
+      ? isZh
+        ? incomingVideo ? `${partner}想跟你视频聊天` : `${partner}想跟你语音聊天`
+        : `${partner} is calling`
       : phase === 'calling'
         ? isZh ? `正在呼叫${partner}…` : 'Calling…'
         : phase === 'connecting'
