@@ -8,6 +8,10 @@ export interface OpenRouterChatMessage {
 }
 
 const FREE_MODELS = [
+  // 免费额度内优先最强的免费模型，失败再逐个回退到轻量快模型
+  'deepseek/deepseek-chat-v3-0324:free',
+  'qwen/qwen3-235b-a22b:free',
+  'meta-llama/llama-3.3-70b-instruct:free',
   'openrouter/free',
   'google/gemma-4-31b-it:free',
   'nvidia/nemotron-3.5-lightning:free',
@@ -43,7 +47,7 @@ export async function openrouterFreeChat(opts: {
           model,
           messages: opts.messages,
           temperature: opts.temperature ?? 0.7,
-          max_tokens: opts.maxTokens ?? 2048,
+          max_tokens: opts.maxTokens ?? 4096,
         }),
         signal,
       });

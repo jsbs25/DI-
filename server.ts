@@ -5143,7 +5143,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const conversationHistory = normalizeConversationHistory(history);
   const requestedMaxTokens =
     typeof maxTokens === 'number' && maxTokens > 0
-      ? Math.min(4096, Math.max(64, Math.floor(maxTokens)))
+      ? Math.min(8192, Math.max(64, Math.floor(maxTokens)))
       : undefined;
 
   const formattedPageContext = pageContext
@@ -8883,7 +8883,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
         { role: 'user', content: prompt },
       ],
       mode: 'library-reading',
-      maxTokens: 768,
+      maxTokens: 2048,
       stream: false,
     });
     if (routed.success && routed.content.trim()) {

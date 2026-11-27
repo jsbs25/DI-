@@ -245,7 +245,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     req.imageBase64 || (Array.isArray(req.attachments) && req.attachments.length > 0)
   );
   const maxOutputTokens =
-    req.maxTokens ?? (req.speed === 'autonomous' ? 6144 : req.speed === 'deep' ? 2000 : 1200);
+    req.maxTokens ?? (req.speed === 'autonomous' ? 8192 : req.speed === 'deep' ? 6144 : 4096);
   const isFastOcr = req.mode === 'library-ocr';
   const isDeepOrAuto = req.speed === 'deep' || req.speed === 'autonomous';
   const idleTimeoutMs = isFastOcr
