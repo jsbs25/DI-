@@ -381,6 +381,32 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'open_browser',
+    description:
+      'Open the built-in browser inside the AI Center and show a web page to the user (they can browse it right there). Use when the user asks to open/show a website or page.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        url: { type: Type.STRING, description: 'Full https URL to open.' },
+        label: { type: Type.STRING, description: 'Short label for what is opened.' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'create_file',
+    description:
+      'Create a file in your own workspace on the server (your little computer) and give the user a download link — e.g. write an essay, summary, homework draft, or notes as a .txt/.md file.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        name: { type: Type.STRING, description: 'File name with extension, e.g. 作业.txt' },
+        content: { type: Type.STRING, description: 'Full file content.' },
+      },
+      required: ['name', 'content'],
+    },
+  },
+  {
     name: 'web_research',
     description:
       'Search the live web and read page content to answer with fresh, sourced facts. Use whenever the user asks about recent/current events, news, prices, schedules, specific facts you are unsure of, or gives a link to look at. Returns search results plus extracted page text; summarize it in your own words and mention sources naturally.',

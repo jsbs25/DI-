@@ -417,6 +417,16 @@ export async function executeGeminiToolCall(
       };
     }
 
+    case 'open_browser': {
+      const url = typeof args.url === 'string' ? args.url.trim() : '';
+      const label = typeof args.label === 'string' ? args.label.trim() : '';
+      if (/^https?:\/\//i.test(url)) {
+        window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url, label } }));
+        return { ok: true, summary: isZh ? `已打开浏览器：${label || url}` : `Browser: ${label || url}`, response: { ok: true, url } };
+      }
+      return { ok: false, summary: isZh ? '网址不对' : 'Bad URL', response: { ok: false } };
+    }
+
     case 'device_action': {
       const action = String(args.action || '');
       const value = typeof args.value === 'string' ? args.value.trim() : '';

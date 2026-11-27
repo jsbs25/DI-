@@ -6712,6 +6712,56 @@ app.post('/api/ai/tts', async (req, res) => {
 });
 
 const ttsAudioCache = new Map<string, Buffer>();
+// AI 中心内置浏览器：服务器代理打开网页（去掉禁止嵌入的头，链接改走代理），在 AI 中心小框里真浏览
+app.get('/api/browser/page', async (req, res) => {
+  const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!/^https?:\/\//i.test(target)) return res.status(400).send('bad url');
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    const upstream = await fetch(target, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+      redirect: 'follow',
+    }).finally(() => clearTimeout(timer));
+    const finalUrl = upstream.url || target;
+    const ctype = upstream.headers.get('content-type') || '';
+    if (!ctype.includes('text/html')) {
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', ctype || 'application/octet-stream');
+      return res.send(buf);
+    }
+    let html = await upstream.text();
+    const base = new URL(finalUrl);
+    // 相对地址改绝对；站内链接改走代理继续浏览
+    html = html.replace(/(href|src|action)=["']([^"']+)["']/gi, (_m, attr, val) => {
+      try {
+        const abs = new URL(val, base).toString();
+        if (String(attr).toLowerCase() === 'href' && /^https?:/i.test(abs)) {
+          return `${attr}="/api/browser/page?url=${encodeURIComponent(abs)}"`;
+        }
+        return `${attr}="${abs}"`;
+      } catch { return _m; }
+    });
+    html = html.replace(/<base[^>]*>/gi, '');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    return res.send(html);
+  } catch {
+    return res.status(502).send('<html><body style="font-family:sans-serif;padding:16px">这个页面没能打开，换一个试试。</body></html>');
+  }
+});
+
+// AI 的小电脑工作区：AI 生成的文件存在服务器上，用户可下载
+app.get('/api/ai/files/:name', (req, res) => {
+  const safe = String(req.params.name || '').replace(/[^\w.\-\u4e00-\u9fa5]/g, '');
+  if (!safe) return res.status(400).send('bad name');
+  const filePath = path.join(process.cwd(), 'data', 'ai-files', safe);
+  if (!fs.existsSync(filePath)) return res.status(404).send('not found');
+  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safe)}"`);
+  return res.sendFile(filePath);
+});
+
 app.get('/api/ai/tts', async (req, res) => {
   const rawText = typeof req.query.text === 'string' ? req.query.text.trim() : '';
   const langParam = req.query.lang === 'en' ? 'en' : 'zh';
