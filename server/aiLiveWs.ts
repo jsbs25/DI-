@@ -699,7 +699,7 @@ export function attachAiLiveWs(
                         immediateResponses.push({
                           id: call.id,
                           name,
-                          response: result ? { ok: true, ...result } : { ok: false, error: '提交超时了。' },
+                          response: result ? { ...result, ok: true } : { ok: false, error: '提交超时了。' },
                         });
                       } catch {
                         immediateResponses.push({
