@@ -6523,6 +6523,32 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
 });
 
 const geminiTtsWavCache = new Map<string, { audioBase64: string; model: string; voice: string }>();
+// 语音转文字（实时对话兜底通道）：浏览器没有听写能力时，前端录音发来这里转文字
+app.post('/api/ai/voice-turn', async (req, res) => {
+  const { audioBase64, mimeType = 'audio/webm', lang = 'zh' } = req.body || {};
+  if (typeof audioBase64 !== 'string' || audioBase64.length < 100 || audioBase64.length > 8_000_000) {
+    return res.status(400).json({ success: false, error: 'audio required' });
+  }
+  const ai = getGeminiClient();
+  if (!ai) return res.status(503).json({ success: false, error: 'voice engine unavailable' });
+  try {
+    const result = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [{
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: String(mimeType).split(';')[0], data: audioBase64 } },
+          { text: lang === 'zh' ? '把这段语音逐字转成文字，只输出转写文字本身，不要加任何解释。听不清就输出空。' : 'Transcribe this audio verbatim. Output only the transcript, nothing else.' },
+        ],
+      }],
+    });
+    const text = String((result as any)?.text || '').trim();
+    return res.json({ success: true, text });
+  } catch (e: any) {
+    return res.status(502).json({ success: false, error: e?.message || 'transcribe failed' });
+  }
+});
+
 app.post('/api/ai/tts', async (req, res) => {
   const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh' } = req.body || {};
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';

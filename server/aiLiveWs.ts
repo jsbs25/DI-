@@ -443,8 +443,9 @@ export function attachAiLiveWs(
         : buildCompanionSystemInstruction(lang, pageContext, recalledMemories, latestAiName);
 
       connectingPromise = (async () => {
+        let liveConfig: Record<string, unknown> = {};
         try {
-          const liveConfig: Record<string, unknown> = {
+          liveConfig = {
             responseModalities: [Modality.AUDIO],
             speechConfig: {
               voiceConfig: {
@@ -831,6 +832,38 @@ export function attachAiLiveWs(
           geminiSession = liveSession;
           return liveSession;
         } catch (err: any) {
+          // 主模型连不上时换备用实时模型再试一次，别直接放弃实时对话
+          if (liveModel !== 'gemini-2.5-flash-native-audio-preview-12-2025') {
+            try {
+              const retrySession = await ai.live.connect({
+                model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+                config: liveConfig as any,
+                callbacks: {
+                  onopen: () => {
+                    if (!isClosing) safeSend(clientWs, { type: 'ready', engine: 'gemini-2.5-flash-native-audio-preview-12-2025', voiceName: resolvedVoice, sessionMode: latestSessionMode, recalledMemoriesCount: recalledMemories.length });
+                  },
+                  onmessage: async (message: LiveServerMessage) => {
+                    if (isClosing) return;
+                    const sc = message.serverContent;
+                    if (sc?.interrupted) safeSend(clientWs, { type: 'interrupted' });
+                    if (sc?.inputTranscription?.text) safeSend(clientWs, { type: 'input_transcript', text: sc.inputTranscription.text });
+                    if (sc?.outputTranscription?.text) {
+                      const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
+                      if (cleanChunk) safeSend(clientWs, { type: 'output_transcript', text: cleanChunk });
+                    }
+                    for (const part of sc?.modelTurn?.parts ?? []) {
+                      if (part.inlineData?.data) safeSend(clientWs, { type: 'audio', data: part.inlineData.data });
+                    }
+                    if (sc?.turnComplete) safeSend(clientWs, { type: 'turn_complete' });
+                  },
+                  onerror: () => {},
+                  onclose: () => { geminiSession = null; if (!isClosing) safeSend(clientWs, { type: 'closed' }); },
+                },
+              });
+              geminiSession = retrySession;
+              return retrySession;
+            } catch {}
+          }
           safeSend(clientWs, {
             type: 'live_unavailable',
             reason: 'connect_failed',

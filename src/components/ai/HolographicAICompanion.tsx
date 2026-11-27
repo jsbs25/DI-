@@ -926,6 +926,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     voiceActiveRef.current = false;
     autoSpeakTextRef.current = false;
     setVoiceActive(false);
+    try { recorderLoopRef.current?.stop(); } catch {}
+    recorderLoopRef.current = null;
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -1436,22 +1438,100 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   );
 
   // Fallback Web SpeechRecognition loop when Gemini Live WS is unavailable
+  // 录音兜底实时对话：浏览器没有听写时，用 MediaRecorder 录一句、发服务器转文字、AI 回复并出声，然后继续听
+  const recorderLoopRef = useRef<{ stop: () => void } | null>(null);
+  const startRecorderVoiceLoop = useCallback(async () => {
+    setLiveModeEngine('companion-api');
+    autoSpeakTextRef.current = true;
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      appendEntry('action', isZh ? '需要麦克风权限才能语音对话，允许一下就能聊了。' : 'Microphone permission needed for voice chat.');
+      voiceActiveRef.current = false;
+      setVoiceActive(false);
+      setPhase('idle');
+      return;
+    }
+    setPhase('listening');
+    setEmotion('happy');
+    setEmotionReason(isZh ? '我在听呢，你说吧' : 'Listening — go ahead');
+    let stopped = false;
+    recorderLoopRef.current = {
+      stop: () => {
+        stopped = true;
+        try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+      },
+    };
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
+    while (!stopped && voiceActiveRef.current) {
+      const blob: Blob | null = await new Promise((resolve) => {
+        try {
+          const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+          const chunks: Blob[] = [];
+          const ctx = new AudioContext();
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          src.connect(analyser);
+          const buf = new Uint8Array(analyser.frequencyBinCount);
+          let spoke = false;
+          let silentMs = 0;
+          let elapsed = 0;
+          rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+          rec.onstop = () => { try { ctx.close(); } catch {} resolve(chunks.length ? new Blob(chunks, { type: rec.mimeType || 'audio/webm' }) : null); };
+          rec.start();
+          const timer = window.setInterval(() => {
+            elapsed += 120;
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) sum += Math.abs(buf[i] - 128);
+            const level = sum / buf.length;
+            if (level > 6) { spoke = true; silentMs = 0; } else if (spoke) silentMs += 120;
+            if ((spoke && silentMs >= 1100) || elapsed >= 30000 || stopped || !voiceActiveRef.current) {
+              window.clearInterval(timer);
+              try { rec.stop(); } catch { resolve(null); }
+            }
+          }, 120);
+        } catch { resolve(null); }
+      });
+      if (stopped || !voiceActiveRef.current) break;
+      if (!blob || blob.size < 1500) continue;
+      setPhase('thinking');
+      try {
+        const b64 = await new Promise<string>((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result).split(',')[1] || '');
+          r.onerror = reject;
+          r.readAsDataURL(blob);
+        });
+        const resp = await fetch(apiUrl('/api/ai/voice-turn'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audioBase64: b64, mimeType: blob.type || 'audio/webm', lang }),
+        });
+        const data = await resp.json().catch(() => null);
+        const heard = String(data?.text || '').trim();
+        if (heard) {
+          await runCompanionTurnApi(heard, true);
+          // 等 AI 说完再继续听，避免把自己的声音录进去
+          for (let i = 0; i < 120 && voiceActiveRef.current && (phaseRef.current === 'speaking' || phaseRef.current === 'thinking'); i++) {
+            await new Promise((r) => setTimeout(r, 250));
+          }
+        }
+      } catch {}
+      if (voiceActiveRef.current && !stopped) setPhase('listening');
+    }
+    try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+  }, [isZh, lang, runCompanionTurnApi, appendEntry]);
+
   const startSpeechRecognitionFallback = useCallback(() => {
     setLiveModeEngine('companion-api');
     autoSpeakTextRef.current = true;
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      voiceActiveRef.current = false;
-      setVoiceActive(false);
-      setPhase('idle');
-      setEmotion('empathetic');
-      setEmotionReason(isZh ? 'One. 情绪对话与语音播报在线' : 'Emotional text + voice ready');
-      appendEntry(
-        'action',
-        isZh
-          ? '当前浏览器不支持持续麦克风听写，直接在下方输入文字，我同样会用带情绪的语音陪你聊。'
-          : 'Continuous mic recognition is unavailable in this browser; type below and I will still reply with expressive voice.'
-      );
+      // 没有浏览器听写（iPhone 主桌面模式常见）→ 走录音兜底，保证实时对话不断
+      void startRecorderVoiceLoop();
       return;
     }
 
@@ -2782,7 +2862,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={148} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
                   </button>
                 ) : (
                   <button
