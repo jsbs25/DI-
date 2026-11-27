@@ -1,0 +1,320 @@
+/**
+ * ONE 自主智能体执行核心 · 里程碑① 工具中心（ToolRegistry）
+ *
+ * 所有工具的单一登记源：语音 27 工具（schema 见 voiceToolSchemas.ts，与
+ * aiLiveTools.ts 手写声明逐字一致）、确定性工具（server.ts 的
+ * extractDeterministicFallbackTools 产出，规则逻辑保留）、
+ * agentOrchestrator 的 clientActions。
+ *
+ * 开关 ONE_AI_TOOL_REGISTRY（默认关）：开 → 语音声明由本注册表生成；
+ * 关 → 回到 aiLiveTools.ts 手写数组（保留一个版本周期），行为与改动前一致。
+ * 权限边界：sideEffect 分级 + coupleOnly 标记 + requiresConfirm 元数据；
+ * 自主执行不得自动获得删除/部署等高风险权限（本里程碑只登记与校验，不放权）。
+ */
+import { Type, type FunctionDeclaration } from '@google/genai';
+import { VOICE_TOOL_SCHEMAS } from './voiceToolSchemas.ts';
+
+export interface ToolJsonSchema {
+  type?: string;
+  description?: string;
+  properties?: Record<string, ToolJsonSchema>;
+  items?: ToolJsonSchema;
+  required?: string[];
+  [key: string]: unknown;
+}
+
+export type ToolChannel = 'text' | 'voice';
+export type ToolSideEffect = 'read' | 'write' | 'external';
+
+export interface ToolDef {
+  name: string;
+  description: string;
+  paramsSchema: ToolJsonSchema;
+  executor: 'server' | 'client';
+  channels: ToolChannel[];
+  requiresConfirm?: boolean;
+  sideEffect: ToolSideEffect;
+  coupleOnly?: boolean;
+  timeoutMs: number;
+  quotaCost: number;
+  enabled: boolean;
+  source: 'voice' | 'deterministic' | 'agent-orchestrator';
+}
+
+export interface ToolValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+const SERVER_VOICE_TOOLS = new Set([
+  'check_partner_activity',
+  'send_to_partner',
+  'set_companion_emotion',
+  'recall_or_save_memory',
+  'lookup_live_knowledge',
+  'create_file',
+  'web_agent',
+  'web_submit',
+  'web_research',
+]);
+
+const COUPLE_ONLY_TOOLS = new Set([
+  'check_partner_activity',
+  'send_to_partner',
+  'respond_to_partner_share',
+]);
+
+// 高风险/对外动作（元数据登记；语音链路行为本里程碑不变，确认门在③落地）
+const CONFIRM_TOOLS = new Set([
+  'send_to_partner',
+  'web_submit',
+  'web_agent',
+  'device_action',
+  'messaging_and_calls',
+]);
+
+const SIDE_EFFECTS: Record<string, ToolSideEffect> = {
+  set_companion_emotion: 'write',
+  navigate_to_space: 'write',
+  control_music_player: 'write',
+  watch_cinema_video: 'write',
+  search_movies: 'read',
+  open_book_action: 'write',
+  control_earth_globe: 'write',
+  browser_and_search: 'write',
+  device_action: 'external',
+  control_appearance: 'write',
+  social_and_community: 'write',
+  messaging_and_calls: 'external',
+  interact_with_page: 'write',
+  recall_or_save_memory: 'write',
+  check_partner_activity: 'read',
+  send_to_partner: 'external',
+  respond_to_partner_share: 'write',
+  lookup_live_knowledge: 'read',
+  web_submit: 'external',
+  web_agent: 'external',
+  open_browser: 'write',
+  create_file: 'write',
+  web_research: 'read',
+  start_language_studio: 'write',
+  language_rescue_hint: 'write',
+  make_video: 'write',
+  generate_image: 'write',
+};
+
+const TOOL_TIMEOUTS: Record<string, number> = {
+  web_research: 9000,
+  web_submit: 12000,
+  web_agent: 25000,
+  lookup_live_knowledge: 15000,
+  make_video: 60000,
+  generate_image: 60000,
+};
+
+const TOOL_QUOTA_COSTS: Record<string, number> = {
+  make_video: 3,
+  generate_image: 2,
+  web_agent: 2,
+};
+
+/** server.ts extractDeterministicFallbackTools 产出的工具（规则逻辑保留，只登记+校验） */
+export const DETERMINISTIC_TOOL_NAMES = new Set([
+  'control_appearance',
+  'navigate_to_space',
+  'control_music_player',
+  'watch_cinema_video',
+  'open_book_action',
+  'browser_and_search',
+  'search_movies',
+  'control_earth_globe',
+]);
+
+function buildVoiceToolDefs(): ToolDef[] {
+  return VOICE_TOOL_SCHEMAS.map((s) => {
+    const channels: ToolChannel[] = DETERMINISTIC_TOOL_NAMES.has(s.name)
+      ? ['voice', 'text']
+      : ['voice'];
+    return {
+      name: s.name,
+      description: s.description,
+      paramsSchema: s.paramsSchema,
+      executor: SERVER_VOICE_TOOLS.has(s.name) ? 'server' : 'client',
+      channels,
+      requiresConfirm: CONFIRM_TOOLS.has(s.name) || undefined,
+      sideEffect: SIDE_EFFECTS[s.name] || 'write',
+      coupleOnly: COUPLE_ONLY_TOOLS.has(s.name) || undefined,
+      timeoutMs: TOOL_TIMEOUTS[s.name] || 10000,
+      quotaCost: TOOL_QUOTA_COSTS[s.name] || 1,
+      enabled: true,
+      source: 'voice',
+    } satisfies ToolDef;
+  });
+}
+
+export const VOICE_TOOL_DEFS: ToolDef[] = buildVoiceToolDefs();
+
+const voiceToolMap = new Map(VOICE_TOOL_DEFS.map((d) => [d.name, d]));
+
+/** agentOrchestrator 的 clientActions 登记（type 即工具名，参数开放式，只校验 type 已登记） */
+export const CLIENT_ACTION_DEFS: ToolDef[] = [
+  'open_messages',
+  'quick_call',
+  'open_auth',
+  'open_self_dev',
+  'couple_call',
+  'open_comm_drawer',
+  'play_music',
+  'open_book',
+  'open_book_by_id',
+  'open_language_studio',
+  'browser_search',
+  'show_generated_image',
+  'show_rescue_cards',
+  'environment_control',
+  'watch_documentary',
+  'navigate_tab',
+  'search_movies',
+  'fly_to',
+  'set_theme',
+  'set_language',
+].map((name) => ({
+  name,
+  description: `agentOrchestrator clientAction: ${name}`,
+  paramsSchema: { type: 'object', properties: {} } as ToolJsonSchema,
+  executor: 'client' as const,
+  channels: ['text'] as ToolChannel[],
+  sideEffect: 'write' as ToolSideEffect,
+  timeoutMs: 10000,
+  quotaCost: 1,
+  enabled: true,
+  source: 'agent-orchestrator' as const,
+}));
+
+const clientActionMap = new Map(CLIENT_ACTION_DEFS.map((d) => [d.name, d]));
+
+export function getToolDef(name: string): ToolDef | undefined {
+  return voiceToolMap.get(name) || clientActionMap.get(name);
+}
+
+export function isServerVoiceTool(name: string): boolean {
+  const def = voiceToolMap.get(name);
+  return Boolean(def && def.executor === 'server' && def.enabled);
+}
+
+export function listTools(channel?: ToolChannel): ToolDef[] {
+  const all = [...VOICE_TOOL_DEFS, ...CLIENT_ACTION_DEFS];
+  return channel ? all.filter((d) => d.channels.includes(channel)) : all;
+}
+
+/** 开关：默认关。开 → 语音声明由注册表生成；关 → aiLiveTools 手写数组。 */
+export function isToolRegistryEnabled(): boolean {
+  return process.env.ONE_AI_TOOL_REGISTRY === '1';
+}
+
+const JSON_TYPE_TO_GEMINI: Record<string, Type> = {
+  object: Type.OBJECT,
+  string: Type.STRING,
+  number: Type.NUMBER,
+  integer: Type.INTEGER,
+  boolean: Type.BOOLEAN,
+  array: Type.ARRAY,
+  null: Type.NULL,
+};
+
+function toGeminiSchema(schema: ToolJsonSchema): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === 'type') {
+      out.type = JSON_TYPE_TO_GEMINI[String(value).toLowerCase()] || Type.STRING;
+    } else if (key === 'properties' && value && typeof value === 'object') {
+      const props: Record<string, unknown> = {};
+      for (const [pk, pv] of Object.entries(value as Record<string, ToolJsonSchema>)) {
+        props[pk] = toGeminiSchema(pv);
+      }
+      out.properties = props;
+    } else if (key === 'items' && value && typeof value === 'object') {
+      out.items = toGeminiSchema(value as ToolJsonSchema);
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** 由注册表生成 Gemini FunctionDeclaration[]（与手写数组逐字一致，由 verify 脚本 diff 核对） */
+export function toGeminiDeclarations(channel: ToolChannel = 'voice'): FunctionDeclaration[] {
+  return VOICE_TOOL_DEFS.filter((d) => d.enabled && d.channels.includes(channel)).map(
+    (d) =>
+      ({
+        name: d.name,
+        description: d.description,
+        parameters: toGeminiSchema(d.paramsSchema),
+      }) as unknown as FunctionDeclaration
+  );
+}
+
+function primitiveTypeOk(expected: string, value: unknown): boolean {
+  switch (expected) {
+    case 'string':
+      return typeof value === 'string';
+    case 'number':
+    case 'integer':
+      return typeof value === 'number' && Number.isFinite(value);
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'object':
+      return value !== null && typeof value === 'object' && !Array.isArray(value);
+    case 'array':
+      return Array.isArray(value);
+    default:
+      return true;
+  }
+}
+
+/**
+ * 参数校验：required 字段必须存在且非空、已声明字段的原始类型须匹配。
+ * 额外字段放行（现状有额外字段的合法产出，如 open_book_action 的 action），
+ * 不校验枚举字面值（描述文本即约定，现状有 mode:'search' 等历史值）。
+ */
+export function validateToolArgs(
+  def: ToolDef | undefined,
+  args: Record<string, unknown> | undefined | null
+): ToolValidationResult {
+  if (!def) return { ok: false, errors: ['unknown_tool'] };
+  const errors: string[] = [];
+  const a = args || {};
+  const schema = def.paramsSchema || {};
+  const props = schema.properties || {};
+  for (const req of schema.required || []) {
+    const v = a[req];
+    if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) {
+      errors.push(`missing_required:${req}`);
+    }
+  }
+  for (const [key, propSchema] of Object.entries(props)) {
+    const v = a[key];
+    if (v === undefined || v === null) continue;
+    const expected = String(propSchema?.type || '').toLowerCase();
+    if (expected && !primitiveTypeOk(expected, v)) {
+      errors.push(`type_mismatch:${key}:${expected}`);
+    }
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateToolCallByName(
+  name: string,
+  args: Record<string, unknown> | undefined | null
+): ToolValidationResult {
+  return validateToolArgs(getToolDef(name), args);
+}
+
+/**
+ * clientActions 校验过滤：type 必须已登记；未登记的丢弃（防前端收到未知动作）。
+ * 现有产出类型已全部登记，正常路径行为不变。
+ */
+export function filterValidClientActions<T extends { type?: unknown }>(actions: T[]): T[] {
+  if (!Array.isArray(actions)) return [];
+  return actions.filter((a) => typeof a?.type === 'string' && clientActionMap.has(a.type));
+}

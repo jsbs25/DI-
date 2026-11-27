@@ -9,6 +9,7 @@ import { hasAnyCodingModelReady, scanRepository } from './selfDevEngine.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import { parseInstantAgentAction } from '../../src/utils/oneAgentController.ts';
 import { isConversationalFramingNotCommand } from '../ai/intentAnalyzer.ts';
+import { filterValidClientActions } from '../ai/toolRegistry.ts';
 import {
   persistTurnAndExtractMemories,
   prepareDialogueContext,
@@ -240,6 +241,19 @@ function resolveUserConversationTarget(store: any, userId: string, hint: string)
 
 export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
   const router = express.Router();
+
+  // 里程碑① 工具中心：clientActions 已登记进注册表，出站前统一校验（未登记类型丢弃；
+  // 现有产出类型已全部登记，正常路径行为不变）
+  router.use((_req, res, next) => {
+    const rawJson = res.json.bind(res);
+    res.json = ((payload: any) => {
+      if (payload && Array.isArray(payload.clientActions)) {
+        payload.clientActions = filterValidClientActions(payload.clientActions);
+      }
+      return rawJson(payload);
+    }) as typeof res.json;
+    next();
+  });
 
   router.get('/status', (req, res) => {
     const user = deps.getSessionUser(req);

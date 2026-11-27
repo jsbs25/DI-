@@ -69,10 +69,12 @@ import {
 } from './server/ai/unifiedAiCore.ts';
 import {
   AI_COMPANION_TOOLS,
+  getVoiceToolDeclarations,
   buildCompanionSystemInstruction,
   formatPageContextForModel,
   type LivePageContextSummary,
 } from './server/aiLiveTools.ts';
+import { validateToolCallByName } from './server/ai/toolRegistry.ts';
 import { buildConversationPrompt, normalizeConversationHistory } from './server/aiConversation.ts';
 import {
   aiMemoryStore,
@@ -6304,7 +6306,9 @@ function extractDeterministicFallbackTools(
     if (instant.reply) instantReply = instant.reply;
   }
 
-  return { tools, instantReply };
+  // 里程碑① 工具中心：确定性工具已登记进注册表，产出过参数校验（规则逻辑保留，现状产出全过）
+  const validatedTools = tools.filter((t) => validateToolCallByName(t.name, t.args).ok);
+  return { tools: validatedTools, instantReply };
 }
 
 function mergeCompanionToolCalls(
@@ -6442,7 +6446,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
         cleanPrompt
       ));
 
-  const actionToolDeclarations = AI_COMPANION_TOOLS.filter((t) => t.name !== 'set_companion_emotion');
+  const actionToolDeclarations = getVoiceToolDeclarations().filter((t) => t.name !== 'set_companion_emotion');
 
   // 3. Fast & accurate Gemini path when GEMINI_API_KEY is configured (also handles user corrections accurately)
   if (ai) {
@@ -6918,7 +6922,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
         /(?:打开|切换|跳转|进入|去|回主页|返回主页|播放|放一?首|放歌|听歌|暂停|停止播放|下一首|上一首|切歌|音量|静音|看书|找书|搜书|读书|看电影|纪录片|影院|搜剧|找片|找电影|找电视剧|推荐.*(?:电影|电视剧|剧|片)|飞到|定位到|深色|浅色|夜间模式|暗黑|语言切|切换语言|记住|记得|发消息|打电话|语音通话|视频通话|发帖|写文章|点开|点击|滚动|open\s+|switch\s+to|go\s+to|play\s+|pause|resume|stop\s+music|next\s+song|volume|mute|dark\s+mode|light\s+mode|fly\s+to|remember\s+that|call\s+|message\s+)/i.test(
           cleanPrompt
         ));
-    const actionToolDeclarations = AI_COMPANION_TOOLS.filter((t) => t.name !== 'set_companion_emotion');
+    const actionToolDeclarations = getVoiceToolDeclarations().filter((t) => t.name !== 'set_companion_emotion');
 
     // 4. Primary low-latency Gemini streaming path with strict per-attempt AbortController timeouts
     if (ai) {
