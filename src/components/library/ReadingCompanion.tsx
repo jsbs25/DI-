@@ -5,18 +5,24 @@ import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { getReadingPhrase, useCompanionLife } from '../ai/companionLife.ts';
 
 // 陪读伴侣（书上坐着版）：打开书以后伙伴坐在书页上边缘，脚悬着晃、左右看看，
-// 不挡正文字；点它分析当前这一页。右上角小叉可以本次阅读先藏起来。
+// 不挡正文字；点它弹出真功能菜单：分析这一页 / 朗读这一页 / 翻译这一页 / 问伙伴。
+// 右上角小叉可以本次阅读先藏起来。
 export const ReadingCompanion: React.FC<{
   edition: CompanionEdition;
   lang: Language;
   busy?: boolean;
+  speaking?: boolean;
   onAnalyze?: () => void;
-}> = ({ edition, lang, busy = false, onAnalyze }) => {
+  onReadAloud?: () => void;
+  onTranslatePage?: () => void;
+  onAsk?: () => void;
+}> = ({ edition, lang, busy = false, speaking = false, onAnalyze, onReadAloud, onTranslatePage, onAsk }) => {
   const isZh = lang !== 'en';
   const life = useCompanionLife(edition, null);
   const [hidden, setHidden] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [bubble, setBubble] = useState<string | null>(
-    isZh ? '点我帮你分析这一页' : 'Tap me to explain this page',
+    isZh ? '点我，我来帮你读这一页' : 'Tap me, I can help with this page',
   );
   const idxRef = useRef(0);
 
@@ -45,9 +51,29 @@ export const ReadingCompanion: React.FC<{
 
   const tap = () => {
     setBubble(null);
-    if (onAnalyze) onAnalyze();
-    else window.dispatchEvent(new Event('one-open-live-companion'));
+    if (onAnalyze || onReadAloud || onTranslatePage || onAsk) {
+      setMenuOpen((open) => !open);
+    } else {
+      window.dispatchEvent(new Event('one-open-live-companion'));
+    }
   };
+
+  const runAction = (action?: () => void) => {
+    setMenuOpen(false);
+    setBubble(null);
+    action?.();
+  };
+
+  const menuItems: { label: string; action?: () => void; active?: boolean }[] = [
+    { label: isZh ? '分析这一页' : 'Explain this page', action: onAnalyze },
+    {
+      label: speaking ? (isZh ? '停止朗读' : 'Stop reading') : isZh ? '朗读这一页' : 'Read aloud',
+      action: onReadAloud,
+      active: speaking,
+    },
+    { label: isZh ? '翻译这一页' : 'Translate this page', action: onTranslatePage },
+    { label: isZh ? `问${edition.name}` : `Ask ${edition.nameEn}`, action: onAsk },
+  ].filter((item) => item.action);
 
   return (
     <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+58px)] z-30 flex -translate-x-1/2 flex-col items-center select-none">
@@ -81,7 +107,7 @@ export const ReadingCompanion: React.FC<{
             behavior={busy ? 'studying' : 'normal'}
           />
         </button>
-        {bubble && !busy && (
+        {bubble && !busy && !menuOpen && (
           <button
             type="button"
             onClick={tap}
@@ -105,6 +131,31 @@ export const ReadingCompanion: React.FC<{
           ×
         </button>
       </div>
+      {menuOpen && menuItems.length > 0 && (
+        <div
+          className="pointer-events-auto mt-1.5 flex flex-col gap-1 rounded-2xl border p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)] backdrop-blur-md"
+          style={{
+            WebkitBackdropFilter: 'blur(12px)',
+            background: `linear-gradient(160deg, ${edition.theme.from}F2, ${edition.theme.to}F2)`,
+            borderColor: edition.theme.ring,
+          }}
+        >
+          {menuItems.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => runAction(item.action)}
+              className="rounded-xl px-3.5 py-2 text-left text-[13px] font-semibold leading-none transition hover:brightness-110 active:scale-95 cursor-pointer"
+              style={{
+                color: edition.theme.text,
+                background: item.active ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.18)',
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
