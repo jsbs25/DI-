@@ -418,8 +418,10 @@ function getAuthRuntimeStatus() {
   const wechatId = (process.env.WECHAT_APP_ID || '').trim();
   const wechatSecret = (process.env.WECHAT_APP_SECRET || '').trim();
   const wechatConfigured = wechatId.length >= 6 && wechatSecret.length >= 6;
-  const googleId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-  const googleSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  // Google 凭据：环境变量优先，其次 Boss 后台表单（存服务器数据文件）
+  const googleCfg = store.googleOAuthConfig();
+  const googleId = googleCfg.clientId;
+  const googleSecret = googleCfg.clientSecret;
   const googleConfigured = googleId.length >= 12 && googleId.includes('.apps.googleusercontent.com') && googleSecret.length >= 8;
   const devEnabled = isDevLoginEnabledConfig();
   const appUrlRaw = (process.env.APP_URL || '').trim() || null;
@@ -507,9 +509,19 @@ function serializeAccessKeyForBoss(key: AccessKeyRecord) {
 // -------------------------------------------------------------
 // CHANNEL INTEGRATIONS (official only; no personal account takeover)
 // -------------------------------------------------------------
+// 集成状态判定用的 env：把 Boss 后台保存的 Google 凭据并进来，配好后按钮自动变可点
+function integrationsEnv(): NodeJS.ProcessEnv {
+  const cfg = store.googleOAuthConfig();
+  return {
+    ...process.env,
+    ...(cfg.clientId ? { GOOGLE_CLIENT_ID: cfg.clientId } : {}),
+    ...(cfg.clientSecret ? { GOOGLE_CLIENT_SECRET: cfg.clientSecret } : {}),
+  };
+}
+
 app.get('/api/integrations', (req, res) => {
   const user = getSessionUser(req);
-  const integrations = getChannelIntegrations(process.env).map(i => {
+  const integrations = getChannelIntegrations(integrationsEnv()).map(i => {
     const linked = user?.linkedIdentities?.find(li => li.provider === i.id);
     return { ...i, linked: !!linked, linkedLabel: linked?.displayName || linked?.email || linked?.phone || linked?.providerUserId };
   });
@@ -950,6 +962,28 @@ app.post('/api/boss/openrouter', async (req, res) => {
     await store.mutate(async () => {
       settings = store.setOpenrouterSettings(req.body || {});
       store.addAudit(boss.id, 'openrouter_update', 'OpenRouter free model settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+app.get('/api/boss/google-oauth', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getGoogleOAuthSettingsMasked() });
+});
+
+app.post('/api/boss/google-oauth', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setGoogleOAuthSettings(req.body || {});
+      store.addAudit(boss.id, 'google_oauth_update', 'Google OAuth settings updated', req.ip);
     });
     return res.json({ success: true, settings });
   } catch (err: any) {
@@ -1885,8 +1919,9 @@ app.post('/api/auth/unlink', async (req, res) => {
   if (!provider) return res.status(400).json({ success:false, error:'provider required' });
   const identities = user.linkedIdentities || [];
   const hasPassword = !!(store as any).accounts.get(user.id);
-  // count usable login methods: password-capable email login + verified phone + linked oauths
-  const usable = identities.length + (hasPassword ? 1 : 0);
+  // count usable login methods: password-capable email login + verified phone + linked oauths + key-code access
+  const hasAccessKey = ((store as any).accessKeys || []).some((k: any) => k.boundUserId === user.id);
+  const usable = identities.length + (hasPassword ? 1 : 0) + (hasAccessKey ? 1 : 0);
   if (usable <= 1) return res.status(400).json({ success:false, error:'Cannot unlink the last available login method.' });
   // require re-auth via password for safety when available
   const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
@@ -1908,7 +1943,7 @@ app.get('/api/auth/google/start', (req, res) => {
   if (!getSessionUser(req)) {
     return res.status(403).json({ success: false, error: '当前系统已切换为钥匙码准入模式，请先输入钥匙码或使用 Boss 账号登录。' });
   }
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientId = store.googleOAuthConfig().clientId;
   const appUrl = resolveAppUrl(req);
   if (!clientId) return res.status(501).json({ success: false, error: 'Google login not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.' });
   const redirectUri = `${appUrl}/api/auth/google/callback`;
@@ -1944,7 +1979,8 @@ app.get('/api/auth/google/callback', async (req, res) => {
   if (!stateOk) {
     return res.redirect(`${appUrl}/?auth_error=google_state`);
   }
-  if (!code || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+  const googleCfg = store.googleOAuthConfig();
+  if (!code || !googleCfg.clientId || !googleCfg.clientSecret) {
     return res.redirect(`${appUrl}/?auth_error=google_config`);
   }
   try {
@@ -1953,8 +1989,8 @@ app.get('/api/auth/google/callback', async (req, res) => {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
-        client_id: process.env.GOOGLE_CLIENT_ID,
-        client_secret: process.env.GOOGLE_CLIENT_SECRET,
+        client_id: googleCfg.clientId,
+        client_secret: googleCfg.clientSecret,
         redirect_uri: redirectUri,
         grant_type: 'authorization_code'
       })
@@ -1970,6 +2006,8 @@ app.get('/api/auth/google/callback', async (req, res) => {
     if (!infoRes.ok || !info.sub) {
       return res.redirect(`${appUrl}/?auth_error=google_profile`);
     }
+    // 已登录（钥匙码/Boss 会话）时把 Google 身份绑到当前账号；未登录时只允许已绑定身份登录
+    const currentUser = getSessionUser(req);
     let r;
     try {
       r = await store.mutate(async () => store.createOrLoginOAuthUser({
@@ -1977,11 +2015,15 @@ app.get('/api/auth/google/callback', async (req, res) => {
         providerUserId: String(info.sub),
         email: info.email,
         displayName: info.name || info.email,
-        avatar: info.picture
+        avatar: info.picture,
+        bindToUserId: currentUser?.id
       }));
     } catch (e: any) {
       if (String(e?.message || '') === 'UNBOUND_EXTERNAL_IDENTITY') {
         return res.redirect(`${appUrl}/?auth_error=google_unbound`);
+      }
+      if (String(e?.message || '').includes('already linked to another account')) {
+        return res.redirect(`${appUrl}/?auth_error=google_linked_other`);
       }
       throw e;
     }
@@ -2030,7 +2072,7 @@ app.get('/api/dev/status', async (req, res) => {
     exec('git', ['status', '--short', '--branch']),
     exec('git', ['rev-parse', 'origin/main']),
   ]);
-  const integrations = getChannelIntegrations(process.env);
+  const integrations = getChannelIntegrations(integrationsEnv());
   const wechat = integrations.find(i => i.id === 'wechat');
   const google = integrations.find(i => i.id === 'google');
   const sms = smsStatus();
@@ -2065,7 +2107,7 @@ app.get('/api/dev/status', async (req, res) => {
     },
     oauth: {
       wechat: { configured: !!(process.env.WECHAT_APP_ID && process.env.WECHAT_APP_SECRET), status: wechat?.status, appUrl: process.env.APP_URL || null, appUrlIsPlaceholder: /MY_APP_URL/i.test(String(process.env.APP_URL || '')) },
-      google: { configured: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET), status: google?.status },
+      google: { configured: store.getGoogleOAuthSettingsMasked().configured, status: google?.status },
     },
     services: {
       sms: { configured: !!sms?.configured, provider: sms?.provider || null },
