@@ -224,6 +224,70 @@ html.dark.pink-theme {
   --shadow-one-lg: 0 24px 68px rgba(24, 2, 14, 0.68), inset 0 1px 0 rgba(251, 207, 232, 0.26);
 }
 
+/* 002 粉色范围定版：最上面顶栏（时间/温度/个人账号）不要粉色。
+   给顶栏挂这个类，把主题变量重置回原来的颜色（浅色/深色各一份），不受 pink-theme 影响。 */
+.eo-original-vars {
+  --color-one-bg: #e8f1fb;
+  --color-one-bg-deep: #dbe8f8;
+  --color-one-surface: rgba(245, 250, 255, 0.68);
+  --color-one-surface-soft: rgba(232, 243, 255, 0.62);
+  --color-one-surface-elevated: rgba(250, 253, 255, 0.82);
+  --color-one-text: #0b192c;
+  --color-one-text-muted: #3d5675;
+  --color-one-text-dim: #647f9e;
+  --color-one-accent: #0284c7;
+  --color-one-accent-soft: rgba(2, 132, 199, 0.13);
+  --color-one-gold: #0ea5e9;
+  --color-one-gold-soft: rgba(14, 165, 233, 0.14);
+  --color-one-border: rgba(15, 42, 74, 0.12);
+  --color-one-border-strong: rgba(14, 116, 194, 0.24);
+  --color-space-bg: #e8f1fb;
+  --color-space-bg-soft: rgba(245, 250, 255, 0.72);
+  --color-hud-surface: rgba(242, 249, 255, 0.72);
+  --color-hud-surface-strong: rgba(250, 253, 255, 0.88);
+  --color-hud-border: rgba(15, 42, 74, 0.12);
+  --color-accent: #0284c7;
+  --color-accent-soft: #0ea5e9;
+  --color-text-primary: rgba(11, 25, 44, 0.96);
+  --color-text-secondary: rgba(61, 86, 117, 0.9);
+  --color-status-ok: #2dd4bf;
+  --one-bg: var(--color-one-bg);
+  --one-surface: var(--color-one-surface);
+  --one-surface-soft: var(--color-one-surface-soft);
+  --one-text: var(--color-one-text);
+  --one-text-muted: var(--color-one-text-muted);
+  --one-accent: var(--color-one-accent);
+  --one-gold: var(--color-one-gold);
+  --one-border: var(--color-one-border);
+}
+
+html.dark .eo-original-vars {
+  --color-one-bg: #050b16;
+  --color-one-bg-deep: #030710;
+  --color-one-surface: rgba(11, 22, 40, 0.58);
+  --color-one-surface-soft: rgba(17, 33, 58, 0.52);
+  --color-one-surface-elevated: rgba(16, 31, 56, 0.76);
+  --color-one-text: #eef6ff;
+  --color-one-text-muted: #9eb4cf;
+  --color-one-text-dim: #6c85a6;
+  --color-one-accent: #38bdf8;
+  --color-one-accent-soft: rgba(56, 189, 248, 0.16);
+  --color-one-gold: #7dd3fc;
+  --color-one-gold-soft: rgba(125, 211, 252, 0.16);
+  --color-one-border: rgba(148, 210, 255, 0.16);
+  --color-one-border-strong: rgba(148, 210, 255, 0.3);
+  --color-space-bg: #050b16;
+  --color-space-bg-soft: rgba(11, 22, 40, 0.66);
+  --color-hud-surface: rgba(8, 16, 30, 0.64);
+  --color-hud-surface-strong: rgba(12, 24, 44, 0.84);
+  --color-hud-border: rgba(148, 210, 255, 0.18);
+  --color-accent: #38bdf8;
+  --color-accent-soft: #7dd3fc;
+  --color-text-primary: rgba(238, 246, 255, 0.98);
+  --color-text-secondary: rgba(158, 180, 207, 0.9);
+  --color-status-ok: #2dd4bf;
+}
+
 @layer base {
   *, *::before, *::after {
     box-sizing: border-box;

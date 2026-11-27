@@ -35,6 +35,7 @@ interface VenusMusicSpaceProps {
   lang: Language;
   onBack: () => void;
   quickAction?: VenusAgentAction | null;
+  memberNumber?: string;
 }
 
 const GENRE_FILTERS = [
@@ -100,7 +101,7 @@ function handleCoverError(e: React.SyntheticEvent<HTMLImageElement>) {
   img.src = DEFAULT_COVER;
 }
 
-export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, quickAction }) => {
+export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, quickAction, memberNumber }) => {
   const isZh = lang === 'zh';
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
   const [loading, setLoading] = useState(true);
@@ -438,7 +439,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
               <span>{isZh ? '返回' : 'Back'}</span>
             </button>
             <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
-              ONE Music
+              {isZh && memberNumber === '00002' ? '晓晓的音乐馆' : 'ONE Music'}
             </h1>
             <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
               YouTube · Bilibili

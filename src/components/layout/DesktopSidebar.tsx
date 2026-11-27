@@ -19,6 +19,8 @@ interface Props {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   hidden?: boolean;
+  // 002 专属模块名（只改她看到的入口文字）
+  wifeNames?: boolean;
 }
 
 type NavItem = {
@@ -56,13 +58,15 @@ export const DesktopSidebar: React.FC<Props> = ({
   collapsed,
   onToggleCollapsed,
   hidden,
+  wifeNames = false,
 }) => {
   if (hidden) return null;
 
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = currentTab === item.tab;
-    const label = labelOf(item, lang);
+    const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', music: '晓晓的音乐馆' };
+    const label = wifeNames && lang === 'zh' && wifeZh[item.id] ? wifeZh[item.id] : labelOf(item, lang);
     return (
       <button
         key={item.id}

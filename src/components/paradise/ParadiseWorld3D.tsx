@@ -634,9 +634,11 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const terrain = createParadiseTerrain(quality, textures);
     scene.add(terrain.group);
 
-    // 002 界面可以是粉色，但建筑本身不能是粉色：建筑永远用原色
+    // 002 界面可以是粉色，但建筑本身不能是粉色：建筑永远用原色；
+    // 002 的建筑门牌/指路牌文字换成她的专属叫法
     const architecture = createParadiseArchitecture(quality, textures, {
       pinkTheme: false,
+      wifeNames: pinkThemeRef.current,
     });
     architectureRef.current = architecture;
     architecture.updateStudyBoard(getLocalDailyStudySnapshot());
@@ -1470,9 +1472,12 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const dockActiveCls = pinkTheme
     ? 'bg-gradient-to-r from-pink-400 to-rose-300 text-rose-950 font-semibold shadow-[0_0_16px_rgba(244,114,182,0.42)]'
     : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(56,189,248,0.35)]';
-  const inlineHoverCls = pinkTheme
-    ? 'text-pink-50 hover:bg-pink-200/[0.16]'
-    : 'text-sky-50 hover:bg-sky-200/[0.12]';
+  // 002 粉色范围定版：最上面顶栏（定位/温度那一层）不要粉色，恢复原来的颜色
+  const topBarShellCls = isDayUi
+    ? 'border-sky-300/24 bg-[#071426]/66 backdrop-blur-2xl text-sky-50 shadow-[0_14px_38px_rgba(3,10,24,0.38)]'
+    : 'border-sky-300/20 bg-[#060f1e]/76 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,20,0.58)]';
+  const topBarHoverCls = 'text-sky-50 hover:bg-sky-200/[0.12]';
+  const topBarActiveCls = 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(56,189,248,0.35)]';
 
   const handleSpatialAnchorClick = (anchor: SpatialAnchorDef) => {
     const el = stageRef.current;
@@ -1522,13 +1527,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   const topCenterNavControl = (
     <div
       className={`inline-flex h-8 sm:h-9 max-w-full items-center gap-0.5 rounded-full ${
-        immersive ? `border px-1.5 ${dockShellCls}` : ''
+        immersive ? `border px-1.5 ${topBarShellCls}` : ''
       }`}
     >
       <button
         type="button"
         onClick={() => setControlsOpen((o) => !o)}
-        className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 text-[13px] sm:text-[14px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${inlineHoverCls}`}
+        className={`inline-flex h-8 sm:h-9 min-w-0 max-w-full items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 text-[13px] sm:text-[14px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${topBarHoverCls}`}
         title={isZh ? '实时定位、昼夜与天气控制' : 'Live location, daylight & weather'}
       >
         <WeatherGlyph className="h-3.5 w-3.5 shrink-0 text-sky-300" />
@@ -1554,7 +1559,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         type="button"
         onClick={() => void fetchLiveWeather(true)}
         disabled={locating}
-        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full opacity-80 hover:opacity-100 transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${inlineHoverCls}`}
+        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full opacity-80 hover:opacity-100 transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${topBarHoverCls}`}
         title={isZh ? '高精度 GPS 重新定位' : 'Refresh precise GPS location'}
         aria-label={isZh ? '高精度定位' : 'Locate'}
       >
@@ -1564,7 +1569,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       <button
         type="button"
         onClick={() => moveCameraToPreset(CAMERA_PRESETS[0])}
-        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full opacity-80 hover:opacity-100 transition-colors cursor-pointer shrink-0 ${inlineHoverCls}`}
+        className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-full opacity-80 hover:opacity-100 transition-colors cursor-pointer shrink-0 ${topBarHoverCls}`}
         title={isZh ? '重置视角' : 'Reset View'}
         aria-label={isZh ? '重置视角' : 'Reset View'}
       >
@@ -1575,7 +1580,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <button
           type="button"
           onClick={() => onImmersiveChange(false)}
-          className={`h-8 rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${dockActiveCls}`}
+          className={`h-8 rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${topBarActiveCls}`}
         >
           {isZh ? '退出' : 'Exit'}
         </button>
@@ -1644,7 +1649,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-label={isZh ? '庭院空间锚点' : 'Courtyard Spatial Anchors'}>
           {SPATIAL_ANCHORS.map((anchor) => {
             // 有伴侣时，「每日学习成绩」牌子位置改放伴侣圆圈，不再显示文字牌
-            const label = lang === 'ar' ? anchor.ar : lang === 'en' ? anchor.en : anchor.zh;
+            // 002 专属模块名：只改她看到的入口文字
+            const wifeAnchorZh: Record<string, string> = { library: '晓晓的书库', 'arabic-learning': '晓晓的语言中心', chat: '晓晓的电话厅' };
+            const label = lang === 'ar' ? anchor.ar : lang === 'en' ? anchor.en : pinkTheme ? wifeAnchorZh[anchor.id] || anchor.zh : anchor.zh;
             const isStudyBoard = anchor.id === 'study-board';
             return (
               <button

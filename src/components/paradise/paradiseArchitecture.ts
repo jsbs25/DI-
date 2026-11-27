@@ -246,9 +246,15 @@ function createGableTriangleGeo(halfWidth: number, peakHeight: number, thickness
 export function createParadiseArchitecture(
   quality: ParadiseQualityProfile,
   textures: ProceduralTextureSet,
-  options?: { pinkTheme?: boolean }
+  options?: { pinkTheme?: boolean; wifeNames?: boolean }
 ): ParadiseArchitectureHandle {
   const isPink = Boolean(options?.pinkTheme);
+  // 002 专属模块名：建筑门牌/指路牌只改她看到的文字，建筑颜色不变
+  const wifeNames = Boolean(options?.wifeNames);
+  const nameLibrary = wifeNames ? '晓晓的书库' : '燃灯同学的书库';
+  const nameLanguage = wifeNames ? '晓晓的语言中心' : '语言中心';
+  const nameComm = wifeNames ? '晓晓的电话厅' : '通讯中心';
+  const nameCommShort = wifeNames ? '晓晓的电话厅' : '通讯';
   const group = new THREE.Group();
   const wettableMaterials: THREE.MeshStandardMaterial[] = [];
   const geometries: THREE.BufferGeometry[] = [];
@@ -530,7 +536,7 @@ export function createParadiseArchitecture(
       ctx.globalAlpha = 1;
 
       // Measure text to center [icon + short title] cleanly as one cohesive lockup
-      const fontSize = opts.title.length >= 4 ? 236 : opts.title.length === 3 ? 268 : 292;
+      const fontSize = opts.title.length >= 7 ? 168 : opts.title.length >= 5 ? 200 : opts.title.length >= 4 ? 236 : opts.title.length === 3 ? 268 : 292;
       ctx.font = `700 ${fontSize}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
       const textW = ctx.measureText(opts.title).width;
       const iconR = 112;
@@ -1012,9 +1018,9 @@ export function createParadiseArchitecture(
 
     // 4 slim wooden directional arrow arms pointing cleanly toward the 4 core pillars
     const armDefs: Array<{ label: string; y: number; targetX: number; targetZ: number }> = [
-      { label: '通讯中心', y: 2.02, targetX: -10.5, targetZ: 5.5 },
-      { label: '语言中心', y: 1.7, targetX: 10.5, targetZ: 5.5 },
-      { label: '图书馆', y: 1.38, targetX: -13.5, targetZ: 13.0 },
+      { label: nameComm, y: 2.02, targetX: -10.5, targetZ: 5.5 },
+      { label: nameLanguage, y: 1.7, targetX: 10.5, targetZ: 5.5 },
+      { label: wifeNames ? '晓晓的书库' : '图书馆', y: 1.38, targetX: -13.5, targetZ: 13.0 },
     ];
 
     for (const arm of armDefs) {
@@ -1393,7 +1399,7 @@ export function createParadiseArchitecture(
 
   // Grounded garden standing signpost placed cleanly beside the Library cottage
   const librarySign = createStandingSignpost({
-    title: '燃灯同学的书库',
+    title: nameLibrary,
     icon: 'library',
     worldX: -9.2,
     worldZ: -1.7,
@@ -1581,7 +1587,7 @@ export function createParadiseArchitecture(
 
   // Grounded garden standing signpost placed cleanly beside the Language Center
   const languageSign = createStandingSignpost({
-    title: '语言中心',
+    title: nameLanguage,
     icon: 'language',
     worldX: 8.3,
     worldZ: 6.7,
@@ -1928,7 +1934,7 @@ export function createParadiseArchitecture(
   phoneBoothGroup.add(pbSignalBeacon);
 
   const phoneSign = createStandingSignpost({
-    title: '通讯',
+    title: nameCommShort,
     icon: 'phone',
     worldX: -8.3,
     worldZ: 6.7,
@@ -2644,7 +2650,7 @@ export function createParadiseArchitecture(
   const portals: ArchitecturePortal[] = [
     {
       id: 'library',
-      labelZh: '燃灯同学的书库',
+      labelZh: nameLibrary,
       labelEn: "Randeng's Library",
       labelAr: 'مكتبة راندنغ',
       group: libraryPortalGroup,
@@ -2653,7 +2659,7 @@ export function createParadiseArchitecture(
     },
     {
       id: 'arabic-learning',
-      labelZh: '语言中心',
+      labelZh: nameLanguage,
       labelEn: 'Language Center',
       labelAr: 'مركز اللغات',
       group: languagePortalGroup,
@@ -2662,7 +2668,7 @@ export function createParadiseArchitecture(
     },
     {
       id: 'chat',
-      labelZh: '通讯',
+      labelZh: nameCommShort,
       labelEn: 'Telephone',
       labelAr: 'الهاتف',
       group: phonePortalGroup,

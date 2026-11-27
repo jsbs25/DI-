@@ -48,7 +48,8 @@ export const OneHome: React.FC<Props> = ({
 }) => {
   // 001/002 专属 3D 散步伴侣 + 002 专属粉色庭院与粉色导航
   const companionEdition = getCompanionEdition(currentUser?.memberNumber);
-  const pinkTheme = companionEdition?.id === 'chengcheng';
+  // 粉色跟账号走（妻子 002），不跟伴侣形象走——001/002 模型对调时粉色不跟错人
+  const pinkTheme = currentUser?.memberNumber === '00002';
   // 坐在学习成绩牌子上的悬浮 AI：定制款用专属，普通会员用大众款（按已选性别）
   const plaqueCompanion = companionEdition ?? (() => {
     let gender: MemberCompanionGender | null = null;
