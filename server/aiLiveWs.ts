@@ -34,6 +34,7 @@ import {
   formatPageContextForModel,
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
+import { getPartnerPresence } from './partnerPresence.ts';
 import { answerWithLiveKnowledge } from './liveKnowledge.ts';
 import { fetchAndExtract, searchWebProviders } from './webFetcher.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
@@ -77,6 +78,7 @@ interface WsIncomingMessage {
   aiName?: string;
   voiceName?: string;
   sessionMode?: 'companion' | 'arabic-tutor' | 'world-tutor';
+  memberNumber?: string;
   tutorLang?: string;
   tutorScenario?: string;
   tutorLevel?: 'beginner' | 'intermediate' | 'advanced';
@@ -139,6 +141,7 @@ export function attachAiLiveWs(
     let latestTutorLang = 'ar';
     let latestTutorScenario = '日常轻松聊天';
     let latestTutorLevel: 'beginner' | 'intermediate' | 'advanced' = 'intermediate';
+    let latestMemberNumber = '';
     let latestContext: LivePageContextSummary | string | null = null;
     let connectingPromise: Promise<Session | null> | null = null;
     const pendingToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -592,7 +595,14 @@ export function attachAiLiveWs(
                   const name = call.name || '';
                   const args = (call.args || {}) as Record<string, unknown>;
 
-                  if (name === 'set_companion_emotion') {
+                  if (name === 'check_partner_activity') {
+                    const presence = getPartnerPresence(latestMemberNumber);
+                    immediateResponses.push({
+                      id: call.id,
+                      name,
+                      response: { ok: presence.ok, partnerLabel: presence.partnerLabel, status: presence.status, online: presence.online },
+                    });
+                  } else if (name === 'set_companion_emotion') {
                     safeSend(clientWs, {
                       type: 'emotion',
                       emotion: typeof args.emotion === 'string' ? args.emotion : 'calm',
@@ -1157,6 +1167,7 @@ export function attachAiLiveWs(
           latestTutorLevel = msg.tutorLevel;
         }
         if (msg.profileKey && !authUser?.id) urlProfileKey = msg.profileKey.trim().slice(0, 64);
+        if (typeof msg.memberNumber === 'string') latestMemberNumber = msg.memberNumber.trim().slice(0, 16);
         if (msg.pageContext) latestContext = msg.pageContext;
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;

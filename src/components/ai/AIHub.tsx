@@ -1059,6 +1059,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         JSON.stringify({
           type: 'init',
           lang,
+          memberNumber: memberNumber || '',
           aiName: hubCompanionEdition.name,
           sessionId,
           voiceName: hubCompanionEdition.voiceName || 'Kore',

@@ -148,6 +148,7 @@ import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, bro
 import { getSystemHealthSnapshot, startEventLoopMonitor } from './server/systemHealth.ts';
 import { gzipSync } from 'node:zlib';
 import { attachAiLiveWs } from './server/aiLiveWs.ts';
+import { reportPresence as reportPartnerPresence } from './server/partnerPresence.ts';
 import { addCall, getCallById, listCallsForUser, ensureCallsArray } from './server/calls/index.ts';
 import { createCallRecord, acceptCall as acceptCallRecord, rejectCall as rejectCallRecord, cancelCall as cancelCallRecord, endCall as endCallRecord, leaveCall as leaveCallRecord, getActiveCallForUser, issueMediaToken, markActive, markReconnecting, canIssueMediaToken, isActiveCallStatus, cleanupStaleCalls, cleanupStaleCallsDetailed, getCommunicationCapabilities } from './server/calls/service.ts';
 import { pushCallSignal, listCallSignalsForUser, clearCallSignals } from './server/calls/signals.ts';
@@ -7000,6 +7001,12 @@ app.get('/api/ai/files', (req, res) => {
   } catch {
     return res.status(500).json({ success: false, error: 'Unable to list workspace files' });
   }
+});
+
+// 夫妻定制款互相感知：固定账号客户端上报当前活动（仅 00001/00002 生效）
+app.post('/api/presence/report', (req, res) => {
+  const ok = reportPartnerPresence(req.body?.memberNumber, req.body?.activity, req.body?.detail);
+  return res.json({ success: true, recorded: ok });
 });
 
 app.post('/api/ai/files', (req, res) => {

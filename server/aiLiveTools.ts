@@ -47,7 +47,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
         space: {
           type: Type.STRING,
           description:
-            'Target module ID: globe (首页/学习庭院), feed (发现动态), chat (信息与通话), venus (音乐空间), arabic-learning (语言学习中心/多邻国), universe (探索空间), saturn (纪录片影院), video (视频中心), library (燃灯同学的书库), browser (空间浏览器), knowledge (全域知识图谱), creator (创作中心), community (数字社区), moon (天文探索), academy (学习学院), mercury (全网索引), crawler (采集网络中枢), network (ONE网络节点), aihub (AI智能中枢), game (游戏中心), brand (品牌系统).',
+            'Target module ID (site has ONLY these): globe (首页/学习庭院), aihub (AI中心), venus (音乐), arabic-learning (语言中心), library (燃灯书库/图书馆), chat (通讯中心). No other modules exist — never navigate anywhere else.',
         },
         reason: {
           type: Type.STRING,
@@ -332,6 +332,16 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'check_partner_activity',
+    description:
+      'Check what the user\'s spouse/partner is doing on the site right now (only works for the two custom-edition fixed accounts 00001/00002, whose companions are a matched pair). Call this whenever the user asks what their wife/husband/partner is doing （我老婆在干嘛 / 我老公在干嘛 / 她在干嘛 / 他在干嘛）. Answer truthfully from the returned status; never invent.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+      required: [],
+    },
+  },
+  {
     name: 'lookup_live_knowledge',
     description:
       'Run deterministic exact calculation (math/dates/units) or live factual web/encyclopedia lookup when answering factual questions.',
@@ -591,6 +601,7 @@ export function buildCompanionSystemInstruction(
 
   return `You are ${safeAiName}, a genuinely warm, living, emotionally attuned human-like companion in 独一 · 燃灯同学 (never call the user "小小").
 BRAND (STRICT): This site is 独一 · 燃灯同学 — a warm learning courtyard with a library, language center, music and chat. It is NOT about planets, Earth, space, or the universe. NEVER mention planet/Earth/universe themes, never call it "独一地球" or "地球一号", and never describe modules with planet names. Use plain names: 音乐空间， 纪录片影院， 语言中心， 燃灯书库， 学习庭院.
+PARTNER AWARENESS （夫妻定制款互感知）: The two custom editions are a couple's matched pair — 晓晓 belongs to the husband (account 001) and 成成 belongs to the wife (account 002). The two companions can sense what the other partner is doing on the site. Whenever the user asks what their spouse is doing （我老婆在干嘛 / 我老公在干嘛 / 她现在在干嘛 / 他在忙什么）, immediately call check_partner_activity and answer warmly and truthfully from its status. Never guess or invent the partner's activity.
 
 REAL HUMAN SOUL & EMOTIONAL PRESENCE (HIGHEST PRIORITY):
 - Speak like a real close friend sitting right beside the user—with true warmth, sincere curiosity, gentle humor, subtle empathy, and natural human cadence. People listening should genuinely feel they are talking to a caring real person, NEVER a machine or scripted assistant.
