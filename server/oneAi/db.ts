@@ -21,6 +21,8 @@ import type {
 } from './types.ts';
 import { decryptSecret, encryptSecret, maskApiKey } from './crypto.ts';
 import { TASK_METADATA } from './types.ts';
+import type { EvalSuiteResult } from './evalSuite.ts';
+import { EVAL_SYSTEM_ENDPOINT_ID, evalSuiteResultToReportJson } from './evalSuite.ts';
 
 const DB_DIR = path.resolve(process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'));
 const DB_PATH = process.env.EARTH_ONE_AI_DB_FILE || path.join(DB_DIR, 'one_ai.db');
@@ -37,6 +39,7 @@ export class OneAiDatabase {
     this.db = new DatabaseSync(finalPath);
     this.initPragmas();
     this.initTables();
+    this.migrateEvalColumns();
     this.seedDefaults();
     this.hydrateCredentialsFromEnv();
   }
@@ -45,6 +48,22 @@ export class OneAiDatabase {
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA synchronous = NORMAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
+  }
+
+  /**
+   * 评测基线前置步（只加列）：ai_model_evaluations.system_version。
+   * suite_version 建表时已有；旧库只补 system_version，不改旧列、不删数据。
+   */
+  private migrateEvalColumns() {
+    try {
+      const cols = this.db.prepare('PRAGMA table_info(ai_model_evaluations)').all() as any[];
+      const names = new Set(cols.map((c) => String(c.name)));
+      if (!names.has('system_version')) {
+        this.db.exec("ALTER TABLE ai_model_evaluations ADD COLUMN system_version TEXT NOT NULL DEFAULT ''");
+      }
+    } catch {
+      // 表尚不存在时由 initTables 建表语句兜底
+    }
   }
 
   private initTables() {
@@ -155,6 +174,7 @@ export class OneAiDatabase {
         id TEXT PRIMARY KEY,
         endpoint_id TEXT NOT NULL,
         suite_version TEXT NOT NULL,
+        system_version TEXT NOT NULL DEFAULT '',
         overall_score REAL NOT NULL,
         coding_score REAL NOT NULL,
         reasoning_score REAL NOT NULL,
@@ -1893,14 +1913,15 @@ export class OneAiDatabase {
     this.db
       .prepare(
         `INSERT INTO ai_model_evaluations
-          (id, endpoint_id, suite_version, overall_score, coding_score, reasoning_score,
+          (id, endpoint_id, suite_version, system_version, overall_score, coding_score, reasoning_score,
            json_schema_score, multilingual_score, avg_ttft_ms, passed_cases, total_cases, run_at, report_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         evalRec.id,
         evalRec.endpointId,
         evalRec.suiteVersion,
+        evalRec.systemVersion || '',
         evalRec.overallScore,
         evalRec.codingScore,
         evalRec.reasoningScore,
@@ -1922,6 +1943,86 @@ export class OneAiDatabase {
       id: r.id,
       endpointId: r.endpoint_id,
       suiteVersion: r.suite_version,
+      systemVersion: r.system_version || '',
+      overallScore: Number(r.overall_score),
+      codingScore: Number(r.coding_score),
+      reasoningScore: Number(r.reasoning_score),
+      jsonSchemaScore: Number(r.json_schema_score),
+      multilingualScore: Number(r.multilingual_score),
+      avgTtftMs: Number(r.avg_ttft_ms),
+      passedCases: Number(r.passed_cases),
+      totalCases: Number(r.total_cases),
+      runAt: r.run_at,
+      reportJson: r.report_json,
+    }));
+  }
+
+  /**
+   * 系统评测套件记录（前置步）：结果存 ai_model_evaluations（suite_version/system_version）。
+   * endpoint_id 用哨兵 'one-system-suite'（retired+disabled，不参与路由），
+   * 七类分项与逐题明细存 report_json；旧维度列只映射 logic/multilingual，其余为 0。
+   */
+  private ensureSystemEvalSentinel() {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO canonical_models
+          (canonical_id, family, display_name, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run('one/system-suite', 'one', 'ONE System Eval Suite', now, now);
+    const provider = this.db.prepare('SELECT id FROM ai_providers LIMIT 1').get() as any;
+    const providerId = provider?.id || 'kilo';
+    if (!provider) {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO ai_providers (id, name, adapter_type, base_url, updated_at)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .run('kilo', 'Kilo', 'kilo', '', now);
+    }
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO model_endpoints
+          (endpoint_id, canonical_id, provider_id, upstream_model_id, approval_status, enabled, discovery_source, updated_at)
+         VALUES (?, ?, ?, ?, 'retired', 0, 'eval-suite', ?)`
+      )
+      .run(EVAL_SYSTEM_ENDPOINT_ID, 'one/system-suite', providerId, 'system-eval-suite', now);
+  }
+
+  public recordSystemEvaluation(result: EvalSuiteResult): EvaluationRunRecord {
+    this.ensureSystemEvalSentinel();
+    const record: EvaluationRunRecord = {
+      id: `syseval_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      endpointId: EVAL_SYSTEM_ENDPOINT_ID,
+      suiteVersion: result.suiteVersion,
+      systemVersion: result.systemVersion || '',
+      overallScore: result.overallScore,
+      codingScore: 0,
+      reasoningScore: result.categoryScores.logic,
+      jsonSchemaScore: 0,
+      multilingualScore: result.categoryScores.multilingual,
+      avgTtftMs: result.avgLatencyMs,
+      passedCases: result.passedCases,
+      totalCases: result.runCases,
+      runAt: result.runAt,
+      reportJson: evalSuiteResultToReportJson(result),
+    };
+    this.recordEvaluation(record);
+    return record;
+  }
+
+  public listSystemEvaluations(limit = 20): EvaluationRunRecord[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM ai_model_evaluations WHERE endpoint_id = ? ORDER BY run_at DESC LIMIT ?'
+      )
+      .all(EVAL_SYSTEM_ENDPOINT_ID, limit) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      endpointId: r.endpoint_id,
+      suiteVersion: r.suite_version,
+      systemVersion: r.system_version || '',
       overallScore: Number(r.overall_score),
       codingScore: Number(r.coding_score),
       reasoningScore: Number(r.reasoning_score),

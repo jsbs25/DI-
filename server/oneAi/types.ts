@@ -252,6 +252,8 @@ export interface EvaluationRunRecord {
   id: string;
   endpointId: string;
   suiteVersion: string;
+  /** 系统版本（评测基线前置步新增列，旧记录为空） */
+  systemVersion?: string;
   overallScore: number;
   codingScore: number;
   reasoningScore: number;

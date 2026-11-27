@@ -25,7 +25,7 @@ interface OneAiAdminConsoleProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev';
+type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite';
 
 export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   isZh,
@@ -67,6 +67,14 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   const [simResult, setSimResult] = useState<any | null>(null);
   const [simRunning, setSimRunning] = useState(false);
 
+  // System eval suite （评测基线）
+  const [evalMeta, setEvalMeta] = useState<any | null>(null);
+  const [evalRuns, setEvalRuns] = useState<any[]>([]);
+  const [evalRunning, setEvalRunning] = useState(false);
+  const [evalDetail, setEvalDetail] = useState<any | null>(null);
+  const [evalDetailId, setEvalDetailId] = useState<string | null>(null);
+  const [evalPaidCalls, setEvalPaidCalls] = useState<number | null>(null);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -104,6 +112,57 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const loadEvalSuite = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/ai/eval-suite');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setEvalMeta(data.meta || null);
+      setEvalRuns(Array.isArray(data.runs) ? data.runs : []);
+      setEvalRunning(Boolean(data.running));
+    } catch (err: any) {
+      setError(err?.message || '无法加载评测数据');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'evalsuite') void loadEvalSuite();
+  }, [tab, loadEvalSuite]);
+
+  const handleRunEvalSuite = async () => {
+    setEvalRunning(true);
+    setEvalPaidCalls(null);
+    try {
+      const res = await fetch('/api/admin/ai/eval-suite/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setEvalPaidCalls(typeof data.paidCalls === 'number' ? data.paidCalls : null);
+      notify(isZh ? '评测完成' : 'Eval finished');
+      await loadEvalSuite();
+      if (data.run?.id) void handleLoadEvalDetail(data.run.id);
+    } catch (err: any) {
+      setError(err?.message || '评测运行失败');
+    } finally {
+      setEvalRunning(false);
+    }
+  };
+
+  const handleLoadEvalDetail = async (runId: string) => {
+    setEvalDetailId(runId);
+    try {
+      const res = await fetch(`/api/admin/ai/eval-suite/runs/${encodeURIComponent(runId)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setEvalDetail(data.detail || null);
+    } catch (err: any) {
+      setError(err?.message || '无法加载评测明细');
+    }
+  };
 
   const notify = (msg: string) => {
     setActionBanner(msg);
@@ -371,6 +430,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
             { id: 'catalog', label: isZh ? '全球模型发现与审批' : 'Discovery & Approval', icon: Layers },
             { id: 'policies', label: isZh ? '15类任务调度矩阵' : 'Task Policies (A-O)', icon: Sliders },
             { id: 'audit', label: isZh ? '账本与安全审计' : 'Ledger & Audit', icon: Database },
+            { id: 'evalsuite', label: isZh ? '评测基线' : 'Eval Baseline', icon: FlaskConical },
             { id: 'selfdev', label: isZh ? '自我开发引擎' : 'Self-Dev Engine', icon: Code2 },
           ].map((item) => {
             const Icon = item.icon;
@@ -949,6 +1009,121 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   </table>
                 </div>
               </div>
+            </div>
+          )}
+
+          {tab === 'evalsuite' && (
+            <div className="space-y-6">
+              <div className="rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-medium">{isZh ? '系统评测套件（31 题基础 + 12 题 Agent 专属）' : 'System Eval Suite (31 + 12)'}</h3>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {isZh
+                        ? `套件版本 ${evalMeta?.suiteVersion || '-'} · 预计模型调用约 ${evalMeta?.estimatedCalls ?? '-'} 次 · 经真实聊天管线运行，结果存 ai_model_evaluations`
+                        : `Suite ${evalMeta?.suiteVersion || '-'} · est. ${evalMeta?.estimatedCalls ?? '-'} model calls`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={evalRunning}
+                    onClick={() => void handleRunEvalSuite()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {evalRunning ? (isZh ? '评测运行中…' : 'Running…') : isZh ? '一键跑评测' : 'Run eval'}
+                  </button>
+                </div>
+                {evalPaidCalls !== null && (
+                  <p className={`mt-2 text-xs ${evalPaidCalls === 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                    {isZh ? `本轮账本核对：付费调用 ${evalPaidCalls} 次（必须为 0）` : `Paid calls this run: ${evalPaidCalls} (must be 0)`}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <h3 className="mb-2 text-sm font-medium">{isZh ? '版本对比（总分 / 七类分项 / 平均延迟）' : 'Version comparison'}</h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-white/[0.04] text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">{isZh ? '时间' : 'Time'}</th>
+                        <th className="px-3 py-2">{isZh ? '系统版本' : 'System'}</th>
+                        <th className="px-3 py-2">{isZh ? '总分' : 'Score'}</th>
+                        <th className="px-3 py-2">{isZh ? '理解' : 'U'}</th>
+                        <th className="px-3 py-2">{isZh ? '逻辑' : 'L'}</th>
+                        <th className="px-3 py-2">{isZh ? '记忆' : 'M'}</th>
+                        <th className="px-3 py-2">{isZh ? '工具' : 'T'}</th>
+                        <th className="px-3 py-2">{isZh ? '人格' : 'P'}</th>
+                        <th className="px-3 py-2">{isZh ? '多语' : 'ML'}</th>
+                        <th className="px-3 py-2">{isZh ? '自问自答' : 'ST'}</th>
+                        <th className="px-3 py-2">Agent</th>
+                        <th className="px-3 py-2">{isZh ? '平均延迟' : 'Latency'}</th>
+                        <th className="px-3 py-2">{isZh ? '明细' : 'Detail'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-white/10">
+                      {evalRuns.map((r) => (
+                        <tr key={r.id}>
+                          <td className="px-3 py-2 text-slate-400">{new Date(r.runAt).toLocaleString()}</td>
+                          <td className="px-3 py-2">{r.systemVersion || '-'}</td>
+                          <td className="px-3 py-2 font-semibold">{r.overallScore}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.understanding ?? '-'}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.logic ?? '-'}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.memory ?? '-'}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.tool ?? '-'}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.persona ?? '-'}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.multilingual ?? '-'}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.selftalk ?? '-'}</td>
+                          <td className="px-3 py-2">{r.categoryScores?.agent ?? '-'}</td>
+                          <td className="px-3 py-2">{r.avgLatencyMs}ms</td>
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleLoadEvalDetail(r.id)}
+                              className="text-sky-500 hover:underline"
+                            >
+                              {isZh ? '查看' : 'View'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {evalRuns.length === 0 && (
+                        <tr>
+                          <td className="px-3 py-3 text-slate-400" colSpan={13}>
+                            {isZh ? '暂无评测记录，先跑一轮建立基线。' : 'No runs yet.'}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {evalDetail && (
+                <div>
+                  <h3 className="mb-2 text-sm font-medium">
+                    {isZh ? '逐题明细' : 'Per-case detail'}（{evalDetailId}）
+                  </h3>
+                  <div className="space-y-2">
+                    {(evalDetail.results || []).map((r: any) => (
+                      <details key={r.id} className="rounded-xl border border-slate-200 dark:border-white/10 px-3 py-2">
+                        <summary className="cursor-pointer text-xs">
+                          <span className={r.pass ? 'text-emerald-500' : r.status === 'skipped' ? 'text-slate-400' : 'text-rose-500'}>
+                            {r.pass ? '✓' : r.status === 'skipped' ? '—' : '✗'}
+                          </span>{' '}
+                          {r.id} · {r.title} · {r.latencyMs}ms · {r.reason}
+                        </summary>
+                        <div className="mt-2 space-y-1 text-xs text-slate-500">
+                          <p>{isZh ? '输入' : 'Input'}：{r.prompt}</p>
+                          <p className="whitespace-pre-wrap">{isZh ? '输出' : 'Output'}：{r.outputSample || '(空)'}</p>
+                          {r.error && <p className="text-rose-500">{isZh ? '错误' : 'Error'}：{r.error}</p>}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
