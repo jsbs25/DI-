@@ -2542,6 +2542,8 @@ app.get('/api/users', (req, res) => {
   let list = store.users.filter(u => {
     // respect account status/search/profile visibility (server-enforced)
     if (store.getAccountStatus(u) === 'deleted') return false;
+    // 夫妻固定账号对普通会员（含未登录）完全不可见
+    if (!store.canViewerSeeFixedUser(viewer?.id, u)) return false;
     if (viewer && u.id === viewer.id) return false;
     const isFriend = viewer ? store.getFriendIds(viewer.id).includes(u.id) : false;
     const blockedEither = viewer ? store.isBlockedEither(viewer.id, u.id) : false;
@@ -2575,6 +2577,10 @@ app.get('/api/users/:id', (req, res) => {
   if (!target || store.getAccountStatus(target) === 'deleted') {
     return res.status(404).json({ success: false, error: 'User not found' });
   }
+  // 夫妻固定账号对普通会员/未登录访客不存在（夫妻之间与 Boss 照常）。
+  if (store.isHiddenFromViewer(viewer?.id, target.id)) {
+    return res.status(404).json({ success: false, error: 'User not found' });
+  }
   const view = viewer ? (store.getPublicProfileView(viewer.id, target.id) as any) : null;
   if (viewer && view && view.restricted) {
     // do not leak existence details beyond minimal shell; respond as not found for non-visible profiles
@@ -2593,7 +2599,7 @@ app.post('/api/users/:id/follow', (req, res) => {
   const actor = requireSessionUser(req, res);
   if (!actor) return;
   const user = store.users.find(u => u.id === req.params.id);
-  if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+  if (!user || store.isHiddenFromViewer(actor.id, user.id)) return res.status(404).json({ success: false, error: 'User not found' });
   user.followersCount += 1;
   actor.followingCount += 1;
   store.saveToDisk();
@@ -3239,6 +3245,7 @@ app.get('/api/messenger/users/search', (req, res) => {
     const blocked = (store.blockedBy[user.id] || []);
     list = store.users.filter(u => {
       if (u.id === user.id) return false;
+      if (!store.canViewerSeeFixedUser(user.id, u)) return false;
       if (blocked.includes(u.id) || (store.blockedBy[u.id] || []).includes(user.id)) return false;
       if (store.getAccountStatus(u) === 'deleted') return false;
       const priv = store.getPrivacySettings(u.id);
@@ -3294,8 +3301,9 @@ app.get('/api/messenger/friend-requests', (req, res) => {
       earthId: (u as any).earthId,
     };
   };
-  const incoming = store.friendRequests.filter(r => r.toUserId === user.id && r.status === 'pending').map(r => ({ ...r, fromUser: safeMini(r.fromUserId) }));
-  const outgoing = store.friendRequests.filter(r => r.fromUserId === user.id && r.status === 'pending').map(r => ({ ...r, toUser: safeMini(r.toUserId) }));
+  // 与夫妻固定账号相关的好友申请对普通会员不出现（存量数据兜底）。
+  const incoming = store.friendRequests.filter(r => r.toUserId === user.id && r.status === 'pending' && !store.isHiddenFromViewer(user.id, r.fromUserId)).map(r => ({ ...r, fromUser: safeMini(r.fromUserId) }));
+  const outgoing = store.friendRequests.filter(r => r.fromUserId === user.id && r.status === 'pending' && !store.isHiddenFromViewer(user.id, r.toUserId)).map(r => ({ ...r, toUser: safeMini(r.toUserId) }));
   res.json({ success: true, incoming, outgoing });
 });
 
@@ -3400,7 +3408,7 @@ app.post('/api/messenger/unblock', async (req, res) => {
 app.get('/api/messenger/blocked', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
-  const ids = store.blockedBy[user.id] || [];
+  const ids = (store.blockedBy[user.id] || []).filter(id => !store.isHiddenFromViewer(user.id, id));
   const users = ids.map(id => store.users.find(u=>u.id===id)).filter(Boolean).map((u:any)=>({ id:u.id, username:u.username, displayName:u.displayName, avatar:u.avatar, isOnline:false, lastActiveAt: undefined }));
   res.json({ success: true, blocked: users });
 });
@@ -3422,7 +3430,7 @@ app.get('/api/messenger/sync', (req, res) => {
   const convs = store.getConversationsForUser(user.id);
   const convIds = new Set(convs.map(c=>c.id));
   const all = store.messages
-    .filter(m => convIds.has(m.conversationId) && !(m.deletedFor||[]).includes(user.id))
+    .filter(m => convIds.has(m.conversationId) && !(m.deletedFor||[]).includes(user.id) && !store.isHiddenFromViewer(user.id, m.senderId))
     .sort((a,b)=> {
       const ta = new Date(a.createdAt||0).getTime(), tb = new Date(b.createdAt||0).getTime();
       if (ta !== tb) return ta - tb;
@@ -4111,7 +4119,14 @@ app.get('/api/telemetry/earthquakes', async (req, res) => {
 // -------------------------------------------------------------
 app.get('/api/posts', (req, res) => {
   const { feed = 'global', country, category, search } = req.query;
-  let list = [...store.posts];
+  const viewerId = getAuthUser(req)?.id;
+  // 夫妻固定账号的帖子/评论对普通会员不出现（夫妻之间照常）。
+  let list = store.posts
+    .filter(p => !store.isHiddenFromViewer(viewerId, p.userId))
+    .map(p => {
+      const visibleComments = (p.comments || []).filter((c: any) => !store.isHiddenFromViewer(viewerId, c.userId));
+      return visibleComments.length === (p.comments || []).length ? p : { ...p, comments: visibleComments, commentsCount: visibleComments.length };
+    });
 
   if (feed === 'trending') {
     list.sort((a, b) => b.likesCount + b.commentsCount - (a.likesCount + a.commentsCount));
@@ -4171,7 +4186,8 @@ app.get('/api/site/activity', (_req, res) => {
   } catch {
     books = [];
   }
-  const latestPosts = [...store.posts]
+  const latestPosts = store.posts
+    .filter(p => !store.isFixedCoupleUserId(p.userId))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 5)
     .map(p => ({
@@ -4376,7 +4392,9 @@ app.get('/api/conversations/:id', (req, res) => {
   const conv = store.conversations.find(c => c.id === req.params.id);
   if (!conv) return res.status(404).json({ success: false, error: 'Conversation not found' });
   if (!store.canAccessConversation(user.id, conv)) return res.status(403).json({ success: false, error: 'Forbidden' });
-  const members = (conv.participantIds || []).map(id => {
+  // 群成员列表不出现对查看者隐藏的夫妻固定账号。
+  const visibleParticipantIds = (conv.participantIds || []).filter(id => id === user.id || !store.isHiddenFromViewer(user.id, id));
+  const members = visibleParticipantIds.map(id => {
     const u = store.users.find(x => x.id === id);
     if (!u || store.getAccountStatus(u) === 'deleted') return { id, username: id, displayName: id, avatar: '', isOnline: false };
     const v = (store.getPublicProfileView(user.id, id) as any);
@@ -4390,7 +4408,7 @@ app.get('/api/conversations/:id', (req, res) => {
       bio: base ? base.bio : undefined,
     };
   });
-  res.json({ success: true, conversation: { ...conv, members } });
+  res.json({ success: true, conversation: { ...conv, participantIds: visibleParticipantIds, members } });
 });
 
 app.get('/api/conversations/:id/messages', (req, res) => {
@@ -4403,7 +4421,7 @@ app.get('/api/conversations/:id/messages', (req, res) => {
   const before = typeof req.query.before === 'string' ? req.query.before : undefined;
   const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
   const all = store.messages
-    .filter(m => m.conversationId === id && !(m.deletedFor||[]).includes(user.id))
+    .filter(m => m.conversationId === id && !(m.deletedFor||[]).includes(user.id) && !store.isHiddenFromViewer(user.id, m.senderId))
     .sort((a,b)=> new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   let slice: any[] = [];
   let hasMore = false;
@@ -4597,7 +4615,7 @@ app.get('/api/conversations/:id/search', (req, res) => {
   if (!conv || !store.canAccessConversation(user.id, conv)) return res.status(403).json({ success: false, error: 'Forbidden' });
   if (!q && !senderId) return res.json({ success: true, messages: [] });
   const msgs = store.messages
-    .filter(m => m.conversationId === id && !(m.deletedFor||[]).includes(user.id) && !m.recalled)
+    .filter(m => m.conversationId === id && !(m.deletedFor||[]).includes(user.id) && !m.recalled && !store.isHiddenFromViewer(user.id, m.senderId))
     .filter(m => !q || (m.content || '').toLowerCase().includes(q) || (m.attachments || []).some((a: any) => String(a?.name || '').toLowerCase().includes(q)))
     .filter(m => !senderId || m.senderId === senderId)
     .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
@@ -4618,7 +4636,7 @@ app.get('/api/messenger/messages/search', (req, res) => {
   if (conversationId && !convMap.has(conversationId)) return res.status(403).json({ success: false, error: 'Forbidden' });
   const scopeIds = conversationId ? new Set([conversationId]) : new Set(accessible.map(c => c.id));
   const messages = store.messages
-    .filter(m => scopeIds.has(m.conversationId) && !(m.deletedFor || []).includes(user.id) && !m.recalled)
+    .filter(m => scopeIds.has(m.conversationId) && !(m.deletedFor || []).includes(user.id) && !m.recalled && !store.isHiddenFromViewer(user.id, m.senderId))
     .filter(m => !senderId || m.senderId === senderId)
     .filter(m => !q || (m.content || '').toLowerCase().includes(q) || (m.attachments || []).some((a: any) => String(a?.name || '').toLowerCase().includes(q)))
     .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
@@ -9758,6 +9776,7 @@ app.get('/api/search/global', (req, res) => {
 
   const users = store.users.filter(u => {
     if (store.getAccountStatus(u) === 'deleted') return false;
+    if (!store.canViewerSeeFixedUser(viewer?.id, u)) return false;
     if (viewer && u.id === viewer.id) {
       // keep self out of global people results like legacy behavior
     }
@@ -9775,7 +9794,7 @@ app.get('/api/search/global', (req, res) => {
   }).slice(0, 5);
 
   const posts = store.posts
-    .filter(p => p.content.toLowerCase().includes(lower))
+    .filter(p => !store.isHiddenFromViewer(viewer?.id, p.userId) && p.content.toLowerCase().includes(lower))
     .slice(0, 5);
 
   const books = store.books

@@ -66,6 +66,21 @@ export function isPermanentUserRecord(user: any): boolean {
   return isPermanentMemberNumber(user.memberNumber || user.earthId);
 }
 
+// 夫妻固定账号（00001 成成 / 00002 晓晓）隐私定版：对其他所有会员完全不可见，
+// 网站任何列表/搜索/目录都不得出现。例外：本人、对方（夫妻互见）、Boss 后台管理。
+export function isFixedCoupleUserRecord(user: any): boolean {
+  if (!user) return false;
+  if (isBossUser(user)) return false;
+  return isPermanentMemberNumber(user.memberNumber || user.earthId);
+}
+
+export function fixedCouplePartnerNumber(memberNumber?: string | null): string | null {
+  const n = String(memberNumber || '').trim();
+  if (n === '00001') return '00002';
+  if (n === '00002') return '00001';
+  return null;
+}
+
 export function isPermanentKeyRecord(key: any): boolean {
   if (!key) return false;
   return isPermanentMemberNumber(key.boundMemberNumber) || isPermanentMemberNumber(key.fixedMemberNumber);
@@ -2208,36 +2223,62 @@ class DataStore {
       }
     };
   }
+  isFixedCoupleUserId(userId: string): boolean {
+    const u = this.users.find(x => x.id === userId);
+    return isFixedCoupleUserRecord(u);
+  }
+
+  // 固定账号可见性：target 是 00001/00002 时，只有本人、对方（夫妻）、Boss 能看见。
+  canViewerSeeFixedUser(viewerId: string | null | undefined, target: any): boolean {
+    if (!isFixedCoupleUserRecord(target)) return true;
+    if (!viewerId) return false;
+    if (viewerId === target.id) return true;
+    const viewer = this.users.find(x => x.id === viewerId);
+    if (!viewer) return false;
+    if (isBossUser(viewer)) return true;
+    const targetNum = String(target.memberNumber || target.earthId || '').trim();
+    const viewerNum = String((viewer as any).memberNumber || (viewer as any).earthId || '').trim();
+    return !!viewerNum && fixedCouplePartnerNumber(targetNum) === viewerNum;
+  }
+
+  isHiddenFromViewer(viewerId: string | null | undefined, targetId: string): boolean {
+    const target = this.users.find(x => x.id === targetId);
+    if (!target) return false;
+    return !this.canViewerSeeFixedUser(viewerId, target);
+  }
+
   getPublicProfileView(viewerId: string, targetId: string) {
     const u = this.users.find(x => x.id === targetId);
     if (!u) return null;
     const isSelf = viewerId === targetId;
     if (isSelf) return this.getSelfProfileView(targetId);
     const boss = isBossUser(u);
+    // 夫妻固定账号对普通会员完全隐藏：强制 restricted 且壳子不带真实身份信息。
+    const hiddenFixed = !this.canViewerSeeFixedUser(viewerId, u);
     const num = boss ? undefined : ((u as any).memberNumber || (u as any).earthId);
     const safeUsername = boss ? scrubBossSecret(u.username, BOSS_PUBLIC_LABEL) : scrubBossSecret(u.username, num || 'member');
     const safeDisplayName = boss ? scrubBossSecret(u.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`) : scrubBossSecret(u.displayName, safeUsername);
     const isFriend = this.getFriendIds(viewerId).includes(targetId);
     const blockedEither = (this.blockedBy[viewerId]||[]).includes(targetId) || (this.blockedBy[targetId]||[]).includes(viewerId);
     const priv = this.getPrivacySettings(targetId);
-    const canView = canViewProfileByPolicy(false, isFriend, blockedEither, priv);
-    const pending = this.friendRequests.find(r => r.status==='pending' && ((r.fromUserId===viewerId && r.toUserId===targetId) || (r.fromUserId===targetId && r.toUserId===viewerId))) || null;
+    const canView = !hiddenFixed && canViewProfileByPolicy(false, isFriend, blockedEither, priv);
+    const pending = hiddenFixed ? null : (this.friendRequests.find(r => r.status==='pending' && ((r.fromUserId===viewerId && r.toUserId===targetId) || (r.fromUserId===targetId && r.toUserId===viewerId))) || null);
     if (!canView) {
       return {
         user: {
           id: boss ? BOSS_USER_ID : u.id,
-          memberNumber: num,
-          earthId: num,
-          username: safeUsername,
-          displayName: safeDisplayName,
-          avatar: u.avatar,
+          memberNumber: hiddenFixed ? undefined : num,
+          earthId: hiddenFixed ? undefined : num,
+          username: hiddenFixed ? 'member' : safeUsername,
+          displayName: hiddenFixed ? '用户' : safeDisplayName,
+          avatar: hiddenFixed ? '' : u.avatar,
           bio: '',
           isOnline: false,
           lastActiveAt: undefined,
           joinedAt: undefined,
-          verified: !!u.verified,
+          verified: hiddenFixed ? false : !!u.verified,
         },
-        isSelf, isFriend, blocked: blockedEither, pendingRequest: pending, restricted: true,
+        isSelf, isFriend: hiddenFixed ? false : isFriend, blocked: blockedEither, pendingRequest: pending, restricted: true,
       } as any;
     }
     const loc = u.location ? {
@@ -2280,6 +2321,11 @@ class DataStore {
       if (Array.isArray(c.participantIds) && c.participantIds.includes(userId)) {
         for (const pid of c.participantIds) set.add(pid);
       }
+    }
+    // 夫妻固定账号的资料变更不广播给看不见他们的人。
+    const target = this.users.find(x => x.id === userId);
+    if (isFixedCoupleUserRecord(target)) {
+      return Array.from(set).filter(rid => this.canViewerSeeFixedUser(rid, target));
     }
     return Array.from(set);
   }
@@ -3503,6 +3549,8 @@ class DataStore {
     if (!targetUserId || currentUserId === targetUserId) return null;
     const target = this.users.find(u => u.id === targetUserId);
     if (!target) return null;
+    // 夫妻固定账号与普通会员之间不建私聊（夫妻之间照常）。
+    if (!this.canViewerSeeFixedUser(currentUserId, target) || this.isHiddenFromViewer(targetUserId, currentUserId)) return null;
     let conv = this.conversations.find(c => c.type === 'direct' && c.participantIds.includes(currentUserId) && c.participantIds.includes(targetUserId));
     if (!conv) {
       conv = {
@@ -3580,6 +3628,12 @@ class DataStore {
     const globalMinMs = Math.max(Number.isFinite(joinedMs) ? joinedMs : 0, sevenDaysAgoMs);
     return this.conversations
       .filter(c => c.type === 'global_channel' || c.type === 'country_room' || (Array.isArray(c.participantIds) && c.participantIds.includes(userId)))
+      // 与夫妻固定账号的私聊对普通会员不出现（夫妻之间照常）。
+      .filter(c => {
+        if (c.type !== 'direct') return true;
+        const otherId = (c.participantIds || []).find(id => id !== userId);
+        return !otherId || !this.isHiddenFromViewer(userId, otherId);
+      })
       .map(c => {
         if (c.type === 'direct') {
           const otherId = c.participantIds.find(id => id !== userId);
@@ -3590,7 +3644,9 @@ class DataStore {
         }
         if (c.type === 'group') {
           const unread = this.getUnreadCountForUser(c.id, userId);
-          return { ...c, unreadCount: unread };
+          // 群成员列表里不出现对查看者隐藏的夫妻固定账号（只改返回副本，不动存档）。
+          const visibleParticipantIds = (c.participantIds || []).filter(pid => pid === userId || !this.isHiddenFromViewer(userId, pid));
+          return { ...c, participantIds: visibleParticipantIds, unreadCount: unread };
         }
         const unread = this.getUnreadCountForUser(c.id, userId, globalMinMs);
         return { ...c, unreadCount: unread };
@@ -3707,6 +3763,7 @@ class DataStore {
     const blocked = viewerId ? (this.blockedBy[viewerId] || []) : [];
     const matches = this.users.filter(u => {
       if (viewerId && u.id === viewerId) return false;
+      if (!this.canViewerSeeFixedUser(viewerId, u)) return false;
       if (blocked.includes(u.id)) return false;
       const theirs = this.blockedBy[u.id] || [];
       if (viewerId && theirs.includes(viewerId)) return false;
@@ -3842,7 +3899,9 @@ class DataStore {
   createGroupConversation(ownerId: string, name: string, memberIds: string[], avatar?: string): Conversation | null {
     const owner = this.users.find(u => u.id === ownerId);
     if (!owner) return null;
-    const uniq = Array.from(new Set([ownerId, ...memberIds.filter(id => this.users.some(u=>u.id===id))]));
+    // 普通会员建群不能拉入夫妻固定账号（对建群者不可见的人一律剔除）。
+    const visibleMemberIds = memberIds.filter(id => !this.isHiddenFromViewer(ownerId, id));
+    const uniq = Array.from(new Set([ownerId, ...visibleMemberIds.filter(id => this.users.some(u=>u.id===id))]));
     if (uniq.length < 2) throw new Error('Group requires at least 2 members.');
     const now = new Date().toISOString();
     const conv: Conversation = { id: `group_${Date.now()}_${Math.random().toString(36).slice(2,6)}`, type: 'group', name: name || 'New Group', participantIds: uniq, adminIds: [ownerId], ownerId, avatar, createdAt: now, updatedAt: now, lastMessage: 'Group created', lastMessageAt: now, channel: 'earthone' };
@@ -3857,7 +3916,8 @@ class DataStore {
     const isAdmin = conv.ownerId === actorId || (conv.adminIds||[]).includes(actorId);
     if (!isAdmin) throw new Error('Forbidden');
     const set = new Set(conv.participantIds);
-    addIds.forEach(id => { if (this.users.some(u=>u.id===id)) set.add(id); });
+    // 普通会员拉人进群不能拉入夫妻固定账号。
+    addIds.forEach(id => { if (!this.isHiddenFromViewer(actorId, id) && this.users.some(u=>u.id===id)) set.add(id); });
     removeIds.forEach(id => { if (id !== conv.ownerId) set.delete(id); });
     conv.participantIds = Array.from(set);
     conv.updatedAt = new Date().toISOString();
@@ -4557,6 +4617,8 @@ class DataStore {
   canSendDirectMessageBetween(fromUserId: string, toUserId: string) {
     const to = this.users.find(u => u.id === toUserId);
     if (!to) return { ok: false, error: 'User not found' };
+    // 夫妻固定账号与普通会员之间不互通私聊（不泄露存在性，统一报 not found）。
+    if (!this.canViewerSeeFixedUser(fromUserId, to) || this.isHiddenFromViewer(toUserId, fromUserId)) return { ok: false, error: 'User not found' };
     const blockedEither = (this.blockedBy[toUserId]||[]).includes(fromUserId) || (this.blockedBy[fromUserId]||[]).includes(toUserId);
     if (blockedEither) return { ok: false, error: 'Messaging is not allowed due to block settings.' };
     const isFriend = this.getFriendIds(toUserId).includes(fromUserId) || this.getFriendIds(fromUserId).includes(toUserId);
@@ -4571,6 +4633,8 @@ class DataStore {
     if (fromUserId === toUserId) return { ok: false, error: 'Cannot add yourself.' };
     const to = this.users.find(u => u.id === toUserId);
     if (!to) return { ok: false, error: 'User not found' };
+    // 夫妻固定账号不接受普通会员的好友申请（统一报 not found，不泄露存在性）。
+    if (!this.canViewerSeeFixedUser(fromUserId, to) || this.isHiddenFromViewer(toUserId, fromUserId)) return { ok: false, error: 'User not found' };
     const blockedEither = (this.blockedBy[toUserId]||[]).includes(fromUserId) || (this.blockedBy[fromUserId]||[]).includes(toUserId);
     if (blockedEither) return { ok: false, error: 'Cannot send friend request due to block settings.' };
     const isFriend = this.getFriendIds(fromUserId).includes(toUserId);
