@@ -746,6 +746,8 @@ class DataStore {
   googleOAuthSettings: { clientId: string; clientSecret: string } = { clientId: '', clientSecret: '' };
   // 邮件验证码发送配置（Boss 后台填写 QQ邮箱/Gmail 授权码，存服务器数据文件；环境变量优先；授权码绝不进代码仓库）
   mailSettings: { smtpUser: string; smtpPass: string } = { smtpUser: '', smtpPass: '' };
+  // 通话服务 LiveKit 配置（Boss 后台填写 URL/API Key/API Secret，存服务器数据文件；环境变量优先；密钥绝不进代码仓库）
+  livekitSettings: { url: string; apiKey: string; apiSecret: string } = { url: '', apiKey: '', apiSecret: '' };
   // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
   paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
 
@@ -892,6 +894,7 @@ class DataStore {
       openrouterSettings: this.openrouterSettings,
       googleOAuthSettings: this.googleOAuthSettings,
       mailSettings: this.mailSettings,
+      livekitSettings: this.livekitSettings,
       paySettings: this.paySettings,
       lastSavedAt: new Date().toISOString()
     };
@@ -1071,6 +1074,10 @@ class DataStore {
       const ms = (data as any).mailSettings;
       if (ms && typeof ms === 'object') {
         this.mailSettings = { smtpUser: String(ms.smtpUser || ''), smtpPass: String(ms.smtpPass || '') };
+      }
+      const lks = (data as any).livekitSettings;
+      if (lks && typeof lks === 'object') {
+        this.livekitSettings = { url: String(lks.url || ''), apiKey: String(lks.apiKey || ''), apiSecret: String(lks.apiSecret || '') };
       }
       const ps = (data as any).paySettings;
       if (ps && typeof ps === 'object') {
@@ -1906,6 +1913,35 @@ class DataStore {
     this.mailSettings = next;
     this.persist();
     return this.getMailSettingsMasked();
+  }
+
+  livekitConfig() {
+    return {
+      url: (process.env.LIVEKIT_PUBLIC_URL || process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim() || this.livekitSettings.url.trim(),
+      apiKey: (process.env.LIVEKIT_API_KEY || '').trim() || this.livekitSettings.apiKey.trim(),
+      apiSecret: (process.env.LIVEKIT_API_SECRET || '').trim() || this.livekitSettings.apiSecret.trim(),
+    };
+  }
+
+  // 接口返回一律打码：只回 URL 和「是否已保存」，API Key / Secret 绝不下发前端
+  getLivekitSettingsMasked() {
+    const cfg = this.livekitConfig();
+    return {
+      url: cfg.url,
+      hasApiKey: Boolean(cfg.apiKey),
+      hasApiSecret: Boolean(cfg.apiSecret),
+      configured: Boolean(cfg.url && cfg.apiKey && cfg.apiSecret),
+    };
+  }
+
+  setLivekitSettings(partial: Partial<{ url: string; apiKey: string; apiSecret: string }>) {
+    const next = { ...this.livekitSettings };
+    if (typeof partial.url === 'string' && partial.url.trim()) next.url = partial.url.trim().slice(0, 512);
+    if (typeof partial.apiKey === 'string' && partial.apiKey.trim()) next.apiKey = partial.apiKey.trim().slice(0, 256);
+    if (typeof partial.apiSecret === 'string' && partial.apiSecret.trim()) next.apiSecret = partial.apiSecret.trim().slice(0, 256);
+    this.livekitSettings = next;
+    this.persist();
+    return this.getLivekitSettingsMasked();
   }
 
   // 邮箱验证码登录：只允许已绑定并验证过邮箱的账号（账号仍由钥匙码开通，邮箱只是登录方式）
