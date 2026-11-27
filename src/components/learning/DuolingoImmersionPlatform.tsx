@@ -820,6 +820,7 @@ export const DuolingoImmersionPlatform: React.FC<{
   // Speaking challenge state
   const [listeningSpeak, setListeningSpeak] = useState(false);
   const [spokenText, setSpokenText] = useState('');
+  const [speakHint, setSpeakHint] = useState('');
   const speakRecRef = useRef<any>(null);
 
   // Embedded DeepSeek Language Tutor state
@@ -911,7 +912,9 @@ export const DuolingoImmersionPlatform: React.FC<{
     } else if (currentChallenge.kind === 'speak-repeat') {
       const cleanSpoken = spokenText.trim().toLowerCase();
       if (!cleanSpoken) {
-        isRight = true;
+        // 没检测到语音不许判对（此前假评测：没说也自动判对）——提示重说，不扣心、不判错
+        setSpeakHint(isZh ? '没听清，请点「点击开口跟读」再说一遍。' : 'Did not hear you. Tap Speak and try again.');
+        return;
       } else {
         const expectedNorm = currentChallenge.targetText.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
         const spokenNorm = cleanSpoken.replace(/[^\p{L}\p{N}]/gu, '');
@@ -976,6 +979,7 @@ export const DuolingoImmersionPlatform: React.FC<{
     setBuiltTiles([]);
     setCheckState('idle');
     setSpokenText('');
+    setSpeakHint('');
     const nextCh = activeUnit.challenges[nextIdx];
     if (nextCh && (nextCh.kind === 'listen-choice' || nextCh.kind === 'speak-repeat')) {
       setTimeout(() => speakPhrase(nextCh.targetText, nextCh.speechLang), 180);
@@ -993,7 +997,12 @@ export const DuolingoImmersionPlatform: React.FC<{
     }
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      setSpokenText(currentChallenge.targetText);
+      // 设备不支持语音识别时不许把目标句填成"已说"（假评测），只给出提示
+      setSpeakHint(
+        isZh
+          ? '这台设备不支持语音识别（iPhone 上常见），这一题先跳过，换个浏览器可以再练。'
+          : 'Speech recognition is not supported on this device. Skip this one or try another browser.',
+      );
       return;
     }
     try {
@@ -1008,7 +1017,10 @@ export const DuolingoImmersionPlatform: React.FC<{
         for (let i = 0; i < e.results.length; i++) acc += e.results[i][0].transcript + ' ';
         setSpokenText(acc.trim());
       };
-      rec.onerror = () => setListeningSpeak(false);
+      rec.onerror = () => {
+        setListeningSpeak(false);
+        setSpeakHint(isZh ? '没听清，请再点一次跟读。' : 'Did not hear you. Try again.');
+      };
       rec.onend = () => setListeningSpeak(false);
       speakRecRef.current = rec;
       rec.start();
@@ -1062,8 +1074,8 @@ export const DuolingoImmersionPlatform: React.FC<{
     } catch (err) {
       const errText = err instanceof Error && /401|503|API Key|DEEPSEEK_API_KEY/i.test(err.message)
         ? isZh
-          ? `DeepSeek 口语导师暂未配置服务端密钥（请前往 AI 工作台设置填入 DeepSeek Key）。你现在可以先点选「课程闯关」进行词块、听力与跟读训练。`
-          : `DeepSeek Coach needs an API key in AI Hub settings. Meanwhile, all interactive Skill Path lessons work offline!`
+          ? `ONE AI 额度不足，口语导师暂时用不了，稍后再试。你现在可以先点选「课程闯关」进行词块、听力与跟读训练。`
+          : `ONE AI quota is temporarily unavailable. Meanwhile, all interactive Skill Path lessons work offline!`
         : isZh
           ? '网络连接暂时波动，请重试或切换课程闯关继续学习。'
           : 'Temporary connection issue — please retry or practice Skill Path lessons.';
@@ -1337,6 +1349,9 @@ export const DuolingoImmersionPlatform: React.FC<{
                       {isZh ? `识别结果：「${spokenText}」` : `Heard: "${spokenText}"`}
                     </p>
                   )}
+                  {speakHint && (
+                    <p className="mt-3 text-xs text-amber-400">{speakHint}</p>
+                  )}
                 </div>
               )}
             </div>
@@ -1358,6 +1373,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                     onClick={checkAnswer}
                     disabled={
                       (currentChallenge.kind === 'tile-build' && builtTiles.length === 0) ||
+                      (currentChallenge.kind === 'speak-repeat' && !spokenText.trim()) ||
                       ((currentChallenge.kind === 'listen-choice' || currentChallenge.kind === 'context-choice') &&
                         !selectedChoice)
                     }
@@ -1440,8 +1456,8 @@ export const DuolingoImmersionPlatform: React.FC<{
           </h2>
           <p className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
             {isZh
-              ? '内置 7 大语种交互课程路径、慢速原声精听、口语语音评测与 DeepSeek 一对一沉浸口语导师。'
-              : 'Interactive multi-language skill trees, slow/normal native audio, speech checks & DeepSeek live tutor.'}
+              ? '内置 7 大语种交互课程路径、慢速原声精听、口语语音评测与 ONE AI 一对一沉浸口语导师。'
+              : 'Interactive multi-language skill trees, slow/normal native audio, speech checks & ONE AI live tutor.'}
           </p>
         </div>
 
@@ -1483,7 +1499,7 @@ export const DuolingoImmersionPlatform: React.FC<{
               }`}
             >
               <MessageSquare className="h-3.5 w-3.5" />
-              <span>{isZh ? 'DeepSeek 对话陪练' : 'AI Coach'}</span>
+              <span>{isZh ? 'ONE AI 对话陪练' : 'ONE AI Coach'}</span>
             </button>
           </div>
 
@@ -1591,7 +1607,7 @@ export const DuolingoImmersionPlatform: React.FC<{
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: 'var(--color-one-border)' }}>
             <div>
               <h3 className="text-base font-semibold text-[color:var(--color-one-text)]">
-                {isZh ? `${course.zhName} DeepSeek 沉浸对话陪练` : `${course.enName} DeepSeek Live Coach`}
+                {isZh ? `${course.zhName} ONE AI 沉浸对话陪练` : `${course.enName} ONE AI Live Coach`}
               </h3>
               <p className="mt-0.5 text-xs text-[color:var(--color-one-text-dim)]">
                 {isZh ? '支持语音输入、母语声线朗读、句型纠错与场景实战（每次交互 +5 XP）' : 'Voice input, native speech playback, corrections & roleplay (+5 XP)'}

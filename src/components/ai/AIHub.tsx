@@ -413,23 +413,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const spokenText = clean.slice(0, 360);
     const analysis = analyzeDialogueEmotion('', spokenText);
 
-    const playBrowserFallback = (): Promise<void> =>
-      new Promise((resolve) => {
-        if (!('speechSynthesis' in window) || signal.aborted) {
-          resolve();
-          return;
-        }
-        try {
-          const utt = new SpeechSynthesisUtterance(spokenText.slice(0, 240));
-          utt.lang = isZh ? 'zh-CN' : 'en-US';
-          utt.volume = 0.88;
-          utt.onend = () => resolve();
-          utt.onerror = () => resolve();
-          window.speechSynthesis.speak(utt);
-        } catch {
-          resolve();
-        }
-      });
+    // 用户定版（2026-11-27）：全站只用谷歌声音，浏览器机械合成音兜底已移除（取不到声音就不出声）
+    const playBrowserFallback = (): Promise<void> => Promise.resolve();
 
     return (async () => {
       try {

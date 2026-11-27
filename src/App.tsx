@@ -101,9 +101,11 @@ export default function App() {
     if (mod) return normalizeModule(mod);
     if (params.get('conv')) return 'chat';
     if (window.location.pathname.startsWith('/jupiter/')) {
-      // 站内浏览器已去掉：旧搜索链接直接跳到手机/电脑的外部浏览器搜索
+      // 旧搜索链接：改为站内小浏览器打开（用户定版：全部在本地小浏览器，不许跳外部窗口）
       const q = new URLSearchParams(window.location.search).get('q') || '';
-      window.location.replace(`https://www.google.com/search?q=${encodeURIComponent(q)}`);
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, label: q } }));
+      }, 900);
       return 'globe';
     }
     return 'globe';
@@ -611,7 +613,8 @@ export default function App() {
         navigateToTab('arabic-learning');
       },
       onBrowserSearchAction: (query) => {
-        window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
+        // 站内小浏览器打开（用户定版：不许跳外部新窗口）
+        window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}`, label: query } }));
       },
       onGlobalSearchAction: (query) => {
         setSearchQuery(query);
@@ -1213,7 +1216,8 @@ export default function App() {
           navigateToTab('saturn');
         }}
         onBrowserSearchAction={(query) => {
-          window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
+          // 站内小浏览器打开（用户定版：不许跳外部新窗口）
+          window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}`, label: query } }));
         }}
         onGlobalSearchAction={(query) => {
           setSearchQuery(query);
