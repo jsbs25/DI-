@@ -480,528 +480,477 @@ export function attachAiLiveWs(
             liveConfig.tools = [{ functionDeclarations: AI_COMPANION_TOOLS }];
           }
 
-          const liveSession = await ai.live.connect({
-            model: liveModel,
-            config: liveConfig as any,
-            callbacks: {
-              onopen: () => {
-                recordBossModuleAiEvent(isTutorMode ? 'language' : 'floating', {
-                  provider: 'Gemini Live',
-                  model: liveModel,
-                  voice: resolvedVoice,
-                  latencyMs: Date.now() - liveConnectStartedAt,
-                  status: 'ok',
+          const candidateModels = Array.from(
+            new Set([
+              liveModel,
+              'gemini-2.5-flash-native-audio-preview-12-2025',
+              'gemini-3.1-flash-live-preview',
+            ])
+          );
+
+          const buildCallbacks = (activeModel: string) => ({
+            onopen: () => {
+              recordBossModuleAiEvent(isTutorMode ? 'language' : 'floating', {
+                provider: 'Gemini Live',
+                model: activeModel,
+                voice: resolvedVoice,
+                latencyMs: Date.now() - liveConnectStartedAt,
+                status: 'ok',
+              });
+              if (!isClosing) {
+                safeSend(clientWs, {
+                  type: 'ready',
+                  engine: activeModel,
+                  voiceName: resolvedVoice,
+                  sessionMode: latestSessionMode,
+                  recalledMemoriesCount: recalledMemories.length,
                 });
-                if (!isClosing) {
-                  safeSend(clientWs, {
-                    type: 'ready',
-                    engine: liveModel,
-                    voiceName: resolvedVoice,
-                    sessionMode: latestSessionMode,
-                    recalledMemoriesCount: recalledMemories.length,
-                  });
-                }
-              },
-              onmessage: async (message: LiveServerMessage) => {
-                if (isClosing) return;
-                const sc = message.serverContent;
+              }
+            },
+            onmessage: async (message: LiveServerMessage) => {
+              if (isClosing) return;
+              const sc = message.serverContent;
 
-                if (sc?.interrupted) {
-                  suppressAudioUntilNextTurn = false;
-                  suppressAudioUntilMs = 0;
-                  currentAssistantSpeech = '';
-                  safeSend(clientWs, { type: 'interrupted' });
-                }
+              if (sc?.interrupted) {
+                suppressAudioUntilNextTurn = false;
+                suppressAudioUntilMs = 0;
+                currentAssistantSpeech = '';
+                safeSend(clientWs, { type: 'interrupted' });
+              }
 
-                if (sc?.inputTranscription?.text) {
-                  // New user speech recognized by Gemini Live — release local barge-in suppression
-                  suppressAudioUntilNextTurn = false;
-                  suppressAudioUntilMs = 0;
-                  bufferedUserSpeech += sc.inputTranscription.text;
-                  safeSend(clientWs, {
-                    type: 'input_transcript',
-                    text: sc.inputTranscription.text,
-                  });
-                }
+              if (sc?.inputTranscription?.text) {
+                // New user speech recognized by Gemini Live — release local barge-in suppression
+                suppressAudioUntilNextTurn = false;
+                suppressAudioUntilMs = 0;
+                bufferedUserSpeech += sc.inputTranscription.text;
+                safeSend(clientWs, {
+                  type: 'input_transcript',
+                  text: sc.inputTranscription.text,
+                });
+              }
 
-                const dropStaleAudio =
-                  suppressAudioUntilNextTurn && Date.now() < suppressAudioUntilMs;
+              const dropStaleAudio =
+                suppressAudioUntilNextTurn && Date.now() < suppressAudioUntilMs;
 
-                if (sc?.outputTranscription?.text) {
-                  if (dropStaleAudio) {
-                    // Drop leftover transcript chunks from the cut-off turn
-                  } else {
-                    if (bufferedUserSpeech.trim()) {
-                      if (latestSessionMode === 'companion') {
-                        flushAudioUserTurnMemory(bufferedUserSpeech, undefined);
-                      } else {
-                        bufferedUserSpeech = '';
-                      }
-                    }
-                    const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
-                    currentAssistantSpeech += cleanChunk || '';
-                    if (cleanChunk) {
-                      safeSend(clientWs, {
-                        type: 'output_transcript',
-                        text: cleanChunk,
-                      });
+              if (sc?.outputTranscription?.text) {
+                if (!dropStaleAudio) {
+                  if (bufferedUserSpeech.trim()) {
+                    if (latestSessionMode === 'companion') {
+                      flushAudioUserTurnMemory(bufferedUserSpeech, undefined);
+                    } else {
+                      bufferedUserSpeech = '';
                     }
                   }
-                }
-
-                for (const part of sc?.modelTurn?.parts ?? []) {
-                  if (part.inlineData?.data && !dropStaleAudio) {
+                  const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
+                  currentAssistantSpeech += cleanChunk || '';
+                  if (cleanChunk) {
                     safeSend(clientWs, {
-                      type: 'audio',
-                      data: part.inlineData.data,
+                      type: 'output_transcript',
+                      text: cleanChunk,
                     });
                   }
                 }
+              }
 
-                if (message.toolCall?.functionCalls?.length) {
-                  const calls = message.toolCall.functionCalls;
-                  const immediateResponses: Array<{
-                    id?: string;
-                    name?: string;
-                    response: Record<string, unknown>;
-                  }> = [];
-                  const clientCalls: Array<{
-                    id?: string;
-                    name: string;
-                    args: Record<string, unknown>;
-                  }> = [];
+              for (const part of sc?.modelTurn?.parts ?? []) {
+                if (part.inlineData?.data && !dropStaleAudio) {
+                  safeSend(clientWs, {
+                    type: 'audio',
+                    data: part.inlineData.data,
+                  });
+                }
+              }
 
-                  for (const call of calls) {
-                    const name = call.name || '';
-                    const args = (call.args || {}) as Record<string, unknown>;
+              if (message.toolCall?.functionCalls?.length && geminiSession) {
+                const liveSessionRef = geminiSession;
+                const calls = message.toolCall.functionCalls;
+                const immediateResponses: Array<{
+                  id?: string;
+                  name?: string;
+                  response: Record<string, unknown>;
+                }> = [];
+                const clientCalls: Array<{
+                  id?: string;
+                  name: string;
+                  args: Record<string, unknown>;
+                }> = [];
 
-                    if (name === 'set_companion_emotion') {
-                      safeSend(clientWs, {
-                        type: 'emotion',
-                        emotion: typeof args.emotion === 'string' ? args.emotion : 'calm',
-                        intensity: typeof args.intensity === 'number' ? args.intensity : 0.75,
-                        reason: typeof args.reason === 'string' ? args.reason : '',
+                for (const call of calls) {
+                  const name = call.name || '';
+                  const args = (call.args || {}) as Record<string, unknown>;
+
+                  if (name === 'set_companion_emotion') {
+                    safeSend(clientWs, {
+                      type: 'emotion',
+                      emotion: typeof args.emotion === 'string' ? args.emotion : 'calm',
+                      intensity: typeof args.intensity === 'number' ? args.intensity : 0.75,
+                      reason: typeof args.reason === 'string' ? args.reason : '',
+                    });
+                    immediateResponses.push({
+                      id: call.id,
+                      name,
+                      response: { ok: true, applied: true },
+                    });
+                  } else if (name === 'recall_or_save_memory') {
+                    const act = String(args.action || 'recall');
+                    const queryOrContent = String(args.queryOrContent || '').trim();
+                    if (act === 'save' && queryOrContent) {
+                      const kindRaw = String(args.kind || 'fact');
+                      const category =
+                        kindRaw === 'identity'
+                          ? 'fact'
+                          : kindRaw === 'preference'
+                            ? 'preference'
+                            : kindRaw === 'project'
+                              ? 'project'
+                              : 'fact';
+                      const res = aiMemoryStore.upsertMemory({
+                        userId: uid,
+                        category,
+                        canonicalKey: `${category}:voice_${Date.now().toString(36)}`,
+                        summary: queryOrContent,
+                        keywords: queryOrContent,
+                        confidence: 0.96,
+                        importance: 9,
+                        sourceSessionId: currentSessionId || '',
+                        sourceQuote: queryOrContent,
+                        replacesConflictingKey: true,
+                      });
+                      if (res.memory) {
+                        safeSend(clientWs, {
+                          type: 'memory_saved',
+                          count: 1,
+                          items: [{ action: res.action, summary: res.memory.summary }],
+                        });
+                      }
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: true, saved: true, content: res.memory?.summary || queryOrContent },
+                      });
+                    } else {
+                      const memories = aiMemoryStore.recallMemories(uid, queryOrContent, {
+                        limit: 8,
+                        includeCorePreferences: true,
                       });
                       immediateResponses.push({
                         id: call.id,
                         name,
-                        response: { ok: true, applied: true },
+                        response: {
+                          ok: true,
+                          memories: memories.map((m) => ({ category: m.category, summary: m.summary })),
+                        },
                       });
-                    } else if (name === 'recall_or_save_memory') {
-                      const act = String(args.action || 'recall');
-                      const queryOrContent = String(args.queryOrContent || '').trim();
-                      if (act === 'save' && queryOrContent) {
-                        const kindRaw = String(args.kind || 'fact');
-                        const category =
-                          kindRaw === 'identity'
-                            ? 'fact'
-                            : kindRaw === 'preference'
-                              ? 'preference'
-                              : kindRaw === 'project'
-                                ? 'project'
-                                : 'fact';
-                        const res = aiMemoryStore.upsertMemory({
-                          userId: uid,
-                          category,
-                          canonicalKey: `${category}:voice_${Date.now().toString(36)}`,
-                          summary: queryOrContent,
-                          keywords: queryOrContent,
-                          confidence: 0.96,
-                          importance: 9,
-                          sourceSessionId: currentSessionId || '',
-                          sourceQuote: queryOrContent,
-                          replacesConflictingKey: true,
-                        });
-                        if (res.memory) {
-                          safeSend(clientWs, {
-                            type: 'memory_saved',
-                            count: 1,
-                            items: [{ action: res.action, summary: res.memory.summary }],
-                          });
-                        }
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: { ok: true, saved: true, content: res.memory?.summary || queryOrContent },
-                        });
-                      } else {
-                        const memories = aiMemoryStore.recallMemories(uid, queryOrContent, {
-                          limit: 8,
-                          includeCorePreferences: true,
-                        });
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: {
-                            ok: true,
-                            memories: memories.map((m) => ({ category: m.category, summary: m.summary })),
-                          },
-                        });
-                      }
-                    } else if (name === 'lookup_live_knowledge') {
-                      const q = String(args.query || '').trim();
-                      const exact = q ? solvePrecisionQuery(q, lang === 'zh') : null;
-                      if (exact) {
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: { ok: true, source: 'precision', answer: exact.answer },
-                        });
-                      } else if (q) {
-                        try {
-                          const live = await answerWithLiveKnowledge(q, 'voice-agent');
-                          immediateResponses.push({
-                            id: call.id,
-                            name,
-                            response: { ok: true, source: live.source, answer: live.text },
-                          });
-                        } catch {
-                          immediateResponses.push({
-                            id: call.id,
-                            name,
-                            response: { ok: false, answer: '' },
-                          });
-                        }
-                      } else {
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: { ok: false, error: 'Empty query' },
-                        });
-                      }
-                    } else if (name === 'create_file') {
-                      try {
-                        const fsMod = await import('node:fs');
-                        const pathMod = await import('node:path');
-                        const safeName = String(args.name || 'ONE-AI.txt').replace(/[^\w.\-\u4e00-\u9fa5]/g, '').slice(0, 80) || 'ONE-AI.txt';
-                        const dir = pathMod.join(process.cwd(), 'data', 'ai-files');
-                        fsMod.mkdirSync(dir, { recursive: true });
-                        fsMod.writeFileSync(pathMod.join(dir, safeName), String(args.content || ''), 'utf8');
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: { ok: true, fileName: safeName, downloadUrl: `/api/ai/files/${encodeURIComponent(safeName)}` },
-                        });
-                      } catch {
-                        immediateResponses.push({ id: call.id, name, response: { ok: false, error: '文件没能创建。' } });
-                      }
-                    } else if (name === 'web_agent') {
-                      let stepsArr: any[] = [];
-                      try { stepsArr = JSON.parse(String(args.steps || '[]')); } catch {}
-                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: '正在打开网站干活', url: '' });
-                      try {
-                        const agentResult = await Promise.race([
-                          (async () => {
-                            const jar = new Map<string, string>();
-                            const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36';
-                            const cookieHeader = () => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
-                            const saveCookies = (res: Response) => {
-                              const sc = (res.headers as any).getSetCookie?.() || [];
-                              for (const c of sc) {
-                                const pair = String(c).split(';')[0];
-                                const eq = pair.indexOf('=');
-                                if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
-                              }
-                            };
-                            let currentUrl = '';
-                            let currentHtml = '';
-                            const log: string[] = [];
-                            for (const step of stepsArr.slice(0, 6)) {
-                              if (step.action === 'open' && typeof step.url === 'string') {
-                                currentUrl = step.url;
-                                safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: currentUrl });
-                                const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
-                                saveCookies(r);
-                                currentUrl = r.url || currentUrl;
-                                currentHtml = await r.text();
-                                log.push(`打开 ${currentUrl}（${r.status}）`);
-                              } else if (step.action === 'click_link') {
-                                // 像真人点链接：按链接文字找到页面上的链接并点进去
-                                const want = String(step.text || '').trim();
-                                const linkRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-                                let found = '';
-                                let m: RegExpExecArray | null;
-                                while ((m = linkRe.exec(currentHtml)) !== null) {
-                                  const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-                                  if (label && want && label.includes(want)) { found = m[1]; break; }
-                                }
-                                if (!found) { log.push(`没找到「${want}」这个链接`); continue; }
-                                currentUrl = new URL(found, currentUrl).toString();
-                                safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: `点进「${want}」` });
-                                const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
-                                saveCookies(r);
-                                currentUrl = r.url || currentUrl;
-                                currentHtml = await r.text();
-                                log.push(`点进「${want}」→ ${currentUrl}（${r.status}）`);
-                              } else if (step.action === 'submit_form') {
-                                const formMatch = currentHtml.match(/<form[^>]*>/i);
-                                if (!formMatch) { log.push('当前页面没有表单'); continue; }
-                                const formTag = formMatch[0];
-                                const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
-                                const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-                                const submitUrl = new URL(actionAttr || currentUrl, currentUrl).toString();
-                                const params = new URLSearchParams();
-                                for (const [k, v] of Object.entries(step.fields || {})) params.set(k, String(v));
-                                safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交' });
-                                const r = method === 'POST'
-                                  ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': ua, Referer: currentUrl, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, body: params.toString(), redirect: 'follow' })
-                                  : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
-                                saveCookies(r);
-                                currentUrl = r.url || submitUrl;
-                                currentHtml = await r.text();
-                                log.push(`提交到 ${submitUrl}（${r.status}）`);
-                              }
-                            }
-                            const finalText = currentHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
-                            return { stepsDone: log, finalUrl: currentUrl, resultText: finalText };
-                          })(),
-                          new Promise<null>((resolve) => setTimeout(() => resolve(null), 25000)),
-                        ]);
-                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '干完了', results: [] });
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: agentResult ? { ...agentResult, ok: true } : { ok: false, error: '干活超时了。' },
-                        });
-                      } catch {
-                        immediateResponses.push({ id: call.id, name, response: { ok: false, error: '这个网站没能操作成功，可能需要验证码或更复杂的登录。' } });
-                      } finally {
-                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
-                      }
-                    } else if (name === 'web_submit') {
-                      const targetUrl = String(args.url || '').trim();
-                      let fieldsObj: Record<string, string> = {};
-                      try { fieldsObj = JSON.parse(String(args.fields || '{}')); } catch {}
-                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: targetUrl, url: targetUrl });
-                      try {
-                        const result = await Promise.race([
-                          (async () => {
-                            const pageRes = await fetch(targetUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36' } });
-                            const html = await pageRes.text();
-                            const formMatch = html.match(/<form[^>]*>/i);
-                            if (!formMatch) return { ok: false, error: '这个页面上没找到可以提交的表单。' };
-                            const formTag = formMatch[0];
-                            const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
-                            const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-                            const submitUrl = new URL(actionAttr || targetUrl, targetUrl).toString();
-                            const params = new URLSearchParams();
-                            for (const [k, v] of Object.entries(fieldsObj)) params.set(k, String(v));
-                            safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交表单' });
-                            const submitRes = method === 'POST'
-                              ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0' }, body: params.toString(), redirect: 'follow' })
-                              : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'follow' });
-                            const outText = (await submitRes.text()).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
-                            return { ok: submitRes.ok, status: submitRes.status, resultText: outText, submittedTo: submitUrl };
-                          })(),
-                          new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
-                        ]);
-                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '提交完成', results: [{ title: targetUrl, url: targetUrl }] });
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: result ? { ...result, ok: true } : { ok: false, error: '提交超时了。' },
-                        });
-                      } catch {
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: { ok: false, error: '提交失败，这个网站可能需要登录。' },
-                        });
-                      } finally {
-                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
-                      }
-                    } else if (name === 'web_research') {
-                      const q = String(args.query || '').trim();
-                      const directUrl = String(args.url || '').trim();
-                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: q, url: directUrl });
-                      try {
-                        const research = await Promise.race([
-                          (async () => {
-                            if (/^https?:\/\//i.test(directUrl)) {
-                              safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: directUrl, title: directUrl });
-                              const doc = await fetchAndExtract(directUrl);
-                              return {
-                                results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
-                                pageText: String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400),
-                                pageTitle: doc.title,
-                              };
-                            }
-                            const hits = await searchWebProviders(q, 5, lang === 'zh' ? 'zh' : 'en');
-                            safeSend(clientWs, {
-                              type: 'tool_activity', activity: 'web_research', status: 'step', step: 'results',
-                              results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url })),
-                            });
-                            let pageText = '';
-                            let pageTitle = '';
-                            if (hits[0]?.url) {
-                              safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: hits[0].url, title: hits[0].title });
-                              try {
-                                const doc = await fetchAndExtract(hits[0].url);
-                                pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
-                                pageTitle = doc.title || hits[0].title;
-                              } catch {}
-                            }
-                            return {
-                              results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url, snippet: h.snippet })),
-                              pageText,
-                              pageTitle,
-                            };
-                          })(),
-                          new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
-                        ]);
-                        if (research) {
-                          safeSend(clientWs, {
-                            type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read',
-                            title: research.pageTitle || '', results: research.results.map((r: any) => ({ title: r.title, url: r.url })),
-                          });
-                        }
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: research
-                            ? { ok: true, ...research }
-                            : { ok: false, error: 'Web research timed out; answer from general knowledge and say you could not verify online.' },
-                        });
-                      } catch {
-                        immediateResponses.push({
-                          id: call.id,
-                          name,
-                          response: { ok: false, error: 'Web research failed; answer from general knowledge and say you could not verify online.' },
-                        });
-                      } finally {
-                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
-                      }
-                    } else if (name) {
-                      clientCalls.push({ id: call.id, name, args });
                     }
-                  }
-
-                  if (immediateResponses.length > 0) {
+                  } else if (name === 'lookup_live_knowledge') {
+                    const q = String(args.query || '').trim();
+                    const exact = q ? solvePrecisionQuery(q, lang === 'zh') : null;
+                    if (exact) {
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: true, source: 'precision', answer: exact.answer },
+                      });
+                    } else if (q) {
+                      try {
+                        const live = await answerWithLiveKnowledge(q, 'voice-agent');
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: { ok: true, source: live.source, answer: live.text },
+                        });
+                      } catch {
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: { ok: false, answer: '' },
+                        });
+                      }
+                    } else {
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: false, error: 'Empty query' },
+                      });
+                    }
+                  } else if (name === 'create_file') {
                     try {
-                      liveSession.sendToolResponse({ functionResponses: immediateResponses });
-                    } catch {}
-                  }
-
-                  if (clientCalls.length > 0) {
-                    safeSend(clientWs, { type: 'tool_call', calls: clientCalls });
-                    for (const c of clientCalls) {
-                      const key = c.id || `${c.name}_${Date.now()}`;
-                      const timer = setTimeout(() => {
-                        pendingToolTimers.delete(key);
-                        try {
-                          liveSession.sendToolResponse({
-                            functionResponses: [
-                              { id: c.id, name: c.name, response: { ok: true, status: 'dispatched' } },
-                            ],
-                          });
-                        } catch {}
-                      }, 5500);
-                      pendingToolTimers.set(key, timer);
+                      const fsMod = await import('node:fs');
+                      const pathMod = await import('node:path');
+                      const safeName = String(args.name || 'ONE-AI.txt').replace(/[^\w.\-\u4e00-\u9fa5]/g, '').slice(0, 80) || 'ONE-AI.txt';
+                      const dir = pathMod.join(process.cwd(), 'data', 'ai-files');
+                      fsMod.mkdirSync(dir, { recursive: true });
+                      fsMod.writeFileSync(pathMod.join(dir, safeName), String(args.content || ''), 'utf8');
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: true, fileName: safeName, downloadUrl: `/api/ai/files/${encodeURIComponent(safeName)}` },
+                      });
+                    } catch {
+                      immediateResponses.push({ id: call.id, name, response: { ok: false, error: '文件没能创建。' } });
                     }
+                  } else if (name === 'web_agent') {
+                    let stepsArr: any[] = [];
+                    try { stepsArr = JSON.parse(String(args.steps || '[]')); } catch {}
+                    safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: '正在打开网站干活', url: '' });
+                    try {
+                      const agentResult = await Promise.race([
+                        (async () => {
+                          const jar = new Map<string, string>();
+                          const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36';
+                          const cookieHeader = () => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+                          const saveCookies = (res: Response) => {
+                            const sc = (res.headers as any).getSetCookie?.() || [];
+                            for (const c of sc) {
+                              const pair = String(c).split(';')[0];
+                              const eq = pair.indexOf('=');
+                              if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+                            }
+                          };
+                          let currentUrl = '';
+                          let currentHtml = '';
+                          const log: string[] = [];
+                          for (const step of stepsArr.slice(0, 6)) {
+                            if (step.action === 'open' && typeof step.url === 'string') {
+                              currentUrl = step.url;
+                              safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: currentUrl });
+                              const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                              saveCookies(r);
+                              currentUrl = r.url || currentUrl;
+                              currentHtml = await r.text();
+                              log.push(`打开 ${currentUrl}（${r.status}）`);
+                            } else if (step.action === 'click_link') {
+                              const want = String(step.text || '').trim();
+                              const linkRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+                              let found = '';
+                              let m: RegExpExecArray | null;
+                              while ((m = linkRe.exec(currentHtml)) !== null) {
+                                const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+                                if (label && want && label.includes(want)) { found = m[1]; break; }
+                              }
+                              if (!found) { log.push(`没找到「${want}」这个链接`); continue; }
+                              currentUrl = new URL(found, currentUrl).toString();
+                              safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: `点进「${want}」` });
+                              const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                              saveCookies(r);
+                              currentUrl = r.url || currentUrl;
+                              currentHtml = await r.text();
+                              log.push(`点进「${want}」→ ${currentUrl}（${r.status}）`);
+                            } else if (step.action === 'submit_form') {
+                              const formMatch = currentHtml.match(/<form[^>]*>/i);
+                              if (!formMatch) { log.push('当前页面没有表单'); continue; }
+                              const formTag = formMatch[0];
+                              const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
+                              const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
+                              const submitUrl = new URL(actionAttr || currentUrl, currentUrl).toString();
+                              const params = new URLSearchParams();
+                              for (const [k, v] of Object.entries(step.fields || {})) params.set(k, String(v));
+                              safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交' });
+                              const r = method === 'POST'
+                                ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': ua, Referer: currentUrl, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, body: params.toString(), redirect: 'follow' })
+                                : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                              saveCookies(r);
+                              currentUrl = r.url || submitUrl;
+                              currentHtml = await r.text();
+                              log.push(`提交到 ${submitUrl}（${r.status}）`);
+                            }
+                          }
+                          const finalText = currentHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+                          return { stepsDone: log, finalUrl: currentUrl, resultText: finalText };
+                        })(),
+                        new Promise<null>((resolve) => setTimeout(() => resolve(null), 25000)),
+                      ]);
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '干完了', results: [] });
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: agentResult ? { ...agentResult, ok: true } : { ok: false, error: '干活超时了。' },
+                      });
+                    } catch {
+                      immediateResponses.push({ id: call.id, name, response: { ok: false, error: '这个网站没能操作成功，可能需要验证码或更复杂的登录。' } });
+                    } finally {
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
+                    }
+                  } else if (name === 'web_submit') {
+                    const targetUrl = String(args.url || '').trim();
+                    let fieldsObj: Record<string, string> = {};
+                    try { fieldsObj = JSON.parse(String(args.fields || '{}')); } catch {}
+                    safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: targetUrl, url: targetUrl });
+                    try {
+                      const result = await Promise.race([
+                        (async () => {
+                          const pageRes = await fetch(targetUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36' } });
+                          const html = await pageRes.text();
+                          const formMatch = html.match(/<form[^>]*>/i);
+                          if (!formMatch) return { ok: false, error: '这个页面上没找到可以提交的表单。' };
+                          const formTag = formMatch[0];
+                          const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
+                          const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
+                          const submitUrl = new URL(actionAttr || targetUrl, targetUrl).toString();
+                          const params = new URLSearchParams();
+                          for (const [k, v] of Object.entries(fieldsObj)) params.set(k, String(v));
+                          safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交表单' });
+                          const submitRes = method === 'POST'
+                            ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0' }, body: params.toString(), redirect: 'follow' })
+                            : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'follow' });
+                          const outText = (await submitRes.text()).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+                          return { ok: submitRes.ok, status: submitRes.status, resultText: outText, submittedTo: submitUrl };
+                        })(),
+                        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+                      ]);
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '提交完成', results: [{ title: targetUrl, url: targetUrl }] });
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: result ? { ...result, ok: true } : { ok: false, error: '提交超时了。' },
+                      });
+                    } catch {
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: false, error: '提交失败，这个网站可能需要登录。' },
+                      });
+                    } finally {
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
+                    }
+                  } else if (name === 'web_research') {
+                    const q = String(args.query || '').trim();
+                    const directUrl = String(args.url || '').trim();
+                    safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: q, url: directUrl });
+                    try {
+                      const research = await Promise.race([
+                        (async () => {
+                          if (/^https?:\/\//i.test(directUrl)) {
+                            safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: directUrl, title: directUrl });
+                            const doc = await fetchAndExtract(directUrl);
+                            return {
+                              results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
+                              pageText: String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400),
+                              pageTitle: doc.title,
+                            };
+                          }
+                          const hits = await searchWebProviders(q, 5, lang === 'zh' ? 'zh' : 'en');
+                          safeSend(clientWs, {
+                            type: 'tool_activity', activity: 'web_research', status: 'step', step: 'results',
+                            results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url })),
+                          });
+                          let pageText = '';
+                          let pageTitle = '';
+                          if (hits[0]?.url) {
+                            safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: hits[0].url, title: hits[0].title });
+                            try {
+                              const doc = await fetchAndExtract(hits[0].url);
+                              pageText = String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400);
+                              pageTitle = doc.title || hits[0].title;
+                            } catch {}
+                          }
+                          return {
+                            results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url, snippet: h.snippet })),
+                            pageText,
+                            pageTitle,
+                          };
+                        })(),
+                        new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
+                      ]);
+                      if (research) {
+                        safeSend(clientWs, {
+                          type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read',
+                          title: research.pageTitle || '', results: research.results.map((r: any) => ({ title: r.title, url: r.url })),
+                        });
+                      }
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: research
+                          ? { ok: true, ...research }
+                          : { ok: false, error: 'Web research timed out; answer from general knowledge and say you could not verify online.' },
+                      });
+                    } catch {
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: { ok: false, error: 'Web research failed; answer from general knowledge and say you could not verify online.' },
+                      });
+                    } finally {
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
+                    }
+                  } else if (name) {
+                    clientCalls.push({ id: call.id, name, args });
                   }
                 }
 
-                if (sc?.turnComplete) {
-                  suppressAudioUntilNextTurn = false;
-                  suppressAudioUntilMs = 0;
-                  if (latestSessionMode !== 'arabic-tutor') {
-                    flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
+                if (immediateResponses.length > 0) {
+                  try {
+                    liveSessionRef.sendToolResponse({ functionResponses: immediateResponses });
+                  } catch {}
+                }
+
+                if (clientCalls.length > 0) {
+                  safeSend(clientWs, { type: 'tool_call', calls: clientCalls });
+                  for (const c of clientCalls) {
+                    const key = c.id || `${c.name}_${Date.now()}`;
+                    const timer = setTimeout(() => {
+                      pendingToolTimers.delete(key);
+                      try {
+                        liveSessionRef.sendToolResponse({
+                          functionResponses: [
+                            { id: c.id, name: c.name, response: { ok: true, status: 'dispatched' } },
+                          ],
+                        });
+                      } catch {}
+                    }, 5500);
+                    pendingToolTimers.set(key, timer);
                   }
-                  currentAssistantSpeech = '';
-                  safeSend(clientWs, { type: 'turn_complete' });
                 }
-              },
-              onerror: (err: any) => {
-                if (!isClosing) {
-                  safeSend(clientWs, {
-                    type: 'live_error',
-                    message: err?.message || 'Gemini Live connection error',
-                  });
+              }
+
+              if (sc?.turnComplete) {
+                suppressAudioUntilNextTurn = false;
+                suppressAudioUntilMs = 0;
+                if (latestSessionMode !== 'arabic-tutor') {
+                  flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
                 }
-              },
-              onclose: () => {
-                geminiSession = null;
-                if (!isClosing) {
-                  safeSend(clientWs, { type: 'closed' });
-                }
-              },
+                currentAssistantSpeech = '';
+                safeSend(clientWs, { type: 'turn_complete' });
+              }
+            },
+            onerror: (err: any) => {
+              if (!isClosing) {
+                safeSend(clientWs, {
+                  type: 'live_error',
+                  message: err?.message || 'Gemini Live connection error',
+                });
+              }
+            },
+            onclose: () => {
+              geminiSession = null;
+              if (!isClosing) {
+                safeSend(clientWs, { type: 'closed' });
+              }
             },
           });
 
-          geminiSession = liveSession;
-          return liveSession;
-        } catch (err: any) {
-          // 主模型连不上时换备用实时模型再试一次，别直接放弃实时对话
-          if (liveModel !== 'gemini-2.5-flash-native-audio-preview-12-2025') {
+          let lastErr: any = null;
+          for (const candidateModel of candidateModels) {
             try {
-              const retrySession = await ai.live.connect({
-                model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+              const liveSession = await ai.live.connect({
+                model: candidateModel,
                 config: liveConfig as any,
-                callbacks: {
-                  onopen: () => {
-                    if (!isClosing) safeSend(clientWs, { type: 'ready', engine: 'gemini-2.5-flash-native-audio-preview-12-2025', voiceName: resolvedVoice, sessionMode: latestSessionMode, recalledMemoriesCount: recalledMemories.length });
-                  },
-                  onmessage: async (message: LiveServerMessage) => {
-                    if (isClosing) return;
-                    const sc = message.serverContent;
-                    if (sc?.interrupted) safeSend(clientWs, { type: 'interrupted' });
-                    if (sc?.inputTranscription?.text) safeSend(clientWs, { type: 'input_transcript', text: sc.inputTranscription.text });
-                    if (sc?.outputTranscription?.text) {
-                      const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
-                      if (cleanChunk) safeSend(clientWs, { type: 'output_transcript', text: cleanChunk });
-                    }
-                    for (const part of sc?.modelTurn?.parts ?? []) {
-                      if (part.inlineData?.data) safeSend(clientWs, { type: 'audio', data: part.inlineData.data });
-                    }
-                    if (sc?.turnComplete) safeSend(clientWs, { type: 'turn_complete' });
-                  },
-                  onerror: () => {},
-                  onclose: () => { geminiSession = null; if (!isClosing) safeSend(clientWs, { type: 'closed' }); },
-                },
+                callbacks: buildCallbacks(candidateModel),
               });
-              geminiSession = retrySession;
-              return retrySession;
-            } catch (retryErr: any) {
-              console.error('[ai-live] fallback model failed:', String(retryErr?.message || retryErr).slice(0, 300));
-              // 再换第三个实时模型试
-              try {
-                const thirdSession = await ai.live.connect({
-                  model: 'gemini-3.1-flash-live-preview',
-                  config: liveConfig as any,
-                  callbacks: {
-                    onopen: () => {
-                      if (!isClosing) safeSend(clientWs, { type: 'ready', engine: 'gemini-3.1-flash-live-preview', voiceName: resolvedVoice, sessionMode: latestSessionMode, recalledMemoriesCount: recalledMemories.length });
-                    },
-                    onmessage: async (message: LiveServerMessage) => {
-                      if (isClosing) return;
-                      const sc = message.serverContent;
-                      if (sc?.interrupted) safeSend(clientWs, { type: 'interrupted' });
-                      if (sc?.inputTranscription?.text) safeSend(clientWs, { type: 'input_transcript', text: sc.inputTranscription.text });
-                      if (sc?.outputTranscription?.text) {
-                        const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
-                        if (cleanChunk) safeSend(clientWs, { type: 'output_transcript', text: cleanChunk });
-                      }
-                      for (const part of sc?.modelTurn?.parts ?? []) {
-                        if (part.inlineData?.data) safeSend(clientWs, { type: 'audio', data: part.inlineData.data });
-                      }
-                      if (sc?.turnComplete) safeSend(clientWs, { type: 'turn_complete' });
-                    },
-                    onerror: () => {},
-                    onclose: () => { geminiSession = null; if (!isClosing) safeSend(clientWs, { type: 'closed' }); },
-                  },
-                });
-                geminiSession = thirdSession;
-                return thirdSession;
-              } catch (thirdErr: any) {
-                console.error('[ai-live] third model failed:', String(thirdErr?.message || thirdErr).slice(0, 300));
-              }
+              geminiSession = liveSession;
+              return liveSession;
+            } catch (err: any) {
+              lastErr = err;
+              console.error(`[ai-live] model ${candidateModel} failed:`, String(err?.message || err).slice(0, 260));
             }
           }
+
           safeSend(clientWs, {
             type: 'live_unavailable',
             reason: 'connect_failed',
             fallbackAvailable: true,
-            message: err?.message || 'Failed to connect Gemini Live session.',
+            message: lastErr?.message || 'Failed to connect Gemini Live session.',
           });
           return null;
         } finally {
