@@ -858,6 +858,61 @@ export async function executeGeminiToolCall(
       };
     }
 
+    case 'make_video': {
+      // 用免费图片池生成几张画面，在浏览器里合成一段带推拉效果的短视频并下载
+      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+      if (!prompt) return { ok: false, summary: isZh ? '缺少视频描述' : 'Missing prompt', response: { ok: false } };
+      try {
+        const scenes = [`${prompt}，开场全景`, `${prompt}，近景细节`, `${prompt}，结尾画面`];
+        const imgs: HTMLImageElement[] = [];
+        for (const s of scenes) {
+          const img = await generateFreePoolImage(s, { aspectRatio: '16:9', mode: 'standalone' });
+          const url = (img as any)?.url || (img as any)?.imageUrl || (img as any)?.dataUrl;
+          if (!url) continue;
+          const el = await new Promise<HTMLImageElement | null>((resolve) => {
+            const i = new Image();
+            i.crossOrigin = 'anonymous';
+            i.onload = () => resolve(i);
+            i.onerror = () => resolve(null);
+            i.src = url;
+          });
+          if (el) imgs.push(el);
+        }
+        if (!imgs.length) return { ok: false, summary: isZh ? '画面没生成出来' : 'No frames', response: { ok: false } };
+        const canvas = document.createElement('canvas');
+        canvas.width = 960; canvas.height = 540;
+        const ctx2d = canvas.getContext('2d')!;
+        const stream = (canvas as any).captureStream(30);
+        const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
+        const chunks: Blob[] = [];
+        rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+        const done = new Promise<Blob>((resolve) => { rec.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' })); });
+        rec.start();
+        const perFrameMs = 2600;
+        for (const el of imgs) {
+          const t0 = performance.now();
+          while (performance.now() - t0 < perFrameMs) {
+            const p = (performance.now() - t0) / perFrameMs;
+            const scale = 1 + p * 0.12;
+            const w = canvas.width * scale, h = canvas.height * scale;
+            ctx2d.fillStyle = '#000'; ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+            ctx2d.drawImage(el, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+        }
+        rec.stop();
+        const videoBlob = await done;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(videoBlob);
+        a.download = 'ONE-AI-video.webm';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        return { ok: true, summary: isZh ? '视频做好了，已下载到你的设备' : 'Video done and downloaded', response: { ok: true } };
+      } catch {
+        return { ok: false, summary: isZh ? '视频没做成' : 'Video failed', response: { ok: false } };
+      }
+    }
+
     case 'generate_image': {
       const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
       if (!prompt) {
