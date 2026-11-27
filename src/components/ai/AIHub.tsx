@@ -1216,6 +1216,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         return;
       }
 
+      if (msg.type === 'self_echo_dropped') {
+        // 服务器判定刚才是 AI 自己的回声：把误建的用户气泡撤掉
+        const echoId = liveInputMsgIdRef.current;
+        if (echoId) {
+          setMessages((prev) => prev.filter((m) => m.id !== echoId));
+          liveInputMsgIdRef.current = null;
+        }
+        return;
+      }
+
       if (msg.type === 'input_transcript' && typeof msg.text === 'string') {
         liveBargeGuardUntilRef.current = 0;
         const piece = msg.text;

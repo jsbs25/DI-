@@ -70,8 +70,12 @@ export class AudioLiveClient {
   }
 
   public setAssistantOutputting(active: boolean) {
+    const wasActive = this.isAssistantOutputting;
     this.isAssistantOutputting = active;
     if (!active && this.activeSources.size === 0) {
+      // AI 说完：开启回声抑制窗口（此前只在音频 onended 里设置，
+      // 若 onended 时输出标记还没清就会漏设，麦克风把尾音发回服务器造成自问自答）
+      if (wasActive) this.echoSuppressUntil = Date.now() + 1500;
       this.onOutputIdleCallback?.();
     }
   }
@@ -321,7 +325,7 @@ export class AudioLiveClient {
     src.onended = () => {
       this.activeSources.delete(src);
       if (this.activeSources.size === 0 && !this.isAssistantOutputting) {
-        this.echoSuppressUntil = Date.now() + 800;
+        this.echoSuppressUntil = Date.now() + 1500;
         this.onOutputIdleCallback?.();
       }
       try {
