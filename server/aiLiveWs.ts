@@ -669,6 +669,71 @@ export function attachAiLiveWs(
                           response: { ok: false, error: 'Empty query' },
                         });
                       }
+                    } else if (name === 'web_agent') {
+                      let stepsArr: any[] = [];
+                      try { stepsArr = JSON.parse(String(args.steps || '[]')); } catch {}
+                      safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: '正在打开网站干活', url: '' });
+                      try {
+                        const agentResult = await Promise.race([
+                          (async () => {
+                            const jar = new Map<string, string>();
+                            const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36';
+                            const cookieHeader = () => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+                            const saveCookies = (res: Response) => {
+                              const sc = (res.headers as any).getSetCookie?.() || [];
+                              for (const c of sc) {
+                                const pair = String(c).split(';')[0];
+                                const eq = pair.indexOf('=');
+                                if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+                              }
+                            };
+                            let currentUrl = '';
+                            let currentHtml = '';
+                            const log: string[] = [];
+                            for (const step of stepsArr.slice(0, 6)) {
+                              if (step.action === 'open' && typeof step.url === 'string') {
+                                currentUrl = step.url;
+                                safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: currentUrl });
+                                const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                                saveCookies(r);
+                                currentUrl = r.url || currentUrl;
+                                currentHtml = await r.text();
+                                log.push(`打开 ${currentUrl}（${r.status}）`);
+                              } else if (step.action === 'submit_form') {
+                                const formMatch = currentHtml.match(/<form[^>]*>/i);
+                                if (!formMatch) { log.push('当前页面没有表单'); continue; }
+                                const formTag = formMatch[0];
+                                const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
+                                const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
+                                const submitUrl = new URL(actionAttr || currentUrl, currentUrl).toString();
+                                const params = new URLSearchParams();
+                                for (const [k, v] of Object.entries(step.fields || {})) params.set(k, String(v));
+                                safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交' });
+                                const r = method === 'POST'
+                                  ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': ua, Referer: currentUrl, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, body: params.toString(), redirect: 'follow' })
+                                  : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                                saveCookies(r);
+                                currentUrl = r.url || submitUrl;
+                                currentHtml = await r.text();
+                                log.push(`提交到 ${submitUrl}（${r.status}）`);
+                              }
+                            }
+                            const finalText = currentHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+                            return { stepsDone: log, finalUrl: currentUrl, resultText: finalText };
+                          })(),
+                          new Promise<null>((resolve) => setTimeout(() => resolve(null), 25000)),
+                        ]);
+                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '干完了', results: [] });
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: agentResult ? { ...agentResult, ok: true } : { ok: false, error: '干活超时了。' },
+                        });
+                      } catch {
+                        immediateResponses.push({ id: call.id, name, response: { ok: false, error: '这个网站没能操作成功，可能需要验证码或更复杂的登录。' } });
+                      } finally {
+                        safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'done' });
+                      }
                     } else if (name === 'web_submit') {
                       const targetUrl = String(args.url || '').trim();
                       let fieldsObj: Record<string, string> = {};
