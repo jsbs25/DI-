@@ -247,7 +247,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
       {/* Unified Floating Cool Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
-        className={`eo-original-vars fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[var(--one-safe-top)] ${headerSurface}`}
+        className={`eo-original-vars fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
       >
         <div className={`mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))] ${isGardenHome ? '[text-shadow:0_1px_6px_rgba(2,8,20,0.5)]' : ''}`}>
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
