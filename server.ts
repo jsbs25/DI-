@@ -134,7 +134,10 @@ import { musicStore } from './server/musicStore.ts';
 import { resolveMusicEmbedUrlAsync, searchYouTubeMusic } from './server/youtubeMusicSearch.ts';
 import { getChannelIntegrations } from './server/channelIntegrations.ts';
 import { getSmsProvider, smsStatus } from './server/smsProvider.ts';
-import { getMailProvider, mailStatus, normalizeGoogleOrQQAccount, verifyEmailDomainReal } from './server/mailProvider.ts';
+import { getMailProvider, mailStatus, normalizeGoogleOrQQAccount, setMailCredentialsOverride, verifyEmailDomainReal } from './server/mailProvider.ts';
+
+// 邮件凭据：环境变量优先，其次 Boss 后台保存的设置（服务器数据文件）
+setMailCredentialsOverride({ user: store.mailConfig().smtpUser, pass: store.mailConfig().smtpPass });
 import { createChallenge, deleteChallenge, verifyChallenge, canSendTo, releaseSendSlot, normalizePhone, isValidE164 } from './server/otp.ts';
 import {
   getUserPushSubscriptionCount,
@@ -991,6 +994,29 @@ app.post('/api/boss/google-oauth', async (req, res) => {
   }
 });
 
+app.get('/api/boss/mail-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getMailSettingsMasked() });
+});
+
+app.post('/api/boss/mail-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setMailSettings(req.body || {});
+      store.addAudit(boss.id, 'mail_settings_update', 'Mail settings updated', req.ip);
+    });
+    setMailCredentialsOverride({ user: store.mailConfig().smtpUser, pass: store.mailConfig().smtpPass });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
 app.post('/api/boss/fish-voice', async (req, res) => {
   if (!verifyMutationOrigin(req, res)) return;
   const boss = requireBossUser(req, res);
@@ -1440,11 +1466,29 @@ app.post('/api/auth/register', (_req, res) => {
   });
 });
 
-app.post('/api/auth/otp/login', (_req, res) => {
-  return res.status(403).json({
-    success: false,
-    error: '当前系统已切换为钥匙码准入模式，请输入 Boss 生成的钥匙码进入。',
-  });
+app.post('/api/auth/otp/login', async (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  if (!isValidEmail(email) || !challengeId || !code) return res.status(400).json({ success: false, error: '请输入邮箱和验证码。' });
+  if (!checkAuthRateLimit(`otp-login:${req.ip || 'ip'}:${email}`, 10, 15 * 60 * 1000)) return res.status(429).json({ success: false, error: '尝试次数过多，请稍后再试。' });
+  const v = verifyChallenge(challengeId, code);
+  if (!v.ok || !v.challenge || v.challenge.purpose !== 'auth_otp_login' || v.challenge.target !== email) return res.status(400).json({ success: false, error: v.error || '验证码不正确或已过期。' });
+  try {
+    let result!: { user: any; token: string };
+    await store.mutate(async () => {
+      result = store.loginWithVerifiedEmail(email);
+      store.addAudit(result.user.id, 'email_otp_login_success', `email=${email}`, req.ip);
+    });
+    setSessionCookie(req, res, result.token);
+    return res.json({ success: true, user: result.user, token: result.token });
+  } catch (e: any) {
+    const msg = String(e?.message || '');
+    if (msg === 'EMAIL_NOT_BOUND') return res.status(404).json({ success: false, code: 'EMAIL_NOT_BOUND', error: '该邮箱还没绑定账号。请先用钥匙码进入，在个人中心绑定邮箱后，就能用邮箱验证码登录。' });
+    if (msg === 'EMAIL_NOT_VERIFIED') return res.status(403).json({ success: false, code: 'EMAIL_NOT_VERIFIED', error: '该邮箱尚未完成绑定验证，请先用钥匙码进入后绑定邮箱。' });
+    if (msg === 'ACCESS_EXPIRED') return res.status(403).json({ success: false, code: 'ACCESS_EXPIRED', error: '钥匙码已到期，请续期后再登录。' });
+    return res.status(400).json({ success: false, error: msg || '登录失败，请重试。' });
+  }
 });
 
 app.post('/api/auth/login', async (req, res) => {

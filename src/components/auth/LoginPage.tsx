@@ -176,6 +176,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [forgotConfirmPwd, setForgotConfirmPwd] = useState('');
   const [sendingResetCode, setSendingResetCode] = useState(false);
   const [resetCooldown, setResetCooldown] = useState(0);
+  // 邮箱验证码登录
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpChallengeId, setOtpChallengeId] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpLoggingIn, setOtpLoggingIn] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
 
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const bossPwdInputRef = useRef<HTMLInputElement | null>(null);
@@ -231,6 +238,67 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const timer = window.setTimeout(() => setResetCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => window.clearTimeout(timer);
   }, [resetCooldown]);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = window.setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [otpCooldown]);
+
+  const handleSendOtp = async () => {
+    const email = otpEmail.trim().toLowerCase();
+    if (!email || otpSending || otpCooldown > 0) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setOtpSending(true);
+    try {
+      const res = await fetch('/api/auth/email/send-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email }),
+      });
+      const data = await parseJsonSafe(res);
+      if (res.ok && data?.success && data?.challengeId) {
+        setOtpChallengeId(data.challengeId);
+        setOtpCooldown(60);
+        setInfoMsg(data.message || L('验证码已发送，请查收邮箱。', 'Code sent. Check your inbox.'));
+      } else {
+        setErrorMsg(data?.error || L('验证码发送失败，请重试。', 'Failed to send code.'));
+      }
+    } catch {
+      setErrorMsg(L('网络连接失败，请稍后重试。', 'Network error. Please try again.'));
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleOtpLogin = async () => {
+    const email = otpEmail.trim().toLowerCase();
+    if (!email || !otpChallengeId || !otpCode.trim() || otpLoggingIn || isTransitioning) return;
+    unlockSteadyVoiceAudio();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setOtpLoggingIn(true);
+    try {
+      const res = await fetch('/api/auth/otp/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email, challengeId: otpChallengeId, code: otpCode.trim() }),
+      });
+      const data = await parseJsonSafe(res);
+      if (res.ok && data?.success && data?.user) {
+        completeWithTransition(data.user, data.token || '');
+      } else {
+        setErrorMsg(data?.error || L('登录失败，请重试。', 'Login failed.'));
+      }
+    } catch {
+      setErrorMsg(L('网络连接失败，请稍后重试。', 'Network error. Please try again.'));
+    } finally {
+      setOtpLoggingIn(false);
+    }
+  };
 
   useEffect(() => {
     if (isBossMode) {
@@ -1975,6 +2043,68 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 label={L('用 Google 登录', 'Continue with Google')}
                 hint={L('已绑定 Google 的账号可直接登录；还没绑定的请先用钥匙码进入，在通讯中心绑定 Google。', 'Accounts already linked to Google can sign in directly. Otherwise enter with your key first, then link Google in the Comms Centre.')}
               />
+            )}
+
+            {status.smtpConfigured && (
+              <div className={`space-y-2.5 rounded-xl border p-3 ${isLight ? 'border-sky-200/80 bg-sky-50/60' : 'border-sky-300/15 bg-slate-950/40'}`}>
+                <div className={`text-xs font-semibold ${isLight ? 'text-slate-700' : 'text-sky-100/90'}`}>{L('邮箱验证码登录', 'Email Code Sign-in')}</div>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    value={otpEmail}
+                    onChange={(e) => setOtpEmail(e.target.value)}
+                    disabled={otpSending || otpLoggingIn}
+                    placeholder={L('QQ 邮箱 / Gmail', 'QQ Mail / Gmail')}
+                    className={`h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none transition disabled:opacity-50 ${
+                      isLight
+                        ? 'border-sky-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15'
+                        : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSendOtp()}
+                    disabled={!otpEmail.trim() || otpSending || otpCooldown > 0}
+                    className={`h-10 shrink-0 rounded-lg px-3 text-xs font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      isLight ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-sky-400/90 hover:bg-sky-300 text-slate-950'
+                    }`}
+                  >
+                    {otpSending ? L('发送中…', 'Sending…') : otpCooldown > 0 ? `${otpCooldown}s` : L('发送验证码', 'Send Code')}
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                    disabled={otpLoggingIn}
+                    placeholder={L('6 位验证码', '6-digit code')}
+                    className={`h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm tracking-[0.3em] outline-none transition disabled:opacity-50 ${
+                      isLight
+                        ? 'border-sky-200 bg-white text-slate-900 placeholder:text-slate-400 placeholder:tracking-normal focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15'
+                        : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 placeholder:tracking-normal focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleOtpLogin()}
+                    disabled={!otpChallengeId || otpCode.trim().length < 6 || otpLoggingIn || isTransitioning}
+                    className={`h-10 shrink-0 rounded-lg px-4 text-xs font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
+                      isLight ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-white/95 hover:bg-white text-slate-900'
+                    }`}
+                  >
+                    {otpLoggingIn && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{L('登录', 'Sign In')}</span>
+                  </button>
+                </div>
+                <p className={`text-[11px] leading-relaxed ${isLight ? 'text-slate-400' : 'text-sky-200/50'}`}>
+                  {L('已绑定邮箱的账号可用验证码直接登录；还没绑定的请先用钥匙码进入，在个人中心绑定邮箱。', 'Accounts with a linked email can sign in with a code. Otherwise enter with your key first, then link your email.')}
+                </p>
+              </div>
             )}
           </form>
 
