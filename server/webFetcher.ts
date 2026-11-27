@@ -8,6 +8,7 @@
  * gracefully so the UI never crashes on a dead link.
  */
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
+import { assertSafePublicUrl, readResponseBufferWithLimit, safePublicFetch } from './urlSafety.ts';
 
 export interface SearchResult {
   title: string;
@@ -63,25 +64,20 @@ const GOOGLE_SEARCH_LOCALES = {
 // ---------------------------------------------------------------------------
 
 async function fetchText(url: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en,zh-CN;q=0.8,zh;q=0.6'
-      }
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText}`);
+  const { response: res } = await safePublicFetch(url, {
+    timeoutMs,
+    headers: {
+      'User-Agent': USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en,zh-CN;q=0.8,zh;q=0.6'
     }
-    return await res.text();
-  } finally {
-    clearTimeout(timer);
+  });
+  if (!res.ok) {
+    try { await res.body?.cancel(); } catch {}
+    throw new Error(`HTTP ${res.status} ${res.statusText}`);
   }
+  const buf = await readResponseBufferWithLimit(res, 5 * 1024 * 1024);
+  return buf.toString('utf8');
 }
 
 // ---------------------------------------------------------------------------
@@ -780,7 +776,7 @@ export async function crawlWebsite(
   maxPages: number,
   respectRobots: boolean
 ): Promise<CrawlResult[]> {
-  const start = new URL(startUrl);
+  const start = await assertSafePublicUrl(startUrl);
   const disallowed: string[] = respectRobots ? await fetchRobotsDisallowed(start) : [];
 
   const visited = new Set<string>();

@@ -59,18 +59,10 @@ const SELF_DEV_ALLOWED_IDS = new Set(
 export function isSelfDevAllowed(user: User | undefined | null): boolean {
   if (!user) return false;
   if (user.isBoss === true || user.role === 'boss') return true;
-  const candidates = [
-    user.id,
-    (user as any).username,
-    (user as any).displayName,
-    (user as any).email,
-    (user as any).phone,
-    (user as any).phoneNumber,
-    (user as any).earthId,
-  ]
-    .map((v) => String(v || '').trim().toLowerCase())
-    .filter(Boolean);
-  return candidates.some((v) => SELF_DEV_ALLOWED_IDS.has(v));
+  if (DEFAULT_ADMIN_USER_IDS.has(String(user.id || '').trim())) return true;
+  const verifiedEmail = typeof (user as any).email === 'string' ? (user as any).email.trim().toLowerCase() : '';
+  if (verifiedEmail && SELF_DEV_ALLOWED_IDS.has(verifiedEmail)) return true;
+  return false;
 }
 
 export function isOneAiAdmin(user: User | undefined | null): boolean {
@@ -80,10 +72,6 @@ export function isOneAiAdmin(user: User | undefined | null): boolean {
   if ((user as any).role === 'admin') return true;
   if (user.email && DEFAULT_ADMIN_EMAILS.has(user.email.toLowerCase())) return true;
   if (DEFAULT_ADMIN_USER_IDS.has(user.id)) return true;
-  try {
-    const firstId = firstRegisteredAdminResolver?.();
-    if (firstId && user.id === firstId) return true;
-  } catch {}
   // Local dev owner account when explicitly running non-production dev mode
   if (process.env.NODE_ENV !== 'production' && user.id === 'user_cn_1') return true;
   return false;

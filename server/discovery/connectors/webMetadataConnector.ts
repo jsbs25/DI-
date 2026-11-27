@@ -4,6 +4,7 @@
  */
 import { discoveryDb } from '../database/db.ts';
 import { PlanetId, ResourceType } from '../types.ts';
+import { readResponseBufferWithLimit, safePublicFetch } from '../../urlSafety.ts';
 
 export interface WebMetadata {
   url: string;
@@ -41,27 +42,29 @@ export async function extractWebMetadata(targetUrl: string, timeoutMs = 8_000): 
   let status = 200;
 
   try {
-    const res = await fetch(url, {
+    const { response: res, finalUrl } = await safePublicFetch(url, {
       headers: {
         'User-Agent': 'EarthOne-DiscoveryBot/1.0 (+https://earthone.world/bot; web-indexer)',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
       },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs)
+      timeoutMs
     });
 
+    url = finalUrl;
     status = res.status;
     if (!res.ok) {
+      try { await res.body?.cancel(); } catch {}
       return null;
     }
 
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('html') && !contentType.includes('xml')) {
+      try { await res.body?.cancel(); } catch {}
       return null;
     }
 
-    html = await res.text();
+    html = (await readResponseBufferWithLimit(res, 2 * 1024 * 1024)).toString('utf8');
   } catch (err: any) {
     console.warn(`[WebMetadataConnector] Fetch failed for ${url}:`, err.message);
     return null;

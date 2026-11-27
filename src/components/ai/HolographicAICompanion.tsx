@@ -3202,7 +3202,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   title={browserView.label || 'browser'}
                   src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserView.url)}`)}
                   className="h-[380px] w-full bg-white"
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                  sandbox="allow-scripts allow-forms allow-popups"
                 />
               </div>
             )}

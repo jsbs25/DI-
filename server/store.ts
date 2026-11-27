@@ -1823,10 +1823,11 @@ class DataStore {
       { code: env.code2, memberNumber: '00002', welcome: env.welcome2.length ? env.welcome2 : DEFAULT_FIXED2_WELCOME, note: '固定账号 002' },
     ];
     let changed = false;
+    const shouldRequirePassword = Boolean(env.password);
     for (const spec of specs) {
       if (!spec.code) continue;
       let key = this.accessKeys.find(k => k.fixedMemberNumber === spec.memberNumber)
-        || this.accessKeys.find(k => normalizeKeyCode(k.code) === normalizeKeyCode(spec.code));
+        || this.accessKeys.find(k => !k.fixedMemberNumber && normalizeKeyCode(k.code) === normalizeKeyCode(spec.code));
       if (key && normalizeKeyCode(key.code) !== normalizeKeyCode(spec.code)) {
         key.code = spec.code;
         changed = true;
@@ -1848,7 +1849,7 @@ class DataStore {
         changed = true;
       }
       if (key.fixedMemberNumber !== spec.memberNumber) { key.fixedMemberNumber = spec.memberNumber; changed = true; }
-      if (!key.requiresPassword) { key.requiresPassword = true; changed = true; }
+      if (Boolean(key.requiresPassword) !== shouldRequirePassword) { key.requiresPassword = shouldRequirePassword; changed = true; }
       if (key.deviceLockedAt) { key.deviceLockedAt = undefined; key.deviceLockReason = undefined; changed = true; }
       if (key.expiresAt !== PERMANENT_EXPIRES_AT) { key.expiresAt = PERMANENT_EXPIRES_AT; changed = true; }
       if (key.durationLabel !== '永久') { key.durationLabel = '永久'; changed = true; }
@@ -2918,7 +2919,9 @@ class DataStore {
         err.fixedMemberNumber = key.fixedMemberNumber;
         throw err;
       }
-      if (given !== expected) {
+      const givenBuf = Buffer.from(given, 'utf8');
+      const expectedBuf = Buffer.from(expected, 'utf8');
+      if (givenBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(givenBuf, expectedBuf)) {
         throw new Error('密码不正确，请核对后重试。');
       }
     }

@@ -22,8 +22,27 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
     });
   });
 
-  // Strict RBAC gate for every operational route below
+  // Strict RBAC + CSRF origin gate for every operational route below
   router.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+      const authHeader = String(req.headers.authorization || '').trim();
+      const hasBearer = authHeader.startsWith('Bearer ') && authHeader.length > 12;
+      const hasCustomHeader = Boolean(String(req.headers['x-requested-with'] || '').trim());
+      const origin = String(req.headers.origin || '').trim();
+      if (!hasBearer && !hasCustomHeader && origin) {
+        let allowed = false;
+        try {
+          const originHost = new URL(origin).host.toLowerCase();
+          const expectedHost = String(
+            (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
+          ).toLowerCase();
+          allowed = Boolean(expectedHost && originHost === expectedHost);
+        } catch {}
+        if (!allowed) {
+          return res.status(403).json({ success: false, error: 'Invalid request origin.' });
+        }
+      }
+    }
     const admin = requireAdminMiddleware(resolveSessionUser, req, res);
     if (!admin) return;
     (req as any).__oneAiAdmin = admin;

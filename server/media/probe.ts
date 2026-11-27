@@ -1,4 +1,5 @@
 import type { MediaProbeOutcome } from '../../src/types/media.ts';
+import { parseSafePublicUrlSync, safePublicFetch } from '../urlSafety.ts';
 
 interface CacheEntry {
   outcome: MediaProbeOutcome;
@@ -60,8 +61,8 @@ export async function probeDirectMediaUrl(
 ): Promise<MediaProbeOutcome> {
   const url = String(rawUrl || '').trim();
   const nowStr = new Date().toISOString();
-  if (!/^https?:\/\//i.test(url)) {
-    return { url, ok: false, status: 0, reason: 'Invalid URL protocol', checkedAt: nowStr };
+  if (!parseSafePublicUrlSync(url)) {
+    return { url, ok: false, status: 0, reason: 'Blocked unsafe or non-public URL', checkedAt: nowStr };
   }
 
   const cacheKey = `${expectedKind}:${url}`;
@@ -79,10 +80,9 @@ export async function probeDirectMediaUrl(
   };
 
   try {
-    let res = await fetch(url, {
+    let { response: res } = await safePublicFetch(url, {
       method: 'HEAD',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
+      timeoutMs,
       headers: {
         'User-Agent': 'ONE-Media-Scheduler/1.0',
         Accept: expectedKind === 'audio' ? 'audio/*,*/*;q=0.5' : expectedKind === 'video' ? 'video/*,*/*;q=0.5' : '*/*',
@@ -90,15 +90,15 @@ export async function probeDirectMediaUrl(
     });
 
     if (res.status === 405 || res.status === 403 || !res.headers.get('content-type')) {
-      res = await fetch(url, {
+      try { await res.body?.cancel(); } catch {}
+      ({ response: res } = await safePublicFetch(url, {
         method: 'GET',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(timeoutMs),
+        timeoutMs,
         headers: {
           'User-Agent': 'ONE-Media-Scheduler/1.0',
           Range: 'bytes=0-1023',
         },
-      });
+      }));
       try {
         await res.body?.cancel();
       } catch {}
@@ -156,8 +156,8 @@ export async function probeDirectMediaUrl(
 export async function probeEmbedUrl(rawUrl: string, timeoutMs = 5000): Promise<MediaProbeOutcome> {
   const url = String(rawUrl || '').trim();
   const nowStr = new Date().toISOString();
-  if (!/^https?:\/\//i.test(url)) {
-    return { url, ok: false, status: 0, reason: 'Invalid embed URL', checkedAt: nowStr };
+  if (!parseSafePublicUrlSync(url)) {
+    return { url, ok: false, status: 0, reason: 'Blocked unsafe or non-public embed URL', checkedAt: nowStr };
   }
   const cacheKey = `embed:${url}`;
   const cached = probeCache.get(cacheKey);
@@ -167,12 +167,12 @@ export async function probeEmbedUrl(rawUrl: string, timeoutMs = 5000): Promise<M
 
   let outcome: MediaProbeOutcome = { url, ok: false, status: 0, checkedAt: nowStr };
   try {
-    const res = await fetch(url, {
+    const { response: res } = await safePublicFetch(url, {
       method: 'HEAD',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
+      timeoutMs,
       headers: { 'User-Agent': 'Mozilla/5.0' },
     });
+    try { await res.body?.cancel(); } catch {}
     const xfo = (res.headers.get('x-frame-options') || '').toUpperCase();
     const csp = res.headers.get('content-security-policy') || '';
     const frameBlocked = xfo.includes('DENY') || xfo.includes('SAMEORIGIN') || /frame-ancestors\s+'none'/i.test(csp);

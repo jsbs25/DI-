@@ -20,6 +20,14 @@ import {
 import type { AccessKeyDuration, AccessKeyRecord } from './src/types/index.ts';
 import { toPublicUser } from './server/privacy.ts';
 import { canViewProfileByPolicy, canSearchByField } from './server/privacyPolicy.ts';
+import {
+  assertSafePublicUrl,
+  escapeHtml,
+  parseSafePublicUrlSync,
+  readResponseBufferWithLimit,
+  resolveConfinedFilePath,
+  safePublicFetch,
+} from './server/urlSafety.ts';
 import { Modality, ThinkingLevel } from '@google/genai';
 import { aiGateway } from './server/aiGateway.ts';
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
@@ -286,10 +294,7 @@ function getSessionUser(req: express.Request) {
 }
 
 function getAuthUser(req: express.Request) {
-  const sessionUser = getSessionUser(req);
-  if (sessionUser) return sessionUser;
-  const fallback = store.currentUser;
-  return fallback && !isBossUser(fallback) ? fallback : undefined;
+  return getSessionUser(req);
 }
 
 function isPlaceholderAppUrl(value: string | undefined | null): boolean {
@@ -1367,6 +1372,7 @@ app.get('/api/boss/security/recovery-key', (req, res) => {
 });
 
 app.post('/api/boss/security/recovery-key/rotate', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
   const boss = requireBossUser(req, res);
   if (!boss) return;
   let issued!: { recoveryKey: string; hint: string; updatedAt: string };
@@ -2163,11 +2169,12 @@ app.get('/api/users/:id', (req, res) => {
 });
 
 app.post('/api/users/:id/follow', (req, res) => {
-  const actor = getAuthUser(req);
+  const actor = requireSessionUser(req, res);
+  if (!actor) return;
   const user = store.users.find(u => u.id === req.params.id);
   if (!user) return res.status(404).json({ success: false, error: 'User not found' });
   user.followersCount += 1;
-  if (actor) actor.followingCount += 1;
+  actor.followingCount += 1;
   store.saveToDisk();
   res.json({ success: true, followersCount: user.followersCount });
 });
@@ -4373,8 +4380,11 @@ app.get('/api/ai/stats', (req, res) => {
 
 function resolveAiMemoryOwnerId(authUserId?: string, rawProfileKey?: string): string {
   if (authUserId && authUserId.trim()) return authUserId.trim();
-  const cleanKey = typeof rawProfileKey === 'string' ? rawProfileKey.trim().slice(0, 80) : '';
-  return cleanKey && cleanKey !== 'default' ? cleanKey : 'guest';
+  const cleanKey = typeof rawProfileKey === 'string'
+    ? rawProfileKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+    : '';
+  if (!cleanKey || cleanKey === 'default' || cleanKey === 'guest') return 'guest';
+  return cleanKey.startsWith('anon_') ? cleanKey : `anon_${cleanKey}`;
 }
 
 // 文字聊天上网查资料：命中查/搜/链接/最新等意图时先真查，返回给模型的资料上下文（查不到返回空）
@@ -4389,7 +4399,8 @@ async function buildTextResearchContext(promptText: string): Promise<{ context: 
     const research = await Promise.race([
       (async () => {
         if (urlMatch) {
-          const doc = await fetchAndExtract(urlMatch[0]);
+          const safeUrl = (await assertSafePublicUrl(urlMatch[0])).toString();
+          const doc = await fetchAndExtract(safeUrl);
           return {
             results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
             pageText: String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400),
@@ -6759,23 +6770,21 @@ const ttsAudioCache = new Map<string, Buffer>();
 // AI 中心内置浏览器：服务器代理打开网页（去掉禁止嵌入的头，链接改走代理），在 AI 中心小框里真浏览
 app.get('/api/browser/page', async (req, res) => {
   const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
-  if (!/^https?:\/\//i.test(target)) return res.status(400).send('bad url');
+  if (!parseSafePublicUrlSync(target)) return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required.');
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12000);
-    const upstream = await fetch(target, {
-      signal: ctrl.signal,
+    const { response: upstream, finalUrl } = await safePublicFetch(target, {
+      timeoutMs: 12000,
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
-      redirect: 'follow',
-    }).finally(() => clearTimeout(timer));
-    const finalUrl = upstream.url || target;
+    });
     const ctype = upstream.headers.get('content-type') || '';
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
     if (!ctype.includes('text/html')) {
-      const buf = Buffer.from(await upstream.arrayBuffer());
+      const buf = await readResponseBufferWithLimit(upstream, 5 * 1024 * 1024);
       res.setHeader('Content-Type', ctype || 'application/octet-stream');
       return res.send(buf);
     }
-    let html = await upstream.text();
+    let html = (await readResponseBufferWithLimit(upstream, 5 * 1024 * 1024)).toString('utf8');
     const base = new URL(finalUrl);
     // 相对地址改绝对；站内链接改走代理继续浏览
     html = html.replace(/(href|src|action)=["']([^"']+)["']/gi, (_m, attr, val) => {
@@ -6784,26 +6793,32 @@ app.get('/api/browser/page', async (req, res) => {
         if (String(attr).toLowerCase() === 'href' && /^https?:/i.test(abs)) {
           return `${attr}="/api/browser/page?url=${encodeURIComponent(abs)}"`;
         }
-        return `${attr}="${abs}"`;
+        return `${attr}="${escapeHtml(abs)}"`;
       } catch { return _m; }
     });
     html = html.replace(/<base[^>]*>/gi, '');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     return res.send(html);
   } catch {
-    return res.status(502).send('<html><body style="font-family:sans-serif;padding:16px">这个页面没能打开，换一个试试。</body></html>');
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    return res.status(502).type('text/html; charset=utf-8').send('<html><body style="font-family:sans-serif;padding:16px">这个页面没能打开，换一个试试。</body></html>');
   }
 });
 
-// AI 的小电脑工作区：AI 生成的文件存在服务器上，用户可下载
+// AI 的小电脑工作区：AI 生成的文件存在服务器上，用户可下载（需登录且严格路径隔离）
 app.get('/api/ai/files/:name', (req, res) => {
-  const safe = String(req.params.name || '').replace(/[^\w.\-\u4e00-\u9fa5]/g, '');
-  if (!safe) return res.status(400).send('bad name');
-  const filePath = path.join(process.cwd(), 'data', 'ai-files', safe);
-  if (!fs.existsSync(filePath)) return res.status(404).send('not found');
-  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safe)}"`);
-  return res.sendFile(filePath);
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const baseDir = path.resolve(process.cwd(), 'data', 'ai-files');
+  const resolved = resolveConfinedFilePath(baseDir, String(req.params.name || ''));
+  if (!resolved) return res.status(400).send('bad name');
+  if (!fs.existsSync(resolved.resolvedPath) || !fs.statSync(resolved.resolvedPath).isFile()) {
+    return res.status(404).send('not found');
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(resolved.safeName)}`);
+  return res.sendFile(resolved.resolvedPath);
 });
 
 app.get('/api/ai/tts', async (req, res) => {
@@ -7323,7 +7338,7 @@ app.get('/api/library/epub-proxy', async (req, res) => {
       }
       const buf = fs.readFileSync(localPath);
       res.setHeader('Content-Type', 'application/epub+zip');
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Length', String(buf.byteLength));
       return res.send(buf);
     } catch (err: any) {
@@ -7344,7 +7359,7 @@ app.get('/api/library/epub-proxy', async (req, res) => {
     }
     const archive = await readBoundedEpubArchive(upstream.body, upstream.headers.get('content-length'));
     res.setHeader('Content-Type', 'application/epub+zip');
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Length', String(archive.byteLength));
     res.send(archive);
@@ -7359,11 +7374,12 @@ app.get('/api/library/epub-proxy', async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// Admin library management (authenticated)
+// Admin library management (strictly Boss/Admin authenticated)
 // -------------------------------------------------------------
 app.put('/api/library/books/:id', (req, res) => {
-  const user = requireSessionUser(req, res);
-  if (!user) return;
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
   const { title, author, category, language, year, publisher, isbn, description, coverImage, copyrightStatus, source } = req.body;
   const updates: Partial<import('./src/types/index.ts').Book> = {};
   if (title !== undefined) updates.title = title;
@@ -7383,8 +7399,9 @@ app.put('/api/library/books/:id', (req, res) => {
 });
 
 app.delete('/api/library/books/:id', (req, res) => {
-  const user = requireSessionUser(req, res);
-  if (!user) return;
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
   const removed = store.deleteBook(req.params.id);
   res.json({ success: removed });
 });
@@ -7824,16 +7841,25 @@ app.get('/api/crawler/tasks', (req, res) => {
   res.json({ success: true, tasks: store.crawlerTasks });
 });
 
-app.post('/api/crawler/tasks', (req, res) => {
-  const { name, targetDomain, startUrl, maxPages } = req.body;
+app.post('/api/crawler/tasks', async (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const { name, targetDomain, startUrl, maxPages } = req.body || {};
   if (!name || !targetDomain || !startUrl) {
     return res.status(400).json({ success: false, error: 'Task name, targetDomain, and startUrl are required.' });
+  }
+  try {
+    await assertSafePublicUrl(startUrl);
+  } catch {
+    return res.status(400).json({ success: false, error: 'A safe public HTTP(S) startUrl is required.' });
   }
   const task = store.createCrawlerTask(name, targetDomain, startUrl, maxPages);
   res.json({ success: true, task });
 });
 
 app.post('/api/crawler/tasks/:id/run', async (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   const result = await store.executeCrawl(req.params.id);
   // Asynchronously trigger Ollama large model extraction on new pending pages
   const newPages = store.crawledPages.filter(p => p.taskId === req.params.id && !p.aiSummary);
@@ -7855,7 +7881,9 @@ app.post('/api/crawler/tasks/:id/run', async (req, res) => {
 });
 
 app.post('/api/crawler/ai-extract', async (req, res) => {
-  const { title, content, url } = req.body;
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const { title, content, url } = req.body || {};
   if (!content) return res.status(400).json({ success: false, error: 'Page content is required' });
   const result = await aiGateway.runCrawlerExtraction({
     title: title || 'Web Document',
@@ -7870,6 +7898,8 @@ app.get('/api/crawler/pages', (req, res) => {
 });
 
 app.post('/api/crawler/pages/:id/approve', (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   const approved = store.approveCrawledPage(req.params.id);
   if (!approved) return res.status(404).json({ success: false, error: 'Page not found' });
   res.json({ success: true, page: approved });
@@ -7906,8 +7936,12 @@ app.delete('/api/browser/saved-articles/:id', (req, res) => {
 
 app.post('/api/browser/fetch-preview', async (req, res) => {
   const { url } = req.body || {};
-  const safeUrl = getSafeBrowserFetchUrl(url);
-  if (!safeUrl) return res.status(400).json({ success: false, error: 'A safe public HTTP(S) URL is required.' });
+  let safeUrl: URL;
+  try {
+    safeUrl = await assertSafePublicUrl(url);
+  } catch {
+    return res.status(400).json({ success: false, error: 'A safe public HTTP(S) URL is required.' });
+  }
 
   try {
     const extracted = await fetchAndExtract(safeUrl.toString());
@@ -7919,12 +7953,16 @@ app.post('/api/browser/fetch-preview', async (req, res) => {
 
 app.get('/api/browser/raw-html', async (req, res) => {
   const targetUrl = req.query.url;
-  const safeUrl = getSafeBrowserFetchUrl(typeof targetUrl === 'string' ? targetUrl : '');
-  if (!safeUrl) return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required.');
+  let safeUrl: URL;
+  try {
+    safeUrl = await assertSafePublicUrl(typeof targetUrl === 'string' ? targetUrl : '');
+  } catch {
+    return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required.');
+  }
 
   try {
     const html = await fetchRawHtml(safeUrl.toString());
-    const baseHref = `${safeUrl.protocol}//${safeUrl.host}${safeUrl.pathname.substring(0, safeUrl.pathname.lastIndexOf('/') + 1)}`;
+    const baseHref = escapeHtml(`${safeUrl.protocol}//${safeUrl.host}${safeUrl.pathname.substring(0, safeUrl.pathname.lastIndexOf('/') + 1)}`);
     const withBase = /<head([^>]*)>/i.test(html)
       ? html.replace(/<head([^>]*)>/i, `<head$1><base href="${baseHref}">`)
       : `<base href="${baseHref}">${html}`;
@@ -7932,79 +7970,50 @@ app.get('/api/browser/raw-html', async (req, res) => {
       .replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '')
       .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '');
     res.removeHeader('X-Frame-Options');
-    res.removeHeader('Content-Security-Policy');
+    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.type('text/html; charset=utf-8').send(cleaned);
   } catch (err: any) {
     res.status(502).type('text/plain; charset=utf-8').send(err?.message || 'Unable to fetch this URL');
   }
 });
 
-
-function isBlockedBrowserFetchHostname(hostname: string): boolean {
-  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
-  if (h === '::1' || h === '0:0:0:0:0:0:0:1') return true;
-  if (/^fe[89ab][0-9a-f]:/i.test(h) || /^f[cd][0-9a-f]{2}:/i.test(h)) return true;
-  const mapped = h.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
-  if (mapped) return isBlockedBrowserFetchHostname(mapped[1]);
-  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!m) return false;
-  const [a, b, c, d] = m.slice(1).map(Number);
-  if ([a, b, c, d].some(n => n < 0 || n > 255)) return true;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  return false;
-}
-
-function getSafeBrowserFetchUrl(raw: unknown): URL | null {
-  if (typeof raw !== 'string' || raw.length > 4096) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    if (parsed.username || parsed.password) return null;
-    if (isBlockedBrowserFetchHostname(parsed.hostname)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 // Interactive Web Content Proxy for Browser Viewport
 app.get('/api/browser/proxy', async (req, res) => {
   const targetUrl = req.query.url;
-  const parsed = getSafeBrowserFetchUrl(typeof targetUrl === 'string' ? targetUrl : '');
-  if (!parsed) {
-    return res.status(400).send('A safe public HTTP(S) URL is required');
+  let parsed: URL;
+  try {
+    parsed = await assertSafePublicUrl(typeof targetUrl === 'string' ? targetUrl : '');
+  } catch {
+    return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required');
   }
 
   try {
-    const response = await fetch(parsed.toString(), {
+    const { response, finalUrl } = await safePublicFetch(parsed.toString(), {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7'
       },
-      signal: AbortSignal.timeout(12000)
+      timeoutMs: 12000
     });
 
     const contentType = response.headers.get('content-type') || 'text/html';
-    
-    // Non-HTML assets (images, fonts, stylesheets) are streamed as-is
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
+
+    // Non-HTML assets (images, fonts, stylesheets) are streamed as-is (bounded)
     if (!contentType.includes('text/html')) {
       res.setHeader('Content-Type', contentType);
-      const buffer = await response.arrayBuffer();
-      return res.send(Buffer.from(buffer));
+      const buffer = await readResponseBufferWithLimit(response, 8 * 1024 * 1024);
+      return res.send(buffer);
     }
 
-    let html = await response.text();
+    let html = (await readResponseBufferWithLimit(response, 5 * 1024 * 1024)).toString('utf8');
+    const resolvedFinal = new URL(finalUrl);
 
     // Inject base href so relative resources, CSS, scripts, and images load correctly
-    const baseHref = `${parsed.protocol}//${parsed.host}${parsed.pathname.substring(0, parsed.pathname.lastIndexOf('/') + 1)}`;
+    const baseHref = escapeHtml(`${resolvedFinal.protocol}//${resolvedFinal.host}${resolvedFinal.pathname.substring(0, resolvedFinal.pathname.lastIndexOf('/') + 1)}`);
     const baseTag = `<base href="${baseHref}">`;
 
     if (html.includes('<head>')) {
@@ -8020,11 +8029,14 @@ app.get('/api/browser/proxy', async (req, res) => {
     html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '');
 
     res.removeHeader('X-Frame-Options');
-    res.removeHeader('Content-Security-Policy');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(html);
   } catch (err: any) {
-    res.status(502).send(`
+    const safeHref = escapeHtml(parsed.toString());
+    const safeErrMsg = escapeHtml(err?.message || '网络连接超时');
+    res.setHeader('Content-Security-Policy', 'sandbox allow-popups');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(502).type('text/html; charset=utf-8').send(`
       <!DOCTYPE html>
       <html>
       <head>
@@ -8041,8 +8053,8 @@ app.get('/api/browser/proxy', async (req, res) => {
       <body>
         <div class="card">
           <h2>🌐 页面加载状态</h2>
-          <p>当前站点可能需要直接在独立标签页中开启访问，或远程目标响应超时（${err?.message || '网络连接超时'}）。</p>
-          <a href="${req.query.url}" target="_blank" rel="noopener noreferrer">在新标签页中直接开启 ↗</a>
+          <p>当前站点可能需要直接在独立标签页中开启访问，或远程目标响应超时（${safeErrMsg}）。</p>
+          <a href="${safeHref}" target="_blank" rel="noopener noreferrer">在新标签页中直接开启 ↗</a>
         </div>
       </body>
       </html>
@@ -8165,14 +8177,20 @@ app.get('/api/discovery/resources', (req, res) => {
 });
 
 app.post('/api/discovery/resources/add', (req, res) => {
-  const { url, name, description, primaryPlanet, category, tags, resourceType, accessType } = req.body;
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const { url, name, description, primaryPlanet, category, tags, resourceType, accessType } = req.body || {};
   if (!url || !primaryPlanet) {
     return res.status(400).json({ success: false, error: 'url and primaryPlanet are required.' });
   }
+  const safeParsed = parseSafePublicUrlSync(url);
+  if (!safeParsed) {
+    return res.status(400).json({ success: false, error: 'A safe public HTTP(S) URL is required.' });
+  }
   try {
     const result = discoveryDb.insertOrUpdateResource({
-      url,
-      name: name || new URL(url).hostname,
+      url: safeParsed.toString(),
+      name: name || safeParsed.hostname,
       description,
       primaryPlanet,
       category,
@@ -8188,15 +8206,18 @@ app.post('/api/discovery/resources/add', (req, res) => {
 });
 
 app.post('/api/discovery/crawl-url', async (req, res) => {
-  const { url, planet, category, tags } = req.body;
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const { url, planet, category, tags } = req.body || {};
   if (!url || !planet) {
     return res.status(400).json({ success: false, error: 'url and planet are required.' });
   }
   try {
+    await assertSafePublicUrl(url);
     const result = await harvestPublicWebUrl(url, { planet, category, tags });
     res.json(result);
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 
@@ -8209,7 +8230,9 @@ app.get('/api/discovery/sources', (_req, res) => {
   }
 });
 
-app.post('/api/discovery/tasks/run-health', async (_req, res) => {
+app.post('/api/discovery/tasks/run-health', async (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   try {
     const result = await runLinkHealthCheck(20);
     res.json({ success: true, ...result });
@@ -8218,7 +8241,9 @@ app.post('/api/discovery/tasks/run-health', async (_req, res) => {
   }
 });
 
-app.post('/api/discovery/tasks/run-rss', async (_req, res) => {
+app.post('/api/discovery/tasks/run-rss', async (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   try {
     const result = await runRssSync();
     res.json({ success: true, ...result });

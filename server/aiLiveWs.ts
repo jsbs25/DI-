@@ -40,6 +40,12 @@ import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
+import {
+  assertSafePublicUrl,
+  readResponseBufferWithLimit,
+  resolveConfinedFilePath,
+  safePublicFetch,
+} from './urlSafety.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -110,8 +116,13 @@ export function attachAiLiveWs(
       urlProfileKey = (reqUrl.searchParams.get('profileKey') || '').trim().slice(0, 64);
     } catch {}
 
+    const normalizeAnonProfileKey = (raw: string): string => {
+      const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+      if (!cleaned || cleaned === 'default' || cleaned === 'guest') return 'guest';
+      return cleaned.startsWith('anon_') ? cleaned : `anon_${cleaned}`;
+    };
     const resolveMemoryUserId = () =>
-      authUser?.id || urlProfileKey || 'guest';
+      authUser?.id || (urlProfileKey ? normalizeAnonProfileKey(urlProfileKey) : 'guest');
 
     // Shared stateful orchestrator state
     let activeTurnController: AbortController | null = null;
@@ -677,15 +688,20 @@ export function attachAiLiveWs(
                     try {
                       const fsMod = await import('node:fs');
                       const pathMod = await import('node:path');
-                      const safeName = String(args.name || 'ONE-AI.txt').replace(/[^\w.\-\u4e00-\u9fa5]/g, '').slice(0, 80) || 'ONE-AI.txt';
-                      const dir = pathMod.join(process.cwd(), 'data', 'ai-files');
-                      fsMod.mkdirSync(dir, { recursive: true });
-                      fsMod.writeFileSync(pathMod.join(dir, safeName), String(args.content || ''), 'utf8');
-                      immediateResponses.push({
-                        id: call.id,
-                        name,
-                        response: { ok: true, fileName: safeName, downloadUrl: `/api/ai/files/${encodeURIComponent(safeName)}` },
-                      });
+                      const dir = pathMod.resolve(process.cwd(), 'data', 'ai-files');
+                      const target = resolveConfinedFilePath(dir, String(args.name || 'ONE-AI.txt'), 'ONE-AI.txt');
+                      if (!target) {
+                        immediateResponses.push({ id: call.id, name, response: { ok: false, error: '非法文件名。' } });
+                      } else {
+                        const contentStr = String(args.content || '').slice(0, 2 * 1024 * 1024);
+                        fsMod.mkdirSync(dir, { recursive: true });
+                        fsMod.writeFileSync(target.resolvedPath, contentStr, 'utf8');
+                        immediateResponses.push({
+                          id: call.id,
+                          name,
+                          response: { ok: true, fileName: target.safeName, downloadUrl: `/api/ai/files/${encodeURIComponent(target.safeName)}` },
+                        });
+                      }
                     } catch {
                       immediateResponses.push({ id: call.id, name, response: { ok: false, error: '文件没能创建。' } });
                     }
@@ -712,12 +728,13 @@ export function attachAiLiveWs(
                           const log: string[] = [];
                           for (const step of stepsArr.slice(0, 6)) {
                             if (step.action === 'open' && typeof step.url === 'string') {
-                              currentUrl = step.url;
+                              const safeOpenUrl = (await assertSafePublicUrl(step.url)).toString();
+                              currentUrl = safeOpenUrl;
                               safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: currentUrl });
-                              const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                              const { response: r, finalUrl } = await safePublicFetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
                               saveCookies(r);
-                              currentUrl = r.url || currentUrl;
-                              currentHtml = await r.text();
+                              currentUrl = finalUrl;
+                              currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
                               log.push(`打开 ${currentUrl}（${r.status}）`);
                             } else if (step.action === 'click_link') {
                               const want = String(step.text || '').trim();
@@ -729,12 +746,13 @@ export function attachAiLiveWs(
                                 if (label && want && label.includes(want)) { found = m[1]; break; }
                               }
                               if (!found) { log.push(`没找到「${want}」这个链接`); continue; }
-                              currentUrl = new URL(found, currentUrl).toString();
+                              const nextUrl = (await assertSafePublicUrl(new URL(found, currentUrl).toString())).toString();
+                              currentUrl = nextUrl;
                               safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: `点进「${want}」` });
-                              const r = await fetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                              const { response: r, finalUrl } = await safePublicFetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
                               saveCookies(r);
-                              currentUrl = r.url || currentUrl;
-                              currentHtml = await r.text();
+                              currentUrl = finalUrl;
+                              currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
                               log.push(`点进「${want}」→ ${currentUrl}（${r.status}）`);
                             } else if (step.action === 'submit_form') {
                               const formMatch = currentHtml.match(/<form[^>]*>/i);
@@ -742,16 +760,16 @@ export function attachAiLiveWs(
                               const formTag = formMatch[0];
                               const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
                               const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-                              const submitUrl = new URL(actionAttr || currentUrl, currentUrl).toString();
+                              const submitUrl = (await assertSafePublicUrl(new URL(actionAttr || currentUrl, currentUrl).toString())).toString();
                               const params = new URLSearchParams();
                               for (const [k, v] of Object.entries(step.fields || {})) params.set(k, String(v));
                               safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交' });
-                              const r = method === 'POST'
-                                ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': ua, Referer: currentUrl, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, body: params.toString(), redirect: 'follow' })
-                                : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, redirect: 'follow' });
+                              const { response: r, finalUrl } = method === 'POST'
+                                ? await safePublicFetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': ua, Referer: currentUrl, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, body: params.toString(), timeoutMs: 10000 })
+                                : await safePublicFetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
                               saveCookies(r);
-                              currentUrl = r.url || submitUrl;
-                              currentHtml = await r.text();
+                              currentUrl = finalUrl;
+                              currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
                               log.push(`提交到 ${submitUrl}（${r.status}）`);
                             }
                           }
@@ -779,21 +797,22 @@ export function attachAiLiveWs(
                     try {
                       const result = await Promise.race([
                         (async () => {
-                          const pageRes = await fetch(targetUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36' } });
-                          const html = await pageRes.text();
+                          const safeTarget = (await assertSafePublicUrl(targetUrl)).toString();
+                          const { response: pageRes, finalUrl: resolvedPageUrl } = await safePublicFetch(safeTarget, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36' }, timeoutMs: 8000 });
+                          const html = (await readResponseBufferWithLimit(pageRes, 2 * 1024 * 1024)).toString('utf8');
                           const formMatch = html.match(/<form[^>]*>/i);
                           if (!formMatch) return { ok: false, error: '这个页面上没找到可以提交的表单。' };
                           const formTag = formMatch[0];
                           const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
                           const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-                          const submitUrl = new URL(actionAttr || targetUrl, targetUrl).toString();
+                          const submitUrl = (await assertSafePublicUrl(new URL(actionAttr || resolvedPageUrl, resolvedPageUrl).toString())).toString();
                           const params = new URLSearchParams();
                           for (const [k, v] of Object.entries(fieldsObj)) params.set(k, String(v));
                           safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交表单' });
-                          const submitRes = method === 'POST'
-                            ? await fetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0' }, body: params.toString(), redirect: 'follow' })
-                            : await fetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'follow' });
-                          const outText = (await submitRes.text()).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+                          const { response: submitRes } = method === 'POST'
+                            ? await safePublicFetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0' }, body: params.toString(), timeoutMs: 8000 })
+                            : await safePublicFetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeoutMs: 8000 });
+                          const outText = (await readResponseBufferWithLimit(submitRes, 2 * 1024 * 1024)).toString('utf8').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
                           return { ok: submitRes.ok, status: submitRes.status, resultText: outText, submittedTo: submitUrl };
                         })(),
                         new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
@@ -821,8 +840,9 @@ export function attachAiLiveWs(
                       const research = await Promise.race([
                         (async () => {
                           if (/^https?:\/\//i.test(directUrl)) {
-                            safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: directUrl, title: directUrl });
-                            const doc = await fetchAndExtract(directUrl);
+                            const safeDirect = (await assertSafePublicUrl(directUrl)).toString();
+                            safeSend(clientWs, { type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: safeDirect, title: safeDirect });
+                            const doc = await fetchAndExtract(safeDirect);
                             return {
                               results: [{ title: doc.title, url: doc.url, snippet: doc.description || '' }],
                               pageText: String(doc.content || '').replace(/\s+/g, ' ').slice(0, 2400),

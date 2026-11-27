@@ -3073,14 +3073,14 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                         srcDoc={previewHtml}
                         title={activeTab.title}
                         className="w-full flex-1 border-0 bg-white"
-                        sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                        sandbox="allow-scripts allow-popups allow-forms"
                       />
                     ) : (
                       <iframe
                         src={isHttpUrl(activeTab.url) ? `/api/browser/proxy?url=${encodeURIComponent(activeTab.url)}` : toEmbedUrl(activeTab.url)}
                         title={activeTab.title}
                         className="w-full flex-1 border-0 bg-white"
-                        sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                        sandbox="allow-scripts allow-popups allow-forms"
                       />
                     )
                   )}

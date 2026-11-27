@@ -31,7 +31,6 @@ import {
   Loader2,
   Lock,
   Mic,
-  MicOff,
   PenLine,
   Plus,
   RotateCcw,
@@ -294,33 +293,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
-
-  const toggleSpeechRecognition = () => {
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
-      return;
-    }
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) return;
-    try {
-      const rec = new SpeechRec();
-      rec.lang = lang === 'zh' ? 'zh-CN' : 'en-US';
-      rec.continuous = false;
-      rec.interimResults = false;
-      rec.onstart = () => setIsListening(true);
-      rec.onresult = (e: any) => {
-        const transcript = e.results[0][0].transcript;
-        if (transcript) setPromptInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      };
-      rec.onerror = () => setIsListening(false);
-      rec.onend = () => setIsListening(false);
-      recognitionRef.current = rec;
-      rec.start();
-    } catch {
-      setIsListening(false);
-    }
-  };
 
   const speakText = (text: string): Promise<void> => {
     unlockSteadyVoiceAudio();
