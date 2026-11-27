@@ -17,6 +17,9 @@ interface FloatingCommWidgetProps {
   onStartVideoCall?: (target: { targetUserId?: string; conversationId?: string }) => void;
 }
 
+// 夫妻固定账号（00001/00002）对普通会员完全不可见（前端兜底，服务端已过滤）。
+const FIXED_COUPLE_NUMBERS = new Set(['00001', '00002']);
+
 interface ContactEntry {
   id: string;
   name: string;
@@ -87,7 +90,8 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
       .then((r) => r.json())
       .then((d) => {
         if (!cancelled && Array.isArray(d?.friends)) {
-          setFriends(d.friends);
+          const meFixed = FIXED_COUPLE_NUMBERS.has(String((currentUser as any)?.memberNumber || (currentUser as any)?.earthId || ''));
+          setFriends(meFixed ? d.friends : d.friends.filter((u: any) => !FIXED_COUPLE_NUMBERS.has(String(u?.earthId || u?.memberNumber || ''))));
         }
       })
       .catch(() => {});

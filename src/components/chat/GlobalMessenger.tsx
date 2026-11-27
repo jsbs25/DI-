@@ -338,6 +338,10 @@ interface GlobalMessengerProps {
 }
 
 type FriendUser = { id: string; earthId?: string; username: string; displayName: string; avatar: string; isOnline?: boolean; bio?: string; lastActiveAt?: string };
+
+// 夫妻固定账号（00001/00002）对普通会员完全不可见（前端兜底，服务端已过滤）。
+const FIXED_COUPLE_NUMBERS = new Set(['00001', '00002']);
+const isFixedCoupleEntry = (u: any) => FIXED_COUPLE_NUMBERS.has(String(u?.earthId || u?.memberNumber || ''));
 type FriendRequest = { id: string; fromUserId: string; toUserId: string; status: string; fromUser?: FriendUser; toUser?: FriendUser };
 
 export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
@@ -766,7 +770,11 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     } catch {}
   };
 
-  const loadFriends = async () => { try { const d = await api('/api/messenger/friends'); setFriends(d.friends || []); } catch {} };
+  const hideFixedCouple = (list: any[]) => {
+    const meFixed = FIXED_COUPLE_NUMBERS.has(String((currentUser as any)?.memberNumber || (currentUser as any)?.earthId || ''));
+    return meFixed ? list : list.filter(u => !isFixedCoupleEntry(u));
+  };
+  const loadFriends = async () => { try { const d = await api('/api/messenger/friends'); setFriends(hideFixedCouple(d.friends || [])); } catch {} };
   const loadRequests = async () => { try { const d = await api('/api/messenger/friend-requests'); setIncomingReqs(d.incoming||[]); setOutgoingReqs(d.outgoing||[]); } catch {} };
   const loadBlocked = async () => { try { const d = await api('/api/messenger/blocked'); setBlocked(d.blocked || []); } catch {} };
 
@@ -1737,7 +1745,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         ? `/api/messenger/users/search?q=${encodeURIComponent(q)}`
         : `/api/messenger/users/search?suggested=1`;
       const d = await api(url);
-      setSearchResults(d.users || []);
+      setSearchResults(hideFixedCouple(d.users || []));
     } catch (e: any) {
       setConnError(e?.message || '搜索失败');
     } finally {
@@ -3934,8 +3942,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               <button onClick={()=>void leaveGroupAction()} className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 dark:bg-rose-500/20 dark:border-rose-500/40 dark:text-rose-200 text-xs inline-flex items-center gap-1"><LogOut className="w-3.5 h-3.5"/>退出群聊</button>
             </div>
             <div className="space-y-2">
-              <p className="text-xs text-slate-500 dark:text-slate-400">群成员 ({(groupDetail?.members || activeConv.participantIds || []).length})</p>
-              {(groupDetail?.members || []).map((m: any) => {
+              <p className="text-xs text-slate-500 dark:text-slate-400">群成员 ({hideFixedCouple(groupDetail?.members || []).length || (activeConv.participantIds || []).length})</p>
+              {hideFixedCouple(groupDetail?.members || []).map((m: any) => {
                 const isOwner = groupDetail?.ownerId === m.id;
                 const isAdmin = (groupDetail?.adminIds || []).includes(m.id);
                 const iAmOwner = groupDetail?.ownerId === currentUser?.id;
