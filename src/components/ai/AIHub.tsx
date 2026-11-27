@@ -1444,7 +1444,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   };
 
   return (
-    <div className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[520px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+    <div
+      className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[520px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
+      style={{
+        // Muse 式浅色工作台界面：白底、浅灰表面、高对比文字（仅 AI 中心内生效）
+        ['--color-one-bg' as string]: '#ffffff',
+        ['--color-one-surface' as string]: '#f4f4f6',
+        ['--color-one-surface-soft' as string]: '#ececf0',
+        ['--color-one-text' as string]: '#111827',
+        ['--color-one-text-muted' as string]: '#6b7280',
+        ['--color-one-text-dim' as string]: '#9ca3af',
+        ['--color-one-border' as string]: '#e5e7eb',
+        ['--color-one-border-strong' as string]: '#d1d5db',
+      }}
+    >
       {/* Top Workstation Command Header */}
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)]/90 px-3 py-2 backdrop-blur-md sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
@@ -1601,8 +1614,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </span>
             </button>
 
-            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--color-one-text-muted)]">
-              <span className="font-semibold text-[var(--color-one-text)]">
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--color-one-text-muted)]">
+              <span className="rounded-full bg-white px-3.5 py-0.5 text-[14px] font-bold text-[#111827] shadow-[0_4px_14px_rgba(15,23,42,0.10)] ring-1 ring-black/5">
                 {isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}
               </span>
               <span>
@@ -1840,7 +1853,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           </div>
                         )}
 
-                        <div className="text-[var(--color-one-text)]">
+                        <div className="rounded-[20px] bg-[#f2f2f4] px-4 py-3 text-[15px] leading-relaxed text-[#111827]">
                           <FormattedMessageContent
                             text={answer}
                             isZh={isZh}
