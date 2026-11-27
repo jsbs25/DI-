@@ -1561,7 +1561,8 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
    - Card 3 (toneTagZh: "顺势反问"): warmly responds and asks a natural, curious question back to keep the chat flowing.
    - CRITICAL: NEVER contradict facts the learner already stated earlier, NEVER repeat generic opening greetings once past turn 1, and NEVER repeat anything from DO_NOT_REPEAT!
    - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh.
-5. Plain text only, zero Markdown or emojis.`;
+5. Plain text only, zero Markdown or emojis.
+6. STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic （现代标准阿拉伯语 / فصحى） with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space with correct word boundaries. targetText = clean standard script WITHOUT vowel marks; vocalizedText = the same sentence WITH full harakat vowel marks (Arabic) to guide pronunciation. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces.`;
 
   const schema = {
     type: Type.OBJECT,
@@ -1636,7 +1637,8 @@ Rules:
    - CRITICAL: Keep full logical consistency with Recent dialogue—build forward on the learner's exact meaning ("顺着往下聊", "分享细节", "反问对方").
    - CRITICAL: NEVER repeat any sentence in DO_NOT_REPEAT and NEVER fall back to generic opening greetings!
    - Each suggestion must have: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and short toneTagZh.
-5. Plain text only, zero Markdown or emojis.`;
+5. Plain text only, zero Markdown or emojis.
+6. STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic （现代标准阿拉伯语 / فصحى） with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space with correct word boundaries. targetText / correctedAr = clean standard script WITHOUT vowel marks; vocalizedText / correctedWithHarakat = the same sentence WITH full harakat vowel marks (Arabic) to guide pronunciation. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces.`;
 
   const schema = {
     type: Type.OBJECT,

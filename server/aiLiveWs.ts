@@ -435,8 +435,8 @@ export function attachAiLiveWs(
       const floatingCfg = getBossAiModulesConfig().floating;
       const resolvedVoice = ALLOWED_VOICES.has(voiceName)
         ? voiceName
-        : latestSessionMode === 'arabic-tutor'
-          ? 'Kore'
+        : latestSessionMode === 'arabic-tutor' || latestSessionMode === 'world-tutor'
+          ? 'Charon'
           : ALLOWED_VOICES.has(floatingCfg.voiceName)
             ? floatingCfg.voiceName
             : 'Kore';
@@ -488,7 +488,10 @@ export function attachAiLiveWs(
                   },
               activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
             },
-            inputAudioTranscription: {},
+            // 语言中心陪练：把学员语音识别语言锁死为目标语言，避免阿拉伯语被误认成其他文字（如印地字）
+            inputAudioTranscription: isTutorMode
+              ? { languageCodes: [String(latestTutorLang || 'ar').toLowerCase().slice(0, 2)] }
+              : {},
             outputAudioTranscription: {},
             systemInstruction,
           };
