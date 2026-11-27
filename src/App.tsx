@@ -1279,7 +1279,7 @@ export default function App() {
       {currentTab !== 'globe' && !isBossSession && (
         <button
           type="button"
-          onClick={() => navigateToTab('globe')}
+          onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
           aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
           className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white shadow-lg backdrop-blur transition active:scale-95"
         >

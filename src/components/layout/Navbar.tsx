@@ -277,19 +277,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   EARTH ONE
                 </span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onSelectTab('globe')}
-                title={lang === 'zh' ? '返回主界面' : 'Return Home'}
-                className={`flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-[12px] font-medium transition-colors active:scale-[0.98] cursor-pointer shrink-0 ${subtleBorderBtn}`}
-              >
-                <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">
-                  {lang === 'ar' ? 'الرئيسية' : lang === 'en' ? 'Home' : '返回主页'}
-                </span>
-              </button>
-            )}
+            ) : null}
           </div>
 
           {/* Column 2 (Center): Live Clock/Weather Slot on Home; Crisp Title inside Sub-Modules */}
