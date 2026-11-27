@@ -154,6 +154,15 @@ import {
   takePartnerDeliveries,
   detectPartnerShareIntent,
 } from './server/partnerPresence.ts';
+import {
+  startCoupleCall,
+  updateCoupleCallOffer,
+  answerCoupleCall,
+  addCoupleCallCandidate,
+  endCoupleCall,
+  getCoupleCallState,
+  getCoupleCallIceServers,
+} from './server/coupleVoiceCall.ts';
 import { addCall, getCallById, listCallsForUser, ensureCallsArray } from './server/calls/index.ts';
 import { createCallRecord, acceptCall as acceptCallRecord, rejectCall as rejectCallRecord, cancelCall as cancelCallRecord, endCall as endCallRecord, leaveCall as leaveCallRecord, getActiveCallForUser, issueMediaToken, markActive, markReconnecting, canIssueMediaToken, isActiveCallStatus, cleanupStaleCalls, cleanupStaleCallsDetailed, getCommunicationCapabilities } from './server/calls/service.ts';
 import { pushCallSignal, listCallSignalsForUser, clearCallSignals } from './server/calls/signals.ts';
@@ -7162,6 +7171,38 @@ app.post('/api/partner/send', (req, res) => {
 app.get('/api/partner/pending', (req, res) => {
   const deliveries = takePartnerDeliveries(req.query?.memberNumber);
   return res.json({ success: true, deliveries });
+});
+
+// 夫妻语音通话（状态式信令：offer/answer/ICE 候选存服务器状态，可重复读不丢，
+// 任何页面原地接听；ICE 服务器含 TURN 兜底）
+app.post('/api/partner/call/start', (req, res) => {
+  const result = startCoupleCall(req.body?.memberNumber, req.body?.offer);
+  return res.json({ success: result.ok, ...result, iceServers: getCoupleCallIceServers() });
+});
+
+app.post('/api/partner/call/offer', (req, res) => {
+  const ok = updateCoupleCallOffer(req.body?.memberNumber, req.body?.offer);
+  return res.json({ success: ok });
+});
+
+app.post('/api/partner/call/answer', (req, res) => {
+  const ok = answerCoupleCall(req.body?.memberNumber, req.body?.answer);
+  return res.json({ success: ok });
+});
+
+app.post('/api/partner/call/candidate', (req, res) => {
+  const ok = addCoupleCallCandidate(req.body?.memberNumber, req.body?.candidate);
+  return res.json({ success: ok });
+});
+
+app.post('/api/partner/call/end', (req, res) => {
+  const ok = endCoupleCall(req.body?.memberNumber, req.body?.reason);
+  return res.json({ success: ok });
+});
+
+app.get('/api/partner/call/state', (req, res) => {
+  const call = getCoupleCallState(req.query?.memberNumber, req.query?.afterSeq);
+  return res.json({ success: true, call, iceServers: getCoupleCallIceServers() });
 });
 
 app.post('/api/ai/files', (req, res) => {

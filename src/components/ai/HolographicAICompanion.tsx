@@ -2317,14 +2317,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         endCoupleChatRef.current(false);
         return;
       }
-      if (d.kind === 'voice-offer') {
-        const line = isZh ? `你${senderLabel}想跟你语音聊天，去 AI 中心接听吧。` : `Your ${d.from === '00001' ? 'husband' : 'wife'} wants a voice call — answer in the AI centre.`;
-        announcePartnerLine(line);
-        showPartnerNotice(line, 60000);
-        return;
-      }
-      if (d.kind === 'voice-answer' || d.kind === 'voice-end') {
-        // 语音信令由 AI 中心的夫妻聊天面板处理，这里只转发不处理
+      if (d.kind === 'voice-offer' || d.kind === 'voice-answer' || d.kind === 'voice-end') {
+        // 语音通话已改走全局通话引擎（任何页面原地接/不接），不再经传话通道播报
         return;
       }
       // 分享类：出声询问是否接受
