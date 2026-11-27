@@ -612,7 +612,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         <span className="overflow-hidden rounded-full bg-white shadow-[0_10px_28px_rgba(3,10,24,0.45)] ring-2 ring-white/90">
           <CompanionAvatar
             edition={hubCompanionEdition}
-            size={148}
+            size={190}
             phase={isSpeaking ? 'speaking' : isListening ? 'listening' : isLoading ? 'thinking' : 'idle'}
             behavior={isLoading ? 'studying' : 'normal'}
           />
@@ -624,96 +624,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           </span>
         </div>
       </div>
-      {/* Clean Editorial Hairline Top Bar with Underline Mode Tabs */}
-      <div className="mx-auto flex w-full max-w-[820px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 pb-0 pt-1 sm:px-6">
-        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-          {modes.map((m) => {
-            const Icon = m.icon;
-            const active = capabilityMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setCapabilityMode(m.id)}
-                className={`inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  active
-                    ? 'border-sky-500 text-sky-600 dark:border-cyan-300 dark:text-cyan-300'
-                    : 'border-transparent text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{m.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-1 pb-1.5">
-          <button
-            type="button"
-            onClick={() => setShowMemoryDrawer((v) => !v)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
-              showMemoryDrawer
-                ? 'border-sky-400/50 bg-sky-400/14 text-sky-600 dark:border-cyan-300/45 dark:bg-cyan-400/14 dark:text-cyan-200'
-                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-            }`}
-            title={isZh ? '长期记忆' : 'Long-term memory'}
-          >
-            <Brain className="h-3.5 w-3.5" />
-            <span>{isZh ? `记忆 ${memories.length}` : `Memory ${memories.length}`}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStrictPrivacyMode((v) => !v)}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-              strictPrivacyMode
-                ? 'border-sky-400/50 bg-sky-400/14 text-sky-600 dark:border-cyan-300/45 dark:text-cyan-300'
-                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-            }`}
-            title={strictPrivacyMode ? (isZh ? '隐私无痕模式已开启' : 'Strict privacy active') : (isZh ? '切换隐私无痕模式' : 'Toggle privacy mode')}
-          >
-            {strictPrivacyMode ? <Lock className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setVoiceOutput((v) => !v)}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-              voiceOutput
-                ? 'border-sky-400/50 bg-sky-400/14 text-sky-600 dark:border-cyan-300/45 dark:text-cyan-300'
-                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-            }`}
-            title={isZh ? '自动语音朗读' : 'Auto voice readback'}
-          >
-            {voiceOutput ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-          </button>
-
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowAdminConsole(true)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
-              title={isZh ? '调度控制台' : 'Router Admin'}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClearChat}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
-              title={isZh ? '开启新对话' : 'New thread'}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Collapsible Long-Term Memory Panel */}
       {showMemoryDrawer && (
         <div className="mx-auto mb-2.5 w-full max-w-[820px] shrink-0 px-3 sm:px-6">
           <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 shadow-xs">

@@ -176,6 +176,7 @@ export function composeHumanSystemPrompt(params: {
     `8. ${toneAdjustment[intent.toneHint]}`,
     `9. ${continuationNote}`,
     toneMirrorRule,
+    '11. 像真人一样把话说完、说透：不要问一句答一句就停。先想清楚再开口，一次把该说的都说完整；内容多的时候自然分段接着说，直到讲完为止，不要半截停下等对方催。说完之后，如果话题还没聊透、或者对方可能还有没说完的，自然地接一句把话头递回去（比如顺势问他接下来想先弄哪块），让对话像真人聊天一样一直流动，而不是一问一答就结束。',
     threadLines.length > 0 ? `\n本轮对话背景状态：\n${threadLines.join('\n')}` : '',
     memoryLines.length > 0
       ? `\n你记得的用户长期信息（自然运用即可，不要机械背诵）：\n${memoryLines.join('\n')}`
