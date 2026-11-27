@@ -8942,12 +8942,24 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production' || process.env.EARTH_ONE_SERVE_DIST === 'true';
   if (isProd) {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    // 入口与 SW 永不缓存（保证每次都是新版）；带哈希的静态资源长缓存
+    app.use(express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js') || filePath.endsWith('manifest.webmanifest')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else if (/\.(js|css|woff2?|png|jpg|jpeg|svg|ico)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }));
     // SPA fallback for client routes (do not intercept API, websocket, or pdfjs asset paths)
     app.get(/^(?!\/api|\/ws|\/pdfjs-assets).*/, (req, res, next) => {
       if (req.method !== 'GET') return next();
       const indexPath = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexPath)) return res.sendFile(indexPath);
+      if (fs.existsSync(indexPath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.sendFile(indexPath);
+      }
       return next();
     });
   } else {
