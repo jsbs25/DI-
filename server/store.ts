@@ -746,7 +746,7 @@ class DataStore {
   googleOAuthSettings: { clientId: string; clientSecret: string } = { clientId: '', clientSecret: '' };
   // 邮件验证码发送配置（Boss 后台填写 QQ邮箱/Gmail 授权码，存服务器数据文件；环境变量优先；授权码绝不进代码仓库）
   mailSettings: { smtpUser: string; smtpPass: string } = { smtpUser: '', smtpPass: '' };
-  // 通话服务 LiveKit 配置（Boss 后台填写 URL/API Key/API Secret，存服务器数据文件；环境变量优先；密钥绝不进代码仓库）
+  // 通话服务 LiveKit 配置（Boss 后台填写 URL/API Key/API Secret，存服务器数据文件；后台表单优先，表单为空时用环境变量；密钥绝不进代码仓库）
   livekitSettings: { url: string; apiKey: string; apiSecret: string } = { url: '', apiKey: '', apiSecret: '' };
   // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
   paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
@@ -1917,9 +1917,9 @@ class DataStore {
 
   livekitConfig() {
     return {
-      url: (process.env.LIVEKIT_PUBLIC_URL || process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim() || this.livekitSettings.url.trim(),
-      apiKey: (process.env.LIVEKIT_API_KEY || '').trim() || this.livekitSettings.apiKey.trim(),
-      apiSecret: (process.env.LIVEKIT_API_SECRET || '').trim() || this.livekitSettings.apiSecret.trim(),
+      url: this.livekitSettings.url.trim() || (process.env.LIVEKIT_PUBLIC_URL || process.env.LIVEKIT_URL || process.env.LIVEKIT_WS_URL || '').trim(),
+      apiKey: this.livekitSettings.apiKey.trim() || (process.env.LIVEKIT_API_KEY || '').trim(),
+      apiSecret: this.livekitSettings.apiSecret.trim() || (process.env.LIVEKIT_API_SECRET || '').trim(),
     };
   }
 
