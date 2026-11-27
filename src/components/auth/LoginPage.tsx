@@ -1459,7 +1459,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 style={{ animation: 'eoCoupleOrbitLeft 0.9s cubic-bezier(0.22,1,0.36,1) both' }}
               >
                 <div className={`rounded-full p-1 border-2 ${coupleMember === '00001' ? 'border-amber-300 shadow-[0_0_24px_rgba(240,205,140,0.55)]' : 'border-pink-200/45 opacity-80'}`}>
-                  <CompanionAvatar edition={xiaoxiaoEdition} size={76} phase="idle" />
+                  <CompanionAvatar edition={chengchengEdition} size={76} phase="idle" />
                 </div>
                 <span className="text-[11px] font-mono tracking-wider text-amber-100/90">NO. 00001</span>
               </div>
@@ -1476,7 +1476,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 style={{ animation: 'eoCoupleOrbitRight 0.9s cubic-bezier(0.22,1,0.36,1) both' }}
               >
                 <div className={`rounded-full p-1 border-2 ${coupleMember === '00002' ? 'border-pink-300 shadow-[0_0_24px_rgba(244,114,182,0.65)]' : 'border-pink-200/45 opacity-80'}`}>
-                  <CompanionAvatar edition={chengchengEdition} size={76} phase="idle" />
+                  <CompanionAvatar edition={xiaoxiaoEdition} size={76} phase="idle" />
                 </div>
                 <span className="text-[11px] font-mono tracking-wider text-pink-100/90">NO. 00002</span>
               </div>
@@ -1601,11 +1601,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <div className="mb-6 flex flex-col items-center text-center">
               <div className="relative flex items-center justify-center gap-3">
                 <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00001' ? 'border-amber-300 scale-105 shadow-[0_0_20px_rgba(232,200,138,0.45)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
-                  <CompanionAvatar edition={xiaoxiaoEdition} size={58} phase={coupleMember === '00001' ? 'speaking' : 'idle'} />
+                  <CompanionAvatar edition={chengchengEdition} size={58} phase={coupleMember === '00001' ? 'speaking' : 'idle'} />
                 </div>
                 <Heart className="h-5 w-5 fill-pink-400 text-pink-400 animate-pulse" />
                 <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00002' ? 'border-pink-400 scale-105 shadow-[0_0_20px_rgba(244,114,182,0.55)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
-                  <CompanionAvatar edition={chengchengEdition} size={58} phase={coupleMember === '00002' ? 'speaking' : 'idle'} />
+                  <CompanionAvatar edition={xiaoxiaoEdition} size={58} phase={coupleMember === '00002' ? 'speaking' : 'idle'} />
                 </div>
               </div>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-pink-300/35 bg-pink-500/12 px-3 py-1 text-[11px] font-medium text-pink-500 dark:text-pink-200">

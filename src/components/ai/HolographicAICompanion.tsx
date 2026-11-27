@@ -403,7 +403,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isZh = lang === 'zh';
   const player = useOptionalPlayerContext();
   const agentSnap = useAgentUiState();
-  // 定制款伴侣：仅会员编号 00001（晓晓）与 00002（成成）有；
+  // 定制款伴侣：仅会员编号 00001（成成）与 00002（晓晓）有；
   // 其他普通会员用大众款（女生款奶团/男生款胖达），性别存 localStorage，默认女生款；Boss 没有伴侣
   const exclusiveEdition = getCompanionEdition(props.memberNumber, props.isBoss);
   const [memberGender, setMemberGender] = useState<MemberCompanionGender>(() => {
