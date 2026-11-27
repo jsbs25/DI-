@@ -1539,7 +1539,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
         <WeatherGlyph className="h-3.5 w-3.5 shrink-0 text-sky-300" />
         <span className="truncate max-w-[11rem] sm:max-w-[16rem] md:max-w-[20rem] leading-none tracking-[0.01em]">
           {agentSnap.liveWeather && !agentSnap.liveWeather.unavailable
-            ? agentSnap.liveWeather.locationName
+            ? agentSnap.liveWeather.locationName.split(' · ')[0]
             : isZh
               ? '正在定位'
               : 'Locating'}
@@ -1759,7 +1759,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                           ? isZh
                             ? '实时气象服务暂不可用'
                             : 'Live weather unavailable'
-                          : `${agentSnap.liveWeather.locationName} · ${Math.round(agentSnap.liveWeather.temperatureC)}°C · ${isZh ? agentSnap.liveWeather.conditionZh : agentSnap.liveWeather.conditionEn}`
+                          : `${agentSnap.liveWeather.locationName.split(' · ')[0]} · ${Math.round(agentSnap.liveWeather.temperatureC)}°C · ${isZh ? agentSnap.liveWeather.conditionZh : agentSnap.liveWeather.conditionEn}`
                         : isZh
                           ? '正在同步真实天气...'
                           : 'Syncing live weather...'}

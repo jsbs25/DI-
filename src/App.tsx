@@ -328,7 +328,11 @@ export default function App() {
       const isLandscape = window.innerWidth > window.innerHeight;
       const maxDim = Math.max(window.screen?.width || 0, window.screen?.height || 0);
       const isFaceIdIphone = /iPhone/i.test(window.navigator.userAgent || '') && maxDim >= 812;
-      const fallbackTop = measuredTop > 0 ? 0 : isLandscape ? 0 : isFaceIdIphone ? 54 : 24;
+      // 网页视图本身已被系统顶到状态栏下方时（env=0 且可视高度比屏幕矮一截），
+      // 不能再加兜底偏移，否则顶栏会被重复顶下去
+      const screenH = window.screen?.height || 0;
+      const webviewAlreadyInset = measuredTop === 0 && screenH > 0 && screenH - window.innerHeight > 30;
+      const fallbackTop = measuredTop > 0 || webviewAlreadyInset ? 0 : isLandscape ? 0 : isFaceIdIphone ? 54 : 24;
       const fallbackBottom = measuredBottom > 0 ? 0 : isFaceIdIphone ? (isLandscape ? 21 : 34) : 0;
       root.style.setProperty('--one-safe-top-fallback', `${fallbackTop}px`);
       root.style.setProperty('--one-safe-bottom-fallback', `${fallbackBottom}px`);
@@ -881,65 +885,6 @@ export default function App() {
           onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }}
           onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }}
           onOpenCommand={() => setCommandOpen(true)}
-          unreadCommCount={Math.max(
-            conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
-            unreadSummary.totalBadge
-          )}
-          onOpenCommCenter={() => {
-            if (currentTab === 'globe') {
-              uiStateManager.setCommDrawerOpen(!agentSnap.commDrawerOpen);
-            } else {
-              navigateToTab('chat');
-            }
-          }}
-          commWidgetSlot={
-            <FloatingCommWidget
-              variant="navbar"
-              lang={lang}
-              currentUser={currentUser}
-              conversations={conversations}
-              unreadCountOverride={Math.max(
-                conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
-                unreadSummary.totalBadge
-              )}
-              triggerClassName={
-                currentTab === 'globe'
-                  ? 'hover:bg-sky-300/[0.14] text-[#eef6ff]'
-                  : 'hover:bg-sky-500/[0.1] dark:hover:bg-sky-300/[0.12] text-[#0b192c] dark:text-[#eef6ff]'
-              }
-              onOpenDrawerChat={(convId) => {
-                if (convId) {
-                  setActiveConversationId(convId);
-                  setMessengerQuickAction({ seq: Date.now(), kind: 'open_chat', conversationId: convId });
-                }
-                uiStateManager.setCommDrawerOpen(true);
-              }}
-              onOpenFullCenter={() => {
-                uiStateManager.setCommDrawerOpen(false);
-                navigateToTab('chat');
-              }}
-              onStartVoiceCall={(target) => {
-                if (target.conversationId) setActiveConversationId(target.conversationId);
-                setMessengerQuickAction({
-                  seq: Date.now(),
-                  kind: 'audio',
-                  targetUserId: target.targetUserId,
-                  conversationId: target.conversationId,
-                  startMinimized: true,
-                });
-              }}
-              onStartVideoCall={(target) => {
-                if (target.conversationId) setActiveConversationId(target.conversationId);
-                setMessengerQuickAction({
-                  seq: Date.now(),
-                  kind: 'video',
-                  targetUserId: target.targetUserId,
-                  conversationId: target.conversationId,
-                  startMinimized: false,
-                });
-              }}
-            />
-          }
         />
       )}
 
