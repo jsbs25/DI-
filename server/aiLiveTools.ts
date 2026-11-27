@@ -197,7 +197,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
       properties: {
         action: {
           type: Type.STRING,
-          description: 'One of: open_url, copy_text, share_text, open_map, call_number, open_email, send_sms, download_text, add_calendar, vibrate, notify, get_location, open_app, run_shortcut, keep_screen_on, screen_off_lock, set_badge, fullscreen, read_clipboard',
+          description: 'One of: open_url, copy_text, share_text, open_map, call_number, open_email, send_sms, download_text, add_calendar, vibrate, notify, get_location, open_app, run_shortcut, keep_screen_on, screen_off_lock, set_badge, fullscreen, read_clipboard, take_photo, read_file',
         },
         value: {
           type: Type.STRING,
