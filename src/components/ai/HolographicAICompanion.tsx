@@ -470,14 +470,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   useEffect(() => {
     const onOpenHud = () => { setHudOpen(true); setFullscreenChat(true); };
     const onCloseHud = () => { setHudOpen(false); setFullscreenChat(false); };
-    const onStartVoice = () => { setHudOpen(true); setFullscreenChat(true); void startLiveVoiceSessionRef.current?.(); };
     window.addEventListener('one-open-live-companion', onOpenHud);
     window.addEventListener('one-close-live-companion', onCloseHud);
-    window.addEventListener('one-start-live-voice', onStartVoice);
     return () => {
       window.removeEventListener('one-open-live-companion', onOpenHud);
       window.removeEventListener('one-close-live-companion', onCloseHud);
-      window.removeEventListener('one-start-live-voice', onStartVoice);
     };
   }, []);
 
@@ -517,7 +514,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const emotionIntensityRef = useRef<number>(0.65);
   emotionIntensityRef.current = emotionIntensity;
   const voiceActiveRef = useRef(false);
-  const startLiveVoiceSessionRef = useRef<(() => Promise<void>) | null>(null);
   voiceActiveRef.current = voiceActive;
   const mutedOutputRef = useRef(false);
   const bargeInAudioGuardUntilRef = useRef(0);
@@ -2047,7 +2043,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     stopAllOutputImmediately,
     stopVoiceSession,
   ]);
-  startLiveVoiceSessionRef.current = startLiveVoiceSession;
 
   // Sample real-time input/output audio energy for HUD waveform bars
   useEffect(() => {
@@ -2307,7 +2302,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     }
   };
 
-  if (!showLauncher && !canRunAudioSession) return null;
+  if (!showLauncher && !canRunAudioSession && !hudOpen && !voiceActive) return null;
 
   const emotionInfo = EMOTION_META[emotion] || EMOTION_META.calm;
   const isPinkTheme = companionEdition?.id === 'chengcheng';
@@ -2835,7 +2830,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       )}
 
       {/* Expandable Floating Companion HUD — Rose-Pink Glass for 00002 / Obsidian-Sapphire Glass otherwise */}
-      {(showLauncher || isGardenHome) && hudOpen && !(isGardenHome && companionEdition && !fullscreenChat) && (
+      {(showLauncher || isGardenHome || fullscreenChat) && hudOpen && !(isGardenHome && companionEdition && !fullscreenChat) && (
         <section
           id="one-ai-hud"
           aria-label={`${aiName} Living AI Companion`}
