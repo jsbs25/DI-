@@ -1113,7 +1113,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   ];
 
   return (
-    <div className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[500px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+    <div
+      className="flex h-[calc(100dvh-3.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[500px] flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
+      style={{
+        // Muse 式浅色聊天界面：白底、浅灰消息卡、名字胶囊（仅 AI 中心内生效）
+        ['--color-one-bg' as string]: '#ffffff',
+        ['--color-one-surface' as string]: '#f4f4f6',
+        ['--color-one-surface-soft' as string]: '#ececf0',
+        ['--color-one-text' as string]: '#111827',
+        ['--color-one-text-muted' as string]: '#6b7280',
+        ['--color-one-text-dim' as string]: '#9ca3af',
+        ['--color-one-border' as string]: '#e5e7eb',
+      }}
+    >
       {/* 顶部：返回键 + 活头像（像 Muse 聊天界面：圆圈里活动、打电脑、说话动口型） */}
       <div className="relative mx-auto flex w-full max-w-[820px] shrink-0 flex-col items-center px-3 pt-3 sm:px-6">
         {onBack && (
@@ -1188,7 +1200,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           </span>
         </button>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[15px] font-semibold text-[var(--color-one-text)]">
-          <span>{isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}</span>
+          <span className="rounded-full bg-white px-4 py-1 text-[16px] font-bold text-[#111827] shadow-[0_4px_16px_rgba(15,23,42,0.12)] ring-1 ring-black/5">{isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}</span>
           <span className="text-[12px] font-normal text-[var(--color-one-text-muted)]">
             {liveStatusNote
               ? liveStatusNote
@@ -1421,7 +1433,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           </div>
                         )}
 
-                        <div className="text-[var(--color-one-text)]">
+                        <div className="rounded-[22px] bg-[#f2f2f4] px-4 py-3 text-[15px] leading-relaxed text-[#111827]">
                           <FormattedMessageContent text={answer} isZh={isZh} />
                         </div>
 
