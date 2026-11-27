@@ -26,7 +26,7 @@ export interface GeneratedImageResult {
 interface ImageNodeRuntime {
   id: string;
   labelZh: string;
-  kind: 'workers_ai' | 'huggingface' | 'zhipu_free' | 'one_studio';
+  kind: 'workers_ai' | 'huggingface' | 'zhipu_free' | 'one_studio' | 'pollinations';
   cooldownUntil: number;
   successCount: number;
   failCount: number;
@@ -805,6 +805,27 @@ export async function generateAiImage(params: {
   };
 
   const rasterTasks: Array<Promise<RaceWin | null>> = [];
+  // Pollinations 免费节点（无需密钥）：把又一份免费额度并进池子
+  {
+    const rt = getRuntime('pollinations_free', 'ONE 免费渲染节点 D', 'pollinations');
+    if (rt.cooldownUntil <= now) {
+      rasterTasks.push(wrapCandidate(rt, async () => {
+        const seed = Math.floor(Math.random() * 100000);
+        const res = await fetchWithTimeout(
+          `https://image.pollinations.ai/prompt/${encodeURIComponent(blueprint.enhancedPrompt)}?width=${width}&height=${height}&seed=${seed}&nologo=true`,
+          { method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0' } },
+          9000
+        );
+        if (!res.ok) return null;
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!ct.startsWith('image/')) return null;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length < 2000) return null;
+        const mime = ct.split(';')[0].trim() || 'image/jpeg';
+        return { dataUrl: `data:${mime};base64,${buf.toString('base64')}`, mimeType: mime };
+      }));
+    }
+  }
   if (creds.cfToken && creds.cfAccount) {
     const rt = getRuntime('workers_ai_flux', 'ONE 高速渲染节点 A', 'workers_ai');
     if (rt.cooldownUntil <= now) rasterTasks.push(wrapCandidate(rt, () => tryWorkersAiImage(blueprint.enhancedPrompt, creds)));
