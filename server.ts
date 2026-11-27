@@ -138,6 +138,8 @@ import { getMailProvider, mailStatus, normalizeGoogleOrQQAccount, setMailCredent
 
 // 邮件凭据：环境变量优先，其次 Boss 后台保存的设置（服务器数据文件）
 setMailCredentialsOverride({ user: store.mailConfig().smtpUser, pass: store.mailConfig().smtpPass });
+// 通话服务 LiveKit 配置：环境变量优先，其次 Boss 后台保存的设置（服务器数据文件）
+setLivekitConfigOverride({ url: store.livekitConfig().url, apiKey: store.livekitConfig().apiKey, apiSecret: store.livekitConfig().apiSecret });
 import { createChallenge, deleteChallenge, verifyChallenge, canSendTo, releaseSendSlot, normalizePhone, isValidE164 } from './server/otp.ts';
 import {
   getUserPushSubscriptionCount,
@@ -167,7 +169,7 @@ import {
   getCoupleCallIceServers,
 } from './server/coupleVoiceCall.ts';
 import { addCall, getCallById, listCallsForUser, ensureCallsArray } from './server/calls/index.ts';
-import { createCallRecord, acceptCall as acceptCallRecord, rejectCall as rejectCallRecord, cancelCall as cancelCallRecord, endCall as endCallRecord, leaveCall as leaveCallRecord, getActiveCallForUser, issueMediaToken, markActive, markReconnecting, canIssueMediaToken, isActiveCallStatus, cleanupStaleCalls, cleanupStaleCallsDetailed, getCommunicationCapabilities } from './server/calls/service.ts';
+import { createCallRecord, acceptCall as acceptCallRecord, rejectCall as rejectCallRecord, cancelCall as cancelCallRecord, endCall as endCallRecord, leaveCall as leaveCallRecord, getActiveCallForUser, issueMediaToken, markActive, markReconnecting, canIssueMediaToken, isActiveCallStatus, cleanupStaleCalls, cleanupStaleCallsDetailed, getCommunicationCapabilities, setLivekitConfigOverride } from './server/calls/service.ts';
 import { pushCallSignal, listCallSignalsForUser, clearCallSignals } from './server/calls/signals.ts';
 import {
   findNetworkNodeById,
@@ -1333,6 +1335,29 @@ app.post('/api/boss/mail-settings', async (req, res) => {
       store.addAudit(boss.id, 'mail_settings_update', 'Mail settings updated', req.ip);
     });
     setMailCredentialsOverride({ user: store.mailConfig().smtpUser, pass: store.mailConfig().smtpPass });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+app.get('/api/boss/livekit-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getLivekitSettingsMasked() });
+});
+
+app.post('/api/boss/livekit-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setLivekitSettings(req.body || {});
+      store.addAudit(boss.id, 'livekit_settings_update', 'LiveKit settings updated', req.ip);
+    });
+    setLivekitConfigOverride({ url: store.livekitConfig().url, apiKey: store.livekitConfig().apiKey, apiSecret: store.livekitConfig().apiSecret });
     return res.json({ success: true, settings });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || '保存失败。' });

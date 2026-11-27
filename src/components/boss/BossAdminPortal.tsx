@@ -186,6 +186,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [savingGoogleOAuth, setSavingGoogleOAuth] = useState(false);
   const [mailSettings, setMailSettings] = useState({ smtpUser: '', smtpPass: '', hasSmtpPass: false, configured: false });
   const [savingMailSettings, setSavingMailSettings] = useState(false);
+  const [livekitSettings, setLivekitSettings] = useState({ url: '', apiKey: '', apiSecret: '', hasApiKey: false, hasApiSecret: false, configured: false });
+  const [savingLivekitSettings, setSavingLivekitSettings] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   // 钥匙码申请（解锁页访客提交）
   const [keyApplications, setKeyApplications] = useState<any[]>([]);
@@ -268,6 +270,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const mres = await fetch('/api/boss/mail-settings');
           const mdata = await mres.json().catch(() => ({}));
           if (mres.ok && mdata?.success && mdata.settings) setMailSettings((prev) => ({ ...prev, smtpUser: mdata.settings.smtpUser || '', hasSmtpPass: Boolean(mdata.settings.hasSmtpPass), configured: Boolean(mdata.settings.configured) }));
+          const lkres = await fetch('/api/boss/livekit-settings');
+          const lkdata = await lkres.json().catch(() => ({}));
+          if (lkres.ok && lkdata?.success && lkdata.settings) setLivekitSettings((prev) => ({ ...prev, url: lkdata.settings.url || '', hasApiKey: Boolean(lkdata.settings.hasApiKey), hasApiSecret: Boolean(lkdata.settings.hasApiSecret), configured: Boolean(lkdata.settings.configured) }));
           const ares = await fetch('/api/boss/key-applications');
           const adata = await ares.json().catch(() => ({}));
           if (ares.ok && adata?.success) setKeyApplications(adata.applications || []);
@@ -582,6 +587,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingMailSettings(false);
+    }
+  };
+
+  const handleSaveLivekitSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingLivekitSettings) return;
+    setSavingLivekitSettings(true);
+    try {
+      const res = await fetch('/api/boss/livekit-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: livekitSettings.url, apiKey: livekitSettings.apiKey, apiSecret: livekitSettings.apiSecret }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setLivekitSettings((prev) => ({ ...prev, apiKey: '', apiSecret: '', url: data.settings?.url || prev.url, hasApiKey: Boolean(data.settings?.hasApiKey), hasApiSecret: Boolean(data.settings?.hasApiSecret), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('通话服务设置已保存，新通话将使用新的 LiveKit 配置。', 'LiveKit settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingLivekitSettings(false);
     }
   };
 
@@ -1397,6 +1426,35 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingMailSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingMailSettings ? L('保存中…', 'Saving…') : L('保存邮件验证码设置', 'Save Mail Settings')}
+                  </button>
+                </form>
+
+                {/* LiveKit Call Service Settings */}
+                <form onSubmit={handleSaveLivekitSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('通话服务（LiveKit）', 'Call Service (LiveKit)')}{livekitSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('填 LiveKit Cloud 项目的 URL、API Key、API Secret 后保存即生效（在 LiveKit Cloud 后台的项目设置里复制这三项）。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。服务器环境变量里已有配置时以环境变量为准。', 'Paste the URL, API Key and API Secret from your LiveKit Cloud project settings and save to apply. Secrets stay on the server only.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('LiveKit 地址（URL）', 'LiveKit URL')}</span>
+                      <input type="text" value={livekitSettings.url} onChange={(e) => setLivekitSettings({ ...livekitSettings, url: e.target.value })} placeholder="wss://xxxx.livekit.cloud" className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="block space-y-1.5">
+                        <span className={`text-xs font-medium ${t.subtext}`}>{L('API Key', 'API Key')}{livekitSettings.hasApiKey ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                        <input type="password" value={livekitSettings.apiKey} onChange={(e) => setLivekitSettings({ ...livekitSettings, apiKey: e.target.value })} placeholder="APIxxxxxxxx" className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className={`text-xs font-medium ${t.subtext}`}>{L('API Secret', 'API Secret')}{livekitSettings.hasApiSecret ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                        <input type="password" value={livekitSettings.apiSecret} onChange={(e) => setLivekitSettings({ ...livekitSettings, apiSecret: e.target.value })} placeholder={L('LiveKit Cloud 后台的 Secret', 'Secret from LiveKit Cloud')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                      </label>
+                    </div>
+                  </div>
+                  <button type="submit" disabled={savingLivekitSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingLivekitSettings ? L('保存中…', 'Saving…') : L('保存通话服务设置', 'Save LiveKit Settings')}
                   </button>
                 </form>
 
