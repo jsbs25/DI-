@@ -256,26 +256,26 @@ function buildSakuraPrototype(seed: number, scale: number): TreePrototypeData {
   const trunkR = 0.24 * scale * 5.2;
   branchGeos.push(buildTaperedLimbGeo(trunkPts, trunkR, trunkR * 0.52, 9, 9, 5, 2.5));
 
-  // Level 1: 4-5 wide spreading primary cherry limbs radiating in vase silhouette
-  const primaryCount = 5;
+  // Level 1: 6 wide spreading primary cherry limbs radiating in fuller poetic vase silhouette
+  const primaryCount = 6;
   const baseYaw = rand() * Math.PI * 2;
   for (let i = 0; i < primaryCount; i++) {
-    const yaw = baseYaw + (i / primaryCount) * Math.PI * 2 + (rand() - 0.5) * 0.38;
-    const elev = 0.48 + rand() * 0.38; // spreading outward & upward
-    const len = (2.15 + rand() * 0.65) * scale * 5.2;
-    const attachT = 0.72 + (i % 2) * 0.12 + rand() * 0.14;
+    const yaw = baseYaw + (i / primaryCount) * Math.PI * 2 + (rand() - 0.5) * 0.34;
+    const elev = 0.44 + rand() * 0.4; // spreading outward & upward
+    const len = (2.28 + rand() * 0.72) * scale * 5.2;
+    const attachT = 0.68 + (i % 2) * 0.14 + rand() * 0.14;
     const startPos = new THREE.Vector3().lerpVectors(trunkPts[1], trunkTop, attachT);
 
     const dirX = Math.cos(yaw);
     const dirZ = Math.sin(yaw);
     const pMid = new THREE.Vector3(
       startPos.x + dirX * len * 0.52,
-      startPos.y + elev * len * 0.65,
+      startPos.y + elev * len * 0.66,
       startPos.z + dirZ * len * 0.52
     );
     const pEnd = new THREE.Vector3(
       startPos.x + dirX * len,
-      startPos.y + elev * len * 0.96 - 0.14, // subtle graceful cherry bough arch
+      startPos.y + elev * len * 0.94 - 0.16, // subtle graceful cherry bough arch
       startPos.z + dirZ * len
     );
     const r1 = trunkR * (0.44 - (i % 2) * 0.05);
@@ -283,11 +283,11 @@ function buildSakuraPrototype(seed: number, scale: number): TreePrototypeData {
 
     // Level 2: 3 spreading secondary branches per primary limb
     for (let j = 0; j < 3; j++) {
-      const subT = 0.42 + (j / 2) * 0.55;
+      const subT = 0.38 + (j / 2) * 0.58;
       const subOrigin = new THREE.Vector3().lerpVectors(pMid, pEnd, subT);
       const subYaw = yaw + (j - 1) * 0.62 + (rand() - 0.5) * 0.25;
-      const subLen = (1.25 + rand() * 0.45) * scale * 5.2;
-      const subElev = 0.22 + rand() * 0.38;
+      const subLen = (1.32 + rand() * 0.48) * scale * 5.2;
+      const subElev = 0.2 + rand() * 0.38;
       const sMid = new THREE.Vector3(
         subOrigin.x + Math.cos(subYaw) * subLen * 0.54,
         subOrigin.y + subElev * subLen * 0.65,
@@ -295,47 +295,47 @@ function buildSakuraPrototype(seed: number, scale: number): TreePrototypeData {
       );
       const sEnd = new THREE.Vector3(
         subOrigin.x + Math.cos(subYaw) * subLen,
-        subOrigin.y + subElev * subLen * 0.85 - 0.1,
+        subOrigin.y + subElev * subLen * 0.84 - 0.12,
         subOrigin.z + Math.sin(subYaw) * subLen
       );
       const r2 = r1 * 0.48;
       branchGeos.push(buildTaperedLimbGeo([subOrigin, sMid, sEnd], r2, r2 * 0.36, 5, 5, 0, 1.2));
 
-      // Level 3: Fine terminal twigs & blossom rosette anchors
+      // Level 3: Fine terminal twigs & fuller blossom rosette anchors
       for (let k = 0; k < 3; k++) {
-        const twigT = 0.45 + (k / 2) * 0.55;
+        const twigT = 0.42 + (k / 2) * 0.56;
         const twOrigin = new THREE.Vector3().lerpVectors(sMid, sEnd, twigT);
         const twYaw = subYaw + (k - 1) * 0.68 + (rand() - 0.5) * 0.35;
-        const twLen = (0.65 + rand() * 0.32) * scale * 5.2;
+        const twLen = (0.68 + rand() * 0.34) * scale * 5.2;
         const twEnd = new THREE.Vector3(
           twOrigin.x + Math.cos(twYaw) * twLen,
-          twOrigin.y + (0.08 + rand() * 0.34) * twLen - 0.08,
+          twOrigin.y + (0.06 + rand() * 0.34) * twLen - 0.08,
           twOrigin.z + Math.sin(twYaw) * twLen
         );
         branchGeos.push(buildTaperedLimbGeo([twOrigin, twEnd], r2 * 0.42, r2 * 0.16, 3, 4, 0, 0.8));
-        twigTips.push({ pos: twEnd, size: (1.36 + rand() * 0.44) * scale * 5.2 });
+        twigTips.push({ pos: twEnd, size: (1.48 + rand() * 0.48) * scale * 5.2 });
         if (k !== 1) {
           twigTips.push({
             pos: new THREE.Vector3().lerpVectors(twOrigin, twEnd, 0.48),
-            size: (1.14 + rand() * 0.32) * scale * 5.2,
+            size: (1.24 + rand() * 0.34) * scale * 5.2,
           });
         }
       }
     }
   }
 
-  // Crown apex shoot
-  const topEnd = new THREE.Vector3(leanX * 1.1, trunkH + 1.65 * scale * 5.2, leanZ * 1.1);
+  // Crown apex shoot with lush upper blossom cloud
+  const topEnd = new THREE.Vector3(leanX * 1.1, trunkH + 1.72 * scale * 5.2, leanZ * 1.1);
   branchGeos.push(buildTaperedLimbGeo([trunkTop, topEnd], trunkR * 0.36, trunkR * 0.14, 4, 6, 0, 1.2));
-  for (let c = 0; c < 4; c++) {
-    const a = (c * Math.PI) / 2 + rand() * 0.5;
+  for (let c = 0; c < 6; c++) {
+    const a = (c * Math.PI) / 3 + rand() * 0.45;
     twigTips.push({
       pos: new THREE.Vector3(
-        topEnd.x + Math.cos(a) * 0.65 * scale * 5.2,
-        topEnd.y + (rand() - 0.3) * 0.45 * scale * 5.2,
-        topEnd.z + Math.sin(a) * 0.65 * scale * 5.2
+        topEnd.x + Math.cos(a) * 0.72 * scale * 5.2,
+        topEnd.y + (rand() - 0.25) * 0.5 * scale * 5.2,
+        topEnd.z + Math.sin(a) * 0.72 * scale * 5.2
       ),
-      size: (1.42 + rand() * 0.36) * scale * 5.2,
+      size: (1.52 + rand() * 0.4) * scale * 5.2,
     });
   }
 
@@ -897,6 +897,106 @@ function createSculptedLotusGeo(): THREE.BufferGeometry {
   return merged;
 }
 
+/**
+ * Builds a compact 3D flowering spring meadow / hydrangea clump (leaf tuft + 5 multi-lobe blooms)
+ * split into green foliage and tintable blossoms for crisp instanced garden borders.
+ */
+function buildSpringFlowerClumpPrototype(): {
+  foliageGeo: THREE.BufferGeometry;
+  blossomGeo: THREE.BufferGeometry;
+} {
+  const foliageParts: THREE.BufferGeometry[] = [];
+  const blossomParts: THREE.BufferGeometry[] = [];
+
+  // 6 arched basal meadow leaves forming a natural grounded rosette
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2 + 0.18;
+    const leaf = createRoseLeafletGeo(0.24, 0.09, 0.92 + (i % 2) * 0.12);
+    leaf.rotateX(0.76 + (i % 2) * 0.18);
+    leaf.rotateY(ang);
+    leaf.translate(Math.sin(ang) * 0.04, 0.03, Math.cos(ang) * 0.04);
+    foliageParts.push(leaf);
+  }
+
+  // 5 slender upright flower stems topped with sculpted 5-petal cupped blossoms
+  const heads: Array<[number, number, number, number]> = [
+    [0.0, 0.28, 0.0, 1.15],
+    [0.11, 0.23, 0.08, 0.96],
+    [-0.1, 0.24, 0.07, 0.98],
+    [0.08, 0.21, -0.1, 0.9],
+    [-0.09, 0.22, -0.08, 0.92],
+  ];
+
+  for (let hIdx = 0; hIdx < heads.length; hIdx++) {
+    const [hx, hy, hz, sc] = heads[hIdx];
+    const stem = new THREE.CylinderGeometry(0.006, 0.009, hy, 4);
+    stem.translate(hx * 0.72, hy * 0.5, hz * 0.72);
+    foliageParts.push(tintPartForMerge(stem, 0.22, 0.44, 0.18));
+
+    // 5-petal cupped spring bloom (cherry-blossom / hydrangea / cosmos floret)
+    for (let p = 0; p < 5; p++) {
+      const yaw = (p / 5) * Math.PI * 2 + hIdx * 0.45;
+      const pet = new THREE.SphereGeometry(0.036 * sc, 5, 4);
+      pet.scale(1.15, 0.42, 1.48);
+      pet.translate(0, 0.0, 0.034 * sc);
+      pet.rotateX(-0.22);
+      pet.rotateY(yaw);
+      pet.translate(hx, hy, hz);
+      const shade = 0.86 + (p % 2) * 0.12;
+      blossomParts.push(tintPartForMerge(pet, shade, shade, shade));
+    }
+    // Warm sunlit stamen heart
+    const heart = new THREE.SphereGeometry(0.018 * sc, 5, 4);
+    heart.translate(hx, hy + 0.008 * sc, hz);
+    blossomParts.push(tintPartForMerge(heart, 1.0, 0.92, 0.58));
+  }
+
+  const foliageGeo = mergeGeometries(foliageParts, false);
+  foliageParts.forEach((g) => g.dispose());
+  foliageGeo.computeVertexNormals();
+
+  const blossomGeo = mergeGeometries(blossomParts, false);
+  blossomParts.forEach((g) => g.dispose());
+  blossomGeo.computeVertexNormals();
+
+  return { foliageGeo, blossomGeo };
+}
+
+/**
+ * Builds a natural 3-blade curved meadow grass tuft with tapered tips and UV.y = 0..1
+ * for vertical root-to-tip botanical AO and wind sway.
+ */
+function createMeadowGrassTuftGeo(): THREE.BufferGeometry {
+  const blades: THREE.BufferGeometry[] = [];
+  const specs: Array<[number, number, number, number, number]> = [
+    [0.0, 0.0, 0.0, 0.34, 0.055],
+    [0.04, 0.03, 2.08, 0.29, 0.048],
+    [-0.04, -0.02, 4.18, 0.31, 0.05],
+    [0.02, -0.04, 1.05, 0.24, 0.042],
+  ];
+
+  for (const [ox, oz, yaw, h, w] of specs) {
+    const g = new THREE.PlaneGeometry(w, h, 1, 3);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const t = THREE.MathUtils.clamp((py + h * 0.5) / h, 0, 1);
+      const taper = 1.0 - Math.pow(t, 1.35) * 0.92;
+      const bendZ = Math.pow(t, 1.8) * h * 0.32;
+      pos.setXYZ(i, px * taper, t * h, bendZ);
+    }
+    g.rotateY(yaw);
+    g.translate(ox, 0, oz);
+    g.computeVertexNormals();
+    blades.push(g);
+  }
+
+  const merged = mergeGeometries(blades, false);
+  blades.forEach((b) => b.dispose());
+  return merged;
+}
+
 export function createParadiseFlora(
   quality: ParadiseQualityProfile,
   textures: ProceduralTextureSet
@@ -1154,72 +1254,100 @@ export function createParadiseFlora(
     colorHex: number;
   }
 
-  const isClearTreeSite = (x: number, z: number, minPathDist = 0.55): boolean => {
+  const isClearTreeSite = (x: number, z: number, minPathDist = 0.52): boolean => {
     const h = terrainHeightAt(x, z);
     if (h < 0.24) return false;
-    if (lakeSignedDist(x, z) < 1.35) return false;
+    if (lakeSignedDist(x, z) < 1.25) return false;
     const st = streamDistanceAndFlow(x, z);
-    if (st.dist < st.width * 1.45) return false;
+    if (st.dist < st.width * 1.42) return false;
     if (gardenPathFactor(x, z) > minPathDist) return false;
-    // Keep all 5 symmetric courtyard buildings & bridgehead clear of trees
-    if (Math.hypot(x - 10.0, z + 4.8) < 6.4) return false;
-    if (Math.hypot(x - BRIDGE_CONFIG.centerX, z - BRIDGE_CONFIG.centerZ) < 5.6) return false;
-    if (Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) < 4.2) return false;
-    if (Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) < 4.2) return false;
-    if (Math.hypot(x + 10.0, z + 0.8) < 6.0) return false;
-    if (Math.hypot(x - 7.2, z - 8.6) < 6.0) return false;
-    if (Math.hypot(x - 0.0, z + 11.4) < 7.0) return false;
-    if (Math.hypot(x + 7.2, z - 8.6) < 5.4) return false;
-    // Keep the entire wide panoramic sightline open so ALL 5 houses are immediately unobstructed on load
-    if (z > -12.8 && z < 30.0 && Math.abs(x) < 14.2) return false;
-    if (z > 8.0 && Math.abs(x) < 17.5) return false;
+    // Keep all 4 aligned courtyard buildings & bridgeheads strictly clear of tree trunks
+    if (Math.hypot(x - 0.0, z + 13.4) < 5.6) return false;       // North Lakeside Library Hall
+    if (Math.hypot(x + 10.2, z - 6.2) < 5.2) return false;       // West Wing Holo-Comm Pavilion
+    if (Math.hypot(x - 10.2, z - 6.2) < 5.4) return false;       // East Wing Language Center Hall
+    if (Math.hypot(x - 0.0, z - 9.6) < 5.4) return false;        // South-Center Study Board Plaza
+    if (Math.hypot(x - BRIDGE_CONFIG.centerX, z - BRIDGE_CONFIG.centerZ) < 5.2) return false;
+    if (Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) < 3.6) return false;
+    if (Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) < 3.6) return false;
+    // Keep the central panoramic corridor open so all 4 aligned structures read cleanly from Overlook
+    if (z > 10.6 && z < 30.0 && Math.abs(x) < 10.6) return false;
+    if (z > -9.2 && z < 11.0 && Math.abs(x) < 8.4) return false;
     return true;
   };
 
-  // Dedicated framing Sakura trees on outer right/rear/waterside slopes (never obstructing the 5 houses!)
+  // Curated Hero Sakura Groves framing Mirror Lake, North Library, both Courtyard Wings & Foreground Flanks
   const riversideHeroSakura: Array<[number, number, number]> = [
-    [16.2, -5.6, 1.16],
-    [16.4, -12.0, 1.18],
-    [7.4, -15.6, 1.14],
-    [15.6, 1.6, 1.16],
-    [16.2, 7.4, 1.14],
+    // East Mirror Lake Shore (pink blossoms reflecting directly in the water!)
+    [10.8, -4.4, 1.18],
+    [11.8, -0.4, 1.16],
+    [11.4, -9.2, 1.2],
+    [14.8, -6.4, 1.22],
+    [15.0, -2.0, 1.18],
+    [15.4, 2.2, 1.16],
+    // North Lakeside Library Framing & Kyoto Backdrop Grove
+    [-6.6, -15.2, 1.16],
+    [6.2, -13.8, 1.2],
+    [9.4, -14.8, 1.18],
+    [-4.2, -19.2, 1.22],
+    [0.4, -20.0, 1.24],
+    [4.6, -19.0, 1.2],
+    // West Lakeside & Arched Bridge Framing Sakura
+    [-11.8, -4.4, 1.18],
+    [-11.6, -9.2, 1.16],
+    [-13.8, -0.6, 1.2],
+    [-9.2, -15.6, 1.16],
   ];
 
   const heroSakuraCoords: Array<[number, number, number]> = [
     ...riversideHeroSakura,
-    [19.2, -3.2, 1.18],
-    [19.8, -10.2, 1.2],
-    [18.8, 4.8, 1.16],
-    [18.8, 11.4, 1.14],
-    [20.4, 15.6, 1.16],
-    [-5.8, -16.8, 1.14],
-    [2.6, -17.2, 1.14],
-    [19.0, 18.6, 1.12],
-    [21.4, 1.5, 1.18],
+    // Symmetrical Outer Courtyard Wing Framing Sakura Avenues
+    [-15.4, 5.4, 1.2],
+    [15.4, 5.4, 1.2],
+    [-15.2, 10.4, 1.18],
+    [15.2, 10.4, 1.18],
+    [-12.4, 15.2, 1.16],
+    [12.4, 15.2, 1.16],
+    [-16.8, 14.8, 1.2],
+    [16.8, 14.8, 1.2],
+    // Mid-Outer Hillside Sakura Rings (East, North & West)
+    [19.0, -3.4, 1.22],
+    [19.6, -10.2, 1.24],
+    [18.8, 4.8, 1.2],
+    [19.2, 11.6, 1.18],
+    [20.6, 16.4, 1.18],
+    [-19.2, 2.2, 1.2],
+    [-19.0, 8.8, 1.18],
+    [-18.8, -5.8, 1.18],
+    [14.2, -15.8, 1.2],
+    [-14.6, -16.2, 1.16],
   ];
 
   const heroGinkgoCoords: Array<[number, number, number]> = [
-    [-16.2, -3.2, 1.18],
-    [-16.4, -11.0, 1.16],
-    [-16.2, 3.0, 1.2],
-    [-17.4, 8.6, 1.16],
-    [-19.2, 13.0, 1.18],
-    [-20.8, 6.0, 1.22],
-    [-20.4, -6.0, 1.18],
-    [-17.4, -17.4, 1.16],
-    [-19.4, 18.2, 1.14],
+    [-16.4, -3.0, 1.18],
+    [-16.6, -11.2, 1.16],
+    [-18.2, 5.2, 1.2],
+    [-19.6, 13.4, 1.18],
+    [-21.2, 6.4, 1.22],
+    [-20.8, -6.2, 1.18],
+    [-17.4, -18.2, 1.18],
+    [-19.4, 18.4, 1.14],
+    [22.4, -6.4, 1.2],
+    [22.2, 7.6, 1.18],
+    [12.2, -20.6, 1.2],
+    [-10.4, -21.2, 1.18],
   ];
 
   const sakuraBuckets: PlacementItem[][] = sakuraProtos.map(() => []);
   const ginkgoBuckets: PlacementItem[][] = ginkgoProtos.map(() => []);
   const pineBuckets: PlacementItem[][] = pineProtos.map(() => []);
 
-  const sakuraTints = [0xffffff, 0xfff0f4, 0xffe0ea, 0xfbd0df];
+  // Authentic Yoshino-to-Yaeyama cherry blossom canopy tint palette
+  const sakuraTints = [0xffffff, 0xfff1f6, 0xffe0ec, 0xfdc8dc, 0xf8b2cc];
   const ginkgoTints = [0xffffff, 0xffe992, 0xffd456, 0xf5be3c];
   const pineTints = [0xffffff, 0xe8f3e4, 0xd8ead6];
 
   const placedTreeCoords: Array<[number, number]> = [];
-  const hasRoomFromNeighbors = (x: number, z: number, minGap = 3.25) =>
+  const hasRoomFromNeighbors = (x: number, z: number, minGap = 3.1) =>
     placedTreeCoords.every(([px, pz]) => Math.hypot(x - px, z - pz) >= minGap);
 
   for (let i = 0; i < heroSakuraCoords.length && i < quality.sakuraTreeCount; i++) {
@@ -1228,33 +1356,34 @@ export function createParadiseFlora(
     placedTreeCoords.push([x, z]);
     sakuraBuckets[i % sakuraProtos.length].push({
       x,
-      y: terrainHeightAt(x, z) - 0.1,
+      y: terrainHeightAt(x, z) - 0.12,
       z,
       rotY: rand() * Math.PI * 2,
-      scale: sc * (0.94 + rand() * 0.14),
+      scale: sc * (0.94 + rand() * 0.15),
       colorHex: sakuraTints[i % sakuraTints.length],
     });
   }
 
+  // Abundant valley-wide Sakura groves blanketing surrounding slopes on all sides
   let tries = 0;
-  while (sakuraBuckets.reduce((a, b) => a + b.length, 0) < quality.sakuraTreeCount && tries < 950) {
+  while (sakuraBuckets.reduce((a, b) => a + b.length, 0) < quality.sakuraTreeCount && tries < 2200) {
     tries++;
-    const angle = (rand() - 0.35) * Math.PI * 1.45;
-    const dist = 10 + rand() * 44;
-    const x = Math.cos(angle) * dist + 4.5;
-    const z = Math.sin(angle) * dist - 2.0;
-    if (x < -12 && rand() > 0.25) continue;
-    if (!isClearTreeSite(x, z) || !hasRoomFromNeighbors(x, z, 3.45)) continue;
+    const angle = rand() * Math.PI * 2;
+    const dist = 11.5 + Math.pow(rand(), 0.85) * 44;
+    const x = Math.cos(angle) * dist;
+    const z = Math.sin(angle) * dist - 3.5;
+    if (z > 21 && Math.abs(x) < 13.5) continue;
+    if (!isClearTreeSite(x, z) || !hasRoomFromNeighbors(x, z, 3.15)) continue;
     const h = terrainHeightAt(x, z);
-    if (h > 10.5) continue;
+    if (h > 13.5) continue;
     placedTreeCoords.push([x, z]);
     const idx = Math.floor(rand() * sakuraProtos.length);
     sakuraBuckets[idx].push({
       x,
-      y: h - 0.1,
+      y: h - 0.12,
       z,
       rotY: rand() * Math.PI * 2,
-      scale: 0.86 + rand() * 0.4,
+      scale: 0.88 + rand() * 0.44,
       colorHex: sakuraTints[Math.floor(rand() * sakuraTints.length)],
     });
   }
@@ -1265,7 +1394,7 @@ export function createParadiseFlora(
     placedTreeCoords.push([x, z]);
     ginkgoBuckets[i % ginkgoProtos.length].push({
       x,
-      y: terrainHeightAt(x, z) - 0.1,
+      y: terrainHeightAt(x, z) - 0.12,
       z,
       rotY: rand() * Math.PI * 2,
       scale: sc * (0.94 + rand() * 0.15),
@@ -1274,44 +1403,45 @@ export function createParadiseFlora(
   }
 
   tries = 0;
-  while (ginkgoBuckets.reduce((a, b) => a + b.length, 0) < quality.ginkgoTreeCount && tries < 950) {
+  while (ginkgoBuckets.reduce((a, b) => a + b.length, 0) < quality.ginkgoTreeCount && tries < 1400) {
     tries++;
-    const x = -38 + rand() * 58;
-    const z = -34 + rand() * 62;
-    if (x > 6 && z > -6 && rand() > 0.24) continue;
-    if (!isClearTreeSite(x, z) || !hasRoomFromNeighbors(x, z, 3.5)) continue;
+    const x = -46 + rand() * 92;
+    const z = -42 + rand() * 72;
+    if (Math.hypot(x, z) < 16.5) continue;
+    if (z > 19 && Math.abs(x) < 15) continue;
+    if (!isClearTreeSite(x, z) || !hasRoomFromNeighbors(x, z, 3.35)) continue;
     const h = terrainHeightAt(x, z);
-    if (h > 11.5) continue;
+    if (h > 13.5) continue;
     placedTreeCoords.push([x, z]);
     const idx = Math.floor(rand() * ginkgoProtos.length);
     ginkgoBuckets[idx].push({
       x,
-      y: h - 0.1,
+      y: h - 0.12,
       z,
       rotY: rand() * Math.PI * 2,
-      scale: 0.86 + rand() * 0.44,
+      scale: 0.88 + rand() * 0.44,
       colorHex: ginkgoTints[Math.floor(rand() * ginkgoTints.length)],
     });
   }
 
   tries = 0;
-  while (pineBuckets.reduce((a, b) => a + b.length, 0) < quality.pineTreeCount && tries < 700) {
+  while (pineBuckets.reduce((a, b) => a + b.length, 0) < quality.pineTreeCount && tries < 1300) {
     tries++;
     const ang = rand() * Math.PI * 2;
-    const rad = 32 + rand() * 42;
+    const rad = 28 + rand() * 48;
     const x = Math.cos(ang) * rad;
-    const z = Math.sin(ang) * rad;
+    const z = Math.sin(ang) * rad - 4.0;
     if (z > 20 && Math.abs(x) < 16) continue;
     const h = terrainHeightAt(x, z);
-    if (h < 1.8 || !hasRoomFromNeighbors(x, z, 4.2)) continue;
+    if (h < 1.5 || !hasRoomFromNeighbors(x, z, 3.8)) continue;
     placedTreeCoords.push([x, z]);
     const idx = Math.floor(rand() * pineProtos.length);
     pineBuckets[idx].push({
       x,
-      y: h - 0.18,
+      y: h - 0.2,
       z,
       rotY: rand() * Math.PI * 2,
-      scale: 0.95 + rand() * 0.55,
+      scale: 0.96 + rand() * 0.58,
       colorHex: pineTints[Math.floor(rand() * pineTints.length)],
     });
   }
@@ -1353,7 +1483,7 @@ export function createParadiseFlora(
         cTmp.setHex(it.colorHex);
         leafMesh.setColorAt(j, cTmp);
 
-        if (canopyKind && Math.hypot(it.x, it.z) < 34) {
+        if (canopyKind && Math.hypot(it.x, it.z) < 36) {
           treeCanopies.push({
             x: it.x,
             y: it.y + proto.canopyCenterY * it.scale,
@@ -1378,7 +1508,7 @@ export function createParadiseFlora(
   emitInstancedTrees(pineProtos, pineBuckets, pineLeafMat);
 
   // =========================================================================
-  // 2. Flowering Garden Azalea Shrubs (InstancedMesh around stones, bridge & plinth)
+  // 2. Flowering Garden Azalea Shrubs (InstancedMesh framing banks, rocks & groves)
   // =========================================================================
   const shrubGeo = trackGeo(createShrubClusterGeo());
   const shrubMat = trackMat(
@@ -1402,30 +1532,29 @@ export function createParadiseFlora(
   const shrubMesh = new THREE.InstancedMesh(shrubGeo, shrubMat, quality.shrubCount);
   shrubMesh.castShadow = quality.enableShadows;
   shrubMesh.receiveShadow = quality.enableShadows;
-  const shrubPalette = [0xffffff, 0xeef6ea, 0xf9e8ef, 0xdfeede];
+  const shrubPalette = [0xffffff, 0xeef6ea, 0xffe4ef, 0xdcefd8, 0xfbd5e5];
   let sPlaced = 0;
   let sAttempts = 0;
-  while (sPlaced < quality.shrubCount && sAttempts < quality.shrubCount * 10) {
+  while (sPlaced < quality.shrubCount && sAttempts < quality.shrubCount * 14) {
     sAttempts++;
-    const x = -22 + rand() * 44;
-    const z = -22 + rand() * 42;
+    const x = -28 + rand() * 56;
+    const z = -26 + rand() * 48;
     const sample = sampleTerrainBiome(x, z);
-    if (sample.height < 0.2 || sample.height > 4.6 || sample.pathWeight > 0.32) continue;
-    // Keep the manicured central courtyard lawn & foreground clear of wild scrub bushes
-    if (Math.hypot(x, z - 2.0) < 15.2 && z > -11.5) continue;
-    if (Math.hypot(x - 10.0, z + 4.8) < 4.6) continue;
-    if (Math.hypot(x - BRIDGE_CONFIG.centerX, z - BRIDGE_CONFIG.centerZ) < 4.6) continue;
-    if (Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) < 3.0) continue;
-    if (Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) < 3.0) continue;
-    if (Math.hypot(x + 10.0, z + 0.8) < 4.5) continue;
-    if (Math.hypot(x - 7.2, z - 8.6) < 4.4) continue;
-    if (Math.hypot(x - 0.0, z + 11.4) < 5.2) continue;
-    if (Math.hypot(x + 7.2, z - 8.6) < 4.0) continue;
+    if (sample.height < 0.2 || sample.height > 6.5 || sample.pathWeight > 0.24) continue;
+    // Keep foreground axial lawn & all 4 building footprints clean
+    if (z > 6.5 && z < 16.5 && Math.abs(x) < 7.5) continue;
+    if (Math.hypot(x - 0.0, z + 13.4) < 4.5) continue;
+    if (Math.hypot(x + 10.2, z - 6.2) < 4.2) continue;
+    if (Math.hypot(x - 10.2, z - 6.2) < 4.4) continue;
+    if (Math.hypot(x - 0.0, z - 9.6) < 4.6) continue;
+    if (Math.hypot(x - BRIDGE_CONFIG.centerX, z - BRIDGE_CONFIG.centerZ) < 4.4) continue;
+    if (Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) < 2.8) continue;
+    if (Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) < 2.8) continue;
 
     dummy.position.set(x, sample.height - 0.06, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    const sc = 0.72 + rand() * 0.68;
-    dummy.scale.set(sc * (0.9 + rand() * 0.25), sc * (0.8 + rand() * 0.3), sc * (0.9 + rand() * 0.25));
+    const sc = 0.7 + rand() * 0.66;
+    dummy.scale.set(sc * (0.9 + rand() * 0.25), sc * (0.78 + rand() * 0.28), sc * (0.9 + rand() * 0.25));
     dummy.updateMatrix();
     shrubMesh.setMatrixAt(sPlaced, dummy.matrix);
     cTmp.setHex(shrubPalette[Math.floor(rand() * shrubPalette.length)]);
@@ -1440,7 +1569,7 @@ export function createParadiseFlora(
 
   // =========================================================================
   // 3. Manicured 3D Botanical Garden Rose Beds (Sculpted Multi-Whorl Roses)
-  //    Replaces messy scattered billboard wildflowers with curated rose bushes
+  //    Symmetrically framing all 4 organized courtyard buildings, lake & avenue
   // =========================================================================
   const gColor = new THREE.Color();
   const flowerSpots: THREE.Vector3[] = [];
@@ -1477,7 +1606,7 @@ export function createParadiseFlora(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      roughness: 0.58,
+      roughness: 0.56,
       metalness: 0.02,
       side: THREE.DoubleSide,
     })
@@ -1492,11 +1621,12 @@ export function createParadiseFlora(
     cacheKey: 'paradise-rose-petals-v1',
   });
 
-  // Cohesive luxury courtyard rose cultivar palettes (never chaotic rainbow confetti)
-  const CRIMSON_ROSES = [0xb51b36, 0xa1162f, 0xc72843, 0x95142b];
-  const BLUSH_EDEN_ROSES = [0xe88ca5, 0xf2a5bc, 0xdc6e8e, 0xf4b6c8];
-  const CHAMPAGNE_IVORY_ROSES = [0xf7ead6, 0xf1ddc0, 0xfbf3e6, 0xedd3b4];
-  const PEACH_JULIET_ROSES = [0xec9e82, 0xf2b096, 0xe38874, 0xf6c4ac];
+  // Cohesive luxury courtyard rose cultivar palettes
+  const CRIMSON_ROSES = [0xbe1d3b, 0xa81733, 0xd12e4b, 0x99142e];
+  const BLUSH_EDEN_ROSES = [0xee92ad, 0xf6adc4, 0xe27496, 0xf9bfd1];
+  const CHAMPAGNE_IVORY_ROSES = [0xf8ecda, 0xf2dfc4, 0xfcf5e9, 0xefd7b9];
+  const PEACH_JULIET_ROSES = [0xf0a286, 0xf6b69d, 0xe88d79, 0xf9c9b2];
+  const SAKURA_LILAC_ROSES = [0xf6b8d2, 0xebb0d8, 0xfacde0, 0xe39cc8];
 
   interface RoseBedSpec {
     x: number;
@@ -1508,65 +1638,83 @@ export function createParadiseFlora(
     palette: number[];
   }
 
-  // Disciplined, manicured rose beds symmetrically framing all 5 pavilions & foreground avenue
+  // 30 Disciplined, lush rose beds symmetrically framing ALL 4 organized buildings, lake & avenue
   const roseBeds: RoseBedSpec[] = [
-    // Flanking the Front-West Holo-Comm Pavilion (-7.2, 8.6) — Velvet Crimson & Blush
-    { x: -10.5, z: 9.2, rx: 1.5, rz: 1.5, count: 7, scale: 1.06, palette: CRIMSON_ROSES },
-    { x: -7.2, z: 12.2, rx: 1.6, rz: 1.1, count: 6, scale: 1.0, palette: BLUSH_EDEN_ROSES },
-    { x: -3.8, z: 10.2, rx: 1.3, rz: 1.1, count: 5, scale: 0.96, palette: CHAMPAGNE_IVORY_ROSES },
-    // Flanking the Front-East Language Center Hall (7.2, 8.6) — Mirror Symmetry
-    { x: 10.5, z: 9.2, rx: 1.5, rz: 1.5, count: 7, scale: 1.06, palette: CRIMSON_ROSES },
-    { x: 7.2, z: 12.2, rx: 1.6, rz: 1.1, count: 6, scale: 1.0, palette: BLUSH_EDEN_ROSES },
-    { x: 3.8, z: 10.2, rx: 1.3, rz: 1.1, count: 5, scale: 0.96, palette: CHAMPAGNE_IVORY_ROSES },
-    // Framing the Mid-West Library Terrace (-10.0, -0.8) — English Blush & Champagne Ivory
-    { x: -7.2, z: 2.2, rx: 1.4, rz: 1.2, count: 6, scale: 1.06, palette: BLUSH_EDEN_ROSES },
-    { x: -13.2, z: 1.8, rx: 1.6, rz: 1.8, count: 7, scale: 1.1, palette: CRIMSON_ROSES },
-    { x: -13.0, z: -3.6, rx: 1.5, rz: 1.5, count: 6, scale: 1.06, palette: CHAMPAGNE_IVORY_ROSES },
-    // Framing the Mid-East Lakeside Music Pavilion (10.0, -4.8) — Champagne Ivory & Blush Roses
-    { x: 6.8, z: -2.6, rx: 1.3, rz: 1.2, count: 5, scale: 1.0, palette: CHAMPAGNE_IVORY_ROSES },
-    { x: 13.4, z: -2.4, rx: 1.5, rz: 1.6, count: 6, scale: 1.08, palette: BLUSH_EDEN_ROSES },
-    { x: 13.0, z: -7.8, rx: 1.5, rz: 1.5, count: 6, scale: 1.06, palette: CRIMSON_ROSES },
-    // Symmetrically Framing the North AI Observatory Dome (0.0, -11.4)
-    { x: -4.4, z: -9.8, rx: 1.4, rz: 1.1, count: 5, scale: 1.05, palette: CHAMPAGNE_IVORY_ROSES },
-    { x: 4.4, z: -9.8, rx: 1.4, rz: 1.1, count: 5, scale: 1.05, palette: BLUSH_EDEN_ROSES },
-    // Scenic Sweeping Lawn Rose Islands (framing left & right foreground while leaving center avenue open)
-    { x: -10.8, z: 14.4, rx: 2.0, rz: 1.5, count: 8, scale: 1.14, palette: CRIMSON_ROSES },
-    { x: -8.6, z: 16.4, rx: 1.8, rz: 1.3, count: 7, scale: 1.12, palette: BLUSH_EDEN_ROSES },
-    { x: 10.8, z: 14.4, rx: 2.0, rz: 1.5, count: 8, scale: 1.14, palette: CRIMSON_ROSES },
-    { x: 8.6, z: 16.4, rx: 1.8, rz: 1.3, count: 7, scale: 1.12, palette: PEACH_JULIET_ROSES },
-    { x: -12.6, z: 5.4, rx: 1.5, rz: 1.4, count: 6, scale: 1.08, palette: CHAMPAGNE_IVORY_ROSES },
-    { x: 12.2, z: 4.6, rx: 1.5, rz: 1.4, count: 6, scale: 1.08, palette: PEACH_JULIET_ROSES },
+    // Flanking South-Center Study Board Plaza (0.0, 9.6) — Grand Axial Floral Welcome
+    { x: -4.4, z: 10.6, rx: 1.4, rz: 1.1, count: 7, scale: 1.04, palette: BLUSH_EDEN_ROSES },
+    { x: 4.4, z: 10.6, rx: 1.4, rz: 1.1, count: 7, scale: 1.04, palette: BLUSH_EDEN_ROSES },
+    { x: -3.2, z: 13.6, rx: 1.5, rz: 1.3, count: 8, scale: 1.08, palette: CRIMSON_ROSES },
+    { x: 3.2, z: 13.6, rx: 1.5, rz: 1.3, count: 8, scale: 1.08, palette: CRIMSON_ROSES },
+    { x: -3.4, z: 16.6, rx: 1.6, rz: 1.4, count: 8, scale: 1.1, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: 3.4, z: 16.6, rx: 1.6, rz: 1.4, count: 8, scale: 1.1, palette: CHAMPAGNE_IVORY_ROSES },
+    // Flanking West Wing Holo-Comm Pavilion (-10.2, 6.2)
+    { x: -13.6, z: 7.4, rx: 1.6, rz: 1.6, count: 8, scale: 1.08, palette: CRIMSON_ROSES },
+    { x: -10.4, z: 10.2, rx: 1.8, rz: 1.2, count: 8, scale: 1.06, palette: BLUSH_EDEN_ROSES },
+    { x: -6.8, z: 5.2, rx: 1.4, rz: 1.2, count: 6, scale: 1.0, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: -12.6, z: 2.6, rx: 1.6, rz: 1.5, count: 7, scale: 1.08, palette: SAKURA_LILAC_ROSES },
+    // Flanking East Wing Language Center Hall (+10.2, 6.2) — Exact Mirror Symmetry
+    { x: 13.6, z: 7.4, rx: 1.6, rz: 1.6, count: 8, scale: 1.08, palette: CRIMSON_ROSES },
+    { x: 10.4, z: 10.2, rx: 1.8, rz: 1.2, count: 8, scale: 1.06, palette: BLUSH_EDEN_ROSES },
+    { x: 6.8, z: 5.2, rx: 1.4, rz: 1.2, count: 6, scale: 1.0, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: 12.6, z: 2.6, rx: 1.6, rz: 1.5, count: 7, scale: 1.08, palette: PEACH_JULIET_ROSES },
+    // Symmetrically Framing North Lakeside Library Hall (0.0, -13.4)
+    { x: -4.2, z: -11.4, rx: 1.5, rz: 1.2, count: 7, scale: 1.08, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: 4.2, z: -11.4, rx: 1.5, rz: 1.2, count: 7, scale: 1.08, palette: BLUSH_EDEN_ROSES },
+    { x: -4.8, z: -14.8, rx: 1.5, rz: 1.4, count: 7, scale: 1.08, palette: SAKURA_LILAC_ROSES },
+    { x: 4.8, z: -14.8, rx: 1.5, rz: 1.4, count: 7, scale: 1.08, palette: CRIMSON_ROSES },
+    // Mirror Lake South & East Shoreline Rose Borders
+    { x: -3.2, z: 4.8, rx: 1.8, rz: 1.1, count: 7, scale: 1.02, palette: SAKURA_LILAC_ROSES },
+    { x: 3.2, z: 4.8, rx: 1.8, rz: 1.1, count: 7, scale: 1.02, palette: PEACH_JULIET_ROSES },
+    { x: 10.2, z: -1.4, rx: 1.6, rz: 1.8, count: 8, scale: 1.08, palette: BLUSH_EDEN_ROSES },
+    { x: 9.6, z: -6.4, rx: 1.6, rz: 1.6, count: 8, scale: 1.08, palette: CHAMPAGNE_IVORY_ROSES },
+    { x: 7.4, z: -9.8, rx: 1.6, rz: 1.4, count: 7, scale: 1.06, palette: CRIMSON_ROSES },
+    // West Shore & Arched Bridge Floral Approaches
+    { x: -8.6, z: -2.4, rx: 1.5, rz: 1.6, count: 7, scale: 1.06, palette: BLUSH_EDEN_ROSES },
+    { x: -9.2, z: -6.8, rx: 1.5, rz: 1.4, count: 7, scale: 1.06, palette: CHAMPAGNE_IVORY_ROSES },
+    // Sweeping Outer Foreground Lawn Rose Islands (Framing Left & Right Panorama)
+    { x: -9.2, z: 14.4, rx: 2.2, rz: 1.6, count: 9, scale: 1.14, palette: CRIMSON_ROSES },
+    { x: -7.4, z: 16.8, rx: 2.0, rz: 1.4, count: 8, scale: 1.12, palette: BLUSH_EDEN_ROSES },
+    { x: 9.2, z: 14.4, rx: 2.2, rz: 1.6, count: 9, scale: 1.14, palette: CRIMSON_ROSES },
+    { x: 7.4, z: 16.8, rx: 2.0, rz: 1.4, count: 8, scale: 1.12, palette: PEACH_JULIET_ROSES },
+    { x: 13.8, z: 12.2, rx: 1.8, rz: 1.6, count: 7, scale: 1.1, palette: SAKURA_LILAC_ROSES },
+    { x: -13.8, z: 12.2, rx: 1.8, rz: 1.6, count: 7, scale: 1.1, palette: SAKURA_LILAC_ROSES },
   ];
 
-  const densityScale = quality.tier === 'high' ? 1.0 : quality.tier === 'medium' ? 0.8 : 0.62;
+  const densityScale = quality.tier === 'high' ? 1.1 : quality.tier === 'medium' ? 0.92 : 0.72;
   const placedRoseCoords: Array<[number, number]> = [];
   const roseBuckets: Array<Array<{ x: number; y: number; z: number; rotY: number; scale: number; hex: number }>> =
     roseProtos.map(() => []);
 
+  const isClearGardenPlantSite = (px: number, pz: number, pathLimit = 0.16): boolean => {
+    const sample = sampleTerrainBiome(px, pz);
+    if (sample.height < 0.18 || sample.height > 6.8 || sample.pathWeight > pathLimit) return false;
+    if (lakeSignedDist(px, pz) < 0.35) return false;
+    const st = streamDistanceAndFlow(px, pz);
+    if (st.dist < st.width * 1.12) return false;
+    // Keep all 4 aligned courtyard building footprints strictly clear
+    if (Math.hypot(px - 0.0, pz + 13.4) < 3.7) return false;
+    if (Math.hypot(px + 10.2, pz - 6.2) < 3.4) return false;
+    if (Math.hypot(px - 10.2, pz - 6.2) < 3.7) return false;
+    if (Math.hypot(px - 0.0, pz - 9.6) < 3.4) return false;
+    if (Math.hypot(px - BRIDGE_CONFIG.centerX, pz - BRIDGE_CONFIG.centerZ) < 4.2) return false;
+    return true;
+  };
+
   for (const bed of roseBeds) {
-    const targetInBed = Math.max(2, Math.round(bed.count * densityScale));
+    const targetInBed = Math.max(3, Math.round(bed.count * densityScale));
     let placedHere = 0;
     let triesHere = 0;
-    while (placedHere < targetInBed && triesHere < targetInBed * 10) {
+    while (placedHere < targetInBed && triesHere < targetInBed * 12) {
       triesHere++;
       const ang = (placedHere / targetInBed) * Math.PI * 2 + (rand() - 0.5) * 0.75;
-      const rad = placedHere === 0 ? rand() * 0.25 : 0.35 + Math.pow(rand(), 0.65) * 0.65;
+      const rad = placedHere === 0 ? rand() * 0.25 : 0.32 + Math.pow(rand(), 0.65) * 0.68;
       const rx = bed.x + Math.cos(ang) * bed.rx * rad;
       const rz = bed.z + Math.sin(ang) * bed.rz * rad;
 
-      const sample = sampleTerrainBiome(rx, rz);
-      if (sample.height < 0.2 || sample.height > 4.6 || sample.pathWeight > 0.14) continue;
-      // Keep direct center foreground corridor open & calm
-      if (rz > 12.4 && Math.abs(rx) < 5.2) continue;
-      // Keep all 5 symmetric building footprints clear
-      if (Math.hypot(rx + 10.0, rz + 0.8) < 3.6) continue;
-      if (Math.hypot(rx - 7.2, rz - 8.6) < 3.6) continue;
-      if (Math.hypot(rx - 0.0, rz + 11.4) < 4.5) continue;
-      if (Math.hypot(rx + 7.2, rz - 8.6) < 3.0) continue;
-      if (Math.hypot(rx - 10.0, rz + 4.8) < 3.8) continue;
-      // Enforce organic rose-bush spacing so bushes never intersect messily
-      if (placedRoseCoords.some(([px, pz]) => Math.hypot(rx - px, rz - pz) < 0.78)) continue;
+      if (!isClearGardenPlantSite(rx, rz, 0.14)) continue;
+      if (placedRoseCoords.some(([px, pz]) => Math.hypot(rx - px, rz - pz) < 0.72)) continue;
 
+      const hy = terrainHeightAt(rx, rz);
       placedRoseCoords.push([rx, rz]);
       const variantIdx = (placedHere + Math.floor(rand() * 2)) % roseProtos.length;
       const bushScale = bed.scale * (0.86 + rand() * 0.3);
@@ -1574,15 +1722,15 @@ export function createParadiseFlora(
 
       roseBuckets[variantIdx].push({
         x: rx,
-        y: sample.height - 0.025,
+        y: hy - 0.025,
         z: rz,
         rotY: rand() * Math.PI * 2,
         scale: bushScale,
         hex,
       });
 
-      if (flowerSpots.length < 72) {
-        flowerSpots.push(new THREE.Vector3(rx, sample.height + 0.52 * bushScale, rz));
+      if (flowerSpots.length < 96) {
+        flowerSpots.push(new THREE.Vector3(rx, hy + 0.52 * bushScale, rz));
       }
       placedHere++;
     }
@@ -1625,6 +1773,177 @@ export function createParadiseFlora(
     blossomInst.computeBoundingSphere();
     group.add(foliageInst, blossomInst);
   }
+
+  // =========================================================================
+  // 3b. Lush 3D Spring Meadow Flower & Hydrangea Clusters (InstancedMesh)
+  //     Weaving across lakeside banks, under sakura trees & along garden borders
+  // =========================================================================
+  const springClump = buildSpringFlowerClumpPrototype();
+  trackGeo(springClump.foliageGeo);
+  trackGeo(springClump.blossomGeo);
+
+  const springFlowerTarget = Math.min(1850, Math.round(quality.flowerCount * 0.72));
+  const springFoliageInst = new THREE.InstancedMesh(springClump.foliageGeo, roseFoliageMat, springFlowerTarget);
+  const springBlossomInst = new THREE.InstancedMesh(springClump.blossomGeo, rosePetalMat, springFlowerTarget);
+  springFoliageInst.receiveShadow = quality.enableShadows;
+  springBlossomInst.receiveShadow = quality.enableShadows;
+
+  const springFlowerPalette = [
+    0xffc7dc, // Sakura blush pink
+    0xffe3ef, // Pale cherry blossom
+    0xfaf4e6, // Warm daisy ivory
+    0xf7a5c0, // Spring camellia rose
+    0xc8d8ff, // Soft Kyoto hydrangea periwinkle
+    0xdcc5f6, // Delicate wisteria lavender
+    0xfce39d, // Sunlit buttercup cream
+    0xf5b19b, // Soft peach blossom
+  ];
+
+  // Anchor floral clusters around hero sakura trees, shorelines, and garden slopes
+  const sakuraGroundCenters = heroSakuraCoords.map(([sx, sz]) => [sx, sz] as [number, number]);
+  let sfPlaced = 0;
+  let sfAttempts = 0;
+  while (sfPlaced < springFlowerTarget && sfAttempts < springFlowerTarget * 6) {
+    sfAttempts++;
+    let fx: number;
+    let fz: number;
+    const mode = rand();
+    if (mode < 0.42 && sakuraGroundCenters.length > 0) {
+      // Cluster richly beneath the Hero Sakura Groves
+      const [sx, sz] = sakuraGroundCenters[Math.floor(rand() * sakuraGroundCenters.length)];
+      const a = rand() * Math.PI * 2;
+      const r = 0.8 + rand() * 3.8;
+      fx = sx + Math.cos(a) * r;
+      fz = sz + Math.sin(a) * r;
+    } else if (mode < 0.74) {
+      // Rich floral meadows around the courtyard perimeter & lakeside banks
+      fx = -22 + rand() * 44;
+      fz = -21 + rand() * 41;
+    } else {
+      // Extended blossom drifts on mid-foothill slopes
+      const a = rand() * Math.PI * 2;
+      const r = 13 + rand() * 24;
+      fx = Math.cos(a) * r;
+      fz = Math.sin(a) * r - 2.0;
+    }
+
+    if (!isClearGardenPlantSite(fx, fz, 0.16)) continue;
+    // Keep narrow central entrance flagstones calm while letting lush flowers hug edges
+    const hy = terrainHeightAt(fx, fz);
+    const sc = 0.72 + rand() * 0.72;
+    dummy.position.set(fx, hy - 0.02, fz);
+    dummy.rotation.set((rand() - 0.5) * 0.1, rand() * Math.PI * 2, (rand() - 0.5) * 0.1);
+    dummy.scale.set(sc * (0.92 + rand() * 0.2), sc * (0.86 + rand() * 0.3), sc * (0.92 + rand() * 0.2));
+    dummy.updateMatrix();
+    springFoliageInst.setMatrixAt(sfPlaced, dummy.matrix);
+    springBlossomInst.setMatrixAt(sfPlaced, dummy.matrix);
+
+    gColor.setHex(springFlowerPalette[Math.floor(rand() * springFlowerPalette.length)]);
+    springBlossomInst.setColorAt(sfPlaced, gColor);
+    sfPlaced++;
+  }
+  springFoliageInst.count = sfPlaced;
+  springBlossomInst.count = sfPlaced;
+  springFoliageInst.instanceMatrix.needsUpdate = true;
+  springBlossomInst.instanceMatrix.needsUpdate = true;
+  if (springBlossomInst.instanceColor) springBlossomInst.instanceColor.needsUpdate = true;
+  springFoliageInst.computeBoundingSphere();
+  springBlossomInst.computeBoundingSphere();
+  group.add(springFoliageInst, springBlossomInst);
+
+  // =========================================================================
+  // 3c. Living Sunlit Meadow Grass Tufts (1 Single InstancedMesh Draw Call)
+  //     Adds realistic tactile ground depth along banks, boulders & groves
+  // =========================================================================
+  const grassTuftGeo = trackGeo(createMeadowGrassTuftGeo());
+  const grassTuftMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.74,
+      metalness: 0.01,
+      side: THREE.DoubleSide,
+    })
+  );
+  applyBotanicalWind(grassTuftMat, {
+    freq: 1.75,
+    amp: 0.14,
+    heightFactor: 2.2,
+    pointerReactive: true,
+    verticalBladeAO: true,
+    cacheKey: 'paradise-meadow-grass-v2',
+  });
+
+  const targetGrassCount = Math.min(3400, Math.round(quality.grassCount * 0.78));
+  const grassInst = new THREE.InstancedMesh(grassTuftGeo, grassTuftMat, targetGrassCount);
+  grassInst.receiveShadow = quality.enableShadows;
+  const grassTints = [0x4c783b, 0x588642, 0x3e6a32, 0x67944b, 0x477138];
+
+  let grPlaced = 0;
+  let grAttempts = 0;
+  while (grPlaced < targetGrassCount && grAttempts < targetGrassCount * 5) {
+    grAttempts++;
+    const gx = -26 + rand() * 52;
+    const gz = -24 + rand() * 46;
+    if (!isClearGardenPlantSite(gx, gz, 0.12)) continue;
+    const hy = terrainHeightAt(gx, gz);
+    if (hy > 5.4) continue;
+    const sc = 0.75 + rand() * 0.85;
+    dummy.position.set(gx, hy - 0.02, gz);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.set(sc, sc * (0.85 + rand() * 0.45), sc);
+    dummy.updateMatrix();
+    grassInst.setMatrixAt(grPlaced, dummy.matrix);
+    gColor.setHex(grassTints[Math.floor(rand() * grassTints.length)]);
+    grassInst.setColorAt(grPlaced, gColor);
+    grPlaced++;
+  }
+  grassInst.count = grPlaced;
+  grassInst.instanceMatrix.needsUpdate = true;
+  if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+  grassInst.computeBoundingSphere();
+  group.add(grassInst);
+
+  // =========================================================================
+  // 3d. Fallen Sakura Petal Ground Drifts resting beneath Hero Cherry Trees
+  // =========================================================================
+  const groundPetalGeo = trackGeo(new THREE.PlaneGeometry(0.13, 0.13));
+  groundPetalGeo.rotateX(-Math.PI / 2);
+  const groundPetalMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.sakuraPetalTex,
+      alphaTest: 0.3,
+      color: 0xffffff,
+      roughness: 0.56,
+      metalness: 0.01,
+      side: THREE.DoubleSide,
+    })
+  );
+  const groundPetalTarget = Math.min(720, Math.round(quality.sakuraTreeCount * 5.2));
+  const groundPetalInst = new THREE.InstancedMesh(groundPetalGeo, groundPetalMat, groundPetalTarget);
+  groundPetalInst.receiveShadow = quality.enableShadows;
+  let gpPlaced = 0;
+  for (let i = 0; i < groundPetalTarget * 2 && gpPlaced < groundPetalTarget; i++) {
+    const [sx, sz] = sakuraGroundCenters[i % sakuraGroundCenters.length];
+    const ang = rand() * Math.PI * 2;
+    const rad = 0.55 + Math.pow(rand(), 0.72) * 4.4;
+    const px = sx + Math.cos(ang) * rad;
+    const pz = sz + Math.sin(ang) * rad;
+    const hy = terrainHeightAt(px, pz);
+    if (hy < 0.14) continue;
+    dummy.position.set(px, hy + 0.025, pz);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.setScalar(0.75 + rand() * 0.75);
+    dummy.updateMatrix();
+    groundPetalInst.setMatrixAt(gpPlaced, dummy.matrix);
+    gColor.setHex(sakuraTints[Math.floor(rand() * sakuraTints.length)]);
+    groundPetalInst.setColorAt(gpPlaced, gColor);
+    gpPlaced++;
+  }
+  groundPetalInst.count = gpPlaced;
+  groundPetalInst.instanceMatrix.needsUpdate = true;
+  if (groundPetalInst.instanceColor) groundPetalInst.instanceColor.needsUpdate = true;
+  groundPetalInst.computeBoundingSphere();
+  group.add(groundPetalInst);
 
   // =========================================================================
   // 5. Delicate Shoreline Reeds, Sculpted Multi-Petal Water Lotus & Floating Leaves

@@ -197,8 +197,10 @@ export function lakeSignedDist(x: number, z: number): number {
 }
 
 /**
- * Curved natural garden stone footpath: foreground meadow -> SW shore -> bridgehead -> north walk -> lakeside pavilion
- * Spacious routing with dedicated spurs to all 5 buildings (Phone Booth sits 4.4m cleanly off the main path!)
+ * Orderly symmetric courtyard flagstone avenues & lakeside sakura promenade:
+ * Central axial entrance (0, 20.5) -> Study Board Plaza (0, 9.6) -> twin symmetric spurs
+ * to West Comm Pavilion (-10.2, 6.2) & East Language Hall (+10.2, 6.2) -> scenic SW shore
+ * walk -> Arched Bridge -> North Lakeside Library Hall (0.0, -13.4) -> NE Sakura Walk.
  */
 export function gardenPathFactor(x: number, z: number): number {
   const segDist = (ax: number, az: number, bx: number, bz: number) => {
@@ -208,27 +210,52 @@ export function gardenPathFactor(x: number, z: number): number {
     return Math.hypot(x - (ax + sdx * st), z - (az + sdz * st));
   };
 
-  // Segment 1: Foreground central axis (0.0, 18.5) -> courtyard plaza fork (0.0, 9.2) -> SW shore (-6.2, 4.2) -> SW bridge landing
-  const dEntry = segDist(0.0, 18.5, 0.0, 9.2);
-  const dWestCurve = segDist(0.0, 9.2, -6.2, 4.2);
-  const dToBridge = segDist(-6.2, 4.2, BRIDGE_CONFIG.bankAX, BRIDGE_CONFIG.bankAZ);
+  // 1. Formal straight South Axial Avenue -> Circular Study Board Courtyard Plaza (0.0, 9.6)
+  const dAxialEntry = segDist(0.0, 20.5, 0.0, 9.6);
+  const dPlazaRing = Math.hypot(x - 0.0, z - 9.6) * 0.44;
 
-  // Segment 2: NE bridge landing -> north centerpiece AI Observatory (0.0, -11.4) -> east Music Hall (10.0, -4.8)
-  const dNorthWalk = segDist(BRIDGE_CONFIG.bankBX, BRIDGE_CONFIG.bankBZ, 0.0, -8.8);
-  const dToMusic = segDist(0.0, -8.8, 8.8, -4.8);
+  // 2. Exact Mirror-Symmetric East & West Wing Curved Flagstone Paths
+  const dWestSpurA = segDist(0.0, 9.6, -5.4, 8.3);
+  const dWestSpurB = segDist(-5.4, 8.3, -10.2, 6.2);
+  const dWestApron = Math.hypot(x + 10.2, z - 6.2) * 0.56;
 
-  // Landing aprons right at both ends of the bridge
-  const dBankA = Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) * 0.85;
-  const dBankB = Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) * 0.85;
+  const dEastSpurA = segDist(0.0, 9.6, 5.4, 8.3);
+  const dEastSpurB = segDist(5.4, 8.3, 10.2, 6.2);
+  const dEastApron = Math.hypot(x - 10.2, z - 6.2) * 0.56;
 
-  // Clean symmetric stone spur trails branching off the central avenue to all 5 buildings
-  const dSpurLib = segDist(-6.2, 4.2, -8.8, -0.4) + 0.22;
-  const dSpurBooth = segDist(0.0, 9.2, -5.6, 8.8) + 0.22;
-  const dBoothAlcove = Math.hypot(x + 7.2, z - 8.6) * 0.82;
-  const dSpurLang = segDist(0.0, 9.2, 5.6, 8.8) + 0.22;
+  // 3. Scenic West Lakeside Path from West Wing -> SW Bank -> Arched Bridge SW Landing
+  const dWestLakeA = segDist(-10.2, 6.2, -8.5, 0.2) + 0.14;
+  const dWestLakeB = segDist(-8.5, 0.2, BRIDGE_CONFIG.bankAX, BRIDGE_CONFIG.bankAZ) + 0.12;
 
-  const d = Math.min(dEntry, dWestCurve, dToBridge, dNorthWalk, dToMusic, dBankA, dBankB, dSpurLib, dSpurBooth, dBoothAlcove, dSpurLang);
-  return 1 - smoothstep(0.62, 1.78, d);
+  // 4. North Bridgehead -> North Lakeside Library Hall (0.0, -13.4) -> East Sakura Overlook
+  const dNorthBridgeWalk = segDist(BRIDGE_CONFIG.bankBX, BRIDGE_CONFIG.bankBZ, -2.2, -14.2) + 0.1;
+  const dToLibrary = segDist(-2.2, -14.2, 0.0, -13.4) + 0.06;
+  const dLibraryApron = Math.hypot(x - 0.0, z + 13.4) * 0.52;
+  const dNorthSakuraWalk = segDist(0.0, -13.4, 8.4, -11.0) + 0.18;
+
+  // 5. Bridgehead stone aprons on both banks
+  const dBankA = Math.hypot(x - BRIDGE_CONFIG.bankAX, z - BRIDGE_CONFIG.bankAZ) * 0.82;
+  const dBankB = Math.hypot(x - BRIDGE_CONFIG.bankBX, z - BRIDGE_CONFIG.bankBZ) * 0.82;
+
+  const d = Math.min(
+    dAxialEntry,
+    dPlazaRing,
+    dWestSpurA,
+    dWestSpurB,
+    dWestApron,
+    dEastSpurA,
+    dEastSpurB,
+    dEastApron,
+    dWestLakeA,
+    dWestLakeB,
+    dNorthBridgeWalk,
+    dToLibrary,
+    dLibraryApron,
+    dNorthSakuraWalk,
+    dBankA,
+    dBankB
+  );
+  return 1 - smoothstep(0.66, 1.72, d);
 }
 
 export interface TerrainBiomeSample {
@@ -245,11 +272,12 @@ export function sampleTerrainBiome(x: number, z: number): TerrainBiomeSample {
 
   let h =
     0.58 +
-    fbm2(x * 0.032 + 3.1, z * 0.032 - 1.7) * 1.2 +
-    Math.sin(x * 0.075) * Math.cos(z * 0.065) * 0.32;
+    fbm2(x * 0.032 + 3.1, z * 0.032 - 1.7) * 1.12 +
+    Math.sin(x * 0.075) * Math.cos(z * 0.065) * 0.28;
 
-  const fgLeftMound = Math.exp(-Math.pow((x + 11.2) / 9.2, 2) - Math.pow((z - 13.0) / 8.0, 2)) * 1.55;
-  const fgRightMound = Math.exp(-Math.pow((x - 12.6) / 9.8, 2) - Math.pow((z - 13.0) / 8.5, 2)) * 1.65;
+  // Gentle outer framing garden hillocks pushed cleanly outside the symmetric courtyard wings
+  const fgLeftMound = Math.exp(-Math.pow((x + 17.5) / 8.8, 2) - Math.pow((z - 14.5) / 8.2, 2)) * 1.85;
+  const fgRightMound = Math.exp(-Math.pow((x - 17.5) / 8.8, 2) - Math.pow((z - 14.5) / 8.2, 2)) * 1.85;
   h += fgLeftMound + fgRightMound;
 
   const lakeD = lakeSignedDist(x, z);
@@ -259,28 +287,26 @@ export function sampleTerrainBiome(x: number, z: number): TerrainBiomeSample {
     h = THREE.MathUtils.lerp(h, basinBottom, lakeCarve);
   }
 
-  // Symmetric dry elevated terrace pads with generous breathing room between all 5 buildings:
-  // AI Observatory (0.0, -11.4), Library (-10.0, -0.8), Music Hall (10.0, -4.8),
-  // Communication Pavilion (-7.2, 8.6), and Language Center (7.2, 8.6)
-  const pavDist = Math.hypot(x - 10.0, z + 4.8);
-  const pavFlat = 1 - smoothstep(3.1, 6.1, pavDist);
-  h = THREE.MathUtils.lerp(h, 1.08, pavFlat);
+  // Strictly aligned, level dry terrace pads for ALL 4 organized courtyard structures:
+  // 1) North-Center Lakeside Library Hall (0.0, -13.4) — grand axial focal terrace
+  const libDist = Math.hypot(x - 0.0, z + 13.4);
+  const libFlat = 1 - smoothstep(3.4, 6.2, libDist);
+  h = THREE.MathUtils.lerp(h, 1.48, libFlat);
 
-  const restDist = Math.hypot(x + 10.0, z + 0.8);
-  const restFlat = 1 - smoothstep(2.9, 5.5, restDist);
-  h = THREE.MathUtils.lerp(h, 1.32, restFlat);
+  // 2) West Wing Holo-Comm Pavilion (-10.2, 6.2)
+  const commDist = Math.hypot(x + 10.2, z - 6.2);
+  const commFlat = 1 - smoothstep(3.0, 5.8, commDist);
+  h = THREE.MathUtils.lerp(h, 1.24, commFlat);
 
-  const langDist = Math.hypot(x - 7.2, z - 8.6);
-  const langFlat = 1 - smoothstep(2.9, 5.5, langDist);
-  h = THREE.MathUtils.lerp(h, 1.18, langFlat);
+  // 3) East Wing Language Center Hall (+10.2, 6.2) — exact mirror of West Wing
+  const langDist = Math.hypot(x - 10.2, z - 6.2);
+  const langFlat = 1 - smoothstep(3.0, 5.8, langDist);
+  h = THREE.MathUtils.lerp(h, 1.24, langFlat);
 
-  const aiDist = Math.hypot(x - 0.0, z + 11.4);
-  const aiFlat = 1 - smoothstep(3.6, 6.4, aiDist);
-  h = THREE.MathUtils.lerp(h, 1.28, aiFlat);
-
-  const boothDist = Math.hypot(x + 7.2, z - 8.6);
-  const boothFlat = 1 - smoothstep(2.6, 5.0, boothDist);
-  h = THREE.MathUtils.lerp(h, 1.18, boothFlat);
+  // 4) South-Center Study Board Courtyard Plaza (0.0, 9.6)
+  const boardDist = Math.hypot(x - 0.0, z - 9.6);
+  const boardFlat = 1 - smoothstep(3.4, 6.2, boardDist);
+  h = THREE.MathUtils.lerp(h, 1.20, boardFlat);
 
   const stream = streamDistanceAndFlow(x, z);
   const streamCarve = 1 - smoothstep(stream.width * 0.48, stream.width * 1.46, stream.dist);
@@ -500,32 +526,38 @@ export function createParadiseTerrain(
           float summitMask = smoothstep(14.5, 25.0, wy) * smoothstep(0.45, 0.85, detailMacro);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.47, 0.50), summitMask * 0.32);
 
-          float ginkgoZone = (1.0 - smoothstep(-14.0, -2.0, wp.x)) * (1.0 - smoothstep(14.0, 22.0, abs(wp.y))) * smoothstep(0.18, 0.6, wy) * smoothstep(0.75, 0.92, upDot);
+          float ginkgoZone = (1.0 - smoothstep(-16.0, -4.0, wp.x)) * (1.0 - smoothstep(14.0, 24.0, abs(wp.y))) * smoothstep(0.18, 0.6, wy) * smoothstep(0.75, 0.92, upDot);
           float ginkgoPatch = smoothstep(0.42, 0.72, tFbm(wp * 0.28 + 11.4)) * smoothstep(0.32, 0.78, detailMicro);
           vec3 goldLeafCol = mix(vec3(0.68, 0.45, 0.08), vec3(0.88, 0.68, 0.14), detailMicro);
-          diffuseColor.rgb = mix(diffuseColor.rgb, goldLeafCol, ginkgoZone * ginkgoPatch * 0.72);
+          diffuseColor.rgb = mix(diffuseColor.rgb, goldLeafCol, ginkgoZone * ginkgoPatch * 0.66);
 
-          float sakuraZone = smoothstep(-10.0, 18.0, wp.x) * smoothstep(0.18, 0.65, wy) * smoothstep(0.76, 0.94, upDot);
-          float sakuraPatch = smoothstep(0.46, 0.76, tFbm(wp * 0.32 - 6.7)) * smoothstep(0.36, 0.82, detailMicro);
-          vec3 petalCarpetCol = mix(vec3(0.82, 0.59, 0.67), vec3(0.96, 0.82, 0.88), detailMicro);
-          diffuseColor.rgb = mix(diffuseColor.rgb, petalCarpetCol, sakuraZone * sakuraPatch * 0.48);
+          // Rich fallen sakura blossom carpets beneath the expanded cherry groves (east, north & outer west flanks)
+          float sakuraZoneEast = smoothstep(-2.0, 14.0, wp.x);
+          float sakuraZoneNorth = smoothstep(-6.0, -14.0, wp.y);
+          float sakuraZoneWestFlank = smoothstep(-10.0, -17.0, wp.x) * smoothstep(-2.0, 14.0, wp.y);
+          float sakuraZone = clamp(max(sakuraZoneEast, max(sakuraZoneNorth, sakuraZoneWestFlank)), 0.0, 1.0) * smoothstep(0.18, 0.65, wy) * smoothstep(0.74, 0.93, upDot);
+          float sakuraPatch = smoothstep(0.40, 0.72, tFbm(wp * 0.30 - 6.7)) * smoothstep(0.32, 0.78, detailMicro);
+          vec3 petalCarpetCol = mix(vec3(0.85, 0.62, 0.70), vec3(0.98, 0.86, 0.91), detailMicro);
+          diffuseColor.rgb = mix(diffuseColor.rgb, petalCarpetCol, sakuraZone * sakuraPatch * 0.54);
 
-          // Organic sunlit meadow clover variation & subtle cobblestone joint articulation on stone paths
-          float isStonePath = smoothstep(0.06, 0.22, diffuseColor.r - diffuseColor.g * 0.92) * smoothstep(0.24, 0.55, wy) * smoothstep(0.84, 0.96, upDot);
+          // Organic sunlit meadow clover variation & crisp mossy cobblestone joint articulation on stone paths
+          float isStonePath = smoothstep(0.05, 0.20, diffuseColor.r - diffuseColor.g * 0.92) * smoothstep(0.24, 0.55, wy) * smoothstep(0.84, 0.96, upDot);
           vec2 cobbleUv = wp * 1.65;
           vec2 cobbleCell = fract(cobbleUv + vec2(floor(cobbleUv.y) * 0.45, 0.0));
           float mortar = smoothstep(0.05, 0.14, min(min(cobbleCell.x, 1.0 - cobbleCell.x), min(cobbleCell.y, 1.0 - cobbleCell.y)));
-          float stoneVar = mix(0.88, 1.12, tHash(floor(cobbleUv)));
-          vec3 flagstoneCol = mix(vec3(0.29, 0.36, 0.25), diffuseColor.rgb * stoneVar, mortar);
-          diffuseColor.rgb = mix(diffuseColor.rgb, flagstoneCol, isStonePath * 0.68);
+          float stoneVar = mix(0.86, 1.12, tHash(floor(cobbleUv)));
+          vec3 flagstoneCol = mix(vec3(0.26, 0.35, 0.23), diffuseColor.rgb * stoneVar, mortar);
+          diffuseColor.rgb = mix(diffuseColor.rgb, flagstoneCol, isStonePath * 0.74);
 
-          // Rich sunlit turf macro variation so open lawn reads like a living botanical estate
+          // Rich sunlit turf macro variation + subtle damp moss near shoreline for photographic realism
           float meadowPatch = tFbm(wp * 0.11 - vec2(4.2, 7.1));
-          diffuseColor.rgb *= mix(0.90, 1.12, detailMicro * 0.55 + meadowPatch * 0.45);
+          float shoreMoss = (1.0 - smoothstep(0.06, 1.15, wy)) * smoothstep(-0.02, 0.22, wy) * (1.0 - isStonePath);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.34, 0.18), shoreMoss * 0.32);
+          diffuseColor.rgb *= mix(0.88, 1.14, detailMicro * 0.55 + meadowPatch * 0.45);
 
           float shorelineWet = 1.0 - smoothstep(-0.08, 0.34, wy);
           float totalWet = clamp(max(uWetness * 0.85, shorelineWet * 0.9), 0.0, 1.0);
-          diffuseColor.rgb *= mix(1.0, 0.58, totalWet * 0.78);
+          diffuseColor.rgb *= mix(1.0, 0.56, totalWet * 0.8);
           `
         )
         .replace(
@@ -534,11 +566,11 @@ export function createParadiseTerrain(
           #include <roughnessmap_fragment>
           float sWet = 1.0 - smoothstep(-0.08, 0.34, vTerrainWorldPos.y);
           float wAmt = clamp(max(uWetness * 0.8, sWet * 0.85), 0.0, 1.0);
-          roughnessFactor = mix(roughnessFactor, 0.22, wAmt * 0.78);
+          roughnessFactor = mix(roughnessFactor, 0.20, wAmt * 0.8);
           `
         );
   };
-  terrainMat.customProgramCacheKey = () => 'paradise-terrain-pbr-v4';
+  terrainMat.customProgramCacheKey = () => 'paradise-terrain-pbr-v5';
 
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = quality.enableShadows;

@@ -17,11 +17,11 @@ interface WalkNode {
  * Paths skirt the lake and cross the central stream strictly over BRIDGE_CONFIG.
  */
 const WALK_NODES: ReadonlyArray<WalkNode> = [
-  { x: 0.0, z: 12.2, idleBias: 0.9 },                                                               // 0: South courtyard overlook
-  { x: -0.4, z: 9.8, idleBias: 1.0 },                                                               // 1: Study board talk & dance spot
-  { x: -4.8, z: 9.8, idleBias: 0.8 },                                                               // 2: West blossom walk (Comm Pavilion)
-  { x: -6.2, z: 4.4, idleBias: 0.9 },                                                               // 3: SW lakeside flower bank
-  { x: -7.2, z: 1.4, idleBias: 1.0 },                                                               // 4: Randeng's Library garden court
+  { x: 0.0, z: 13.4, idleBias: 0.9 },                                                               // 0: South axial entrance
+  { x: 0.0, z: 11.4, idleBias: 1.0 },                                                               // 1: Study board courtyard plaza
+  { x: -5.4, z: 8.3, idleBias: 0.8 },                                                               // 2: West blossom spur (Comm Pavilion)
+  { x: -8.5, z: 0.2, idleBias: 0.9 },                                                               // 3: SW lakeside flower bank
+  { x: -6.8, z: -3.2, idleBias: 0.85 },                                                             // 4: West shoreline cherry walk
   {
     x: BRIDGE_CONFIG.bankAX - BRIDGE_CONFIG.axisX * 0.45,
     z: BRIDGE_CONFIG.bankAZ - BRIDGE_CONFIG.axisZ * 0.45,
@@ -31,9 +31,9 @@ const WALK_NODES: ReadonlyArray<WalkNode> = [
     x: BRIDGE_CONFIG.bankBX + BRIDGE_CONFIG.axisX * 0.45,
     z: BRIDGE_CONFIG.bankBZ + BRIDGE_CONFIG.axisZ * 0.45,
   },                                                                                                // 7: Bridge NE landing
-  { x: 0.2, z: -7.8, idleBias: 0.9 },                                                               // 8: North AI Observatory plaza
-  { x: 7.4, z: -4.2, idleBias: 0.8 },                                                               // 9: NE lakeside blossom meadow
-  { x: 5.2, z: 9.8, idleBias: 0.85 },                                                               // 10: Language Center floral walk
+  { x: 0.0, z: -10.2, idleBias: 1.0 },                                                              // 8: North Lakeside Library terrace
+  { x: 7.4, z: -11.2, idleBias: 0.85 },                                                             // 9: NE lakeside sakura meadow
+  { x: 5.4, z: 8.3, idleBias: 0.85 },                                                               // 10: East blossom spur (Language Center)
 ];
 
 const WALK_EDGES: ReadonlyArray<ReadonlyArray<number>> = [
@@ -41,18 +41,18 @@ const WALK_EDGES: ReadonlyArray<ReadonlyArray<number>> = [
   [0, 2, 10], // 1: Talk spot
   [0, 1, 3],  // 2: West walk
   [2, 4, 5],  // 3: SW shore
-  [3, 5],     // 4: Library court
+  [3, 5],     // 4: West cherry shore
   [3, 4, 6],  // 5: Bridge SW landing
   [5, 7],     // 6: Bridge crest
   [6, 8, 9],  // 7: Bridge NE landing
-  [7, 9],     // 8: North AI plaza
-  [7, 8],     // 9: NE blossom meadow
+  [7, 9],     // 8: North Library terrace
+  [7, 8],     // 9: NE sakura meadow
   [0, 1],     // 10: Language walk
 ];
 
 const ROAM_TARGETS = [0, 1, 2, 3, 4, 6, 8, 9, 10];
 const TALK_NODE_IDX = 1;
-const REST_NODE_IDX = 4;
+const REST_NODE_IDX = 8;
 
 /**
  * Evaluates exact walkable ground OR arched bridge deck height at (x, z).

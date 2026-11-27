@@ -64,8 +64,8 @@ interface CameraPreset {
 }
 
 const CAMERA_PRESETS: CameraPreset[] = [
-  { id: 'overlook', zh: '全景', en: 'Overlook', pos: [0.0, 9.6, 25.4], target: [0.0, 1.8, -0.4] },
-  { id: 'study-board', zh: '学习成绩牌', en: 'Study Board', pos: [0.0, 3.3, 14.8], target: [0.0, 2.2, 8.2] },
+  { id: 'overlook', zh: '全景', en: 'Overlook', pos: [0.0, 10.6, 27.6], target: [0.0, 1.8, 0.2] },
+  { id: 'study-board', zh: '学习成绩牌', en: 'Study Board', pos: [0.0, 3.4, 16.2], target: [0.0, 2.2, 9.6] },
   { id: 'waterfall', zh: '瀑布', en: 'Waterfall', pos: [-9.2, 5.2, -10.8], target: [-18.8, 3.8, -20.6] },
   {
     id: 'bridge',
@@ -74,9 +74,9 @@ const CAMERA_PRESETS: CameraPreset[] = [
     pos: [BRIDGE_CONFIG.centerX + 5.6, 3.8, BRIDGE_CONFIG.centerZ + 10.8],
     target: [BRIDGE_CONFIG.centerX, 1.25, BRIDGE_CONFIG.centerZ],
   },
-  { id: 'library', zh: '燃灯同学的书库', en: "Randeng's Library", pos: [-9.0, 4.2, 20.5], target: [-13.5, 2.3, 13.0] },
-  { id: 'language', zh: '语言中心', en: 'Language', pos: [2.8, 4.0, 16.8], target: [7.2, 2.2, 8.6] },
-  { id: 'chat', zh: '通讯中心', en: 'Connect', pos: [-2.8, 4.0, 16.8], target: [-7.2, 2.2, 8.6] },
+  { id: 'library', zh: '燃灯同学的书库', en: "Randeng's Library", pos: [0.0, 4.6, -4.4], target: [0.0, 2.6, -13.4] },
+  { id: 'language', zh: '语言中心', en: 'Language', pos: [5.6, 4.1, 14.4], target: [10.2, 2.2, 6.2] },
+  { id: 'chat', zh: '通讯中心', en: 'Connect', pos: [-5.6, 4.1, 14.4], target: [-10.2, 2.2, 6.2] },
 ];
 
 interface SpatialAnchorDef {
@@ -95,36 +95,36 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
     zh: '学习总结',
     en: 'Study Summary',
     ar: 'ملخص التعلم',
-    world: [0.0, 4.95, 8.2],
-    camPos: [0.0, 4.6, 20.5],
-    camTarget: [0.0, 2.6, 8.2],
+    world: [0.0, 5.05, 9.6],
+    camPos: [0.0, 4.6, 21.2],
+    camTarget: [0.0, 2.6, 9.6],
   },
   {
     id: 'library',
     zh: '燃灯同学的书库',
     en: "Randeng's Library",
     ar: 'مكتبة راندنغ',
-    world: [-13.5, 1.9, 13.0],
-    camPos: [-9.0, 4.2, 20.5],
-    camTarget: [-13.5, 2.3, 13.0],
+    world: [0.0, 3.8, -13.4],
+    camPos: [0.0, 4.6, -4.4],
+    camTarget: [0.0, 2.6, -13.4],
   },
   {
     id: 'arabic-learning',
     zh: '语言中心',
     en: 'Language',
     ar: 'اللغات',
-    world: [10.5, 1.9, 5.5],
-    camPos: [6.1, 4.0, 13.7],
-    camTarget: [10.5, 2.2, 5.5],
+    world: [10.2, 2.1, 6.2],
+    camPos: [5.6, 4.1, 14.4],
+    camTarget: [10.2, 2.2, 6.2],
   },
   {
     id: 'chat',
     zh: '通讯中心',
     en: 'Connect',
     ar: 'التواصل',
-    world: [-10.5, 1.9, 5.5],
-    camPos: [-6.1, 4.0, 13.7],
-    camTarget: [-10.5, 2.2, 5.5],
+    world: [-10.2, 2.1, 6.2],
+    camPos: [-5.6, 4.1, 14.4],
+    camTarget: [-10.2, 2.2, 6.2],
   },
 ];
 
@@ -236,8 +236,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     weather: 'clear',
     autoWeather: false,
     hasCam: false,
-    camPos: new THREE.Vector3(0.0, 9.6, 25.4),
-    camTarget: new THREE.Vector3(0.0, 1.8, -0.4),
+    camPos: new THREE.Vector3(0.0, 10.6, 27.6),
+    camTarget: new THREE.Vector3(0.0, 1.8, 0.2),
   });
 
   const cameraMoveRef = useRef<{
@@ -246,8 +246,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     targetLook: THREE.Vector3;
   }>({
     active: false,
-    targetPos: new THREE.Vector3(0.0, 9.6, 25.4),
-    targetLook: new THREE.Vector3(0.0, 1.8, -0.4),
+    targetPos: new THREE.Vector3(0.0, 10.6, 27.6),
+    targetLook: new THREE.Vector3(0.0, 1.8, 0.2),
   });
 
   const [locating, setLocating] = useState(false);
@@ -547,8 +547,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     if (persistedRef.current.hasCam) {
       camera.position.copy(persistedRef.current.camPos);
     } else {
-      const baseTarget = new THREE.Vector3(0.0, 1.8, -0.4);
-      const basePos = new THREE.Vector3(0.0, 9.6, 25.4);
+      const baseTarget = new THREE.Vector3(0.0, 1.8, 0.2);
+      const basePos = new THREE.Vector3(0.0, 10.6, 27.6);
       basePos.sub(baseTarget).multiplyScalar(camCfg.distScale).add(baseTarget);
       camera.position.copy(basePos);
     }
@@ -565,13 +565,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       TWO: THREE.TOUCH.DOLLY_PAN,
     };
     controls.minDistance = 5.5;
-    controls.maxDistance = 46.0;
+    controls.maxDistance = 48.0;
     controls.minPolarAngle = Math.PI * 0.14;
     controls.maxPolarAngle = Math.PI * 0.465;
     if (persistedRef.current.hasCam) {
       controls.target.copy(persistedRef.current.camTarget);
     } else {
-      controls.target.set(0.0, 1.8, -0.4);
+      controls.target.set(0.0, 1.8, 0.2);
     }
     controls.update();
 
@@ -606,23 +606,23 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const hemiLight = new THREE.HemisphereLight(0xbce0f7, 0x34462c, 0.75);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5de, 1.85);
-    sunLight.position.set(16, 26, -12);
-    sunLight.target.position.set(1.5, 0, -2.5);
+    const sunLight = new THREE.DirectionalLight(0xfff3d8, 1.95);
+    sunLight.position.set(18, 28, -12);
+    sunLight.target.position.set(0.0, 0, -2.0);
     scene.add(sunLight.target);
     sunLight.castShadow = quality.enableShadows;
     if (quality.enableShadows) {
       sunLight.shadow.mapSize.width = quality.shadowMapSize;
       sunLight.shadow.mapSize.height = quality.shadowMapSize;
       sunLight.shadow.camera.near = 2;
-      sunLight.shadow.camera.far = 88;
-      const d = 22;
+      sunLight.shadow.camera.far = 96;
+      const d = 28;
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
       sunLight.shadow.camera.top = d;
       sunLight.shadow.camera.bottom = -d;
-      sunLight.shadow.bias = -0.00035;
-      sunLight.shadow.normalBias = 0.018;
+      sunLight.shadow.bias = -0.0003;
+      sunLight.shadow.normalBias = 0.022;
     }
     scene.add(sunLight);
 
@@ -813,8 +813,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               ? el.clientWidth / el.clientHeight
               : window.innerWidth / Math.max(1, window.innerHeight);
           const { distScale } = getResponsiveCameraConfig(aspectNow);
-          const look = new THREE.Vector3(0.0, 2.2, 8.2);
-          const pos = new THREE.Vector3(0.0, 3.3, 14.8);
+          const look = new THREE.Vector3(0.0, 2.2, 9.6);
+          const pos = new THREE.Vector3(0.0, 3.4, 16.2);
           pos.sub(look).multiplyScalar(distScale).add(look);
           cameraMoveRef.current.targetPos.copy(pos);
           cameraMoveRef.current.targetLook.copy(look);
@@ -1010,7 +1010,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
       hemiLight.color.copy(st.hemiSkyColor);
       hemiLight.groundColor.copy(st.hemiGroundColor);
-      hemiLight.intensity = THREE.MathUtils.lerp(0.38, 0.68, st.dayFactor) * THREE.MathUtils.lerp(1, 0.76, st.cloudDarkness);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.38, 0.72, st.dayFactor) * THREE.MathUtils.lerp(1, 0.76, st.cloudDarkness);
+      scene.environmentIntensity = THREE.MathUtils.lerp(0.24, 0.66, st.dayFactor) * THREE.MathUtils.lerp(1, 0.72, st.cloudDarkness);
 
       // Storm lightning illumination
       lightningLight.intensity = st.lightningFlash * 3.4;

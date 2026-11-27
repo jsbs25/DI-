@@ -6,12 +6,12 @@ import {
   type DailyStudySnapshot,
 } from '../../utils/readingSessionSummary.ts';
 
-export const AI_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -11.4) + 0.44, -11.4);
-export const PAVILION_WORLD_POS = AI_HOUSE_WORLD_POS.clone();
-export const REST_HOUSE_WORLD_POS = new THREE.Vector3(-13.5, terrainHeightAt(-13.5, 13.0) + 0.38, 13.0);
-export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(10.5, terrainHeightAt(10.5, 5.5) + 0.38, 5.5);
-export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-10.5, terrainHeightAt(-10.5, 5.5) + 0.26, 5.5);
-export const STUDY_BOARD_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, 8.2), 8.2);
+export const REST_HOUSE_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, -13.4) + 0.38, -13.4);
+export const AI_HOUSE_WORLD_POS = REST_HOUSE_WORLD_POS.clone();
+export const PAVILION_WORLD_POS = REST_HOUSE_WORLD_POS.clone();
+export const LANGUAGE_HOUSE_WORLD_POS = new THREE.Vector3(10.2, terrainHeightAt(10.2, 6.2) + 0.38, 6.2);
+export const PHONE_BOOTH_WORLD_POS = new THREE.Vector3(-10.2, terrainHeightAt(-10.2, 6.2) + 0.26, 6.2);
+export const STUDY_BOARD_WORLD_POS = new THREE.Vector3(0.0, terrainHeightAt(0.0, 9.6), 9.6);
 
 export type ArchitecturePortalId =
   | 'library'
@@ -921,7 +921,7 @@ export function createParadiseArchitecture(
     group.add(lg);
   };
 
-  // Place warm stone lanterns flanking both ends of the bridge
+  // Place warm stone lanterns symmetrically framing the Bridge, Central Plaza, Wings & North Library
   buildStoneLantern(
     BRIDGE_CONFIG.bankAX + BRIDGE_CONFIG.axisZ * 2.1 - BRIDGE_CONFIG.axisX * 0.9,
     BRIDGE_CONFIG.bankAZ - BRIDGE_CONFIG.axisX * 2.1 - BRIDGE_CONFIG.axisZ * 0.9
@@ -930,18 +930,28 @@ export function createParadiseArchitecture(
     BRIDGE_CONFIG.bankBX - BRIDGE_CONFIG.axisZ * 2.0 + BRIDGE_CONFIG.axisX * 0.9,
     BRIDGE_CONFIG.bankBZ + BRIDGE_CONFIG.axisX * 2.0 + BRIDGE_CONFIG.axisZ * 0.9
   );
+  // Twin symmetrical lanterns framing the South Courtyard Study Plaza entrance
+  buildStoneLantern(-3.55, 11.45);
+  buildStoneLantern(3.55, 11.45);
+  // Twin symmetrical lanterns welcoming the West & East Wing entries
+  buildStoneLantern(-7.35, 7.65);
+  buildStoneLantern(7.35, 7.65);
+  // Twin symmetrical lanterns framing the North Lakeside Library terrace
+  buildStoneLantern(-3.25, -10.65);
+  buildStoneLantern(3.25, -10.65);
 
   // =========================================================================
-  // 4. Natural Shoreline Accent Boulders (trimmed cleanly — waterfall gorge rocks live in paradiseTerrain)
+  // 4. Natural Shoreline Accent Boulders (framing mirror lake & stream cleanly)
   // =========================================================================
   const rockDefs: Array<[number, number, number, number, number]> = [
     [-11.8, -13.2, 1.55, 1.05, 1.7],
-    [-12.0, -6.5, 1.3, 0.82, 2.3],
-    [-5.0, -12.8, 1.2, 0.82, 0.4],
-    [13.8, -2.4, 1.35, 0.82, 2.8],
-    [14.2, 2.2, 1.45, 0.88, 0.6],
-    [-5.6, 3.4, 1.05, 0.64, 2.1],
-    [5.9, 3.6, 1.1, 0.64, 0.9],
+    [-11.6, -6.2, 1.32, 0.84, 2.3],
+    [7.8, -6.4, 1.38, 0.86, 0.6],
+    [10.2, -2.4, 1.35, 0.82, 2.8],
+    [9.8, 1.6, 1.28, 0.78, 0.9],
+    [-6.2, 2.6, 1.08, 0.66, 2.1],
+    [6.4, 2.8, 1.12, 0.68, 0.9],
+    [-4.6, -5.8, 1.16, 0.72, 1.4],
   ];
 
   for (let idx = 0; idx < rockDefs.length; idx++) {
@@ -1078,15 +1088,16 @@ export function createParadiseArchitecture(
   void buildCrossroadsSignpost;
 
   // =========================================================================
-  // 5. Architectural Glass & Slate Library Pavilion (图书馆) at (-10.0, y, -0.8)
+  // 5. North Lakeside Architectural Library Pavilion (燃灯同学的书库)
+  //    at (0.0, y, -13.4) — axial north lakeside focal hall overlooking mirror lake
   // =========================================================================
   const restHouseGroup = new THREE.Group();
-  const rhX = -13.5;
-  const rhZ = 13.0;
-  const rhScale = 1.15;
+  const rhX = REST_HOUSE_WORLD_POS.x;
+  const rhZ = REST_HOUSE_WORLD_POS.z;
+  const rhScale = 1.24;
   const rhBaseY = terrainHeightAt(rhX, rhZ);
   restHouseGroup.position.set(rhX, rhBaseY, rhZ);
-  restHouseGroup.rotation.y = 0.48; // balanced symmetric mid-west orientation facing central courtyard
+  restHouseGroup.rotation.y = 0.0; // aligned squarely on the North-South central axis facing south
   restHouseGroup.scale.setScalar(rhScale);
 
   const restWindowMat = new THREE.MeshStandardMaterial({
@@ -1098,9 +1109,9 @@ export function createParadiseArchitecture(
   });
   materials.push(restWindowMat);
 
-  // 5a. Ashlar stone terrace plinth + upper stone coping rim + entry steps
-  const rhStoneSubBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.06, 0.42, 3.82)), graniteMat);
-  rhStoneSubBase.position.set(0, 0.02, 0.08);
+  // 5a. Deep-seated Ashlar stone terrace plinth + upper stone coping rim + entry steps
+  const rhStoneSubBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.12, 0.92, 3.88)), graniteMat);
+  rhStoneSubBase.position.set(0, -0.22, 0.08);
   rhStoneSubBase.castShadow = quality.enableShadows;
   rhStoneSubBase.receiveShadow = quality.enableShadows;
   restHouseGroup.add(rhStoneSubBase);
@@ -1403,15 +1414,15 @@ export function createParadiseArchitecture(
 
   // =========================================================================
   // 6. Modern Frosted-Glass & Titanium Language Center Hall (语言中心)
-  //    at (7.2, y, 8.6) — symmetric front-east pavilion mirroring Communication Hub
+  //    at (+10.2, y, 6.2) — exact East Wing mirror of West Communication Hub
   // =========================================================================
   const langHouseGroup = new THREE.Group();
-  const lhX = 10.5;
-  const lhZ = 5.5;
-  const lhScale = 1.14;
+  const lhX = LANGUAGE_HOUSE_WORLD_POS.x;
+  const lhZ = LANGUAGE_HOUSE_WORLD_POS.z;
+  const lhScale = 1.15;
   const lhBaseY = terrainHeightAt(lhX, lhZ);
   langHouseGroup.position.set(lhX, lhBaseY, lhZ);
-  langHouseGroup.rotation.y = -0.36; // exact mirror symmetry with front-west Comm Hub
+  langHouseGroup.rotation.y = -0.42; // exact mirror symmetry with West Wing Comm Hub
   langHouseGroup.scale.setScalar(lhScale);
 
   const terracottaTileMat = trackMat(
@@ -1456,9 +1467,9 @@ export function createParadiseArchitecture(
   materials.push(langWindowMat);
   extraWindowMats.push(langWindowMat);
 
-  // Stone terrace plinth + entry steps
-  const lhPlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.42, 0.48, 3.86)), graniteMat);
-  lhPlinth.position.set(0, 0.04, 0.06);
+  // Deep-seated Stone terrace plinth + entry steps
+  const lhPlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.46, 0.96, 3.9)), graniteMat);
+  lhPlinth.position.set(0, -0.2, 0.06);
   lhPlinth.castShadow = quality.enableShadows;
   lhPlinth.receiveShadow = quality.enableShadows;
   langHouseGroup.add(lhPlinth);
@@ -1774,15 +1785,15 @@ export function createParadiseArchitecture(
 
   // =========================================================================
   // 8. High-Tech Frosted-Glass Holo-Comm Pavilion (通讯中心)
-  //    at (-7.2, y, 8.6) — exact front-west mirror symmetry with Language Center
+  //    at (-10.2, y, 6.2) — exact West Wing mirror symmetry with Language Center
   // =========================================================================
   const phoneBoothGroup = new THREE.Group();
-  const pbX = -10.5;
-  const pbZ = 5.5;
-  const pbScale = 1.16;
+  const pbX = PHONE_BOOTH_WORLD_POS.x;
+  const pbZ = PHONE_BOOTH_WORLD_POS.z;
+  const pbScale = 1.18;
   const pbBaseY = terrainHeightAt(pbX, pbZ);
   phoneBoothGroup.position.set(pbX, pbBaseY, pbZ);
-  phoneBoothGroup.rotation.y = 0.36; // exact mirror symmetry with front-east Language Center
+  phoneBoothGroup.rotation.y = 0.42; // exact mirror symmetry with East Wing Language Center
   phoneBoothGroup.scale.setScalar(pbScale);
 
   const commObsidianMat = trackMat(
@@ -1820,9 +1831,9 @@ export function createParadiseArchitecture(
   materials.push(boothLampMat);
   extraWindowMats.push(boothLampMat, boothGlassMat);
 
-  // Circular Sleek Obsidian & Titanium Platform + Luminous Cyan Rim Light
-  const pbAlcovePad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.02, 2.16, 0.22, 32)), commObsidianMat);
-  pbAlcovePad.position.y = 0.02;
+  // Deep-seated Circular Sleek Obsidian & Titanium Platform + Luminous Cyan Rim Light
+  const pbAlcovePad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.04, 2.24, 0.72, 32)), commObsidianMat);
+  pbAlcovePad.position.y = -0.23;
   pbAlcovePad.castShadow = quality.enableShadows;
   pbAlcovePad.receiveShadow = quality.enableShadows;
   phoneBoothGroup.add(pbAlcovePad);
@@ -1961,12 +1972,12 @@ export function createParadiseArchitecture(
   materials.push(sbGoldGlowMat);
   extraWindowMats.push(sbGoldGlowMat);
 
-  // 9a. Two-Tier Carved Granite & Obsidian Courtyard Plinth + Front Steps
+  // 9a. Deep-seated Two-Tier Carved Granite & Obsidian Courtyard Plinth + Front Steps
   const sbPlinthLower = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(5.26, 0.36, 1.88)),
+    trackGeo(new THREE.BoxGeometry(5.32, 0.82, 1.94)),
     graniteMat
   );
-  sbPlinthLower.position.set(0, 0.04, 0);
+  sbPlinthLower.position.set(0, -0.19, 0);
   sbPlinthLower.castShadow = quality.enableShadows;
   sbPlinthLower.receiveShadow = quality.enableShadows;
   studyBoardGroup.add(sbPlinthLower);

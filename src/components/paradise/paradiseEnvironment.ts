@@ -308,27 +308,27 @@ export class ParadiseEnvironmentEngine {
   // Zero-GC pre-allocated palette stops (avoid pink filters; natural golden sunlight vs scotopic Purkinje blue night)
   private readonly cNightZenith = new THREE.Color(0x060c1a);
   private readonly cEveningZenith = new THREE.Color(0x162447);
-  private readonly cDawnZenith = new THREE.Color(0x274574);
-  private readonly cDayZenith = new THREE.Color(0x1d4f94);
-  private readonly cDuskZenith = new THREE.Color(0x233864);
+  private readonly cDawnZenith = new THREE.Color(0x28487a);
+  private readonly cDayZenith = new THREE.Color(0x1b549d);
+  private readonly cDuskZenith = new THREE.Color(0x243b6b);
 
   private readonly cNightHorizon = new THREE.Color(0x111e38);
   private readonly cEveningHorizon = new THREE.Color(0x364368);
-  private readonly cDawnHorizon = new THREE.Color(0xdf976c);
-  private readonly cDayHorizon = new THREE.Color(0x8cb8dc);
-  private readonly cDuskHorizon = new THREE.Color(0xd57b4e);
+  private readonly cDawnHorizon = new THREE.Color(0xe59d70);
+  private readonly cDayHorizon = new THREE.Color(0x9bc4e2);
+  private readonly cDuskHorizon = new THREE.Color(0xdc7e4f);
 
   private readonly cOvercastSky = new THREE.Color(0x667686);
   private readonly cOvercastNight = new THREE.Color(0x0d1422);
   private readonly cStormTmp = new THREE.Color();
 
-  private readonly cSunDay = new THREE.Color(0xfff5de);
-  private readonly cSunLow = new THREE.Color(0xff9a58);
+  private readonly cSunDay = new THREE.Color(0xfff3d8);
+  private readonly cSunLow = new THREE.Color(0xff9b56);
   private readonly cSunTmp = new THREE.Color();
-  private readonly cMoon = new THREE.Color(0xa6c4ee);
+  private readonly cMoon = new THREE.Color(0xa8c6f0);
 
-  private readonly cGroundDay = new THREE.Color(0x34462c);
-  private readonly cGroundDusk = new THREE.Color(0x2b2824);
+  private readonly cGroundDay = new THREE.Color(0x3c5231);
+  private readonly cGroundDusk = new THREE.Color(0x312c26);
   private readonly cGroundNight = new THREE.Color(0x0c131d);
 
   constructor(initialTime = 0.44, initialWeather: WeatherKind = 'clear') {

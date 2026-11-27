@@ -49,14 +49,14 @@ interface FlightWaypoint {
  * Scenic 3D garden flight waypoints over blossoms, meadows, and foreground talk perch.
  */
 const FLIGHT_WAYPOINTS: ReadonlyArray<FlightWaypoint> = [
-  { x: -10.8, z: 5.6, hoverHeight: 0.72, canPerch: true }, // 0: rest house blossom perch
-  { x: -6.8, z: 6.8, hoverHeight: 1.55 },                  // 1: west flower meadow
-  { x: -3.2, z: 7.4, hoverHeight: 1.38, canPerch: true },  // 2: south blossom bank
-  { x: -1.1, z: 9.8, hoverHeight: 1.48 },                  // 3: foreground talk spot facing camera
-  { x: 1.6, z: 10.6, hoverHeight: 1.68 },                  // 4: sunny foreground garden arc
-  { x: 5.4, z: 9.2, hoverHeight: 1.42, canPerch: true },   // 5: east floral terrace
-  { x: 8.6, z: 7.4, hoverHeight: 1.78 },                   // 6: east overlook breeze
-  { x: 2.2, z: 4.8, hoverHeight: 1.95 },                   // 7: lotus lakeside breeze
+  { x: 0.0, z: -10.4, hoverHeight: 1.05, canPerch: true }, // 0: North Library lakeside blossom perch
+  { x: -7.4, z: 7.6, hoverHeight: 1.55 },                  // 1: West Wing flower meadow
+  { x: -3.2, z: 8.6, hoverHeight: 1.38, canPerch: true },  // 2: South blossom bank
+  { x: -0.9, z: 11.4, hoverHeight: 1.48 },                 // 3: Foreground talk spot facing camera
+  { x: 1.6, z: 11.8, hoverHeight: 1.68 },                  // 4: Sunny foreground garden arc
+  { x: 7.4, z: 7.6, hoverHeight: 1.42, canPerch: true },   // 5: East Wing floral terrace
+  { x: 8.8, z: -2.6, hoverHeight: 1.78 },                  // 6: East lakeside sakura breeze
+  { x: 2.2, z: 3.4, hoverHeight: 1.95 },                   // 7: Lotus lakeside breeze
 ];
 
 const REST_WP_IDX = 0;
