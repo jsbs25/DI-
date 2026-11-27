@@ -470,11 +470,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   useEffect(() => {
     const onOpenHud = () => { setHudOpen(true); setFullscreenChat(true); };
     const onCloseHud = () => { setHudOpen(false); setFullscreenChat(false); };
+    const onStartVoice = () => { setHudOpen(true); setFullscreenChat(true); void startLiveVoiceSessionRef.current?.(); };
     window.addEventListener('one-open-live-companion', onOpenHud);
     window.addEventListener('one-close-live-companion', onCloseHud);
+    window.addEventListener('one-start-live-voice', onStartVoice);
     return () => {
       window.removeEventListener('one-open-live-companion', onOpenHud);
       window.removeEventListener('one-close-live-companion', onCloseHud);
+      window.removeEventListener('one-start-live-voice', onStartVoice);
     };
   }, []);
 
@@ -490,16 +493,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     // 定制款会员默认用其形象的声音（晓晓 Zephyr / 成成 Puck），仍可在声线设置里改
     return companionEdition?.voiceName || 'Kore';
   });
-
-  // 切换伙伴（奶团/胖达/晓晓/成成）时，实时对话声音跟着换成该伙伴的声音
-  const lastEditionIdRef = useRef<string | null>(companionEdition?.id ?? null);
-  useEffect(() => {
-    const id = companionEdition?.id ?? null;
-    if (id && id !== lastEditionIdRef.current) {
-      lastEditionIdRef.current = id;
-      if (companionEdition?.voiceName) setVoiceName(companionEdition.voiceName);
-    }
-  }, [companionEdition]);
 
   const [textInput, setTextInput] = useState('');
   const [isSendingText, setIsSendingText] = useState(false);
@@ -524,6 +517,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const emotionIntensityRef = useRef<number>(0.65);
   emotionIntensityRef.current = emotionIntensity;
   const voiceActiveRef = useRef(false);
+  const startLiveVoiceSessionRef = useRef<(() => Promise<void>) | null>(null);
   voiceActiveRef.current = voiceActive;
   const mutedOutputRef = useRef(false);
   const bargeInAudioGuardUntilRef = useRef(0);
@@ -2053,6 +2047,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     stopAllOutputImmediately,
     stopVoiceSession,
   ]);
+  startLiveVoiceSessionRef.current = startLiveVoiceSession;
 
   // Sample real-time input/output audio energy for HUD waveform bars
   useEffect(() => {
