@@ -484,12 +484,17 @@ export interface IceProbeResult {
   summary: string;
 }
 
+// 服务器未下发 iceServers 时的本地兜底：STUN + 公开免费 TURN（Metered Open Relay 公开演示凭据，
+// 非私密密钥），保证严格 NAT / 运营商网络下也能中继接通。服务器下发了列表时以服务器为准。
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.qq.com:3478' },
   { urls: 'stun:stun.miwifi.com:3478' },
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
 ];
 
 export async function probeIceConnectivity(
@@ -1369,7 +1374,8 @@ export class WebRTCCallSession implements ICallMediaSession {
   private iceTransportPolicy: RTCIceTransportPolicy = 'all';
   private iceRestartTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private lastIceRestartAt = new Map<string, number>();
-  private bitrateTier: BitrateTier = 'ultra';
+  // 起步用 high 而非 ultra：弱网下避免开局满码率卡顿，网络好时由 goodNetStreak 自动升回 ultra
+  private bitrateTier: BitrateTier = 'high';
   private badNetStreak = 0;
   private goodNetStreak = 0;
   private videoQuality: CallVideoQuality = getPreferredVideoQuality();
@@ -1382,6 +1388,7 @@ export class WebRTCCallSession implements ICallMediaSession {
   private prevPacketsLost = 0;
   private lastConnectedPollAt = 0;
   private deviceChangeHandler: (() => void) | null = null;
+  private onlineHandler: (() => void) | null = null;
 
   getState() { return this.state; }
 
@@ -2002,8 +2009,11 @@ export class WebRTCCallSession implements ICallMediaSession {
       } else if (moderateLoss) {
         this.badNetStreak += 1;
         this.goodNetStreak = 0;
-        if (this.badNetStreak >= 2 && (this.bitrateTier === 'ultra' || this.bitrateTier === 'high')) {
-          this.bitrateTier = 'medium';
+        // 持续中度丢包时逐档下调（ultra→high→medium→low），避免停在 medium 档继续卡顿；
+        // 每降一档清零计数，丢包不止就继续降，网络恢复后由 goodNetStreak 逐档升回
+        if (this.badNetStreak >= 2 && this.bitrateTier !== 'low') {
+          this.bitrateTier = this.bitrateTier === 'ultra' ? 'high' : this.bitrateTier === 'high' ? 'medium' : 'low';
+          this.badNetStreak = 0;
           void this.applyVideoBitrateCap(this.bitrateTier);
         }
       } else {
@@ -2086,7 +2096,8 @@ export class WebRTCCallSession implements ICallMediaSession {
     const baseFps = this.screenShareEnabled ? 24 : this.videoQuality === 'sd480' ? 24 : Math.max(preset.fps, this.targetFps);
 
     const tierScale = tier === 'ultra' ? 1 : tier === 'high' ? 0.72 : tier === 'medium' ? 0.46 : 0.24;
-    const videoBitrate = Math.max(220_000, Math.round(baseMaxBitrate * tierScale));
+    // low 档把视频码率下限再压低，给音频留足带宽，弱网下先保声音不断、画面降清不卡
+    const videoBitrate = Math.max(tier === 'low' ? 150_000 : 220_000, Math.round(baseMaxBitrate * tierScale));
     const videoFps = tier === 'low' ? 18 : tier === 'medium' ? Math.min(24, baseFps) : tier === 'high' ? Math.min(28, baseFps) : baseFps;
     const scaleDown = this.screenShareEnabled
       ? (tier === 'low' ? 1.5 : 1)
@@ -2142,7 +2153,7 @@ export class WebRTCCallSession implements ICallMediaSession {
 
   async setVideoQuality(quality: CallVideoQuality) {
     this.videoQuality = quality;
-    this.bitrateTier = 'ultra';
+    this.bitrateTier = 'high';
     this.badNetStreak = 0;
     this.goodNetStreak = 0;
     setPreferredVideoQuality(quality);
@@ -2203,7 +2214,7 @@ export class WebRTCCallSession implements ICallMediaSession {
     this.webrtcBytesReceived = 0;
     this.nextRelayPlayTime = 0;
     this.iceTransportPolicy = opts.iceTransportPolicy || 'all';
-    this.bitrateTier = 'ultra';
+    this.bitrateTier = 'high';
     this.badNetStreak = 0;
     this.goodNetStreak = 0;
     this.videoQuality = opts.initialVideoQuality || getPreferredVideoQuality();
@@ -2243,6 +2254,26 @@ export class WebRTCCallSession implements ICallMediaSession {
       this.deviceChangeHandler = () => { void this.refreshDeviceLists(); };
       navigator.mediaDevices.addEventListener?.('devicechange', this.deviceChangeHandler);
     }
+
+    // 网络切换（WiFi↔流量）恢复时立刻对未连通的 peer 做 ICE restart，
+    // 不等 disconnected 状态慢慢触发，尽量缩短断线重连的空窗
+    this.onlineHandler = () => {
+      if (this.disposed) return;
+      const selfId = this.opts?.selfUserId || '';
+      for (const [peerId, entry] of this.peers.entries()) {
+        const st = entry.pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') continue;
+        const last = this.lastIceRestartAt.get(peerId) || 0;
+        if (Date.now() - last < 5000) continue;
+        this.lastIceRestartAt.set(peerId, Date.now());
+        if (!(selfId < peerId)) {
+          void this.createAndSendOffer(peerId, entry, true);
+        } else {
+          try { void this.opts?.sendSignal?.(peerId, { type: 'ready', reset: true }); } catch {}
+        }
+      }
+    };
+    if (typeof window !== 'undefined') window.addEventListener('online', this.onlineHandler);
 
     this.mediaReady = true;
     this.emit({ phase: this.usingRelay ? 'connected' : 'connecting' });
@@ -2652,6 +2683,10 @@ export class WebRTCCallSession implements ICallMediaSession {
     if (this.deviceChangeHandler && typeof navigator !== 'undefined' && navigator.mediaDevices) {
       navigator.mediaDevices.removeEventListener?.('devicechange', this.deviceChangeHandler);
       this.deviceChangeHandler = null;
+    }
+    if (this.onlineHandler && typeof window !== 'undefined') {
+      window.removeEventListener('online', this.onlineHandler);
+      this.onlineHandler = null;
     }
     for (const t of this.iceRestartTimers.values()) clearTimeout(t);
     this.iceRestartTimers.clear();

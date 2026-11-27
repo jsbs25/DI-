@@ -296,6 +296,20 @@ export function getWebRtcIceServers(): RTCIceServer[] {
       ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL } : {}),
     });
   }
+  // 无自有 TURN 配置时追加公开免费 TURN 兜底（Metered Open Relay 公开演示凭据，非私密密钥），
+  // 保证严格 NAT / 运营商网络下普通通话也能中继接通，而不是只能走纯音频兜底或直接失败。
+  // 环境变量配置了 TURN 时优先用自有 TURN，不追加。夫妻通话侧有 hasTurn 去重，不会重复。
+  const hasTurn = list.some((s) => {
+    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    return urls.some((u) => String(u || '').toLowerCase().startsWith('turn'));
+  });
+  if (!hasTurn) {
+    list.push(
+      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+    );
+  }
   return list;
 }
 
