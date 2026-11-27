@@ -1011,6 +1011,7 @@ export default function App() {
           currentUser={currentUser}
           lang={lang}
           integrations={integrations}
+          onRefreshIntegrations={refreshIntegrations}
           onRefreshConversations={refreshConversations}
           onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }}
           directOpenSeq={directOpenSeq}

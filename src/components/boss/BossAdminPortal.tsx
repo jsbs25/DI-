@@ -181,6 +181,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [savingFish, setSavingFish] = useState(false);
   const [openrouterSettings, setOpenrouterSettings] = useState({ apiKey: '', enabled: true, hasApiKey: false });
   const [savingOpenrouter, setSavingOpenrouter] = useState(false);
+  const [googleOAuthSettings, setGoogleOAuthSettings] = useState({ clientId: '', clientSecret: '', hasClientSecret: false, configured: false });
+  const [savingGoogleOAuth, setSavingGoogleOAuth] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
@@ -244,6 +246,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const ores = await fetch('/api/boss/openrouter');
           const odata = await ores.json().catch(() => ({}));
           if (ores.ok && odata?.success && odata.settings) setOpenrouterSettings((prev) => ({ ...prev, enabled: odata.settings.enabled !== false, hasApiKey: Boolean(odata.settings.hasApiKey) }));
+          const gres = await fetch('/api/boss/google-oauth');
+          const gdata = await gres.json().catch(() => ({}));
+          if (gres.ok && gdata?.success && gdata.settings) setGoogleOAuthSettings((prev) => ({ ...prev, clientId: gdata.settings.clientId || '', hasClientSecret: Boolean(gdata.settings.hasClientSecret), configured: Boolean(gdata.settings.configured) }));
         } else if (targetSection === 'users') {
           const res = await fetch('/api/boss/users');
           const data = await res.json();
@@ -371,6 +376,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingOpenrouter(false);
+    }
+  };
+
+  const handleSaveGoogleOAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingGoogleOAuth) return;
+    setSavingGoogleOAuth(true);
+    try {
+      const res = await fetch('/api/boss/google-oauth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: googleOAuthSettings.clientId, clientSecret: googleOAuthSettings.clientSecret }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setGoogleOAuthSettings((prev) => ({ ...prev, clientSecret: '', clientId: data.settings?.clientId || prev.clientId, hasClientSecret: Boolean(data.settings?.hasClientSecret), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('Google 登录设置已保存，绑定按钮已生效。', 'Google sign-in settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingGoogleOAuth(false);
     }
   };
 
@@ -1139,6 +1168,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingOpenrouter} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingOpenrouter ? L('保存中…', 'Saving…') : L('保存免费模型设置', 'Save Free Model Settings')}
+                  </button>
+                </form>
+
+                {/* Google Sign-in Binding */}
+                <form onSubmit={handleSaveGoogleOAuth} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('Google 登录绑定', 'Google Sign-in Binding')}{googleOAuthSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('在 Google Cloud 免费创建 OAuth 客户端（Web 应用），把下面这个回调地址填到「已获授权的重定向 URI」，再把客户端 ID 和密钥填到这里保存，通讯中心的 Google 绑定按钮就会生效。密钥只存在服务器上，不会进代码仓库。', 'Create a free OAuth client (Web application) in Google Cloud, add the redirect URI below, then save the Client ID and Secret here.')}
+                    </p>
+                    <p className={`mt-1 text-xs font-mono break-all ${t.subtext}`}>{typeof window !== 'undefined' ? `${window.location.origin}/api/auth/google/callback` : '/api/auth/google/callback'}</p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('Google 客户端 ID', 'Google Client ID')}</span>
+                      <input type="text" value={googleOAuthSettings.clientId} onChange={(e) => setGoogleOAuthSettings({ ...googleOAuthSettings, clientId: e.target.value })} placeholder="xxxx.apps.googleusercontent.com" className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('Google 客户端密钥', 'Google Client Secret')}{googleOAuthSettings.hasClientSecret ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={googleOAuthSettings.clientSecret} onChange={(e) => setGoogleOAuthSettings({ ...googleOAuthSettings, clientSecret: e.target.value })} placeholder="GOCSPX-..." className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingGoogleOAuth} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingGoogleOAuth ? L('保存中…', 'Saving…') : L('保存 Google 登录设置', 'Save Google Settings')}
                   </button>
                 </form>
 

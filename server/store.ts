@@ -715,6 +715,8 @@ class DataStore {
   fishVoiceSettings: { apiKey: string; voiceId: string } = { apiKey: '', voiceId: '' };
   // OpenRouter 免费模型配置（Boss 后台填写，存服务器数据文件；环境变量优先）
   openrouterSettings: { apiKey: string; enabled: boolean } = { apiKey: '', enabled: true };
+  // Google 登录/绑定配置（Boss 后台填写，存服务器数据文件；环境变量优先；密钥绝不进代码仓库）
+  googleOAuthSettings: { clientId: string; clientSecret: string } = { clientId: '', clientSecret: '' };
   // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
   paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
 
@@ -854,6 +856,7 @@ class DataStore {
       fixedAccountSettings: this.fixedAccountSettings,
       fishVoiceSettings: this.fishVoiceSettings,
       openrouterSettings: this.openrouterSettings,
+      googleOAuthSettings: this.googleOAuthSettings,
       paySettings: this.paySettings,
       lastSavedAt: new Date().toISOString()
     };
@@ -1008,6 +1011,10 @@ class DataStore {
       const ors = (data as any).openrouterSettings;
       if (ors && typeof ors === 'object') {
         this.openrouterSettings = { apiKey: String(ors.apiKey || ''), enabled: ors.enabled !== false };
+      }
+      const gos = (data as any).googleOAuthSettings;
+      if (gos && typeof gos === 'object') {
+        this.googleOAuthSettings = { clientId: String(gos.clientId || ''), clientSecret: String(gos.clientSecret || '') };
       }
       const ps = (data as any).paySettings;
       if (ps && typeof ps === 'object') {
@@ -1793,6 +1800,31 @@ class DataStore {
     this.openrouterSettings = next;
     this.persist();
     return this.getOpenrouterSettingsMasked();
+  }
+
+  googleOAuthConfig() {
+    return {
+      clientId: (process.env.GOOGLE_CLIENT_ID || '').trim() || this.googleOAuthSettings.clientId.trim(),
+      clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim() || this.googleOAuthSettings.clientSecret.trim(),
+    };
+  }
+
+  getGoogleOAuthSettingsMasked() {
+    const cfg = this.googleOAuthConfig();
+    return {
+      clientId: cfg.clientId,
+      hasClientSecret: Boolean(cfg.clientSecret),
+      configured: Boolean(cfg.clientId && cfg.clientSecret),
+    };
+  }
+
+  setGoogleOAuthSettings(partial: Partial<{ clientId: string; clientSecret: string }>) {
+    const next = { ...this.googleOAuthSettings };
+    if (typeof partial.clientId === 'string' && partial.clientId.trim()) next.clientId = partial.clientId.trim().slice(0, 256);
+    if (typeof partial.clientSecret === 'string' && partial.clientSecret.trim()) next.clientSecret = partial.clientSecret.trim().slice(0, 256);
+    this.googleOAuthSettings = next;
+    this.persist();
+    return this.getGoogleOAuthSettingsMasked();
   }
 
   setFishVoiceSettings(partial: Partial<{ apiKey: string; voiceId: string }>) {

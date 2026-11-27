@@ -306,6 +306,7 @@ interface GlobalMessengerProps {
   currentUser: User | null;
   lang: Language;
   integrations?: ChannelIntegration[];
+  onRefreshIntegrations?: () => Promise<void> | void;
   onRefreshConversations?: () => Promise<void> | void;
   onUserUpdate?: (user: User) => void;
   directOpenSeq?: number;
@@ -329,6 +330,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   currentUser,
   lang,
   integrations = [],
+  onRefreshIntegrations,
   onRefreshConversations,
   onUserUpdate,
   directOpenSeq = 0,
@@ -2686,6 +2688,31 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
   const connectGoogle = () => { window.location.href = '/api/auth/google/start'; };
   const connectWechat = () => { window.location.href = '/api/auth/wechat/start'; };
+  const unlinkGoogle = async () => {
+    const doUnlink = async (currentPassword?: string) => {
+      try {
+        return await api('/api/auth/unlink', { method: 'POST', body: JSON.stringify({ provider: 'google', ...(currentPassword ? { currentPassword } : {}) }) });
+      } catch (e: any) {
+        return e?.data || { success: false, error: e?.message || 'Request failed' };
+      }
+    };
+    try {
+      let d = await doUnlink();
+      if (!d?.success && /password/i.test(String(d?.error || ''))) {
+        const pw = window.prompt(lang === 'zh' ? '解绑需要输入当前密码验证：' : 'Enter your current password to unlink:') || '';
+        if (!pw) return;
+        d = await doUnlink(pw);
+      }
+      if (d?.success) {
+        if (d.user) onUserUpdate?.(d.user);
+        await onRefreshIntegrations?.();
+      } else {
+        window.alert(d?.error || (lang === 'zh' ? '解绑失败，请重试。' : 'Unlink failed, please retry.'));
+      }
+    } catch {
+      window.alert(lang === 'zh' ? '网络错误，解绑失败。' : 'Network error, unlink failed.');
+    }
+  };
 
   if (!authed) {
     return (
@@ -2827,7 +2854,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {integrations.map(it => (
                 <div key={it.id} className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/50 p-2 text-[11px]">
                   <div className="flex items-center justify-between gap-2"><span className="font-medium text-[var(--color-one-text)]">{it.name}</span>
-                    {it.id==='google' ? <button onClick={connectGoogle} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-sky-500 text-white cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'Google':'未配置'}</button>
+                    {it.id==='google' ? (it.linked ? <span className="inline-flex items-center gap-1.5"><span className="px-2.5 py-1 rounded-lg font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">{it.linkedLabel ? `${it.linkedLabel} · ` : ''}已绑定</span><button onClick={() => void unlinkGoogle()} className="px-2.5 py-1 rounded-lg font-medium bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)] cursor-pointer">解绑</button></span> : <button onClick={connectGoogle} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-sky-500 text-white cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'绑定 Google':'未配置'}</button>)
                     : it.id==='wechat' ? <button onClick={connectWechat} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-sky-500 text-white cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'微信登录':'未配置'}</button>
                     : <span className="text-[11px] text-[var(--color-one-text-dim)]">{it.status}</span>}
                   </div>
