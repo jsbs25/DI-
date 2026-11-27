@@ -331,10 +331,19 @@ function isValidSmtpHost(host: string): boolean {
   return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(lower);
 }
 
+// Boss 后台保存的邮件凭据（存服务器数据文件）；环境变量优先，未设置时用这里的值
+let mailCredentialsOverride: { user: string; pass: string } | null = null;
+
+export function setMailCredentialsOverride(creds: { user?: string; pass?: string } | null): void {
+  const user = String(creds?.user || '').trim();
+  const pass = String(creds?.pass || '').trim();
+  mailCredentialsOverride = user || pass ? { user, pass } : null;
+}
+
 function resolveSmtpConfig(): ResolvedSmtpConfig | null {
-  const rawUser = sanitizeHeaderValue(process.env.SMTP_USER || '');
+  const rawUser = sanitizeHeaderValue(process.env.SMTP_USER || mailCredentialsOverride?.user || '');
   const user = isPlaceholderSecret(rawUser) ? '' : rawUser;
-  const rawPassEnv = String(process.env.SMTP_PASS || '').trim();
+  const rawPassEnv = String(process.env.SMTP_PASS || mailCredentialsOverride?.pass || '').trim();
   const rawPass = isPlaceholderSecret(rawPassEnv) ? '' : rawPassEnv;
   const rawHost = sanitizeHeaderValue(process.env.SMTP_HOST || '');
   // Ignore single-char/placeholder SMTP_HOST values (e.g. "x") so auto-detection from SMTP_USER still works

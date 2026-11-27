@@ -717,6 +717,8 @@ class DataStore {
   openrouterSettings: { apiKey: string; enabled: boolean } = { apiKey: '', enabled: true };
   // Google 登录/绑定配置（Boss 后台填写，存服务器数据文件；环境变量优先；密钥绝不进代码仓库）
   googleOAuthSettings: { clientId: string; clientSecret: string } = { clientId: '', clientSecret: '' };
+  // 邮件验证码发送配置（Boss 后台填写 QQ邮箱/Gmail 授权码，存服务器数据文件；环境变量优先；授权码绝不进代码仓库）
+  mailSettings: { smtpUser: string; smtpPass: string } = { smtpUser: '', smtpPass: '' };
   // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
   paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
 
@@ -857,6 +859,7 @@ class DataStore {
       fishVoiceSettings: this.fishVoiceSettings,
       openrouterSettings: this.openrouterSettings,
       googleOAuthSettings: this.googleOAuthSettings,
+      mailSettings: this.mailSettings,
       paySettings: this.paySettings,
       lastSavedAt: new Date().toISOString()
     };
@@ -1015,6 +1018,10 @@ class DataStore {
       const gos = (data as any).googleOAuthSettings;
       if (gos && typeof gos === 'object') {
         this.googleOAuthSettings = { clientId: String(gos.clientId || ''), clientSecret: String(gos.clientSecret || '') };
+      }
+      const ms = (data as any).mailSettings;
+      if (ms && typeof ms === 'object') {
+        this.mailSettings = { smtpUser: String(ms.smtpUser || ''), smtpPass: String(ms.smtpPass || '') };
       }
       const ps = (data as any).paySettings;
       if (ps && typeof ps === 'object') {
@@ -1825,6 +1832,47 @@ class DataStore {
     this.googleOAuthSettings = next;
     this.persist();
     return this.getGoogleOAuthSettingsMasked();
+  }
+
+  mailConfig() {
+    return {
+      smtpUser: (process.env.SMTP_USER || '').trim() || this.mailSettings.smtpUser.trim(),
+      smtpPass: (process.env.SMTP_PASS || '').trim() || this.mailSettings.smtpPass.trim(),
+    };
+  }
+
+  getMailSettingsMasked() {
+    const cfg = this.mailConfig();
+    return {
+      smtpUser: cfg.smtpUser,
+      hasSmtpPass: Boolean(cfg.smtpPass),
+      configured: Boolean(cfg.smtpUser && cfg.smtpPass),
+    };
+  }
+
+  setMailSettings(partial: Partial<{ smtpUser: string; smtpPass: string }>) {
+    const next = { ...this.mailSettings };
+    if (typeof partial.smtpUser === 'string' && partial.smtpUser.trim()) next.smtpUser = partial.smtpUser.trim().slice(0, 256);
+    if (typeof partial.smtpPass === 'string' && partial.smtpPass.trim()) next.smtpPass = partial.smtpPass.trim().slice(0, 256);
+    this.mailSettings = next;
+    this.persist();
+    return this.getMailSettingsMasked();
+  }
+
+  // 邮箱验证码登录：只允许已绑定并验证过邮箱的账号（账号仍由钥匙码开通，邮箱只是登录方式）
+  loginWithVerifiedEmail(email: string): { user: User; token: string } {
+    const e = email.trim().toLowerCase();
+    const user = this.findUserByEmail(e);
+    if (!user) throw new Error('EMAIL_NOT_BOUND');
+    if (!(user as any).emailVerified) throw new Error('EMAIL_NOT_VERIFIED');
+    if (!this.canLoginAccount(user)) throw new Error('Account is not available.');
+    const exp = (user as any).accessExpiresAt;
+    if (exp && exp !== PERMANENT_EXPIRES_AT && Date.parse(exp) <= Date.now()) throw new Error('ACCESS_EXPIRED');
+    const token = crypto.randomBytes(32).toString('hex');
+    this.sessions.set(token, user.id);
+    user.isOnline = true; (user as any).lastActiveAt = new Date().toISOString();
+    this.currentUser = user; this.saveToDisk();
+    return { user, token };
   }
 
   setFishVoiceSettings(partial: Partial<{ apiKey: string; voiceId: string }>) {

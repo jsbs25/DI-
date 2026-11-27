@@ -183,6 +183,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [savingOpenrouter, setSavingOpenrouter] = useState(false);
   const [googleOAuthSettings, setGoogleOAuthSettings] = useState({ clientId: '', clientSecret: '', hasClientSecret: false, configured: false });
   const [savingGoogleOAuth, setSavingGoogleOAuth] = useState(false);
+  const [mailSettings, setMailSettings] = useState({ smtpUser: '', smtpPass: '', hasSmtpPass: false, configured: false });
+  const [savingMailSettings, setSavingMailSettings] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
@@ -249,6 +251,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const gres = await fetch('/api/boss/google-oauth');
           const gdata = await gres.json().catch(() => ({}));
           if (gres.ok && gdata?.success && gdata.settings) setGoogleOAuthSettings((prev) => ({ ...prev, clientId: gdata.settings.clientId || '', hasClientSecret: Boolean(gdata.settings.hasClientSecret), configured: Boolean(gdata.settings.configured) }));
+          const mres = await fetch('/api/boss/mail-settings');
+          const mdata = await mres.json().catch(() => ({}));
+          if (mres.ok && mdata?.success && mdata.settings) setMailSettings((prev) => ({ ...prev, smtpUser: mdata.settings.smtpUser || '', hasSmtpPass: Boolean(mdata.settings.hasSmtpPass), configured: Boolean(mdata.settings.configured) }));
         } else if (targetSection === 'users') {
           const res = await fetch('/api/boss/users');
           const data = await res.json();
@@ -400,6 +405,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingGoogleOAuth(false);
+    }
+  };
+
+  const handleSaveMailSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingMailSettings) return;
+    setSavingMailSettings(true);
+    try {
+      const res = await fetch('/api/boss/mail-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ smtpUser: mailSettings.smtpUser, smtpPass: mailSettings.smtpPass }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setMailSettings((prev) => ({ ...prev, smtpPass: '', smtpUser: data.settings?.smtpUser || prev.smtpUser, hasSmtpPass: Boolean(data.settings?.hasSmtpPass), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('邮件验证码设置已保存，邮箱验证码登录已生效。', 'Mail settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingMailSettings(false);
     }
   };
 
@@ -1192,6 +1221,29 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingGoogleOAuth} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingGoogleOAuth ? L('保存中…', 'Saving…') : L('保存 Google 登录设置', 'Save Google Settings')}
+                  </button>
+                </form>
+
+                {/* Email Verification Code Settings */}
+                <form onSubmit={handleSaveMailSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('邮件验证码（邮箱验证码登录）', 'Email Verification Codes')}{mailSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('用你的 QQ 邮箱或 Gmail 发验证码：在邮箱设置里开启 SMTP 并生成「授权码」，把邮箱和授权码填到这里保存，登录页的「邮箱验证码登录」就会生效。授权码只存在服务器上，不会进代码仓库。', 'Use your QQ Mail or Gmail to send codes: enable SMTP in mail settings, generate an app password / authorization code, and save it here.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('发件邮箱', 'Sender Email')}</span>
+                      <input type="text" value={mailSettings.smtpUser} onChange={(e) => setMailSettings({ ...mailSettings, smtpUser: e.target.value })} placeholder="xxxx@qq.com" className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('授权码', 'Authorization Code')}{mailSettings.hasSmtpPass ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={mailSettings.smtpPass} onChange={(e) => setMailSettings({ ...mailSettings, smtpPass: e.target.value })} placeholder={L('邮箱设置里生成的授权码', 'App password from mail settings')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingMailSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingMailSettings ? L('保存中…', 'Saving…') : L('保存邮件验证码设置', 'Save Mail Settings')}
                   </button>
                 </form>
 
