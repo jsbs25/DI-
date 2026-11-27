@@ -72,7 +72,10 @@ export type PartnerDeliveryKind =
   | 'chat-accept'
   | 'chat-decline'
   | 'chat-msg'
-  | 'chat-end';
+  | 'chat-end'
+  | 'voice-offer'
+  | 'voice-answer'
+  | 'voice-end';
 
 // 夫妻聊天会话状态：邀请→同意→双方直接聊天→任一方结束
 const coupleChatSession = { active: false, invitedBy: '', startedAt: 0 };
@@ -87,6 +90,8 @@ export type PartnerDelivery = {
   kind: PartnerDeliveryKind;
   // call/message 的出声文本；share-result 的结果说明
   text?: string;
+  // voice-offer/voice-answer 的 WebRTC SDP（JSON 字符串）
+  signal?: string;
   bookId?: string;
   bookTitle?: string;
   songTitle?: string;
@@ -101,6 +106,7 @@ let deliverySeq = 0;
 
 function deliveryTtlMs(kind: PartnerDeliveryKind): number {
   // 叫人/聊天邀请要趁热；分享类可以等对方上线再送达
+  if (kind.startsWith('voice-')) return 90_000;
   if (kind === 'call' || kind === 'share-result' || kind.startsWith('chat-')) return 3 * 60_000;
   return 30 * 60_000;
 }
@@ -116,6 +122,7 @@ export function sendPartnerDelivery(
   input: {
     kind?: unknown;
     text?: unknown;
+    signal?: unknown;
     bookId?: unknown;
     bookTitle?: unknown;
     songTitle?: unknown;
@@ -141,7 +148,10 @@ export function sendPartnerDelivery(
     kindRaw === 'chat-accept' ||
     kindRaw === 'chat-decline' ||
     kindRaw === 'chat-msg' ||
-    kindRaw === 'chat-end'
+    kindRaw === 'chat-end' ||
+    kindRaw === 'voice-offer' ||
+    kindRaw === 'voice-answer' ||
+    kindRaw === 'voice-end'
       ? kindRaw
       : 'call';
   const senderLabel = from === FIXED_MEMBER_1 ? '老公' : '老婆';
@@ -177,7 +187,10 @@ export function sendPartnerDelivery(
               ? '现在不方便，先不聊啦'
               : kind === 'chat-end'
                 ? '聊天结束啦'
-                : undefined),
+                : kind === 'voice-offer'
+                  ? `你${senderLabel}想跟你语音聊天`
+                  : undefined),
+    signal: cleanStr(input?.signal, 12000),
     bookId: cleanStr(input?.bookId, 120),
     bookTitle: cleanStr(input?.bookTitle, 120),
     songTitle: cleanStr(input?.songTitle, 120),

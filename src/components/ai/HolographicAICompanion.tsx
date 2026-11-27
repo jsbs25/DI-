@@ -60,8 +60,12 @@ interface PartnerDelivery {
     | 'chat-accept'
     | 'chat-decline'
     | 'chat-msg'
-    | 'chat-end';
+    | 'chat-end'
+    | 'voice-offer'
+    | 'voice-answer'
+    | 'voice-end';
   text?: string;
+  signal?: string;
   bookId?: string;
   bookTitle?: string;
   songTitle?: string;
@@ -2313,6 +2317,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         endCoupleChatRef.current(false);
         return;
       }
+      if (d.kind === 'voice-offer') {
+        const line = isZh ? `你${senderLabel}想跟你语音聊天，去 AI 中心接听吧。` : `Your ${d.from === '00001' ? 'husband' : 'wife'} wants a voice call — answer in the AI centre.`;
+        announcePartnerLine(line);
+        showPartnerNotice(line, 60000);
+        return;
+      }
+      if (d.kind === 'voice-answer' || d.kind === 'voice-end') {
+        // 语音信令由 AI 中心的夫妻聊天面板处理，这里只转发不处理
+        return;
+      }
       // 分享类：出声询问是否接受
       const question = isZh
         ? d.kind === 'chat-invite'
@@ -2369,7 +2383,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         const data = await res.json();
         if (stopped) return;
         const deliveries = Array.isArray(data?.deliveries) ? data.deliveries : [];
-        for (const d of deliveries) handlePartnerDeliveryRef.current(d as PartnerDelivery);
+        for (const d of deliveries) {
+          handlePartnerDeliveryRef.current(d as PartnerDelivery);
+          // 聊天/语音类同步给 AI 中心的夫妻聊天面板（它自己按 id 去重）
+          const k = (d as PartnerDelivery)?.kind;
+          if (typeof k === 'string' && (k.startsWith('chat-') || k.startsWith('voice-'))) {
+            window.dispatchEvent(new CustomEvent('one-partner-delivery', { detail: d }));
+          }
+        }
       } catch {}
     };
     void pull();
