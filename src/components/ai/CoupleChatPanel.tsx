@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Phone, PhoneOff, Send } from 'lucide-react';
+import { Mic, MicOff, Phone, PhoneOff, Send, Video, VideoOff } from 'lucide-react';
 import { apiUrl } from '../../apiBase.ts';
+import { getCoupleLocalPreviewStream, getCoupleRemoteStream, useCoupleVoiceCall } from './coupleVoiceCall.ts';
 
 // 夫妻聊天（AI 中心主界面）：文字直聊 + 像打电话一样的双向语音通话
-// 仅固定账号 00001（老公）/ 00002（老婆）之间，走 /api/partner 传话通道
-// 语音信令：WebRTC 非 trickle 模式，ICE 收集完后把完整 SDP 通过 voice-offer/voice-answer 送达
+// 仅固定账号 00001（老公）/ 00002（老婆）之间，文字走 /api/partner 传话通道。
+// 语音通话走 coupleVoiceCall 全局引擎（状态式信令 /api/partner/call/*），
+// 与悬浮伙伴的全局弹框共用同一份状态：在任何页面都能原地接听/挂断，
+// 不必跳回 AI 中心。
 
 interface PartnerDeliveryLike {
   id: string;
   from: string;
   kind: string;
   text?: string;
-  signal?: string;
   createdAt?: number;
 }
 
@@ -21,38 +23,13 @@ interface ChatMsg {
   text: string;
 }
 
-type CallPhase = 'idle' | 'calling' | 'ringing' | 'connecting' | 'connected';
-
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun.qq.com:3478' },
-  { urls: 'stun:stun.miwifi.com:3478' },
-];
-
-function waitIceComplete(pc: RTCPeerConnection, timeoutMs = 3000): Promise<void> {
-  return new Promise((resolve) => {
-    if (pc.iceGatheringState === 'complete') return resolve();
-    const timer = window.setTimeout(() => {
-      pc.removeEventListener('icegatheringstatechange', onChange);
-      resolve();
-    }, timeoutMs);
-    const onChange = () => {
-      if (pc.iceGatheringState === 'complete') {
-        window.clearTimeout(timer);
-        pc.removeEventListener('icegatheringstatechange', onChange);
-        resolve();
-      }
-    };
-    pc.addEventListener('icegatheringstatechange', onChange);
-  });
-}
-
 export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }> = ({ memberNumber, isZh }) => {
   const mn = (memberNumber || '').trim();
   const isCouple = mn === '00001' || mn === '00002';
   const partnerLabel = mn === '00001' ? '老婆' : '老公';
+
+  const voice = useCoupleVoiceCall(mn);
+  const callPhase = voice.phase;
 
   const [chatActive, setChatActive] = useState(false);
   const [inviteSent, setInviteSent] = useState(false);
@@ -60,134 +37,31 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState('');
-  const [callPhase, setCallPhase] = useState<CallPhase>('idle');
-  const [muted, setMuted] = useState(false);
-  const [callSeconds, setCallSeconds] = useState(0);
 
   const seenIdsRef = useRef<Set<string>>(new Set());
-  const pcRef = useRef<RTCPeerConnection | null>(null);
-  const localStreamRef = useRef<MediaStream | null>(null);
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const pendingOfferRef = useRef<RTCSessionDescriptionInit | null>(null);
-  const callPhaseRef = useRef<CallPhase>('idle');
-  callPhaseRef.current = callPhase;
-  const chatActiveRef = useRef(false);
-  chatActiveRef.current = chatActive;
   const listRef = useRef<HTMLDivElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  // 视频画面挂载：对方画面 + 自己小窗（静音，只看画面不回放声音）
+  useEffect(() => {
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = getCoupleRemoteStream();
+  }, [voice.mediaVersion, voice.remoteVideoOn, callPhase]);
+  useEffect(() => {
+    if (localVideoRef.current) localVideoRef.current.srcObject = getCoupleLocalPreviewStream();
+  }, [voice.mediaVersion, voice.videoOn, callPhase]);
 
   const sendPartner = useCallback(
-    (kind: string, text?: string, signal?: string) => {
+    (kind: string, text?: string) => {
       if (!isCouple) return;
       fetch(apiUrl('/api/partner/send'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ memberNumber: mn, kind, text, signal }),
+        body: JSON.stringify({ memberNumber: mn, kind, text }),
       }).catch(() => {});
     },
     [isCouple, mn]
   );
-
-  const cleanupCall = useCallback(() => {
-    try { pcRef.current?.close(); } catch {}
-    pcRef.current = null;
-    try { localStreamRef.current?.getTracks().forEach((t) => t.stop()); } catch {}
-    localStreamRef.current = null;
-    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
-    pendingOfferRef.current = null;
-    setMuted(false);
-    setCallSeconds(0);
-    setCallPhase('idle');
-  }, []);
-
-  const endVoiceCall = useCallback(
-    (notifyPartner: boolean) => {
-      if (callPhaseRef.current === 'idle') return;
-      if (notifyPartner) sendPartner('voice-end');
-      cleanupCall();
-      setNote(isZh ? '语音通话结束啦。' : 'Voice call ended.');
-    },
-    [cleanupCall, isZh, sendPartner]
-  );
-  const endVoiceCallRef = useRef(endVoiceCall);
-  endVoiceCallRef.current = endVoiceCall;
-
-  const setupPeer = useCallback(async (): Promise<RTCPeerConnection> => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    });
-    localStreamRef.current = stream;
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-    pcRef.current = pc;
-    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-    pc.ontrack = (ev) => {
-      const el = remoteAudioRef.current;
-      if (el && ev.streams[0]) {
-        el.srcObject = ev.streams[0];
-        void el.play().catch(() => {});
-      }
-    };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') setCallPhase('connected');
-      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
-        if (callPhaseRef.current !== 'idle') {
-          cleanupCall();
-          setNote(isZh ? '通话断开啦，可以重新拨一次。' : 'Call disconnected — try again.');
-        }
-      }
-    };
-    return pc;
-  }, [cleanupCall, isZh]);
-
-  const startVoiceCall = useCallback(async () => {
-    if (callPhaseRef.current !== 'idle') return;
-    setNote('');
-    try {
-      const pc = await setupPeer();
-      setCallPhase('calling');
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await waitIceComplete(pc);
-      sendPartner('voice-offer', undefined, JSON.stringify(pc.localDescription));
-      setNote(isZh ? `正在呼叫${partnerLabel}…` : 'Calling…');
-    } catch {
-      cleanupCall();
-      setNote(isZh ? '麦克风没打开，检查一下浏览器权限再试。' : 'Microphone unavailable — check permissions.');
-    }
-  }, [cleanupCall, isZh, partnerLabel, sendPartner, setupPeer]);
-
-  const acceptVoiceCall = useCallback(async () => {
-    const offer = pendingOfferRef.current;
-    if (!offer) return;
-    setNote('');
-    try {
-      const pc = await setupPeer();
-      setCallPhase('connecting');
-      await pc.setRemoteDescription(offer);
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      await waitIceComplete(pc);
-      sendPartner('voice-answer', undefined, JSON.stringify(pc.localDescription));
-      pendingOfferRef.current = null;
-    } catch {
-      cleanupCall();
-      setNote(isZh ? '接听失败，检查一下麦克风权限。' : 'Failed to answer — check microphone.');
-    }
-  }, [cleanupCall, isZh, sendPartner, setupPeer]);
-
-  const declineVoiceCall = useCallback(() => {
-    sendPartner('voice-end');
-    pendingOfferRef.current = null;
-    setCallPhase('idle');
-    setNote(isZh ? '已拒绝通话。' : 'Call declined.');
-  }, [isZh, sendPartner]);
-
-  // 通话计时
-  useEffect(() => {
-    if (callPhase !== 'connected') return;
-    const t = window.setInterval(() => setCallSeconds((s) => s + 1), 1000);
-    return () => window.clearInterval(t);
-  }, [callPhase]);
 
   // 消息列表自动滚到底
   useEffect(() => {
@@ -195,7 +69,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  // 处理对方传来的消息（聊天 + 语音信令）
+  // 处理对方传来的文字聊天消息（语音信令已改走全局引擎，不再经传话通道）
   const handleDelivery = useCallback(
     (d: PartnerDeliveryLike) => {
       if (!d?.id || seenIdsRef.current.has(d.id)) return;
@@ -223,45 +97,16 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
           setIncomingInvite(false);
           setNote(isZh ? '聊天结束啦。' : 'Chat ended.');
           break;
-        case 'voice-offer': {
-          if (callPhaseRef.current !== 'idle') {
-            sendPartner('voice-end');
-            break;
-          }
-          try {
-            pendingOfferRef.current = JSON.parse(d.signal || 'null');
-          } catch {
-            pendingOfferRef.current = null;
-          }
-          if (pendingOfferRef.current) {
-            setCallPhase('ringing');
-            try { navigator.vibrate?.([200, 100, 200, 100, 200]); } catch {}
-          }
-          break;
-        }
-        case 'voice-answer': {
-          const pc = pcRef.current;
-          if (pc && d.signal) {
-            try {
-              void pc.setRemoteDescription(JSON.parse(d.signal)).catch(() => {});
-              setCallPhase('connecting');
-            } catch {}
-          }
-          break;
-        }
-        case 'voice-end':
-          endVoiceCallRef.current(false);
-          break;
         default:
           break;
       }
     },
-    [isZh, partnerLabel, sendPartner]
+    [isZh, partnerLabel]
   );
   const handleDeliveryRef = useRef(handleDelivery);
   handleDeliveryRef.current = handleDelivery;
 
-  // 轮询 + 事件双通道接收（自己取到的非聊天类消息转发给悬浮伙伴处理）
+  // 轮询 + 事件双通道接收文字聊天消息（自己取到的非聊天类消息转发给悬浮伙伴处理）
   useEffect(() => {
     if (!isCouple) return;
     let stopped = false;
@@ -272,13 +117,11 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
         if (stopped) return;
         const deliveries = Array.isArray(data?.deliveries) ? data.deliveries : [];
         for (const d of deliveries as PartnerDeliveryLike[]) {
-          if (typeof d?.kind === 'string' && (d.kind.startsWith('chat-') || d.kind.startsWith('voice-'))) {
+          if (typeof d?.kind === 'string' && d.kind.startsWith('chat-')) {
             handleDeliveryRef.current(d);
-            // 同步给悬浮伙伴（它自己会按 id 去重）
-            window.dispatchEvent(new CustomEvent('one-partner-delivery', { detail: d }));
-          } else {
-            window.dispatchEvent(new CustomEvent('one-partner-delivery', { detail: d }));
           }
+          // 同步给悬浮伙伴（它自己会按 id 去重）
+          window.dispatchEvent(new CustomEvent('one-partner-delivery', { detail: d }));
         }
       } catch {}
     };
@@ -293,13 +136,6 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
     };
   }, [isCouple, mn]);
 
-  // 离开 AI 中心时挂断
-  useEffect(() => {
-    return () => {
-      if (callPhaseRef.current !== 'idle') endVoiceCallRef.current(true);
-    };
-  }, []);
-
   if (!isCouple) return null;
 
   const sendChatMsg = () => {
@@ -310,8 +146,9 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
     setDraft('');
   };
 
-  const mm = String(Math.floor(callSeconds / 60)).padStart(2, '0');
-  const ss = String(callSeconds % 60).padStart(2, '0');
+  const mm = String(Math.floor(voice.seconds / 60)).padStart(2, '0');
+  const ss = String(voice.seconds % 60).padStart(2, '0');
+  const shownNote = voice.note || note;
 
   return (
     <div className="mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5">
@@ -329,9 +166,29 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
           </span>
         </div>
 
-        {note && <div className="mb-2 text-[12px] text-[#6b7280]">{note}</div>}
+        {shownNote && <div className="mb-2 text-[12px] text-[#6b7280]">{shownNote}</div>}
 
-        {/* 来电 */}
+        {/* 视频画面：对方大窗 + 自己小窗（静音预览） */}
+        {callPhase !== 'idle' && callPhase !== 'ringing' && (voice.videoOn || voice.remoteVideoOn) && (
+          <div className="relative mb-2 overflow-hidden rounded-2xl bg-black aspect-[4/3]">
+            {voice.remoteVideoOn ? (
+              <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+            ) : (
+              <video ref={localVideoRef} autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />
+            )}
+            {voice.remoteVideoOn && voice.videoOn && (
+              <video
+                ref={localVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="absolute bottom-2 right-2 aspect-[3/4] w-[72px] -scale-x-100 rounded-xl border border-white/40 object-cover shadow"
+              />
+            )}
+          </div>
+        )}
+
+        {/* 来电（全局弹框也会同时出现，这里接听也一样原地接通） */}
         {callPhase === 'ringing' && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2.5 ring-1 ring-pink-200">
             <span className="text-[13px] font-medium text-[#111827]">
@@ -340,14 +197,14 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
             <span className="flex gap-2">
               <button
                 type="button"
-                onClick={() => void acceptVoiceCall()}
+                onClick={() => void voice.answerCall()}
                 className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1.5 text-[12px] font-medium text-white cursor-pointer"
               >
                 <Phone className="h-3.5 w-3.5" /> {isZh ? '接听' : 'Answer'}
               </button>
               <button
                 type="button"
-                onClick={declineVoiceCall}
+                onClick={voice.declineCall}
                 className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-3 py-1.5 text-[12px] font-medium text-white cursor-pointer"
               >
                 <PhoneOff className="h-3.5 w-3.5" /> {isZh ? '拒绝' : 'Decline'}
@@ -450,30 +307,43 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
             </button>
           )}
           {callPhase === 'idle' ? (
-            <button
-              type="button"
-              onClick={() => void startVoiceCall()}
-              className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1.5 text-[12px] font-medium text-white cursor-pointer"
-            >
-              <Phone className="h-3.5 w-3.5" /> {isZh ? '语音通话' : 'Voice call'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void voice.startCall(false)}
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1.5 text-[12px] font-medium text-white cursor-pointer"
+              >
+                <Phone className="h-3.5 w-3.5" /> {isZh ? '语音通话' : 'Voice call'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void voice.startCall(true)}
+                className="inline-flex items-center gap-1 rounded-full bg-sky-500 px-3 py-1.5 text-[12px] font-medium text-white cursor-pointer"
+              >
+                <Video className="h-3.5 w-3.5" /> {isZh ? '视频通话' : 'Video call'}
+              </button>
+            </>
           ) : callPhase !== 'ringing' ? (
             <>
               <button
                 type="button"
-                onClick={() => {
-                  const next = !muted;
-                  setMuted(next);
-                  localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !next));
-                }}
+                onClick={() => void voice.toggleCamera()}
                 className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#111827] ring-1 ring-black/[0.06] cursor-pointer"
               >
-                {muted ? <MicOff className="h-3.5 w-3.5 text-rose-500" /> : <Mic className="h-3.5 w-3.5" />}
-                {muted ? (isZh ? '取消静音' : 'Unmute') : isZh ? '静音' : 'Mute'}
+                {voice.videoOn ? <VideoOff className="h-3.5 w-3.5 text-rose-500" /> : <Video className="h-3.5 w-3.5" />}
+                {voice.videoOn ? (isZh ? '关视频' : 'Camera off') : isZh ? '开视频' : 'Camera on'}
               </button>
               <button
                 type="button"
-                onClick={() => endVoiceCall(true)}
+                onClick={voice.toggleMute}
+                className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#111827] ring-1 ring-black/[0.06] cursor-pointer"
+              >
+                {voice.muted ? <MicOff className="h-3.5 w-3.5 text-rose-500" /> : <Mic className="h-3.5 w-3.5" />}
+                {voice.muted ? (isZh ? '取消静音' : 'Unmute') : isZh ? '静音' : 'Mute'}
+              </button>
+              <button
+                type="button"
+                onClick={voice.hangup}
                 className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-3 py-1.5 text-[12px] font-medium text-white cursor-pointer"
               >
                 <PhoneOff className="h-3.5 w-3.5" /> {isZh ? '挂断' : 'Hang up'}
@@ -502,7 +372,6 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
           )}
         </div>
       </div>
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
     </div>
   );
 };

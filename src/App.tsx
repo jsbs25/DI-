@@ -16,6 +16,7 @@ import { AuthModal } from './components/auth/AuthModal.tsx';
 import { OnboardingModal } from './components/auth/OnboardingModal.tsx';
 import { AccountSecurityModal } from './components/auth/AccountSecurityModal.tsx';
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
+import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
 import { ShieldCheck, Sparkles, Loader2, MessageCircle, X } from 'lucide-react';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
@@ -1163,6 +1164,9 @@ export default function App() {
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} />
       {currentUser && <AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} />}
       {currentUser && <OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} />}
+
+      {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示） */}
+      <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />
 
       <HolographicAICompanion
         lang={lang}
