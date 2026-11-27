@@ -609,14 +609,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             {isZh ? '返回庭院' : 'Back'}
           </button>
         )}
-        <span className="overflow-hidden rounded-full bg-white shadow-[0_10px_28px_rgba(3,10,24,0.45)] ring-2 ring-white/90">
+        <button
+          type="button"
+          onClick={() => {
+            window.dispatchEvent(new Event('one-open-live-companion'));
+            window.dispatchEvent(new Event('one-start-live-voice'));
+          }}
+          className="overflow-hidden rounded-full bg-white shadow-[0_10px_28px_rgba(3,10,24,0.45)] ring-2 ring-white/90 cursor-pointer transition active:scale-[0.97]"
+          aria-label={isZh ? '点我开始实时语音对话' : 'Tap to start live voice chat'}
+          title={isZh ? '点我开始实时语音对话' : 'Tap to start live voice chat'}
+        >
           <CompanionAvatar
             edition={hubCompanionEdition}
             size={190}
             phase={isSpeaking ? 'speaking' : isListening ? 'listening' : isLoading ? 'thinking' : 'idle'}
             behavior={isLoading ? 'studying' : 'normal'}
           />
-        </span>
+        </button>
         <div className="mt-2 text-[15px] font-semibold text-[var(--color-one-text)]">
           {isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn}
           <span className="ml-2 text-[12px] font-normal text-[var(--color-one-text-muted)]">
