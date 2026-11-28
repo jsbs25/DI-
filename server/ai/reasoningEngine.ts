@@ -87,6 +87,7 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'open_book_action',
 'browser_and_search',
 'open_browser',
+'close_browser',
 'control_appearance',
 'generate_image',
 'make_video',

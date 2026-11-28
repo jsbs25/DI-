@@ -199,6 +199,7 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   open_book_action: '打开书',
   browser_and_search: '小浏览器搜索',
   open_browser: '打开小浏览器',
+  close_browser: '关闭小浏览器',
   control_appearance: '调整外观',
   generate_image: '生成图片',
   make_video: '做短视频',

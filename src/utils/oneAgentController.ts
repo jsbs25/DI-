@@ -56,6 +56,7 @@ export type OneAgentAction =
   | { type: 'navigate_tab'; tab: string; reply: string }
   | { type: 'search_movies'; query: string; reply: string }
   | { type: 'browser_search'; query: string; reply: string }
+  | { type: 'close_browser'; reply: string }
   | { type: 'fly_to'; lat: number; lng: number; place: string; reply: string }
   | { type: 'set_theme'; theme: 'dark' | 'light'; reply: string }
   | { type: 'set_language'; lang: Language; reply: string }
@@ -555,9 +556,31 @@ export async function executeGeminiToolCall(
       const label = typeof args.label === 'string' ? args.label.trim() : '';
       if (/^https?:\/\//i.test(url)) {
         window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url, label } }));
+        (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
         return { ok: true, summary: isZh ? `已打开浏览器：${label || url}` : `Browser: ${label || url}`, response: { ok: true, url } };
       }
       return { ok: false, summary: isZh ? '网址不对' : 'Bad URL', response: { ok: false } };
+    }
+
+    case 'close_browser': {
+      // 真关闭：派发 eo-close-browser，AI 中心全屏与悬浮伙伴都接住关掉小浏览器（连同视频）。
+      // 开关状态由打开/关闭处维护的全局标记判断，没开着就如实回执，不许假装关了。
+      const w = window as unknown as { __eoMiniBrowserOpen?: boolean };
+      const wasOpen = w.__eoMiniBrowserOpen === true;
+      window.dispatchEvent(new CustomEvent('eo-close-browser'));
+      w.__eoMiniBrowserOpen = false;
+      if (wasOpen) {
+        return {
+          ok: true,
+          summary: isZh ? '好，浏览器关了' : 'Browser closed',
+          response: { ok: true, closedMiniBrowser: true },
+        };
+      }
+      return {
+        ok: true,
+        summary: isZh ? '小浏览器本来就没开着' : 'The mini browser was not open',
+        response: { ok: true, closedMiniBrowser: false, wasOpen: false, note: '小浏览器本来就没开着，如实告诉用户本来就没开着，不许说已经关了' },
+      };
     }
 
     case 'control_youtube': {
@@ -1238,6 +1261,17 @@ export function parseInstantAgentAction(
       reply: isZh
         ? `太棒了，带你去星环影院看 ${query}。`
         : `Awesome! Opening Saturn Cinema for ${query}.`,
+    };
+  }
+
+  if (
+    /(关掉|关闭|关上|关了|关了吧).{0,6}(小)?浏览器|把(小)?浏览器关|浏览器关(掉|了|上|吧)|不用看(了|这个|那个)?(浏览器|页面|视频|网页)|close (the )?browser/i.test(
+      raw
+    )
+  ) {
+    return {
+      type: 'close_browser',
+      reply: isZh ? '好，浏览器关了' : 'Browser closed',
     };
   }
 
