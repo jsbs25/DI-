@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import type { CompanionEdition } from '../ai/companionEditions.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { faceEmotionFromText } from '../ai/companionEmotions.ts';
 import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { getReadingPhrase, useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
@@ -104,6 +105,8 @@ export const ReadingCompanion: React.FC<{
             frameless
             behavior={busy ? 'studying' : 'normal'}
             working={busy}
+            emotion={faceEmotionFromText(bubble ?? '').emotion}
+            emotionIntensity={faceEmotionFromText(bubble ?? '').intensity}
           />
         </button>
         {bubble && !busy && !menuOpen && (

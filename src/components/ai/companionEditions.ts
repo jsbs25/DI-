@@ -147,7 +147,9 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.3,
     frameOriginY: '10%',
-    mouthBox: { cx: 51.4, cy: 37.3, rx: 11.5, ry: 9.5 },
+    // 嘴部形变遮罩（2026-11-28 深查校准）：只罩住嘴，羽化上沿必须在鼻子下方，
+    // 否则形变缩放会把鼻子像素拉偏成「两个鼻子」重影（逐帧量化验证过）
+    mouthBox: { cx: 51.2, cy: 41.2, rx: 8.8, ry: 3.6 },
     faceRig: {
       headCx: 0.50,
       headCy: 0.31,
@@ -239,7 +241,7 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.22,
     frameOriginY: '10%',
-    mouthBox: { cx: 51.6, cy: 38.0, rx: 11, ry: 9 },
+    mouthBox: { cx: 51.4, cy: 40.4, rx: 8.5, ry: 3.8 },
     faceRig: {
       headCx: 0.515,
       headCy: 0.30,
@@ -347,7 +349,7 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.05,
     frameOriginY: '12%',
-    mouthBox: { cx: 49.4, cy: 48.2, rx: 12.5, ry: 8 },
+    mouthBox: { cx: 49.4, cy: 48.4, rx: 10, ry: 6.0 },
     faceRig: {
       headCx: 0.498,
       headCy: 0.39,
@@ -438,7 +440,7 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.28,
     frameOriginY: '10%',
-    mouthBox: { cx: 49.5, cy: 40.2, rx: 12, ry: 8.5 },
+    mouthBox: { cx: 49.6, cy: 41.8, rx: 9.5, ry: 4.6 },
     faceRig: {
       headCx: 0.50,
       headCy: 0.34,
