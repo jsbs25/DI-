@@ -20,8 +20,9 @@ async function main() {
   process.env.EARTH_ONE_AI_MEMORY_DB_FILE = memDbPath;
   process.env.EARTH_ONE_AI_DB_FILE = devDbPath;
   process.env.EARTH_ONE_SKIP_OLLAMA_DETECTION = 'true';
-  delete process.env.ONE_AGENT_MEMORY_ADMIN;
-  delete process.env.ONE_AGENT_DEVELOPER_GITHUB_WRITE;
+  // 开关默认已开（2026-11-28 Boss 下令），关状态用显式 env=0 模拟
+  process.env.ONE_AGENT_MEMORY_ADMIN = '0';
+  process.env.ONE_AGENT_DEVELOPER_GITHUB_WRITE = '0';
   delete process.env.ONE_AI_SEMANTIC_MEMORY;
 
   const { DatabaseSync } = await import('node:sqlite');
@@ -181,7 +182,7 @@ async function main() {
     svcFail.close();
 
     console.log('— GitHub 四重门 —');
-    check(!isGithubWriteEnabled(), 'GitHub 写开关默认关');
+    check(!isGithubWriteEnabled(), 'GitHub 写开关 env=0 时关（回滚路径）');
     const gateOff = await createBranchAndPr(
       { branchName: 'feat/x', files: [{ path: 'a.ts', content: 'x' }], title: 't' },
       { isBoss: true, confirm: true, tokenFn: async () => 'tok_stub' }
@@ -190,6 +191,9 @@ async function main() {
 
     process.env.ONE_AGENT_DEVELOPER_GITHUB_WRITE = '1';
     check(isGithubWriteEnabled(), '环境变量 =1 可开开关');
+    delete process.env.ONE_AGENT_DEVELOPER_GITHUB_WRITE;
+    check(isGithubWriteEnabled(), '未设环境变量时默认开（2026-11-28 Boss 下令）');
+    process.env.ONE_AGENT_DEVELOPER_GITHUB_WRITE = '1';
     const gateConfirm = await createBranchAndPr(
       { branchName: 'feat/x', files: [{ path: 'a.ts', content: 'x' }], title: 't' },
       { isBoss: true, confirm: false, tokenFn: async () => 'tok_stub' }
@@ -232,10 +236,13 @@ async function main() {
     check(happy.ok && happy.prNumber === 7 && happy.committedFiles.includes('scripts/a.ts'), '四门全过 → 建分支+提交+开 PR');
     check(!fetchCalls.some((c) => c.url.includes('/merge')), '全程未调用 merge 接口');
     check(!fetchCalls.some((c) => c.method === 'PUT' && c.url.includes('/git/refs/heads/main')), '全程未写 main 引用');
-    delete process.env.ONE_AGENT_DEVELOPER_GITHUB_WRITE;
+    process.env.ONE_AGENT_DEVELOPER_GITHUB_WRITE = '0';
 
     console.log('— 路由接线（express 冒烟） —');
-    check(!isAgentMemoryAdminEnabled(), '记忆管理开关默认关');
+    delete process.env.ONE_AGENT_MEMORY_ADMIN;
+    check(isAgentMemoryAdminEnabled(), '记忆管理开关未设环境变量时默认开');
+    process.env.ONE_AGENT_MEMORY_ADMIN = '0';
+    check(!isAgentMemoryAdminEnabled(), '记忆管理开关 env=0 时关（回滚路径）');
     const app = express();
     app.use(express.json());
     const memDb2 = new AIMemoryDatabase(memDbPath);
@@ -274,7 +281,7 @@ async function main() {
         body: JSON.stringify({ branchName: 'feat/y', files: [{ path: 'a.ts', content: 'x' }], title: 't', confirm: true }),
       });
       check(g1.status === 403, 'github/pr 开关关时 403（四重门第一门）');
-      delete process.env.ONE_AGENT_MEMORY_ADMIN;
+      process.env.ONE_AGENT_MEMORY_ADMIN = '0';
     } finally {
       server.close();
       admin2.close();

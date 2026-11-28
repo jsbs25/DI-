@@ -131,9 +131,10 @@ export function detectContainerBackend(force = false): ContainerBackendStatus {
   return status;
 }
 
-/** 当前生效后端：显式设 container 且探测可用才走容器，否则进程围栏 */
+/** 当前生效后端：默认优先容器（Boss 2026-11-28 22:42 下令），Docker/镜像未就绪
+ *  时诚实回退进程围栏；env ONE_AGENT_WORKSPACE_BACKEND=process 可强制进程回滚。 */
 export function workspaceBackend(): 'container' | 'process' {
-  if (process.env.ONE_AGENT_WORKSPACE_BACKEND !== 'container') return 'process';
+  if (process.env.ONE_AGENT_WORKSPACE_BACKEND === 'process') return 'process';
   return detectContainerBackend().available ? 'container' : 'process';
 }
 

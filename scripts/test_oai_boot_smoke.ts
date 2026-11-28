@@ -92,7 +92,19 @@ async function bootRound(
 
 async function main() {
   // A) 开关全关：现有行为不变，新路由 404
-  await bootRound('off', 18931, {}, [
+  // 开关默认已开（2026-11-28 Boss 下令），关状态用显式 env=0 模拟
+  await bootRound('off', 18931, {
+    ONE_AGENT_RUNTIME: '0',
+    ONE_AGENT_ORCHESTRATOR: '0',
+    ONE_AGENT_WORKSPACE: '0',
+    ONE_AGENT_WORKSPACE_EXEC: '0',
+    ONE_AGENT_BROWSER: '0',
+    ONE_AGENT_BROWSER_HEADLESS: '0',
+    ONE_AGENT_BROWSER_PLAYWRIGHT: '0',
+    ONE_AGENT_SENTINEL: '0',
+    ONE_AGENT_MEMORY_ADMIN: '0',
+    ONE_AGENT_DEVELOPER_GITHUB_WRITE: '0',
+  }, [
     { path: '/', want: [200], note: '首页 200' },
     { path: '/api/agent-runtime/health', want: [404], note: 'Runtime 关时健康接口 404' },
     { path: '/api/agent-tools/health', want: [200, 401, 404, 503], note: '工具健康接口有响应（关时 404/503 或需登录）' },
@@ -115,6 +127,14 @@ async function main() {
     { path: '/api/agent-memory/status', want: [401, 200], note: '记忆管理接口已注册' },
     { path: '/api/agent-browser/capabilities', want: [401, 200], note: '浏览器能力接口已注册' },
     { path: '/api/agent-workspace/files', want: [401, 200], note: '工作空间接口已注册' },
+  ]);
+
+  // C) 无 env 默认：开关默认开（2026-11-28 Boss 下令），新路由应已注册
+  await bootRound('default', 18933, {}, [
+    { path: '/', want: [200], note: '首页 200' },
+    { path: '/api/agent-runtime/health', want: [401], note: '默认开：Runtime 健康接口已注册（401）' },
+    { path: '/api/agent-workspace/files', want: [401, 200], note: '默认开：工作空间接口已注册' },
+    { path: '/api/agent-browser/capabilities', want: [401, 200], note: '默认开：浏览器能力接口已注册' },
   ]);
 
   console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

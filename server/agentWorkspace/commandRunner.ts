@@ -40,6 +40,7 @@ import {
   sanitizeUserId,
 } from './workspaceService.ts';
 import { runContainerCommand, workspaceBackend } from './containerRunner.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 export interface RunCommandInput {
   cmd: string;
@@ -346,7 +347,7 @@ export async function runCommand(
   userId: string,
   input: RunCommandInput
 ): Promise<RunCommandResult> {
-  if (process.env.ONE_AGENT_WORKSPACE_EXEC !== '1') {
+  if (!isOneAiSwitchOn('ONE_AGENT_WORKSPACE_EXEC')) {
     throw new WorkspaceError('EXEC_DISABLED', 'ONE AI 提示：命令执行未启用。');
   }
   const cmd = String(input?.cmd ?? '');

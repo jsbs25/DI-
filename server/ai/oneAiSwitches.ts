@@ -21,6 +21,12 @@
  *   memoryToken、HTTP 文字请求带 x-memory-token 头；但打开后匿名旧记忆（旧编号）
  *   会与令牌身份断档，是否开启及如何迁移待 Boss 拍板，故仍默认关。）
  *
+ * 2026-11-28 22:42 Boss 再次下令「开关全开」：ONE AUTONOMOUS INTELLIGENCE
+ * 新模块开关（ONE_AGENT_*）默认打开（见下表），各模块改走 isOneAiSwitchOn；
+ * ONE_AGENT_WORKSPACE_BACKEND 默认优先容器（Docker 未就绪诚实回退进程围栏，
+ * env=process 可强制回滚）。例外两项：ONE_AI_SEMANTIC_MEMORY 仍关（同上，
+ * 待 Boss 拍板迁移）；ONE_AGENT_EMERGENCY_STOP 是刹车，默认关=不刹车。
+ *
  * 费用防线不在此列：ONE_AI_ALLOW_PAID 仍为纯环境变量、默认关
  * （quotaAndSecurity.isBossPaidEndpointsEnabled），付费调用必须为 0。
  * 权限边界不变：开开关不授予删除/部署等高风险权限（工具确认门照旧）。
@@ -36,18 +42,24 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_AI_TOOLBOX: true,
   ONE_AI_PERSONA_STATE: true,
   ONE_AI_SEMANTIC_MEMORY: false,
-  // ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：新模块开关全部默认关，
-  // 环境变量设 '1' 才开。各模块内部同样按 env === '1' 判定，与此表一致；
-  // 此表登记供统一查询/回滚。架构见 docs/one-agent/autonomous-intelligence-architecture.md
-  ONE_AGENT_RUNTIME: false,
-  ONE_AGENT_ORCHESTRATOR: false,
-  ONE_AGENT_WORKSPACE: false,
-  ONE_AGENT_WORKSPACE_EXEC: false,
-  ONE_AGENT_BROWSER: false,
-  ONE_AGENT_BROWSER_HEADLESS: false,
-  ONE_AGENT_SENTINEL: false,
-  ONE_AGENT_MEMORY_ADMIN: false,
-  ONE_AGENT_DEVELOPER_GITHUB_WRITE: false,
+  // ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：Boss 2026-11-28 22:42 下令
+  // 「把开关全开了」——新模块开关默认打开，各模块内部改走 isOneAiSwitchOn
+  // 统一判定（env '1' 强开、'0' 强关回滚、未设用下表）。架构见
+  // docs/one-agent/autonomous-intelligence-architecture.md
+  ONE_AGENT_RUNTIME: true,
+  ONE_AGENT_ORCHESTRATOR: true,
+  ONE_AGENT_WORKSPACE: true,
+  ONE_AGENT_WORKSPACE_EXEC: true,
+  ONE_AGENT_BROWSER: true,
+  ONE_AGENT_BROWSER_HEADLESS: true,
+  ONE_AGENT_BROWSER_PLAYWRIGHT: true,
+  ONE_AGENT_SENTINEL: true,
+  ONE_AGENT_MEMORY_ADMIN: true,
+  // GitHub 写流程仍有四重门（Boss 身份 + confirm:true + 已配 token），
+  // 且代码层不存在 merge/推 main/部署路径，开开关不等于无人值守写仓库。
+  ONE_AGENT_DEVELOPER_GITHUB_WRITE: true,
+  // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
+  // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,
 };
 

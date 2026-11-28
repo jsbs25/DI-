@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { extractPageSnapshot, type PageSnapshot } from './snapshot.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 export interface HeadlessCapability {
   available: boolean;
@@ -82,7 +83,7 @@ function findChromiumBinary(): string | undefined {
 }
 
 export function headlessEnabled(): boolean {
-  return process.env.ONE_AGENT_BROWSER_HEADLESS === '1';
+  return isOneAiSwitchOn('ONE_AGENT_BROWSER_HEADLESS');
 }
 
 export function detectHeadless(): HeadlessCapability {

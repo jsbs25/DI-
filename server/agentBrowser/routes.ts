@@ -14,6 +14,7 @@ import type { Express, Request, Response } from 'express';
 import { extractPageSnapshot } from './snapshot.ts';
 import { getAgentBrowserTaskStore, type AgentBrowserTaskStore } from './browserTasks.ts';
 import { detectHeadless, headlessScreenshot } from './headless.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 export interface AgentBrowserRouteDeps {
   getSessionUser: (req: Request) => unknown;
@@ -30,7 +31,7 @@ const BROWSER_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
 export function agentBrowserEnabled(): boolean {
-  return process.env.ONE_AGENT_BROWSER === '1';
+  return isOneAiSwitchOn('ONE_AGENT_BROWSER');
 }
 
 function userIdOf(deps: AgentBrowserRouteDeps, req: Request): string | undefined {

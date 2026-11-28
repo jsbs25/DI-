@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getAgentBrowserTaskStore } from './browserTasks.ts';
 import { confinePath, ensureWorkspace, sanitizeUserId } from '../agentWorkspace/workspaceService.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 export interface PlaywrightCapability {
   available: boolean;
@@ -66,7 +67,7 @@ const MAX_CONCURRENT = 2;
 let runningCount = 0;
 
 export function playwrightEnabled(): boolean {
-  return process.env.ONE_AGENT_BROWSER_PLAYWRIGHT === '1';
+  return isOneAiSwitchOn('ONE_AGENT_BROWSER_PLAYWRIGHT');
 }
 
 type PwModule = typeof import('playwright');
