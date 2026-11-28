@@ -2294,19 +2294,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   ? isZh ? '点击结束实时对话' : 'Tap to end live voice'
                   : isZh ? '点击头像开启实时语音对话' : 'Tap avatar to talk live'
               }
-              className="group relative flex flex-col items-center cursor-pointer focus:outline-none active:scale-[0.97] transition-transform"
+              className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
             >
-              <div
-                className={`relative overflow-hidden rounded-full bg-white transition-all duration-300 ${
-                  liveVoiceActive
-                    ? livePhase === 'speaking' || isSpeaking
-                      ? 'shadow-[0_0_0_4px_rgba(56,189,248,0.35),0_10px_28px_rgba(14,165,233,0.28)] ring-2 ring-sky-400'
-                      : livePhase === 'listening'
-                        ? 'shadow-[0_0_0_4px_rgba(52,211,153,0.35),0_10px_28px_rgba(16,185,129,0.25)] ring-2 ring-emerald-400'
-                        : 'shadow-[0_0_0_4px_rgba(167,139,250,0.32),0_10px_24px_rgba(139,92,246,0.22)] ring-2 ring-violet-400'
-                    : 'shadow-[0_6px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.04] group-hover:scale-[1.03]'
-                }`}
-              >
+              {/* 头像框定版：纯白底单层圆圈，不随状态变色、不发光、不缩放 */}
+              <div className="relative overflow-hidden rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06]">
                 <CompanionAvatar
                   edition={hubCompanionEdition}
                   size={104}
@@ -2319,7 +2310,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           ? 'thinking'
                           : 'idle'
                   }
-                  behavior={isLoading || livePhase === 'thinking' || (workPanel && !workPanel.done) ? 'studying' : 'normal'}
+                  behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
+                  working={Boolean(workPanel && !workPanel.done)}
                   mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                   mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                 />
@@ -2330,8 +2322,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   <span
                     className={`h-2 w-2 rounded-full ${
                       isSpeaking || livePhase === 'speaking'
-                        ? 'bg-sky-500 animate-pulse'
-                        : 'bg-emerald-500 animate-pulse'
+                        ? 'bg-sky-500'
+                        : 'bg-emerald-500'
                     }`}
                   />
                 )}

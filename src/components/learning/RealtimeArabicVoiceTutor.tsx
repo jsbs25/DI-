@@ -2083,19 +2083,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 }}
                 aria-label={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
                 title={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
-                className={`relative flex h-32 w-32 cursor-pointer items-center justify-center rounded-full border transition-all duration-300 active:scale-[0.97] ${
-                  status === 'speaking'
-                    ? 'border-rose-400/70 bg-rose-500/10 shadow-[0_0_40px_-8px_rgba(244,63,94,0.38)]'
-                    : status === 'listening'
-                    ? 'border-sky-400/70 bg-sky-500/10 shadow-[0_0_40px_-8px_rgba(14,165,233,0.38)]'
-                    : 'border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)]/60'
-                }`}
+                className="relative flex h-32 w-32 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]"
               >
                 <CompanionAvatar
                   edition={tutorCompanionEdition}
                   size={104}
                   phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
-                  behavior={status === 'thinking' || status === 'connecting' ? 'studying' : 'normal'}
+                  behavior="normal"
                   mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
                   mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
                 />
