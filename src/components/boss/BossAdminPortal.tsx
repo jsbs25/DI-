@@ -187,6 +187,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [mailSettings, setMailSettings] = useState({ smtpUser: '', smtpPass: '', hasSmtpPass: false, configured: false });
   const [savingMailSettings, setSavingMailSettings] = useState(false);
   const [livekitSettings, setLivekitSettings] = useState({ url: '', apiKey: '', apiSecret: '', hasApiKey: false, hasApiSecret: false, configured: false });
+  const [vpsAgentSettings, setVpsAgentSettings] = useState({ url: '', secret: '', hasSecret: false, configured: false, healthReason: '' });
+  const [savingVpsAgentSettings, setSavingVpsAgentSettings] = useState(false);
   const [savingLivekitSettings, setSavingLivekitSettings] = useState(false);
   const [cloudflareImageSettings, setCloudflareImageSettings] = useState({ apiToken: '', accountId: '', hasApiToken: false, configured: false });
   const [savingCloudflareImageSettings, setSavingCloudflareImageSettings] = useState(false);
@@ -279,6 +281,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const lkres = await fetch('/api/boss/livekit-settings');
           const lkdata = await lkres.json().catch(() => ({}));
           if (lkres.ok && lkdata?.success && lkdata.settings) setLivekitSettings((prev) => ({ ...prev, url: lkdata.settings.url || '', hasApiKey: Boolean(lkdata.settings.hasApiKey), hasApiSecret: Boolean(lkdata.settings.hasApiSecret), configured: Boolean(lkdata.settings.configured) }));
+          const vares = await fetch('/api/boss/vps-agent-settings');
+          const vadata = await vares.json().catch(() => ({}));
+          if (vares.ok && vadata?.success && vadata.settings) setVpsAgentSettings((prev) => ({ ...prev, url: vadata.settings.url || '', hasSecret: Boolean(vadata.settings.hasSecret), configured: Boolean(vadata.settings.configured), healthReason: vadata.settings.health?.reason || '' }));
           const cfres = await fetch('/api/boss/cloudflare-image-settings');
           const cfdata = await cfres.json().catch(() => ({}));
           if (cfres.ok && cfdata?.success && cfdata.settings) setCloudflareImageSettings((prev) => ({ ...prev, accountId: cfdata.settings.accountId || '', hasApiToken: Boolean(cfdata.settings.hasApiToken), configured: Boolean(cfdata.settings.configured) }));
@@ -626,6 +631,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingLivekitSettings(false);
+    }
+  };
+
+  const handleSaveVpsAgentSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingVpsAgentSettings) return;
+    setSavingVpsAgentSettings(true);
+    try {
+      const res = await fetch('/api/boss/vps-agent-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: vpsAgentSettings.url, secret: vpsAgentSettings.secret }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setVpsAgentSettings((prev) => ({ ...prev, secret: '', url: data.settings?.url || prev.url, hasSecret: Boolean(data.settings?.hasSecret), configured: Boolean(data.settings?.configured), healthReason: data.settings?.health?.reason || '' }));
+        flashBanner('ok', L('VPS 容器服务设置已保存。', 'VPS agent settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingVpsAgentSettings(false);
     }
   };
 
@@ -1542,6 +1571,32 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingLivekitSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingLivekitSettings ? L('保存中…', 'Saving…') : L('保存通话服务设置', 'Save LiveKit Settings')}
+                  </button>
+                </form>
+
+                {/* VPS Container Agent Settings */}
+                <form onSubmit={handleSaveVpsAgentSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('VPS 容器服务', 'VPS Container Agent')}{vpsAgentSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('把犹他 VPS 上跑的容器服务接回网站：填 VPS Agent 的地址和密钥后保存即生效（密钥在 VPS 上生成，见操作清单）。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。表单填了以表单为准；表单为空时用服务器环境变量。VPS 没连通时网站自动回退到轻量模式，不会假装容器可用。', 'Connect the container agent running on the Utah VPS. Secrets stay on the server only.')}
+                    </p>
+                    {vpsAgentSettings.healthReason ? (
+                      <p className={`mt-1 text-xs ${t.muted}`}>{L('连通状态：', 'Status: ')}{vpsAgentSettings.healthReason}</p>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('VPS Agent 地址', 'VPS Agent URL')}</span>
+                      <input type="text" value={vpsAgentSettings.url} onChange={(e) => setVpsAgentSettings({ ...vpsAgentSettings, url: e.target.value })} placeholder="http://153.75.84.29:8791" className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('密钥', 'Secret')}{vpsAgentSettings.hasSecret ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={vpsAgentSettings.secret} onChange={(e) => setVpsAgentSettings({ ...vpsAgentSettings, secret: e.target.value })} placeholder={L('VPS 上生成的那串密钥', 'Secret generated on the VPS')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingVpsAgentSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingVpsAgentSettings ? L('保存中…', 'Saving…') : L('保存 VPS 容器服务设置', 'Save VPS Agent Settings')}
                   </button>
                 </form>
 

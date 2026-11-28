@@ -31,6 +31,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeUserId } from './workspaceService.ts';
+import { remoteContainerStatusCached } from './remoteContainerRunner.ts';
 
 const MAX_OUTPUT_BYTES = 256 * 1024;
 const TRUNCATION_NOTE = '\n[ONE AI 提示：输出过长，已截断]';
@@ -131,10 +132,12 @@ export function detectContainerBackend(force = false): ContainerBackendStatus {
   return status;
 }
 
-/** 当前生效后端：默认优先容器（Boss 2026-11-28 22:42 下令），Docker/镜像未就绪
- *  时诚实回退进程围栏；env ONE_AGENT_WORKSPACE_BACKEND=process 可强制进程回滚。 */
-export function workspaceBackend(): 'container' | 'process' {
+/** 当前生效后端：VPS 远程容器健康时优先远程（Boss 2026-11-29 02:09 授权对接），
+ *  其次本机 Docker 容器，未就绪时诚实回退进程围栏；
+ *  env ONE_AGENT_WORKSPACE_BACKEND=process 可强制进程回滚。 */
+export function workspaceBackend(): 'remote' | 'container' | 'process' {
   if (process.env.ONE_AGENT_WORKSPACE_BACKEND === 'process') return 'process';
+  if (remoteContainerStatusCached()?.available) return 'remote';
   return detectContainerBackend().available ? 'container' : 'process';
 }
 
