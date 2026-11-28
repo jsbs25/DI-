@@ -14,6 +14,10 @@ export type AudioEngineEvents = {
 
 type Handler<K extends keyof AudioEngineEvents> = AudioEngineEvents[K];
 
+// ~0.1s of silence, used only to unlock the element inside a user gesture.
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+
 class GlobalAudioEngine {
   private audio: HTMLAudioElement | null = null;
   private listeners = new Map<keyof AudioEngineEvents, Set<Function>>();
@@ -170,9 +174,34 @@ class GlobalAudioEngine {
 
   unlockPlayback() {
     try {
-      // Never call el.play() when no audio source is attached; that triggers DOM NotSupportedError.
-      // Instead ensure the element is initialized and unlock Web AudioContext cleanly.
-      void this.element;
+      const el = this.element;
+      // iOS Safari: an audio element that has never played inside a user
+      // gesture rejects later async play() calls (NotAllowedError). Play a
+      // tiny silent clip right now (inside the gesture) to unlock this
+      // element for the rest of the session, then restore it.
+      if (el && !this.currentSrc && !el.getAttribute('src')) {
+        el.src = SILENT_WAV_DATA_URI;
+        const p = el.play();
+        const restore = () => {
+          try {
+            el.pause();
+            el.removeAttribute('src');
+            el.load();
+          } catch {}
+        };
+        if (p && typeof p.then === 'function') {
+          p.then(restore).catch(restore);
+        } else {
+          restore();
+        }
+      }
+      // Create the AudioContext inside the gesture too, so resume() later works.
+      if (!this.audioCtx && typeof window !== 'undefined') {
+        try {
+          const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+          if (AudioCtx) this.audioCtx = new AudioCtx();
+        } catch {}
+      }
       void this.resumeContext();
     } catch {}
   }
