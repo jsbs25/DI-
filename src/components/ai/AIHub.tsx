@@ -410,6 +410,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // 聊天流里的小浏览器小框：AI 干活时在聊天里能看见它在干什么，点一下才展开完整界面
   const [browserActivity, setBrowserActivity] = useState<{
     kind: string;
+    platform?: string;
     query?: string;
     url?: string;
     videoId?: string;
@@ -420,6 +421,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     duration?: number;
     quality?: string;
     muted?: boolean;
+    loading?: boolean;
   } | null>(null);
   // 聊天小框真画面模式（用户定版 2026-11-28）：有视频在播且工作台没展开时，
   // Dock 本体以 compact 形态贴到聊天流小框槽位上，画面直接在小框里动着播；
@@ -452,15 +454,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const liveMutedRef = useRef(false);
   const liveWsRef = useRef<WebSocket | null>(null);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
-  // Web Audio API 实时音频流口型分析器
-  const hubLipSyncSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionLipSyncSource>>) | null>(null);
-  if (!hubLipSyncSourceRef.current) {
-    hubLipSyncSourceRef.current = createCompanionLipSyncSource(() => liveAudioRef.current?.getLipSyncFrame() ?? null);
-  }
   // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
   const hubVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
   if (!hubVisemeSourceRef.current) {
     hubVisemeSourceRef.current = createCompanionVisemeSource(() => liveAudioRef.current?.getOutputFreqData() ?? null);
+  }
+  // Web Audio API 实时音频流口型分析器
+  const hubLipSyncSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionLipSyncSource>>) | null>(null);
+  if (!hubLipSyncSourceRef.current) {
+    hubLipSyncSourceRef.current = createCompanionLipSyncSource(() => liveAudioRef.current?.getLipSyncFrame() ?? null);
   }
   const liveEngineRef = useRef<'none' | 'gemini-live' | 'fallback'>('none');
   const liveSpeechRecRef = useRef<any>(null);
@@ -745,10 +747,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           ? '正在打开网页…'
           : 'Opening page…';
       emitLiveAction(openLabel);
+      // 不再 2.5 秒无条件清掉：页面加载常要好几秒，清早了状态行就假装没事干。
+      // 真实加载状态由小浏览器上报（browserActivity.loading），这里只留 30 秒防卡死兜底。
       if (activityClearTimerRef.current) window.clearTimeout(activityClearTimerRef.current);
       activityClearTimerRef.current = window.setTimeout(() => {
         if (liveActionLabelRef.current === openLabel) emitLiveAction('');
-      }, 2500);
+      }, 30000);
       setBrowserUrl(nextUrl);
       setBrowserSearchQuery('');
       setBrowserHistory((prev) => {
@@ -921,16 +925,30 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const el = miniBoxRef.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const visible = r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      // 小框本体是 fixed 定位，必须裁剪在聊天滚动区内：占位滚出滚动区上沿时
+      // 不能压到滚动区外面的夫妻聊天面板按钮上（2026-11-28 实测遮挡）
+      const s = chatScrollRef.current?.getBoundingClientRect();
+      let top = r.top;
+      let height = r.height;
+      let visible = r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      if (s) {
+        const iy1 = Math.max(r.top, s.top);
+        const iy2 = Math.min(r.bottom, s.bottom);
+        if (iy2 <= iy1) visible = false;
+        else {
+          top = iy1;
+          height = iy2 - iy1;
+        }
+      }
       setMiniBoxRect((prev) =>
         prev &&
         Math.abs(prev.left - r.left) < 0.5 &&
-        Math.abs(prev.top - r.top) < 0.5 &&
+        Math.abs(prev.top - top) < 0.5 &&
         Math.abs(prev.width - r.width) < 0.5 &&
-        Math.abs(prev.height - r.height) < 0.5 &&
+        Math.abs(prev.height - height) < 0.5 &&
         prev.visible === visible
           ? prev
-          : { left: r.left, top: r.top, width: r.width, height: r.height, visible }
+          : { left: r.left, top, width: r.width, height, visible }
       );
     };
     const schedule = () => {
@@ -1093,15 +1111,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
     // 看视频意图：「我想看伊斯兰的视频」→ 自己搜、自己选第一个直接播，
     // 不停在 YouTube 空搜索页让用户自己输入点选。
+    // 多平台（用户定版 2026-11-28）：说 B站走 B站，说刷短视频走短视频
+    // （YouTube Shorts/B站，站内真播）；Instagram/抖音不让站内嵌，如实给站内可播的短视频。
+    const wantsShorts = /(短视频|刷视频|刷一刷|抖音|快手|instagram|reels|shorts)/i.test(textToSend);
+    const wantsBilibili = /(b站|哔哩哔哩|bilibili)/i.test(textToSend);
     const videoTopic = (() => {
-      if (!/(视频|youtube|油管|电影|电视剧|剧集)/i.test(textToSend)) return '';
-      if (!/(看|播放|放|找|搜|打开)/.test(textToSend)) return '';
+      if (!/(视频|youtube|油管|电影|电视剧|剧集|短视频|b站|哔哩哔哩|bilibili|抖音|快手|instagram|reels|shorts)/i.test(textToSend)) return '';
+      if (!/(看|播放|放|找|搜|打开|刷)/.test(textToSend)) return '';
       const topic = textToSend
-        .replace(/^(帮我|请|麻烦|帮忙|我想|我要|想|要)?\s*(在|去)?\s*(youtube|油管)?\s*(上|里|里面)?\s*(找个|找一个|找|搜个|搜一下|搜|看个|看一个|看|播放|放个|放|打开)?\s*/i, '')
-        .replace(/(的)?(视频|电影|电视剧|剧集)(看看|看一下|吧|呀|啊)?\s*$/i, '')
+        .replace(/^(帮我|请|麻烦|帮忙|我想|我要|想|要)?\s*(在|去)?\s*(youtube|油管|b站|哔哩哔哩|bilibili|抖音|快手|instagram)?\s*(上|里|里面)?\s*(找个|找一个|找|搜个|搜一下|搜|看个|看一个|看|播放|放个|放|打开|刷)?\s*/i, '')
+        .replace(/(的)?(短视频|视频|电影|电视剧|剧集)(看看|看一下|吧|呀|啊)?\s*$/i, '')
         .replace(/^(一下|一个|个|些)\s*/, '')
         .trim();
-      return topic.length >= 2 ? topic.slice(0, 80) : '';
+      if (topic.length >= 2) return topic.slice(0, 80);
+      // 「我想刷短视频」这类没主题的：给个默认主题直接开刷，不让用户再点选
+      return wantsShorts ? (isZh ? '热门短视频' : 'trending shorts') : '';
     })();
     const looksLikeWebTask =
       activeMode === 'research' ||
@@ -1111,7 +1135,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const autoQuery = extractSearchQueryFromText(textToSend);
       const firstStep = videoTopic
         ? isZh
-          ? `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
+          ? wantsShorts && /(抖音|快手|instagram)/i.test(textToSend)
+            ? `抖音/Instagram 不让在站内直接播，我给你刷站内能播的短视频（YouTube Shorts/B站），找到就直接播放…`
+            : `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
           : `Finding a "${videoTopic}" video and playing it…`
         : isZh
           ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…`
@@ -1126,10 +1152,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 不用等用户说「打开浏览器」：查资料类任务直接弹出小浏览器，在里面真实搜索、打开页面
       const urlInText = textToSend.match(/https?:\/\/[^\s"'<>，。]+/i)?.[0];
       autoSearchedQueryRef.current = autoQuery;
-      void navigateMiniBrowser(
-        urlInText || (videoTopic ? `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}` : autoQuery),
-        true
-      );
+      // 按意图选平台：B站→B站搜索入口；刷短视频→带 eo_shorts 的视频搜索入口
+      // （小浏览器按短视频排序，YouTube Shorts+B站站内真播）；其余走多平台自动选。
+      const videoEntryUrl = wantsBilibili
+        ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(videoTopic)}`
+        : `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}${wantsShorts ? '&eo_shorts=1' : ''}`;
+      void navigateMiniBrowser(urlInText || (videoTopic ? videoEntryUrl : autoQuery), true);
     }
 
     // 夫妻定制款打电话快速通道：打字说「给我老婆打电话/打视频」直接真拨号，
@@ -2371,7 +2399,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         ? (isZh ? '正在帮你打开视频…' : 'Opening video…')
         : browserActivity?.kind === 'yt-video' && browserActivity.playerState === 1
           ? (isZh ? '正在播放视频…' : 'Playing video…')
-          : '';
+          : browserActivity?.kind === 'page' && browserActivity.loading
+            ? (isZh ? '正在打开网页…' : 'Opening page…')
+            : '';
   const liveActionText = liveActionLabel || browserActionText;
   // 真干活信号（查资料/打开网页/工具执行中）：只认工具执行动作与查资料工作台，
   // 不含视频播放状态——播视频时伙伴面对用户，不看电脑。
@@ -3001,7 +3031,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] font-medium text-[#111827]">
                             {browserActivity.kind === 'yt-video'
-                              ? browserActivity.title || (isZh ? 'YouTube 视频' : 'YouTube video')
+                              ? browserActivity.title || (browserActivity.platform === 'bilibili' ? (isZh ? 'B站视频' : 'Bilibili video') : isZh ? 'YouTube 视频' : 'YouTube video')
                               : browserActivity.kind === 'yt-search'
                                 ? isZh
                                   ? `正在找「${browserActivity.query || ''}」的视频…`
@@ -3012,7 +3042,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             {browserActivity.kind === 'yt-video'
                               ? browserActivity.playerState === 1
                                 ? isZh
-                                  ? `${browserActivity.muted ? '静音播放中' : '正在播放'} ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
+                                  ? browserActivity.platform === 'bilibili'
+                                    ? '正在播放（B站）'
+                                    : `${browserActivity.muted ? '静音播放中' : '正在播放'} ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
                                   : 'Playing'
                                 : browserActivity.playerState === 2
                                   ? isZh
@@ -3021,9 +3053,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   : isZh
                                     ? '正在打开…'
                                     : 'Opening…'
-                              : isZh
-                                ? '小浏览器工作中'
-                                : 'Mini browser working'}
+                              : browserActivity.loading
+                                ? isZh
+                                  ? '正在打开…'
+                                  : 'Opening…'
+                                : isZh
+                                  ? '小浏览器工作中'
+                                  : 'Mini browser working'}
                             {' · '}
                             {isZh ? '点开看完整画面' : 'Tap to open'}
                           </span>
