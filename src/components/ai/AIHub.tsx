@@ -334,6 +334,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [liveVoiceActive, setLiveVoiceActive] = useState(false);
   const [livePhase, setLivePhase] = useState<'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error'>('idle');
   const [liveStatusNote, setLiveStatusNote] = useState('');
+  // 实时状态行（用户定版 2026-11-28）：显示 AI 当前真正在干什么，由真实事件驱动
+  // （工具调用、调研进度、打开页面、语音状态），不许假轮播文案；干完清空回到聆听/空闲。
+  const [activityLabel, setActivityLabel] = useState('');
+  const [voiceThinking, setVoiceThinking] = useState(false);
+  const voiceThinkTimerRef = useRef<number | null>(null);
+  const activityClearTimerRef = useRef<number | null>(null);
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveEnergy, setLiveEnergy] = useState({ input: 0, output: 0 });
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -409,6 +415,79 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   livePhaseRef.current = livePhase;
   liveMutedRef.current = liveMuted;
   isSpeakingRef.current = isSpeaking;
+
+  // 工具名 → 状态行文案：只写真在执行的动作，执行完清空（诚实原则）
+  const describeToolActivity = useCallback(
+    (name: string, args: Record<string, unknown>): string => {
+      const raw = String(args?.query || args?.url || args?.prompt || '').trim();
+      const short = raw.length > 24 ? `${raw.slice(0, 24)}…` : raw;
+      switch (name) {
+        case 'search_movies':
+          return isZh ? `正在搜影视${short ? `「${short}」` : ''}…` : `Searching titles${short ? ` "${short}"` : ''}…`;
+        case 'browser_and_search':
+          return isZh ? `正在搜索${short ? `「${short}」` : ''}…` : `Searching${short ? ` "${short}"` : ''}…`;
+        case 'open_browser': {
+          const isVideo = /youtube|youtu\.be|bilibili/i.test(String(args?.url || ''));
+          return isZh ? (isVideo ? '正在打开视频…' : '正在打开网页…') : isVideo ? 'Opening video…' : 'Opening page…';
+        }
+        case 'close_browser':
+          return isZh ? '正在关闭小浏览器…' : 'Closing mini browser…';
+        case 'control_youtube':
+          return isZh ? '正在操控视频…' : 'Controlling video…';
+        case 'control_browser':
+          return isZh ? '正在操控小浏览器…' : 'Controlling mini browser…';
+        case 'control_music_player':
+          return isZh ? '正在放音乐…' : 'Playing music…';
+        case 'generate_image':
+          return isZh ? '正在生成图片…' : 'Generating image…';
+        case 'make_video':
+          return isZh ? '正在生成视频…' : 'Making video…';
+        case 'web_research':
+          return isZh ? `正在查资料${short ? `「${short}」` : ''}…` : `Researching${short ? ` "${short}"` : ''}…`;
+        case 'watch_cinema_video':
+          return isZh ? '正在找视频…' : 'Finding video…';
+        case 'open_book_action':
+          return isZh ? '正在打开书…' : 'Opening book…';
+        case 'navigate_to_space':
+          return isZh ? '正在打开页面…' : 'Opening page…';
+        case 'device_action':
+          return isZh ? '正在执行设备操作…' : 'Running device action…';
+        case 'messaging_and_calls':
+          return isZh ? '正在拨号…' : 'Calling…';
+        case 'send_to_partner':
+          return isZh ? '正在给伙伴发消息…' : 'Messaging partner…';
+        case 'check_partner_activity':
+          return isZh ? '正在看伙伴在做什么…' : 'Checking partner activity…';
+        case 'recall_or_save_memory':
+          return isZh ? '正在回忆…' : 'Recalling…';
+        case 'set_companion_avatar':
+          return isZh ? '正在换新形象…' : 'Changing avatar…';
+        case 'social_and_community':
+          return isZh ? '正在处理社区操作…' : 'Working on community…';
+        case 'interact_with_page':
+          return isZh ? '正在操作网页…' : 'Working on the page…';
+        case 'start_language_studio':
+          return isZh ? '正在打开语言中心…' : 'Opening Language Center…';
+        case 'language_rescue_hint':
+          return isZh ? '正在查语言提示…' : 'Looking up language hint…';
+        case 'control_appearance':
+          return isZh ? '正在调整界面…' : 'Adjusting appearance…';
+        case 'control_earth_globe':
+          return isZh ? '正在操作庭院…' : 'Working on the garden…';
+        default:
+          return isZh ? '正在处理…' : 'Working on it…';
+      }
+    },
+    [isZh]
+  );
+
+  const clearVoiceThinking = useCallback(() => {
+    if (voiceThinkTimerRef.current) {
+      window.clearTimeout(voiceThinkTimerRef.current);
+      voiceThinkTimerRef.current = null;
+    }
+    setVoiceThinking(false);
+  }, []);
 
   const [messages, setMessages] = useState<Message[]>(() => {
     const saved = loadAIConversationHistory('earth-one-ai-hub:v1', (value): value is Message =>
@@ -609,6 +688,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     requestAbortRef.current = null;
     setIsLoading(false);
     setStreamingMessageId(null);
+    setActivityLabel('');
   };
 
   // 发图前先压缩：手机原图动不动好几 MB，原样 base64 发过去会超服务端上限被静默丢弃
@@ -665,6 +745,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     }
     if (parsed.url) {
       const nextUrl = parsed.url;
+      // 状态行：真在打开页面/视频时显示，页面交给小浏览器后清掉（不假装还在打开）
+      const openLabel = /youtube|youtu\.be|bilibili/i.test(nextUrl)
+        ? isZh
+          ? '正在打开视频…'
+          : 'Opening video…'
+        : isZh
+          ? '正在打开网页…'
+          : 'Opening page…';
+      setActivityLabel(openLabel);
+      if (activityClearTimerRef.current) window.clearTimeout(activityClearTimerRef.current);
+      activityClearTimerRef.current = window.setTimeout(() => {
+        setActivityLabel((cur) => (cur === openLabel ? '' : cur));
+      }, 2500);
       setBrowserUrl(nextUrl);
       setBrowserSearchQuery('');
       setBrowserHistory((prev) => {
@@ -693,6 +786,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const searchAbort = new AbortController();
       browserSearchAbortRef.current = searchAbort;
       setBrowserSearching(true);
+      const searchLabel = isZh ? `正在搜索「${q.slice(0, 24)}」…` : `Searching "${q.slice(0, 24)}"…`;
+      setActivityLabel(searchLabel);
       try {
         const res = await fetch(
           apiUrl(`/api/browser/search?q=${encodeURIComponent(q)}&lang=${isZh ? 'zh' : 'en'}`),
@@ -714,7 +809,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       } catch {
         if (!searchAbort.signal.aborted) setBrowserSearchResults([]);
       } finally {
-        if (!searchAbort.signal.aborted) setBrowserSearching(false);
+        if (!searchAbort.signal.aborted) {
+          setBrowserSearching(false);
+          setActivityLabel((cur) => (cur === searchLabel ? '' : cur));
+        }
       }
     }
   }, [browserHistoryIdx, isZh]);
@@ -917,17 +1015,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend);
     if (looksLikeWebTask) {
       const autoQuery = extractSearchQueryFromText(textToSend);
+      const firstStep = videoTopic
+        ? isZh
+          ? `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
+          : `Finding a "${videoTopic}" video and playing it…`
+        : isZh
+          ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…`
+          : `Searching "${autoQuery.slice(0, 40)}" in the mini browser…`;
+      setActivityLabel(firstStep);
       setWorkPanel({
         query: (options?.displayText || textToSend).slice(0, 80),
-        steps: [
-          videoTopic
-            ? isZh
-              ? `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
-              : `Finding a "${videoTopic}" video and playing it…`
-            : isZh
-              ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…`
-              : `Searching "${autoQuery.slice(0, 40)}" in the mini browser…`,
-        ],
+        steps: [firstStep],
         results: [],
         done: false,
       });
@@ -1030,9 +1128,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const handleResearchProgress = (p: AIResearchProgress) => {
         // 服务端调研进度实时同步到小浏览器 + 任务流：搜什么、找到什么、打开哪个页面都看得见
         if (p.stage === 'search' && p.query) {
+          const label = isZh ? `正在搜索「${p.query!.slice(0, 40)}」…` : `Searching "${p.query!.slice(0, 40)}"…`;
+          setActivityLabel(label);
           setWorkPanel((prev) => ({
             query: prev?.query || p.query!.slice(0, 80),
-            steps: [...(prev?.steps || []), isZh ? `正在搜索「${p.query!.slice(0, 40)}」…` : `Searching "${p.query!.slice(0, 40)}"…`],
+            steps: [...(prev?.steps || []), label],
             results: prev?.results || [],
             done: false,
           }));
@@ -1044,6 +1144,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             .filter((r) => /^https?:\/\//i.test(r.url));
           if (p.query) setBrowserSearchQuery(p.query);
           setBrowserSearchResults(found);
+          setActivityLabel(isZh ? `找到 ${found.length} 个相关网页，正在打开…` : `Found ${found.length} pages, opening…`);
           setWorkPanel((prev) => ({
             query: prev?.query || (p.query || '').slice(0, 80),
             steps: [...(prev?.steps || []), isZh ? `找到 ${found.length} 个相关网页` : `Found ${found.length} pages`],
@@ -1054,18 +1155,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         }
         if (p.stage === 'open' && p.url) {
           void navigateMiniBrowser(p.url, true);
+          const label = isZh ? `正在打开《${String(p.title || p.url)}》…` : `Opening "${String(p.title || p.url)}"…`;
+          setActivityLabel(label);
           setWorkPanel((prev) => ({
             query: prev?.query || '',
-            steps: [...(prev?.steps || []), isZh ? `正在打开《${String(p.title || p.url)}》…` : `Opening "${String(p.title || p.url)}"…`],
+            steps: [...(prev?.steps || []), label],
             results: prev?.results || [],
             done: false,
           }));
           return;
         }
         if (p.stage === 'read') {
+          const label = isZh ? `已读完《${String(p.title || p.url || '')}》，正在整理结论…` : `Finished reading "${String(p.title || p.url || '')}", preparing the answer…`;
+          setActivityLabel(label);
           setWorkPanel((prev) => ({
             query: prev?.query || '',
-            steps: [...(prev?.steps || []), isZh ? `已读完《${String(p.title || p.url || '')}》，正在整理结论…` : `Finished reading "${String(p.title || p.url || '')}", preparing the answer…`],
+            steps: [...(prev?.steps || []), label],
             results: prev?.results || [],
             done: false,
           }));
@@ -1074,6 +1179,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 里程碑②：自主执行进度（agent_step）并入现有工作台面板展示，旧服务端不发此事件时无影响
       const handleAgentStep = (event: AIAgentStepEvent) => {
         if (!event.label) return;
+        // 状态行跟服务端真实执行步走；finished 时由流结束统一清空
+        if (event.status !== 'finished') setActivityLabel(event.label);
         setWorkPanel((prev) => ({
           query: prev?.query || textToSend.slice(0, 80),
           steps: [...(prev?.steps || []), event.label],
@@ -1238,6 +1345,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       requestAbortRef.current = null;
       setIsLoading(false);
       setStreamingMessageId(null);
+      setActivityLabel('');
       if (!options?.forceSpeak) {
         setTimeout(() => inputRef.current?.focus(), 80);
       }
@@ -1332,6 +1440,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setLivePhase('idle');
     livePhaseRef.current = 'idle';
     setLiveStatusNote('');
+    setActivityLabel('');
+    clearVoiceThinking();
     setLiveEnergy({ input: 0, output: 0 });
     liveInputMsgIdRef.current = null;
     liveOutputMsgIdRef.current = null;
@@ -1378,7 +1488,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     } catch {}
     setIsSpeaking(false);
     isSpeakingRef.current = false;
-  }, []);
+  }, [clearVoiceThinking]);
 
   // 夫妻通话一旦激活（自己拨出或接听对方来电），实时语音立刻让出麦克风/扬声器，
   // 避免 AI 的声音漏进通话、通话声音被 AI 麦克风收走造成回声。
@@ -1677,6 +1787,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
       if (msg.type === 'audio' && typeof msg.data === 'string') {
         if (Date.now() < liveBargeGuardUntilRef.current) return;
+        clearVoiceThinking();
         if (!liveMutedRef.current) {
           audioClient.setAssistantOutputting(true);
           audioClient.enqueuePcm24k(msg.data);
@@ -1692,6 +1803,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
       if (msg.type === 'interrupted') {
         liveBargeGuardUntilRef.current = 0;
+        clearVoiceThinking();
         stopLiveAiOutput(false);
         return;
       }
@@ -1713,6 +1825,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (livePhaseRef.current === 'speaking' || audioClient.isPlayingOutput() || Date.now() < liveSuppressUntilRef.current) {
           return;
         }
+        // 用户说完后、模型还没出声前，状态行显示「思考中…」（由真实转写事件触发，出声即清）
+        if (voiceThinkTimerRef.current) window.clearTimeout(voiceThinkTimerRef.current);
+        voiceThinkTimerRef.current = window.setTimeout(() => {
+          if (liveActiveRef.current && livePhaseRef.current === 'listening' && !isSpeakingRef.current) {
+            setVoiceThinking(true);
+          }
+        }, 1100);
         liveOutputMsgIdRef.current = null;
         const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         setMessages((prev) => {
@@ -1730,6 +1849,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       if (msg.type === 'output_transcript' && typeof msg.text === 'string') {
         const piece = stripAiTags(msg.text, false);
         if (!piece.trim()) return;
+        clearVoiceThinking();
         liveInputMsgIdRef.current = null;
         const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         setMessages((prev) => {
@@ -1801,9 +1921,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             if (/^https?:\/\//i.test(String(msg.url || ''))) {
               void navigateMiniBrowser(String(msg.url), true);
             }
+            const label = isZh ? `正在联网搜索「${q}」…` : `Searching "${q}"…`;
+            setActivityLabel(label);
             setWorkPanel({
               query: q,
-              steps: [isZh ? `正在联网搜索「${q}」…` : `Searching "${q}"…`],
+              steps: [label],
               results: [],
               done: false,
             });
@@ -1821,6 +1943,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 setBrowserSearchResults(found);
               }
             }
+            if (msg.step === 'results' && Array.isArray(msg.results)) {
+              setActivityLabel(isZh ? `找到 ${msg.results.length} 个相关网页，正在打开…` : `Found ${msg.results.length} pages, opening…`);
+            } else if (msg.step === 'open') {
+              setActivityLabel(isZh ? `正在打开《${String(msg.title || msg.url || '')}》…` : `Opening "${String(msg.title || msg.url || '')}"…`);
+            } else if (msg.step === 'read') {
+              setActivityLabel(isZh ? '阅读完成，正在整理结论…' : 'Finished reading, preparing summary…');
+            }
             setWorkPanel((prev) => {
               const base = prev || { query: '', steps: [], results: [], done: false };
               const steps = [...base.steps];
@@ -1837,6 +1966,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               return { ...base, steps, results };
             });
           } else {
+            setActivityLabel('');
             setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
           }
           return;
@@ -1844,10 +1974,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
 
       if (msg.type === 'tool_call' && Array.isArray(msg.calls)) {
+        clearVoiceThinking();
         void (async () => {
         const responses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
         for (const call of msg.calls) {
           const args = call.args || {};
+          // 状态行：真在执行哪个工具就显示哪个，执行完清空
+          setActivityLabel(describeToolActivity(String(call.name || ''), args as Record<string, unknown>));
           if (call.name === 'search_movies') {
             const query = String(args.query || '').trim();
             let movies: import('../../types/index.ts').MovieCardItem[] = [];
@@ -1944,11 +2077,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (ws.readyState === WebSocket.OPEN && responses.length > 0) {
           ws.send(JSON.stringify({ type: 'tool_response', responses }));
         }
+        setActivityLabel('');
         })();
         return;
       }
 
       if (msg.type === 'turn_complete') {
+        clearVoiceThinking();
         liveInputMsgIdRef.current = null;
         liveOutputMsgIdRef.current = null;
         audioClient.setAssistantOutputting(false);
@@ -1998,7 +2133,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         startHubSpeechFallback();
       }
     };
-  }, [hubCompanionEdition.name, isZh, lang, sessionId, startHubSpeechFallback, stopHubLiveVoice, stopLiveAiOutput]);
+  }, [hubCompanionEdition.name, isZh, lang, sessionId, startHubSpeechFallback, stopHubLiveVoice, stopLiveAiOutput, describeToolActivity, clearVoiceThinking]);
 
   const toggleHubLiveVoice = useCallback(() => {
     if (liveActiveRef.current) {
@@ -2345,7 +2480,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           : 'idle'
                   }
                   behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
-                  working={Boolean(workPanel && !workPanel.done)}
+                  working={Boolean(workPanel && !workPanel.done) || Boolean(activityLabel)}
                   mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                   mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                 />
@@ -2364,6 +2499,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 <span>{companionDisplayName}</span>
               </span>
             </button>
+
+            {/* 实时状态行（非语音时）：文字聊天执行工具/打开页面时在这里显示真在干什么 */}
+            {!liveVoiceActive && activityLabel && (
+              <div className="mt-2.5 inline-flex items-center gap-2 rounded-full bg-[#f4f4f6] px-3 py-1 text-[11px] font-medium text-[#4b5563] ring-1 ring-black/[0.04]">
+                <WorkingDots className="text-[#0284c7]" />
+                <span>{activityLabel}</span>
+              </div>
+            )}
 
             {/* Minimal Live Voice Controls (only shown while actively in a voice call) */}
             {liveVoiceActive && (
@@ -2384,12 +2527,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   })}
                 </div>
                 <span className="text-[11px] font-medium">
-                  {liveStatusNote ||
-                    (isSpeaking || livePhase === 'speaking'
-                      ? isZh ? '正在说话' : 'Speaking'
-                      : livePhase === 'connecting'
-                        ? isZh ? '连接中…' : 'Connecting…'
-                        : isZh ? '正在聆听' : 'Listening')}
+                  {activityLabel ||
+                    liveStatusNote ||
+                    (voiceThinking
+                      ? isZh ? '思考中…' : 'Thinking…'
+                      : isSpeaking || livePhase === 'speaking'
+                        ? isZh ? '正在说话' : 'Speaking'
+                        : livePhase === 'connecting'
+                          ? isZh ? '连接中…' : 'Connecting…'
+                          : isZh ? '正在聆听' : 'Listening')}
                 </span>
                 {(isSpeaking || livePhase === 'speaking') && (
                   <button
@@ -2661,16 +2807,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     <div className="inline-flex items-center gap-2 rounded-[22px] bg-[#ebebee] px-4 py-2.5 text-xs text-[#6b7280]">
                       <WorkingDots className="text-[#111827]" />
                       <span>
-                        {workPanel && !workPanel.done
-                          ? workPanel.steps[workPanel.steps.length - 1]
-                          : isZh ? '正在思考…' : 'Thinking…'}
+                        {activityLabel ||
+                          (workPanel && !workPanel.done
+                            ? workPanel.steps[workPanel.steps.length - 1]
+                            : isZh ? '正在思考…' : 'Thinking…')}
                       </span>
                     </div>
                   )}
                   {workPanel && !workPanel.done && streamingMessageId && (
                     <div className="inline-flex items-center gap-2 px-2 py-1 text-xs text-[#6b7280]">
                       <WorkingDots className="text-[#0284c7]" />
-                      <span className="truncate">{workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
+                      <span className="truncate">{activityLabel || workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
                     </div>
                   )}
                   {/* 聊天流小框：AI 用小浏览器干活时在这里能看见它在干什么，点一下才展开完整界面 */}
