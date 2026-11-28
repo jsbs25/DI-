@@ -60,6 +60,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
   const speaking = phase === 'speaking';
+  const speakingRef = useRef(speaking);
+  speakingRef.current = speaking;
   const thinking = phase === 'thinking';
   const connecting = phase === 'connecting';
   const sleeping = activity === 'sleep' && !speaking;
@@ -113,16 +115,32 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       const MOUTH_FRAMES: FaceFrame[] = ['neutral', 'talkSmall', 'talk', 'talkWide'];
       const synthetic = createSyntheticLevelSource();
       let openness = 0;
-      let blinking = false;
+      // 眨眼也走平滑权重（用户定版 2026-11-28：说话时只有嘴动、不许闪）：
+      // 旧版眨眼是整脸硬切（四帧全 0、眨眼帧 1），说话中每几秒闪一下整脸；
+      // 现在眨眼权重 ~70ms 淡入、~90ms 淡出，嘴帧按 (1-眨眼权重) 同步让位。
+      let blinkTarget = 0;
+      let blinkWeight = 0;
       let raf = 0;
       let lastTs = 0;
+      const lastWritten = new Map<FaceFrame, number>();
+      const writeOpacity = (key: FaceFrame, value: number) => {
+        const el = faceImgRefs.current.get(key);
+        if (!el) return;
+        const v = Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000;
+        if (Math.abs((lastWritten.get(key) ?? -1) - v) < 0.003) return;
+        lastWritten.set(key, v);
+        el.style.opacity = String(v);
+      };
       const applyMouth = (weights: [number, number, number, number]) => {
-        MOUTH_FRAMES.forEach((key, i) => {
-          const el = faceImgRefs.current.get(key);
-          if (el) el.style.opacity = String(blinking ? 0 : weights[i]);
-        });
-        const blinkEl = faceImgRefs.current.get('blink');
-        if (blinkEl) blinkEl.style.opacity = blinking ? '1' : '0';
+        // 闭嘴帧恒为不透明底图，张嘴帧只在它上面淡入淡出：旧版四帧权重和为 1、
+        // 全是半透明整脸图叠在白底上，权重一晃边缘就透白闪烁；锚定底图后
+        // 只有嘴部区域在变，其余像素完全静止。
+        const mouth = 1 - blinkWeight;
+        writeOpacity('neutral', 1);
+        writeOpacity('talkSmall', weights[1] * mouth);
+        writeOpacity('talk', weights[2] * mouth);
+        writeOpacity('talkWide', weights[3] * mouth);
+        writeOpacity('blink', blinkWeight);
       };
       const frame = (ts: number) => {
         if (!alive) return;
@@ -133,14 +151,17 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         // NaN = 这条路径没有真实电平（如陪练兜底朗读）：用音节感合成电平，照样连续动
         const level = Number.isNaN(rawLevel) ? synthetic(ts) : rawLevel;
         openness = smoothOpenness(openness, levelToOpenness(level), dt);
+        const bTau = blinkTarget > blinkWeight ? 70 : 90;
+        blinkWeight += (blinkTarget - blinkWeight) * (1 - Math.exp(-Math.max(1, Math.min(100, dt)) / bTau));
+        if (blinkTarget === 0 && blinkWeight < 0.01) blinkWeight = 0;
         applyMouth(mouthFrameWeights(openness));
         raf = window.requestAnimationFrame(frame);
       };
       raf = window.requestAnimationFrame(frame);
       const speakBlink = () => {
         later(() => {
-          blinking = true;
-          later(() => { blinking = false; }, 150);
+          blinkTarget = 1;
+          later(() => { blinkTarget = 0; }, 160);
           speakBlink();
         }, rand(3600, 7200));
       };
@@ -149,6 +170,12 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         alive = false;
         window.cancelAnimationFrame(raf);
         timers.forEach((id) => window.clearTimeout(id));
+        // 退出说话：把直写的 opacity 复位成闭嘴常态，避免残留半透明帧
+        writeOpacity('neutral', 1);
+        writeOpacity('talkSmall', 0);
+        writeOpacity('talk', 0);
+        writeOpacity('talkWide', 0);
+        writeOpacity('blink', 0);
       };
     } else {
       setFace('neutral');
@@ -421,8 +448,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               <img
                 key={key}
                 ref={(el) => {
-                  if (el) faceImgRefs.current.set(key, el);
-                  else faceImgRefs.current.delete(key);
+                  if (el) {
+                    faceImgRefs.current.set(key, el);
+                    // 说话中挂载时先摆好初始透明度，避免四帧全不透明叠一帧闪烁
+                    if (speakingRef.current) el.style.opacity = key === 'neutral' ? '1' : '0';
+                  } else faceImgRefs.current.delete(key);
                 }}
                 src={faceSrc[key]}
                 alt={key === 'neutral' ? edition.name : ''}
@@ -430,7 +460,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 draggable={false}
                 onError={() => setImgFailed(true)}
                 className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                style={{ opacity: face === key ? 1 : 0, ...(speaking ? { transition: 'none' } : {}), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
+                // 说话时 opacity 只归每帧直写管（用户定版 2026-11-28：不许闪）：
+                // 旧版 React 每次重渲染都把 opacity 刷回 face 值、与直写打架，
+                // 语音界面频繁重渲染 → 帧被打回一帧再恢复，整脸闪烁。
+                style={{ ...(speaking ? { transition: 'none' } : { opacity: face === key ? 1 : 0 }), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
             {/* 干活看电脑帧：与面对用户帧交叉淡化切换，不闪、不跳 */}
