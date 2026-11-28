@@ -226,12 +226,16 @@ export class AudioLiveClient {
       // Barge-in thresholds deliberately strict: on phone speakers the AI's own
       // voice leaks into the mic and used to trigger false barge-ins, making the
       // AI hear itself and self-answer. Real close speech is much louder.
-      const softThreshold = Math.max(0.05, this.noiseFloor * 3.5);
-      const instantThreshold = Math.max(0.085, this.noiseFloor * 5);
+      // 自适应：AI 输出越响，漏进麦克风的回声越强，阈值跟着抬高；AI 说得轻时阈值回落，
+      // 轻声打断也能被听见（不再是固定值一刀切）。
+      const outputLeakEstimate = this.getEnergies().output / 3.2;
+      const softThreshold = Math.max(0.05, this.noiseFloor * 3.5, outputLeakEstimate * 0.8);
+      const instantThreshold = Math.max(0.085, this.noiseFloor * 5, outputLeakEstimate * 1.2);
 
       if (assistantPlaying) {
         this.preRollFrames.push(b64);
-        if (this.preRollFrames.length > 3) {
+        // 预滚 6 帧（约 384ms）：打断瞬间把开头音节完整补发，不削首字
+        if (this.preRollFrames.length > 6) {
           this.preRollFrames.shift();
         }
 

@@ -286,8 +286,8 @@ async function generateWithAi(level: ExamLevel): Promise<ExamQuestion[] | null> 
   try {
     const result = await Promise.race([
       aiGateway.generateContent(aiGateway.getChatModelId(), prompt, '你是 ONE AI 的出题模块，只输出 JSON。', undefined, undefined, undefined, { mode: 'language-exam' }),
-      // AI 出题最多等 20 秒，超时立即降级内置题库，不让用户无限转圈
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 20000)),
+      // AI 出题最多等 15 秒，超时立即降级内置题库，不让用户在「正在出卷」干等
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000)),
     ]);
     if (!result?.success || !result.content) return null;
     const match = String(result.content).match(/\{[\s\S]*\}/);
@@ -358,6 +358,37 @@ function textAnswerMatches(userAnswer: string, q: ExamQuestion): boolean {
   return candidates.some((c) => normalizeAnswerText(c) === normUser);
 }
 
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+/** 近似答案：归一化后与任一参考答案编辑相似度 ≥0.8（差一两个字母） */
+function textAnswerNearMiss(userAnswer: string, q: ExamQuestion): boolean {
+  const candidates = [q.answerText || '', ...(q.acceptedAnswers || [])].filter(Boolean);
+  const normUser = normalizeAnswerText(userAnswer);
+  if (!normUser || normUser.length < 3) return false;
+  return candidates.some((c) => {
+    const normC = normalizeAnswerText(c);
+    if (!normC) return false;
+    const dist = editDistance(normUser, normC);
+    const maxLen = Math.max(normUser.length, normC.length);
+    // 短词差一个字母也算近似（4 字母词差 1 个相似度只有 0.75，不能一刀切）
+    return (dist === 1 && maxLen <= 6) || 1 - dist / maxLen >= 0.8;
+  });
+}
+
 async function gradeWritingWithAi(q: ExamQuestion, userAnswer: string): Promise<{ got: number; commentZh: string; correctedAr?: string }> {
   const prompt = [
     '你是大学阿拉伯语老师，批改一道写作题。只输出 JSON：{"score":0,"commentZh":"中文评语","correctedAr":"修改后的阿拉伯语(可选)"}',
@@ -407,6 +438,18 @@ export async function gradeExamPaper(
   };
   const wrong: ExamRecord['wrong'] = [];
   let score = 0;
+  // 写作题 AI 批改并行跑（原来串行等两轮，交卷最长要等一分钟）
+  const writingGrades = new Map<string, { got: number; commentZh?: string; correctedAr?: string }>();
+  const writingQuestions = paper.questions.filter(
+    (q) =>
+      q.type === 'essay' ||
+      (q.type === 'translation' && q.rubricZh && String(answers[q.id] ?? '').trim().length > 0 && !textAnswerMatches(String(answers[q.id] ?? ''), q))
+  );
+  await Promise.all(
+    writingQuestions.map(async (q) => {
+      writingGrades.set(q.id, await gradeWritingWithAi(q, String(answers[q.id] ?? '')));
+    })
+  );
   for (const q of paper.questions) {
     sectionScores[q.section].max += q.points;
     const userAnswer = String(answers[q.id] ?? '');
@@ -415,13 +458,17 @@ export async function gradeExamPaper(
     let correctedAr: string | undefined;
     if (q.type === 'choice' || q.type === 'true_false') {
       got = Number(userAnswer) === q.answerIndex ? q.points : 0;
-    } else if (q.type === 'essay' || (q.type === 'translation' && q.rubricZh && userAnswer.trim().length > 0 && !textAnswerMatches(userAnswer, q))) {
-      const graded = await gradeWritingWithAi(q, userAnswer);
+    } else if (writingGrades.has(q.id)) {
+      const graded = writingGrades.get(q.id)!;
       got = graded.got;
       commentZh = graded.commentZh;
       correctedAr = graded.correctedAr;
-    } else {
-      got = textAnswerMatches(userAnswer, q) ? q.points : 0;
+    } else if (textAnswerMatches(userAnswer, q)) {
+      got = q.points;
+    } else if ((q.type === 'fill' || q.type === 'correction') && textAnswerNearMiss(userAnswer, q)) {
+      // 填空/改错近似答案（差一两个字母）给半分，不一刀切零分
+      got = Math.round(q.points / 2);
+      commentZh = '答案接近标准写法（个别字母有出入），给半分。对照参考答案再看一眼。';
     }
     sectionScores[q.section].got += got;
     score += got;

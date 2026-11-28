@@ -713,12 +713,15 @@ async function generateStructuredJson<T>(opts: {
   const hardTimeoutMs = Math.max(18_000, opts.timeoutMs ?? 24_000);
   const idleTimeoutMs = Math.min(16_000, Math.max(12_000, Math.round(hardTimeoutMs * 0.65)));
 
-  const callGemini = async (model: string): Promise<T | null> => {
+  const callGemini = async (model: string, attemptHardMs?: number): Promise<T | null> => {
     if (!ai) return null;
     if (isModelInCooldown(model) || isGeminiModelInCooldown(model)) {
       sawQuotaError = true;
       return null;
     }
+    // 每次尝试的硬上限：首选模型给短软超时（慢就立刻切下一个，不等满十几秒）
+    const attemptCapMs = Math.min(hardTimeoutMs, attemptHardMs ?? hardTimeoutMs);
+    const attemptIdleMs = Math.min(idleTimeoutMs, Math.max(6000, Math.round(attemptCapMs * 0.8)));
 
     const runOnce = async (includeThinking: boolean): Promise<T | null> => {
       const attemptController = new AbortController();
@@ -727,15 +730,15 @@ async function generateStructuredJson<T>(opts: {
       const resetIdle = () => {
         if (idleHandle) clearTimeout(idleHandle);
         idleHandle = setTimeout(() => {
-          timedOutReason = `Timeout after ${idleTimeoutMs}ms idle`;
+          timedOutReason = `Timeout after ${attemptIdleMs}ms idle`;
           attemptController.abort();
-        }, idleTimeoutMs);
+        }, attemptIdleMs);
       };
       resetIdle();
       const hardHandle = setTimeout(() => {
-        timedOutReason = `Timeout after ${hardTimeoutMs}ms`;
+        timedOutReason = `Timeout after ${attemptCapMs}ms`;
         attemptController.abort();
-      }, hardTimeoutMs);
+      }, attemptCapMs);
 
       try {
         const config: Record<string, any> = {
@@ -766,7 +769,7 @@ async function generateStructuredJson<T>(opts: {
         let fullText = '';
         for await (const chunk of stream) {
           if (attemptController.signal.aborted) {
-            throw new Error(timedOutReason || `Timeout after ${hardTimeoutMs}ms`);
+            throw new Error(timedOutReason || `Timeout after ${attemptCapMs}ms`);
           }
           resetIdle();
           if (chunk.text) {
@@ -915,7 +918,8 @@ async function generateStructuredJson<T>(opts: {
     );
     for (let i = 0; i < geminiCandidates.length; i++) {
       const m = geminiCandidates[i];
-      const result = await callGemini(m);
+      // 首选模型 7 秒软超时：教案卡是实时陪练的辅助，不能让学员等十几秒
+      const result = await callGemini(m, i === 0 ? 7000 : undefined);
       if (result) {
         recordBossModuleAiEvent('language', {
           provider: 'Gemini',
@@ -1888,6 +1892,8 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
 3. translationZh: warm, natural spoken Chinese translation of the friend's reply (never stiff translationese).
 4. Review the learner's utterance sincerely:
    - HEARING TOLERANCE: the learner's words come from speech recognition and may contain homophone slips or accent garbling — infer their true intended meaning from Recent dialogue. Never count recognition garbling as their error and never quote a garbled word back.
+   - STANDARD SCRIPT RULES (CRITICAL for Arabic and other RTL scripts): Write correctedAr in the standard written form (for Arabic: Modern Standard Arabic, standard orthography, correct word spacing — NEVER join words together). Romanization must be ONE consistent style: lowercase with long-vowel macrons (ā ī ū) and standard consonant marks, matching the same words every time.
+   - PRONUNCIATION HONESTY: You only received transcribed TEXT, not the learner's actual audio. NEVER judge or score their pronunciation and never invent pronunciation errors; at most suggest listening to the model audio and repeating.
    - praiseZh: 1 heartfelt, specific human Chinese encouragement praising what the learner actually communicated (never generic canned praise).
    - hasError: true only if there was a REAL grammar, gender, conjugation, or phrasing slip; provide natural correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a gentle friend-like gentleTipZh.
 5. nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically continuous replies the learner can say NEXT to directly answer the friend's reply:

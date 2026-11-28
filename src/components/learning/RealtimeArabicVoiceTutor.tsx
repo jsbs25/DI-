@@ -1333,14 +1333,15 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     (rawDraft: string, delayMs = 200) => {
       if (liveModeRef.current === 'gemini_live' && activeSessionRef.current) return;
       const draft = rawDraft.trim();
-      if (draft.length < 4) return;
+      // 投机门槛 8 字：太短的半句投机命中率低、白烧免费额度
+      if (draft.length < 8) return;
       if (draft === lastSpeculatedDraftRef.current) return;
 
       clearSpeculateTimer();
       speculateTimerRef.current = window.setTimeout(() => {
         speculateTimerRef.current = null;
         const latest = draft.trim();
-        if (latest.length < 4 || latest === lastSpeculatedDraftRef.current) return;
+        if (latest.length < 8 || latest === lastSpeculatedDraftRef.current) return;
         lastSpeculatedDraftRef.current = latest;
 
         void ensurePredictiveWs().then((ws) => {
@@ -1573,7 +1574,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       // PREDICTIVE PRE-GENERATION: Start preparing the AI friend's opening response & 24kHz PCM voice
       // WHILE the learner is still finishing their sentence!
       if (combined.length >= 8) {
-        schedulePredictiveSpeculation(combined, combined.length >= 14 ? 220 : 320);
+        schedulePredictiveSpeculation(combined, combined.length >= 14 ? 400 : 520);
       }
     };
 
