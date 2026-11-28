@@ -33,7 +33,8 @@ import {
 } from './tutorPrefs.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
-import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
+import { resolveConsistentCompanionEdition } from '../ai/companionEditions.ts';
+import { LiveAvatarSwitcher } from '../ai/LiveAvatarSwitcher.tsx';
 import { useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { analyzeDialogueEmotion } from '../../utils/emotionEngine.ts';
@@ -346,16 +347,10 @@ function appendTranscriptChunk(prev: string, incoming: string): string {
 
 export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?: string }> = ({ lang, memberNumber }) => {
   // 陪练伙伴：001 晓晓 / 002 成成，普通会员按已选性别的大众款（胖达/奶团）
-  const tutorCompanionEdition = useMemo(() => {
-    const exclusive = getCompanionEdition(memberNumber);
-    if (exclusive) return exclusive;
-    let gender: MemberCompanionGender | null = null;
-    try {
-      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
-      if (saved === 'boy' || saved === 'girl') gender = saved;
-    } catch { /* ignore */ }
-    return getMemberCompanionEdition(gender);
-  }, [memberNumber]);
+  const tutorCompanionEdition = useMemo(
+    () => resolveConsistentCompanionEdition(memberNumber),
+    [memberNumber]
+  );
   // 十套衣服自动轮换（用户定版 2026-11-26）：陪练头像与悬浮/AI 中心同一套生活系统
   const tutorAgentSnap = useAgentUiState();
   const tutorLife = useCompanionLife(tutorCompanionEdition, tutorAgentSnap.liveWeather ?? null);
@@ -2050,6 +2045,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       if (lastTutor && lastUser) break;
     }
     const combined = `${lastUser} ${lastTutor} ${latestCorrection?.praiseZh || ''}`;
+    if (/人家|讨厌|哼|嘛|好不好|陪我|抱抱|撒娇|拜托|求你|不要嘛|理我|想你|亲亲|么么|哄我|可爱|娇|羞/i.test(combined)) {
+      return { emotion: 'coquettish', intensity: 0.92 };
+    }
     if (
       /ممتاز|رائع|أحسنت|جيد جداً|مذهل|bravo|great|awesome|excellent|wonderful|perfect|super|parfait|gut gemacht|すごい|素晴らしい|훌륭|잘했|太棒|真棒|很好|厉害|不错|棒极了|开心|高兴|哈哈|恭喜|完美|😊|😄|🎉|👏/i.test(combined) ||
       (latestCorrection && !latestCorrection.hasError && Boolean(latestCorrection.praiseZh))
@@ -2166,50 +2164,55 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   <option value="Fenrir">沉稳声</option>
                 </select>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (status === 'idle' || status === 'fallback_ready') void startLiveSession();
-                  else stopAll();
-                }}
-                aria-label={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
-                title={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
-                className="relative flex h-32 w-32 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]"
-              >
-                <CompanionAvatar
-                  edition={tutorCompanionEdition}
-                  size={104}
-                  srcOverride={tutorEffectiveAvatarSrc}
-                  outfitKey={tutorEffectiveOutfitKey}
-                  activity={tutorEffectiveActivity}
-                  phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
-                  behavior="normal"
-                  mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
-                  mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
-                  visemeSource={tutorVisemeSourceRef.current}
-                  inputLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().input : 0)}
-                  emotion={tutorLiveEmotion.emotion}
-                  emotionIntensity={tutorLiveEmotion.intensity}
-                  livePortrait
-                />
-                <div className="absolute bottom-2 flex h-5 items-center gap-1">
-                  {waveBars.map((val, idx) => (
-                    <span
-                      key={idx}
-                      className={`w-1.5 rounded-full transition-all duration-150 ${
-                        status === 'speaking'
-                          ? 'bg-rose-500 dark:bg-rose-300'
-                          : status === 'listening'
-                          ? 'bg-sky-500 dark:bg-cyan-300'
-                          : 'bg-[var(--color-one-text-dim)]/45'
-                      }`}
-                      style={{
-                        height: `${Math.round(Math.max(18, Math.min(100, val * 100)))}%`,
-                      }}
-                    />
-                  ))}
+              <div className="relative inline-flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (status === 'idle' || status === 'fallback_ready') void startLiveSession();
+                    else stopAll();
+                  }}
+                  aria-label={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
+                  title={status === 'idle' || status === 'fallback_ready' ? '点我开始说话' : '点我结束'}
+                  className="relative flex h-32 w-32 cursor-pointer items-center justify-center rounded-full border border-black/[0.06] bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]"
+                >
+                  <CompanionAvatar
+                    edition={tutorCompanionEdition}
+                    size={104}
+                    srcOverride={tutorEffectiveAvatarSrc}
+                    outfitKey={tutorEffectiveOutfitKey}
+                    activity={tutorEffectiveActivity}
+                    phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
+                    behavior="normal"
+                    mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
+                    mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
+                    visemeSource={tutorVisemeSourceRef.current}
+                    inputLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().input : 0)}
+                    emotion={tutorLiveEmotion.emotion}
+                    emotionIntensity={tutorLiveEmotion.intensity}
+                    livePortrait
+                  />
+                  <div className="absolute bottom-2 flex h-5 items-center gap-1">
+                    {waveBars.map((val, idx) => (
+                      <span
+                        key={idx}
+                        className={`w-1.5 rounded-full transition-all duration-150 ${
+                          status === 'speaking'
+                            ? 'bg-rose-500 dark:bg-rose-300'
+                            : status === 'listening'
+                            ? 'bg-sky-500 dark:bg-cyan-300'
+                            : 'bg-[var(--color-one-text-dim)]/45'
+                        }`}
+                        style={{
+                          height: `${Math.round(Math.max(18, Math.min(100, val * 100)))}%`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                </button>
+                <div className="absolute -right-1 bottom-1 z-20">
+                  <LiveAvatarSwitcher isZh={isZh} companionName={tutorCompanionEdition.name} />
                 </div>
-              </button>
+              </div>
 
               <div className="mt-4 text-center">
                 <div className="text-sm font-medium text-[color:var(--color-one-text)]">{statusLabel}</div>

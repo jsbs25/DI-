@@ -83,7 +83,7 @@ export interface CompanionFaceRig {
   rightCheek: { cx: number; cy: number; r: number };
   mouth: { cx: number; cy: number; rx: number; ry: number };
   chinY: number;
-  mouthStyle: 'human' | 'mascot';
+  mouthStyle: 'photo' | 'human' | 'mascot';
   lipLineColor: string;
   upperLipColor: string;
   cavityColor: string;
@@ -483,4 +483,24 @@ export type MemberCompanionGender = 'girl' | 'boy';
 
 export function getMemberCompanionEdition(gender?: MemberCompanionGender | null): CompanionEdition {
   return gender === 'boy' ? MEMBER_COMPANION_EDITIONS[1] : MEMBER_COMPANION_EDITIONS[0];
+}
+
+/**
+ * 统一伴侣解析器：保证导航栏、悬浮入口、AI 中心、语言中心实时对话、图书馆
+ * 始终拿到完全一致的同一个角色，绝不会出现「点进去是一个，说话变成另一个熊」的割裂。
+ */
+export function resolveConsistentCompanionEdition(
+  memberNumber?: string | null,
+  isBoss?: boolean,
+): CompanionEdition {
+  const exclusive = getCompanionEdition(memberNumber, isBoss);
+  if (exclusive) return exclusive;
+  try {
+    const saved =
+      localStorage.getItem('eo-member-companion-gender') ??
+      localStorage.getItem('eo_companion_gender');
+    if (saved === 'boy') return getMemberCompanionEdition('boy');
+    if (saved === 'girl') return getMemberCompanionEdition('girl');
+  } catch {}
+  return getMemberCompanionEdition('girl');
 }

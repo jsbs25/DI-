@@ -38,8 +38,9 @@ import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
-import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
+import { getCompanionEdition, getMemberCompanionEdition, resolveConsistentCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
+import { LiveAvatarSwitcher } from './LiveAvatarSwitcher.tsx';
 import { createCompanionVisemeSource } from './visemeSource.ts';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
@@ -3406,26 +3407,31 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           {/* Header with Unified ONE Glass Orb + Clean Status + Controls */}
           <div
             className={`flex ${fullscreenChat ? 'flex-col items-center gap-2 px-3.5 pt-6 pb-3' : 'items-center justify-between gap-2 px-3.5 py-2.5'} border-b ${isDarkSurface ? 'border-sky-300/16' : 'border-sky-900/10'}`}
-            style={{ background: `linear-gradient(90deg, ${(companionEdition ?? getMemberCompanionEdition('boy')).theme.from}33, ${(companionEdition ?? getMemberCompanionEdition('boy')).theme.to}33)` }}
+            style={{ background: `linear-gradient(90deg, ${(companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)).theme.from}33, ${(companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)).theme.to}33)` }}
           >
             <div className={`flex ${fullscreenChat ? 'flex-col items-center gap-2' : 'items-center gap-2.5'} min-w-0`}>
               {companionEdition ? (
                 fullscreenChat ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (voiceActiveRef.current) {
-                        stopVoiceSession();
-                      } else {
-                        void startLiveVoiceSession();
-                      }
-                    }}
-                    className="cursor-pointer"
-                    aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
-                    title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
-                  >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
-                  </button>
+                  <div className="relative inline-flex items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (voiceActiveRef.current) {
+                          stopVoiceSession();
+                        } else {
+                          void startLiveVoiceSession();
+                        }
+                      }}
+                      className="cursor-pointer"
+                      aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
+                      title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
+                    >
+                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
+                    </button>
+                    <div className="absolute -right-1 bottom-1 z-20">
+                      <LiveAvatarSwitcher isZh={isZh} companionName={companionEdition.name} />
+                    </div>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -3440,7 +3446,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} />
+                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} />
                   </button>
                 )
               ) : (

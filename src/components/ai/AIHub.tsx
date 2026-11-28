@@ -34,7 +34,8 @@ import {
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
-import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
+import { resolveConsistentCompanionEdition } from './companionEditions.ts';
+import { LiveAvatarSwitcher } from './LiveAvatarSwitcher.tsx';
 import { useCompanionLife } from './companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
@@ -303,8 +304,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       );
     },
   };
-  const hubCompanionEdition = getCompanionEdition(memberNumber, isBoss)
-    ?? getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })());
+  const hubCompanionEdition = resolveConsistentCompanionEdition(memberNumber, isBoss);
   // 十套衣服自动轮换（用户定版 2026-11-26，每天换一套、雨天冷天自动对应）：
   // 与悬浮伙伴同一套生活系统，AI 中心大头像也要真换，不能只穿基准套。
   const hubAgentSnap = useAgentUiState();
@@ -2383,8 +2383,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     if (!lastAi && !lastUser) {
       return { emotion: liveVoiceActive ? 'cheerful' : 'calm', intensity: liveVoiceActive ? 0.52 : 0.45 };
     }
+    const combinedText = `${lastUser} ${lastAi}`;
+    if (/人家|讨厌|哼|嘛|好不好|陪我|抱抱|撒娇|拜托|求你|不要嘛|理我|想你|亲亲|么么|哄我|笨蛋|坏蛋|可爱|么么哒|娇|羞/i.test(combinedText)) {
+      return { emotion: 'coquettish', intensity: 0.94 };
+    }
     const analysis = analyzeDialogueEmotion(lastUser, lastAi);
-    if (analysis.emotion === 'calm' && /开心|高兴|太好了|真棒|恭喜|喜欢|谢谢|感谢|棒极了|哈哈|嘻嘻|😊|😄|😁|🎉|❤️|great|happy|glad|awesome|love|thank/i.test(`${lastUser} ${lastAi}`)) {
+    if (analysis.emotion === 'calm' && /开心|高兴|太好了|真棒|恭喜|喜欢|谢谢|感谢|棒极了|哈哈|嘻嘻|😊|😄|😁|🎉|❤️|great|happy|glad|awesome|love|thank/i.test(combinedText)) {
       return { emotion: 'cheerful', intensity: 0.86 };
     }
     return { emotion: analysis.emotion, intensity: analysis.intensity };
@@ -2579,70 +2583,76 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </button>
             )}
 
-            {/* Centered Living Avatar + Overlapping Pure-White Name Pill (Clickable for Live Voice) */}
-            <button
-              type="button"
-              onClick={toggleHubLiveVoice}
-              aria-pressed={liveVoiceActive}
-              aria-label={
-                liveVoiceActive
-                  ? isZh ? '点击头像结束实时对话' : 'Tap avatar to end live conversation'
-                  : isZh ? '点击头像开始实时语音对话' : 'Tap avatar to start live voice conversation'
-              }
-              title={
-                liveVoiceActive
-                  ? isZh ? '点击结束实时对话' : 'Tap to end live voice'
-                  : isZh ? '点击头像开启实时语音对话' : 'Tap avatar to talk live'
-              }
-              className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
-            >
-              {/* 头像框定版：纯白底单层圆圈，不随状态变色、不发光、不缩放 */}
-              <div className="relative overflow-hidden rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06]">
-                <CompanionAvatar
-                  edition={hubCompanionEdition}
-                  size={104}
-                  srcOverride={hubEffectiveAvatarSrc}
-                  outfitKey={hubEffectiveOutfitKey}
-                  activity={hubEffectiveActivity}
-                  phase={
-                    isSpeaking || livePhase === 'speaking'
-                      ? 'speaking'
-                      : hubWorking
-                        ? // 真干活时看电脑（用户定版：只有查资料/打开网页/工具执行才看电脑）：
-                          // 语音工具执行期间 livePhase 停在 listening，旧版阶段被聆听盖住，
-                          // 头像的看电脑门槛（thinking/connecting）永远过不去，所以查资料也不看电脑。
-                          'thinking'
-                        : livePhase === 'listening' || isListening
-                          ? 'listening'
-                          : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
-                            ? 'thinking'
-                            : 'idle'
-                  }
-                  behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
-                  working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
-                  mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
-                  mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
-                  visemeSource={hubVisemeSourceRef.current}
-                  inputLevelSource={() => liveAudioRef.current?.getEnergies().input ?? 0}
-                  emotion={hubLiveEmotion.emotion}
-                  emotionIntensity={hubLiveEmotion.intensity}
-                  livePortrait
-                />
-              </div>
-
-              <span className="relative z-10 -mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-1 text-[16px] font-semibold tracking-tight text-[#111827] shadow-[0_6px_20px_rgba(15,23,42,0.10)] ring-1 ring-black/[0.04]">
-                {liveVoiceActive && (
-                  <span
-                    className={`h-2 w-2 rounded-full ${
+            {/* Centered Living Avatar + Overlapping Pure-White Name Pill (Clickable for Live Voice) + Live Photo/Expression Switcher */}
+            <div className="relative flex flex-col items-center">
+              <button
+                type="button"
+                onClick={toggleHubLiveVoice}
+                aria-pressed={liveVoiceActive}
+                aria-label={
+                  liveVoiceActive
+                    ? isZh ? '点击头像结束实时对话' : 'Tap avatar to end live conversation'
+                    : isZh ? '点击头像开始实时语音对话' : 'Tap avatar to start live voice conversation'
+                }
+                title={
+                  liveVoiceActive
+                    ? isZh ? '点击结束实时对话' : 'Tap to end live voice'
+                    : isZh ? '点击头像开启实时语音对话' : 'Tap avatar to talk live'
+                }
+                className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
+              >
+                {/* 头像框定版：纯白底单层圆圈，不随状态变色、不发光、不缩放 */}
+                <div className="relative overflow-hidden rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06]">
+                  <CompanionAvatar
+                    edition={hubCompanionEdition}
+                    size={104}
+                    srcOverride={hubEffectiveAvatarSrc}
+                    outfitKey={hubEffectiveOutfitKey}
+                    activity={hubEffectiveActivity}
+                    phase={
                       isSpeaking || livePhase === 'speaking'
-                        ? 'bg-sky-500'
-                        : 'bg-emerald-500'
-                    }`}
+                        ? 'speaking'
+                        : hubWorking
+                          ? // 真干活时看电脑（用户定版：只有查资料/打开网页/工具执行才看电脑）：
+                            // 语音工具执行期间 livePhase 停在 listening，旧版阶段被聆听盖住，
+                            // 头像的看电脑门槛（thinking/connecting）永远过不去，所以查资料也不看电脑。
+                            'thinking'
+                          : livePhase === 'listening' || isListening
+                            ? 'listening'
+                            : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
+                              ? 'thinking'
+                              : 'idle'
+                    }
+                    behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
+                    working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
+                    mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
+                    mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
+                    visemeSource={hubVisemeSourceRef.current}
+                    inputLevelSource={() => liveAudioRef.current?.getEnergies().input ?? 0}
+                    emotion={hubLiveEmotion.emotion}
+                    emotionIntensity={hubLiveEmotion.intensity}
+                    livePortrait
                   />
-                )}
-                <span>{companionDisplayName}</span>
-              </span>
-            </button>
+                </div>
+
+                <span className="relative z-10 -mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-1 text-[16px] font-semibold tracking-tight text-[#111827] shadow-[0_6px_20px_rgba(15,23,42,0.10)] ring-1 ring-black/[0.04]">
+                  {liveVoiceActive && (
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        isSpeaking || livePhase === 'speaking'
+                          ? 'bg-sky-500'
+                          : 'bg-emerald-500'
+                      }`}
+                    />
+                  )}
+                  <span>{companionDisplayName}</span>
+                </span>
+              </button>
+
+              <div className="absolute -right-1 top-[72px] z-20">
+                <LiveAvatarSwitcher isZh={isZh} companionName={companionDisplayName} />
+              </div>
+            </div>
 
             {/* 实时状态行（非语音时）：文字聊天执行工具/打开页面时在这里显示真在干什么 */}
             {!liveVoiceActive && liveActionText && (

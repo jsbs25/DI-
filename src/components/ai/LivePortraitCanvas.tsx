@@ -9,6 +9,7 @@ export type PortraitEmotion =
   | 'cheerful'
   | 'excited'
   | 'playful'
+  | 'coquettish'
   | 'affectionate'
   | 'curious'
   | 'empathetic'
@@ -29,19 +30,27 @@ interface LivePortraitCanvasProps {
   mouthLevelSource?: () => number;
   visemeSource?: () => VisemeState | null;
   inputLevelSource?: () => number;
+  imageSrcOverride?: string;
+  blinkSrcOverride?: string | null;
+  frameScaleOverride?: number;
+  frameOriginYOverride?: string;
   onError?: () => void;
 }
 
 interface EmotionTargets {
   smile: number;       // -0.25 .. 1.0
+  pout: number;        // 0 .. 1.0 (cute 撒娇 lip pout)
   browLiftL: number;   // -0.5 .. 1.0
   browLiftR: number;   // -0.5 .. 1.0
-  browFurrow: number;  // 0 .. 1.0
-  cheekSquint: number; // 0 .. 1.0 (Duchenne happy eyes)
+  browFurrow: number;  // 0 .. 1.0 (puppy-eye / empathetic inner brow lift)
+  cheekSquint: number; // 0 .. 1.0 (Duchenne happy smiling eyes)
   blush: number;       // 0 .. 1.0
   sparkle: number;     // 0 .. 1.0
   energy: number;      // 0.6 .. 1.45 (head movement liveliness)
   tiltBias: number;    // degrees
+  pitchBias: number;   // -1..1 (+ = shy chin tuck, - = bright chin lift)
+  gazeBiasY: number;   // -1..1 (- = playful upward gaze through lashes)
+  allowWink: boolean;  // occasional cute gentle wink for 撒娇/俏皮
 }
 
 function resolveEmotionTargets(
@@ -50,145 +59,206 @@ function resolveEmotionTargets(
   phase: string,
 ): EmotionTargets {
   const emo = (rawEmotion || 'calm').toLowerCase();
-  const k = Math.max(0.25, Math.min(1, intensity));
+  const k = Math.max(0.28, Math.min(1, intensity));
 
   switch (emo) {
+    case 'coquettish':
+    case 'sajiao':
+      // 撒娇全脸微表情：柔美歪头 + 害羞微低颌 + 眼波轻轻上挑看你 + 软萌微嘟嘴 + 温柔红晕 + 偶尔俏皮眨眼
+      return {
+        smile: 0.42 * k,
+        pout: 0.82 * k,
+        browLiftL: 0.62 * k,
+        browLiftR: 0.34 * k,
+        browFurrow: 0.48 * k,
+        cheekSquint: 0.48 * k,
+        blush: 0.88 * k,
+        sparkle: 0.82 * k,
+        energy: 1.24,
+        tiltBias: 5.2 * k,
+        pitchBias: 0.34 * k,
+        gazeBiasY: -0.42 * k,
+        allowWink: true,
+      };
     case 'excited':
       return {
-        smile: 0.95 * k,
-        browLiftL: 0.85 * k,
-        browLiftR: 0.85 * k,
+        smile: 0.96 * k,
+        pout: 0,
+        browLiftL: 0.86 * k,
+        browLiftR: 0.86 * k,
         browFurrow: 0,
-        cheekSquint: 0.88 * k,
-        blush: 0.85 * k,
-        sparkle: 0.95 * k,
+        cheekSquint: 0.92 * k,
+        blush: 0.84 * k,
+        sparkle: 0.96 * k,
         energy: 1.38,
-        tiltBias: 1.2 * k,
+        tiltBias: 1.4 * k,
+        pitchBias: -0.22 * k,
+        gazeBiasY: 0,
+        allowWink: false,
       };
     case 'happy':
     case 'cheerful':
       return {
-        smile: 0.86 * k,
-        browLiftL: 0.58 * k,
-        browLiftR: 0.58 * k,
+        smile: 0.88 * k,
+        pout: 0,
+        browLiftL: 0.62 * k,
+        browLiftR: 0.62 * k,
         browFurrow: 0,
-        cheekSquint: 0.76 * k,
+        cheekSquint: 0.82 * k,
         blush: 0.72 * k,
-        sparkle: 0.75 * k,
-        energy: 1.22,
-        tiltBias: 0.8 * k,
+        sparkle: 0.78 * k,
+        energy: 1.24,
+        tiltBias: 1.1 * k,
+        pitchBias: -0.14 * k,
+        gazeBiasY: 0,
+        allowWink: false,
       };
     case 'playful':
       return {
-        smile: 0.82 * k,
-        browLiftL: 0.78 * k,
-        browLiftR: 0.22 * k,
+        smile: 0.84 * k,
+        pout: 0.22 * k,
+        browLiftL: 0.82 * k,
+        browLiftR: 0.2 * k,
         browFurrow: 0,
-        cheekSquint: 0.62 * k,
-        blush: 0.65 * k,
-        sparkle: 0.8 * k,
-        energy: 1.3,
-        tiltBias: 2.4 * k,
+        cheekSquint: 0.68 * k,
+        blush: 0.66 * k,
+        sparkle: 0.84 * k,
+        energy: 1.32,
+        tiltBias: 3.4 * k,
+        pitchBias: 0.08 * k,
+        gazeBiasY: -0.15 * k,
+        allowWink: true,
       };
     case 'affectionate':
       return {
-        smile: 0.74 * k,
-        browLiftL: 0.35 * k,
-        browLiftR: 0.35 * k,
-        browFurrow: 0,
-        cheekSquint: 0.68 * k,
+        smile: 0.76 * k,
+        pout: 0.14 * k,
+        browLiftL: 0.36 * k,
+        browLiftR: 0.36 * k,
+        browFurrow: 0.14 * k,
+        cheekSquint: 0.72 * k,
         blush: 0.82 * k,
-        sparkle: 0.55 * k,
-        energy: 1.02,
-        tiltBias: 2.0 * k,
+        sparkle: 0.6 * k,
+        energy: 1.04,
+        tiltBias: 2.6 * k,
+        pitchBias: 0.12 * k,
+        gazeBiasY: -0.12 * k,
+        allowWink: false,
       };
     case 'curious':
       return {
-        smile: 0.24 * k,
-        browLiftL: 0.76 * k,
+        smile: 0.26 * k,
+        pout: 0.12 * k,
+        browLiftL: 0.82 * k,
         browLiftR: 0.16 * k,
         browFurrow: 0,
-        cheekSquint: 0.14 * k,
-        blush: 0.16 * k,
-        sparkle: 0.35 * k,
-        energy: 1.08,
-        tiltBias: 3.1 * k,
+        cheekSquint: 0.16 * k,
+        blush: 0.18 * k,
+        sparkle: 0.38 * k,
+        energy: 1.1,
+        tiltBias: 3.8 * k,
+        pitchBias: -0.1 * k,
+        gazeBiasY: -0.12 * k,
+        allowWink: false,
       };
     case 'empathetic':
       return {
-        smile: 0.3 * k,
-        browLiftL: 0.22 * k,
-        browLiftR: 0.22 * k,
-        browFurrow: 0.42 * k,
-        cheekSquint: 0.24 * k,
-        blush: 0.25 * k,
-        sparkle: 0.15 * k,
-        energy: 0.86,
-        tiltBias: -2.4 * k,
+        smile: 0.32 * k,
+        pout: 0.08 * k,
+        browLiftL: 0.24 * k,
+        browLiftR: 0.24 * k,
+        browFurrow: 0.48 * k,
+        cheekSquint: 0.26 * k,
+        blush: 0.28 * k,
+        sparkle: 0.18 * k,
+        energy: 0.88,
+        tiltBias: -2.8 * k,
+        pitchBias: 0.16 * k,
+        gazeBiasY: -0.08 * k,
+        allowWink: false,
       };
     case 'concerned':
       return {
         smile: -0.18 * k,
-        browLiftL: -0.1 * k,
-        browLiftR: -0.1 * k,
-        browFurrow: 0.78 * k,
+        pout: 0.25 * k,
+        browLiftL: -0.08 * k,
+        browLiftR: -0.08 * k,
+        browFurrow: 0.82 * k,
         cheekSquint: 0,
-        blush: 0.05,
+        blush: 0.06,
         sparkle: 0,
         energy: 0.78,
-        tiltBias: -1.8 * k,
+        tiltBias: -2.2 * k,
+        pitchBias: 0.18 * k,
+        gazeBiasY: 0.08 * k,
+        allowWink: false,
       };
     case 'thinking':
     case 'focused':
       return {
         smile: 0.08,
-        browLiftL: 0.35 * k,
-        browLiftR: -0.08 * k,
+        pout: 0.15 * k,
+        browLiftL: 0.38 * k,
+        browLiftR: -0.06 * k,
         browFurrow: 0.24 * k,
         cheekSquint: 0.06,
         blush: 0.06,
-        sparkle: 0.12,
-        energy: 0.82,
-        tiltBias: 2.2 * k,
+        sparkle: 0.14,
+        energy: 0.84,
+        tiltBias: 2.4 * k,
+        pitchBias: -0.06 * k,
+        gazeBiasY: -0.24 * k,
+        allowWink: false,
       };
     default: {
-      // Calm/default still responds subtly to listening vs thinking vs idle
       if (phase === 'listening') {
         return {
-          smile: 0.32,
+          smile: 0.34,
+          pout: 0,
           browLiftL: 0.24,
           browLiftR: 0.24,
           browFurrow: 0,
-          cheekSquint: 0.22,
-          blush: 0.2,
-          sparkle: 0.22,
-          energy: 1.04,
-          tiltBias: 1.8,
+          cheekSquint: 0.24,
+          blush: 0.22,
+          sparkle: 0.24,
+          energy: 1.06,
+          tiltBias: 2.0,
+          pitchBias: 0.04,
+          gazeBiasY: 0,
+          allowWink: false,
         };
       }
       if (phase === 'thinking') {
         return {
           smile: 0.08,
-          browLiftL: 0.3,
+          pout: 0.1,
+          browLiftL: 0.32,
           browLiftR: -0.05,
           browFurrow: 0.2,
           cheekSquint: 0.05,
-          blush: 0.05,
-          sparkle: 0.1,
-          energy: 0.85,
-          tiltBias: 2.0,
+          blush: 0.06,
+          sparkle: 0.12,
+          energy: 0.86,
+          tiltBias: 2.1,
+          pitchBias: -0.06,
+          gazeBiasY: -0.2,
+          allowWink: false,
         };
       }
       return {
-        smile: 0.22,
+        smile: 0.24,
+        pout: 0,
         browLiftL: 0.1,
         browLiftR: 0.1,
         browFurrow: 0,
-        cheekSquint: 0.14,
-        blush: 0.12,
-        sparkle: 0.14,
+        cheekSquint: 0.16,
+        blush: 0.14,
+        sparkle: 0.16,
         energy: 1.0,
         tiltBias: 0,
+        pitchBias: 0,
+        gazeBiasY: 0,
+        allowWink: false,
       };
     }
   }
@@ -208,16 +278,31 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-interface SampledSkin {
-  r: number;
-  g: number;
-  b: number;
+interface SampledColors {
+  skin: { r: number; g: number; b: number };
+  lip: { r: number; g: number; b: number };
+  lash: { r: number; g: number; b: number };
 }
 
-function sampleSkinAroundMouth(img: HTMLImageElement, rig: CompanionFaceRig): SampledSkin {
-  const fallback: SampledSkin = rig.mouthStyle === 'human'
-    ? { r: 251, g: 224, b: 211 }
-    : { r: 252, g: 247, b: 238 };
+function samplePortraitColors(img: HTMLImageElement, rig: CompanionFaceRig): SampledColors {
+  const fallback: SampledColors = rig.mouthStyle === 'mascot'
+    ? {
+        skin: { r: 252, g: 247, b: 238 },
+        lip: { r: 105, g: 58, b: 56 },
+        lash: { r: 48, g: 38, b: 36 },
+      }
+    : rig.mouthStyle === 'photo'
+      ? {
+          skin: { r: 236, g: 204, b: 186 },
+          lip: { r: 196, g: 112, b: 106 },
+          lash: { r: 52, g: 38, b: 34 },
+        }
+      : {
+          skin: { r: 251, g: 224, b: 211 },
+          lip: { r: 216, g: 126, b: 122 },
+          lash: { r: 62, g: 44, b: 40 },
+        };
+
   try {
     const dim = 256;
     const off = document.createElement('canvas');
@@ -226,35 +311,55 @@ function sampleSkinAroundMouth(img: HTMLImageElement, rig: CompanionFaceRig): Sa
     const ctx = off.getContext('2d', { willReadFrequently: true });
     if (!ctx) return fallback;
     ctx.drawImage(img, 0, 0, dim, dim);
-    const points: Array<[number, number]> = [
-      [rig.mouth.cx - rig.mouth.rx * 1.45, rig.mouth.cy],
-      [rig.mouth.cx + rig.mouth.rx * 1.45, rig.mouth.cy],
-      [rig.mouth.cx - rig.mouth.rx * 0.9, rig.mouth.cy + rig.mouth.ry * 1.25],
-      [rig.mouth.cx + rig.mouth.rx * 0.9, rig.mouth.cy + rig.mouth.ry * 1.25],
-      [rig.mouth.cx, Math.min(rig.chinY - 0.015, rig.mouth.cy + rig.mouth.ry * 1.35)],
-    ];
-    let sr = 0;
-    let sg = 0;
-    let sb = 0;
-    let count = 0;
-    for (const [ux, uy] of points) {
-      const px = clamp(Math.round(ux * dim), 0, dim - 1);
-      const py = clamp(Math.round(uy * dim), 0, dim - 1);
-      const d = ctx.getImageData(px, py, 1, 1).data;
-      // Ignore dark outlines/noses or transparent background
-      if (d[3] > 200 && d[0] > 180 && d[1] > 155 && d[2] > 140) {
-        sr += d[0];
-        sg += d[1];
-        sb += d[2];
-        count += 1;
+
+    const avgPoints = (
+      pts: Array<[number, number]>,
+      filter: (r: number, g: number, b: number, a: number) => boolean,
+      fb: { r: number; g: number; b: number },
+    ) => {
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
+      let cnt = 0;
+      for (const [ux, uy] of pts) {
+        const px = clamp(Math.round(ux * dim), 0, dim - 1);
+        const py = clamp(Math.round(uy * dim), 0, dim - 1);
+        const d = ctx.getImageData(px, py, 1, 1).data;
+        if (filter(d[0], d[1], d[2], d[3])) {
+          sr += d[0];
+          sg += d[1];
+          sb += d[2];
+          cnt += 1;
+        }
       }
-    }
-    if (count === 0) return fallback;
-    return {
-      r: Math.round(sr / count),
-      g: Math.round(sg / count),
-      b: Math.round(sb / count),
+      if (!cnt) return fb;
+      return { r: Math.round(sr / cnt), g: Math.round(sg / cnt), b: Math.round(sb / cnt) };
     };
+
+    const skin = avgPoints(
+      [
+        [rig.mouth.cx - rig.mouth.rx * 1.45, rig.mouth.cy],
+        [rig.mouth.cx + rig.mouth.rx * 1.45, rig.mouth.cy],
+        [rig.mouth.cx - rig.mouth.rx * 0.85, rig.mouth.cy + rig.mouth.ry * 1.35],
+        [rig.mouth.cx + rig.mouth.rx * 0.85, rig.mouth.cy + rig.mouth.ry * 1.35],
+        [rig.mouth.cx, Math.min(rig.chinY - 0.015, rig.mouth.cy + rig.mouth.ry * 1.4)],
+      ],
+      (r, g, b, a) => a > 200 && r > 125 && g > 95 && b > 80,
+      fallback.skin,
+    );
+
+    const lip = avgPoints(
+      [
+        [rig.mouth.cx, rig.mouth.cy - rig.mouth.ry * 0.25],
+        [rig.mouth.cx, rig.mouth.cy + rig.mouth.ry * 0.3],
+        [rig.mouth.cx - rig.mouth.rx * 0.35, rig.mouth.cy],
+        [rig.mouth.cx + rig.mouth.rx * 0.35, rig.mouth.cy],
+      ],
+      (r, g, b, a) => a > 200 && r > 90,
+      fallback.lip,
+    );
+
+    return { skin, lip, lash: fallback.lash };
   } catch {
     return fallback;
   }
@@ -263,26 +368,29 @@ function sampleSkinAroundMouth(img: HTMLImageElement, rig: CompanionFaceRig): Sa
 interface DeformState {
   breath: number;
   headRollRad: number;
-  headTx: number;      // normalized image units
+  headTx: number;
   headTy: number;
-  yaw: number;         // -1..1 pseudo-3D turn
-  pitch: number;       // -1..1 pseudo-3D nod
-  gazeX: number;       // -1..1
-  gazeY: number;       // -1..1
+  yaw: number;
+  pitch: number;
+  gazeX: number;
+  gazeY: number;
   browLiftL: number;
   browLiftR: number;
   browFurrow: number;
   cheekSquint: number;
   smile: number;
+  pout: number;
+  blinkL: number;      // 0..1 mesh eyelid close (enables photorealistic blink + cute wink on ANY photo!)
+  blinkR: number;      // 0..1
+  useMeshBlink: boolean;
   mouthOpen: number;   // 0..1
   mouthWidth: number;  // 0.55..1.35
   mouthPucker: number; // 0..1
 }
 
 /**
- * Evaluates live 2.5D Live2D-style facial & body vertex displacement in normalized image space (0..1).
- * Keeps the portrait cohesive while bringing head sway, breathing, gaze, eyebrows, smiling eyes,
- * cheeks, and jaw motion to life at 60fps.
+ * Evaluates live 2.5D LivePortrait-style facial & body vertex displacement in normalized image space (0..1).
+ * Works seamlessly on BOTH real human photographs AND illustrated companions.
  */
 function deformNormalizedPoint(
   u: number,
@@ -293,105 +401,135 @@ function deformNormalizedPoint(
   let x = u;
   let y = v;
 
-  // 1. Subtle organic torso breathing (below neck)
-  const bodyMask = smoothstep(rig.neckY - 0.03, rig.neckY + 0.08, v);
+  // 1. Subtle organic torso/shoulder breathing (below neck)
+  const bodyMask = smoothstep(rig.neckY - 0.04, rig.neckY + 0.09, v);
   if (bodyMask > 0.001) {
-    const chestExpand = st.breath * 0.0075 * bodyMask;
+    const chestExpand = st.breath * 0.008 * bodyMask;
     x += (u - rig.headCx) * chestExpand * 2.1;
-    y -= st.breath * 0.0048 * bodyMask;
+    y -= st.breath * 0.0052 * bodyMask;
   }
 
-  // 2. Local facial micro-expressions BEFORE rigid head sway so they rotate cohesively with the head
+  // 2. Local facial micro-expressions BEFORE rigid head sway so every expression stays locked to the turning head
   const dxFace = (u - rig.headCx) / Math.max(0.08, rig.headRx);
   const dyFace = (v - rig.headCy) / Math.max(0.08, rig.headRy);
   const faceDist2 = dxFace * dxFace + dyFace * dyFace;
 
-  if (faceDist2 < 2.2) {
-    // 2a. Pseudo-3D yaw & pitch parallax: inner face shifts more than outer head contour
-    const parallaxMask = Math.exp(-faceDist2 * 1.45);
-    x += st.yaw * 0.015 * parallaxMask;
-    y += st.pitch * 0.014 * parallaxMask;
+  if (faceDist2 < 2.4) {
+    // 2a. Pseudo-3D yaw & pitch parallax: inner face shifts smoothly relative to outer hair/shoulders
+    const parallaxMask = Math.exp(-faceDist2 * 1.4);
+    x += st.yaw * 0.017 * parallaxMask;
+    y += st.pitch * 0.016 * parallaxMask;
 
-    // 2b. Subtle living eye gaze micro-saccades (tightly localized inside eye ellipses)
-    const lEx = (u - rig.leftEye.cx) / Math.max(0.02, rig.leftEye.rx * 0.95);
-    const lEy = (v - rig.leftEye.cy) / Math.max(0.02, rig.leftEye.ry * 0.95);
-    const lEyeW = Math.exp(-(lEx * lEx + lEy * lEy) * 2.1);
+    // 2b. Living eye gaze micro-saccades + mesh-driven photorealistic eyelid closing & winking
+    const applyEye = (
+      eye: { cx: number; cy: number; rx: number; ry: number },
+      blinkAmt: number,
+    ) => {
+      const ex = (u - eye.cx) / Math.max(0.02, eye.rx * 1.05);
+      const ey = (v - eye.cy) / Math.max(0.018, eye.ry * 1.1);
+      const d2 = ex * ex + ey * ey;
+      if (d2 < 3.5) {
+        const gazeW = Math.exp(-d2 * 2.0);
+        x += st.gazeX * 0.0046 * gazeW;
+        y += st.gazeY * 0.0036 * gazeW;
 
-    const rEx = (u - rig.rightEye.cx) / Math.max(0.02, rig.rightEye.rx * 0.95);
-    const rEy = (v - rig.rightEye.cy) / Math.max(0.02, rig.rightEye.ry * 0.95);
-    const rEyeW = Math.exp(-(rEx * rEx + rEy * rEy) * 2.1);
+        // Mesh-driven eyelid blink (critical for ANY uploaded single photo without blink.png!)
+        if (st.useMeshBlink && blinkAmt > 0.005) {
+          const lidLineY = eye.cy + eye.ry * 0.35;
+          const horizW = Math.exp(-(ex * ex) * 1.15);
+          const vy = (v - eye.cy) / Math.max(0.02, eye.ry * 1.55);
+          const vertW = Math.exp(-(vy * vy) * 1.35);
+          const pull = (lidLineY - v) * blinkAmt * 0.88 * horizW * vertW;
+          y += pull;
+        }
+      }
+    };
+    applyEye(rig.leftEye, st.blinkL);
+    applyEye(rig.rightEye, st.blinkR);
 
-    const eyeW = Math.min(1, lEyeW + rEyeW);
-    if (eyeW > 0.01) {
-      x += st.gazeX * 0.0042 * eyeW;
-      y += st.gazeY * 0.0032 * eyeW;
-    }
+    // 2c. Eyebrow lift, playful asymmetry, and empathetic/撒娇 inner-brow arch
+    const lBx = (u - rig.leftEye.cx) / Math.max(0.03, rig.leftEye.rx * 1.25);
+    const lBy = (v - rig.browY) / 0.038;
+    const lBrowW = Math.exp(-(lBx * lBx + lBy * lBy) * 1.45);
 
-    // 2c. Eyebrow lift & furrow (curiosity, happiness, empathy)
-    const lBx = (u - rig.leftEye.cx) / Math.max(0.03, rig.leftEye.rx * 1.15);
-    const lBy = (v - rig.browY) / 0.036;
-    const lBrowW = Math.exp(-(lBx * lBx + lBy * lBy) * 1.5);
-
-    const rBx = (u - rig.rightEye.cx) / Math.max(0.03, rig.rightEye.rx * 1.15);
-    const rBy = (v - rig.browY) / 0.036;
-    const rBrowW = Math.exp(-(rBx * rBx + rBy * rBy) * 1.5);
+    const rBx = (u - rig.rightEye.cx) / Math.max(0.03, rig.rightEye.rx * 1.25);
+    const rBy = (v - rig.browY) / 0.038;
+    const rBrowW = Math.exp(-(rBx * rBx + rBy * rBy) * 1.45);
 
     if (lBrowW > 0.01) {
-      y -= st.browLiftL * 0.0095 * lBrowW;
-      // Inner brow draws subtly inward/upward when empathetic/concerned
-      if (st.browFurrow > 0.01 && u > rig.leftEye.cx - 0.01) {
-        x += st.browFurrow * 0.004 * lBrowW;
-        y -= st.browFurrow * 0.0035 * lBrowW;
+      y -= st.browLiftL * 0.011 * lBrowW;
+      if (st.browFurrow > 0.01 && u > rig.leftEye.cx - 0.015) {
+        x += st.browFurrow * 0.0048 * lBrowW;
+        y -= st.browFurrow * 0.0052 * lBrowW;
       }
     }
     if (rBrowW > 0.01) {
-      y -= st.browLiftR * 0.0095 * rBrowW;
-      if (st.browFurrow > 0.01 && u < rig.rightEye.cx + 0.01) {
-        x -= st.browFurrow * 0.004 * rBrowW;
-        y -= st.browFurrow * 0.0035 * rBrowW;
+      y -= st.browLiftR * 0.011 * rBrowW;
+      if (st.browFurrow > 0.01 && u < rig.rightEye.cx + 0.015) {
+        x -= st.browFurrow * 0.0048 * rBrowW;
+        y -= st.browFurrow * 0.0052 * rBrowW;
       }
     }
 
-    // 2d. Duchenne smile eyes & happy cheek lift (lower eyelid gently curves upward when happy!)
-    if (st.cheekSquint > 0.01 || st.smile > 0.05) {
-      const lSqX = (u - rig.leftEye.cx) / Math.max(0.03, rig.leftEye.rx * 1.25);
-      const lSqY = (v - (rig.leftEye.cy + rig.leftEye.ry * 0.82)) / 0.042;
-      const rSqX = (u - rig.rightEye.cx) / Math.max(0.03, rig.rightEye.rx * 1.25);
-      const rSqY = (v - (rig.rightEye.cy + rig.rightEye.ry * 0.82)) / 0.042;
-      const squintW = Math.min(1, Math.exp(-(lSqX * lSqX + lSqY * lSqY) * 1.5) + Math.exp(-(rSqX * rSqX + rSqY * rSqY) * 1.5));
-      y -= st.cheekSquint * 0.0085 * squintW;
+    // 2d. Duchenne smile eyes & apple-cheek lift (when happy/excited/affectionate/撒娇!)
+    if (st.cheekSquint > 0.01 || st.smile > 0.04) {
+      const lSqX = (u - rig.leftEye.cx) / Math.max(0.03, rig.leftEye.rx * 1.3);
+      const lSqY = (v - (rig.leftEye.cy + rig.leftEye.ry * 0.95)) / 0.044;
+      const rSqX = (u - rig.rightEye.cx) / Math.max(0.03, rig.rightEye.rx * 1.3);
+      const rSqY = (v - (rig.rightEye.cy + rig.rightEye.ry * 0.95)) / 0.044;
+      const squintW = Math.min(1, Math.exp(-(lSqX * lSqX + lSqY * lSqY) * 1.45) + Math.exp(-(rSqX * rSqX + rSqY * rSqY) * 1.45));
+      y -= st.cheekSquint * (rig.mouthStyle === 'photo' ? 0.0095 : 0.0085) * squintW;
 
-      // Cheek plumpness lifts slightly outward & up on smile
       const lCkX = (u - rig.leftCheek.cx) / Math.max(0.03, rig.leftCheek.r * 1.35);
       const lCkY = (v - rig.leftCheek.cy) / Math.max(0.03, rig.leftCheek.r * 1.15);
       const rCkX = (u - rig.rightCheek.cx) / Math.max(0.03, rig.rightCheek.r * 1.35);
       const rCkY = (v - rig.rightCheek.cy) / Math.max(0.03, rig.rightCheek.r * 1.15);
-      const lCkW = Math.exp(-(lCkX * lCkX + lCkY * lCkY) * 1.4);
-      const rCkW = Math.exp(-(rCkX * rCkX + rCkY * rCkY) * 1.4);
+      const lCkW = Math.exp(-(lCkX * lCkX + lCkY * lCkY) * 1.35);
+      const rCkW = Math.exp(-(rCkX * rCkX + rCkY * rCkY) * 1.35);
       const smileLift = Math.max(0, st.smile);
-      y -= smileLift * 0.0068 * (lCkW + rCkW);
-      x -= smileLift * 0.0045 * lCkW;
-      x += smileLift * 0.0045 * rCkW;
+      y -= smileLift * 0.0085 * (lCkW + rCkW);
+      x -= smileLift * 0.006 * lCkW;
+      x += smileLift * 0.006 * rCkW;
     }
 
-    // 2e. Real-time Jaw Drop & Lip-Corner Cheek Coupling (keeps chin alive with speech!)
-    const dxM = (u - rig.mouth.cx) / Math.max(0.04, rig.mouth.rx * 2.5);
-    const dyJaw = (v - (rig.mouth.cy + 0.028)) / Math.max(0.035, (rig.chinY - rig.mouth.cy) * 1.25);
-    if (st.mouthOpen > 0.01 && v > rig.mouth.cy - 0.008) {
-      const jawW = Math.exp(-(dxM * dxM * 1.2 + dyJaw * dyJaw * 1.3));
-      y += st.mouthOpen * 0.0165 * jawW;
+    // 2e. Mouth-corner smile curl + cute 撒娇 pout + real-time Jaw Drop deformation!
+    const dxM = (u - rig.mouth.cx) / Math.max(0.04, rig.mouth.rx * 2.2);
+    const dyM = (v - rig.mouth.cy) / Math.max(0.03, rig.mouth.ry * 2.4);
+    const mouthAreaW = Math.exp(-(dxM * dxM * 1.1 + dyM * dyM * 1.5));
+
+    if (mouthAreaW > 0.01) {
+      // Smile curls left & right mouth corners upward and subtly outward
+      if (Math.abs(st.smile) > 0.03) {
+        const sideFactor = clamp(Math.abs(u - rig.mouth.cx) / Math.max(0.025, rig.mouth.rx * 0.9), 0, 1.3);
+        y -= st.smile * 0.0095 * sideFactor * mouthAreaW;
+        x += (u - rig.mouth.cx) * st.smile * 0.095 * mouthAreaW;
+      }
+
+      // Cute 撒娇 lip pout: gently narrows corners inward and slightly plumps lower lip upward
+      if (st.pout > 0.03) {
+        x -= (u - rig.mouth.cx) * st.pout * 0.16 * mouthAreaW;
+        if (v >= rig.mouth.cy - 0.005) {
+          y -= st.pout * 0.0045 * mouthAreaW;
+        }
+      }
+
+      // Phoneme width modulation (round o/u pinches inward, flat i/e stretches wide)
+      const widthDelta = st.mouthWidth - 1.0;
+      if (Math.abs(widthDelta) > 0.015) {
+        x += (u - rig.mouth.cx) * widthDelta * 0.14 * mouthAreaW;
+      }
     }
-    // Pucker/round pulls lower cheeks slightly inward; wide/flat pulls slightly outward
-    const widthDelta = st.mouthWidth - 1.0;
-    if (Math.abs(widthDelta) > 0.015) {
-      const dyM = (v - rig.mouth.cy) / 0.055;
-      const cornerW = Math.exp(-(dxM * dxM * 1.1 + dyM * dyM * 1.6));
-      x += (u - rig.mouth.cx) * widthDelta * 0.12 * cornerW;
+
+    // Real-time Jaw & Chin Drop coupled smoothly to speech openness
+    if (st.mouthOpen > 0.01 && v > rig.mouth.cy - 0.006) {
+      const dyJaw = (v - (rig.mouth.cy + 0.035)) / Math.max(0.04, (rig.chinY - rig.mouth.cy) * 1.2);
+      const jawW = Math.exp(-(dxM * dxM * 1.05 + dyJaw * dyJaw * 1.25));
+      y += st.mouthOpen * (rig.mouthStyle === 'photo' ? 0.024 : 0.017) * jawW;
     }
   }
 
   // 3. Living Head Sway & Micro-Nodding (pivoting naturally at neckY so shoulders stay grounded)
-  const headMask = 1 - smoothstep(rig.neckY - 0.06, rig.neckY + 0.09, v);
+  const headMask = 1 - smoothstep(rig.neckY - 0.08, rig.neckY + 0.09, v);
   if (headMask > 0.001) {
     const px = rig.headCx;
     const py = rig.neckY;
@@ -407,10 +545,6 @@ function deformNormalizedPoint(
   return [x, y];
 }
 
-/**
- * Draws a single textured triangle onto Canvas2D with slight outward centroid expansion
- * (0.6px) to eliminate any sub-pixel hairline seams between adjacent mesh triangles.
- */
 function drawTexturedTriangle(
   ctx: CanvasRenderingContext2D,
   img: CanvasImageSource,
@@ -420,7 +554,6 @@ function drawTexturedTriangle(
   const denom = sx0 * (sy1 - sy2) + sx1 * (sy2 - sy0) + sx2 * (sy0 - sy1);
   if (Math.abs(denom) < 1e-4) return;
 
-  // Expand clip triangle slightly from centroid to guarantee zero hairline seams
   const cx = (dx0 + dx1 + dx2) / 3;
   const cy = (dy0 + dy1 + dy2) / 3;
   const expand = (px: number, py: number): [number, number] => {
@@ -453,13 +586,14 @@ function drawTexturedTriangle(
 }
 
 /**
- * Renders a 100% real-time procedurally articulated mouth at the live deformed mouth anchor.
- * Driven continuously by openness, horizontal width (round/flat/wide), lip pucker, and smile.
+ * Photorealistic real-time articulated mouth synthesis for real human photographs (`mouthStyle === 'photo'`).
+ * Zero cartoon outlines — uses soft feathered natural inner cavity, subtle shaded upper teeth,
+ * and photo-sampled natural lip shading + delicate lower-lip sheen so speech looks genuinely lifelike!
  */
-function drawProceduralMouth(
+function drawPhotorealisticMouth(
   ctx: CanvasRenderingContext2D,
   rig: CompanionFaceRig,
-  skin: SampledSkin,
+  colors: SampledColors,
   anchorX: number,
   anchorY: number,
   unitScale: number,
@@ -468,11 +602,169 @@ function drawProceduralMouth(
   widthMul: number,
   pucker: number,
   smile: number,
+  pout: number,
+) {
+  if (open < 0.02 && pout < 0.15) return;
+
+  ctx.save();
+  ctx.translate(anchorX, anchorY);
+  ctx.rotate(rollRad);
+
+  const baseHalfW = rig.mouth.rx * unitScale;
+  const baseHalfH = rig.mouth.ry * unitScale;
+  const { lip } = colors;
+
+  // Subtle cute pout sheen & gentle lower-lip shadow when 撒娇 even with closed lips
+  if (pout > 0.15 && open < 0.08) {
+    const poutAlpha = clamp((pout - 0.15) * 0.65, 0, 0.5) * (1 - open * 8);
+    ctx.save();
+    ctx.globalAlpha = poutAlpha;
+    // Soft glossy highlight on plumped lower lip
+    const sheenGrad = ctx.createRadialGradient(0, baseHalfH * 0.35, 0.5, 0, baseHalfH * 0.35, baseHalfW * 0.52);
+    sheenGrad.addColorStop(0, 'rgba(255, 240, 238, 0.55)');
+    sheenGrad.addColorStop(1, 'rgba(255, 240, 238, 0)');
+    ctx.fillStyle = sheenGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, baseHalfH * 0.35, baseHalfW * 0.45, baseHalfH * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  if (open < 0.02) {
+    ctx.restore();
+    return;
+  }
+
+  const activeAlpha = clamp((open - 0.015) / 0.08, 0, 1);
+  const smileWide = 1 + Math.max(0, smile) * 0.12;
+  const puckerNarrow = 1 - clamp(pucker * 0.34 + pout * 0.16, 0, 0.46);
+  const hw = baseHalfW * clamp(widthMul * smileWide * puckerNarrow * 0.88, 0.42, 1.15);
+
+  const cornerY = -smile * baseHalfH * 0.44 + (pucker + pout * 0.5) * baseHalfH * 0.12;
+  const openPx = Math.pow(clamp(open, 0, 1), 0.86) * baseHalfH * 1.48;
+  const upperMidY = -openPx * (0.20 + pucker * 0.12);
+  const lowerMidY = openPx * (0.86 + pucker * 0.10);
+  const ctrlX = hw * (0.56 + pucker * 0.24);
+
+  const traceInnerAperture = () => {
+    ctx.beginPath();
+    ctx.moveTo(-hw, cornerY);
+    ctx.bezierCurveTo(-ctrlX, upperMidY, ctrlX, upperMidY, hw, cornerY);
+    ctx.bezierCurveTo(ctrlX * 0.94, lowerMidY, -ctrlX * 0.94, lowerMidY, -hw, cornerY);
+    ctx.closePath();
+  };
+
+  // 1. Soft feathered outer lip contour halo (blends seamlessly into photo's real lips)
+  ctx.save();
+  ctx.globalAlpha = activeAlpha * 0.62;
+  const outerLipGrad = ctx.createRadialGradient(
+    0,
+    (upperMidY + lowerMidY) * 0.55,
+    Math.max(1, openPx * 0.25),
+    0,
+    (upperMidY + lowerMidY) * 0.55,
+    Math.max(hw * 1.12, lowerMidY + baseHalfH * 0.95),
+  );
+  outerLipGrad.addColorStop(0, `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0.85)`);
+  outerLipGrad.addColorStop(0.65, `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0.48)`);
+  outerLipGrad.addColorStop(1, `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0)`);
+  ctx.fillStyle = outerLipGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, (upperMidY + lowerMidY) * 0.55, hw * 1.12, Math.max(baseHalfH * 0.65, (lowerMidY - upperMidY) * 0.72 + baseHalfH * 0.52), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Clipped realistic oral cavity (warm depth gradient + soft teeth + subtle tongue)
+  ctx.save();
+  ctx.globalAlpha = activeAlpha * 0.94;
+  traceInnerAperture();
+  ctx.clip();
+
+  const cavGrad = ctx.createLinearGradient(0, upperMidY - 2, 0, lowerMidY + 2);
+  cavGrad.addColorStop(0, '#321118');
+  cavGrad.addColorStop(0.45, '#541f27');
+  cavGrad.addColorStop(1, '#7c3540');
+  ctx.fillStyle = cavGrad;
+  ctx.fillRect(-hw - 4, upperMidY - baseHalfH, hw * 2 + 8, lowerMidY - upperMidY + baseHalfH * 2);
+
+  // Subtle natural upper teeth (softly shaded ivory — never cartoon neon white)
+  if (open > 0.14 && pucker < 0.68) {
+    const teethVis = clamp((open - 0.12) * 2.1, 0, 1) * (1 - pucker * 0.82) * (0.76 + Math.max(0, smile) * 0.3);
+    const teethH = Math.min((lowerMidY - upperMidY) * 0.32, baseHalfH * 0.45) * teethVis;
+    if (teethH > 0.6) {
+      const teethGrad = ctx.createLinearGradient(0, upperMidY, 0, upperMidY + teethH * 1.3);
+      teethGrad.addColorStop(0, 'rgba(218, 206, 200, 0.90)');
+      teethGrad.addColorStop(0.4, 'rgba(247, 242, 238, 0.94)');
+      teethGrad.addColorStop(1, 'rgba(232, 224, 220, 0.86)');
+      ctx.fillStyle = teethGrad;
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.74, upperMidY - 1);
+      ctx.lineTo(hw * 0.74, upperMidY - 1);
+      ctx.quadraticCurveTo(0, upperMidY + teethH * 1.5, -hw * 0.74, upperMidY - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Soft natural tongue depth in lower oral cavity on wide vowels
+  if (open > 0.24) {
+    const tW = hw * 0.64;
+    const tH = Math.max(1.2, (lowerMidY - upperMidY) * 0.42);
+    const tY = lowerMidY - tH * 0.08;
+    const tGrad = ctx.createRadialGradient(0, tY - tH * 0.2, 0.5, 0, tY, tW);
+    tGrad.addColorStop(0, 'rgba(204, 108, 118, 0.85)');
+    tGrad.addColorStop(1, 'rgba(116, 44, 54, 0)');
+    ctx.fillStyle = tGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, tY, tW, tH, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 3. Soft photorealistic inner lip border shadow + natural lower-lip highlight
+  ctx.save();
+  ctx.globalAlpha = activeAlpha * 0.52;
+  ctx.strokeStyle = `rgb(${Math.max(40, lip.r - 45)}, ${Math.max(22, lip.g - 35)}, ${Math.max(24, lip.b - 32)})`;
+  ctx.lineWidth = Math.max(1.0, unitScale * 0.0032);
+  traceInnerAperture();
+  ctx.stroke();
+
+  // Delicate lower-lip glossy sheen following the moving lower lip
+  ctx.globalAlpha = activeAlpha * 0.34;
+  const glossY = lowerMidY + baseHalfH * 0.34;
+  const glossGrad = ctx.createRadialGradient(0, glossY, 0.5, 0, glossY, hw * 0.55);
+  glossGrad.addColorStop(0, 'rgba(255, 240, 238, 0.65)');
+  glossGrad.addColorStop(1, 'rgba(255, 240, 238, 0)');
+  ctx.fillStyle = glossGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, glossY, hw * 0.5, baseHalfH * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Illustrated/Mascot real-time procedurally articulated mouth synthesis (`mouthStyle === 'human' | 'mascot'`).
+ */
+function drawIllustratedMouth(
+  ctx: CanvasRenderingContext2D,
+  rig: CompanionFaceRig,
+  colors: SampledColors,
+  anchorX: number,
+  anchorY: number,
+  unitScale: number,
+  rollRad: number,
+  open: number,
+  widthMul: number,
+  pucker: number,
+  smile: number,
+  pout: number,
   minPatchYCanvas: number | null,
 ) {
-  // Determine how strongly we replace the static closed mouth stroke
   const smileOverride = clamp((Math.abs(smile) - 0.28) / 0.45, 0, 1);
-  const activeAlpha = clamp(Math.max(open * 5.8, smileOverride * 0.92), 0, 1);
+  const poutOverride = clamp((pout - 0.2) / 0.45, 0, 1);
+  const activeAlpha = clamp(Math.max(open * 5.8, smileOverride * 0.92, poutOverride * 0.92), 0, 1);
   if (activeAlpha < 0.015) return;
 
   ctx.save();
@@ -481,19 +773,16 @@ function drawProceduralMouth(
 
   const baseHalfW = rig.mouth.rx * unitScale;
   const baseHalfH = rig.mouth.ry * unitScale;
+  const { skin } = colors;
 
-  // 1. Soft skin/fur-matched base blend strictly over the original tiny closed mouth line
-  //    so zero ghost double-mouth ever shows through.
+  // 1. Skin/fur-matched base blend strictly over the original tiny closed mouth line
   const patchRx = baseHalfW * (1.28 + Math.max(0, widthMul - 1) * 0.4);
   const patchRy = baseHalfH * (0.98 + open * 0.55);
   let patchCy = open * baseHalfH * 0.12;
   if (minPatchYCanvas !== null) {
-    // Respect nose ceiling (e.g. Panda's black nose directly above mouth)
     const allowedTopLocal = minPatchYCanvas - anchorY;
     const minCy = allowedTopLocal + patchRy;
-    if (patchCy < minCy) {
-      patchCy = minCy;
-    }
+    if (patchCy < minCy) patchCy = minCy;
   }
   ctx.save();
   ctx.globalAlpha = activeAlpha;
@@ -509,21 +798,14 @@ function drawProceduralMouth(
   ctx.fill();
   ctx.restore();
 
-  // 2. Real-time articulated Bézier mouth geometry
-  // Horizontal half-width narrows smoothly on round vowels (o/u) and widens on flat/happy smiles
   const smileWideBoost = 1 + Math.max(0, smile) * 0.16;
-  const puckerNarrow = 1 - pucker * 0.32;
-  const hw = baseHalfW * clamp(widthMul * smileWideBoost * puckerNarrow, 0.46, 1.38);
-
-  // Corner vertical shift: happy smile curls corners UP (negative Y); concerned turns slightly down
-  const cornerY = -smile * baseHalfH * (0.58 - open * 0.16) + pucker * baseHalfH * 0.14;
-
-  // Vertical opening: upper lip lifts slightly, lower jaw drops smoothly
+  const puckerNarrow = 1 - clamp(pucker * 0.32 + pout * 0.24, 0, 0.45);
+  const hw = baseHalfW * clamp(widthMul * smileWideBoost * puckerNarrow, 0.44, 1.38);
+  const cornerY = -smile * baseHalfH * (0.58 - open * 0.16) + (pucker + pout * 0.65) * baseHalfH * 0.16;
   const openPx = Math.pow(clamp(open, 0, 1), 0.88) * baseHalfH * (rig.mouthStyle === 'human' ? 1.55 : 1.72);
   const upperLift = openPx * (0.16 + pucker * 0.14);
   const lowerDrop = openPx * (0.86 + pucker * 0.12);
 
-  // Closed-mouth expressive smile/mood curve when open is tiny
   if (open < 0.045) {
     ctx.save();
     ctx.globalAlpha = activeAlpha;
@@ -534,20 +816,28 @@ function drawProceduralMouth(
 
     const midDip = Math.max(0, smile) * baseHalfH * 0.56 + (smile < 0 ? smile * baseHalfH * 0.3 : 0);
 
-    if (rig.mouthStyle === 'mascot') {
-      // Cute articulated 'w' smile that curves cheerfully upward when happy
+    if (pout > 0.35) {
+      // Cute articulated 撒娇 pout curve
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.72, cornerY + baseHalfH * 0.08);
+      ctx.quadraticCurveTo(0, -baseHalfH * 0.28 * pout, hw * 0.72, cornerY + baseHalfH * 0.08);
+      ctx.stroke();
+      ctx.fillStyle = rig.upperLipColor;
+      ctx.globalAlpha = activeAlpha * 0.36;
+      ctx.beginPath();
+      ctx.ellipse(0, baseHalfH * 0.22, hw * 0.42, baseHalfH * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (rig.mouthStyle === 'mascot') {
       ctx.beginPath();
       ctx.moveTo(-hw * 0.92, cornerY);
       ctx.quadraticCurveTo(-hw * 0.42, midDip * 1.05 + baseHalfH * 0.25, 0, -baseHalfH * 0.06);
       ctx.quadraticCurveTo(hw * 0.42, midDip * 1.05 + baseHalfH * 0.25, hw * 0.92, cornerY);
       ctx.stroke();
     } else {
-      // Warm soft human smile curve + subtle lower lip shade
       ctx.beginPath();
       ctx.moveTo(-hw * 0.96, cornerY);
       ctx.quadraticCurveTo(0, midDip + baseHalfH * 0.22, hw * 0.96, cornerY);
       ctx.stroke();
-
       if (smile > 0.2) {
         ctx.fillStyle = rig.upperLipColor;
         ctx.globalAlpha = activeAlpha * 0.28;
@@ -561,10 +851,8 @@ function drawProceduralMouth(
     return;
   }
 
-  // Open articulated talking mouth (continuous real-time Bézier aperture!)
   const upperMidY = -upperLift - Math.max(0, smile) * baseHalfH * 0.08;
   const lowerMidY = lowerDrop + Math.max(0, smile) * baseHalfH * 0.12;
-  // Control point tightness: round vowels have fuller rounded sides; wide/smile has crisp corners
   const ctrlX = hw * (0.58 + pucker * 0.26);
   const lowerCtrlY = lowerMidY * (0.98 + pucker * 0.08);
   const upperCtrlY = upperMidY - pucker * baseHalfH * 0.22;
@@ -572,9 +860,7 @@ function drawProceduralMouth(
   const traceMouthAperture = () => {
     ctx.beginPath();
     ctx.moveTo(-hw, cornerY);
-    // Upper lip curve (subtle cupid's bow smoothness for human, clean dome for mascot)
     ctx.bezierCurveTo(-ctrlX, upperCtrlY, ctrlX, upperCtrlY, hw, cornerY);
-    // Lower lip curve
     ctx.bezierCurveTo(ctrlX * 0.95, lowerCtrlY, -ctrlX * 0.95, lowerCtrlY, -hw, cornerY);
     ctx.closePath();
   };
@@ -582,12 +868,10 @@ function drawProceduralMouth(
   ctx.save();
   ctx.globalAlpha = activeAlpha;
 
-  // Clip interior elements (cavity gradient, teeth, tongue) inside the live mouth aperture
   ctx.save();
   traceMouthAperture();
   ctx.clip();
 
-  // Deep warm mouth cavity gradient
   const cavGrad = ctx.createLinearGradient(0, upperMidY - 2, 0, lowerMidY + 2);
   cavGrad.addColorStop(0, '#5a1e28');
   cavGrad.addColorStop(0.45, rig.cavityColor);
@@ -595,7 +879,6 @@ function drawProceduralMouth(
   ctx.fillStyle = cavGrad;
   ctx.fillRect(-hw - 4, upperMidY - baseHalfH, hw * 2 + 8, lowerMidY - upperMidY + baseHalfH * 2);
 
-  // Soft warm pink tongue nestled inside lower aperture
   if (open > 0.14) {
     const tongueW = hw * (0.68 - pucker * 0.12);
     const tongueH = Math.max(1.2, (lowerMidY - upperMidY) * 0.52);
@@ -611,7 +894,6 @@ function drawProceduralMouth(
     ctx.fill();
   }
 
-  // Subtle clean upper teeth arc (for human characters on open/wide/flat/happy sounds)
   if (rig.mouthStyle === 'human' && open > 0.16 && pucker < 0.62) {
     const teethVis = clamp((open - 0.14) * 2.2, 0, 1) * (1 - pucker * 0.85) * (0.72 + Math.max(0, smile) * 0.35);
     const teethH = Math.min((lowerMidY - upperMidY) * 0.30, baseHalfH * 0.42) * teethVis;
@@ -625,9 +907,8 @@ function drawProceduralMouth(
       ctx.fill();
     }
   }
-  ctx.restore(); // end clip
+  ctx.restore();
 
-  // Soft outer lower-lip tint & subtle highlight (human characters)
   if (rig.mouthStyle === 'human') {
     ctx.strokeStyle = rig.upperLipColor;
     ctx.globalAlpha = activeAlpha * 0.45;
@@ -638,7 +919,6 @@ function drawProceduralMouth(
     ctx.stroke();
   }
 
-  // Crisp art-matched mouth outline
   ctx.globalAlpha = activeAlpha * 0.95;
   ctx.strokeStyle = rig.lipLineColor;
   ctx.lineWidth = Math.max(1.15, unitScale * (rig.mouthStyle === 'human' ? 0.0038 : 0.0048));
@@ -664,10 +944,17 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
   mouthLevelSource,
   visemeSource,
   inputLevelSource,
+  imageSrcOverride,
+  blinkSrcOverride,
+  frameScaleOverride,
+  frameOriginYOverride,
   onError,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [ready, setReady] = useState(false);
+
+  const effectiveNeutralSrc = imageSrcOverride || edition.faceSrcs.neutral;
+  const effectiveBlinkSrc = blinkSrcOverride === null ? null : (blinkSrcOverride || (imageSrcOverride ? null : edition.faceSrcs.blink));
 
   const propsRef = useRef({
     phase,
@@ -682,6 +969,8 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     edition,
     faceRig,
     size,
+    frameScaleOverride,
+    frameOriginYOverride,
   });
   propsRef.current = {
     phase,
@@ -696,6 +985,8 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     edition,
     faceRig,
     size,
+    frameScaleOverride,
+    frameOriginYOverride,
   };
 
   useEffect(() => {
@@ -703,31 +994,35 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     setReady(false);
 
     const neutralImg = new Image();
-    const blinkImg = new Image();
+    neutralImg.crossOrigin = 'anonymous';
     neutralImg.decoding = 'async';
-    blinkImg.decoding = 'async';
 
+    let blinkImg: HTMLImageElement | null = null;
     let neutralLoaded = false;
     let blinkLoaded = false;
-    let sampledSkin: SampledSkin = faceRig.mouthStyle === 'human'
-      ? { r: 251, g: 224, b: 211 }
-      : { r: 252, g: 247, b: 238 };
+
+    let sampledColors: SampledColors = samplePortraitColors(neutralImg, faceRig);
 
     neutralImg.onload = () => {
       if (!alive) return;
       neutralLoaded = true;
-      sampledSkin = sampleSkinAroundMouth(neutralImg, faceRig);
+      sampledColors = samplePortraitColors(neutralImg, propsRef.current.faceRig);
       setReady(true);
     };
     neutralImg.onerror = () => {
       if (alive) onError?.();
     };
-    blinkImg.onload = () => {
-      if (alive) blinkLoaded = true;
-    };
+    neutralImg.src = effectiveNeutralSrc;
 
-    neutralImg.src = edition.faceSrcs.neutral;
-    blinkImg.src = edition.faceSrcs.blink;
+    if (effectiveBlinkSrc) {
+      blinkImg = new Image();
+      blinkImg.crossOrigin = 'anonymous';
+      blinkImg.decoding = 'async';
+      blinkImg.onload = () => {
+        if (alive) blinkLoaded = true;
+      };
+      blinkImg.src = effectiveBlinkSrc;
+    }
 
     const reducedMotion =
       typeof window !== 'undefined' &&
@@ -739,41 +1034,45 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     const seedB = Math.random() * Math.PI * 2;
     const seedC = Math.random() * Math.PI * 2;
 
-    // Continuous spring-smoothed live facial parameters
     const curMouth: MouthParams & { pucker: number } = { openness: 0, width: 1, pucker: 0 };
     let levelOpenness = 0;
 
-    let curSmile = 0.22;
+    let curSmile = 0.24;
+    let curPout = 0;
     let curBrowL = 0.1;
     let curBrowR = 0.1;
     let curFurrow = 0;
-    let curSquint = 0.14;
-    let curBlush = 0.12;
-    let curSparkle = 0.14;
+    let curSquint = 0.16;
+    let curBlush = 0.14;
+    let curSparkle = 0.16;
     let curTiltBias = 0;
+    let curPitchBias = 0;
+    let curGazeBiasY = 0;
 
-    // Organic blink state machine (fast close ~65ms, brief hold ~30ms, smooth open ~115ms)
-    let blinkWeight = 0;
+    // Independent left/right blink + playful 撒娇 wink state machine
+    let blinkL = 0;
+    let blinkR = 0;
     let blinkPhase: 'open' | 'closing' | 'hold' | 'opening' = 'open';
     let blinkTimer = 0;
-    let nextBlinkAt = t0 + 1800 + Math.random() * 2600;
+    let nextBlinkAt = t0 + 1600 + Math.random() * 2400;
     let doubleBlinkPending = false;
+    let winkMode: 'both' | 'left' | 'right' = 'both';
 
     // Organic eye micro-saccade state
     let gazeTargetX = 0;
     let gazeTargetY = 0;
     let curGazeX = 0;
     let curGazeY = 0;
-    let nextGazeAt = t0 + 1600 + Math.random() * 2200;
+    let nextGazeAt = t0 + 1400 + Math.random() * 2000;
 
-    // Reactive micro-nod (when user speaks or AI hits emphasis)
+    // Reactive spring micro-nod
     let nodImpulse = 0;
     let nodVelocity = 0;
     let lastNodAt = 0;
     let prevOpen = 0;
 
-    // Grid resolution (14x14 = 392 triangles: ultra-smooth face curvature, <0.45ms per frame)
-    const GRID = 14;
+    // 18x18 dense smooth mesh (648 micro-triangles, <0.65ms per frame)
+    const GRID = 18;
     const cols = GRID + 1;
     const meshX = new Float32Array(cols * cols);
     const meshY = new Float32Array(cols * cols);
@@ -809,9 +1108,9 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       }
 
       const t = (ts - t0) / 1000;
-      const ramp = Math.min(1, t / 0.8);
+      const ramp = Math.min(1, t / 0.75);
 
-      // 1. Real-time Mouth Parameters from visemeSource -> mouthLevelSource -> synthetic fallback
+      // 1. Real-time Mouth Parameters
       let targetMouth: MouthParams = { openness: 0, width: 1 };
       let targetPucker = 0;
 
@@ -829,7 +1128,6 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           const level = Number.isNaN(rawLvl) ? synthetic(ts) : rawLvl;
           levelOpenness = smoothOpenness(levelOpenness, levelToOpenness(level), dt);
           targetMouth = levelMouthParams(levelOpenness);
-          // Subtle organic vowel width modulation when only volume level is available
           const vowelMod = Math.sin(t * 7.8 + seedA) * 0.14 * levelOpenness;
           targetMouth.width = clamp(targetMouth.width + vowelMod, 0.72, 1.24);
           targetPucker = vowelMod < -0.05 ? clamp(-vowelMod * 4.5, 0, 0.65) : 0;
@@ -838,142 +1136,154 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         levelOpenness = 0;
       }
 
-      // Snappy open (26ms) to catch every consonant/syllable, gentle close (52ms) for natural flow
       curMouth.openness = expLerp(
         curMouth.openness,
         targetMouth.openness,
         dt,
-        targetMouth.openness > curMouth.openness ? 26 : 52,
+        targetMouth.openness > curMouth.openness ? 24 : 50,
       );
       if (targetMouth.openness === 0 && curMouth.openness < 0.01) curMouth.openness = 0;
-      curMouth.width = expLerp(curMouth.width, targetMouth.width, dt, 42);
-      curMouth.pucker = expLerp(curMouth.pucker, targetPucker, dt, 45);
+      curMouth.width = expLerp(curMouth.width, targetMouth.width, dt, 40);
+      curMouth.pucker = expLerp(curMouth.pucker, targetPucker, dt, 44);
 
-      // 2. Real-time Emotion & Micro-Expression Interpolation
-      const emoTargets = resolveEmotionTargets(p.emotion, p.emotionIntensity ?? 0.65, p.phase);
-      // Speaking syllabic micro-brow lift (people subtly raise brows on stressed syllables!)
-      const speechAccent = p.speaking ? clamp((curMouth.openness - 0.35) * 0.7, 0, 0.42) : 0;
+      // 2. Real-time Cinema-Grade Emotion & 撒娇 Micro-Expressions
+      const emoTargets = resolveEmotionTargets(p.emotion, p.emotionIntensity ?? 0.72, p.phase);
+      const speechAccent = p.speaking ? clamp((curMouth.openness - 0.32) * 0.72, 0, 0.44) : 0;
+      // Dynamic breathing rhythm modulation on 撒娇 tilt so she sways gently like a living person!
+      const coySwayBoost = emoTargets.pout > 0.35 ? Math.sin(t * 1.25 + seedA) * 2.2 * emoTargets.pout : 0;
 
-      curSmile = expLerp(curSmile, emoTargets.smile, dt, 260);
-      curBrowL = expLerp(curBrowL, clamp(emoTargets.browLiftL + speechAccent, -0.5, 1.15), dt, 220);
-      curBrowR = expLerp(curBrowR, clamp(emoTargets.browLiftR + speechAccent, -0.5, 1.15), dt, 220);
-      curFurrow = expLerp(curFurrow, emoTargets.browFurrow, dt, 260);
-      curSquint = expLerp(curSquint, emoTargets.cheekSquint, dt, 260);
-      curBlush = expLerp(curBlush, emoTargets.blush, dt, 340);
-      curSparkle = expLerp(curSparkle, emoTargets.sparkle, dt, 300);
-      curTiltBias = expLerp(curTiltBias, emoTargets.tiltBias, dt, 520);
+      curSmile = expLerp(curSmile, emoTargets.smile, dt, 240);
+      curPout = expLerp(curPout, emoTargets.pout, dt, 260);
+      curBrowL = expLerp(curBrowL, clamp(emoTargets.browLiftL + speechAccent, -0.5, 1.15), dt, 210);
+      curBrowR = expLerp(curBrowR, clamp(emoTargets.browLiftR + speechAccent, -0.5, 1.15), dt, 210);
+      curFurrow = expLerp(curFurrow, emoTargets.browFurrow, dt, 250);
+      curSquint = expLerp(curSquint, emoTargets.cheekSquint, dt, 240);
+      curBlush = expLerp(curBlush, emoTargets.blush, dt, 320);
+      curSparkle = expLerp(curSparkle, emoTargets.sparkle, dt, 280);
+      curTiltBias = expLerp(curTiltBias, emoTargets.tiltBias + coySwayBoost, dt, 440);
+      curPitchBias = expLerp(curPitchBias, emoTargets.pitchBias, dt, 400);
+      curGazeBiasY = expLerp(curGazeBiasY, emoTargets.gazeBiasY, dt, 320);
 
-      // 3. Natural Organic Blinking (fast close, brief hold, smooth open + occasional double-blink)
+      // 3. Natural Organic Blinking + Cute Playful/撒娇 One-Eye Wink
+      const useMeshBlink = !blinkLoaded || rig.mouthStyle === 'photo';
+      let blinkWeight = 0;
       if (blinkPhase === 'open') {
         blinkWeight = 0;
         if (ts >= nextBlinkAt) {
           blinkPhase = 'closing';
           blinkTimer = 0;
-          doubleBlinkPending = !doubleBlinkPending && Math.random() < 0.14;
+          if (useMeshBlink && emoTargets.allowWink && Math.random() < 0.36) {
+            winkMode = Math.random() < 0.5 ? 'left' : 'right';
+            doubleBlinkPending = false;
+          } else {
+            winkMode = 'both';
+            doubleBlinkPending = !doubleBlinkPending && Math.random() < 0.16;
+          }
         }
       } else if (blinkPhase === 'closing') {
+        const closeDur = winkMode === 'both' ? 68 : 110;
         blinkTimer += dt;
-        blinkWeight = smoothstep(0, 68, blinkTimer);
-        if (blinkTimer >= 68) {
+        blinkWeight = smoothstep(0, closeDur, blinkTimer);
+        if (blinkTimer >= closeDur) {
           blinkPhase = 'hold';
           blinkTimer = 0;
         }
       } else if (blinkPhase === 'hold') {
+        const holdDur = winkMode === 'both' ? 34 : 185;
         blinkTimer += dt;
         blinkWeight = 1;
-        if (blinkTimer >= 34) {
+        if (blinkTimer >= holdDur) {
           blinkPhase = 'opening';
           blinkTimer = 0;
         }
       } else {
+        const openDur = winkMode === 'both' ? 118 : 145;
         blinkTimer += dt;
-        blinkWeight = 1 - smoothstep(0, 118, blinkTimer);
-        if (blinkTimer >= 118) {
+        blinkWeight = 1 - smoothstep(0, openDur, blinkTimer);
+        if (blinkTimer >= openDur) {
           blinkPhase = 'open';
           blinkWeight = 0;
+          winkMode = 'both';
           nextBlinkAt = doubleBlinkPending
             ? ts + 145
-            : ts + (p.speaking ? 3100 + Math.random() * 3400 : 2800 + Math.random() * 4000);
+            : ts + (emoTargets.allowWink ? 2400 + Math.random() * 2600 : p.speaking ? 2900 + Math.random() * 3200 : 2600 + Math.random() * 3800);
         }
       }
+      blinkL = winkMode === 'right' ? blinkWeight * 0.12 : blinkWeight;
+      blinkR = winkMode === 'left' ? blinkWeight * 0.12 : blinkWeight;
 
-      // 4. Living Eye Gaze Micro-Saccades (always warm & engaged, never dead-staring)
+      // 4. Living Eye Gaze Micro-Saccades
       if (ts >= nextGazeAt) {
         if (p.speaking || p.phase === 'listening') {
-          // Stay focused on the user with tiny natural micro-glances
           gazeTargetX = (Math.random() - 0.5) * 0.55;
           gazeTargetY = (Math.random() - 0.5) * 0.35;
-          nextGazeAt = ts + 1400 + Math.random() * 2400;
+          nextGazeAt = ts + 1300 + Math.random() * 2200;
         } else if (p.phase === 'thinking') {
           gazeTargetX = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.45);
-          gazeTargetY = -0.55 - Math.random() * 0.35;
-          nextGazeAt = ts + 1200 + Math.random() * 1800;
+          gazeTargetY = -0.5 - Math.random() * 0.35;
+          nextGazeAt = ts + 1100 + Math.random() * 1800;
         } else {
-          const returnCenter = Math.random() < 0.55;
-          gazeTargetX = returnCenter ? 0 : (Math.random() - 0.5) * 1.1;
-          gazeTargetY = returnCenter ? 0 : (Math.random() - 0.5) * 0.65;
-          nextGazeAt = ts + 1800 + Math.random() * 3200;
+          const returnCenter = Math.random() < 0.52;
+          gazeTargetX = returnCenter ? 0 : (Math.random() - 0.5) * 1.15;
+          gazeTargetY = returnCenter ? 0 : (Math.random() - 0.5) * 0.6;
+          nextGazeAt = ts + 1600 + Math.random() * 3000;
         }
       }
       curGazeX = expLerp(curGazeX, gazeTargetX, dt, 180);
-      curGazeY = expLerp(curGazeY, gazeTargetY, dt, 180);
+      curGazeY = expLerp(curGazeY, clamp(gazeTargetY + curGazeBiasY, -1, 1), dt, 180);
 
-      // 5. Reactive Micro-Nods (on user voice while listening OR speech emphasis while speaking)
+      // 5. Reactive Micro-Nods
       const userInputLvl = p.inputLevelSource?.() ?? 0;
       if (!reducedMotion && !p.deskMode) {
-        if (p.phase === 'listening' && userInputLvl > 0.14 && ts - lastNodAt > 1450) {
-          nodVelocity += 1.9;
+        if (p.phase === 'listening' && userInputLvl > 0.14 && ts - lastNodAt > 1400) {
+          nodVelocity += 1.95;
           lastNodAt = ts;
-        } else if (p.speaking && curMouth.openness - prevOpen > 0.24 && ts - lastNodAt > 620) {
-          nodVelocity += 1.45 * emoTargets.energy;
+        } else if (p.speaking && curMouth.openness - prevOpen > 0.22 && ts - lastNodAt > 580) {
+          nodVelocity += 1.5 * emoTargets.energy;
           lastNodAt = ts;
         }
       }
       prevOpen = curMouth.openness;
-      // Critically damped spring for natural head nod
       const dtSec = dt / 1000;
       const springForce = -42 * nodImpulse - 11.5 * nodVelocity;
       nodVelocity += springForce * dtSec;
       nodImpulse += nodVelocity * dtSec;
 
-      // 6. Living Organic Sway & Breathing (Pip-style slow human idle motion!)
+      // 6. Living Organic Sway & Breathing (Pip-style slow continuous human motion!)
       const motionAmp = reducedMotion || p.deskMode ? 0 : ramp;
       const liveliness = emoTargets.energy;
 
-      // Asymmetric organic breath (~3.6s cycle)
-      const breathPhase = t * 1.72 + seedC;
-      const breath = (Math.sin(breathPhase) * 0.72 + Math.sin(breathPhase * 2 - 0.5) * 0.22) * motionAmp;
+      const breathPhase = t * 1.7 + seedC;
+      const breath = (Math.sin(breathPhase) * 0.74 + Math.sin(breathPhase * 2 - 0.5) * 0.22) * motionAmp;
 
-      // Multi-harmonic slow human head sway (never feels like a robotic pendulum)
       const swayWave =
-        Math.sin(t * 0.58 + seedA) * 1.85 +
-        Math.sin(t * 0.29 + seedB) * 1.05 +
-        Math.sin(t * 1.12 + seedC) * 0.35;
-      const speakSwayScale = p.speaking ? 0.82 : 1.0;
-      const rollDeg = (swayWave * speakSwayScale * liveliness + curTiltBias * 0.85) * motionAmp;
+        Math.sin(t * 0.58 + seedA) * 2.0 +
+        Math.sin(t * 0.28 + seedB) * 1.15 +
+        Math.sin(t * 1.08 + seedC) * 0.36;
+      const speakSwayScale = p.speaking ? 0.85 : 1.0;
+      const rollDeg = (swayWave * speakSwayScale * liveliness + curTiltBias * 0.88) * motionAmp;
       const headRollRad = (rollDeg * Math.PI) / 180;
 
-      // Subtle 2.5D yaw (left-right face turn) & pitch (up-down nod)
       const yaw = (
-        Math.sin(t * 0.44 + seedB) * 0.62 +
-        Math.sin(t * 0.19 + seedA) * 0.38 +
-        curGazeX * 0.22
+        Math.sin(t * 0.43 + seedB) * 0.66 +
+        Math.sin(t * 0.19 + seedA) * 0.4 +
+        curGazeX * 0.24
       ) * liveliness * motionAmp;
 
       const pitch = (
-        Math.sin(t * 0.51 + seedC) * 0.36 +
-        Math.sin(t * 0.23 + seedA) * 0.24 +
-        nodImpulse * 0.75 +
-        (p.speaking ? -curMouth.openness * 0.22 : 0) +
-        (curSmile > 0.55 ? -0.14 : 0)
+        Math.sin(t * 0.5 + seedC) * 0.38 +
+        Math.sin(t * 0.22 + seedA) * 0.24 +
+        curPitchBias +
+        nodImpulse * 0.78 +
+        (p.speaking ? -curMouth.openness * 0.2 : 0)
       ) * motionAmp;
 
-      const headTx = (Math.sin(t * 0.38 + seedA) * 0.0065 + yaw * 0.0035) * motionAmp;
+      const headTx = (Math.sin(t * 0.37 + seedA) * 0.007 + yaw * 0.004) * motionAmp;
       const headTy = (
-        Math.sin(t * 0.64 + seedB) * 0.0055 -
-        breath * 0.003 +
-        nodImpulse * 0.0085 -
-        Math.max(0, curSmile - 0.35) * 0.006
+        Math.sin(t * 0.62 + seedB) * 0.006 -
+        breath * 0.0032 +
+        nodImpulse * 0.0088 -
+        Math.max(0, curSmile - 0.35) * 0.0065
       ) * motionAmp;
 
       const deformState: DeformState = {
@@ -990,14 +1300,18 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         browFurrow: curFurrow,
         cheekSquint: curSquint,
         smile: curSmile,
+        pout: curPout,
+        blinkL,
+        blinkR,
+        useMeshBlink,
         mouthOpen: curMouth.openness,
         mouthWidth: curMouth.width,
         mouthPucker: curMouth.pucker,
       };
 
-      // 7. Compute Framing Transform (matches edition.frameScale & edition.frameOriginY)
-      const fScale = p.edition.frameScale ?? 1.5;
-      const originYPct = parseFloat(p.edition.frameOriginY ?? '6%') || 6;
+      // 7. Framing Transform
+      const fScale = p.frameScaleOverride ?? p.edition.frameScale ?? 1.5;
+      const originYPct = parseFloat(p.frameOriginYOverride ?? p.edition.frameOriginY ?? '6%') || 6;
       const originY = (originYPct / 100) * targetH;
       const originX = 0.5 * targetW;
 
@@ -1008,7 +1322,6 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
 
-      // Evaluate deformed mesh vertices once per frame
       for (let row = 0; row <= GRID; row++) {
         const v = row / GRID;
         for (let col = 0; col <= GRID; col++) {
@@ -1023,7 +1336,6 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       const imgW = neutralImg.naturalWidth || 512;
       const imgH = neutralImg.naturalHeight || 512;
 
-      // Helper to draw a textured deformed mesh (used for neutral base + tightly-clipped blink overlay)
       const renderMesh = (img: HTMLImageElement, minRow = 0, maxRow = GRID, minCol = 0, maxCol = GRID) => {
         const iw = img.naturalWidth || imgW;
         const ih = img.naturalHeight || imgH;
@@ -1055,15 +1367,16 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       // Pass A: Full live deformed portrait base
       renderMesh(neutralImg);
 
-      // Pass B: Eyelid Blink Overlay (rendered ONLY inside tightly-deformed eye ellipses so zero full-face flicker!)
-      if (blinkLoaded && blinkWeight > 0.01) {
+      const unitScale = targetW * fScale;
+
+      // Pass B: Eyelid Blink Overlay (either blinkImg for companions OR delicate natural lash crease for photos)
+      if (!useMeshBlink && blinkImg && blinkLoaded && blinkWeight > 0.01) {
         const [leU, leV] = deformNormalizedPoint(rig.leftEye.cx, rig.leftEye.cy, rig, deformState);
         const [reU, reV] = deformNormalizedPoint(rig.rightEye.cx, rig.rightEye.cy, rig, deformState);
         const leX = toCanvasX(leU);
         const leY = toCanvasY(leV);
         const reX = toCanvasX(reU);
         const reY = toCanvasY(reV);
-        const unitScale = targetW * fScale;
 
         ctx.save();
         ctx.globalAlpha = clamp(blinkWeight, 0, 1);
@@ -1072,18 +1385,39 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         ctx.ellipse(reX, reY, rig.rightEye.rx * unitScale * 1.18, rig.rightEye.ry * unitScale * 1.18, headRollRad, 0, Math.PI * 2);
         ctx.clip();
 
-        // Only draw triangles overlapping the eye rows for extra speed
         const eyeTopRow = Math.max(0, Math.floor((Math.min(rig.leftEye.cy, rig.rightEye.cy) - 0.1) * GRID));
         const eyeBotRow = Math.min(GRID, Math.ceil((Math.max(rig.leftEye.cy, rig.rightEye.cy) + 0.1) * GRID));
         const eyeLeftCol = Math.max(0, Math.floor((rig.leftEye.cx - 0.12) * GRID));
         const eyeRightCol = Math.min(GRID, Math.ceil((rig.rightEye.cx + 0.12) * GRID));
         renderMesh(blinkImg, eyeTopRow, eyeBotRow, eyeLeftCol, eyeRightCol);
         ctx.restore();
+      } else if (useMeshBlink && (blinkL > 0.12 || blinkR > 0.12)) {
+        // Photorealistic delicate natural lash crease curve along closed eyelid
+        const drawLashCrease = (eye: { cx: number; cy: number; rx: number; ry: number }, amt: number) => {
+          if (amt <= 0.12) return;
+          const [eu, ev] = deformNormalizedPoint(eye.cx, eye.cy + eye.ry * 0.32, rig, deformState);
+          const cx = toCanvasX(eu);
+          const cy = toCanvasY(ev);
+          const rx = eye.rx * unitScale * 0.96;
+          const curveDip = eye.ry * unitScale * (0.28 + curSmile * 0.25);
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(headRollRad);
+          ctx.globalAlpha = clamp((amt - 0.12) * 0.72, 0, 0.62);
+          ctx.strokeStyle = `rgb(${sampledColors.lash.r}, ${sampledColors.lash.g}, ${sampledColors.lash.b})`;
+          ctx.lineWidth = Math.max(1.2, unitScale * 0.0052);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-rx, -curveDip * 0.25);
+          ctx.quadraticCurveTo(0, curSmile > 0.45 ? -curveDip * 0.65 : curveDip * 0.72, rx, -curveDip * 0.25);
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawLashCrease(rig.leftEye, blinkL);
+        drawLashCrease(rig.rightEye, blinkR);
       }
 
-      const unitScale = targetW * fScale;
-
-      // Pass C: Subtle Warm Happy Cheek Blush & Eye Sparkle Micro-Expressions
+      // Pass C: Warm Micro-Expression Cheek Blush & Eye Sparkle
       if (curBlush > 0.08) {
         const [lcU, lcV] = deformNormalizedPoint(rig.leftCheek.cx, rig.leftCheek.cy, rig, deformState);
         const [rcU, rcV] = deformNormalizedPoint(rig.rightCheek.cx, rig.rightCheek.cy, rig, deformState);
@@ -1092,7 +1426,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           g.addColorStop(0, rig.blushColor);
           g.addColorStop(1, 'rgba(255, 130, 145, 0)');
           ctx.save();
-          ctx.globalAlpha = clamp((curBlush - 0.08) * 0.9, 0, 0.78);
+          ctx.globalAlpha = clamp((curBlush - 0.08) * (rig.mouthStyle === 'photo' ? 0.65 : 0.88), 0, 0.72);
           ctx.fillStyle = g;
           ctx.beginPath();
           ctx.ellipse(cx, cy, r * 1.18, r * 0.85, headRollRad, 0, Math.PI * 2);
@@ -1103,52 +1437,71 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         drawBlush(toCanvasX(rcU), toCanvasY(rcV), rig.rightCheek.r * unitScale);
       }
 
-      // Warm eye sparkle glint when happy / excited (hidden during blink)
-      if (curSparkle > 0.25 && blinkWeight < 0.35) {
-        const sparkleAlpha = clamp((curSparkle - 0.25) * 0.85, 0, 0.7) * (1 - blinkWeight * 2.5) * (0.85 + 0.15 * Math.sin(t * 4.5));
-        if (sparkleAlpha > 0.02) {
-          const drawEyeSparkle = (eye: { cx: number; cy: number; rx: number; ry: number }) => {
-            const [eu, ev] = deformNormalizedPoint(eye.cx - eye.rx * 0.22, eye.cy - eye.ry * 0.22, rig, deformState);
-            const sx = toCanvasX(eu);
-            const sy = toCanvasY(ev);
-            const sr = Math.max(1.2, eye.rx * unitScale * 0.2);
-            ctx.save();
-            ctx.globalAlpha = sparkleAlpha;
-            const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
-            sg.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-            sg.addColorStop(0.55, 'rgba(255, 250, 235, 0.45)');
-            sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
-            ctx.fillStyle = sg;
-            ctx.beginPath();
-            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          };
-          drawEyeSparkle(rig.leftEye);
-          drawEyeSparkle(rig.rightEye);
-        }
+      if (curSparkle > 0.25) {
+        const drawEyeSparkle = (eye: { cx: number; cy: number; rx: number; ry: number }, eyeBlink: number) => {
+          if (eyeBlink > 0.35) return;
+          const sparkleAlpha =
+            clamp((curSparkle - 0.25) * (rig.mouthStyle === 'photo' ? 0.48 : 0.85), 0, 0.68) *
+            (1 - eyeBlink * 2.5) *
+            (0.86 + 0.14 * Math.sin(t * 4.5));
+          if (sparkleAlpha <= 0.02) return;
+          const [eu, ev] = deformNormalizedPoint(eye.cx - eye.rx * 0.2, eye.cy - eye.ry * 0.2, rig, deformState);
+          const sx = toCanvasX(eu);
+          const sy = toCanvasY(ev);
+          const sr = Math.max(1.1, eye.rx * unitScale * (rig.mouthStyle === 'photo' ? 0.14 : 0.2));
+          ctx.save();
+          ctx.globalAlpha = sparkleAlpha;
+          const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+          sg.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+          sg.addColorStop(0.55, 'rgba(255, 250, 235, 0.42)');
+          sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        };
+        drawEyeSparkle(rig.leftEye, blinkL);
+        drawEyeSparkle(rig.rightEye, blinkR);
       }
 
       // Pass D: 100% Real-Time Procedurally Generated Articulated Mouth
       const [mU, mV] = deformNormalizedPoint(rig.mouth.cx, rig.mouth.cy, rig, deformState);
-      const minPatchYCanvas = rig.patchMinY !== undefined
-        ? toCanvasY(deformNormalizedPoint(rig.mouth.cx, rig.patchMinY, rig, deformState)[1])
-        : null;
-
-      drawProceduralMouth(
-        ctx,
-        rig,
-        sampledSkin,
-        toCanvasX(mU),
-        toCanvasY(mV),
-        unitScale,
-        headRollRad,
-        curMouth.openness,
-        curMouth.width,
-        curMouth.pucker,
-        curSmile,
-        minPatchYCanvas,
-      );
+      if (rig.mouthStyle === 'photo') {
+        drawPhotorealisticMouth(
+          ctx,
+          rig,
+          sampledColors,
+          toCanvasX(mU),
+          toCanvasY(mV),
+          unitScale,
+          headRollRad,
+          curMouth.openness,
+          curMouth.width,
+          curMouth.pucker,
+          curSmile,
+          curPout,
+        );
+      } else {
+        const minPatchYCanvas = rig.patchMinY !== undefined
+          ? toCanvasY(deformNormalizedPoint(rig.mouth.cx, rig.patchMinY, rig, deformState)[1])
+          : null;
+        drawIllustratedMouth(
+          ctx,
+          rig,
+          sampledColors,
+          toCanvasX(mU),
+          toCanvasY(mV),
+          unitScale,
+          headRollRad,
+          curMouth.openness,
+          curMouth.width,
+          curMouth.pucker,
+          curSmile,
+          curPout,
+          minPatchYCanvas,
+        );
+      }
 
       raf = window.requestAnimationFrame(renderFrame);
     };
@@ -1158,21 +1511,23 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       alive = false;
       window.cancelAnimationFrame(raf);
     };
-  }, [edition.id, edition.faceSrcs.neutral, edition.faceSrcs.blink]);
+  }, [edition.id, effectiveNeutralSrc, effectiveBlinkSrc]);
+
+  const fallbackScale = frameScaleOverride ?? edition.frameScale ?? 1.5;
+  const fallbackOriginY = frameOriginYOverride ?? edition.frameOriginY ?? '6%';
 
   return (
     <span className="relative block h-full w-full">
-      {/* Instant placeholder before canvas textures decode */}
       {!ready && (
         <img
-          src={edition.faceSrcs.neutral}
+          src={effectiveNeutralSrc}
           alt={edition.name}
           draggable={false}
           onError={onError}
           className="absolute inset-0 h-full w-full object-cover"
           style={{
-            transform: `scale(${edition.frameScale ?? 1.5})`,
-            transformOrigin: `50% ${edition.frameOriginY ?? '6%'}`,
+            transform: `scale(${fallbackScale})`,
+            transformOrigin: `50% ${fallbackOriginY}`,
           }}
         />
       )}

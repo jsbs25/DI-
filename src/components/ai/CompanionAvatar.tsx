@@ -4,6 +4,7 @@ import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
 import { levelMouthParams, visemeFrameWeights, visemeMouthParams, type MouthParams, type VisemeFrameWeights, type VisemeState } from './visemeMotion.ts';
 import { LivePortraitCanvas } from './LivePortraitCanvas.tsx';
+import { useLiveAvatarConfig } from './customAvatarStore.ts';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
@@ -93,35 +94,48 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
+  const liveAvatarConfig = useLiveAvatarConfig();
+  useEffect(() => {
+    setImgFailed(false);
+  }, [liveAvatarConfig.mode, liveAvatarConfig.imageUrl, edition.id]);
+  const useCustomPhotoPortrait =
+    !frameless &&
+    (liveAvatarConfig.mode === 'human-preset' || liveAvatarConfig.mode === 'custom-photo') &&
+    Boolean(liveAvatarConfig.imageUrl);
+  const activeFaceRig = useCustomPhotoPortrait
+    ? liveAvatarConfig.faceRig || edition.faceRig
+    : edition.faceRig;
+  const activeEmotion =
+    liveAvatarConfig.expressionOverride && liveAvatarConfig.expressionOverride !== 'auto'
+      ? liveAvatarConfig.expressionOverride
+      : emotion;
+  const activeEmotionIntensity =
+    liveAvatarConfig.expressionOverride && liveAvatarConfig.expressionOverride !== 'auto'
+      ? 0.94
+      : emotionIntensity;
+
   const speaking = phase === 'speaking';
   const speakingRef = useRef(speaking);
   speakingRef.current = speaking;
   const thinking = phase === 'thinking';
   const connecting = phase === 'connecting';
-  const sleeping = activity === 'sleep' && !speaking;
-  const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
+  const sleeping = !useCustomPhotoPortrait && !livePortrait && activity === 'sleep' && !speaking;
+  const eating = !useCustomPhotoPortrait && !livePortrait && (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
   const baseOutfit = outfitKey === undefined || outfitKey === 'base';
-  // 说话时无论穿哪套衣服都要有口型帧（嘴必须动）；开启 livePortrait 时始终保持活体微表情与实时口型；
-  // 其余场景基础装走表情帧，换装时显示衣服图
-  const layered = !sleeping && !eating && (livePortrait || baseOutfit || speaking);
+  // 有框头像统一保持同一个角色的实时活体形象：杜绝「点进去是一个人/一套装，说话变成另一只熊」的割裂
+  const layered = !sleeping && !eating && (!frameless || livePortrait || baseOutfit || speaking);
   // 实时活体人像引擎（60fps 2.5D 网格形变 + 微表情 + 实时生成口型）：
   // 有框头像且尺寸 >= 52px（AI 中心、语言中心实时对话、悬浮大头像等）全部启用
-  const useLivePortraitCanvas = !frameless && layered && !!edition.faceRig && (livePortrait || size >= 52);
-  // 连续形变口型只走有框头像（object-cover、方图对方框，嘴坐标百分比可直用）；
-  // 无框庭院漫游（object-contain 可能留边）退回整帧淡化路径。
+  const useLivePortraitCanvas = !frameless && layered && !!activeFaceRig && (useCustomPhotoPortrait || livePortrait || size >= 52);
+  // 连续形变口型只走兜底路径
   const continuousMouth = !frameless && !useLivePortraitCanvas && !!edition.mouthBox;
 
-  // 头像整体安静定版（2026-11-28）：圆框/容器不弹跳、不晃动、不闪烁；
-  // 角色本身只保留眨眼、说话口型等小动作。无框庭院漫游才保留走路/跳舞帧。
-  // 朝向定版：空闲/聆听/说话一律面对用户；只有真在干活（working，
-  // 或旧调用方 studying 且处于 thinking/connecting）才切看电脑帧，
-  // 干完（working 变 false）立刻切回面对用户。
+  // 自定义照片/真人形象在思考干活时保持同一个真人的思考表情，绝不切回卡通熊看电脑图
   const deskPhase = thinking || connecting;
   const workingNow = working || (behavior === 'studying' && deskPhase);
-  const deskMode = !frameless && workingNow && deskPhase && !sleeping && !eating && !walking;
-  // 真人行为帧：无框时走路/跳舞双帧交替、学习单帧；有框时只允许干活看电脑，
-  // 聆听/说话/空闲不切活动帧，睡觉吃饭说话时不触发。
-  const behaviorActive = !sleeping && !eating && !speaking && phase !== 'listening'
+  const deskMode = !useCustomPhotoPortrait && !frameless && workingNow && deskPhase && !sleeping && !eating && !walking;
+  // 真人行为帧：无框时走路/跳舞双帧交替、学习单帧；有框时只允许非自定义照片干活看电脑
+  const behaviorActive = !useCustomPhotoPortrait && !sleeping && !eating && !speaking && phase !== 'listening'
     && (frameless ? behavior !== 'normal' && (behavior !== 'studying' || workingNow) : deskMode);
 
   useEffect(() => {
@@ -516,33 +530,39 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               />
             ))}
           </span>
-        ) : useLivePortraitCanvas && edition.faceRig ? (
+        ) : useLivePortraitCanvas && activeFaceRig ? (
           <span className="relative block h-full w-full">
             <LivePortraitCanvas
               edition={edition}
-              faceRig={edition.faceRig}
+              faceRig={activeFaceRig}
               size={size}
               phase={phase}
               speaking={speaking}
               deskMode={deskMode}
-              emotion={emotion}
-              emotionIntensity={emotionIntensity}
+              emotion={activeEmotion}
+              emotionIntensity={activeEmotionIntensity}
               mouthLevel={mouthLevel}
               mouthLevelSource={mouthLevelSource}
               visemeSource={visemeSource}
               inputLevelSource={inputLevelSource}
+              imageSrcOverride={useCustomPhotoPortrait ? liveAvatarConfig.imageUrl : undefined}
+              blinkSrcOverride={useCustomPhotoPortrait ? null : undefined}
+              frameScaleOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameScale ?? 1.07) : undefined}
+              frameOriginYOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameOriginY ?? '48%') : undefined}
               onError={() => setImgFailed(true)}
             />
-            {/* 干活看电脑帧：与面对用户实时活体交叉淡化切换，不闪、不跳 */}
-            <img
-              src={edition.activitySrcs.study}
-              alt=""
-              aria-hidden="true"
-              draggable={false}
-              onError={() => setImgFailed(true)}
-              className="eo-alive-face pointer-events-none absolute inset-0 h-full w-full object-cover"
-              style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
-            />
+            {/* 干活看电脑帧：仅原伙伴启用；真人/自定义照片始终保持同一张脸的思考表情 */}
+            {!useCustomPhotoPortrait && (
+              <img
+                src={edition.activitySrcs.study}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                onError={() => setImgFailed(true)}
+                className="eo-alive-face pointer-events-none absolute inset-0 h-full w-full object-cover"
+                style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
+              />
+            )}
           </span>
         ) : layered ? (
           <span className="relative block h-full w-full">

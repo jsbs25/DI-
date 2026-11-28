@@ -10604,6 +10604,136 @@ app.post('/api/ai/generate-image', async (req, res) => {
   }
 });
 
+// Auto-calibrate normalized 0..1 facial landmarks for any uploaded live portrait photo
+app.post('/api/ai/avatar-landmarks', async (req, res) => {
+  try {
+    const rawB64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+    const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : 'image/jpeg';
+    if (!rawB64 || rawB64.length > 3_200_000) {
+      return res.status(400).json({ success: false, error: 'Invalid or oversized portrait image' });
+    }
+    if (!/^image\/(jpeg|png|webp)$/.test(mimeType)) {
+      return res.status(400).json({ success: false, error: 'Unsupported image MIME type' });
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({ success: false, error: 'Vision landmark service unavailable' });
+    }
+
+    const clampCoord = (v: unknown, fallback: number, lo = 0.05, hi = 0.95) => {
+      const n = typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+      return Math.max(lo, Math.min(hi, n));
+    };
+
+    const prompt = [
+      'Detect precise facial landmarks in this square portrait image in normalized 0.0 to 1.0 coordinates (x=0 left to 1 right, y=0 top to 1 bottom).',
+      'Return ONLY valid JSON with these exact keys:',
+      '{',
+      '  "headCx": number, "headCy": number, "headRx": number, "headRy": number, "neckY": number,',
+      '  "leftEye": { "cx": number, "cy": number, "rx": number, "ry": number },',
+      '  "rightEye": { "cx": number, "cy": number, "rx": number, "ry": number },',
+      '  "browY": number,',
+      '  "leftCheek": { "cx": number, "cy": number, "r": number },',
+      '  "rightCheek": { "cx": number, "cy": number, "r": number },',
+      '  "mouth": { "cx": number, "cy": number, "rx": number, "ry": number },',
+      '  "chinY": number,',
+      '  "mouthStyle": "photo" | "human" | "mascot"',
+      '}',
+      'Notes: leftEye is viewer-left eye, rightEye is viewer-right eye. mouth.rx is half-width of lips (~0.06-0.10), mouth.ry is half-height of lips (~0.02-0.035). Use mouthStyle="photo" for real photographs of humans, "human" for illustrated human anime/chibi characters, "mascot" for cartoon animals/bears/pets.',
+    ].join('\n');
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.1-flash-lite',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { data: rawB64, mimeType } },
+            { text: prompt },
+          ],
+        },
+      ],
+      config: {
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+      },
+    });
+
+    const rawText = response.text || '';
+    const parsed = JSON.parse(rawText);
+    const mouthStyle: 'photo' | 'human' | 'mascot' =
+      parsed.mouthStyle === 'human' || parsed.mouthStyle === 'mascot' ? parsed.mouthStyle : 'photo';
+
+    const headCx = clampCoord(parsed.headCx, 0.50, 0.25, 0.75);
+    const headCy = clampCoord(parsed.headCy, 0.45, 0.20, 0.72);
+    const headRx = clampCoord(parsed.headRx, 0.27, 0.12, 0.44);
+    const headRy = clampCoord(parsed.headRy, 0.29, 0.14, 0.44);
+    const neckY = clampCoord(parsed.neckY, Math.min(0.88, headCy + headRy * 0.92), 0.35, 0.92);
+
+    const leftEye = {
+      cx: clampCoord(parsed.leftEye?.cx, headCx - 0.095, 0.15, 0.55),
+      cy: clampCoord(parsed.leftEye?.cy, headCy - 0.045, 0.15, 0.65),
+      rx: clampCoord(parsed.leftEye?.rx, 0.056, 0.025, 0.11),
+      ry: clampCoord(parsed.leftEye?.ry, mouthStyle === 'photo' ? 0.025 : 0.05, 0.015, 0.09),
+    };
+    const rightEye = {
+      cx: clampCoord(parsed.rightEye?.cx, headCx + 0.095, 0.45, 0.85),
+      cy: clampCoord(parsed.rightEye?.cy, headCy - 0.045, 0.15, 0.65),
+      rx: clampCoord(parsed.rightEye?.rx, 0.056, 0.025, 0.11),
+      ry: clampCoord(parsed.rightEye?.ry, mouthStyle === 'photo' ? 0.025 : 0.05, 0.015, 0.09),
+    };
+    const browY = clampCoord(parsed.browY, Math.min(leftEye.cy, rightEye.cy) - 0.058, 0.10, 0.58);
+    const mouth = {
+      cx: clampCoord(parsed.mouth?.cx, headCx, 0.25, 0.75),
+      cy: clampCoord(parsed.mouth?.cy, headCy + 0.14, 0.30, 0.82),
+      rx: clampCoord(parsed.mouth?.rx, mouthStyle === 'photo' ? 0.082 : 0.048, 0.03, 0.14),
+      ry: clampCoord(parsed.mouth?.ry, mouthStyle === 'photo' ? 0.028 : 0.028, 0.015, 0.065),
+    };
+    const chinY = clampCoord(parsed.chinY, Math.min(0.92, mouth.cy + 0.11), mouth.cy + 0.04, 0.94);
+
+    const faceRig = {
+      headCx,
+      headCy,
+      headRx,
+      headRy,
+      neckY,
+      leftEye,
+      rightEye,
+      browY,
+      leftCheek: {
+        cx: clampCoord(parsed.leftCheek?.cx, leftEye.cx - 0.025, 0.14, 0.50),
+        cy: clampCoord(parsed.leftCheek?.cy, (leftEye.cy + mouth.cy) * 0.56, 0.25, 0.75),
+        r: clampCoord(parsed.leftCheek?.r, 0.068, 0.03, 0.11),
+      },
+      rightCheek: {
+        cx: clampCoord(parsed.rightCheek?.cx, rightEye.cx + 0.025, 0.50, 0.86),
+        cy: clampCoord(parsed.rightCheek?.cy, (rightEye.cy + mouth.cy) * 0.56, 0.25, 0.75),
+        r: clampCoord(parsed.rightCheek?.r, 0.068, 0.03, 0.11),
+      },
+      mouth,
+      chinY,
+      mouthStyle,
+      lipLineColor: mouthStyle === 'mascot' ? '#402c28' : '#8d4c4c',
+      upperLipColor: mouthStyle === 'mascot' ? '#5c3c31' : '#cf7d7a',
+      cavityColor: '#5c232b',
+      tongueColor: '#cc6e78',
+      blushColor: 'rgba(236, 114, 126, 0.28)',
+    };
+
+    // Auto-frame: if head is small in photo, gently zoom in toward headCy so circular avatar centers on face
+    const frameScale = headRy < 0.22 ? 1.24 : 1.07;
+    const frameOriginY = `${Math.round(clampCoord(headCy, 0.48, 0.12, 0.65) * 100)}%`;
+
+    return res.json({ success: true, faceRig, frameScale, frameOriginY });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Landmark calibration failed',
+    });
+  }
+});
+
 // -------------------------------------------------------------
 // 8c. GLOBAL UNIFIED SEARCH (across all modules)
 // -------------------------------------------------------------
