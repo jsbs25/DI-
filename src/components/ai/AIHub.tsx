@@ -34,7 +34,8 @@ import {
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
-import { resolveConsistentCompanionEdition } from './companionEditions.ts';
+import { useConsistentCompanionEdition } from './companionEditions.ts';
+import { FixedCompanionPicker } from './FixedCompanionPicker.tsx';
 import { useCompanionLife } from './companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
@@ -303,7 +304,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       );
     },
   };
-  const hubCompanionEdition = resolveConsistentCompanionEdition(memberNumber, isBoss);
+  const [hubCompanionEdition, setHubCompanionId] = useConsistentCompanionEdition(memberNumber, isBoss);
   // 十套衣服自动轮换（用户定版 2026-11-26，每天换一套、雨天冷天自动对应）：
   // 与悬浮伙伴同一套生活系统，AI 中心大头像也要真换，不能只穿基准套。
   const hubAgentSnap = useAgentUiState();
@@ -2635,11 +2636,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 }
                 className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
               >
-                {/* 头像框定版：纯白底单层圆圈，不随状态变色、不发光、不缩放 */}
-                <div className="relative overflow-hidden rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)] ring-1 ring-black/[0.06]">
+                {/* Muse 风格面对面实时活体头像舞台：语音通话自动放大并带柔和声控呼吸光环 */}
+                <div
+                  className="relative overflow-hidden rounded-full bg-white transition-all duration-300"
+                  style={{
+                    boxShadow: liveVoiceActive
+                      ? isSpeaking || livePhase === 'speaking'
+                        ? `0 0 0 ${Math.round(4 + liveEnergy.output * 12)}px rgba(14, 165, 233, ${(0.14 + liveEnergy.output * 0.22).toFixed(2)}), 0 12px 32px rgba(14, 165, 233, 0.22)`
+                        : `0 0 0 ${Math.round(4 + liveEnergy.input * 10)}px rgba(16, 185, 129, ${(0.12 + liveEnergy.input * 0.20).toFixed(2)}), 0 10px 28px rgba(15, 23, 42, 0.12)`
+                      : '0 6px 20px rgba(15,23,42,0.08), inset 0 0 0 1px rgba(15,23,42,0.06)',
+                  }}
+                >
                   <CompanionAvatar
                     edition={hubCompanionEdition}
-                    size={104}
+                    size={liveVoiceActive ? 152 : 108}
                     srcOverride={hubEffectiveAvatarSrc}
                     outfitKey={hubEffectiveOutfitKey}
                     activity={hubEffectiveActivity}
@@ -2647,10 +2657,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       isSpeaking || livePhase === 'speaking'
                         ? 'speaking'
                         : hubWorking
-                          ? // 真干活时看电脑（用户定版：只有查资料/打开网页/工具执行才看电脑）：
-                            // 语音工具执行期间 livePhase 停在 listening，旧版阶段被聆听盖住，
-                            // 头像的看电脑门槛（thinking/connecting）永远过不去，所以查资料也不看电脑。
-                            'thinking'
+                          ? 'thinking'
                           : livePhase === 'listening' || isListening
                             ? 'listening'
                             : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
@@ -2684,6 +2691,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   <span>{companionDisplayName}</span>
                 </span>
               </button>
+
+              {!liveVoiceActive && (
+                <div className="mt-2.5">
+                  <FixedCompanionPicker
+                    selectedId={hubCompanionEdition.id}
+                    onSelect={setHubCompanionId}
+                    isZh={isZh}
+                  />
+                </div>
+              )}
             </div>
 
             {/* 实时状态行（非语音时）：文字聊天执行工具/打开页面时在这里显示真在干什么 */}

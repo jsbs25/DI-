@@ -710,29 +710,31 @@ function drawPhotorealisticEyelid(
   rollRad: number,
   blinkAmt: number,
   smile: number,
+  rigStylePhoto = false,
 ) {
   if (blinkAmt <= 0.03) return;
 
-  const rx = eye.rx * unitScale * 1.16;
-  const ry = Math.max(eye.ry * unitScale * 1.24, rx * 0.56);
+  const isChibi = !rigStylePhoto;
+  const rx = eye.rx * unitScale * (isChibi ? 1.18 : 1.16);
+  const ry = Math.max(eye.ry * unitScale * (isChibi ? 1.26 : 1.24), rx * (isChibi ? 0.82 : 0.56));
   const b = clamp(blinkAmt, 0, 1);
 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rollRad);
 
-  // Almond eye aperture clip so eyelid sweeps cleanly over the eyeball without bleeding onto nose/brows
+  // Rounded-almond eye aperture clip so eyelid sweeps cleanly over chibi or human eyes without touching brows/glasses
   const traceEyeContour = () => {
     ctx.beginPath();
     ctx.moveTo(-rx, ry * 0.08);
-    ctx.quadraticCurveTo(0, -ry * 1.12, rx, ry * 0.08);
-    ctx.quadraticCurveTo(0, ry * 1.02, -rx, ry * 0.08);
+    ctx.quadraticCurveTo(0, -ry * (isChibi ? 1.22 : 1.12), rx, ry * 0.08);
+    ctx.quadraticCurveTo(0, ry * (isChibi ? 1.16 : 1.02), -rx, ry * 0.08);
     ctx.closePath();
   };
 
-  // Sweep position of descending upper eyelid margin from top (-ry) down to lower lid (+ry * 0.58)
-  const lidY = -ry * 1.06 + b * ry * 1.62;
-  const smileArch = Math.max(0, smile) * ry * 0.34 * b;
+  // Sweep position of descending upper eyelid margin from top (-ry) down to lower lid (+ry * 0.62)
+  const lidY = -ry * 1.12 + b * ry * 1.72;
+  const smileArch = Math.max(0, smile) * ry * (isChibi ? 0.44 : 0.34) * b;
   const midLidY = lidY - smileArch;
 
   // 1. Skin-shaded 3D upper eyelid curtain clipped smoothly to the eye socket
@@ -743,26 +745,26 @@ function drawPhotorealisticEyelid(
   const { r, g, b: bl } = lidColor;
   const lidLight = `rgb(${Math.min(255, r + 10)}, ${Math.min(255, g + 8)}, ${Math.min(255, bl + 7)})`;
   const lidMid = `rgb(${r}, ${g}, ${bl})`;
-  const lidShade = `rgb(${Math.max(30, r - 26)}, ${Math.max(22, g - 24)}, ${Math.max(20, bl - 22)})`;
+  const lidShade = `rgb(${Math.max(30, r - 22)}, ${Math.max(22, g - 20)}, ${Math.max(20, bl - 18)})`;
 
-  const lidGrad = ctx.createLinearGradient(0, -ry * 1.25, 0, lidY + ry * 0.25);
+  const lidGrad = ctx.createLinearGradient(0, -ry * 1.28, 0, lidY + ry * 0.28);
   lidGrad.addColorStop(0, lidLight);
-  lidGrad.addColorStop(0.58, lidMid);
-  lidGrad.addColorStop(0.92, lidShade);
-  lidGrad.addColorStop(1, `rgba(${Math.max(20, r - 44)}, ${Math.max(15, g - 38)}, ${Math.max(15, bl - 35)}, 0.96)`);
+  lidGrad.addColorStop(0.62, lidMid);
+  lidGrad.addColorStop(0.94, lidShade);
+  lidGrad.addColorStop(1, `rgba(${Math.max(20, r - 38)}, ${Math.max(15, g - 32)}, ${Math.max(15, bl - 30)}, 0.98)`);
 
-  ctx.globalAlpha = clamp(b * 1.28, 0, 0.98);
+  ctx.globalAlpha = clamp(b * 1.35, 0, 1);
   ctx.fillStyle = lidGrad;
   ctx.beginPath();
-  ctx.moveTo(-rx * 1.15, -ry * 1.35);
-  ctx.lineTo(rx * 1.15, -ry * 1.35);
-  ctx.lineTo(rx * 1.15, lidY + ry * 0.16);
-  ctx.quadraticCurveTo(0, midLidY + ry * 0.28, -rx * 1.15, lidY + ry * 0.16);
+  ctx.moveTo(-rx * 1.2, -ry * 1.4);
+  ctx.lineTo(rx * 1.2, -ry * 1.4);
+  ctx.lineTo(rx * 1.2, lidY + ry * 0.22);
+  ctx.quadraticCurveTo(0, midLidY + ry * 0.34, -rx * 1.2, lidY + ry * 0.22);
   ctx.closePath();
   ctx.fill();
 
   // Subtle natural upper-eyelid fold crease above the lashes
-  if (b > 0.25) {
+  if (b > 0.25 && !isChibi) {
     ctx.globalAlpha = clamp((b - 0.2) * 0.38, 0, 0.32);
     ctx.strokeStyle = lidShade;
     ctx.lineWidth = Math.max(0.9, unitScale * 0.0028);
@@ -773,16 +775,17 @@ function drawPhotorealisticEyelid(
   }
   ctx.restore();
 
-  // 2. Curved dark natural eyelashes riding cleanly along the descending eyelid rim
+  // 2. Curved dark eyelashes riding cleanly along the descending eyelid rim (crisp anime smile-arc when happy!)
   if (b > 0.14) {
     ctx.save();
-    ctx.globalAlpha = clamp((b - 0.12) * 0.96, 0, 0.88);
+    ctx.globalAlpha = clamp((b - 0.12) * 0.98, 0, 0.94);
     ctx.strokeStyle = `rgb(${lashColor.r}, ${lashColor.g}, ${lashColor.b})`;
-    ctx.lineWidth = Math.max(1.35, unitScale * 0.0056);
+    ctx.lineWidth = Math.max(isChibi ? 1.8 : 1.35, unitScale * (isChibi ? 0.0072 : 0.0056));
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-rx * 0.92, lidY * 0.65 + ry * 0.08);
-    ctx.quadraticCurveTo(0, midLidY + ry * (smile > 0.45 ? -0.14 : 0.22), rx * 0.94, lidY * 0.65 + ry * 0.06);
+    const happyArc = smile > 0.42 ? -0.34 : isChibi ? -0.06 : 0.22;
+    ctx.moveTo(-rx * 0.88, lidY * 0.68 + ry * 0.08);
+    ctx.quadraticCurveTo(0, midLidY + ry * happyArc, rx * 0.90, lidY * 0.68 + ry * 0.06);
     ctx.stroke();
     ctx.restore();
   }
@@ -1446,7 +1449,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     };
     neutralImg.src = effectiveNeutralSrc;
 
-    if (effectiveBlinkSrc) {
+    if (effectiveBlinkSrc && effectiveBlinkSrc !== effectiveNeutralSrc) {
       blinkImg = new Image();
       blinkImg.crossOrigin = 'anonymous';
       blinkImg.decoding = 'async';
@@ -1688,26 +1691,32 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         : (p.emotionIntensity ?? 0.72);
 
       const emoTargets = resolveEmotionTargets(activeEmoName, activeEmoIntensity, p.phase);
+      const userInputLvl = p.inputLevelSource?.() ?? 0;
+      // Muse Active-Listening Engagement: subtle attentive brow lift, warm listening smile & engaged lean while user speaks!
+      const listenEngage =
+        p.phase === 'listening' && !effectivelySpeaking
+          ? clamp((userInputLvl - 0.05) * 3.2, 0, 1)
+          : 0;
       const speechAccent = effectivelySpeaking
         ? clamp((curMorph.jawOpen - 0.24) * 0.62 + curMorph.onset * 0.28, 0, 0.52)
-        : 0;
+        : listenEngage * 0.24;
       // Dynamic breathing rhythm modulation on 撒娇 tilt so she sways gently like a living person!
       const coySwayBoost = emoTargets.pout > 0.35 ? Math.sin(t * 1.25 + seedA) * 2.2 * emoTargets.pout : 0;
 
-      curSmile = expLerp(curSmile, emoTargets.smile, dt, 240);
+      curSmile = expLerp(curSmile, clamp(emoTargets.smile + listenEngage * 0.16, -0.25, 1), dt, 220);
       curPout = expLerp(curPout, emoTargets.pout, dt, 260);
       curBrowL = expLerp(curBrowL, clamp(emoTargets.browLiftL + speechAccent, -0.5, 1.18), dt, 165);
       curBrowR = expLerp(curBrowR, clamp(emoTargets.browLiftR + speechAccent, -0.5, 1.18), dt, 165);
       curFurrow = expLerp(curFurrow, emoTargets.browFurrow, dt, 250);
-      curSquint = expLerp(curSquint, emoTargets.cheekSquint, dt, 240);
+      curSquint = expLerp(curSquint, clamp(emoTargets.cheekSquint + listenEngage * 0.14, 0, 1), dt, 240);
       curBlush = expLerp(curBlush, emoTargets.blush, dt, 320);
-      curSparkle = expLerp(curSparkle, emoTargets.sparkle, dt, 280);
-      curTiltBias = expLerp(curTiltBias, emoTargets.tiltBias + coySwayBoost, dt, 440);
-      curPitchBias = expLerp(curPitchBias, emoTargets.pitchBias, dt, 400);
+      curSparkle = expLerp(curSparkle, clamp(emoTargets.sparkle + listenEngage * 0.2, 0, 1), dt, 260);
+      curTiltBias = expLerp(curTiltBias, emoTargets.tiltBias + coySwayBoost + listenEngage * 1.4, dt, 400);
+      curPitchBias = expLerp(curPitchBias, emoTargets.pitchBias + listenEngage * 0.12, dt, 380);
       curGazeBiasY = expLerp(curGazeBiasY, emoTargets.gazeBiasY, dt, 320);
 
-      // 3. Natural Organic Blinking + Cute Playful/撒娇 One-Eye Wink
-      const useMeshBlink = !blinkLoaded || rig.mouthStyle === 'photo';
+      // 3. Natural Organic Blinking + Cute Playful/撒娇 One-Eye Wink (Muse-style 3D skin-matched eyelids!)
+      const useMeshBlink = !blinkLoaded || effectiveBlinkSrc === effectiveNeutralSrc || rig.mouthStyle === 'photo';
       let blinkWeight = 0;
       if (blinkPhase === 'open') {
         blinkWeight = 0;
@@ -1774,11 +1783,10 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       curGazeX = expLerp(curGazeX, gazeTargetX, dt, 180);
       curGazeY = expLerp(curGazeY, clamp(gazeTargetY + curGazeBiasY, -1, 1), dt, 180);
 
-      // 5. Reactive Micro-Nods (driven by user speech while listening + syllable onset while speaking!)
-      const userInputLvl = p.inputLevelSource?.() ?? 0;
-      if (!reducedMotion && !p.deskMode) {
-        if (p.phase === 'listening' && userInputLvl > 0.14 && ts - lastNodAt > 1400) {
-          nodVelocity += 1.95;
+      // 5. Reactive Micro-Nods (Muse active listening nods + syllable-onset speaking emphasis!)
+      if (!reducedMotion) {
+        if (p.phase === 'listening' && userInputLvl > 0.12 && ts - lastNodAt > 1150) {
+          nodVelocity += 2.05;
           lastNodAt = ts;
         } else if (
           effectivelySpeaking &&
@@ -1981,6 +1989,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           headRollRad,
           blinkL,
           curSmile,
+          rig.mouthStyle === 'photo',
         );
         drawPhotorealisticEyelid(
           ctx,
@@ -1993,6 +2002,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           headRollRad,
           blinkR,
           curSmile,
+          rig.mouthStyle === 'photo',
         );
       }
 

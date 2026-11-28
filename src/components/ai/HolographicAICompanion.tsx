@@ -38,8 +38,9 @@ import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
-import { getCompanionEdition, getMemberCompanionEdition, resolveConsistentCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
+import { getCompanionEdition, resolveConsistentCompanionEdition, useConsistentCompanionEdition } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
+import { FixedCompanionPicker } from './FixedCompanionPicker.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
@@ -460,31 +461,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isZh = lang === 'zh';
   const player = useOptionalPlayerContext();
   const agentSnap = useAgentUiState();
-  // 定制款伴侣：仅会员编号 00001（成成）与 00002（晓晓）有；
-  // 其他普通会员用大众款（女生款奶团/男生款胖达），性别存 localStorage，默认女生款；Boss 没有伴侣
+  // 固定五位卡通 AI 伴侣（女 2 位 + 男 3 位），全局实时同步
   const exclusiveEdition = getCompanionEdition(props.memberNumber, props.isBoss);
-  const [memberGender, setMemberGender] = useState<MemberCompanionGender>(() => {
-    try {
-      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
-      return saved === 'boy' ? 'boy' : 'girl';
-    } catch {
-      return 'girl';
-    }
-  });
-  const companionEdition = exclusiveEdition ?? (props.isBoss ? null : getMemberCompanionEdition(memberGender));
-  const toggleMemberGender = useCallback(() => {
-    setMemberGender((g) => {
-      const next: MemberCompanionGender = g === 'girl' ? 'boy' : 'girl';
-      try {
-        localStorage.setItem('eo-member-companion-gender', next);
-      } catch {}
-      return next;
-    });
-  }, []);
-  // 伴侣生活系统：作息（吃饭/睡觉）+ 按天气与日期换装
+  const [selectedCompanion, setSelectedCompanionId] = useConsistentCompanionEdition(props.memberNumber, props.isBoss);
+  const companionEdition = props.isBoss ? null : selectedCompanion;
+  // 伴侣生活系统
   const companionLife = useCompanionLife(companionEdition, agentSnap.liveWeather ?? null);
   const prevActivityRef = useRef(companionLife.activity);
-  // 悬浮 AI 不是牢笼：伴侣会顺着绳子滑下来到处转，喊名字或点它就回来
   const [roamPhase, setRoamPhase] = useState<'in' | 'sliding-down' | 'roaming' | 'sliding-up'>('in');
   const roamPhaseRef = useRef(roamPhase);
   roamPhaseRef.current = roamPhase;
@@ -3457,7 +3440,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                           void startLiveVoiceSession();
                         }
                       }}
-                      className="cursor-pointer"
+                      className="rounded-full transition-shadow duration-300 cursor-pointer"
+                      style={
+                        voiceActive
+                          ? {
+                              boxShadow:
+                                phase === 'speaking'
+                                  ? `0 0 0 ${Math.round(5 + energySnapshot.output * 14)}px rgba(14, 165, 233, ${(0.18 + energySnapshot.output * 0.24).toFixed(2)}), 0 14px 36px rgba(14, 165, 233, 0.28)`
+                                  : `0 0 0 ${Math.round(4 + energySnapshot.input * 12)}px rgba(16, 185, 129, ${(0.14 + energySnapshot.input * 0.22).toFixed(2)}), 0 12px 30px rgba(15, 23, 42, 0.16)`,
+                            }
+                          : undefined
+                      }
                       aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                       title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     >
@@ -3518,18 +3511,15 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              {!exclusiveEdition && companionEdition && (
-                <button
-                  type="button"
-                  onClick={toggleMemberGender}
-                  title={memberGender === 'girl' ? (isZh ? '伙伴性别：女生（点按切换男生）' : 'Companion: girl (tap to switch)') : (isZh ? '伙伴性别：男生（点按切换女生）' : 'Companion: boy (tap to switch)')}
-                  className={`flex h-8 items-center justify-center rounded-lg px-2 text-[12px] font-medium leading-none transition-colors cursor-pointer ${
-                    isDarkSurface ? 'text-sky-200/75 hover:bg-sky-300/[0.12] hover:text-white' : 'text-slate-600 hover:bg-sky-900/[0.08] hover:text-slate-900'
-                  }`}
-                >
-                  {memberGender === 'girl' ? (isZh ? '女生' : 'Girl') : (isZh ? '男生' : 'Boy')}
-                </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {companionEdition && (
+                <FixedCompanionPicker
+                  selectedId={companionEdition.id}
+                  onSelect={setSelectedCompanionId}
+                  isZh={isZh}
+                  compact
+                  isDark={isDarkSurface}
+                />
               )}
               <button
                 type="button"

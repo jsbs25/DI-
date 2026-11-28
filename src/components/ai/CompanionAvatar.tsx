@@ -642,15 +642,6 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               prosodyEmotionSource={prosodyEmotionSource}
               onError={() => setImgFailed(true)}
             />
-            <img
-              src={edition.activitySrcs.study}
-              alt=""
-              aria-hidden="true"
-              draggable={false}
-              onError={() => setImgFailed(true)}
-              className="eo-alive-face pointer-events-none absolute inset-0 h-full w-full object-cover"
-              style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
-            />
           </span>
         ) : layered ? (
           <span className="relative block h-full w-full">

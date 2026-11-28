@@ -33,7 +33,8 @@ import {
 } from './tutorPrefs.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from '../ai/visemeSource.ts';
-import { resolveConsistentCompanionEdition } from '../ai/companionEditions.ts';
+import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
+import { FixedCompanionPicker } from '../ai/FixedCompanionPicker.tsx';
 import { useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { analyzeDialogueEmotion } from '../../utils/emotionEngine.ts';
@@ -345,11 +346,8 @@ function appendTranscriptChunk(prev: string, incoming: string): string {
 }
 
 export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?: string }> = ({ lang, memberNumber }) => {
-  // 陪练伙伴：001 晓晓 / 002 成成，普通会员按已选性别的大众款（胖达/奶团）
-  const tutorCompanionEdition = useMemo(
-    () => resolveConsistentCompanionEdition(memberNumber),
-    [memberNumber]
-  );
+  // 固定 5 位伴侣全局实时同步（女 2 位 + 男 3 位）
+  const [tutorCompanionEdition, setTutorCompanionId] = useConsistentCompanionEdition(memberNumber);
   // 十套衣服自动轮换（用户定版 2026-11-26）：陪练头像与悬浮/AI 中心同一套生活系统
   const tutorAgentSnap = useAgentUiState();
   const tutorLife = useCompanionLife(tutorCompanionEdition, tutorAgentSnap.liveWeather ?? null);
@@ -2219,6 +2217,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
               <div className="mt-4 text-center">
                 <div className="text-sm font-medium text-[color:var(--color-one-text)]">{statusLabel}</div>
+                <div className="mt-2 flex justify-center">
+                  <FixedCompanionPicker
+                    selectedId={tutorCompanionEdition.id}
+                    onSelect={setTutorCompanionId}
+                    isZh={isZh}
+                    compact
+                  />
+                </div>
                 <div
                   dir={langPreset.isRtl ? 'rtl' : 'ltr'}
                   className="mt-1 text-base font-medium text-[color:var(--color-one-text-muted)]"
