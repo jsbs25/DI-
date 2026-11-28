@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import type { CompanionEdition } from '../ai/companionEditions.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { getReadingPhrase, useCompanionLife } from '../ai/companionLife.ts';
 
 // 陪读伴侣（书上坐着版）：打开书以后伙伴坐在书页上边缘，脚悬着晃、左右看看，
@@ -25,6 +26,11 @@ export const ReadingCompanion: React.FC<{
     isZh ? '点我，我来帮你读这一页' : 'Tap me, I can help with this page',
   );
   const idxRef = useRef(0);
+  // 逐音口型（用户定版 2026-11-28）：朗读时按文字逐字对口型
+  const readingVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
+  if (!readingVisemeSourceRef.current) {
+    readingVisemeSourceRef.current = createCompanionVisemeSource();
+  }
 
   useEffect(() => {
     if (hidden) return;
@@ -88,7 +94,8 @@ export const ReadingCompanion: React.FC<{
           <CompanionAvatar
             edition={edition}
             size={78}
-            phase={busy ? 'thinking' : 'idle'}
+            phase={speaking ? 'speaking' : busy ? 'thinking' : 'idle'}
+            visemeSource={readingVisemeSourceRef.current}
             srcOverride={life.avatarSrc}
             outfitKey={life.outfitKey}
             activity={life.activity}
