@@ -25,7 +25,7 @@ interface OneAiAdminConsoleProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite';
+type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite' | 'knowledge';
 
 export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   isZh,
@@ -74,6 +74,12 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   const [evalDetail, setEvalDetail] = useState<any | null>(null);
   const [evalDetailId, setEvalDetailId] = useState<string | null>(null);
   const [evalPaidCalls, setEvalPaidCalls] = useState<number | null>(null);
+
+  // 里程碑⑤ 知识沉淀条目
+  const [knowledgeEntries, setKnowledgeEntries] = useState<any[]>([]);
+  const [knowledgeQuery, setKnowledgeQuery] = useState('');
+  const [knowledgeEnabled, setKnowledgeEnabled] = useState(false);
+  const [knowledgeBusyId, setKnowledgeBusyId] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -129,6 +135,54 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   useEffect(() => {
     if (tab === 'evalsuite') void loadEvalSuite();
   }, [tab, loadEvalSuite]);
+
+  const loadKnowledge = useCallback(async (q = '') => {
+    try {
+      const params = new URLSearchParams({ status: 'all', limit: '200' });
+      if (q.trim()) params.set('q', q.trim());
+      const res = await fetch(`/api/admin/ai/knowledge-entries?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setKnowledgeEntries(Array.isArray(data.entries) ? data.entries : []);
+      setKnowledgeEnabled(Boolean(data.teacherDistillEnabled));
+    } catch (err: any) {
+      setError(err?.message || '无法加载知识条目');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'knowledge') void loadKnowledge();
+  }, [tab, loadKnowledge]);
+
+  const handleDeleteKnowledge = async (id: string) => {
+    setKnowledgeBusyId(id);
+    try {
+      const res = await fetch(`/api/admin/ai/knowledge-entries/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data?.error || '删除失败');
+      notify(isZh ? '知识条目已删除' : 'Knowledge entry deleted');
+      await loadKnowledge(knowledgeQuery);
+    } catch (err: any) {
+      notify(err?.message || '删除失败');
+    } finally {
+      setKnowledgeBusyId(null);
+    }
+  };
+
+  const handleRetireKnowledge = async (id: string) => {
+    setKnowledgeBusyId(id);
+    try {
+      const res = await fetch(`/api/admin/ai/knowledge-entries/${encodeURIComponent(id)}/retire`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data?.error || '退役失败');
+      notify(isZh ? '知识条目已退役（不再注入）' : 'Knowledge entry retired');
+      await loadKnowledge(knowledgeQuery);
+    } catch (err: any) {
+      notify(err?.message || '退役失败');
+    } finally {
+      setKnowledgeBusyId(null);
+    }
+  };
 
   const handleRunEvalSuite = async () => {
     setEvalRunning(true);
@@ -431,6 +485,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
             { id: 'policies', label: isZh ? '15类任务调度矩阵' : 'Task Policies (A-O)', icon: Sliders },
             { id: 'audit', label: isZh ? '账本与安全审计' : 'Ledger & Audit', icon: Database },
             { id: 'evalsuite', label: isZh ? '评测基线' : 'Eval Baseline', icon: FlaskConical },
+            { id: 'knowledge', label: isZh ? '知识沉淀' : 'Knowledge', icon: Database },
             { id: 'selfdev', label: isZh ? '自我开发引擎' : 'Self-Dev Engine', icon: Code2 },
           ].map((item) => {
             const Icon = item.icon;
@@ -1124,6 +1179,99 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === 'knowledge' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-medium">{isZh ? '知识沉淀条目（多模型协作层 3）' : 'Knowledge Entries'}</h3>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {isZh
+                        ? `入选门：评测满分 / 裁判选优且验证通过 / 纠错成功轨迹；普通聊天不入选。沉淀开关 ONE_AI_TEACHER_DISTILL 当前${knowledgeEnabled ? '已开启（可写入+注入）' : '未开启（只读不写、注入停止）'}。`
+                        : `Distill switch is ${knowledgeEnabled ? 'ON' : 'OFF (read-only)'}.`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={knowledgeQuery}
+                      onChange={(e) => setKnowledgeQuery(e.target.value)}
+                      placeholder={isZh ? '搜主题/问题/答案…' : 'Search…'}
+                      className="h-9 w-48 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-3 text-xs outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void loadKnowledge(knowledgeQuery)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-xs font-medium text-white"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      {isZh ? '查询' : 'Search'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-white/[0.04] text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">{isZh ? '主题 / 问题' : 'Topic / Question'}</th>
+                      <th className="px-3 py-2">{isZh ? '最佳答案（节选）' : 'Best answer'}</th>
+                      <th className="px-3 py-2">{isZh ? '来源' : 'Source'}</th>
+                      <th className="px-3 py-2">{isZh ? '分数' : 'Score'}</th>
+                      <th className="px-3 py-2">{isZh ? '端点' : 'Endpoint'}</th>
+                      <th className="px-3 py-2">{isZh ? '状态 / 时间' : 'Status / Time'}</th>
+                      <th className="px-3 py-2">{isZh ? '操作' : 'Actions'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-white/10">
+                    {knowledgeEntries.map((e) => (
+                      <tr key={e.id} className={e.status === 'retired' ? 'opacity-50' : ''}>
+                        <td className="px-3 py-2 max-w-[220px]">
+                          <div className="font-medium">{e.topic || '-'}</div>
+                          <div className="text-slate-400 line-clamp-2">{e.question}</div>
+                        </td>
+                        <td className="px-3 py-2 max-w-[320px]"><span className="line-clamp-3">{e.bestAnswer}</span></td>
+                        <td className="px-3 py-2 font-mono">{e.source}</td>
+                        <td className="px-3 py-2 font-semibold">{e.score}</td>
+                        <td className="px-3 py-2 font-mono text-[11px]">{e.modelEndpoint || '-'}</td>
+                        <td className="px-3 py-2 text-slate-400">{e.status} · {new Date(e.createdAt).toLocaleString()}</td>
+                        <td className="px-3 py-2">
+                          <div className="flex gap-1.5">
+                            {e.status === 'active' && (
+                              <button
+                                type="button"
+                                disabled={knowledgeBusyId === e.id}
+                                onClick={() => void handleRetireKnowledge(e.id)}
+                                className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-500 disabled:opacity-50"
+                              >
+                                {isZh ? '退役' : 'Retire'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={knowledgeBusyId === e.id}
+                              onClick={() => void handleDeleteKnowledge(e.id)}
+                              className="rounded-lg bg-rose-600/80 px-2 py-1 text-white disabled:opacity-50"
+                            >
+                              {isZh ? '删除' : 'Delete'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {knowledgeEntries.length === 0 && (
+                      <tr>
+                        <td className="px-3 py-3 text-slate-400" colSpan={7}>
+                          {isZh ? '暂无知识条目。开启 ONE_AI_TEACHER_DISTILL 后，深度题裁判选优/评测满分/纠错成功会自动沉淀到这里。' : 'No entries yet.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

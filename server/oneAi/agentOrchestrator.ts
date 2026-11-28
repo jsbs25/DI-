@@ -1691,6 +1691,9 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
         aiName: customAiName,
       }),
+      // 人格状态机（第二阶段）：伙伴身份（开关关时不读不写状态）
+      memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+      aiName: customAiName,
     });
 
     const unifiedMessages: UnifiedMessage[] = [

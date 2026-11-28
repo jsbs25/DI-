@@ -72,3 +72,16 @@ export function resolveCompanionPersona(params: {
 }): string | undefined {
   return companionPersonaForMemberNumber(params.memberNumber) || companionPersonaForName(params.aiName);
 }
+
+// 人格状态机（第二阶段）用：解析伙伴 id（固定账号编号优先，其次按伙伴名字）。
+// 纯新增导出，不改变上面既有解析行为。
+export function resolveCompanionPersonaId(params: {
+  memberNumber?: string | null;
+  aiName?: string | null;
+}): CompanionPersonaId | undefined {
+  const n = String(params.memberNumber || '').trim();
+  if (n === '00001') return 'chengcheng';
+  if (n === '00002') return 'xiaoxiao';
+  const key = String(params.aiName || '').trim().toLowerCase();
+  return NAME_TO_PERSONA_ID[key] || NAME_TO_PERSONA_ID[String(params.aiName || '').trim()];
+}

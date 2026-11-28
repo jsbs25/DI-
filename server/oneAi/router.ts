@@ -38,9 +38,17 @@ export interface RouteExecuteParams {
   excludeProviders?: string[];
 }
 
+export interface RouteToolCall {
+  id: string;
+  name: string;
+  argumentsJson: string;
+}
+
 export interface RouteExecuteResult {
   success: boolean;
   content: string;
+  /** 里程碑②：模型本轮发出的工具调用（无工具时为空数组，向后兼容） */
+  toolCalls: RouteToolCall[];
   taskType: AiTaskType;
   privacyMode: PrivacyMode;
   selectedEndpointId: string | null;
@@ -264,6 +272,7 @@ export class OneAiRouterEngine {
       return {
         success: false,
         content: '',
+        toolCalls: [],
         taskType: classification.taskType,
         privacyMode: classification.privacyMode,
         selectedEndpointId: null,
@@ -299,6 +308,13 @@ export class OneAiRouterEngine {
       let ttftMs = 0;
       let firstByteCommitted = false;
       let collectedText = '';
+      // 里程碑②：收集工具调用。流式下同一调用的参数是分片到达的，按 id 拼接；
+      // 非流式下每个 chunk 即完整调用。无 tools 时恒为空，行为与改动前一致。
+      const toolCallParts = new Map<string, { id: string; name: string; argumentsJson: string }>();
+      const collectToolCalls = (): RouteToolCall[] =>
+        [...toolCallParts.values()]
+          .filter((c) => c.name.trim())
+          .map((c) => ({ id: c.id, name: c.name, argumentsJson: c.argumentsJson || '{}' }));
       let inputTokens = classification.estimatedInputTokens;
       let outputTokens = 0;
       let attemptError: NormalizedProviderError | null = null;
@@ -332,6 +348,23 @@ export class OneAiRouterEngine {
             }
             collectedText += chunk.textDelta;
             params.onDelta?.(chunk.textDelta);
+          } else if (chunk.type === 'tool_call' && chunk.toolCall) {
+            if (!firstByteCommitted) {
+              firstByteCommitted = true;
+              ttftMs = Date.now() - attemptStart;
+            }
+            const tcId = chunk.toolCall.id || `tc_${toolCallParts.size}`;
+            const existing = toolCallParts.get(tcId);
+            if (existing) {
+              if (chunk.toolCall.name) existing.name = chunk.toolCall.name;
+              existing.argumentsJson += chunk.toolCall.argumentsJson || '';
+            } else {
+              toolCallParts.set(tcId, {
+                id: tcId,
+                name: chunk.toolCall.name || '',
+                argumentsJson: chunk.toolCall.argumentsJson || '',
+              });
+            }
           } else if (chunk.type === 'usage' && chunk.usage) {
             if (chunk.usage.inputTokens > 0) inputTokens = chunk.usage.inputTokens;
             if (chunk.usage.outputTokens > 0) outputTokens = chunk.usage.outputTokens;
@@ -351,7 +384,8 @@ export class OneAiRouterEngine {
         };
       }
 
-      if (!attemptError && collectedText.trim()) {
+      const collectedToolCalls = collectToolCalls();
+      if (!attemptError && (collectedText.trim() || collectedToolCalls.length > 0)) {
         const finalOutTokens = outputTokens || Math.max(1, Math.ceil(collectedText.length / 2.6));
         const costUsd = estimateEndpointCostUsd(cand.endpoint, inputTokens, finalOutTokens);
         const totalMs = Date.now() - startTotal;
@@ -387,6 +421,7 @@ export class OneAiRouterEngine {
         return {
           success: true,
           content: collectedText,
+          toolCalls: collectedToolCalls,
           taskType: classification.taskType,
           privacyMode: classification.privacyMode,
           selectedEndpointId: cand.endpoint.endpointId,
@@ -453,6 +488,7 @@ export class OneAiRouterEngine {
     return {
       success: false,
       content: '',
+      toolCalls: [],
       taskType: classification.taskType,
       privacyMode: classification.privacyMode,
       selectedEndpointId: candidates[0]?.endpoint.endpointId || null,

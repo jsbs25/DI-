@@ -23,9 +23,36 @@ import { decryptSecret, encryptSecret, maskApiKey } from './crypto.ts';
 import { TASK_METADATA } from './types.ts';
 import type { EvalSuiteResult } from './evalSuite.ts';
 import { EVAL_SYSTEM_ENDPOINT_ID, evalSuiteResultToReportJson } from './evalSuite.ts';
+import { isSemanticMemoryEnabled, semanticLexicalScore } from '../ai/semanticMemory.ts';
 
 const DB_DIR = path.resolve(process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'));
 const DB_PATH = process.env.EARTH_ONE_AI_DB_FILE || path.join(DB_DIR, 'one_ai.db');
+
+/** 里程碑⑤：知识沉淀条目（ai_knowledge_entries 一行） */
+export type KnowledgeEntrySource = 'eval' | 'task' | 'correction';
+export type KnowledgeEntryStatus = 'active' | 'retired';
+
+export interface KnowledgeEntryRecord {
+  id: string;
+  topic: string;
+  question: string;
+  bestAnswer: string;
+  source: KnowledgeEntrySource;
+  score: number;
+  modelEndpoint: string;
+  createdAt: string;
+  status: KnowledgeEntryStatus;
+}
+
+/** 知识检索分词：拉丁词 + 中文二元组（与 memoryStore 同口径，本文件独立实现避免循环依赖） */
+function knowledgeTokens(text: string): Set<string> {
+  const tokens = new Set<string>();
+  const words = String(text || '').toLowerCase().match(/[a-z0-9_+-]{2,}/g) || [];
+  for (const w of words) tokens.add(w);
+  const clean = String(text || '').toLowerCase().replace(/[\s，。！？、,.!?;；:"'“”‘’()（）\[\]【】]/g, '');
+  for (let i = 0; i < clean.length - 1; i += 1) tokens.add(clean.slice(i, i + 2));
+  return tokens;
+}
 
 export class OneAiDatabase {
   private db: DatabaseSync;
@@ -40,6 +67,7 @@ export class OneAiDatabase {
     this.initPragmas();
     this.initTables();
     this.migrateEvalColumns();
+    this.migrateAgentTaskColumns();
     this.seedDefaults();
     this.hydrateCredentialsFromEnv();
   }
@@ -60,6 +88,38 @@ export class OneAiDatabase {
       const names = new Set(cols.map((c) => String(c.name)));
       if (!names.has('system_version')) {
         this.db.exec("ALTER TABLE ai_model_evaluations ADD COLUMN system_version TEXT NOT NULL DEFAULT ''");
+      }
+    } catch {
+      // 表尚不存在时由 initTables 建表语句兜底
+    }
+  }
+
+  /**
+   * 里程碑② 规划器（只加列）：agent_task_sessions.plan_json / replan_count。
+   * 里程碑③ 任务持久化（只加列）：step_cursor / budget_used / last_error / idempotency_keys_json。
+   * 旧库只补列，不改旧列、不删数据；关引擎后残留列无害。
+   */
+  private migrateAgentTaskColumns() {
+    try {
+      const cols = this.db.prepare('PRAGMA table_info(agent_task_sessions)').all() as any[];
+      const names = new Set(cols.map((c) => String(c.name)));
+      if (!names.has('plan_json')) {
+        this.db.exec('ALTER TABLE agent_task_sessions ADD COLUMN plan_json TEXT');
+      }
+      if (!names.has('replan_count')) {
+        this.db.exec('ALTER TABLE agent_task_sessions ADD COLUMN replan_count INTEGER NOT NULL DEFAULT 0');
+      }
+      if (!names.has('step_cursor')) {
+        this.db.exec('ALTER TABLE agent_task_sessions ADD COLUMN step_cursor INTEGER NOT NULL DEFAULT 0');
+      }
+      if (!names.has('budget_used')) {
+        this.db.exec('ALTER TABLE agent_task_sessions ADD COLUMN budget_used INTEGER NOT NULL DEFAULT 0');
+      }
+      if (!names.has('last_error')) {
+        this.db.exec('ALTER TABLE agent_task_sessions ADD COLUMN last_error TEXT');
+      }
+      if (!names.has('idempotency_keys_json')) {
+        this.db.exec("ALTER TABLE agent_task_sessions ADD COLUMN idempotency_keys_json TEXT NOT NULL DEFAULT '[]'");
       }
     } catch {
       // 表尚不存在时由 initTables 建表语句兜底
@@ -242,6 +302,12 @@ export class OneAiDatabase {
         payload_json TEXT NOT NULL DEFAULT '{}',
         result_json TEXT,
         error_message TEXT,
+        plan_json TEXT,
+        replan_count INTEGER NOT NULL DEFAULT 0,
+        step_cursor INTEGER NOT NULL DEFAULT 0,
+        budget_used INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        idempotency_keys_json TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -278,6 +344,22 @@ export class OneAiDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_tool_audit_tool_time ON ai_tool_audit(tool_name, created_at);
       CREATE INDEX IF NOT EXISTS idx_tool_audit_user_time ON ai_tool_audit(user_id, created_at);
+
+      -- 里程碑⑤ 多模型协作 · 知识沉淀条目（只加表；开关 ONE_AI_TEACHER_DISTILL 关时只读不写新条目）
+      CREATE TABLE IF NOT EXISTS ai_knowledge_entries (
+        id TEXT PRIMARY KEY,
+        topic TEXT NOT NULL DEFAULT '',
+        question TEXT NOT NULL,
+        best_answer TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'task',
+        score REAL NOT NULL DEFAULT 0,
+        model_endpoint TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active'
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_knowledge_status_time ON ai_knowledge_entries(status, created_at);
+      CREATE INDEX IF NOT EXISTS idx_knowledge_topic ON ai_knowledge_entries(topic);
     `);
   }
 
@@ -2096,6 +2178,191 @@ export class OneAiDatabase {
     }));
   }
 
+  // ---- 里程碑⑤ 知识沉淀条目 CRUD + 检索 ----
+
+  private mapKnowledgeRow(r: any): KnowledgeEntryRecord {
+    return {
+      id: String(r.id),
+      topic: String(r.topic || ''),
+      question: String(r.question || ''),
+      bestAnswer: String(r.best_answer || ''),
+      source: (['eval', 'task', 'correction'].includes(r.source) ? r.source : 'task') as KnowledgeEntrySource,
+      score: Number(r.score || 0),
+      modelEndpoint: String(r.model_endpoint || ''),
+      createdAt: String(r.created_at || ''),
+      status: (r.status === 'retired' ? 'retired' : 'active') as KnowledgeEntryStatus,
+    };
+  }
+
+  public insertKnowledgeEntry(entry: {
+    topic: string;
+    question: string;
+    bestAnswer: string;
+    source: KnowledgeEntrySource;
+    score: number;
+    modelEndpoint?: string;
+  }): KnowledgeEntryRecord {
+    const id = `know_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO ai_knowledge_entries
+          (id, topic, question, best_answer, source, score, model_endpoint, created_at, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`
+      )
+      .run(
+        id,
+        String(entry.topic || '').slice(0, 120),
+        String(entry.question || '').slice(0, 2000),
+        String(entry.bestAnswer || '').slice(0, 12000),
+        entry.source,
+        Math.max(0, Math.min(100, Number(entry.score) || 0)),
+        String(entry.modelEndpoint || '').slice(0, 120),
+        now
+      );
+    return this.getKnowledgeEntry(id) as KnowledgeEntryRecord;
+  }
+
+  public getKnowledgeEntry(id: string): KnowledgeEntryRecord | null {
+    const r = this.db.prepare('SELECT * FROM ai_knowledge_entries WHERE id = ?').get(id) as any;
+    return r ? this.mapKnowledgeRow(r) : null;
+  }
+
+  public listKnowledgeEntries(
+    opts: { status?: KnowledgeEntryStatus | 'all'; query?: string; limit?: number } = {}
+  ): KnowledgeEntryRecord[] {
+    const limit = Math.max(1, Math.min(500, Math.floor(opts.limit ?? 100)));
+    const status = opts.status || 'active';
+    const rows = (
+      status === 'all'
+        ? this.db.prepare('SELECT * FROM ai_knowledge_entries ORDER BY created_at DESC LIMIT ?').all(limit)
+        : this.db
+            .prepare('SELECT * FROM ai_knowledge_entries WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+            .all(status, limit)
+    ) as any[];
+    const mapped = rows.map((r) => this.mapKnowledgeRow(r));
+    const q = String(opts.query || '').trim();
+    if (!q) return mapped;
+    const lower = q.toLowerCase();
+    return mapped.filter(
+      (e) =>
+        e.topic.toLowerCase().includes(lower) ||
+        e.question.toLowerCase().includes(lower) ||
+        e.bestAnswer.toLowerCase().includes(lower)
+    );
+  }
+
+  public deleteKnowledgeEntry(id: string): boolean {
+    const info = this.db.prepare('DELETE FROM ai_knowledge_entries WHERE id = ?').run(id);
+    return Number(info.changes || 0) > 0;
+  }
+
+  public retireKnowledgeEntry(id: string): boolean {
+    const info = this.db
+      .prepare("UPDATE ai_knowledge_entries SET status = 'retired' WHERE id = ?")
+      .run(id);
+    return Number(info.changes || 0) > 0;
+  }
+
+  /** 同题已有 active 条目（沉淀去重用） */
+  public findKnowledgeByQuestion(question: string): KnowledgeEntryRecord | null {
+    const r = this.db
+      .prepare("SELECT * FROM ai_knowledge_entries WHERE question = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
+      .get(String(question || '').slice(0, 2000)) as any;
+    return r ? this.mapKnowledgeRow(r) : null;
+  }
+
+  /**
+   * 关键词检索（注入位用）：对 active 条目按分词重叠打分，分数与条目 score 混合排序。
+   * 条目量小（人工可查可删），全量扫上限 500 条足够；无命中返回空数组。
+   */
+  public searchKnowledgeEntries(query: string, limit = 3): KnowledgeEntryRecord[] {
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const safeLimit = Math.max(1, Math.min(10, Math.floor(limit)));
+    const rows = this.db
+      .prepare("SELECT * FROM ai_knowledge_entries WHERE status = 'active' ORDER BY created_at DESC LIMIT 500")
+      .all() as any[];
+    if (rows.length === 0) return [];
+    const qTokens = knowledgeTokens(q);
+    if (qTokens.size === 0) return [];
+    const scored: Array<{ entry: KnowledgeEntryRecord; rank: number }> = [];
+    for (const r of rows) {
+      const entry = this.mapKnowledgeRow(r);
+      const eTokens = knowledgeTokens(`${entry.topic} ${entry.question} ${entry.bestAnswer.slice(0, 800)}`);
+      let overlap = 0;
+      for (const t of qTokens) if (eTokens.has(t)) overlap += 1;
+      if (overlap === 0) continue;
+      const lexical = overlap / Math.max(2, Math.min(qTokens.size, 10));
+      scored.push({ entry, rank: lexical * 0.8 + (entry.score / 100) * 0.2 });
+    }
+    scored.sort((a, b) => b.rank - a.rank);
+    return scored.slice(0, safeLimit).map((s) => s.entry);
+  }
+
+  /**
+   * 语义记忆（第二阶段）：知识条目语义混合检索（与长期记忆同一打分口径）。
+   * 开关 ONE_AI_SEMANTIC_MEMORY 关时直接回退 searchKnowledgeEntries（行为不变）；
+   * 开时用 semanticLexicalScore（含同义词扩展）与条目 score 混合排序。
+   */
+  public searchKnowledgeEntriesSemantic(query: string, limit = 3): KnowledgeEntryRecord[] {
+    if (!isSemanticMemoryEnabled()) return this.searchKnowledgeEntries(query, limit);
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const safeLimit = Math.max(1, Math.min(10, Math.floor(limit)));
+    const rows = this.db
+      .prepare("SELECT * FROM ai_knowledge_entries WHERE status = 'active' ORDER BY created_at DESC LIMIT 500")
+      .all() as any[];
+    if (rows.length === 0) return [];
+    const scored: Array<{ entry: KnowledgeEntryRecord; rank: number }> = [];
+    for (const r of rows) {
+      const entry = this.mapKnowledgeRow(r);
+      const sem = semanticLexicalScore(q, `${entry.topic} ${entry.question} ${entry.bestAnswer.slice(0, 800)}`);
+      if (sem <= 0.05) continue;
+      scored.push({ entry, rank: sem * 0.8 + (entry.score / 100) * 0.2 });
+    }
+    scored.sort((a, b) => b.rank - a.rank);
+    return scored.slice(0, safeLimit).map((s) => s.entry);
+  }
+
+  /**
+   * 里程碑⑤ 质量分微调（双答裁判胜负回写）：在现有 quality_score 上加减并钳制 35..98，
+   * 复用 updateEndpointQualityScore 的写入列口径，不改既有签名。
+   */
+  public adjustEndpointQualityScore(endpointId: string, delta: number): number | null {
+    const ep = this.getEndpoint(endpointId);
+    if (!ep) return null;
+    const next = Math.max(35, Math.min(98, Math.round((ep.qualityScore + delta) * 10) / 10));
+    this.updateEndpointQualityScore(endpointId, next);
+    return next;
+  }
+
+  /**
+   * 里程碑⑤ 系统评测质量分回写：把本轮系统总分按 30% 权重混入窗口内实际用过的端点
+   * quality_score（70% 保留原分，避免单轮方差把路由打翻）。哨兵端点跳过。
+   * 模型级基准的回写路径（evaluator.ts → updateEndpointQualityScore）保持不变。
+   */
+  public writebackSystemEvalQuality(sinceIso: string, overallScore: number): number {
+    const score = Math.max(0, Math.min(100, Number(overallScore) || 0));
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT selected_endpoint_id AS ep FROM ai_usage_ledger
+         WHERE created_at >= ? AND status IN ('success', 'degraded')
+           AND selected_endpoint_id IS NOT NULL AND selected_endpoint_id != ''`
+      )
+      .all(sinceIso) as Array<{ ep: string }>;
+    let updated = 0;
+    for (const row of rows) {
+      if (!row.ep || row.ep === EVAL_SYSTEM_ENDPOINT_ID) continue;
+      const ep = this.getEndpoint(row.ep);
+      if (!ep) continue;
+      const blended = Math.round((ep.qualityScore * 0.7 + score * 0.3) * 10) / 10;
+      this.updateEndpointQualityScore(row.ep, Math.max(35, Math.min(98, blended)));
+      updated += 1;
+    }
+    return updated;
+  }
+
   public recordDiscoveryRun(run: DiscoveryRunRecord) {
     this.db
       .prepare(
@@ -2192,20 +2459,36 @@ export class OneAiDatabase {
   public upsertAgentSession(session: {
     sessionId: string;
     userId: string;
-    status: 'running' | 'paused' | 'awaiting_confirmation' | 'completed' | 'failed';
+    status: string;
     intentSummary: string;
     module: string;
     steps: unknown[];
     payload?: Record<string, unknown>;
     result?: Record<string, unknown> | null;
     errorMessage?: string | null;
+    /** 里程碑② 显式计划（可选；不传时保留库里已有 plan_json，不清空） */
+    plan?: Record<string, unknown> | null;
+    replanCount?: number;
+    /** 里程碑③ 任务持久化（可选；不传时 UPDATE 保留库里已有值，不清零） */
+    stepCursor?: number;
+    budgetUsed?: number;
+    lastError?: string | null;
+    idempotencyKeys?: string[];
   }) {
     const now = new Date().toISOString();
+    // 里程碑③ 新列：INSERT 用默认值兜底；UPDATE 仅在调用方显式传入时才覆盖，
+    // 旧调用方（agentOrchestrator 等不传新字段）行为与改动前一致，不会把游标清零。
+    const extraSets: string[] = [];
+    if (typeof session.stepCursor === 'number') extraSets.push('step_cursor = excluded.step_cursor');
+    if (typeof session.budgetUsed === 'number') extraSets.push('budget_used = excluded.budget_used');
+    if (session.lastError !== undefined) extraSets.push('last_error = excluded.last_error');
+    if (Array.isArray(session.idempotencyKeys)) extraSets.push('idempotency_keys_json = excluded.idempotency_keys_json');
+    const extraSql = extraSets.length > 0 ? `, ${extraSets.join(', ')}` : '';
     this.db
       .prepare(
         `INSERT INTO agent_task_sessions
-          (session_id, user_id, status, intent_summary, module, steps_json, payload_json, result_json, error_message, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (session_id, user_id, status, intent_summary, module, steps_json, payload_json, result_json, error_message, plan_json, replan_count, step_cursor, budget_used, last_error, idempotency_keys_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(session_id) DO UPDATE SET
           status = excluded.status,
           intent_summary = excluded.intent_summary,
@@ -2214,6 +2497,8 @@ export class OneAiDatabase {
           payload_json = excluded.payload_json,
           result_json = excluded.result_json,
           error_message = excluded.error_message,
+          plan_json = COALESCE(excluded.plan_json, agent_task_sessions.plan_json),
+          replan_count = excluded.replan_count${extraSql},
           updated_at = excluded.updated_at`
       )
       .run(
@@ -2226,14 +2511,79 @@ export class OneAiDatabase {
         JSON.stringify(session.payload || {}),
         session.result ? JSON.stringify(session.result) : null,
         session.errorMessage || null,
+        session.plan ? JSON.stringify(session.plan) : null,
+        typeof session.replanCount === 'number' ? session.replanCount : 0,
+        typeof session.stepCursor === 'number' ? session.stepCursor : 0,
+        typeof session.budgetUsed === 'number' ? session.budgetUsed : 0,
+        session.lastError ?? null,
+        JSON.stringify(Array.isArray(session.idempotencyKeys) ? session.idempotencyKeys : []),
         now,
         now
       );
   }
 
-  public getAgentSession(sessionId: string) {
-    const r = this.db.prepare('SELECT * FROM agent_task_sessions WHERE session_id = ?').get(sessionId) as any;
-    if (!r) return null;
+  /**
+   * 里程碑③：任务状态局部更新（taskState.ts 用）。只更新显式传入的字段，
+   * 未传字段保持原值；行不存在时返回 false（不隐式建行，建行走 upsertAgentSession）。
+   */
+  public updateAgentTaskState(
+    sessionId: string,
+    patch: {
+      status?: string;
+      steps?: unknown[];
+      payload?: Record<string, unknown>;
+      result?: Record<string, unknown> | null;
+      errorMessage?: string | null;
+      plan?: Record<string, unknown> | null;
+      replanCount?: number;
+      stepCursor?: number;
+      budgetUsed?: number;
+      lastError?: string | null;
+      idempotencyKeys?: string[];
+    }
+  ): boolean {
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (patch.status !== undefined) { sets.push('status = ?'); params.push(patch.status); }
+    if (patch.steps !== undefined) { sets.push('steps_json = ?'); params.push(JSON.stringify(patch.steps || [])); }
+    if (patch.payload !== undefined) { sets.push('payload_json = ?'); params.push(JSON.stringify(patch.payload || {})); }
+    if (patch.result !== undefined) { sets.push('result_json = ?'); params.push(patch.result ? JSON.stringify(patch.result) : null); }
+    if (patch.errorMessage !== undefined) { sets.push('error_message = ?'); params.push(patch.errorMessage || null); }
+    if (patch.plan !== undefined) { sets.push('plan_json = ?'); params.push(patch.plan ? JSON.stringify(patch.plan) : null); }
+    if (typeof patch.replanCount === 'number') { sets.push('replan_count = ?'); params.push(patch.replanCount); }
+    if (typeof patch.stepCursor === 'number') { sets.push('step_cursor = ?'); params.push(patch.stepCursor); }
+    if (typeof patch.budgetUsed === 'number') { sets.push('budget_used = ?'); params.push(patch.budgetUsed); }
+    if (patch.lastError !== undefined) { sets.push('last_error = ?'); params.push(patch.lastError || null); }
+    if (Array.isArray(patch.idempotencyKeys)) { sets.push('idempotency_keys_json = ?'); params.push(JSON.stringify(patch.idempotencyKeys)); }
+    if (sets.length === 0) return false;
+    sets.push('updated_at = ?');
+    params.push(new Date().toISOString(), sessionId);
+    const info = this.db
+      .prepare(`UPDATE agent_task_sessions SET ${sets.join(', ')} WHERE session_id = ?`)
+      .run(...(params as any[])) as any;
+    return Number(info?.changes || 0) > 0;
+  }
+
+  /** 里程碑②：单独更新任务计划（规划器写入 plan_json，replan 时累加计数） */
+  public updateAgentPlan(sessionId: string, plan: Record<string, unknown> | null, replanCount?: number) {
+    const now = new Date().toISOString();
+    if (typeof replanCount === 'number') {
+      this.db
+        .prepare('UPDATE agent_task_sessions SET plan_json = ?, replan_count = ?, updated_at = ? WHERE session_id = ?')
+        .run(plan ? JSON.stringify(plan) : null, replanCount, now, sessionId);
+    } else {
+      this.db
+        .prepare('UPDATE agent_task_sessions SET plan_json = ?, updated_at = ? WHERE session_id = ?')
+        .run(plan ? JSON.stringify(plan) : null, now, sessionId);
+    }
+  }
+
+  private mapAgentSessionRow(r: any) {
+    let idempotencyKeys: string[] = [];
+    try {
+      const parsed = JSON.parse(r.idempotency_keys_json || '[]');
+      if (Array.isArray(parsed)) idempotencyKeys = parsed.map((k: unknown) => String(k));
+    } catch {}
     return {
       sessionId: String(r.session_id),
       userId: String(r.user_id),
@@ -2244,16 +2594,29 @@ export class OneAiDatabase {
       payload: JSON.parse(r.payload_json || '{}'),
       result: r.result_json ? JSON.parse(r.result_json) : null,
       errorMessage: r.error_message ? String(r.error_message) : null,
+      plan: r.plan_json ? JSON.parse(r.plan_json) : null,
+      replanCount: Number(r.replan_count || 0),
+      // 里程碑③（旧库/旧数据缺列时给默认值，兼容读取）
+      stepCursor: Number(r.step_cursor || 0),
+      budgetUsed: Number(r.budget_used || 0),
+      lastError: r.last_error ? String(r.last_error) : null,
+      idempotencyKeys,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
     };
+  }
+
+  public getAgentSession(sessionId: string) {
+    const r = this.db.prepare('SELECT * FROM agent_task_sessions WHERE session_id = ?').get(sessionId) as any;
+    if (!r) return null;
+    return this.mapAgentSessionRow(r);
   }
 
   public getLatestPausedOrActiveAgentSession(userId: string) {
     const r = this.db
       .prepare(
         `SELECT * FROM agent_task_sessions
-         WHERE user_id = ? AND status IN ('paused', 'awaiting_confirmation', 'running')
+         WHERE user_id = ? AND status IN ('paused', 'awaiting_confirmation', 'waiting_confirm', 'pending', 'running')
          ORDER BY updated_at DESC LIMIT 1`
       )
       .get(userId) as any;
@@ -2265,19 +2628,7 @@ export class OneAiDatabase {
     const rows = this.db
       .prepare('SELECT * FROM agent_task_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?')
       .all(userId, limit) as any[];
-    return rows.map((r) => ({
-      sessionId: String(r.session_id),
-      userId: String(r.user_id),
-      status: String(r.status),
-      intentSummary: String(r.intent_summary),
-      module: String(r.module),
-      steps: JSON.parse(r.steps_json || '[]'),
-      payload: JSON.parse(r.payload_json || '{}'),
-      result: r.result_json ? JSON.parse(r.result_json) : null,
-      errorMessage: r.error_message ? String(r.error_message) : null,
-      createdAt: String(r.created_at),
-      updatedAt: String(r.updated_at),
-    }));
+    return rows.map((r) => this.mapAgentSessionRow(r));
   }
 
   public createPendingConfirmation(item: {
@@ -2334,6 +2685,33 @@ export class OneAiDatabase {
     this.db
       .prepare('UPDATE agent_pending_confirmations SET status = ? WHERE confirm_token = ?')
       .run(status, confirmToken);
+  }
+
+  /** 里程碑③：按任务查最新一条确认请求（续跑时判断已确认/已拒绝/仍待确认） */
+  public getPendingConfirmationForSession(sessionId: string) {
+    const r = this.db
+      .prepare('SELECT * FROM agent_pending_confirmations WHERE session_id = ? ORDER BY created_at DESC LIMIT 1')
+      .get(sessionId) as any;
+    if (!r) return null;
+    return {
+      confirmToken: String(r.confirm_token),
+      sessionId: String(r.session_id),
+      userId: String(r.user_id),
+      actionType: String(r.action_type),
+      targetId: String(r.target_id),
+      summary: String(r.summary),
+      preview: JSON.parse(r.preview_json || '{}'),
+      status: String(r.status),
+      expiresAt: String(r.expires_at),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  /** 里程碑③：按任务查工具审计（续跑幂等核对/排查用，只读） */
+  public listToolAuditByTask(taskId: string, limit = 200): Array<Record<string, unknown>> {
+    return this.db
+      .prepare('SELECT * FROM ai_tool_audit WHERE task_id = ? ORDER BY created_at ASC LIMIT ?')
+      .all(taskId, Math.max(1, Math.min(500, limit))) as Array<Record<string, unknown>>;
   }
 }
 

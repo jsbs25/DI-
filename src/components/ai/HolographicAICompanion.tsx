@@ -1428,6 +1428,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       prev.map((item) => (item.id === targetId ? { ...item, text: displaySoFar } : item))
                     );
                   }
+                } else if (evt?.type === 'agent_step' && typeof evt.label === 'string' && evt.label) {
+                  // 里程碑②：自主执行进度以动作条目展示（只报开始/规划/待确认，避免刷屏）
+                  if (evt.status === 'started' || evt.status === 'planning' || evt.status === 'confirm_required') {
+                    appendEntry('action', evt.label);
+                  }
                 } else if (evt?.type === 'done') {
                   donePayload = evt;
                 }

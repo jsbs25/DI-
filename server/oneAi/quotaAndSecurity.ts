@@ -86,8 +86,19 @@ export function resolveUserTier(user: User | undefined | null): UserTier {
 
 // 费用防线（里程碑①）：付费端点默认硬过滤；仅 Boss 显式开启（服务器环境变量 ONE_AI_ALLOW_PAID=1）才放行，
 // 且仍受路由策略 allow_paid_endpoints 与供应商预算上限双重约束。
+// 本地评测可用环境变量临时抬高 guest 配额（默认不变，生产不设即原值）：
+// ONE_AI_GUEST_DAILY_REQUESTS / ONE_AI_GUEST_DAILY_TOKENS / ONE_AI_GUEST_RPM。
+function envPositiveInt(name: string, fallback: number): number {
+  const raw = Number(process.env[name] || '');
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : fallback;
+}
 const TIER_LIMITS: Record<UserTier, { dailyRequests: number; dailyTokens: number; rpm: number; allowPaid: boolean }> = {
-  guest: { dailyRequests: 120, dailyTokens: 250_000, rpm: 20, allowPaid: false },
+  guest: {
+    dailyRequests: envPositiveInt('ONE_AI_GUEST_DAILY_REQUESTS', 120),
+    dailyTokens: envPositiveInt('ONE_AI_GUEST_DAILY_TOKENS', 250_000),
+    rpm: envPositiveInt('ONE_AI_GUEST_RPM', 20),
+    allowPaid: false,
+  },
   free: { dailyRequests: 500, dailyTokens: 1_200_000, rpm: 40, allowPaid: false },
   pro: { dailyRequests: 2000, dailyTokens: 5_000_000, rpm: 80, allowPaid: false },
   admin: { dailyRequests: 100_000, dailyTokens: 100_000_000, rpm: 300, allowPaid: false },

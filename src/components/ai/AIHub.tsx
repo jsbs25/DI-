@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Language } from '../../types/index.ts';
 import {
   readAIStream,
+  type AIAgentStepEvent,
   type AIRecalledMemorySummary,
   type AIResearchProgress,
   type AIResearchSource,
@@ -103,6 +104,11 @@ interface MemoryItem {
 }
 
 const SESSION_STORAGE_KEY = 'earth-one-ai-hub-session:v1';
+const TASK_STORAGE_KEY = 'earth-one-ai-hub-task:v1';
+
+function createAgentTaskId(): string {
+  return `agt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 const CATEGORY_LABELS: Record<MemoryItem['category'], { zh: string; en: string }> = {
   goal: { zh: '目标', en: 'Goal' },
@@ -245,6 +251,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   });
 
   const [capabilityMode, setCapabilityMode] = useState<AiCapabilityMode>('general');
+  // 里程碑③ 任务持久化：未完成任务 id（暂停/等确认时下轮带回续跑）与待确认卡片
+  const [unfinishedTaskId, setUnfinishedTaskId] = useState<string | null>(null);
+  const [pendingTaskConfirm, setPendingTaskConfirm] = useState<{
+    taskId: string;
+    confirmToken: string;
+    summary: string;
+    tool: string;
+  } | null>(null);
+  const [taskConfirmBusy, setTaskConfirmBusy] = useState(false);
   const [promptInput, setPromptInput] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
@@ -391,6 +406,44 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       })
       .catch(() => {});
   }, [isZh, sessionId, messages.length]);
+
+  // 里程碑③：重连/重开后按 taskId 恢复任务进度（等确认则恢复确认卡，暂停则下轮自动续跑）
+  useEffect(() => {
+    let savedTaskId = '';
+    try {
+      savedTaskId = localStorage.getItem(TASK_STORAGE_KEY) || '';
+    } catch {}
+    if (!savedTaskId) return;
+    fetch(`/api/ai/agent/task/${encodeURIComponent(savedTaskId)}?profileKey=${encodeURIComponent(getAiProfileKey())}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const task = d?.task;
+        if (!task) return;
+        if (task.status === 'waiting_confirm' && task.pendingConfirmation) {
+          setUnfinishedTaskId(savedTaskId);
+          setPendingTaskConfirm({
+            taskId: savedTaskId,
+            confirmToken: String(task.pendingConfirmation.confirmToken || ''),
+            summary: String(task.pendingConfirmation.summary || ''),
+            tool: String(task.pendingConfirmation.tool || ''),
+          });
+        } else if (task.status === 'paused' || task.status === 'failed' || task.status === 'running') {
+          setUnfinishedTaskId(savedTaskId);
+          setWorkPanel({
+            query: String(task.intentSummary || '').slice(0, 80),
+            steps: [isZh ? `上次的任务停在第 ${Number(task.stepCursor || 0)} 步，你说一声我就接着做` : `Last task paused at step ${Number(task.stepCursor || 0)} — say the word and I will continue`],
+            results: [],
+            done: false,
+          });
+        } else {
+          try {
+            localStorage.removeItem(TASK_STORAGE_KEY);
+          } catch {}
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -716,10 +769,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     requestAbortRef.current = abortCtrl;
     const idempotencyKey = `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
+    // 里程碑③：有未完成任务（暂停/等确认）就带回同一 taskId 续跑，否则新建任务 id
+    const taskIdForSend = unfinishedTaskId || createAgentTaskId();
+    try {
+      localStorage.setItem(TASK_STORAGE_KEY, taskIdForSend);
+    } catch {}
     try {
       const payload: any = {
         prompt: `${promptPrefix}${textToSend || (isZh ? '请分析这张图片的内容。' : 'Please analyze this image.')}`,
         sessionId,
+        taskId: taskIdForSend,
         channel: options?.forceSpeak ? 'voice' : 'hub',
         profileKey: getAiProfileKey(),
         modelId: 'one-ai',
@@ -793,14 +852,46 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }));
         }
       };
+      // 里程碑②：自主执行进度（agent_step）并入现有工作台面板展示，旧服务端不发此事件时无影响
+      const handleAgentStep = (event: AIAgentStepEvent) => {
+        if (!event.label) return;
+        setWorkPanel((prev) => ({
+          query: prev?.query || textToSend.slice(0, 80),
+          steps: [...(prev?.steps || []), event.label],
+          results: prev?.results || [],
+          done: event.status === 'finished' ? true : prev?.done || false,
+        }));
+      };
       const streamResult = await readAIStream(res, (delta) => {
         setStreamingMessageId(activeStreamId);
         replyContent += delta;
         const display = stripAiTags(replyContent, true);
         setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: display } : m)));
-      }, handleResearchProgress);
+      }, handleResearchProgress, handleAgentStep);
       replyContent = stripAiTags(streamResult.reply || replyContent, true).trim();
       if (streamResult.sessionId && streamResult.sessionId !== sessionId) setSessionId(streamResult.sessionId);
+      // 里程碑③：同步任务状态——等确认弹确认卡，暂停/失败保留 taskId 下轮续跑，完成/取消清掉
+      if (streamResult.taskId) {
+        const ts = streamResult.taskStatus;
+        if (ts === 'waiting_confirm' && streamResult.confirmRequest) {
+          setUnfinishedTaskId(streamResult.taskId);
+          setPendingTaskConfirm({
+            taskId: streamResult.taskId,
+            confirmToken: streamResult.confirmRequest.confirmToken,
+            summary: streamResult.confirmRequest.summary,
+            tool: streamResult.confirmRequest.tool,
+          });
+        } else if (ts === 'paused' || ts === 'failed' || ts === 'running') {
+          setUnfinishedTaskId(streamResult.taskId);
+          setPendingTaskConfirm(null);
+        } else if (ts === 'completed' || ts === 'cancelled') {
+          setUnfinishedTaskId(null);
+          setPendingTaskConfirm(null);
+          try {
+            localStorage.removeItem(TASK_STORAGE_KEY);
+          } catch {}
+        }
+      }
 
       const sources = Array.isArray(streamResult.researchSources) ? streamResult.researchSources : [];
       const createdFile = streamResult.workspaceAction?.createdFile;
@@ -867,6 +958,62 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const handleSendRef = useRef(handleSend);
   handleSendRef.current = handleSend;
+
+  // 里程碑③ 确认卡裁决（卡片样式与悬浮伙伴的确认卡一致）：确认后带同一 taskId 续跑真正执行，
+  // 取消则服务端终结任务且不发送任何内容。
+  const respondTaskConfirm = async (decision: 'confirm' | 'cancel') => {
+    const pending = pendingTaskConfirm;
+    if (!pending || taskConfirmBusy) return;
+    setTaskConfirmBusy(true);
+    try {
+      const res = await fetch(`/api/ai/agent/task/${encodeURIComponent(pending.taskId)}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          confirmToken: pending.confirmToken,
+          decision,
+          profileKey: getAiProfileKey(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setPendingTaskConfirm(null);
+      if (!res.ok) {
+        const note = String(data?.error || (isZh ? '确认操作失败，请重试。' : 'Confirmation failed.'));
+        setMessages((prev) => [
+          ...prev,
+          { id: `ai_${Date.now()}`, role: 'assistant', content: note, model: 'ONE AI', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
+        ]);
+        return;
+      }
+      if (decision === 'cancel') {
+        setUnfinishedTaskId(null);
+        try {
+          localStorage.removeItem(TASK_STORAGE_KEY);
+        } catch {}
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `ai_${Date.now()}`,
+            role: 'assistant',
+            content: String(data?.reply || (isZh ? '好的，已经取消，没有向外发送任何内容。' : 'Cancelled — nothing was sent.')),
+            model: 'ONE AI',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ]);
+        return;
+      }
+      // 已确认：带同一 taskId 续跑，服务端会先执行被确认的那一步再继续
+      setUnfinishedTaskId(pending.taskId);
+      await handleSend(isZh ? '继续' : 'Continue');
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { id: `ai_${Date.now()}`, role: 'assistant', content: isZh ? '确认请求没发出去，请检查网络后重试。' : 'Could not send the confirmation. Please retry.', model: 'ONE AI', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
+      ]);
+    } finally {
+      setTaskConfirmBusy(false);
+    }
+  };
 
   const stopLiveAiOutput = useCallback((notifyServer = false) => {
     liveBargeGuardUntilRef.current = Date.now() + 900;
@@ -2146,6 +2293,32 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
           {/* Ultra-Minimal Floating Pill Composer */}
           <div className="mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 pb-4">
+            {/* 里程碑③ 确认卡：对外动作等用户确认后才执行（与悬浮伙伴确认卡同款流程） */}
+            {pendingTaskConfirm && (
+              <div className="mb-2 rounded-2xl border border-black/10 bg-white p-3 text-xs shadow-[0_8px_28px_rgba(15,23,42,0.08)]">
+                <div className="font-semibold text-[#111827] mb-1">{isZh ? '操作确认' : 'Confirm Action'}</div>
+                <div className="text-[11px] text-[#6b7280] leading-relaxed">{pendingTaskConfirm.summary}</div>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={taskConfirmBusy}
+                    onClick={() => void respondTaskConfirm('confirm')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#111827] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>{isZh ? '确认执行' : 'Confirm'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={taskConfirmBusy}
+                    onClick={() => void respondTaskConfirm('cancel')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-black/12 px-2.5 py-1 text-[11px] text-[#2b3b33] hover:bg-black/[0.05] cursor-pointer disabled:opacity-50"
+                  >
+                    <span>{isZh ? '取消' : 'Cancel'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
             {attachedImages.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {attachedImages.map((src, idx) => (

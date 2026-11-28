@@ -18,15 +18,31 @@ import {
   extractMemoryCandidates,
   type DialogueIntentAnalysis,
 } from './intentAnalyzer.ts';
-import { companionPersonaForMemberNumber as resolvePersonaByMemberNumber } from './companionPersona.ts';
+import { companionPersonaForMemberNumber as resolvePersonaByMemberNumber, resolveCompanionPersonaId } from './companionPersona.ts';
+import { formatKnowledgeSection, searchKnowledgeForContext } from './teacherDistill.ts';
+import type { KnowledgeEntryRecord } from '../oneAi/db.ts';
+import { isSemanticMemoryEnabled } from './semanticMemory.ts';
+import type { AIUserProfileRecord } from './memoryStore.ts';
+import {
+  buildPersonaStatePromptSection,
+  getPersonaStateStore,
+  isPersonaStateEnabled,
+  type PersonaStateRecord,
+} from './personaState.ts';
 
-export { resolveCompanionPersona } from './companionPersona.ts';
+export { resolveCompanionPersona, resolveCompanionPersonaId } from './companionPersona.ts';
 
 export interface OrchestratedTurnContext {
   userId: string;
   session: AISessionRecord;
   intent: DialogueIntentAnalysis;
   recalledMemories: AIMemoryRecord[];
+  /** 里程碑⑤：命中的知识沉淀条目（开关关时恒为空数组，旧调用方忽略） */
+  knowledgeEntries: KnowledgeEntryRecord[];
+  /** 语义记忆（第二阶段）：蒸馏用户画像（开关关时恒为 null，旧调用方忽略） */
+  userProfile: AIUserProfileRecord | null;
+  /** 人格状态机（第二阶段）：本轮更新后的伙伴情绪状态（开关关/无伙伴时恒为 null，旧调用方忽略） */
+  personaState: PersonaStateRecord | null;
   mergedHistory: AIConversationMessage[];
   systemPrompt: string;
   resolvedMaxTokens?: number;
@@ -98,10 +114,14 @@ export function composeHumanSystemPrompt(params: {
   session: AISessionRecord;
   intent: DialogueIntentAnalysis;
   recalledMemories: AIMemoryRecord[];
+  /** 里程碑⑤：知识沉淀条目（可选；为空时输出与改动前逐字一致） */
+  knowledgeEntries?: KnowledgeEntryRecord[];
+  /** 语义记忆（第二阶段）：画像摘要文本（可选；为空时输出与改动前逐字一致） */
+  profileSummary?: string;
   pageContext?: string;
   companionPersona?: string;
 }): string {
-  const { mode, userDisplayName, session, intent, recalledMemories, pageContext, companionPersona } = params;
+  const { mode, userDisplayName, session, intent, recalledMemories, knowledgeEntries, profileSummary, pageContext, companionPersona } = params;
 
   if (mode === 'translator') {
     return 'You are the Polyglot Translator inside ONE. Translate with native fluency and cultural accuracy. Preserve tone, idioms, and subtext without stiff commentary. Write clean plain prose only with zero Markdown symbols, bullets, decorative brackets, or emojis.';
@@ -181,6 +201,12 @@ export function composeHumanSystemPrompt(params: {
     memoryLines.length > 0
       ? `\n你记得的用户长期信息（自然运用即可，不要机械背诵）：\n${memoryLines.join('\n')}`
       : '',
+    // 语义记忆（第二阶段）画像注入位：开关关/无画像时为空字符串，被 filter 掉，输出不变
+    profileSummary && profileSummary.trim()
+      ? `\n用户画像摘要（由长期记忆蒸馏，自然运用，不要机械背诵）：\n${profileSummary.trim()}`
+      : '',
+    // 里程碑⑤ 知识注入位：与长期记忆合并注入；无条目/开关关时为空字符串，被 filter 掉，输出不变
+    knowledgeEntries && knowledgeEntries.length > 0 ? `\n${formatKnowledgeSection(knowledgeEntries)}` : '',
     pageContext
       ? `\n当前网页实时上下文感知（不要盲目复述）：\n${pageContext}`
       : '',
@@ -191,6 +217,27 @@ export function composeHumanSystemPrompt(params: {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * 里程碑②：任务状态摘要段（当前任务目标/已完成步/待办步）。
+ * 只在 systemPrompt 末尾追加，不改 composeHumanSystemPrompt 的现有拼装逻辑；
+ * 不传摘要时输出与改动前逐字一致。
+ */
+export function appendTaskStateSummary(systemPrompt: string, taskStateSummary?: string): string {
+  const summary = String(taskStateSummary || '').trim();
+  if (!summary) return systemPrompt;
+  return `${systemPrompt}\n\n当前任务状态（自主执行进度）：\n${summary}`;
+}
+
+/**
+ * 人格状态机（第二阶段）：当前情绪状态段追加到 systemPrompt 末尾。
+ * 只影响语气与工作意愿，不改人设本身；不传/为空时输出与改动前逐字一致。
+ */
+export function appendPersonaStateSection(systemPrompt: string, personaStateSection?: string): string {
+  const section = String(personaStateSection || '').trim();
+  if (!section) return systemPrompt;
+  return `${systemPrompt}\n\n${section}`;
 }
 
 export function prepareDialogueContext(params: {
@@ -204,6 +251,12 @@ export function prepareDialogueContext(params: {
   requestedMaxTokens?: number;
   pageContext?: string;
   companionPersona?: string;
+  /** 里程碑②：自主执行任务状态摘要（可选，追加到 systemPrompt 末尾） */
+  taskStateSummary?: string;
+  /** 人格状态机（第二阶段）：伙伴身份解析用（可选；开关关时不读不写状态） */
+  memberNumber?: string;
+  aiName?: string;
+  personaId?: string;
 }): OrchestratedTurnContext {
   const session = aiMemoryStore.getOrCreateSession(params.userId, params.sessionId, params.channel);
   const persisted = aiMemoryStore.getSessionMessages(params.userId, session.id, 30);
@@ -211,21 +264,58 @@ export function prepareDialogueContext(params: {
 
   const intent = analyzeDialogueTurn(params.prompt, session, mergedHistory.length);
   const searchQuery = [params.prompt, session.activeTopic, session.activeGoal].filter(Boolean).join(' ');
+  // 语义记忆（第二阶段）：开关开时召回走语义混合路径并带画像；关时与改动前一致
+  const semanticOn = isSemanticMemoryEnabled();
   const recalledMemories = aiMemoryStore.recallMemories(params.userId, searchQuery, {
     limit: 6,
     includeCorePreferences: true,
     bumpRecallStats: true,
+    semantic: semanticOn,
   });
+  const userProfile = semanticOn ? aiMemoryStore.getOrRefreshUserProfile(params.userId) : null;
+  // 里程碑⑤：知识条目检索注入位（开关 ONE_AI_TEACHER_DISTILL 关时恒为空，不查库、输出不变）
+  const knowledgeEntries = searchKnowledgeForContext(searchQuery, 3);
 
-  const systemPrompt = composeHumanSystemPrompt({
-    mode: params.mode,
-    userDisplayName: params.userDisplayName,
-    session,
-    intent,
-    recalledMemories,
-    pageContext: params.pageContext,
-    companionPersona: params.companionPersona,
-  });
+  // 人格状态机（第二阶段）：开关 ONE_AI_PERSONA_STATE 开时，本轮输入先驱动状态转移并落盘，
+  // 再把当前状态段注入提示词（状态只影响语气与工作意愿，不改人设本身）。
+  // 关时不读不写、不注入，输出与改动前逐字一致。翻译/写作/陪练模式不注入状态段。
+  let personaState: PersonaStateRecord | null = null;
+  let personaStateSection = '';
+  if (isPersonaStateEnabled()) {
+    const personaId =
+      params.personaId ||
+      resolveCompanionPersonaId({ memberNumber: params.memberNumber, aiName: params.aiName });
+    if (personaId) {
+      try {
+        personaState = getPersonaStateStore().updateFromUserText(params.userId, personaId, params.prompt);
+        if (personaState && params.mode !== 'translator' && params.mode !== 'writer' && params.mode !== 'tutor') {
+          personaStateSection = buildPersonaStatePromptSection(personaState);
+        }
+      } catch {
+        // 状态机故障绝不阻断对话：本轮按无状态段处理
+        personaState = null;
+        personaStateSection = '';
+      }
+    }
+  }
+
+  const systemPrompt = appendPersonaStateSection(
+    appendTaskStateSummary(
+      composeHumanSystemPrompt({
+        mode: params.mode,
+        userDisplayName: params.userDisplayName,
+        session,
+        intent,
+        recalledMemories,
+        knowledgeEntries,
+        profileSummary: userProfile?.summaryText || '',
+        pageContext: params.pageContext,
+        companionPersona: params.companionPersona,
+      }),
+      params.taskStateSummary
+    ),
+    personaStateSection
+  );
 
   let resolvedMaxTokens = params.requestedMaxTokens;
   if (!resolvedMaxTokens) {
@@ -246,6 +336,9 @@ export function prepareDialogueContext(params: {
     session,
     intent,
     recalledMemories,
+    knowledgeEntries,
+    userProfile,
+    personaState,
     mergedHistory,
     systemPrompt,
     resolvedMaxTokens,

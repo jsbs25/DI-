@@ -3,6 +3,7 @@ import { getGeminiClient } from './geminiClient.ts';
 import { oneAiDb } from './oneAi/db.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { isGeminiModelInCooldown, recordGeminiModelFailure } from './ai/unifiedAiCore.ts';
+import { store } from './store.ts';
 
 export type ImageAspectRatio = '1:1' | '16:9' | '4:3' | '3:4';
 export type ImageGenMode = 'standalone' | 'dialogue_scene';
@@ -72,8 +73,17 @@ function dimensionsForAspect(aspectRatio: ImageAspectRatio): { width: number; he
 }
 
 function readImageCreds() {
-  let cfToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
-  let cfAccount = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  // Cloudflare：Boss 后台表单优先（store.cloudflareImageCreds 内已做 表单||环境变量），oneAiDb 供应商凭据随后覆盖（原有口径不变）
+  let cfToken = '';
+  let cfAccount = '';
+  try {
+    const cfForm = store.cloudflareImageCreds();
+    cfToken = cfForm.apiToken;
+    cfAccount = cfForm.accountId;
+  } catch {
+    cfToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+    cfAccount = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  }
   let hfToken = (process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || '').trim();
   let zhipuKey = (process.env.ZHIPU_API_KEY || '').trim();
 
@@ -101,6 +111,7 @@ export function getFreeImagePoolStatus() {
     { id: 'workers_ai_flux', labelZh: 'ONE 高速渲染节点 A', kind: 'workers_ai', configured: Boolean(creds.cfToken && creds.cfAccount), quotaNote: '高速并行渲染' },
     { id: 'zhipu_cogview_flash', labelZh: 'ONE 高速渲染节点 B', kind: 'zhipu_free', configured: Boolean(creds.zhipuKey), quotaNote: '高清极速出图' },
     { id: 'huggingface_flux', labelZh: 'ONE 高速渲染节点 C', kind: 'huggingface', configured: Boolean(creds.hfToken), quotaNote: '写实光影引擎' },
+    { id: 'pollinations_free', labelZh: 'ONE 免费渲染节点 D', kind: 'pollinations', configured: true, quotaNote: '免密钥免费出图（约数十秒一张）' },
     { id: 'one_art_studio', labelZh: 'ONE 极速视觉画室', kind: 'one_studio', configured: true, quotaNote: '秒级艺术渲染' },
   ];
 
@@ -872,4 +883,119 @@ export async function generateAiImage(params: {
     failoverCount: 0,
     createdAt: new Date().toISOString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// 工具中心直连生图（generate_image_file / set_companion_avatar 用）
+// 与上面的 generateAiImage（页面图片池，竞速+SVG 兜底）分开：这里只走真栅格图节点，
+// 失败就诚实报错，绝不拿 SVG 占位图冒充生成图。
+// 链路：Cloudflare Workers AI（Boss 后台表单/环境变量/oneAiDb 任一配置了才启用）
+//       → Pollinations 免密钥直连（约数十秒一张，默认超时 50 秒）
+//       → 抛错（调用方把原因原样告诉用户）
+// ---------------------------------------------------------------------------
+
+export interface DirectImageResult {
+  buffer: Buffer;
+  mimeType: string;
+  engine: 'cloudflare' | 'pollinations';
+  engineLabelZh: string;
+  latencyMs: number;
+}
+
+function dataUrlToBuffer(dataUrl: string): Buffer | null {
+  const m = /^data:[^;]+;base64,(.+)$/s.exec(dataUrl || '');
+  if (!m) return null;
+  try {
+    const buf = Buffer.from(m[1], 'base64');
+    return buf.length > 2000 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pollinations 免密钥直连：一张图一个请求，超时/非图片/过小都算失败并说明原因。 */
+export async function generateImageViaPollinations(
+  prompt: string,
+  aspectRatio: ImageAspectRatio = '4:3',
+  timeoutMs = 50_000
+): Promise<DirectImageResult> {
+  const clean = String(prompt || '').trim().slice(0, 600);
+  if (!clean) throw new Error('请描述想生成的画面内容。');
+  const { width, height } = dimensionsForAspect(aspectRatio);
+  const seed = Math.floor(Math.random() * 1_000_000);
+  const started = Date.now();
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      `https://image.pollinations.ai/prompt/${encodeURIComponent(clean)}?width=${width}&height=${height}&seed=${seed}&nologo=true`,
+      { method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0' } },
+      timeoutMs
+    );
+  } catch (err: any) {
+    const msg = String(err?.message || err);
+    throw new Error(
+      /abort|timeout/i.test(msg)
+        ? `免费生图节点超时了（等了 ${Math.round(timeoutMs / 1000)} 秒还没出图），稍后再试。`
+        : '免费生图节点连不上（网络不可达），稍后再试。'
+    );
+  }
+  if (!res.ok) {
+    throw new Error(`免费生图节点返回 HTTP ${res.status}，没能出图，稍后再试。`);
+  }
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.startsWith('image/')) {
+    throw new Error('免费生图节点返回的不是图片，没能出图，稍后再试。');
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 2000) {
+    throw new Error('免费生图节点返回的图片太小（疑似占位图），没能出图，稍后再试。');
+  }
+  return {
+    buffer: buf,
+    mimeType: ct.split(';')[0].trim() || 'image/jpeg',
+    engine: 'pollinations',
+    engineLabelZh: 'ONE 免费渲染节点 D',
+    latencyMs: Date.now() - started,
+  };
+}
+
+/** 工具中心直连生图：Cloudflare（已配置才走）→ Pollinations 免密钥 → 诚实抛错。 */
+export async function generateImageDirect(params: {
+  prompt: string;
+  aspectRatio?: ImageAspectRatio;
+  timeoutMs?: number;
+}): Promise<DirectImageResult> {
+  const clean = String(params.prompt || '').trim().slice(0, 600);
+  if (!clean) throw new Error('请描述想生成的画面内容。');
+  const aspectRatio: ImageAspectRatio =
+    params.aspectRatio === '16:9' || params.aspectRatio === '4:3' || params.aspectRatio === '3:4'
+      ? params.aspectRatio
+      : '1:1';
+  const creds = readImageCreds();
+  const errors: string[] = [];
+
+  // Cloudflare Workers AI：只有 Boss 后台表单/环境变量/oneAiDb 任一配了凭据才启用；未配置直接跳过（不假装接通）
+  if (creds.cfToken && creds.cfAccount) {
+    const started = Date.now();
+    const cf = await tryWorkersAiImage(clean, creds).catch(() => null);
+    const buf = cf ? dataUrlToBuffer(cf.dataUrl) : null;
+    if (cf && buf) {
+      return {
+        buffer: buf,
+        mimeType: cf.mimeType,
+        engine: 'cloudflare',
+        engineLabelZh: 'ONE 高速渲染节点 A',
+        latencyMs: Date.now() - started,
+      };
+    }
+    errors.push('Cloudflare 节点没能出图');
+  }
+
+  try {
+    return await generateImageViaPollinations(clean, aspectRatio, params.timeoutMs ?? 50_000);
+  } catch (err: any) {
+    errors.push(String(err?.message || '免费生图节点失败'));
+  }
+
+  throw new Error(`图片没生成出来：${errors.join('；')}。`);
 }

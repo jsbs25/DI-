@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { categoryIntentBoost, isSemanticMemoryEnabled, semanticLexicalScore } from './semanticMemory.ts';
 
 export type MemoryCategory =
   | 'goal'
@@ -214,6 +215,20 @@ export class AIMemoryDatabase {
         summary,
         keywords,
         category
+      );
+
+      -- 语义记忆（第二阶段）：用户画像蒸馏表（只加表；开关关时不写不读，旧链路不变）
+      CREATE TABLE IF NOT EXISTS ai_user_profiles (
+        user_id TEXT PRIMARY KEY,
+        preferences_json TEXT NOT NULL DEFAULT '[]',
+        active_projects_json TEXT NOT NULL DEFAULT '[]',
+        important_people_json TEXT NOT NULL DEFAULT '[]',
+        habits_json TEXT NOT NULL DEFAULT '[]',
+        summary_text TEXT NOT NULL DEFAULT '',
+        source_memory_ids_json TEXT NOT NULL DEFAULT '[]',
+        source_memory_count INTEGER NOT NULL DEFAULT 0,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL DEFAULT 0
       );
     `);
   }
@@ -576,11 +591,14 @@ export class AIMemoryDatabase {
 
   /**
    * Hybrid retrieval: combines FTS5 match, CJK bigram & keyword overlap, category importance, confidence, and recency.
+   * 语义记忆（第二阶段）：options.semantic=true 且开关 ONE_AI_SEMANTIC_MEMORY 开时，
+   * 词面分改走 semanticLexicalScore（同义词扩展+trigram+类别意图），其余加权不变；
+   * 开关关或未传 semantic 时与改动前逐字一致（回滚演练依据）。
    */
   public recallMemories(
     userId: string,
     query: string,
-    options: { limit?: number; includeCorePreferences?: boolean; bumpRecallStats?: boolean } = {}
+    options: { limit?: number; includeCorePreferences?: boolean; bumpRecallStats?: boolean; semantic?: boolean } = {}
   ): AIMemoryRecord[] {
     const uid = (userId || 'guest').trim() || 'guest';
     const limit = Math.max(1, Math.min(20, options.limit ?? 6));
@@ -614,6 +632,7 @@ export class AIMemoryDatabase {
     }
 
     const queryBigrams = buildTextBigrams(query);
+    const useSemantic = options.semantic === true && isSemanticMemoryEnabled();
     const now = Date.now();
     const scored: AIMemoryRecord[] = [];
 
@@ -624,8 +643,12 @@ export class AIMemoryDatabase {
       for (const bg of queryBigrams) {
         if (memBigrams.has(bg)) overlap++;
       }
-      const lexicalScore =
+      const baseLexical =
         queryBigrams.size > 0 ? Math.min(1, overlap / Math.max(2, Math.min(queryBigrams.size, 8))) : 0;
+      // 语义路径：本地混合分与原词面分取高（同义改写靠同义词命中补分），再加类别意图
+      const lexicalScore = useSemantic
+        ? Math.min(1, Math.max(baseLexical, semanticLexicalScore(query, memText)) + categoryIntentBoost(query, mem.category))
+        : baseLexical;
       const ftsBoost = ftsMatchIds.has(mem.id) ? 0.35 : 0;
       const isCorePreference =
         includeCore &&
@@ -767,6 +790,128 @@ export class AIMemoryDatabase {
     }
     return removed;
   }
+
+  // ---------- 语义记忆 · 用户画像（第二阶段，只加方法；开关关时调用方不触发） ----------
+
+  private mapProfile(row: any): AIUserProfileRecord {
+    return {
+      userId: String(row.user_id),
+      preferences: safeParseJsonArray(row.preferences_json),
+      activeProjects: safeParseJsonArray(row.active_projects_json),
+      importantPeople: safeParseJsonArray(row.important_people_json),
+      habits: safeParseJsonArray(row.habits_json),
+      summaryText: String(row.summary_text || ''),
+      sourceMemoryIds: safeParseJsonArray(row.source_memory_ids_json),
+      sourceMemoryCount: Number(row.source_memory_count || 0),
+      version: Number(row.version || 1),
+      updatedAt: Number(row.updated_at || 0),
+    };
+  }
+
+  public getUserProfile(userId: string): AIUserProfileRecord | null {
+    const uid = (userId || 'guest').trim() || 'guest';
+    const row = this.db.prepare('SELECT * FROM ai_user_profiles WHERE user_id = ? LIMIT 1').get(uid);
+    return row ? this.mapProfile(row) : null;
+  }
+
+  public listUserProfiles(limit = 100): AIUserProfileRecord[] {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+    const rows = this.db
+      .prepare('SELECT * FROM ai_user_profiles ORDER BY updated_at DESC LIMIT ?')
+      .all(safeLimit);
+    return rows.map((r) => this.mapProfile(r));
+  }
+
+  public deleteUserProfile(userId: string): boolean {
+    const info = this.db.prepare('DELETE FROM ai_user_profiles WHERE user_id = ?').run(userId);
+    return Number(info.changes || 0) > 0;
+  }
+
+  /**
+   * 从长期记忆蒸馏结构化画像（规则蒸馏，零模型成本）：
+   * - 只取高可信记忆（confidence>=0.75 且 importance>=6），普通闲聊抽取的低分记忆不进画像（防污染，沿用既有门槛思路）；
+   * - 至少 3 条合格记忆才生成，否则返回 null 且不写库；
+   * - 按类别归类：preference→偏好、goal/project→正在做的事、relationship→重要人物、habit→习惯；
+   * - summaryText 为注入上下文用的一段摘要（每类最多 3 条）。
+   */
+  public distillUserProfile(userId: string): AIUserProfileRecord | null {
+    const uid = (userId || 'guest').trim() || 'guest';
+    const active = this.listMemories(uid, { status: 'active', limit: 200 });
+    const qualified = active.filter((m) => m.confidence >= 0.75 && m.importance >= 6);
+    if (qualified.length < 3) return null;
+    const pick = (cats: MemoryCategory[], cap = 5) =>
+      qualified
+        .filter((m) => cats.includes(m.category))
+        .sort((a, b) => b.importance - a.importance || b.updatedAt - a.updatedAt)
+        .slice(0, cap);
+    const pref = pick(['preference']);
+    const proj = pick(['goal', 'project']);
+    const people = pick(['relationship']);
+    const habits = pick(['habit']);
+    const used = [...pref, ...proj, ...people, ...habits];
+    const lines: string[] = [];
+    if (pref.length) lines.push(`偏好：${pref.slice(0, 3).map((m) => m.summary).join('；')}`);
+    if (proj.length) lines.push(`正在做的事：${proj.slice(0, 3).map((m) => m.summary).join('；')}`);
+    if (people.length) lines.push(`重要人物：${people.slice(0, 3).map((m) => m.summary).join('；')}`);
+    if (habits.length) lines.push(`习惯：${habits.slice(0, 3).map((m) => m.summary).join('；')}`);
+    const now = Date.now();
+    const existing = this.getUserProfile(uid);
+    this.db
+      .prepare(
+        `INSERT INTO ai_user_profiles
+          (user_id, preferences_json, active_projects_json, important_people_json, habits_json,
+           summary_text, source_memory_ids_json, source_memory_count, version, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           preferences_json = excluded.preferences_json,
+           active_projects_json = excluded.active_projects_json,
+           important_people_json = excluded.important_people_json,
+           habits_json = excluded.habits_json,
+           summary_text = excluded.summary_text,
+           source_memory_ids_json = excluded.source_memory_ids_json,
+           source_memory_count = excluded.source_memory_count,
+           version = excluded.version,
+           updated_at = excluded.updated_at`
+      )
+      .run(
+        uid,
+        JSON.stringify(pref.map((m) => m.summary)),
+        JSON.stringify(proj.map((m) => m.summary)),
+        JSON.stringify(people.map((m) => m.summary)),
+        JSON.stringify(habits.map((m) => m.summary)),
+        lines.join('\n').slice(0, 1200),
+        JSON.stringify(used.map((m) => m.id)),
+        qualified.length,
+        (existing?.version || 0) + 1,
+        now
+      );
+    return this.getUserProfile(uid);
+  }
+
+  /** 画像懒刷新：不存在或来源记忆数变化/过期（>1 小时）时重蒸馏；开关关时调用方不调用 */
+  public getOrRefreshUserProfile(userId: string): AIUserProfileRecord | null {
+    const uid = (userId || 'guest').trim() || 'guest';
+    const existing = this.getUserProfile(uid);
+    const activeCount = this.listMemories(uid, { status: 'active', limit: 200 }).filter(
+      (m) => m.confidence >= 0.75 && m.importance >= 6
+    ).length;
+    const stale = !existing || existing.sourceMemoryCount !== activeCount || Date.now() - existing.updatedAt > 3600_000;
+    if (!stale) return existing;
+    return this.distillUserProfile(uid) || existing;
+  }
+}
+
+export interface AIUserProfileRecord {
+  userId: string;
+  preferences: string[];
+  activeProjects: string[];
+  importantPeople: string[];
+  habits: string[];
+  summaryText: string;
+  sourceMemoryIds: string[];
+  sourceMemoryCount: number;
+  version: number;
+  updatedAt: number;
 }
 
 export const aiMemoryStore = new AIMemoryDatabase();

@@ -1,0 +1,406 @@
+/**
+* ONE 自主智能体执行核心 · 里程碑② 推理引擎（ReasoningEngine）
+*
+* 决策轮次封装：拼决策上下文（目标/计划/已执行步摘要/可用工具）、
+* 调 oneAiRouter.executeUnifiedTurn（带 tools）、解析文本或 toolCall、
+* 参数 schema 预校验、工具结果截断（单步上限 4000 字）与步骤摘要压缩。
+*
+* 开关与里程碑①一致：环境变量 === '1' 才开，默认关。
+* - ONE_AI_TEXT_TOOLS：文字侧执行引擎（含本推理引擎）
+* - ONE_AI_PLANNER：深度任务显式规划（taskPlanner.ts）
+*
+* 工具调用双通道：优先模型原生 function calling（router 透传 toolCalls）；
+* 原生不支持的免费模型可输出文本协议 [[TOOL:{...}]]，本引擎解析兜底。
+* 定版不动：ONE AI 自称、免费额度（路由层付费硬过滤）、自问自答防护均不触碰。
+*/
+import { oneAiRouter} from '../oneAi/router.ts';
+import type { UnifiedMessage, UnifiedToolSpec, UserTier} from '../oneAi/types.ts';
+import type { AIConversationMessage} from '../aiConversation.ts';
+import {
+getToolDef,
+validateToolArgs,
+type ToolDef,
+} from './toolRegistry.ts';
+import { isFixedMember} from '../partnerPresence.ts';
+
+/** 开关：默认关。开 → /api/ai/chat 与 companion-turn 走执行引擎；关 → 现有链路一行不改。 */
+export function isTextToolsEnabled(): boolean {
+return process.env.ONE_AI_TEXT_TOOLS === '1';
+}
+
+/** 开关：默认关。开 → 深度任务先显式规划；关 → 全部隐式规划（边想边做）。 */
+export function isPlannerEnabled(): boolean {
+return process.env.ONE_AI_PLANNER === '1';
+}
+
+/** 多步循环步数上限：默认 4，环境变量可调（1..8）。 */
+export function getAgentMaxSteps(): number {
+const raw = Number(process.env.ONE_AI_AGENT_MAX_STEPS || '');
+if (Number.isFinite(raw) && raw >= 1) return Math.min(8, Math.floor(raw));
+return 4;
+}
+
+/** 单任务总时限：默认 90 秒，环境变量可调（10s..300s）。 */
+export function getAgentDeadlineMs(): number {
+const raw = Number(process.env.ONE_AI_AGENT_DEADLINE_MS || '');
+if (Number.isFinite(raw) && raw >= 10_000) return Math.min(300_000, Math.floor(raw));
+return 90_000;
+}
+
+/** 里程碑⑤ 新增工具名（仅 ONE_AI_TEACHER_DISTILL 开启时出现在文字侧清单，默认关） */
+export const TEACHER_DISTILL_TOOL_NAMES: string[] = ['github_read', 'workspace_files', 'memory_search'];
+
+/** 工具中心补齐工具名（仅 ONE_AI_TOOLBOX 开启时出现在文字侧清单，默认关） */
+export const TOOLBOX_TOOL_NAMES: string[] = ['generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file'];
+
+/** 开关：默认关。开 → 工具中心补齐的四个工具进文字侧清单；关 → 清单与改动前一致。 */
+export function isToolboxEnabled(): boolean {
+return process.env.ONE_AI_TOOLBOX === '1';
+}
+
+/** 文字侧智能体可用工具（名字以 toolRegistry 登记为准；语音专属的情绪/语言陪练工具不进文字侧） */
+export const TEXT_AGENT_TOOL_NAMES: string[] = [
+// 服务端真执行（handler 在 toolExecutor.ts）
+'web_research',
+'lookup_live_knowledge',
+'create_file',
+'recall_or_save_memory',
+'check_partner_activity',
+'send_to_partner',
+'web_submit',
+'web_agent',
+// 里程碑⑤ 新增（开关默认关，listTextAgentTools 按开关过滤）
+'github_read',
+'workspace_files',
+'memory_search',
+// 工具中心补齐（ONE_AI_TOOLBOX 开关默认关，listTextAgentTools 按开关过滤）
+'generate_image_file',
+'set_companion_avatar',
+'set_reminder',
+'download_file',
+// 客户端动作（下发前端执行；search_movies 在 server.ts 有服务端实现注入）
+'search_movies',
+'navigate_to_space',
+'control_music_player',
+'watch_cinema_video',
+'open_book_action',
+'browser_and_search',
+'open_browser',
+'control_appearance',
+'generate_image',
+'make_video',
+'device_action',
+'messaging_and_calls',
+'respond_to_partner_share',
+];
+
+export function listTextAgentTools(memberNumber?: string | null): ToolDef[] {
+const fixed = isFixedMember(memberNumber || undefined);
+// 里程碑⑤：新工具随 ONE_AI_TEACHER_DISTILL 开关出现（默认关，清单与改动前一致）
+const distillOn = process.env.ONE_AI_TEACHER_DISTILL === '1';
+// 工具中心补齐：随 ONE_AI_TOOLBOX 开关出现（默认关，清单与改动前一致）
+const toolboxOn = isToolboxEnabled();
+return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
+.filter((d): d is ToolDef => Boolean(d && d.enabled))
+.filter((d) =>!d.coupleOnly || fixed)
+.filter((d) => distillOn || !TEACHER_DISTILL_TOOL_NAMES.includes(d.name))
+.filter((d) => toolboxOn || !TOOLBOX_TOOL_NAMES.includes(d.name));
+}
+
+export function toUnifiedToolSpecs(defs: ToolDef[]): UnifiedToolSpec[] {
+return defs.map((d) => ({
+name: d.name,
+description: d.description,
+parameters: (d.paramsSchema || { type: 'object', properties: {}}) as Record<string, unknown>,
+}));
+}
+
+export interface AgentToolCall {
+id: string;
+name: string;
+args: Record<string, unknown>;
+}
+
+export interface InvalidToolCall {
+name: string;
+errors: string[];
+}
+
+export interface DecisionResult {
+success: boolean;
+/** 模型本轮文本（无工具调用时即最终答复；有工具调用时为附带说明，已剥离文本协议标记） */
+text: string;
+toolCalls: AgentToolCall[];
+invalidCalls: InvalidToolCall[];
+endpointId: string | null;
+totalTokens: number;
+errorMessage?: string;
+}
+
+const TOOL_RESULT_MAX_CHARS = 4000;
+
+export function truncateToolResultText(text: string, maxChars = TOOL_RESULT_MAX_CHARS): string {
+const t = String(text || '');
+if (t.length <= maxChars) return t;
+return `${t.slice(0, maxChars)}…（结果过长已截断，原文共 ${t.length} 字）`;
+}
+
+/** 把工具原始结果压成喂回模型的摘要（单步上限 4000 字，防上下文爆炸）。
+优先抽取可读内容（正文摘录/答案/来源），不能只给 JSON 头——模型看不到实质内容会反复重试。 */
+export function summarizeToolResultForModel(toolName: string, result: unknown): string {
+if (typeof result === 'string') {
+return truncateToolResultText(`工具 ${toolName} 的执行结果：${result}`);
+}
+const r = (result || {}) as Record<string, unknown>;
+const parts: string[] = [`工具 ${toolName} 的执行结果（${r.ok === true ? '成功' : '未成功'}）：`];
+if (typeof r.error === 'string' && r.error) parts.push(`错误：${r.error}`);
+if (typeof r.answer === 'string' && r.answer.trim()) parts.push(`答案：${r.answer.trim()}`);
+if (typeof r.summary === 'string' && r.summary.trim()) parts.push(r.summary.trim());
+if (typeof r.pageText === 'string' && r.pageText.trim()) {
+parts.push(`正文摘录：${r.pageText.trim().slice(0, 900)}`);
+}
+if (Array.isArray(r.results)) {
+if (r.results.length === 0) {
+parts.push('搜索结果为空：没有搜到任何网页。');
+} else {
+const lines = (r.results as Array<Record<string, unknown>>)
+.slice(0, 4)
+.map((h, i) => `${i + 1}. ${String(h.title || '')} ${String(h.url || '')}${h.snippet ? ` — ${String(h.snippet).slice(0, 120)}` : ''}`);
+parts.push(`来源列表：\n${lines.join('\n')}`);
+}
+}
+if (Array.isArray(r.movies) && r.movies.length > 0) {
+const lines = (r.movies as Array<Record<string, unknown>>)
+.slice(0, 6)
+.map((m, i) => `${i + 1}.《${String(m.title || '')}》(${String(m.year || '年份未知')})`);
+parts.push(`影视结果：\n${lines.join('\n')}`);
+}
+if (typeof r.fileName === 'string' && r.fileName) parts.push(`文件已创建：${r.fileName}`);
+if (typeof r.note === 'string' && r.note) parts.push(r.note);
+if (parts.length <= 2) {
+try {
+parts.push(JSON.stringify(r).slice(0, 1200));
+} catch {
+parts.push(String(result));
+}
+}
+return truncateToolResultText(parts.join('\n'));
+}
+
+export interface ExecutedStepRecord {
+step: number;
+tool: string;
+argsSummary: string;
+ok: boolean;
+resultSummary: string;
+errorCode?: string;
+}
+
+/** 步骤摘要压缩：多步结果只留一行结论喂回，防止 30 条窗口外丢失任务脉络 */
+export function buildStepSummary(step: ExecutedStepRecord): string {
+const status = step.ok? '成功': `失败${step.errorCode? `(${step.errorCode})`: ''}`;
+const gist = step.resultSummary.replace(/\s+/g, ' ').slice(0, 500);
+return `第 ${step.step} 步 ${step.tool}（${step.argsSummary.slice(0, 80)}）：${status}。${gist}`;
+}
+
+export function summarizeArgsShort(args: Record<string, unknown>): string {
+try {
+return JSON.stringify(args).slice(0, 120);
+} catch {
+return '';
+}
+}
+
+/**
+* 文本协议兜底解析：[[TOOL:{"name":"web_research","args":{"query":"..."}}]]
+* 或 fenced json {"tool":"...","args":{...}}。解析后从正文剥离标记。
+*/
+export function parseTextToolCalls(content: string): { cleanText: string; toolCalls: AgentToolCall[]} {
+const toolCalls: AgentToolCall[] = [];
+let cleanText = String(content || '');
+
+const pushParsed = (obj: any) => {
+const name = String(obj?.name || obj?.tool || '').trim();
+if (!name) return;
+const args = obj?.args && typeof obj.args === 'object'? obj.args: obj?.arguments && typeof obj.arguments === 'object'? obj.arguments: {};
+toolCalls.push({ id: `txt_${toolCalls.length + 1}`, name, args});
+};
+
+cleanText = cleanText.replace(/\[\[TOOL:([\s\S]*?)\]\]/gi, (_all, jsonStr: string) => {
+try {
+pushParsed(JSON.parse(jsonStr));
+} catch {}
+return '';
+});
+
+// 单括号变体 [TOOL:{...}]（免费模型常见写法）：只在内容像 JSON 对象时才认，避免误伤正文
+if (toolCalls.length === 0) {
+cleanText = cleanText.replace(/\[TOOL:\s*(\{[\s\S]*?\})\s*\]/gi, (_all, jsonStr: string) => {
+try {
+pushParsed(JSON.parse(jsonStr));
+} catch {}
+return '';
+});
+}
+
+if (toolCalls.length === 0) {
+const fenced = cleanText.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/i);
+if (fenced) {
+try {
+const obj = JSON.parse(fenced[1]);
+if (obj && (obj.tool || obj.name)) {
+pushParsed(obj);
+cleanText = cleanText.replace(fenced[0], '');
+}
+} catch {}
+}
+}
+
+return { cleanText: cleanText.trim(), toolCalls};
+}
+
+const AGENT_DECISION_INSTRUCTIONS = [
+'你现在是 ONE AI 的自主执行引擎，可以多步调用工具把事情真正做完，而不是只聊天。',
+'规则：需要查资料、搜剧、建文件、操作页面时就调用对应工具，不要说做不到；一次只推进一小步，拿到工具结果后再决定下一步；事情做完后用自然语言给最终答复，并引用真实来源/文件名等证据，没查到的就如实说没查到，绝不编造。工具结果已经能回答用户问题时，必须直接给最终答复，禁止换个说法重复搜索同一个问题；同一个问题最多查两次，查不到就如实说明并用已有信息回答。',
+'需要用户确认的对外动作（发消息、打电话、提交网页表单等）系统会先停住等用户确认，你只需正常提出调用即可。',
+'若你无法使用原生工具调用，就用这个格式输出一行：[[TOOL:{"name":"工具名","args":{参数}}]]，不要再输出其他解释。',
+].join('\n');
+
+export interface DecideNextStepParams {
+systemPrompt: string;
+history: AIConversationMessage[];
+userPrompt: string;
+/** 已执行步骤的摘要（buildStepSummary 产出），按顺序 */
+stepSummaries: string[];
+/** 显式计划摘要（taskPlanner 产出），无计划时为空 */
+planSummary?: string;
+tools: UnifiedToolSpec[];
+toolDefs: ToolDef[];
+subjectKey: string;
+userId?: string | null;
+userTier: UserTier;
+mode?: string;
+maxTokens?: number;
+hasPrivateMemoryContext?: boolean;
+signal?: AbortSignal;
+/** 里程碑⑤ 层1：排除指定供应商（验证/裁判异家用；不传时路由行为与改动前一致） */
+excludeProviders?: string[];
+}
+
+/**
+* 一次决策轮次：拼上下文 → 调路由（带 tools）→ 解析文本/toolCall → 参数预校验。
+* 参数不合 schema 的调用不执行，归入 invalidCalls，由执行引擎把错误喂回模型修参。
+*/
+export async function decideNextStep(params: DecideNextStepParams): Promise<DecisionResult> {
+const taskStateSection = [
+params.planSummary? `当前任务计划（建议路线，可按实际结果调整）：\n${params.planSummary}`: '',
+params.stepSummaries.length > 0
+? `已执行步骤摘要（不要重复已成功的步骤）：\n${params.stepSummaries.join('\n')}`
+: '',
+]
+.filter(Boolean)
+.join('\n\n');
+
+const systemContent = [params.systemPrompt, AGENT_DECISION_INSTRUCTIONS, taskStateSection]
+.filter(Boolean)
+.join('\n\n');
+
+const messages: UnifiedMessage[] = [{ role: 'system', content: systemContent}];
+for (const h of params.history.slice(-10)) {
+if (h?.content) messages.push({ role: h.role, content: h.content});
+}
+messages.push({ role: 'user', content: params.userPrompt});
+if (params.stepSummaries.length > 0) {
+messages.push({
+role: 'user',
+content: `（系统续跑提示）上面这些步骤已经执行完了。基于已拿到的结果继续：还差什么就调工具补上，都做完了就直接给最终答复，不要重复调用已经成功的工具。`,
+});
+}
+
+let routed;
+try {
+// 里程碑⑤ 层1 角色分工：执行步默认走 'agent'（N 类快档）；调用方显式传 mode 时尊重调用方
+routed = await oneAiRouter.executeUnifiedTurn({
+requestId: `agent_decide_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+userId: params.userId || null,
+subjectKey: params.subjectKey,
+userTier: params.userTier,
+prompt: params.userPrompt,
+messages,
+mode: params.mode || 'agent',
+hasPrivateMemoryContext: params.hasPrivateMemoryContext,
+tools: params.tools.length > 0? params.tools: undefined,
+maxTokens: params.maxTokens,
+stream: false,
+signal: params.signal,
+excludeProviders: params.excludeProviders && params.excludeProviders.length > 0 ? params.excludeProviders : undefined,
+});
+} catch (err: any) {
+if (err?.name === 'AbortError' || params.signal?.aborted) throw err;
+return {
+success: false,
+text: '',
+toolCalls: [],
+invalidCalls: [],
+endpointId: null,
+totalTokens: 0,
+errorMessage: String(err?.message || err),
+};
+}
+
+if (!routed.success) {
+return {
+success: false,
+text: '',
+toolCalls: [],
+invalidCalls: [],
+endpointId: routed.selectedEndpointId,
+totalTokens: routed.totalTokens,
+errorMessage: routed.errorMessage || '决策轮次失败',
+};
+}
+
+// 原生工具调用优先；没有时解析文本协议兜底
+let rawCalls: AgentToolCall[] = (routed.toolCalls || []).map((tc) => {
+let args: Record<string, unknown> = {};
+try {
+const parsed = JSON.parse(tc.argumentsJson || '{}');
+if (parsed && typeof parsed === 'object') args = parsed;
+} catch {}
+return { id: tc.id, name: tc.name, args};
+});
+let text = routed.content || '';
+if (rawCalls.length === 0 && text) {
+const parsed = parseTextToolCalls(text);
+if (parsed.toolCalls.length > 0) {
+rawCalls = parsed.toolCalls;
+text = parsed.cleanText;
+}
+}
+
+const defByName = new Map(params.toolDefs.map((d) => [d.name, d]));
+const toolCalls: AgentToolCall[] = [];
+const invalidCalls: InvalidToolCall[] = [];
+for (const call of rawCalls) {
+const def = defByName.get(call.name) || getToolDef(call.name);
+if (!def) {
+invalidCalls.push({ name: call.name, errors: ['unknown_tool']});
+continue;
+}
+const validation = validateToolArgs(def, call.args);
+if (!validation.ok) {
+invalidCalls.push({ name: call.name, errors: validation.errors});
+continue;
+}
+toolCalls.push(call);
+}
+
+return {
+success: true,
+text: text.trim(),
+toolCalls,
+invalidCalls,
+endpointId: routed.selectedEndpointId,
+totalTokens: routed.totalTokens,
+};
+}
