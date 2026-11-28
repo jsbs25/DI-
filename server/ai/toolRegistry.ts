@@ -15,6 +15,7 @@ import { Type, type FunctionDeclaration } from '@google/genai';
 import { VOICE_TOOL_SCHEMAS } from './voiceToolSchemas.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { LIBRARY_INTEL_TOOL_DEFS } from '../libraryIntel/tools.ts';
+import { LANGUAGE_INTEL_TOOL_DEFS } from '../languageIntel/tools.ts';
 
 export interface ToolJsonSchema {
   type?: string;
@@ -386,6 +387,8 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   },
   // ---- ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制是否出现在文字侧清单）----
   ...LIBRARY_INTEL_TOOL_DEFS,
+  // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----
+  ...LANGUAGE_INTEL_TOOL_DEFS,
 ];
 
 const textOnlyToolMap = new Map(TEXT_ONLY_TOOL_DEFS.map((d) => [d.name, d]));

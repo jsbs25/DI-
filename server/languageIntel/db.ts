@@ -1,0 +1,487 @@
+/**
+ * ONE LANGUAGE INTELLIGENCE · 服务端核心 db.ts
+ * 职责：language.db 连接 + 建表（architecture.md 全部 13 张表）+ 类型导出 + 开关判定。
+ *
+ * 口径与现有仓库一致：
+ * - 用 node:sqlite 的 DatabaseSync（同 server/libraryIntel/db.ts、server/oneAi/db.ts），零新依赖。
+ * - 数据库文件：EARTH_ONE_LANGUAGE_DB_FILE 环境变量优先，否则
+ *   <EARTH_ONE_DATA_DIR 或 ./server_data>/language.db。
+ * - 开关 ONE_LANGUAGE_INTEL 走 server/ai/oneAiSwitches.ts 的 isOneAiSwitchOn：
+ *   未登记默认关、env=1 开、env=0 关回滚（apply 阶段在 SWITCH_DEFAULTS 登记 false）。
+ * - 所有业务表带 user_id，查询层强制带 user_id 过滤（见 profile.ts 等），未登录由路由层拒绝。
+ */
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+
+/* ---------------- 开关与路径 ---------------- */
+
+/** 总开关：ONE_LANGUAGE_INTEL，默认关（env=1 开、env=0 关回滚）。 */
+export function isLanguageIntelEnabled(): boolean {
+  return isOneAiSwitchOn('ONE_LANGUAGE_INTEL');
+}
+
+const DATA_DIR = path.resolve(process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'));
+export const LANGUAGE_DB_PATH =
+  process.env.EARTH_ONE_LANGUAGE_DB_FILE || path.join(DATA_DIR, 'language.db');
+
+/* ---------------- 类型导出（与 architecture.md 表清单一一对应） ---------------- */
+
+/** 内部分级（学习参考分级，不是官方考试成绩）。 */
+export type InternalLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
+
+/** 七项技能分，0-100。 */
+export interface SkillScores {
+  listening: number;
+  speaking: number;
+  reading: number;
+  writing: number;
+  vocabulary: number;
+  grammar: number;
+  pronunciation: number;
+}
+
+export const SKILL_KEYS: Array<keyof SkillScores> = [
+  'listening',
+  'speaking',
+  'reading',
+  'writing',
+  'vocabulary',
+  'grammar',
+  'pronunciation',
+];
+
+export function emptySkillScores(): SkillScores {
+  return { listening: 0, speaking: 0, reading: 0, writing: 0, vocabulary: 0, grammar: 0, pronunciation: 0 };
+}
+
+/** 词汇卡掌握状态（见 srs.ts masteryStateOf）。 */
+export type MasteryState = 'new' | 'learning' | 'mastered' | 'forgetting' | 'error_prone' | 'stale';
+
+export interface LangLearnerProfileRow {
+  user_id: string;
+  target_lang: string;
+  native_lang: string;
+  goal: string;
+  internal_level: string;
+  skill_scores_json: string;
+  mastered_json: string;
+  weak_points_json: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LangLearningPathRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  goal: string;
+  internal_level: string;
+  stages_json: string;
+  status: string; // active / archived
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LangDailyTaskRow {
+  id: string;
+  user_id: string;
+  path_id: string;
+  task_date: string; // YYYY-MM-DD
+  kind: string; // listening / speaking / reading / writing / vocabulary / grammar / pronunciation / review
+  title: string;
+  payload_json: string;
+  status: string; // pending / done / skipped
+  result_json: string;
+  created_at: string;
+  done_at: string | null;
+}
+
+export interface LangVocabCardRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  word: string;
+  pos: string;
+  definition: string;
+  pronunciation: string;
+  examples_json: string;
+  synonyms_json: string;
+  antonyms_json: string;
+  root: string;
+  forms_json: string;
+  collocations_json: string;
+  repetitions: number;
+  interval_days: number;
+  ease_factor: number;
+  due_at: string;
+  mastery_state: MasteryState;
+  correct_count: number;
+  wrong_count: number;
+  last_reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface LangErrorLogRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  skill: string;
+  original: string;
+  corrected: string;
+  explanation: string;
+  category: string;
+  occurred_at: string;
+  resolved: number; // 0 未解决 / 1 已解决
+}
+
+export interface LangWritingRecordRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  kind: string;
+  original_text: string;
+  revised_text: string;
+  feedback_json: string;
+  score_json: string;
+  created_at: string;
+}
+
+export interface LangListeningSessionRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  material_id: string;
+  dictation_json: string;
+  score: number | null;
+  errors_json: string;
+  created_at: string;
+}
+
+export interface LangListeningMaterialRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  level: string;
+  kind: string;
+  title: string;
+  sentences_json: string;
+  source: string;
+  created_at: string;
+}
+
+export interface LangSpeakingReportRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  scenario: string;
+  transcript_json: string;
+  report_json: string;
+  created_at: string;
+}
+
+export interface LangPronunciationRecordRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  target_text: string;
+  recognized_text: string;
+  match_score: number | null; // 识别匹配度（非音素级发音分，诚实标注）
+  feedback_json: string;
+  created_at: string;
+}
+
+export type AssessmentKind = 'placement' | 'stage' | 'single' | 'comprehensive' | 'mock';
+
+export interface LangAssessmentRecordRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  kind: AssessmentKind;
+  skill_scores_json: string;
+  detail_json: string;
+  created_at: string;
+}
+
+export interface LangGrammarProgressRow {
+  user_id: string;
+  target_lang: string;
+  topic_id: string;
+  status: string; // not_started / learning / mastered
+  score: number | null;
+  updated_at: string;
+}
+
+export interface LangStudyEventRow {
+  id: string;
+  user_id: string;
+  target_lang: string;
+  kind: string;
+  ref_id: string;
+  summary: string;
+  created_at: string;
+}
+
+/* ---------------- ID 与时间工具 ---------------- */
+
+export function newLangId(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(9).toString('hex')}`;
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/** 今天日期（YYYY-MM-DD，本地时区）。 */
+export function todayStr(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/* ---------------- 连接单例 ---------------- */
+
+let dbSingleton: DatabaseSync | null = null;
+
+/**
+ * 打开（或复用）language.db 连接并完成建表。
+ * customPath 供测试脚本传临时库路径（真实临时 DB，非 mock）；传 customPath 时不覆盖单例。
+ */
+export function getLanguageDb(customPath?: string): DatabaseSync {
+  if (dbSingleton && !customPath) return dbSingleton;
+
+  const finalPath = customPath || LANGUAGE_DB_PATH;
+  const dir = path.dirname(finalPath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+  const db = new DatabaseSync(finalPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+
+  initTables(db);
+  migrate(db);
+
+  if (!customPath) dbSingleton = db;
+  return db;
+}
+
+/** 关闭单例（测试收尾/进程退出用）。 */
+export function closeLanguageDb(): void {
+  try {
+    dbSingleton?.close();
+  } catch {
+    // 已关闭则忽略
+  }
+  dbSingleton = null;
+}
+
+/* ---------------- 建表（architecture.md 13 张表） ---------------- */
+
+const SCHEMA_VERSION = 1;
+
+function initTables(db: DatabaseSync): void {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS lang_schema_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lang_learner_profile (
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  native_lang TEXT NOT NULL DEFAULT 'zh',
+  goal TEXT NOT NULL DEFAULT '',
+  internal_level TEXT NOT NULL DEFAULT 'A1',
+  skill_scores_json TEXT NOT NULL DEFAULT '{}',
+  mastered_json TEXT NOT NULL DEFAULT '[]',
+  weak_points_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, target_lang)
+);
+
+CREATE TABLE IF NOT EXISTS lang_learning_path (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  goal TEXT NOT NULL DEFAULT '',
+  internal_level TEXT NOT NULL DEFAULT 'A1',
+  stages_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_path_user ON lang_learning_path(user_id, target_lang, status);
+
+CREATE TABLE IF NOT EXISTS lang_daily_task (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  path_id TEXT NOT NULL DEFAULT '',
+  task_date TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','skipped')),
+  result_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  done_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_lang_task_user_date ON lang_daily_task(user_id, task_date, status);
+
+CREATE TABLE IF NOT EXISTS lang_vocab_card (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  word TEXT NOT NULL,
+  pos TEXT NOT NULL DEFAULT '',
+  definition TEXT NOT NULL DEFAULT '',
+  pronunciation TEXT NOT NULL DEFAULT '',
+  examples_json TEXT NOT NULL DEFAULT '[]',
+  synonyms_json TEXT NOT NULL DEFAULT '[]',
+  antonyms_json TEXT NOT NULL DEFAULT '[]',
+  root TEXT NOT NULL DEFAULT '',
+  forms_json TEXT NOT NULL DEFAULT '[]',
+  collocations_json TEXT NOT NULL DEFAULT '[]',
+  repetitions INTEGER NOT NULL DEFAULT 0,
+  interval_days REAL NOT NULL DEFAULT 0,
+  ease_factor REAL NOT NULL DEFAULT 2.5,
+  due_at TEXT NOT NULL,
+  mastery_state TEXT NOT NULL DEFAULT 'new'
+    CHECK (mastery_state IN ('new','learning','mastered','forgetting','error_prone','stale')),
+  correct_count INTEGER NOT NULL DEFAULT 0,
+  wrong_count INTEGER NOT NULL DEFAULT 0,
+  last_reviewed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_vocab_due ON lang_vocab_card(user_id, target_lang, due_at);
+CREATE INDEX IF NOT EXISTS idx_lang_vocab_word ON lang_vocab_card(user_id, target_lang, word);
+
+CREATE TABLE IF NOT EXISTS lang_error_log (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  skill TEXT NOT NULL DEFAULT '',
+  original TEXT NOT NULL DEFAULT '',
+  corrected TEXT NOT NULL DEFAULT '',
+  explanation TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'other',
+  occurred_at TEXT NOT NULL,
+  resolved INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_lang_error_user ON lang_error_log(user_id, target_lang, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_lang_error_cat ON lang_error_log(user_id, target_lang, category);
+
+CREATE TABLE IF NOT EXISTS lang_writing_record (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT '',
+  original_text TEXT NOT NULL DEFAULT '',
+  revised_text TEXT NOT NULL DEFAULT '',
+  feedback_json TEXT NOT NULL DEFAULT '{}',
+  score_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_writing_user ON lang_writing_record(user_id, target_lang, created_at);
+
+CREATE TABLE IF NOT EXISTS lang_listening_session (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  material_id TEXT NOT NULL DEFAULT '',
+  dictation_json TEXT NOT NULL DEFAULT '{}',
+  score REAL,
+  errors_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_listen_sess_user ON lang_listening_session(user_id, target_lang, created_at);
+
+CREATE TABLE IF NOT EXISTS lang_listening_material (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  level TEXT NOT NULL DEFAULT 'A1',
+  kind TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  sentences_json TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL DEFAULT 'ai',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_listen_mat_user ON lang_listening_material(user_id, target_lang, level);
+
+CREATE TABLE IF NOT EXISTS lang_speaking_report (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  scenario TEXT NOT NULL DEFAULT '',
+  transcript_json TEXT NOT NULL DEFAULT '[]',
+  report_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_speaking_user ON lang_speaking_report(user_id, target_lang, created_at);
+
+CREATE TABLE IF NOT EXISTS lang_pronunciation_record (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  target_text TEXT NOT NULL DEFAULT '',
+  recognized_text TEXT NOT NULL DEFAULT '',
+  match_score REAL,
+  feedback_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_pron_user ON lang_pronunciation_record(user_id, target_lang, created_at);
+
+CREATE TABLE IF NOT EXISTS lang_assessment_record (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'single'
+    CHECK (kind IN ('placement','stage','single','comprehensive','mock')),
+  skill_scores_json TEXT NOT NULL DEFAULT '{}',
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_assess_user ON lang_assessment_record(user_id, target_lang, created_at);
+
+CREATE TABLE IF NOT EXISTS lang_grammar_progress (
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  topic_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'not_started'
+    CHECK (status IN ('not_started','learning','mastered')),
+  score REAL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, target_lang, topic_id)
+);
+
+CREATE TABLE IF NOT EXISTS lang_study_event (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT '',
+  ref_id TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lang_event_user ON lang_study_event(user_id, target_lang, created_at);
+`);
+}
+
+/* ---------------- 迁移（只加不删，幂等） ---------------- */
+
+function migrate(db: DatabaseSync): void {
+  const row = db
+    .prepare("SELECT value FROM lang_schema_meta WHERE key = 'schema_version'")
+    .get() as { value?: string } | undefined;
+  const current = row?.value ? Number(row.value) : 0;
+  if (current < 1) {
+    // v1：首版表结构即 initTables 全量；此处仅落版本号
+    db.prepare(
+      "INSERT INTO lang_schema_meta(key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    ).run(String(SCHEMA_VERSION));
+  }
+}

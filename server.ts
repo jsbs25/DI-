@@ -249,6 +249,8 @@ import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
 // ONE LIBRARY INTELLIGENCE（2026-11-29 批次）：智能图书馆，开关 ONE_LIBRARY_INTEL 控制
 import { mountLibraryIntel } from './server/libraryIntel/index.ts';
+// ONE LANGUAGE INTELLIGENCE（2026-11-29 批次）：语言智能，开关 ONE_LANGUAGE_INTEL 控制
+import { mountLanguageIntel } from './server/languageIntel/index.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
 
@@ -11107,6 +11109,13 @@ async function startServer() {
     libraryIntelHandles = await mountLibraryIntel(app, { getSessionUser, verifyMutationOrigin });
   } catch (err) {
     console.warn('[ONE Library Intelligence] 挂载失败（不影响主服务）:', err);
+  }
+  // ONE LANGUAGE INTELLIGENCE：语言智能挂载（ONE_LANGUAGE_INTEL 开关控制；
+  // 关时直接 return 不挂载任何路由零行为变化；必须在 vite 中间件/SPA fallback 之前）。
+  try {
+    await mountLanguageIntel(app, { getSessionUser, verifyMutationOrigin });
+  } catch (err) {
+    console.warn('[ONE Language Intelligence] 挂载失败（不影响主服务）:', err);
   }
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);

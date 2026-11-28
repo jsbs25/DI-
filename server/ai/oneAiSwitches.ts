@@ -63,6 +63,9 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // GitHub 写流程仍有四重门（Boss 身份 + confirm:true + 已配 token），
   // 且代码层不存在 merge/推 main/部署路径，开开关不等于无人值守写仓库。
   ONE_AGENT_DEVELOPER_GITHUB_WRITE: true,
+  // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次，Boss「全部提交上去/都开了」）：
+  // 语言智能新系统默认开；env ONE_LANGUAGE_INTEL=0 关回滚（关时 languageIntel 不挂载路由）。
+  ONE_LANGUAGE_INTEL: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

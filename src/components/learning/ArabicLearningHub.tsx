@@ -35,6 +35,18 @@ import { SmartSrsFlashcards, getTodaySrsStats } from './SmartSrsFlashcards.tsx';
 import { ShadowingImmersionLab } from './ShadowingImmersionLab.tsx';
 import { RealtimeArabicVoiceTutor } from './RealtimeArabicVoiceTutor.tsx';
 import { LanguageExamCenter } from './LanguageExamCenter.tsx';
+// ONE LANGUAGE INTELLIGENCE：学习智能（开关 ONE_LANGUAGE_INTEL 控制显隐；关时入口不渲染）
+import { languageIntelApi } from './intel/api.ts';
+import { LanguageIntelHome, type IntelView } from './intel/LanguageIntelHome.tsx';
+import { PlacementTest } from './intel/PlacementTest.tsx';
+import { LearningPathView } from './intel/LearningPathView.tsx';
+import { ListeningCenter } from './intel/ListeningCenter.tsx';
+import { WritingTutor } from './intel/WritingTutor.tsx';
+import { GrammarStudio } from './intel/GrammarStudio.tsx';
+import { VocabularyStudio } from './intel/VocabularyStudio.tsx';
+import { PronunciationLab } from './intel/PronunciationLab.tsx';
+import { ReadingTrainer } from './intel/ReadingTrainer.tsx';
+import { LearningArchive } from './intel/LearningArchive.tsx';
 import type { LearningAgentAction } from '../../agent/agentClient.ts';
 
 const STORAGE_KEY = 'earth_one_arabic_learning_v1';
@@ -328,7 +340,8 @@ type MainTab =
   | 'live_studio'
   | 'english_engine'
   | 'duolingo_platform'
-  | 'letters';
+  | 'letters'
+  | 'intel';
 type View = 'home' | 'alphabet' | 'practice';
 
 function readSavedProgress(): ArabicStudyState {
@@ -345,6 +358,23 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   const isRtl = lang === 'ar';
 
   const [mainTab, setMainTab] = useState<MainTab>('arabic_live');
+  // ONE LANGUAGE INTELLIGENCE：查开关状态（404/失败 = 未开启，界面与现状完全一致）
+  const [intelEnabled, setIntelEnabled] = useState(false);
+  const [intelView, setIntelView] = useState<IntelView>('home');
+  useEffect(() => {
+    let alive = true;
+    languageIntelApi
+      .status()
+      .then((s) => {
+        if (alive) setIntelEnabled(Boolean(s?.enabled));
+      })
+      .catch(() => {
+        if (alive) setIntelEnabled(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [study, setStudy] = useState<ArabicStudyState>(readSavedProgress);
   const [srsStats, setSrsStats] = useState(() => getTodaySrsStats());
   const [view, setView] = useState<View>('home');
@@ -584,6 +614,16 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 label: lang === 'zh' ? '阿语字母' : t.alphabet,
                 icon: BookOpen,
               },
+              // ONE LANGUAGE INTELLIGENCE：开关开时才出现「学习智能」入口
+              ...(intelEnabled
+                ? [
+                    {
+                      id: 'intel' as const,
+                      label: lang === 'zh' ? '学习智能' : 'Study Intel',
+                      icon: Sparkles,
+                    },
+                  ]
+                : []),
             ].map((item) => {
               const Icon = item.icon;
               const active = mainTab === item.id;
@@ -614,6 +654,35 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
         {/* 真实考试：随机组卷 + 计时 + 成绩单/错题本 */}
         {mainTab === 'exam' && <LanguageExamCenter lang={lang} memberNumber={memberNumber} />}
+
+        {/* ONE LANGUAGE INTELLIGENCE：学习智能（学习首页 + 九个功能子视图；开关关时不渲染） */}
+        {mainTab === 'intel' && intelEnabled && (
+          <div className="space-y-4">
+            {intelView !== 'home' && (
+              <button
+                type="button"
+                onClick={() => setIntelView('home')}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-3.5 text-xs font-medium text-[color:var(--color-one-text)] transition hover:bg-[var(--color-one-surface)] cursor-pointer"
+              >
+                ← {lang === 'zh' ? '返回学习首页' : 'Back to Study Home'}
+              </button>
+            )}
+            {intelView === 'home' && (
+              <LanguageIntelHome lang={lang} onNavigate={(v) => setIntelView(v)} />
+            )}
+            {intelView === 'placement' && (
+              <PlacementTest lang={lang} onDone={() => setIntelView('home')} />
+            )}
+            {intelView === 'path' && <LearningPathView lang={lang} />}
+            {intelView === 'listening' && <ListeningCenter lang={lang} />}
+            {intelView === 'writing' && <WritingTutor lang={lang} />}
+            {intelView === 'grammar' && <GrammarStudio lang={lang} />}
+            {intelView === 'vocabulary' && <VocabularyStudio lang={lang} />}
+            {intelView === 'pronunciation' && <PronunciationLab lang={lang} />}
+            {intelView === 'reading' && <ReadingTrainer lang={lang} />}
+            {intelView === 'archive' && <LearningArchive lang={lang} />}
+          </div>
+        )}
 
         {/* TAB 1: AUTHORITATIVE CAMBRIDGE / OXFORD BILINGUAL DICTIONARY */}
         {mainTab === 'dictionary' && <AuthoritativeDictionaryStudio lang={lang} />}

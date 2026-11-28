@@ -1,0 +1,420 @@
+/**
+ * ONE LANGUAGE INTELLIGENCE · 词汇系统（vocabulary.ts）
+ *
+ * 收藏单词 → AI 富化（词性/释义/发音/例句/同反义词/词根/词形/搭配）→ 建卡；
+ * 复习走 A 路 srs.ts 的 SM-2 调度（scheduleReview）与掌握状态判定（masteryStateOf），
+ * 本模块不重复实现 SRS 算法。卡片存 lang_vocab_card，全部查询带 user_id。
+ *
+ * AI 富化失败时卡片照样建（收藏不能丢），enriched=false 如实标注，
+ * 富化字段留空，绝不编造释义。
+ */
+import { Type } from '@google/genai';
+import { getLangMeta, normalizeStudyLang, type SupportedStudyLang } from '../languageCoach.ts';
+import { getLanguageDb, newLangId, nowIso } from './db.ts';
+import { logStudyEvent } from './profile.ts';
+import { scheduleReview, masteryStateOf } from './srs.ts';
+import { callLanguageAiJson, invalidInput, type AiFail } from './aiJson.ts';
+
+export type MasteryState = 'new' | 'learning' | 'mastered' | 'forgetting' | 'error_prone' | 'stale';
+
+export interface VocabExample {
+  targetText: string;
+  translit: string;
+  translationZh: string;
+}
+
+export interface VocabCard {
+  id: string;
+  lang: SupportedStudyLang;
+  word: string;
+  pos: string;
+  definition: string;
+  pronunciation: string;
+  examples: VocabExample[];
+  synonyms: string[];
+  antonyms: string[];
+  root: string;
+  forms: string[];
+  collocations: string[];
+  repetitions: number;
+  intervalDays: number;
+  easeFactor: number;
+  /** ISO 时间字符串（与 lang_vocab_card.due_at 同格式） */
+  dueAt: string;
+  masteryState: string;
+  correctCount: number;
+  wrongCount: number;
+  /** ISO 时间字符串，从未复习为 null */
+  lastReviewedAt: string | null;
+  /** ISO 时间字符串 */
+  createdAt: string;
+}
+
+export interface SaveWordOk {
+  ok: true;
+  card: VocabCard;
+  /** AI 富化是否成功；false 时富化字段为空（诚实标注，不编造） */
+  enriched: boolean;
+  /** 同词已存在时返回已有卡，不重复建 */
+  existed: boolean;
+}
+
+function parseJsonArray(raw: unknown): any[] {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function rowToCard(row: any): VocabCard {
+  return {
+    id: String(row.id),
+    lang: normalizeStudyLang(String(row.target_lang || 'en')),
+    word: String(row.word || ''),
+    pos: String(row.pos || ''),
+    definition: String(row.definition || ''),
+    pronunciation: String(row.pronunciation || ''),
+    examples: parseJsonArray(row.examples_json).map((e: any) => ({
+      targetText: String(e?.targetText || ''),
+      translit: String(e?.translit || ''),
+      translationZh: String(e?.translationZh || ''),
+    })),
+    synonyms: parseJsonArray(row.synonyms_json).map((s: any) => String(s)),
+    antonyms: parseJsonArray(row.antonyms_json).map((s: any) => String(s)),
+    root: String(row.root || ''),
+    forms: parseJsonArray(row.forms_json).map((s: any) => String(s)),
+    collocations: parseJsonArray(row.collocations_json).map((s: any) => String(s)),
+    repetitions: Number(row.repetitions) || 0,
+    intervalDays: Number(row.interval_days) || 0,
+    easeFactor: Number(row.ease_factor) || 2.5,
+    dueAt: String(row.due_at || ''),
+    masteryState: String(row.mastery_state || 'new'),
+    correctCount: Number(row.correct_count) || 0,
+    wrongCount: Number(row.wrong_count) || 0,
+    lastReviewedAt: row.last_reviewed_at == null ? null : String(row.last_reviewed_at),
+    createdAt: String(row.created_at || ''),
+  };
+}
+
+async function safeProfileWrite(fn: () => unknown): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    console.warn('[LanguageIntel:vocabulary] profile write failed:', String((err as any)?.message || err).slice(0, 180));
+  }
+}
+
+interface Enrichment {
+  pos: string;
+  definition: string;
+  pronunciation: string;
+  examples: VocabExample[];
+  synonyms: string[];
+  antonyms: string[];
+  root: string;
+  forms: string[];
+  collocations: string[];
+}
+
+const EMPTY_ENRICHMENT: Enrichment = {
+  pos: '',
+  definition: '',
+  pronunciation: '',
+  examples: [],
+  synonyms: [],
+  antonyms: [],
+  root: '',
+  forms: [],
+  collocations: [],
+};
+
+/** AI 富化一个词；失败返回 null（调用方建空卡并标 enriched=false） */
+async function enrichWord(lang: SupportedStudyLang, word: string, context?: string): Promise<Enrichment | null> {
+  const meta = getLangMeta(lang);
+  const systemInstruction = `You are ONE AI, a ${meta.nameEn} (${meta.nameZh}) dictionary editor for Chinese-speaking learners. Enrich the given word with accurate lexicographic data. For Arabic, include the triliteral root and main derived forms; label any dialect-only meaning explicitly. Give exactly 2 example sentences.`;
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      pos: { type: Type.STRING, description: 'Part of speech in Chinese, e.g. 名词/动词/形容词' },
+      definition: { type: Type.STRING, description: 'Definition in Chinese' },
+      pronunciation: { type: Type.STRING, description: 'Pronunciation: romanization lowercase with ā ī ū for Arabic; IPA for English' },
+      examples: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            targetText: { type: Type.STRING },
+            translit: { type: Type.STRING },
+            translationZh: { type: Type.STRING },
+          },
+          required: ['targetText', 'translit', 'translationZh'],
+        },
+      },
+      synonyms: { type: Type.ARRAY, items: { type: Type.STRING } },
+      antonyms: { type: Type.ARRAY, items: { type: Type.STRING } },
+      root: { type: Type.STRING, description: 'Word root (Arabic triliteral root with hyphens, e.g. ك-ت-ب); empty if not applicable' },
+      forms: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Main word forms (plural, verb forms, derived words)' },
+      collocations: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Common collocations' },
+    },
+    required: ['pos', 'definition', 'pronunciation', 'examples', 'synonyms', 'antonyms', 'root', 'forms', 'collocations'],
+  };
+  const result = await callLanguageAiJson<any>({
+    systemInstruction,
+    prompt: `Word (${meta.nameEn}): ${word}${context ? `\nContext sentence: ${String(context).slice(0, 400)}` : ''}`,
+    responseSchema: schema,
+    timeoutMs: 20000,
+    maxTokens: 1400,
+  });
+  if (!result || !String(result.definition || '').trim()) return null;
+  return {
+    pos: String(result.pos || '').trim(),
+    definition: String(result.definition).trim(),
+    pronunciation: String(result.pronunciation || '').trim(),
+    examples: Array.isArray(result.examples)
+      ? result.examples
+          .map((e: any) => ({
+            targetText: String(e?.targetText || '').trim(),
+            translit: String(e?.translit || '').trim(),
+            translationZh: String(e?.translationZh || '').trim(),
+          }))
+          .filter((e: any) => e.targetText && e.translationZh)
+          .slice(0, 3)
+      : [],
+    synonyms: Array.isArray(result.synonyms) ? result.synonyms.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 6) : [],
+    antonyms: Array.isArray(result.antonyms) ? result.antonyms.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 6) : [],
+    root: String(result.root || '').trim(),
+    forms: Array.isArray(result.forms) ? result.forms.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 8) : [],
+    collocations: Array.isArray(result.collocations) ? result.collocations.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 8) : [],
+  };
+}
+
+/**
+ * 收藏一个词：AI 富化后建卡（SRS 初始状态：repetitions=0、interval=0、ease=2.5、立即到期、new）。
+ * 同账号同语言同词已存在时直接返回已有卡（existed=true），不重复建。
+ */
+export async function saveWord(
+  userId: string,
+  lang: string,
+  word: string,
+  opts?: { context?: string }
+): Promise<SaveWordOk | AiFail> {
+  const targetLang = normalizeStudyLang(lang);
+  const cleanWord = String(word || '').trim().slice(0, 120);
+  if (!userId) return invalidInput('未登录，不能收藏单词。');
+  if (!cleanWord) return invalidInput('单词不能为空。');
+
+  const db = getLanguageDb();
+  const existing = db
+    .prepare('SELECT * FROM lang_vocab_card WHERE user_id = ? AND target_lang = ? AND word = ?')
+    .get(userId, targetLang, cleanWord) as any;
+  if (existing) {
+    return { ok: true, card: rowToCard(existing), enriched: Boolean(existing.definition), existed: true };
+  }
+
+  const enrichment = await enrichWord(targetLang, cleanWord, opts?.context);
+  const data = enrichment ?? EMPTY_ENRICHMENT;
+  const now = nowIso();
+  const cardId = newLangId('voc');
+  db.prepare(
+    `INSERT INTO lang_vocab_card
+     (id, user_id, target_lang, word, pos, definition, pronunciation, examples_json, synonyms_json, antonyms_json, root, forms_json, collocations_json,
+      repetitions, interval_days, ease_factor, due_at, mastery_state, correct_count, wrong_count, last_reviewed_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 2.5, ?, 'new', 0, 0, NULL, ?)`
+  ).run(
+    cardId,
+    userId,
+    targetLang,
+    cleanWord,
+    data.pos,
+    data.definition,
+    data.pronunciation,
+    JSON.stringify(data.examples),
+    JSON.stringify(data.synonyms),
+    JSON.stringify(data.antonyms),
+    data.root,
+    JSON.stringify(data.forms),
+    JSON.stringify(data.collocations),
+    now,
+    now
+  );
+
+  const row = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(cardId, userId) as any;
+  await safeProfileWrite(() =>
+    logStudyEvent({
+      userId,
+      targetLang,
+      kind: 'vocab_save',
+      refId: cardId,
+      summary: enrichment ? `收藏单词：${cleanWord}` : `收藏单词（富化未成功，待补）：${cleanWord}`,
+    })
+  );
+  return { ok: true, card: rowToCard(row), enriched: Boolean(enrichment), existed: false };
+}
+
+/** 今日待复习卡（due_at <= 现在，按到期时间升序，带 user_id 隔离） */
+export function getDueCards(userId: string, lang?: string, limit = 50): VocabCard[] {
+  const cap = Math.max(1, Math.min(200, Math.round(Number(limit) || 50)));
+  const now = nowIso();
+  const db = getLanguageDb();
+  const rows = (
+    lang
+      ? db
+          .prepare('SELECT * FROM lang_vocab_card WHERE user_id = ? AND target_lang = ? AND due_at <= ? ORDER BY due_at ASC LIMIT ?')
+          .all(userId, normalizeStudyLang(lang), now, cap)
+      : db.prepare('SELECT * FROM lang_vocab_card WHERE user_id = ? AND due_at <= ? ORDER BY due_at ASC LIMIT ?').all(userId, now, cap)
+  ) as any[];
+  return rows.map(rowToCard);
+}
+
+/**
+ * 复习一张卡：quality 为 SM-2 质量分 0–5（>=3 算答对）。
+ * 调度走 srs.scheduleReview，掌握状态走 srs.masteryStateOf（A 路契约，不重复实现）。
+ * 时间一律 ISO 字符串（与 lang_vocab_card 各时间列同格式）。
+ */
+export async function reviewCard(
+  userId: string,
+  cardId: string,
+  quality: number
+): Promise<{ ok: true; card: VocabCard } | AiFail> {
+  if (!userId) return invalidInput('未登录，不能复习单词卡。');
+  const q = Math.max(0, Math.min(5, Math.round(Number(quality) || 0)));
+  const db = getLanguageDb();
+  const row = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(String(cardId || ''), userId) as any;
+  if (!row) return invalidInput('单词卡不存在或不属于当前账号。');
+  const card = rowToCard(row);
+  const nowDate = new Date();
+
+  let scheduled: ReturnType<typeof scheduleReview>;
+  try {
+    scheduled = scheduleReview(
+      {
+        repetitions: card.repetitions,
+        intervalDays: card.intervalDays,
+        easeFactor: card.easeFactor,
+        dueAt: card.dueAt || nowDate.toISOString(),
+      },
+      q,
+      nowDate
+    );
+  } catch (err) {
+    console.warn('[LanguageIntel:vocabulary] scheduleReview failed:', String((err as any)?.message || err).slice(0, 180));
+    return { ok: false, reason: 'srs_unavailable', messageZh: '复习调度暂时不可用，本次复习没有保存，请稍后再试。' };
+  }
+
+  const correctCount = card.correctCount + (scheduled.correct ? 1 : 0);
+  const wrongCount = card.wrongCount + (scheduled.correct ? 0 : 1);
+
+  let masteryState = card.masteryState;
+  try {
+    const state = masteryStateOf(
+      {
+        repetitions: scheduled.repetitions,
+        intervalDays: scheduled.intervalDays,
+        easeFactor: scheduled.easeFactor,
+        dueAt: scheduled.dueAt,
+        correctCount,
+        wrongCount,
+        lastReviewedAt: scheduled.lastReviewedAt,
+        createdAt: card.createdAt || scheduled.lastReviewedAt,
+      },
+      nowDate
+    );
+    if (typeof state === 'string' && state.trim()) masteryState = state.trim();
+  } catch (err) {
+    console.warn('[LanguageIntel:vocabulary] masteryStateOf failed:', String((err as any)?.message || err).slice(0, 180));
+  }
+
+  db.prepare(
+    `UPDATE lang_vocab_card
+     SET repetitions = ?, interval_days = ?, ease_factor = ?, due_at = ?, mastery_state = ?,
+         correct_count = ?, wrong_count = ?, last_reviewed_at = ?
+     WHERE id = ? AND user_id = ?`
+  ).run(
+    scheduled.repetitions,
+    scheduled.intervalDays,
+    scheduled.easeFactor,
+    scheduled.dueAt,
+    masteryState,
+    correctCount,
+    wrongCount,
+    scheduled.lastReviewedAt,
+    card.id,
+    userId
+  );
+
+  const updated = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(card.id, userId) as any;
+  await safeProfileWrite(() =>
+    logStudyEvent({
+      userId,
+      targetLang: card.lang,
+      kind: 'vocab_review',
+      refId: card.id,
+      summary: `复习单词：${card.word}（质量 ${q}，状态 ${masteryState}，下次 ${scheduled.intervalDays} 天后）`,
+    })
+  );
+  return { ok: true, card: rowToCard(updated) };
+}
+
+export interface VocabularyStats {
+  ok: true;
+  total: number;
+  dueNow: number;
+  byState: Record<MasteryState, number>;
+}
+
+/** 词汇统计：总数、当前到期数、各掌握状态计数（带 user_id 隔离） */
+export function vocabularyStats(userId: string, lang?: string): VocabularyStats {
+  const db = getLanguageDb();
+  const now = nowIso();
+  const where = lang ? 'user_id = ? AND target_lang = ?' : 'user_id = ?';
+  const params = lang ? [userId, normalizeStudyLang(lang)] : [userId];
+  const totalRow = db.prepare(`SELECT COUNT(*) AS c FROM lang_vocab_card WHERE ${where}`).get(...params) as { c: number };
+  const dueRow = db
+    .prepare(`SELECT COUNT(*) AS c FROM lang_vocab_card WHERE ${where} AND due_at <= ?`)
+    .get(...params, now) as { c: number };
+  const stateRows = db
+    .prepare(`SELECT mastery_state, COUNT(*) AS c FROM lang_vocab_card WHERE ${where} GROUP BY mastery_state`)
+    .all(...params) as Array<{ mastery_state: string; c: number }>;
+  const byState: Record<MasteryState, number> = {
+    new: 0,
+    learning: 0,
+    mastered: 0,
+    forgetting: 0,
+    error_prone: 0,
+    stale: 0,
+  };
+  for (const r of stateRows) {
+    const key = String(r.mastery_state || '') as MasteryState;
+    if (key in byState) byState[key] = Number(r.c) || 0;
+  }
+  return { ok: true, total: Number(totalRow?.c) || 0, dueNow: Number(dueRow?.c) || 0, byState };
+}
+
+/** getDueCards 的别名（路由层按 listDueCards 名字查找时兼容） */
+export const listDueCards = getDueCards;
+
+/** 卡片列表（可按掌握状态过滤，带 user_id 隔离） */
+export function listCards(userId: string, lang?: string, state?: string, limit = 100): VocabCard[] {
+  const cap = Math.max(1, Math.min(300, Math.round(Number(limit) || 100)));
+  const db = getLanguageDb();
+  const clauses = ['user_id = ?'];
+  const params: any[] = [userId];
+  if (lang) {
+    clauses.push('target_lang = ?');
+    params.push(normalizeStudyLang(lang));
+  }
+  if (state) {
+    clauses.push('mastery_state = ?');
+    params.push(String(state));
+  }
+  const rows = db
+    .prepare(`SELECT * FROM lang_vocab_card WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`)
+    .all(...params, cap) as any[];
+  return rows.map(rowToCard);
+}
