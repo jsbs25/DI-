@@ -64,8 +64,10 @@ export function buildVisemeTimeline(text: string): VisemeTimeline {
     w += weight;
   };
   for (const ch of text) {
-    if (SENTENCE_END.has(ch)) { push('closed', 1.1, ch); continue; }
-    if (CLAUSE_PAUSE.has(ch)) { push('closed', 0.55, ch); continue; }
+    // 标点停顿权重按 TTS 实际停顿时长校准（句末停顿明显长于一个音节，
+    // 旧权重太短会让口型越走越超前于声音）
+    if (SENTENCE_END.has(ch)) { push('closed', 1.5, ch); continue; }
+    if (CLAUSE_PAUSE.has(ch)) { push('closed', 0.8, ch); continue; }
     if (/\s/.test(ch)) { push('closed', 0.3, ch); continue; }
     if (isCjk(ch)) {
       const finalClass = FINAL_CLASS.get(ch) ?? 'small';
@@ -112,13 +114,30 @@ export function visemeAtProgress(timeline: VisemeTimeline, progress: number): Vi
   return { viseme: seg.viseme, openness };
 }
 
-/** 频谱特征：电平 + 频谱重心 + 低/中/高频段能量占比 */
+/** 频谱特征：电平 + 频谱重心 + 低/中/高频段能量占比 + 共振峰（F1/F2） */
 export interface SpectrumFeatures {
   level: number; // 0~1 时域电平
   centroidHz: number; // 频谱重心
   lowRatio: number; // 100~500Hz 能量占比
   midRatio: number; // 500~1500Hz
   highRatio: number; // 1500~4500Hz
+  /** 第一共振峰频率（200~1000Hz 内最强峰）；0 表示没找到 */
+  f1Hz: number;
+  /** 第二共振峰频率（F1 以上 700~3200Hz 内最强峰）；0 表示没找到 */
+  f2Hz: number;
+  /** 共振峰突出度 0~1：峰越尖锐越接近 1；擦音/噪声频谱平坦，接近 0 */
+  formantStrength: number;
+}
+
+/** 抛物线插值求峰值频率（对数幅度），提高低分辨率 FFT 下的峰位精度 */
+function peakFreqInterpolated(mags: Float32Array, idx: number, binHz: number): number {
+  if (idx <= 0 || idx >= mags.length - 1) return idx * binHz;
+  const a = Math.log(Math.max(1e-9, mags[idx - 1]));
+  const b = Math.log(Math.max(1e-9, mags[idx]));
+  const c = Math.log(Math.max(1e-9, mags[idx + 1]));
+  const denom = a - 2 * b + c;
+  const delta = denom !== 0 ? 0.5 * (a - c) / denom : 0;
+  return (idx + Math.max(-1, Math.min(1, delta))) * binHz;
 }
 
 /** 由 AnalyserNode 频域数据（dB）算频谱特征；纯函数可测 */
@@ -128,16 +147,18 @@ export function spectrumFeaturesFromFreqData(
   level: number,
 ): SpectrumFeatures {
   const binHz = sampleRate / 2 / Math.max(1, freqDb.length);
+  const mags = new Float32Array(freqDb.length);
   let sum = 0;
   let weighted = 0;
   let low = 0;
   let mid = 0;
   let high = 0;
   for (let i = 0; i < freqDb.length; i++) {
-    const hz = i * binHz;
-    if (hz < 60 || hz > 6000) continue;
     // dB → 线性能量（-100dB 以下视为 0）
     const mag = Math.pow(10, Math.max(-100, freqDb[i]) / 20);
+    mags[i] = mag;
+    const hz = i * binHz;
+    if (hz < 60 || hz > 6000) continue;
     sum += mag;
     weighted += mag * hz;
     if (hz < 500) low += mag;
@@ -145,34 +166,136 @@ export function spectrumFeaturesFromFreqData(
     else if (hz < 4500) high += mag;
   }
   const total = Math.max(1e-9, low + mid + high);
+
+  // 共振峰峰位：元音的口型由 F1/F2 决定（啊 F1 高、衣 F1 低 F2 高、呜 F1/F2 都低），
+  // 只看频段能量占比分不清（旧版 /o/、/i/ 永远判成 open，就是这个原因）。
+  const binAt = (hz: number) => Math.max(1, Math.min(freqDb.length - 2, Math.round(hz / binHz)));
+  const findPeak = (fromHz: number, toHz: number): { hz: number; mag: number } => {
+    let best = -1;
+    let bestMag = 0;
+    for (let i = binAt(fromHz); i <= binAt(toHz); i++) {
+      if (mags[i] > bestMag) { bestMag = mags[i]; best = i; }
+    }
+    return best < 0 ? { hz: 0, mag: 0 } : { hz: peakFreqInterpolated(mags, best, binHz), mag: bestMag };
+  };
+  const f1 = findPeak(200, 1000);
+  const f2 = findPeak(Math.max(700, f1.hz + 150), 3200);
+  // 突出度：峰值相对 200~3200Hz 中位能量的倍数
+  const band: number[] = [];
+  for (let i = binAt(200); i <= binAt(3200); i++) band.push(mags[i]);
+  band.sort((x, y) => x - y);
+  const median = band.length ? band[Math.floor(band.length / 2)] : 0;
+  const peakMag = Math.max(f1.mag, f2.mag);
+  const formantStrength = median > 1e-9
+    ? Math.max(0, Math.min(1, (peakMag / median - 1.6) / 5))
+    : 0;
+
   return {
     level,
     centroidHz: sum > 0 ? weighted / sum : 0,
     lowRatio: low / total,
     midRatio: mid / total,
     highRatio: high / total,
+    f1Hz: f1.hz,
+    f2Hz: f2.hz,
+    formantStrength,
   };
 }
 
 /**
- * 实时语音逐帧口型判定：按频谱区分主要元音——
- * 圆唇（哦/呜）能量压在低频、重心低；扁嘴（衣）重心高、高频多；
- * 大张（啊）低中频都强且电平大；张嘴中（饿）居中；擦音/弱音微张；无声闭嘴。
+ * 实时语音逐帧口型判定（单帧纯函数）：按共振峰 F1/F2 区分主要元音——
+ * 啊 F1 高（≥600）；衣/鱼 F1 低、F2 高；呜 F1/F2 都低；哦 F1 中、F2 低；
+ * 饿 F1 中、F2 高。共振峰不明显时（擦音/辅音过渡）退回频段能量启发式。
+ * 无声闭嘴。开合度随电平走，正常说话音量下就能张满。
  */
 export function classifyVisemeFromSpectrum(f: SpectrumFeatures): VisemeState {
-  if (f.level <= 0.035) return { viseme: 'closed', openness: 0 };
-  const openness = Math.min(1, Math.pow(Math.max(0, (f.level - 0.035) / 0.965), 0.62));
-  // 擦音（s/sh/f）：重心极高、电平不高 → 微张
-  if (f.centroidHz > 3200 && f.level < 0.35) return { viseme: 'small', openness: Math.min(openness, 0.4) };
-  // 圆唇：低频占主导
-  if (f.lowRatio > 0.52 && f.centroidHz < 850) return { viseme: 'round', openness: Math.max(openness, 0.55) };
-  // 扁嘴：重心高、高频多
-  if (f.centroidHz > 1650 && f.highRatio > 0.3) return { viseme: 'flat', openness: Math.max(openness, 0.45) };
-  // 大张：电平大且低中频饱满
-  if (f.level > 0.55 && f.lowRatio + f.midRatio > 0.72) return { viseme: 'wide', openness };
-  // 张嘴中
-  if (f.level > 0.22) return { viseme: 'open', openness };
-  return { viseme: 'small', openness };
+  if (f.level <= 0.03) return { viseme: 'closed', openness: 0 };
+  const openness = Math.min(1, Math.pow(Math.max(0, (f.level - 0.03) / 0.5), 0.8));
+  // 擦音（s/sh/f）：重心极高且没有尖锐共振峰 → 微张
+  if (f.centroidHz > 3400 && f.formantStrength < 0.35) {
+    return { viseme: 'small', openness: Math.min(openness, 0.4) };
+  }
+  // 共振峰判定（元音主体）
+  if (f.formantStrength >= 0.22 && f.f1Hz > 0) {
+    if (f.f1Hz >= 600) return { viseme: 'wide', openness: Math.max(openness, 0.6) };
+    if (f.f1Hz <= 430) {
+      return f.f2Hz >= 1650
+        ? { viseme: 'flat', openness: Math.max(openness, 0.45) }
+        : { viseme: 'round', openness: Math.max(openness, 0.5) };
+    }
+    // F1 中段：F2 高是饿（open），F2 低是哦（round）
+    return f.f2Hz >= 1500
+      ? { viseme: 'open', openness }
+      : { viseme: 'round', openness: Math.max(openness, 0.5) };
+  }
+  // 共振峰弱（辅音/过渡帧）：频段能量兜底
+  if (f.lowRatio > 0.5 && f.centroidHz < 900) return { viseme: 'round', openness: Math.max(openness, 0.5) };
+  if (f.centroidHz > 1600 && f.highRatio > 0.3) return { viseme: 'flat', openness: Math.max(openness, 0.45) };
+  if (f.level > 0.4 && f.lowRatio + f.midRatio > 0.7) return { viseme: 'wide', openness: Math.max(openness, 0.6) };
+  if (f.level > 0.16) return { viseme: 'open', openness };
+  return { viseme: 'small', openness: Math.min(openness, 0.45) };
+}
+
+/**
+ * 带状态的频谱口型分类器（运行时用）：特征先做指数平滑再判定，
+ * 口型切换要连续两帧确认（闭嘴↔张嘴除外，立即跟随电平），
+ * 开合度按近期峰值电平自适应归一——不管音量大小，正常说话都能张满，
+ * 也不会一帧一个口型乱跳。每个头像一条语音路径建一个实例。
+ */
+export function createSpectrumVisemeClassifier(): (f: SpectrumFeatures, nowMs?: number) => VisemeState {
+  let ema: SpectrumFeatures | null = null;
+  let peak = 0;
+  let lastTs = 0;
+  let curClass: Viseme = 'closed';
+  let pendingClass: Viseme = 'closed';
+  let pendingCount = 0;
+  return (f, nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()) => {
+    const dt = lastTs ? Math.max(1, Math.min(100, nowMs - lastTs)) : 16;
+    lastTs = nowMs;
+    peak = Math.max(peak * Math.exp(-dt / 2500), f.level);
+    const a = 1 - Math.exp(-dt / 45);
+    if (!ema) {
+      ema = { ...f };
+    } else {
+      ema = {
+        level: ema.level + (f.level - ema.level) * a,
+        centroidHz: ema.centroidHz + (f.centroidHz - ema.centroidHz) * a,
+        lowRatio: ema.lowRatio + (f.lowRatio - ema.lowRatio) * a,
+        midRatio: ema.midRatio + (f.midRatio - ema.midRatio) * a,
+        highRatio: ema.highRatio + (f.highRatio - ema.highRatio) * a,
+        f1Hz: ema.f1Hz + (f.f1Hz - ema.f1Hz) * a,
+        f2Hz: ema.f2Hz + (f.f2Hz - ema.f2Hz) * a,
+        formantStrength: ema.formantStrength + (f.formantStrength - ema.formantStrength) * a,
+      };
+    }
+    // 原始电平立即门控：声音一停嘴立刻闭上，不等平滑电平慢慢衰减
+    if (f.level <= 0.03) {
+      curClass = 'closed';
+      pendingCount = 0;
+      return { viseme: 'closed', openness: 0 };
+    }
+    const raw = classifyVisemeFromSpectrum(ema);
+    if (raw.viseme === curClass) {
+      pendingCount = 0;
+    } else if (raw.viseme === 'closed' || curClass === 'closed') {
+      curClass = raw.viseme;
+      pendingCount = 0;
+    } else if (raw.viseme === pendingClass) {
+      pendingCount += 1;
+      if (pendingCount >= 2) { curClass = raw.viseme; pendingCount = 0; }
+    } else {
+      pendingClass = raw.viseme;
+      pendingCount = 1;
+    }
+    if (curClass === 'closed') return { viseme: 'closed', openness: 0 };
+    // 开合度用原始电平（响应快）按近期峰值归一
+    let openness = Math.min(1, Math.pow(Math.max(0, f.level) / Math.max(peak, 0.28), 0.8));
+    if (curClass === 'wide') openness = Math.max(openness, 0.6);
+    else if (curClass === 'round') openness = Math.max(openness, 0.5);
+    else if (curClass === 'flat') openness = Math.max(openness, 0.45);
+    else if (curClass === 'small') openness = Math.min(openness, 0.45);
+    return { viseme: curClass, openness };
+  };
 }
 
 /** 口型 → 六张嘴帧权重（闭嘴底图恒 1 由渲染层锚定，这里给各张嘴帧的目标权重） */
