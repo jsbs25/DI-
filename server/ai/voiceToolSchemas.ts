@@ -474,7 +474,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "control_youtube",
-    "description": "Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time (跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质/清晰度， e.g. 2160p), switch to the next video （换一个视频）, or fullscreen. Use whenever the user asks to operate the video. The tool result tells you what really happened — only say it is done when ok is true; if ok is false, honestly relay the note (e.g. no video open yet, or that quality does not exist for this video).",
+    "description": "Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note.",
     "paramsSchema": {
       "type": "object",
       "properties": {
@@ -488,15 +488,15 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
         },
         "time": {
           "type": "string",
-          "description": "Alternative to seconds, in the user's words, e.g. 二十分钟 / 1分30秒 / 20秒 / 快进30秒 / 退回10秒."
+          "description": "Alternative to seconds, in the user words, e.g. 二十分钟 / 1分30秒 / 快进30秒 / 退回10秒."
         },
         "rate": {
           "type": "number",
-          "description": "For set_rate: playback speed, e.g. 1.5 or 2. 1 = normal speed."
+          "description": "For set_rate: playback speed, e.g. 1.5 or 2. 1 = normal."
         },
         "quality": {
           "type": "string",
-          "description": "For set_quality: e.g. 2160p, 1080p, 720p, 480p, 最高， 自动."
+          "description": "For set_quality: e.g. 2160p, 1080p, 720p, 最高， 自动."
         }
       },
       "required": [
@@ -506,7 +506,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "control_browser",
-    "description": "Operate the built-in mini browser navigation for the user: go back （后退/上一页）, go forward （前进/下一页）, refresh （刷新）, or go to the mini browser home （回主页）. Use when the user asks to navigate the mini browser. Only say it is done when the tool result ok is true.",
+    "description": "Operate the built-in mini browser navigation for the user: go back （后退）, go forward （前进）, refresh （刷新）, or go to the mini browser home （回主页）. Only say it is done when the tool result ok is true.",
     "paramsSchema": {
       "type": "object",
       "properties": {
@@ -518,6 +518,19 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
       "required": [
         "action"
       ]
+    }
+  },
+  {
+    "name": "close_browser",
+    "description": "Close the built-in mini browser inside the AI Center (also stops any video playing in it). Use when the user asks to close the browser, e.g. 关掉浏览器 / 把浏览器关了 / 不用看了. If the mini browser is not open, the result says so — then honestly say it was not open, never claim you closed it.",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Optional brief reason in the user language, e.g. 用户不想看了."
+        }
+      }
     }
   },
   {
@@ -624,7 +637,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "generate_image",
-    "description": "Generate a bespoke image or dialogue scene illustration immediately using EARTH ONE free-quota recomposed AI image pool and display it above the 3D Spirit.",
+    "description": "Generate a bespoke image or dialogue scene illustration immediately using EARTH ONE free-quota recomposed AI image pool and display it in the chat. The tool result contains imageDisplayedInChat: only when it is true has the image actually appeared in the chat — never claim the image is ready before that.",
     "paramsSchema": {
       "type": "object",
       "properties": {

@@ -484,10 +484,21 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   useEffect(() => {
     const onOpen = (e: Event) => {
       const detail = (e as CustomEvent).detail || {};
-      if (typeof detail.url === 'string') setBrowserView({ url: detail.url, label: String(detail.label || '') });
+      if (typeof detail.url === 'string') {
+        setBrowserView({ url: detail.url, label: String(detail.label || '') });
+        (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
+      }
+    };
+    const onClose = () => {
+      setBrowserView(null);
+      (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
     };
     window.addEventListener('eo-open-browser', onOpen as EventListener);
-    return () => window.removeEventListener('eo-open-browser', onOpen as EventListener);
+    window.addEventListener('eo-close-browser', onClose as EventListener);
+    return () => {
+      window.removeEventListener('eo-open-browser', onOpen as EventListener);
+      window.removeEventListener('eo-close-browser', onClose as EventListener);
+    };
   }, []);
   const [workPanel, setWorkPanel] = useState<null | {
     query: string;
@@ -1230,6 +1241,10 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         } else if (instant.type === 'navigate_tab') {
           await executeGeminiToolCall('navigate_to_space', { space: instant.tab }, controlHandlersRef.current);
           setEmotion('focused');
+        } else if (instant.type === 'close_browser') {
+          const fb = await executeGeminiToolCall('close_browser', {}, controlHandlersRef.current);
+          instant.reply = fb.summary;
+          setEmotion('calm');
         } else if (instant.type === 'browser_search') {
           await executeGeminiToolCall(
             'browser_and_search',

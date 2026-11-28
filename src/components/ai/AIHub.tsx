@@ -639,6 +639,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     if (openDock) {
       setWorkspaceOpen(true);
       setWorkspaceTab('browser');
+      (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
     }
     if (parsed.url) {
       const nextUrl = parsed.url;
@@ -708,6 +709,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     };
     window.addEventListener('eo-open-browser', onOpen as EventListener);
     return () => window.removeEventListener('eo-open-browser', onOpen as EventListener);
+  }, []);
+
+  // close_browser 工具（文字+语音）：用户说关就真关——收起工作台、清掉页面（视频随之停）。
+  const workspaceOpenRef = useRef(false);
+  workspaceOpenRef.current = workspaceOpen;
+  useEffect(() => {
+    const onClose = () => {
+      setWorkspaceOpen(false);
+      setWorkspaceExpanded(false);
+      setBrowserUrl('');
+      (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
+    };
+    window.addEventListener('eo-close-browser', onClose as EventListener);
+    return () => window.removeEventListener('eo-close-browser', onClose as EventListener);
   }, []);
 
   const handleBrowserBack = useCallback(() => {
@@ -1767,6 +1782,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               name: call.name,
               response: { ok: movies.length > 0, query, results: movies.map((m) => ({ title: m.title, year: m.year, rating: m.rating })) },
             });
+          } else if (call.name === 'close_browser') {
+            // 真关闭：收起工作台并清掉页面（视频随之停）；本来没开着就如实回执，不许假装关了。
+            const wasOpen = workspaceOpenRef.current;
+            setWorkspaceOpen(false);
+            setWorkspaceExpanded(false);
+            setBrowserUrl('');
+            (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
+            responses.push({
+              id: call.id,
+              name: call.name,
+              response: wasOpen
+                ? { ok: true, closedMiniBrowser: true }
+                : { ok: true, closedMiniBrowser: false, wasOpen: false, note: '小浏览器本来就没开着，如实告诉用户本来就没开着，不许说已经关了' },
+            });
           } else if (call.name === 'browser_and_search' || call.name === 'open_browser') {
             const target = String(args.url || args.query || '').trim();
             if (target) {
@@ -2681,6 +2710,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               onClose={() => {
                 setWorkspaceOpen(false);
                 setWorkspaceExpanded(false);
+                (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
               }}
               browserUrl={browserUrl}
               browserHistory={browserHistory}
