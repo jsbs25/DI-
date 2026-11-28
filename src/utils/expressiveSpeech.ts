@@ -34,6 +34,17 @@ const inFlightTtsFetches = new Map<string, Promise<string | null>>();
 let activeAudioEl: HTMLAudioElement | null = null;
 let activeAbortController: AbortController | null = null;
 let activePlaySeq = 0;
+// 逐音口型（用户定版 2026-11-28）：记录正在读的文字与进度，头像按进度逐字对口型
+let activeSpeechText = '';
+
+/** 当前 expressive 朗读的文字与进度（0~1）；没在播返回 null */
+export function getExpressiveSpeechPlayback(): { text: string; progress: number } | null {
+  const audio = activeAudioEl;
+  if (!audio || audio.paused || audio.ended) return null;
+  const d = audio.duration;
+  if (!d || !Number.isFinite(d) || d <= 0) return { text: activeSpeechText, progress: 0 };
+  return { text: activeSpeechText, progress: Math.min(1, audio.currentTime / d) };
+}
 
 function normalizeLang(lang?: string, text?: string): string {
   const l = String(lang || '').toLowerCase();
@@ -240,6 +251,7 @@ function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, _resolvedLang: strin
 
 export function stopExpressiveSpeech(): void {
   activePlaySeq += 1;
+  activeSpeechText = '';
   if (activeAbortController) {
     try {
       activeAbortController.abort();
@@ -287,6 +299,7 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
       const audio = new Audio(url);
       audio.playbackRate = rate;
       activeAudioEl = audio;
+      activeSpeechText = cleanText;
       let started = false;
       audio.onplay = () => {
         if (seq === activePlaySeq && !started) {

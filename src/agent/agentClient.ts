@@ -10,6 +10,7 @@ import {
 import {
   playNormalizedArrayBuffer,
   playNormalizedBase64Audio,
+  setSteadyVoiceText,
   stopSteadyVoice,
   unlockSteadyVoiceAudio,
 } from '../utils/steadyVoicePlayer.ts';
@@ -279,6 +280,7 @@ export async function speakSpiritReply(
     if (res.ok) {
       const data = await res.json().catch(() => null);
       if (data?.success && data.audioBase64) {
+        setSteadyVoiceText(clean.slice(0, 560));
         const played = await playNormalizedBase64Audio(
           data.audioBase64,
           data.mimeType || 'audio/wav',
@@ -327,6 +329,7 @@ export async function speakSpiritReply(
       if (getRes.ok) {
         const ab = await getRes.arrayBuffer();
         if (ab.byteLength > 200) {
+          setSteadyVoiceText(p.text);
           phrasePlayed = await playNormalizedArrayBuffer(
             ab,
             'audio/mpeg',

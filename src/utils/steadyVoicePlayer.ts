@@ -23,6 +23,42 @@ let activeEnvelope: GainNode | null = null;
 let activeHtmlAudio: HTMLAudioElement | null = null;
 let activePlayToken = 0;
 
+// 逐音口型（用户定版 2026-11-28）：朗读时登记正在读的文字与播放进度，
+// 头像按进度逐字走口型时间轴（念到哪个字嘴就是哪个字的口型）。
+let pendingSpeechText = '';
+let activeSpeechText = '';
+let activeStartedAtCtx = 0;
+let activeDurationSec = 0;
+
+/** 播放前登记这段语音的文字（紧接着调用 playNormalized* 时生效） */
+export function setSteadyVoiceText(text: string): void {
+  pendingSpeechText = String(text || '');
+}
+
+/** 当前稳声播放的文字与进度（0~1）；没在播返回 null */
+export function getSteadyVoicePlayback(): { text: string; progress: number } | null {
+  if (activeHtmlAudio && !activeHtmlAudio.paused && !activeHtmlAudio.ended) {
+    const d = activeHtmlAudio.duration;
+    if (d && Number.isFinite(d) && d > 0) {
+      return { text: activeSpeechText, progress: Math.min(1, activeHtmlAudio.currentTime / d) };
+    }
+    return { text: activeSpeechText, progress: 0 };
+  }
+  if (activeSource && sharedCtx && activeDurationSec > 0) {
+    const elapsed = sharedCtx.currentTime - activeStartedAtCtx;
+    return { text: activeSpeechText, progress: Math.max(0, Math.min(1, elapsed / activeDurationSec)) };
+  }
+  return null;
+}
+
+/** 当前稳声播放的频谱原始数据（供逐帧口型判定）；没在播返回 null */
+export function getSteadyVoiceFreqData(): { freqDb: Float32Array; sampleRate: number; level: number } | null {
+  if (!sharedAnalyser || !sharedCtx || sharedCtx.state !== 'running') return null;
+  const freqDb = new Float32Array(sharedAnalyser.frequencyBinCount);
+  sharedAnalyser.getFloatFrequencyData(freqDb);
+  return { freqDb, sampleRate: sharedCtx.sampleRate, level: getSteadyVoiceLevel() };
+}
+
 const FIXED_VOICE_GAIN = 0.88;
 
 function ensureVoiceBus(): AudioContext | null {
@@ -100,6 +136,8 @@ export function unlockSteadyVoiceAudio(): void {
 
 export function stopSteadyVoice(): void {
   activePlayToken += 1;
+  activeSpeechText = '';
+  activeDurationSec = 0;
 
   if (activeEnvelope && sharedCtx && sharedCtx.state === 'running') {
     try {
@@ -248,6 +286,10 @@ export async function playNormalizedArrayBuffer(
 
         activeSource = source;
         activeEnvelope = env;
+        activeSpeechText = pendingSpeechText;
+        pendingSpeechText = '';
+        activeStartedAtCtx = ctx.currentTime;
+        activeDurationSec = decoded.duration;
 
         let settled = false;
         const done = (ok: boolean) => {
@@ -256,6 +298,8 @@ export async function playNormalizedArrayBuffer(
           if (activeSource === source) {
             activeSource = null;
             activeEnvelope = null;
+            activeSpeechText = '';
+            activeDurationSec = 0;
           }
           try {
             source.disconnect();
@@ -287,13 +331,15 @@ export async function playNormalizedArrayBuffer(
     audio.volume = 0.85;
     audio.playbackRate = 1.0;
     activeHtmlAudio = audio;
+    activeSpeechText = pendingSpeechText;
+    pendingSpeechText = '';
 
     return await new Promise<boolean>((resolve) => {
       let settled = false;
       const done = (ok: boolean) => {
         if (settled) return;
         settled = true;
-        if (activeHtmlAudio === audio) activeHtmlAudio = null;
+        if (activeHtmlAudio === audio) { activeHtmlAudio = null; activeSpeechText = ''; }
         try {
           URL.revokeObjectURL(objectUrl);
         } catch {

@@ -20,6 +20,7 @@ import type { Language } from '../../types/index.ts';
 import { AudioLiveClient } from '../ai/audioLiveClient.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 
 interface LiveCorrectionCard {
@@ -380,6 +381,11 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioClientRef = useRef<AudioLiveClient | null>(null);
+  // 逐音口型（用户定版 2026-11-28）：实时语音按频谱逐音判口型
+  const tutorVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
+  if (!tutorVisemeSourceRef.current) {
+    tutorVisemeSourceRef.current = createCompanionVisemeSource(() => audioClientRef.current?.getOutputFreqData() ?? null);
+  }
   const recognitionRef = useRef<any>(null);
   // Fallback 语音识别「等用户说完」状态机：连续聆听，停顿满 1.2 秒才提交，绝不抢话
   const fallbackWantListeningRef = useRef<boolean>(false);
@@ -2092,6 +2098,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   behavior="normal"
                   mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
                   mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
+                  visemeSource={tutorVisemeSourceRef.current}
                 />
                 <div className="absolute bottom-2 flex h-5 items-center gap-1">
                   {waveBars.map((val, idx) => (
