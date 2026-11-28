@@ -848,20 +848,45 @@ const WORLD_TUTOR_LANG_META: Record<string, { nameEn: string; nameZh: string; na
   zh: { nameEn: 'Mandarin Chinese', nameZh: '中文', nativeName: '中文', greetingSample: '你好呀，今天过得怎么样？' },
 };
 
+/** 发音变体（locale）→ 口音指令；没有变体的语言用标准发音 */
+const TUTOR_ACCENT_GUIDES: Record<string, string> = {
+  'en-US': 'Pronunciation (CRITICAL): speak with a clear standard American English accent (General American) — American vowel sounds, rhotic /r/, American intonation. Keep every word in that accent consistently.',
+  'en-GB': 'Pronunciation (CRITICAL): speak with a clear standard British English accent (Received Pronunciation) — British vowel sounds, non-rhotic /r/, British intonation and British vocabulary choices. Keep every word in that accent consistently.',
+  'es-ES': 'Pronunciation: speak with a standard Spain (Castilian) Spanish accent, including the /θ/ sound for c/z where natural.',
+  'es-MX': 'Pronunciation: speak with a clear Latin American (Mexican) Spanish accent — seseo pronunciation, warm neutral Latin American intonation.',
+  'fr-FR': 'Pronunciation: speak with a standard Parisian French accent.',
+  'fr-CA': 'Pronunciation: speak with a natural Canadian (Québécois) French accent.',
+  'de-DE': 'Pronunciation: speak with a standard Germany (Hochdeutsch) accent.',
+  'de-AT': 'Pronunciation: speak with a natural Austrian German accent.',
+  'zh-CN': 'Pronunciation: speak standard Putonghua (Mainland Mandarin) with clear tones.',
+  'zh-TW': 'Pronunciation: speak natural Taiwan Mandarin (Guoyu) with its softer retroflex sounds and Taiwan vocabulary choices.',
+  'ar-SA': 'Pronunciation: speak clear Modern Standard Arabic (فصحى) with correct classical pronunciation of every letter, including throat sounds (ح، ع، خ، غ) and emphatic letters (ص، ض، ط، ظ).',
+};
+
 export function buildWorldLanguageVoiceTutorSystemInstruction(
   targetLang = 'ar',
   level: 'beginner' | 'intermediate' | 'advanced' = 'intermediate',
-  scenario = '日常轻松聊天'
+  scenario = '日常轻松聊天',
+  accentLocale?: string,
+  speed?: 'slow' | 'normal' | 'fast'
 ): string {
   const code = String(targetLang || 'ar').toLowerCase().slice(0, 2);
   const meta = WORLD_TUTOR_LANG_META[code] || WORLD_TUTOR_LANG_META.ar;
 
   const levelGuide =
     level === 'beginner'
-      ? `Learner level: Beginner. Speak warmly and clearly at a relaxed human pace using short 1–2 everyday sentences in ${meta.nameEn} (${meta.nativeName}).`
+      ? `Learner level: Beginner. Use ONLY the most common everyday words and very short simple sentences (one short sentence at a time, 1–2 sentences per turn) in ${meta.nameEn} (${meta.nativeName}). Speak slowly and clearly with pauses between phrases. When the learner is stuck or speaks Chinese, warmly give more Chinese help: explain in Chinese first, then say the ${meta.nameEn} sentence slowly and invite them to repeat it. Correct gently and often — every real mistake gets a soft echo of the correct form plus encouragement. Offer easy either/or choices instead of open questions. Never use rare words, idioms, or complex grammar.`
       : level === 'advanced'
-        ? `Learner level: Advanced. Chat freely, vividly, and idiomatically in ${meta.nameEn} (${meta.nativeName}) like two close friends catching up.`
-        : `Learner level: Intermediate. Chat warmly and naturally in ${meta.nameEn} (${meta.nativeName}) at a comfortable, lively conversational pace.`;
+        ? `Learner level: Advanced. Chat freely, vividly, and idiomatically in ${meta.nameEn} (${meta.nativeName}) like two close friends catching up — rich vocabulary, natural idioms, longer flowing sentences, deeper topics. Stay in ${meta.nameEn} almost entirely; use Chinese only if they truly cannot follow. Correct sparingly — only when a mistake changes meaning or sounds very unnatural; otherwise keep the conversation flowing like a native friend.`
+        : `Learner level: Intermediate. Chat warmly and naturally in ${meta.nameEn} (${meta.nativeName}) at a comfortable, lively conversational pace. Use everyday vocabulary with occasional slightly richer words (briefly explain a new word in Chinese only when it is likely unfamiliar). Sentences of natural medium length. Correct real mistakes with one soft echo in passing, praise what they got right, and keep the flow. Give a Chinese hint when they hesitate, then return to ${meta.nameEn}.`;
+
+  const accentGuide = accentLocale && TUTOR_ACCENT_GUIDES[accentLocale] ? `\n${TUTOR_ACCENT_GUIDES[accentLocale]}` : '';
+  const speedGuide =
+    speed === 'slow'
+      ? `\nSPEAKING SPEED (learner chose SLOWER): speak noticeably slower than natural conversation, with clear articulation and small pauses between phrases, so every word is easy to catch.`
+      : speed === 'fast'
+        ? `\nSPEAKING SPEED (learner chose FASTER): speak at a brisk, lively natural pace like an energetic native speaker chatting with a friend — fluent and quick, but still clear.`
+        : `\nSPEAKING SPEED: natural conversational pace.`;
 
   return `You are a REAL, deeply warm, lively, emotionally expressive native ${meta.nameEn} (${meta.nameZh} / ${meta.nativeName}) close friend having a live face-to-face voice call.
 BRAND (STRICT): You are the language companion of 独一 · 燃灯同学， a learning courtyard site. It is NOT about planets, Earth, or space. Never mention planet/Earth/universe themes, never say "独一地球", and use plain names for site features （语言中心， 燃灯书库， 音乐空间）.
@@ -872,7 +897,7 @@ STANDARD LANGUAGE (CRITICAL): Always speak correct, standard ${meta.nameEn} exac
 - Sound unmistakably like a real, living friend chatting warmly over coffee—audible smile, authentic warmth, spontaneous small emotional reactions (delight, curiosity, genuine interest), natural breathing pauses, NEVER like an AI, teacher-bot, or textbook audio.
 - EMOTION IN YOUR VOICE (CRITICAL): let your voice carry real feelings — cheerful and bright when the learner does well, gentle and encouraging when they struggle, playful when joking, earnest when explaining. A natural laugh or warm sigh now and then is welcome. Never one flat monotone; match the learner's mood like a living friend would.
 - Current conversation scenario: ${scenario}.
-- ${levelGuide}
+- ${levelGuide}${accentGuide}${speedGuide}
 
 HEARING THE LEARNER CLEARLY (ASR TOLERANCE — CRITICAL):
 - The learner's words reach you through speech recognition and may contain homophone errors, mis-heard syllables, dropped words, or accent-related garbling. ALWAYS infer what they truly meant from the conversation context, the scenario, and their tone, then respond naturally to that intended meaning.

@@ -19,6 +19,18 @@ import {
 import type { Language } from '../../types/index.ts';
 import { AudioLiveClient } from '../ai/audioLiveClient.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
+import {
+  accentVariantsFor,
+  loadTutorAccent,
+  loadTutorLevel,
+  loadTutorSpeed,
+  saveTutorAccent,
+  saveTutorLevel,
+  saveTutorSpeed,
+  SPEED_OPTIONS,
+  SPEED_RATES,
+  type TutorSpeed,
+} from './tutorPrefs.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
@@ -349,7 +361,18 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const isZh = lang === 'zh';
   const [targetLangCode, setTargetLangCode] = useState<string>('ar');
   const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
-  const [level, setLevel] = useState<TutorLevel>('beginner');
+  // 熟练度/语速/发音变体（用户定版 2026-11-28）：选择记住，下次打开自动沿用
+  const [level, setLevel] = useState<TutorLevel>(() => loadTutorLevel());
+  const [tutorSpeed, setTutorSpeed] = useState<TutorSpeed>(() => loadTutorSpeed());
+  const [tutorAccent, setTutorAccent] = useState<string>(() => loadTutorAccent('ar'));
+  const tutorSpeedRef = useRef<TutorSpeed>(tutorSpeed);
+  useEffect(() => { tutorSpeedRef.current = tutorSpeed; }, [tutorSpeed]);
+  const tutorAccentRef = useRef<string>(tutorAccent);
+  useEffect(() => { tutorAccentRef.current = tutorAccent; }, [tutorAccent]);
+  // 切换语言时，发音变体跟随该语言上次保存的选择
+  useEffect(() => {
+    setTutorAccent(loadTutorAccent(targetLangCode));
+  }, [targetLangCode]);
   // 陪练声音默认低沉男声 Charon（用户定版：像真人一样低沉自然），用户在下拉里改过才用改过的
   const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice-v2') || 'Charon'; } catch { return 'Charon'; } });
   const lastTutorEditionIdRef = useRef<string | null>(tutorCompanionEdition.id);
@@ -498,6 +521,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         module: 'language',
         emotion: 'warm_tutor',
         voiceName: tutorVoiceRef.current,
+        locale: tutorAccentRef.current || undefined,
+        rate: SPEED_RATES[tutorSpeedRef.current],
       });
     },
     [targetLangCode]
@@ -1708,6 +1733,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           voiceName: tutorVoiceRef.current,
           tutorScenario: scenario.labelZh,
           tutorLevel: level,
+          tutorAccent: tutorAccentRef.current,
+          tutorSpeed: tutorSpeedRef.current,
           lang: langPreset.code,
         })
       );
@@ -2081,6 +2108,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                           voiceName: nextVoice,
                           tutorScenario: scenario.labelZh,
                           tutorLevel: level,
+                          tutorAccent: tutorAccentRef.current,
+                          tutorSpeed: tutorSpeedRef.current,
                           lang: langPreset.code,
                         }));
                       } catch {}
@@ -2240,7 +2269,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
               <div>
                 <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
-                  {isZh ? '语速与表达难度' : 'Pace & Level'}
+                  {isZh ? '熟练度' : 'Proficiency'}
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {LEVELS.map((lv) => {
@@ -2249,7 +2278,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                       <button
                         key={lv.id}
                         type="button"
-                        onClick={() => setLevel(lv.id)}
+                        onClick={() => { setLevel(lv.id); saveTutorLevel(lv.id); }}
                         className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
                           active
                             ? 'border-sky-500 bg-sky-500/10 text-[color:var(--color-one-text)]'
@@ -2257,6 +2286,56 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                         }`}
                       >
                         {isZh ? lv.labelZh : lv.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '发音' : 'Pronunciation'}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {accentVariantsFor(targetLangCode).map((v) => {
+                    const active = v.locale === tutorAccent;
+                    return (
+                      <button
+                        key={v.locale}
+                        type="button"
+                        onClick={() => { setTutorAccent(v.locale); saveTutorAccent(targetLangCode, v.locale); }}
+                        className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-sky-500 bg-sky-500/10 text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? v.labelZh : v.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '语速' : 'Speed'}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SPEED_OPTIONS.map((sp) => {
+                    const active = sp.id === tutorSpeed;
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => { setTutorSpeed(sp.id); saveTutorSpeed(sp.id); }}
+                        className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
+                          active
+                            ? 'border-sky-500 bg-sky-500/10 text-[color:var(--color-one-text)]'
+                            : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                        }`}
+                      >
+                        {isZh ? sp.labelZh : sp.labelEn}
                       </button>
                     );
                   })}

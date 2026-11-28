@@ -395,10 +395,26 @@ export function resolveModuleFromMode(mode?: string): BossAiModuleId | null {
   return null;
 }
 
+/** 发音变体 locale → TTS 口音提示（语言中心英式/美式等，谷歌声音按提示发音） */
+const TTS_ACCENT_HINTS: Record<string, string> = {
+  'en-US': 'Pronounce every word with a standard American English accent (General American).',
+  'en-GB': 'Pronounce every word with a standard British English accent (Received Pronunciation), non-rhotic.',
+  'es-ES': 'Pronounce with a standard Spain (Castilian) Spanish accent.',
+  'es-MX': 'Pronounce with a clear Latin American (Mexican) Spanish accent.',
+  'fr-FR': 'Pronounce with a standard Parisian French accent.',
+  'fr-CA': 'Pronounce with a natural Canadian (Québécois) French accent.',
+  'de-DE': 'Pronounce with a standard Germany (Hochdeutsch) accent.',
+  'de-AT': 'Pronounce with a natural Austrian German accent.',
+  'zh-CN': 'Pronounce standard Putonghua (Mainland Mandarin).',
+  'zh-TW': 'Pronounce natural Taiwan Mandarin (Guoyu).',
+  'ar-SA': 'Pronounce clear Modern Standard Arabic with correct classical letter sounds.',
+};
+
 export function buildExpressiveTtsStyle(params: {
   module?: string;
   emotion?: string;
   lang?: string;
+  locale?: string;
 }): {
   voiceName: ExpressiveVoiceName;
   styleInstruction: string;
@@ -446,7 +462,8 @@ export function buildExpressiveTtsStyle(params: {
     it: 'Speak warm, musical, expressive Italian like a friendly native companion chatting face-to-face — natural cadence, smiling tone, authentic human feeling.',
     zh: 'Speak natural, heartfelt Mandarin Chinese like a real close friend talking gently face-to-face — genuine human warmth, soft natural breathing pauses, tender emotional nuance, never broadcast or mechanical.',
   };
-  const langHint = langHintMap[langCode] || langHintMap.zh;
+  const accentHint = params.locale && TTS_ACCENT_HINTS[params.locale] ? ` ${TTS_ACCENT_HINTS[params.locale]}` : '';
+  const langHint = `${langHintMap[langCode] || langHintMap.zh}${accentHint}`;
 
   const styleMap: Record<ExpressiveEmotionStyle, string> = {
     heartfelt: `Speak like a real, living close friend sitting right beside the listener — deeply genuine, warm, softly breathing between clauses, with natural human inflection, gentle micro-pauses, and sincere emotional presence. Never sound like AI, an announcer, or a textbook. ${langHint}`,
