@@ -261,6 +261,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
   const ytSearchQuery = browserUrl && !ytEmbedUrl ? getYouTubeSearchQuery(browserUrl) : null;
   const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && ytSearchQuery === null && isBlockedEmbedHost(browserUrl));
+  // 被嵌限制挡住时自动切 AI 读页（就在这里看），不等用户点按钮；每个地址只自动触发一次
+  const autoReadRef = useRef('');
 
   // 内置 YouTube 搜索（全部在小浏览器里完成，不跳出）
   const [ytInput, setYtInput] = useState('');
@@ -526,6 +528,14 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       setReadingPage(false);
     }
   };
+
+  useEffect(() => {
+    if (blockedEmbed && browserUrl && autoReadRef.current !== browserUrl) {
+      autoReadRef.current = browserUrl;
+      void handleSummarizeCurrentPage();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockedEmbed, browserUrl]);
 
   const handleSaveResearchReport = async () => {
     if (!workPanel) return;
@@ -827,7 +837,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   <Globe className="h-8 w-8 text-[var(--color-one-text-dim)]" />
                   <div className="max-w-[320px] text-[13px] leading-relaxed text-[var(--color-one-text)]">
                     {isZh
-                      ? '这个网站不让嵌在小浏览器里打开（是对方网站的安全限制，嵌进来只会空白）。'
+                      ? '这个网站不让嵌在小浏览器里打开（是对方网站的安全限制，嵌进来只会空白）。已自动用 AI 读页方式在这里打开内容…'
                       : 'This site does not allow embedding in the mini browser.'}
                   </div>
                   <div className="max-w-full truncate text-[11px] text-[var(--color-one-text-muted)]">{browserUrl}</div>

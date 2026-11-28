@@ -148,7 +148,19 @@ function guessExtFromCodeLang(langTag: string): string {
 function normalizeUserBrowserInput(raw: string): { url?: string; query?: string } {
   const clean = raw.trim();
   if (!clean) return {};
-  if (/^https?:\/\//i.test(clean)) return { url: clean };
+  if (/^https?:\/\//i.test(clean)) {
+    // 谷歌/必应/百度不让嵌进小浏览器：搜索页 URL 直接转成站内搜索（服务端真搜、结果在小浏览器里出），
+    // 谷歌首页不硬嵌，只打开小浏览器主页让用户在这里搜。
+    try {
+      const u = new URL(clean);
+      const host = u.hostname.replace(/^www\.|^m\./, '');
+      if (host.startsWith('google.') || host === 'bing.com' || host === 'baidu.com') {
+        const q = u.searchParams.get('q') || u.searchParams.get('wd') || u.searchParams.get('query') || '';
+        return q ? { query: q } : {};
+      }
+    } catch {}
+    return { url: clean };
+  }
   if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|io|dev|ai|cn|edu|gov|app|co|me|wiki|tv)(?:\/[^\s]*)?$/i.test(clean)) {
     return { url: `https://${clean}` };
   }
@@ -1675,7 +1687,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             const target = String(args.url || args.query || '').trim();
             if (target) {
               void navigateMiniBrowser(target, true);
-              responses.push({ id: call.id, name: call.name, response: { ok: true, openedInMiniBrowser: target } });
+              const embedBlocked = (() => { try { const h = new URL(target).hostname.replace(/^www\.|^m\./, ''); return h.startsWith('google.') || ['facebook.com','instagram.com','x.com','twitter.com','tiktok.com','netflix.com','twitch.tv','reddit.com','linkedin.com'].some((b) => h === b || h.endsWith(`.${b}`)); } catch { return false; } })();
+              responses.push({ id: call.id, name: call.name, response: embedBlocked ? { ok: true, openedInMiniBrowser: target, embedBlocked: true, note: '该站不让嵌进小浏览器，已自动用 AI 读页方式在小浏览器里打开内容；只能说正在用读页方式打开，不许说已经打开了' } : { ok: true, openedInMiniBrowser: target, note: '正在打开，页面是否加载完成未知，不许说已经打开了' } });
             } else {
               setWorkspaceOpen(true);
               setWorkspaceTab('browser');

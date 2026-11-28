@@ -5068,6 +5068,19 @@ function detectWorkspaceBrowserIntent(promptText: string): WorkspaceBrowserInten
     { pattern: /(hacker\s*news|hn)/i, url: 'https://news.ycombinator.com', label: 'Hacker News' },
   ];
 
+  // 谷歌不让嵌进小浏览器（对方安全限制，硬嵌只会空白）：说「打开谷歌/用谷歌搜某某」
+  // 不打开谷歌首页等用户自己搜，直接走站内搜索，服务端真搜、结果在小浏览器里一条条出。
+  if (/(谷歌|google)/i.test(text)) {
+    const gq = text
+      .replace(/(帮我|请|麻烦|用|在|去)?(谷歌|google)?(上|里面|里)?/gi, '')
+      .replace(/(打开|搜一下|搜索|查一下|查一查|查|搜|看看|看一下|看)/g, '')
+      .replace(/[，。！？、\s]+/g, ' ')
+      .trim()
+      .slice(0, 100);
+    if (gq.length >= 1) return { searchQuery: gq };
+    return { openUrl: 'https://www.google.com', openLabel: 'Google' };
+  }
+
   if (wantsOpen) {
     for (const s of siteShortcuts) {
       if (s.pattern.test(text)) {
