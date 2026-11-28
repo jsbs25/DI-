@@ -7915,7 +7915,10 @@ app.post('/api/ai/voice-turn', async (req, res) => {
 });
 
 app.post('/api/ai/tts', async (req, res) => {
-  const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh' } = req.body || {};
+  const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh', locale } = req.body || {};
+  // 发音变体（语言中心英式/美式等）：只接受白名单 locale，防止任意值透传
+  const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
+  const safeLocale = typeof locale === 'string' && TTS_LOCALE_ALLOWLIST.has(locale) ? locale : '';
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
@@ -7967,12 +7970,13 @@ app.post('/api/ai/tts', async (req, res) => {
     module: typeof speechModule === 'string' ? speechModule : 'general',
     emotion: typeof emotion === 'string' ? emotion : undefined,
     lang: typeof lang === 'string' ? lang : 'zh',
+    locale: safeLocale || undefined,
   });
   const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
     ? (String(voiceName) as ExpressiveVoiceName)
     : expressiveSpec.voiceName;
 
-  const cacheKey = `${safeVoice}:${String(speechModule)}:${String(emotion || 'auto')}:${String(lang)}:${cleanText}`;
+  const cacheKey = `${safeVoice}:${String(speechModule)}:${String(emotion || 'auto')}:${safeLocale || String(lang)}:${cleanText}`;
   const cached = geminiTtsWavCache.get(cacheKey);
   if (cached) {
     return res.json({
@@ -8014,6 +8018,8 @@ app.post('/api/ai/tts', async (req, res) => {
               voiceConfig: {
                 prebuiltVoiceConfig: { voiceName: safeVoice },
               },
+              // 发音变体：让谷歌声音按所选地区（英式/美式等）发音；失败时下面兜底重试不带此项
+              ...(safeLocale ? { languageCode: safeLocale } : {}),
             },
           },
         });
