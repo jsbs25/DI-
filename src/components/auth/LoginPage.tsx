@@ -1594,7 +1594,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               ))}
               <div className="eo-layer-anim" style={{ animation: 'eoLayerIn 0.6s ease-out both' }}>
                 {edition ? (
-                  <CompanionAvatar edition={edition} size={128} phase="idle" />
+                  <CompanionAvatar edition={edition} size={128} phase="speaking" />
                 ) : (
                   <div className="flex h-32 w-32 items-center justify-center rounded-full bg-white/10 text-4xl text-white">ONE</div>
                 )}
@@ -1624,8 +1624,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   // =========================================================================
   if (isCoupleMode && coupleMember) {
     const activeEdition = getCompanionEdition(coupleMember);
-    const xiaoxiaoEdition = COMPANION_EDITIONS[0];
-    const chengchengEdition = COMPANION_EDITIONS[1];
+    const xiaoxiaoEdition = getCompanionEdition('00002') ?? COMPANION_EDITIONS[0];
+    const chengchengEdition = getCompanionEdition('00001') ?? COMPANION_EDITIONS[1];
 
     return (
       <div

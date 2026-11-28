@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { CompanionEdition, CompanionFaceRig } from './companionEditions.ts';
 import { createSyntheticLevelSource, levelToOpenness, smoothOpenness } from './mouthMotion.ts';
 import { levelMouthParams, visemeMouthParams, type MouthParams, type VisemeState } from './visemeMotion.ts';
-import { CLOSED_MORPH_TARGETS, type LipMorphTargets, type LiveLipSyncFrame } from './webAudioLipSyncAnalyzer.ts';
+import type { LiveLipSyncFrame } from './webAudioLipSyncAnalyzer.ts';
 
 export type PortraitEmotion =
   | 'calm'
@@ -444,15 +444,10 @@ interface DeformState {
   blinkL: number;      // 0..1 mesh eyelid close (enables photorealistic blink + cute wink on ANY photo!)
   blinkR: number;      // 0..1
   useMeshBlink: boolean;
-  mouthOpen: number;    // 0..1
-  mouthWidth: number;   // 0.55..1.35
-  mouthFunnel: number;  // 0..1
-  mouthPucker: number;  // 0..1
-  mouthStretch: number; // 0..1
-  mouthClose: number;   // 0..1
-  mouthUpperUp: number; // 0..1
-  cheekPuff: number;    // 0..1
-  jawDrop: number;      // 0..1
+  mouthOpen: number;   // 0..1
+  mouthWidth: number;  // 0.55..1.35
+  mouthPucker: number; // 0..1
+  jawDrop: number;     // 0..1
 }
 
 /**
@@ -586,54 +581,30 @@ function deformNormalizedPoint(
         }
       }
 
-      // 3D Morph Target horizontal & lip-rounding deformation on mouth corners
+      // Phoneme width & lip-rounding deformation on real mouth corners
       const widthDelta = st.mouthWidth - 1.0;
-      const stretchForce = st.mouthStretch * 0.24 + widthDelta * (rig.mouthStyle === 'photo' ? 0.22 : 0.18);
-      if (Math.abs(stretchForce) > 0.01) {
-        x += (u - rig.mouth.cx) * stretchForce * mouthAreaW;
-        if (st.mouthStretch > 0.05) {
-          const cornerSide = clamp(Math.abs(u - rig.mouth.cx) / Math.max(0.025, rig.mouth.rx * 0.85), 0, 1.2);
-          y -= st.mouthStretch * 0.0055 * cornerSide * mouthAreaW;
-        }
+      if (Math.abs(widthDelta) > 0.015) {
+        x += (u - rig.mouth.cx) * widthDelta * (rig.mouthStyle === 'photo' ? 0.22 : 0.16) * mouthAreaW;
       }
-      const roundForce = st.mouthPucker * 0.24 + st.mouthFunnel * 0.14;
-      if (roundForce > 0.015) {
-        x -= (u - rig.mouth.cx) * roundForce * mouthAreaW;
+      if (st.mouthPucker > 0.02) {
+        x -= (u - rig.mouth.cx) * st.mouthPucker * 0.20 * mouthAreaW;
       }
-      // Crisp bilabial lip-press pinch (M/B/P)
-      if (st.mouthClose > 0.08) {
-        y += (rig.mouth.cy - v) * st.mouthClose * 0.18 * mouthAreaW;
-      }
-      // Upper-lip lift driven directly by mouthUpperUp & jawOpen so vowels articulate crisply
-      const upperLiftAmt = Math.max(st.mouthUpperUp * 0.85, st.mouthOpen * 0.55);
-      if (upperLiftAmt > 0.02 && v <= rig.mouth.cy + 0.004 && v >= rig.mouth.cy - 0.046) {
-        const upW = Math.exp(-(dxM * dxM * 1.35 + ((v - (rig.mouth.cy - 0.012)) / 0.026) ** 2));
-        y -= upperLiftAmt * (rig.mouthStyle === 'photo' ? 0.010 : 0.0085) * upW;
+      // Subtle upper-lip lift on wide vowels so speech looks truly articulated
+      if (st.mouthOpen > 0.02 && v <= rig.mouth.cy + 0.004 && v >= rig.mouth.cy - 0.045) {
+        const upW = Math.exp(-(dxM * dxM * 1.4 + ((v - (rig.mouth.cy - 0.012)) / 0.026) ** 2));
+        y -= st.mouthOpen * (rig.mouthStyle === 'photo' ? 0.009 : 0.006) * upW;
       }
     }
 
-    // Subtle vocal-breath lower-cheek fullness coupled to cheekPuff + jaw articulation
-    if (st.cheekPuff > 0.03) {
-      const lPuffX = (u - (rig.leftCheek.cx * 0.72 + rig.mouth.cx * 0.28)) / Math.max(0.035, rig.leftCheek.r * 1.45);
-      const lPuffY = (v - (rig.leftCheek.cy * 0.55 + rig.mouth.cy * 0.45)) / Math.max(0.035, rig.leftCheek.r * 1.35);
-      const rPuffX = (u - (rig.rightCheek.cx * 0.72 + rig.mouth.cx * 0.28)) / Math.max(0.035, rig.rightCheek.r * 1.45);
-      const rPuffY = (v - (rig.rightCheek.cy * 0.55 + rig.mouth.cy * 0.45)) / Math.max(0.035, rig.rightCheek.r * 1.35);
-      const lPuffW = Math.exp(-(lPuffX * lPuffX + lPuffY * lPuffY) * 1.4);
-      const rPuffW = Math.exp(-(rPuffX * rPuffX + rPuffY * rPuffY) * 1.4);
-      x -= st.cheekPuff * 0.0062 * lPuffW;
-      x += st.cheekPuff * 0.0062 * rPuffW;
-      y -= st.cheekPuff * 0.0032 * (lPuffW + rPuffW);
-    }
-
-    // Real-time Split-Lip Lower Jaw & Chin Drop coupled strongly to Web Audio Morph Target jawDrop
+    // Real-time Split-Lip Lower Jaw & Chin Drop coupled strongly to Web Audio speech envelope
     const jawAmt = Math.max(st.jawDrop, st.mouthOpen);
     if (jawAmt > 0.01 && v > rig.mouth.cy - 0.004) {
       const lipSepMask = smoothstep(rig.mouth.cy - 0.003, rig.mouth.cy + 0.018, v);
-      const jawSpan = Math.max(0.055, (rig.chinY - rig.mouth.cy) * 1.42);
+      const jawSpan = Math.max(0.055, (rig.chinY - rig.mouth.cy) * 1.35);
       const dyJaw = (v - (rig.mouth.cy + jawSpan * 0.42)) / jawSpan;
-      const dxJaw = (u - rig.mouth.cx) / Math.max(0.08, rig.headRx * 0.94);
-      const jawW = Math.exp(-(dxJaw * dxJaw * 1.12 + dyJaw * dyJaw * 0.92)) * lipSepMask;
-      y += jawAmt * (rig.mouthStyle === 'photo' ? 0.056 : 0.044) * jawW;
+      const dxJaw = (u - rig.mouth.cx) / Math.max(0.08, rig.headRx * 0.92);
+      const jawW = Math.exp(-(dxJaw * dxJaw * 1.15 + dyJaw * dyJaw * 0.95)) * lipSepMask;
+      y += jawAmt * (rig.mouthStyle === 'photo' ? 0.056 : 0.030) * jawW;
     }
   }
 
@@ -710,31 +681,29 @@ function drawPhotorealisticEyelid(
   rollRad: number,
   blinkAmt: number,
   smile: number,
-  rigStylePhoto = false,
 ) {
   if (blinkAmt <= 0.03) return;
 
-  const isChibi = !rigStylePhoto;
-  const rx = eye.rx * unitScale * (isChibi ? 1.18 : 1.16);
-  const ry = Math.max(eye.ry * unitScale * (isChibi ? 1.26 : 1.24), rx * (isChibi ? 0.82 : 0.56));
+  const rx = eye.rx * unitScale * 1.16;
+  const ry = Math.max(eye.ry * unitScale * 1.24, rx * 0.56);
   const b = clamp(blinkAmt, 0, 1);
 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rollRad);
 
-  // Rounded-almond eye aperture clip so eyelid sweeps cleanly over chibi or human eyes without touching brows/glasses
+  // Almond eye aperture clip so eyelid sweeps cleanly over the eyeball without bleeding onto nose/brows
   const traceEyeContour = () => {
     ctx.beginPath();
     ctx.moveTo(-rx, ry * 0.08);
-    ctx.quadraticCurveTo(0, -ry * (isChibi ? 1.22 : 1.12), rx, ry * 0.08);
-    ctx.quadraticCurveTo(0, ry * (isChibi ? 1.16 : 1.02), -rx, ry * 0.08);
+    ctx.quadraticCurveTo(0, -ry * 1.12, rx, ry * 0.08);
+    ctx.quadraticCurveTo(0, ry * 1.02, -rx, ry * 0.08);
     ctx.closePath();
   };
 
-  // Sweep position of descending upper eyelid margin from top (-ry) down to lower lid (+ry * 0.62)
-  const lidY = -ry * 1.12 + b * ry * 1.72;
-  const smileArch = Math.max(0, smile) * ry * (isChibi ? 0.44 : 0.34) * b;
+  // Sweep position of descending upper eyelid margin from top (-ry) down to lower lid (+ry * 0.58)
+  const lidY = -ry * 1.06 + b * ry * 1.62;
+  const smileArch = Math.max(0, smile) * ry * 0.34 * b;
   const midLidY = lidY - smileArch;
 
   // 1. Skin-shaded 3D upper eyelid curtain clipped smoothly to the eye socket
@@ -745,26 +714,26 @@ function drawPhotorealisticEyelid(
   const { r, g, b: bl } = lidColor;
   const lidLight = `rgb(${Math.min(255, r + 10)}, ${Math.min(255, g + 8)}, ${Math.min(255, bl + 7)})`;
   const lidMid = `rgb(${r}, ${g}, ${bl})`;
-  const lidShade = `rgb(${Math.max(30, r - 22)}, ${Math.max(22, g - 20)}, ${Math.max(20, bl - 18)})`;
+  const lidShade = `rgb(${Math.max(30, r - 26)}, ${Math.max(22, g - 24)}, ${Math.max(20, bl - 22)})`;
 
-  const lidGrad = ctx.createLinearGradient(0, -ry * 1.28, 0, lidY + ry * 0.28);
+  const lidGrad = ctx.createLinearGradient(0, -ry * 1.25, 0, lidY + ry * 0.25);
   lidGrad.addColorStop(0, lidLight);
-  lidGrad.addColorStop(0.62, lidMid);
-  lidGrad.addColorStop(0.94, lidShade);
-  lidGrad.addColorStop(1, `rgba(${Math.max(20, r - 38)}, ${Math.max(15, g - 32)}, ${Math.max(15, bl - 30)}, 0.98)`);
+  lidGrad.addColorStop(0.58, lidMid);
+  lidGrad.addColorStop(0.92, lidShade);
+  lidGrad.addColorStop(1, `rgba(${Math.max(20, r - 44)}, ${Math.max(15, g - 38)}, ${Math.max(15, bl - 35)}, 0.96)`);
 
-  ctx.globalAlpha = clamp(b * 1.35, 0, 1);
+  ctx.globalAlpha = clamp(b * 1.28, 0, 0.98);
   ctx.fillStyle = lidGrad;
   ctx.beginPath();
-  ctx.moveTo(-rx * 1.2, -ry * 1.4);
-  ctx.lineTo(rx * 1.2, -ry * 1.4);
-  ctx.lineTo(rx * 1.2, lidY + ry * 0.22);
-  ctx.quadraticCurveTo(0, midLidY + ry * 0.34, -rx * 1.2, lidY + ry * 0.22);
+  ctx.moveTo(-rx * 1.15, -ry * 1.35);
+  ctx.lineTo(rx * 1.15, -ry * 1.35);
+  ctx.lineTo(rx * 1.15, lidY + ry * 0.16);
+  ctx.quadraticCurveTo(0, midLidY + ry * 0.28, -rx * 1.15, lidY + ry * 0.16);
   ctx.closePath();
   ctx.fill();
 
   // Subtle natural upper-eyelid fold crease above the lashes
-  if (b > 0.25 && !isChibi) {
+  if (b > 0.25) {
     ctx.globalAlpha = clamp((b - 0.2) * 0.38, 0, 0.32);
     ctx.strokeStyle = lidShade;
     ctx.lineWidth = Math.max(0.9, unitScale * 0.0028);
@@ -775,17 +744,16 @@ function drawPhotorealisticEyelid(
   }
   ctx.restore();
 
-  // 2. Curved dark eyelashes riding cleanly along the descending eyelid rim (crisp anime smile-arc when happy!)
+  // 2. Curved dark natural eyelashes riding cleanly along the descending eyelid rim
   if (b > 0.14) {
     ctx.save();
-    ctx.globalAlpha = clamp((b - 0.12) * 0.98, 0, 0.94);
+    ctx.globalAlpha = clamp((b - 0.12) * 0.96, 0, 0.88);
     ctx.strokeStyle = `rgb(${lashColor.r}, ${lashColor.g}, ${lashColor.b})`;
-    ctx.lineWidth = Math.max(isChibi ? 1.8 : 1.35, unitScale * (isChibi ? 0.0072 : 0.0056));
+    ctx.lineWidth = Math.max(1.35, unitScale * 0.0056);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    const happyArc = smile > 0.42 ? -0.34 : isChibi ? -0.06 : 0.22;
-    ctx.moveTo(-rx * 0.88, lidY * 0.68 + ry * 0.08);
-    ctx.quadraticCurveTo(0, midLidY + ry * happyArc, rx * 0.90, lidY * 0.68 + ry * 0.06);
+    ctx.moveTo(-rx * 0.92, lidY * 0.65 + ry * 0.08);
+    ctx.quadraticCurveTo(0, midLidY + ry * (smile > 0.45 ? -0.14 : 0.22), rx * 0.94, lidY * 0.65 + ry * 0.06);
     ctx.stroke();
     ctx.restore();
   }
@@ -1054,11 +1022,7 @@ function drawPhotorealisticMouth(
 }
 
 /**
- * Pixar/Disney-grade real-time 3D Morph Target articulated cartoon mouth synthesis
- * (`mouthStyle === 'human' | 'mascot'`).
- * Driven directly by zero-latency `LipMorphTargets` for crisp bilabial M/B/P press,
- * unmistakable round O/U funnel, bright stretched EE/IH teeth arch, generous open AH cavity
- * with sculpted 3D tongue & palate depth, and subtle moving under-lip chin shadow.
+ * Illustrated/Mascot real-time procedurally articulated mouth synthesis (`mouthStyle === 'human' | 'mascot'`).
  */
 function drawIllustratedMouth(
   ctx: CanvasRenderingContext2D,
@@ -1068,24 +1032,16 @@ function drawIllustratedMouth(
   anchorY: number,
   unitScale: number,
   rollRad: number,
-  morph: LipMorphTargets,
+  open: number,
   widthMul: number,
+  pucker: number,
   smile: number,
   pout: number,
   minPatchYCanvas: number | null,
 ) {
-  const open = clamp(morph.jawOpen, 0, 1);
-  const funnel = clamp(morph.mouthFunnel, 0, 1);
-  const pucker = clamp(Math.max(morph.mouthPucker, funnel * 0.68), 0, 1);
-  const stretch = clamp(morph.mouthStretch, 0, 1);
-  const lipClose = clamp(morph.mouthClose, 0, 1);
-  const upperUp = clamp(morph.mouthUpperUp, 0, 1);
-  const tongueAmt = clamp(morph.tongueOut, 0, 1);
-
-  const smileOverride = clamp((Math.abs(smile) - 0.26) / 0.42, 0, 1);
-  const poutOverride = clamp((pout - 0.2) / 0.42, 0, 1);
-  const closeOverride = clamp((lipClose - 0.25) / 0.45, 0, 1);
-  const activeAlpha = clamp(Math.max(open * 7.2, closeOverride * 0.96, smileOverride * 0.92, poutOverride * 0.92), 0, 1);
+  const smileOverride = clamp((Math.abs(smile) - 0.28) / 0.45, 0, 1);
+  const poutOverride = clamp((pout - 0.2) / 0.45, 0, 1);
+  const activeAlpha = clamp(Math.max(open * 5.8, smileOverride * 0.92, poutOverride * 0.92), 0, 1);
   if (activeAlpha < 0.015) return;
 
   ctx.save();
@@ -1093,14 +1049,14 @@ function drawIllustratedMouth(
   ctx.rotate(rollRad);
 
   const baseHalfW = rig.mouth.rx * unitScale;
-  // Anatomical vertical reference ensures crisp, expressive articulation at 54px orb AND 200px fullscreen!
-  const baseHalfH = Math.max(rig.mouth.ry * unitScale, baseHalfW * 0.34);
+  const baseHalfH = rig.mouth.ry * unitScale;
   const { skin } = colors;
 
-  // 1. Clean skin/fur-matched base blend strictly over the static closed mouth line (respecting Panda's nose!)
-  const patchRx = baseHalfW * (1.32 + stretch * 0.26 + Math.max(0, widthMul - 1) * 0.34);
-  const patchRy = baseHalfH * (1.02 + open * 0.62);
-  let patchCy = open * baseHalfH * 0.14;
+  // 1. Skin/fur-matched base blend strictly over the original tiny closed mouth line
+  // 皮肤贴片必须完全盖住原图嘴线，否则原嘴线与生成嘴上下双影（用户反馈「下面还有个人」）
+  const patchRx = baseHalfW * (1.38 + Math.max(0, widthMul - 1) * 0.4);
+  const patchRy = baseHalfH * (1.14 + open * 0.78);
+  let patchCy = open * baseHalfH * 0.12;
   if (minPatchYCanvas !== null) {
     const allowedTopLocal = minPatchYCanvas - anchorY;
     const minCy = allowedTopLocal + patchRy;
@@ -1110,9 +1066,9 @@ function drawIllustratedMouth(
   ctx.globalAlpha = activeAlpha;
   ctx.translate(0, patchCy);
   ctx.scale(patchRx, patchRy);
-  const skinGrad = ctx.createRadialGradient(0, 0, 0.38, 0, 0, 1);
+  const skinGrad = ctx.createRadialGradient(0, 0, 0.35, 0, 0, 1);
   skinGrad.addColorStop(0, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 1)`);
-  skinGrad.addColorStop(0.7, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0.97)`);
+  skinGrad.addColorStop(0.68, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0.96)`);
   skinGrad.addColorStop(1, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0)`);
   ctx.fillStyle = skinGrad;
   ctx.beginPath();
@@ -1120,38 +1076,26 @@ function drawIllustratedMouth(
   ctx.fill();
   ctx.restore();
 
-  const smileWideBoost = 1 + Math.max(0, smile) * 0.14 + stretch * 0.22;
-  const roundNarrow = 1 - clamp(pucker * 0.34 + funnel * 0.16 + pout * 0.22, 0, 0.52);
-  const hw = baseHalfW * clamp(widthMul * smileWideBoost * roundNarrow, 0.42, 1.44);
-  const cornerY =
-    -smile * baseHalfH * (0.56 - open * 0.16) -
-    stretch * baseHalfH * 0.18 +
-    (pucker + pout * 0.55) * baseHalfH * 0.16;
+  const smileWideBoost = 1 + Math.max(0, smile) * 0.16;
+  const puckerNarrow = 1 - clamp(pucker * 0.32 + pout * 0.24, 0, 0.45);
+  const hw = baseHalfW * clamp(widthMul * smileWideBoost * puckerNarrow, 0.44, 1.38);
+  const cornerY = -smile * baseHalfH * (0.58 - open * 0.16) + (pucker + pout * 0.65) * baseHalfH * 0.16;
+  // 幅度抬升（用户 2026-11-28：嘴型幅度要看得清）：大张时明显张开，不再若有若无
+  const openPx = Math.pow(clamp(open, 0, 1), 0.85) * baseHalfH * (rig.mouthStyle === 'human' ? 1.95 : 2.05);
+  const upperLift = openPx * (0.16 + pucker * 0.14);
+  const lowerDrop = openPx * (0.86 + pucker * 0.12);
 
-  // Crisp bilabial M/B/P closure OR closed smile/pout state
-  if (open < 0.042 || (lipClose > 0.48 && open < 0.09)) {
+  if (open < 0.045) {
     ctx.save();
     ctx.globalAlpha = activeAlpha;
     ctx.strokeStyle = rig.lipLineColor;
-    ctx.lineWidth = Math.max(1.25, unitScale * (lipClose > 0.42 ? 0.0052 : 0.0044));
+    ctx.lineWidth = Math.max(1.2, unitScale * 0.0044);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const midDip = Math.max(0, smile) * baseHalfH * 0.54 + (smile < 0 ? smile * baseHalfH * 0.28 : 0);
+    const midDip = Math.max(0, smile) * baseHalfH * 0.56 + (smile < 0 ? smile * baseHalfH * 0.3 : 0);
 
-    if (lipClose > 0.42) {
-      // Distinct bilabial M/B/P lip-press (taut horizontal seam + gentle lower-lip cushion shadow)
-      const pressHw = hw * (0.86 - lipClose * 0.08);
-      ctx.beginPath();
-      ctx.moveTo(-pressHw, cornerY * 0.45);
-      ctx.quadraticCurveTo(0, -baseHalfH * 0.08 * lipClose, pressHw, cornerY * 0.45);
-      ctx.stroke();
-      ctx.globalAlpha = activeAlpha * 0.26;
-      ctx.fillStyle = rig.upperLipColor;
-      ctx.beginPath();
-      ctx.ellipse(0, baseHalfH * 0.22, pressHw * 0.48, baseHalfH * 0.16, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (pout > 0.35) {
+    if (pout > 0.35) {
       // Cute articulated 撒娇 pout curve
       ctx.beginPath();
       ctx.moveTo(-hw * 0.72, cornerY + baseHalfH * 0.08);
@@ -1186,171 +1130,77 @@ function drawIllustratedMouth(
     return;
   }
 
-  // 2. Sculpted 3D Aperture Geometry (dynamically morphs between Round O/U, Wide EE, and Open AH)
-  const openCurve = Math.pow(open, 0.78);
-  const openPx = openCurve * baseHalfH * (rig.mouthStyle === 'human' ? 1.88 : 2.02);
-  let upperMidY = -openPx * (0.20 + funnel * 0.16 + upperUp * 0.06) - Math.max(0, smile) * baseHalfH * 0.06;
-  // Never push upper lip above Panda's nose boundary
-  if (minPatchYCanvas !== null) {
-    const safeTop = minPatchYCanvas - anchorY + Math.max(1.2, unitScale * 0.004);
-    if (upperMidY < safeTop) upperMidY = safeTop;
-  }
-  const lowerMidY = openPx * (0.94 + pucker * 0.10 - stretch * 0.08) + Math.max(0, smile) * baseHalfH * 0.10;
-  const apertureH = Math.max(1.6, lowerMidY - upperMidY);
-
-  // Roundness shifts Bezier control handles toward circular 'O' on funnel/pucker vs crisp D-shape on AH/EE
-  const roundness = clamp(funnel * 0.65 + pucker * 0.55, 0, 1);
-  const ctrlX = hw * (0.56 + roundness * 0.34 - stretch * 0.06);
-  const upperCtrlY = upperMidY - roundness * baseHalfH * 0.26;
-  const lowerCtrlY = lowerMidY * (1.0 + roundness * 0.10);
+  const upperMidY = -upperLift - Math.max(0, smile) * baseHalfH * 0.08;
+  const lowerMidY = lowerDrop + Math.max(0, smile) * baseHalfH * 0.12;
+  const ctrlX = hw * (0.58 + pucker * 0.26);
+  const lowerCtrlY = lowerMidY * (0.98 + pucker * 0.08);
+  const upperCtrlY = upperMidY - pucker * baseHalfH * 0.22;
 
   const traceMouthAperture = () => {
     ctx.beginPath();
     ctx.moveTo(-hw, cornerY);
-    if (rig.mouthStyle === 'human' && roundness < 0.45) {
-      // Delicate Cupid's-bow upper lip curve for anime/human cartoon companions
-      ctx.bezierCurveTo(-ctrlX * 0.88, upperCtrlY, -hw * 0.22, upperMidY - openPx * 0.03, 0, upperMidY + openPx * 0.04);
-      ctx.bezierCurveTo(hw * 0.22, upperMidY - openPx * 0.03, ctrlX * 0.88, upperCtrlY, hw, cornerY);
-    } else {
-      ctx.bezierCurveTo(-ctrlX, upperCtrlY, ctrlX, upperCtrlY, hw, cornerY);
-    }
-    ctx.bezierCurveTo(ctrlX * 0.96, lowerCtrlY, -ctrlX * 0.96, lowerCtrlY, -hw, cornerY);
+    ctx.bezierCurveTo(-ctrlX, upperCtrlY, ctrlX, upperCtrlY, hw, cornerY);
+    ctx.bezierCurveTo(ctrlX * 0.95, lowerCtrlY, -ctrlX * 0.95, lowerCtrlY, -hw, cornerY);
     ctx.closePath();
   };
 
   ctx.save();
   ctx.globalAlpha = activeAlpha;
 
-  // 3. Subtle moving chin / under-lip drop shadow (gives genuine 3D jaw weight as mouth opens!)
-  if (open > 0.12) {
-    ctx.save();
-    ctx.globalAlpha = activeAlpha * clamp(open * 0.22, 0, 0.2);
-    const chinShY = lowerMidY + Math.max(1.5, baseHalfH * 0.28);
-    const chinGrad = ctx.createRadialGradient(0, chinShY, 0.5, 0, chinShY, hw * 0.85);
-    chinGrad.addColorStop(0, 'rgba(60, 26, 32, 0.65)');
-    chinGrad.addColorStop(1, 'rgba(60, 26, 32, 0)');
-    ctx.fillStyle = chinGrad;
-    ctx.beginPath();
-    ctx.ellipse(0, chinShY, hw * 0.78, Math.max(1.4, baseHalfH * 0.24), 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 4. Clipped 3D Oral Cavity: Upper Palate Shadow + Sculpted 3D Tongue + Pearlescent Curved Teeth Arch
   ctx.save();
   traceMouthAperture();
   ctx.clip();
 
-  // Deep upper-palate to warm throat gradient
   const cavGrad = ctx.createLinearGradient(0, upperMidY - 2, 0, lowerMidY + 2);
-  cavGrad.addColorStop(0, '#3a0e18');
-  cavGrad.addColorStop(0.32, '#5c1b27');
-  cavGrad.addColorStop(0.68, rig.cavityColor);
-  cavGrad.addColorStop(1, '#ab4856');
+  cavGrad.addColorStop(0, '#5a1e28');
+  cavGrad.addColorStop(0.45, rig.cavityColor);
+  cavGrad.addColorStop(1, '#a94856');
   ctx.fillStyle = cavGrad;
-  ctx.fillRect(-hw - 4, upperMidY - baseHalfH, hw * 2 + 8, apertureH + baseHalfH * 2);
+  ctx.fillRect(-hw - 4, upperMidY - baseHalfH, hw * 2 + 8, lowerMidY - upperMidY + baseHalfH * 2);
 
-  // Soft interior ambient occlusion shadow right along the upper lip edge
-  const palateSh = ctx.createLinearGradient(0, upperMidY, 0, upperMidY + apertureH * 0.34);
-  palateSh.addColorStop(0, 'rgba(28, 6, 12, 0.55)');
-  palateSh.addColorStop(1, 'rgba(28, 6, 12, 0)');
-  ctx.fillStyle = palateSh;
-  ctx.fillRect(-hw - 2, upperMidY - 2, hw * 2 + 4, apertureH * 0.38);
-
-  // Sculpted 3D Pink Tongue with central dimple & warm specular highlight
-  const tongueVis = Math.max(tongueAmt, clamp((open - 0.14) * 1.15, 0, 1));
-  if (tongueVis > 0.08 && apertureH > 2.2) {
-    const tongueW = hw * (0.72 - pucker * 0.14);
-    const tongueH = Math.max(1.4, apertureH * (0.48 + tongueVis * 0.12));
-    const tongueY = lowerMidY - tongueH * 0.06;
-    const tGrad = ctx.createRadialGradient(0, tongueY - tongueH * 0.28, tongueH * 0.08, 0, tongueY, tongueW);
-    tGrad.addColorStop(0, '#ffc0c9');
-    tGrad.addColorStop(0.48, rig.tongueColor);
-    tGrad.addColorStop(1, '#b84c5c');
+  if (open > 0.14) {
+    const tongueW = hw * (0.68 - pucker * 0.12);
+    const tongueH = Math.max(1.2, (lowerMidY - upperMidY) * 0.52);
+    const tongueY = lowerMidY - tongueH * 0.12;
+    const tGrad = ctx.createRadialGradient(0, tongueY - tongueH * 0.2, tongueH * 0.1, 0, tongueY, tongueW);
+    tGrad.addColorStop(0, '#ffadb7');
+    tGrad.addColorStop(0.65, rig.tongueColor);
+    tGrad.addColorStop(1, '#c45b68');
     ctx.fillStyle = tGrad;
     ctx.beginPath();
     ctx.ellipse(0, tongueY, tongueW, tongueH, 0, Math.PI, Math.PI * 2);
     ctx.ellipse(0, tongueY, tongueW, tongueH * 0.55, 0, 0, Math.PI);
     ctx.fill();
-
-    // Subtle central tongue crease for Pixar-style depth
-    if (apertureH > 6) {
-      ctx.save();
-      ctx.globalAlpha = activeAlpha * 0.26;
-      ctx.strokeStyle = '#9c3648';
-      ctx.lineWidth = Math.max(0.8, unitScale * 0.0024);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, tongueY - tongueH * 0.65);
-      ctx.lineTo(0, tongueY - tongueH * 0.14);
-      ctx.stroke();
-      ctx.restore();
-    }
   }
 
-  // Pearlescent Curved Upper Teeth Arch (vivid on EE/IH/AH/S, cleanly hidden on O/U pucker!)
-  const teethDrive = clamp(upperUp * 1.15 + stretch * 0.32, 0, 1) * (1 - roundness * 0.85);
-  const mascotTeethScale = rig.mouthStyle === 'mascot' ? 0.68 : 1.0;
-  const teethVis = clamp((open - 0.08) * 3.0, 0, 1) * teethDrive * mascotTeethScale * (0.82 + Math.max(0, smile) * 0.25);
-  const teethH = Math.min(apertureH * 0.34, baseHalfH * 0.52) * teethVis;
-  if (teethH > 0.75) {
-    const teethGrad = ctx.createLinearGradient(0, upperMidY, 0, upperMidY + teethH * 1.35);
-    teethGrad.addColorStop(0, 'rgba(232, 228, 226, 0.94)');
-    teethGrad.addColorStop(0.35, 'rgba(255, 253, 251, 0.98)');
-    teethGrad.addColorStop(1, 'rgba(244, 240, 238, 0.95)');
-    ctx.fillStyle = teethGrad;
-    ctx.beginPath();
-    ctx.moveTo(-hw * 0.82, upperMidY - 1);
-    ctx.lineTo(hw * 0.82, upperMidY - 1);
-    ctx.quadraticCurveTo(0, upperMidY + teethH * 1.48, -hw * 0.82, upperMidY - 1);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Subtle lower teeth glint on crisp wide 'EE' / 'S' sounds
-  if (rig.mouthStyle === 'human' && open > 0.30 && stretch > 0.42 && roundness < 0.25) {
-    const lowTeethH = Math.min(apertureH * 0.16, baseHalfH * 0.24) * stretch;
-    if (lowTeethH > 0.65) {
-      ctx.fillStyle = 'rgba(250, 247, 245, 0.78)';
+  if (rig.mouthStyle === 'human' && open > 0.16 && pucker < 0.62) {
+    const teethVis = clamp((open - 0.14) * 2.2, 0, 1) * (1 - pucker * 0.85) * (0.72 + Math.max(0, smile) * 0.35);
+    const teethH = Math.min((lowerMidY - upperMidY) * 0.30, baseHalfH * 0.42) * teethVis;
+    if (teethH > 0.6) {
+      ctx.fillStyle = 'rgba(255, 252, 250, 0.94)';
       ctx.beginPath();
-      ctx.moveTo(-hw * 0.54, lowerMidY + 1);
-      ctx.lineTo(hw * 0.54, lowerMidY + 1);
-      ctx.quadraticCurveTo(0, lowerMidY - lowTeethH, -hw * 0.54, lowerMidY + 1);
+      ctx.moveTo(-hw * 0.78, upperMidY - 1);
+      ctx.lineTo(hw * 0.78, upperMidY - 1);
+      ctx.quadraticCurveTo(0, upperMidY + teethH * 1.45, -hw * 0.78, upperMidY - 1);
       ctx.closePath();
       ctx.fill();
     }
   }
   ctx.restore();
 
-  // 5. Lower-Lip Cushion Tint & Specular Rim Sheen (gives soft 3D Pixar lip volume)
   if (rig.mouthStyle === 'human') {
-    ctx.save();
     ctx.strokeStyle = rig.upperLipColor;
-    ctx.globalAlpha = activeAlpha * 0.48;
-    ctx.lineWidth = Math.max(1.3, unitScale * 0.0052);
-    ctx.lineCap = 'round';
+    ctx.globalAlpha = activeAlpha * 0.45;
+    ctx.lineWidth = Math.max(1.2, unitScale * 0.005);
     ctx.beginPath();
-    ctx.moveTo(-hw * 0.74, lowerMidY + 0.7);
-    ctx.quadraticCurveTo(0, lowerMidY + baseHalfH * 0.36, hw * 0.74, lowerMidY + 0.7);
+    ctx.moveTo(-hw * 0.72, lowerMidY + 0.6);
+    ctx.quadraticCurveTo(0, lowerMidY + baseHalfH * 0.34, hw * 0.72, lowerMidY + 0.6);
     ctx.stroke();
-
-    // Soft lower-lip specular sheen
-    ctx.globalAlpha = activeAlpha * 0.42;
-    const sheenY = lowerMidY + baseHalfH * 0.22;
-    const sheenGrad = ctx.createRadialGradient(0, sheenY, 0.3, 0, sheenY, hw * 0.44);
-    sheenGrad.addColorStop(0, 'rgba(255, 248, 246, 0.85)');
-    sheenGrad.addColorStop(1, 'rgba(255, 248, 246, 0)');
-    ctx.fillStyle = sheenGrad;
-    ctx.beginPath();
-    ctx.ellipse(0, sheenY, hw * 0.42, Math.max(1, baseHalfH * 0.16), 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
   }
 
-  // 6. Crisp Variable-Weight Cartoon Lip Contour (slightly bolder upper lip for expressive studio polish)
-  ctx.globalAlpha = activeAlpha * 0.96;
+  ctx.globalAlpha = activeAlpha * 0.95;
   ctx.strokeStyle = rig.lipLineColor;
-  ctx.lineWidth = Math.max(1.2, unitScale * (rig.mouthStyle === 'human' ? 0.0040 : 0.0050));
+  ctx.lineWidth = Math.max(1.15, unitScale * (rig.mouthStyle === 'human' ? 0.0038 : 0.0048));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   traceMouthAperture();
@@ -1449,7 +1299,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     };
     neutralImg.src = effectiveNeutralSrc;
 
-    if (effectiveBlinkSrc && effectiveBlinkSrc !== effectiveNeutralSrc) {
+    if (effectiveBlinkSrc) {
       blinkImg = new Image();
       blinkImg.crossOrigin = 'anonymous';
       blinkImg.decoding = 'async';
@@ -1476,8 +1326,6 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       teeth: 0.45,
       jawDrop: 0,
     };
-    const curMorph: LipMorphTargets = { ...CLOSED_MORPH_TARGETS };
-    const tgtMorph: LipMorphTargets = { ...CLOSED_MORPH_TARGETS };
     let levelOpenness = 0;
 
     let curSmile = 0.24;
@@ -1588,51 +1436,29 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       const t = (ts - t0) / 1000;
       const ramp = Math.min(1, t / 0.75);
 
-      // 1. Zero-Latency Web Audio API -> 3D Morph Target Coefficient Ingestion
-      // Directly maps live 512-pt Web Audio features to LipMorphTargets with zero double-lag!
-      let targetWidth = 1.0;
-      tgtMorph.jawOpen = 0;
-      tgtMorph.mouthFunnel = 0;
-      tgtMorph.mouthPucker = 0;
-      tgtMorph.mouthStretch = 0;
-      tgtMorph.mouthClose = 0;
-      tgtMorph.mouthUpperUp = 0;
-      tgtMorph.tongueOut = 0;
-      tgtMorph.cheekPuff = 0;
-      tgtMorph.onset = 0;
+      // 1. Real-Time Web Audio API Lip-Sync Stream + Viseme Synthesis
+      // Always sample the live Web Audio output stream first so mouth opens immediately
+      // whenever real AI speech audio is playing (even if React `speaking` phase lags!).
+      let targetMouth: MouthParams = { openness: 0, width: 1 };
+      let targetPucker = 0;
+      let targetTeeth = 0.45;
+      let targetJaw = 0;
 
       const lipFrame = p.lipSyncSource?.() ?? null;
       const effectivelySpeaking = p.speaking || Boolean(lipFrame?.active);
-      let directAudioMorph = false;
 
       if (lipFrame && lipFrame.active) {
-        directAudioMorph = true;
-        targetWidth = lipFrame.width;
-        const m = lipFrame.morph;
-        tgtMorph.jawOpen = m.jawOpen;
-        tgtMorph.mouthFunnel = m.mouthFunnel;
-        tgtMorph.mouthPucker = m.mouthPucker;
-        tgtMorph.mouthStretch = m.mouthStretch;
-        tgtMorph.mouthClose = m.mouthClose;
-        tgtMorph.mouthUpperUp = m.mouthUpperUp;
-        tgtMorph.tongueOut = m.tongueOut;
-        tgtMorph.cheekPuff = m.cheekPuff;
-        tgtMorph.onset = m.onset;
+        targetMouth = { openness: lipFrame.openness, width: lipFrame.width };
+        targetPucker = lipFrame.pucker;
+        targetTeeth = lipFrame.teeth;
+        targetJaw = lipFrame.jawDrop;
       } else if (p.speaking) {
         const vs = p.visemeSource?.() ?? null;
         if (vs && vs.openness > 0.01) {
-          const mp = visemeMouthParams(vs);
-          targetWidth = mp.width;
-          const isRound = vs.viseme === 'round';
-          const isFlat = vs.viseme === 'flat';
-          const isWide = vs.viseme === 'wide';
-          tgtMorph.jawOpen = mp.openness;
-          tgtMorph.mouthFunnel = isRound ? clamp(mp.openness * 1.1, 0.38, 1) : 0;
-          tgtMorph.mouthPucker = isRound ? clamp(mp.openness * 0.95, 0.32, 0.92) : 0;
-          tgtMorph.mouthStretch = isFlat ? clamp(0.6 + mp.openness * 0.35, 0, 1) : isWide ? 0.25 : 0;
-          tgtMorph.mouthUpperUp = isFlat ? 0.88 : isRound ? 0.1 : 0.62;
-          tgtMorph.tongueOut = clamp((mp.openness - 0.14) * 1.1, 0, 1);
-          tgtMorph.cheekPuff = clamp(mp.openness * 0.35, 0, 0.6);
+          targetMouth = visemeMouthParams(vs);
+          targetPucker = vs.viseme === 'round' ? clamp(vs.openness * 1.15, 0.35, 1) : 0;
+          targetTeeth = vs.viseme === 'flat' ? 0.85 : vs.viseme === 'round' ? 0.12 : 0.55;
+          targetJaw = targetMouth.openness;
         } else {
           const rawLvl = p.mouthLevelSource
             ? p.mouthLevelSource()
@@ -1641,42 +1467,28 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
               : NaN;
           const level = Number.isNaN(rawLvl) ? synthetic(ts) : rawLvl;
           levelOpenness = smoothOpenness(levelOpenness, levelToOpenness(level), dt);
-          const mp = levelMouthParams(levelOpenness);
-          const vowelMod = Math.sin(t * 7.8 + seedA) * 0.18 * levelOpenness;
-          targetWidth = clamp(mp.width + vowelMod, 0.68, 1.28);
-          tgtMorph.jawOpen = mp.openness;
-          tgtMorph.mouthFunnel = vowelMod < -0.05 ? clamp(-vowelMod * 4.2, 0, 0.72) : 0;
-          tgtMorph.mouthPucker = vowelMod < -0.07 ? clamp(-vowelMod * 3.8, 0, 0.62) : 0;
-          tgtMorph.mouthStretch = vowelMod > 0.06 ? clamp(vowelMod * 4.0, 0, 0.75) : 0;
-          tgtMorph.mouthUpperUp = clamp(0.55 * (1 - tgtMorph.mouthPucker * 0.8), 0.1, 0.75);
-          tgtMorph.tongueOut = clamp((mp.openness - 0.16) * 1.1, 0, 1);
-          tgtMorph.cheekPuff = clamp(level * 0.32, 0, 0.55);
+          targetMouth = levelMouthParams(levelOpenness);
+          const vowelMod = Math.sin(t * 7.8 + seedA) * 0.14 * levelOpenness;
+          targetMouth.width = clamp(targetMouth.width + vowelMod, 0.72, 1.24);
+          targetPucker = vowelMod < -0.05 ? clamp(-vowelMod * 4.5, 0, 0.65) : 0;
+          targetTeeth = 0.55;
+          targetJaw = targetMouth.openness;
         }
       } else {
         levelOpenness = 0;
       }
 
-      // Single-stage ultra-fast morph lock (6ms attack / 22ms release when fed by real Web Audio!)
-      const attackTau = directAudioMorph ? 6 : 14;
-      const releaseTau = directAudioMorph ? 22 : 34;
-      const shapeTau = directAudioMorph ? 12 : 24;
-
-      curMorph.jawOpen = expLerp(curMorph.jawOpen, tgtMorph.jawOpen, dt, tgtMorph.jawOpen > curMorph.jawOpen ? attackTau : releaseTau);
-      if (tgtMorph.jawOpen === 0 && curMorph.jawOpen < 0.008) curMorph.jawOpen = 0;
-      curMorph.mouthFunnel = expLerp(curMorph.mouthFunnel, tgtMorph.mouthFunnel, dt, shapeTau);
-      curMorph.mouthPucker = expLerp(curMorph.mouthPucker, tgtMorph.mouthPucker, dt, shapeTau);
-      curMorph.mouthStretch = expLerp(curMorph.mouthStretch, tgtMorph.mouthStretch, dt, shapeTau);
-      curMorph.mouthClose = expLerp(curMorph.mouthClose, tgtMorph.mouthClose, dt, tgtMorph.mouthClose > curMorph.mouthClose ? 7 : 18);
-      curMorph.mouthUpperUp = expLerp(curMorph.mouthUpperUp, tgtMorph.mouthUpperUp, dt, shapeTau);
-      curMorph.tongueOut = expLerp(curMorph.tongueOut, tgtMorph.tongueOut, dt, shapeTau);
-      curMorph.cheekPuff = expLerp(curMorph.cheekPuff, tgtMorph.cheekPuff, dt, 18);
-      curMorph.onset = expLerp(curMorph.onset, tgtMorph.onset, dt, tgtMorph.onset > curMorph.onset ? 5 : 44);
-
-      curMouth.openness = curMorph.jawOpen;
-      curMouth.width = expLerp(curMouth.width, targetWidth, dt, shapeTau);
-      curMouth.pucker = Math.max(curMorph.mouthPucker, curMorph.mouthFunnel * 0.72);
-      curMouth.teeth = curMorph.mouthUpperUp;
-      curMouth.jawDrop = clamp(curMorph.jawOpen * (1 - curMorph.mouthPucker * 0.16), 0, 1);
+      curMouth.openness = expLerp(
+        curMouth.openness,
+        targetMouth.openness,
+        dt,
+        targetMouth.openness > curMouth.openness ? 18 : 44,
+      );
+      if (targetMouth.openness === 0 && curMouth.openness < 0.01) curMouth.openness = 0;
+      curMouth.width = expLerp(curMouth.width, targetMouth.width, dt, 34);
+      curMouth.pucker = expLerp(curMouth.pucker, targetPucker, dt, 38);
+      curMouth.teeth = expLerp(curMouth.teeth, targetTeeth, dt, 40);
+      curMouth.jawDrop = expLerp(curMouth.jawDrop, targetJaw, dt, targetJaw > curMouth.jawDrop ? 20 : 48);
 
       // 2. Real-time Automatic Emotion & Vocal Prosody Micro-Expressions (zero manual selection!)
       // Automatically blends live microphone vocal prosody with conversation sentiment
@@ -1691,32 +1503,24 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         : (p.emotionIntensity ?? 0.72);
 
       const emoTargets = resolveEmotionTargets(activeEmoName, activeEmoIntensity, p.phase);
-      const userInputLvl = p.inputLevelSource?.() ?? 0;
-      // Muse Active-Listening Engagement: subtle attentive brow lift, warm listening smile & engaged lean while user speaks!
-      const listenEngage =
-        p.phase === 'listening' && !effectivelySpeaking
-          ? clamp((userInputLvl - 0.05) * 3.2, 0, 1)
-          : 0;
-      const speechAccent = effectivelySpeaking
-        ? clamp((curMorph.jawOpen - 0.24) * 0.62 + curMorph.onset * 0.28, 0, 0.52)
-        : listenEngage * 0.24;
+      const speechAccent = effectivelySpeaking ? clamp((curMouth.openness - 0.28) * 0.72, 0, 0.44) : 0;
       // Dynamic breathing rhythm modulation on 撒娇 tilt so she sways gently like a living person!
       const coySwayBoost = emoTargets.pout > 0.35 ? Math.sin(t * 1.25 + seedA) * 2.2 * emoTargets.pout : 0;
 
-      curSmile = expLerp(curSmile, clamp(emoTargets.smile + listenEngage * 0.16, -0.25, 1), dt, 220);
+      curSmile = expLerp(curSmile, emoTargets.smile, dt, 240);
       curPout = expLerp(curPout, emoTargets.pout, dt, 260);
-      curBrowL = expLerp(curBrowL, clamp(emoTargets.browLiftL + speechAccent, -0.5, 1.18), dt, 165);
-      curBrowR = expLerp(curBrowR, clamp(emoTargets.browLiftR + speechAccent, -0.5, 1.18), dt, 165);
+      curBrowL = expLerp(curBrowL, clamp(emoTargets.browLiftL + speechAccent, -0.5, 1.15), dt, 210);
+      curBrowR = expLerp(curBrowR, clamp(emoTargets.browLiftR + speechAccent, -0.5, 1.15), dt, 210);
       curFurrow = expLerp(curFurrow, emoTargets.browFurrow, dt, 250);
-      curSquint = expLerp(curSquint, clamp(emoTargets.cheekSquint + listenEngage * 0.14, 0, 1), dt, 240);
+      curSquint = expLerp(curSquint, emoTargets.cheekSquint, dt, 240);
       curBlush = expLerp(curBlush, emoTargets.blush, dt, 320);
-      curSparkle = expLerp(curSparkle, clamp(emoTargets.sparkle + listenEngage * 0.2, 0, 1), dt, 260);
-      curTiltBias = expLerp(curTiltBias, emoTargets.tiltBias + coySwayBoost + listenEngage * 1.4, dt, 400);
-      curPitchBias = expLerp(curPitchBias, emoTargets.pitchBias + listenEngage * 0.12, dt, 380);
+      curSparkle = expLerp(curSparkle, emoTargets.sparkle, dt, 280);
+      curTiltBias = expLerp(curTiltBias, emoTargets.tiltBias + coySwayBoost, dt, 440);
+      curPitchBias = expLerp(curPitchBias, emoTargets.pitchBias, dt, 400);
       curGazeBiasY = expLerp(curGazeBiasY, emoTargets.gazeBiasY, dt, 320);
 
-      // 3. Natural Organic Blinking + Cute Playful/撒娇 One-Eye Wink (Muse-style 3D skin-matched eyelids!)
-      const useMeshBlink = !blinkLoaded || effectiveBlinkSrc === effectiveNeutralSrc || rig.mouthStyle === 'photo';
+      // 3. Natural Organic Blinking + Cute Playful/撒娇 One-Eye Wink
+      const useMeshBlink = !blinkLoaded || rig.mouthStyle === 'photo';
       let blinkWeight = 0;
       if (blinkPhase === 'open') {
         blinkWeight = 0;
@@ -1783,21 +1587,18 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       curGazeX = expLerp(curGazeX, gazeTargetX, dt, 180);
       curGazeY = expLerp(curGazeY, clamp(gazeTargetY + curGazeBiasY, -1, 1), dt, 180);
 
-      // 5. Reactive Micro-Nods (Muse active listening nods + syllable-onset speaking emphasis!)
-      if (!reducedMotion) {
-        if (p.phase === 'listening' && userInputLvl > 0.12 && ts - lastNodAt > 1150) {
-          nodVelocity += 2.05;
+      // 5. Reactive Micro-Nods
+      const userInputLvl = p.inputLevelSource?.() ?? 0;
+      if (!reducedMotion && !p.deskMode) {
+        if (p.phase === 'listening' && userInputLvl > 0.14 && ts - lastNodAt > 1400) {
+          nodVelocity += 1.95;
           lastNodAt = ts;
-        } else if (
-          effectivelySpeaking &&
-          (curMorph.onset > 0.38 || curMorph.jawOpen - prevOpen > 0.20) &&
-          ts - lastNodAt > 460
-        ) {
-          nodVelocity += (1.35 + curMorph.onset * 0.75) * emoTargets.energy;
+        } else if (p.speaking && curMouth.openness - prevOpen > 0.22 && ts - lastNodAt > 580) {
+          nodVelocity += 1.5 * emoTargets.energy;
           lastNodAt = ts;
         }
       }
-      prevOpen = curMorph.jawOpen;
+      prevOpen = curMouth.openness;
       const dtSec = dt / 1000;
       const springForce = -42 * nodImpulse - 11.5 * nodVelocity;
       nodVelocity += springForce * dtSec;
@@ -1858,14 +1659,9 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         blinkL,
         blinkR,
         useMeshBlink,
-        mouthOpen: curMorph.jawOpen,
+        mouthOpen: curMouth.openness,
         mouthWidth: curMouth.width,
-        mouthFunnel: curMorph.mouthFunnel,
-        mouthPucker: curMorph.mouthPucker,
-        mouthStretch: curMorph.mouthStretch,
-        mouthClose: curMorph.mouthClose,
-        mouthUpperUp: curMorph.mouthUpperUp,
-        cheekPuff: curMorph.cheekPuff,
+        mouthPucker: curMouth.pucker,
         jawDrop: curMouth.jawDrop,
       };
 
@@ -1989,7 +1785,6 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           headRollRad,
           blinkL,
           curSmile,
-          rig.mouthStyle === 'photo',
         );
         drawPhotorealisticEyelid(
           ctx,
@@ -2002,7 +1797,6 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           headRollRad,
           blinkR,
           curSmile,
-          rig.mouthStyle === 'photo',
         );
       }
 
@@ -2084,8 +1878,9 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           toCanvasY(mV),
           unitScale,
           headRollRad,
-          curMorph,
+          curMouth.openness,
           curMouth.width,
+          curMouth.pucker,
           curSmile,
           curPout,
           minPatchYCanvas,

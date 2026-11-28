@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CompanionEdition } from './companionEditions.ts';
+import { getDailyLook, type CompanionEdition } from './companionEditions.ts';
 import type { LiveWeatherInfo } from '../../agent/uiStateManager.ts';
 
 // 伴侣生活系统：按时间作息（吃饭/学习/睡觉）、按天气与日期换装。
@@ -45,6 +45,13 @@ export function getDayOfYear(date = new Date()): number {
 }
 
 export function getDailyOutfitIndex(edition: CompanionEdition, date = new Date(), outfitCount?: number): number {
+  // 五图轮换（2026-11-28）：当日形象由种子随机决定，这里必须与 applyDailyLook
+  // 选同一张，否则单图覆盖与分层帧不是同一个人（重影/双影）。
+  if (edition.looks?.length) {
+    const look = getDailyLook(edition, date);
+    const idx = look ? edition.looks.findIndex((l) => l.key === look.key) : 0;
+    return Math.max(0, idx);
+  }
   const count = Math.max(1, outfitCount ?? edition.outfitLoaders?.length ?? edition.outfits?.length ?? 1);
   return getDayOfYear(date) % count;
 }
@@ -97,6 +104,13 @@ export function resolveOutfit(
   const outfits = loadedOutfits?.length ? loadedOutfits : (edition.outfits?.length ? edition.outfits : [edition.avatarSrc]);
   const dailyIndex = getDailyOutfitIndex(edition, date, outfits.length);
   const dailySrc = outfits[dailyIndex];
+  if (edition.looks?.length) {
+    // 五图轮换：每张图都有完整眨眼/口型帧，当日图就是基准套（分层动画照常）；
+    // 吃饭/睡觉/雨/冷不再切旧变体图，一律用当日形象，不再出现旧图。
+    if (activity === 'sleep') return { key: 'sleep', src: dailySrc, dailyIndex, isBaseOutfit: true };
+    if (isEatingActivity(activity)) return { key: 'eating', src: dailySrc, dailyIndex, isBaseOutfit: true };
+    return { key: 'base', src: dailySrc, dailyIndex, isBaseOutfit: true };
+  }
   if (activity === 'sleep') return { key: 'sleep', src: null, dailyIndex, isBaseOutfit: false };
   if (isEatingActivity(activity)) return { key: 'eating', src: null, dailyIndex, isBaseOutfit: false };
   const kind = weather?.mappedWeather;
@@ -122,16 +136,8 @@ export function activityLabel(activity: CompanionActivity, isZh: boolean): strin
 
 // 吃饭/睡觉作息变体仍懒加载（只有定制款有）；日常十套与雨/冷套已在 edition.outfits 里
 type VariantLoader = () => Promise<{ default: string }>;
-const VARIANT_LOADERS: Record<string, Partial<Record<Exclude<CompanionOutfitKey, 'base'>, VariantLoader>>> = {
-  xiaoxiao: {
-    eating: () => Promise.resolve({ default: '/companions/xiaoxiao-eating.png' }),
-    sleep: () => Promise.resolve({ default: '/companions/xiaoxiao-sleep.png' }),
-  },
-  chengcheng: {
-    eating: () => Promise.resolve({ default: '/companions/chengcheng-eating.png' }),
-    sleep: () => Promise.resolve({ default: '/companions/chengcheng-sleep.png' }),
-  },
-};
+// 五图轮换后吃饭/睡觉一律用当日形象（见 resolveOutfit），旧变体图不再加载。
+const VARIANT_LOADERS: Record<string, Partial<Record<Exclude<CompanionOutfitKey, 'base'>, VariantLoader>>> = {};
 
 const variantCache = new Map<string, string>();
 
