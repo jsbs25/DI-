@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CompanionEdition } from './companionEditions.ts';
+import type { CompanionEdition, TeethMeshRig } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
 import { levelMouthParams, visemeFrameWeights, visemeMouthParams, type MouthParams, type VisemeFrameWeights, type VisemeState } from './visemeMotion.ts';
@@ -47,6 +47,8 @@ interface CompanionAvatarProps {
   prosodyEmotionSource?: () => { emotion: string; intensity: number } | null;
   // 强制启用实时活体人像引擎（AI 中心与语言中心实时对话始终保持活体微表情与实时口型，不退回静态贴纸）
   livePortrait?: boolean;
+  // 3D 口腔牙齿网格与骨骼绑定配置（说话动画时清晰可见）
+  teethRig?: TeethMeshRig;
 }
 
 type FaceFrame = 'neutral' | 'blink' | 'talk' | 'talkSmall' | 'talkWide' | 'talkRound' | 'talkFlat' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
@@ -75,6 +77,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   inputLevelSource,
   prosodyEmotionSource,
   livePortrait = false,
+  teethRig,
 }) => {
   const mouthLevelRef = useRef(0);
   mouthLevelRef.current = mouthLevel ?? 0;
@@ -660,6 +663,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               lipSyncSource={effectiveLipSyncSource}
               inputLevelSource={inputLevelSource}
               prosodyEmotionSource={prosodyEmotionSource}
+              teethRig={teethRig ?? activeFaceRig.teethRig}
               onError={() => setImgFailed(true)}
             />
           </span>

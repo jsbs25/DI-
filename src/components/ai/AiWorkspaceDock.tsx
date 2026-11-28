@@ -5,6 +5,7 @@ import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   Code2,
   Copy,
@@ -16,20 +17,30 @@ import {
   FileText,
   FolderOpen,
   Globe,
+  GraduationCap,
   Home,
+  Languages,
   Laptop,
   ListChecks,
   Loader2,
+  Lock,
   Maximize2,
   Minimize2,
+  Monitor,
   Play,
+  Plus,
   RefreshCw,
   Save,
   Search,
+  Smartphone,
   Sparkles,
+  Star,
   Terminal,
   Trash2,
+  Video,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
 export type WorkspaceTab = 'browser' | 'computer' | 'tasks';
@@ -128,30 +139,9 @@ interface YtVideoItem {
   embedUrl?: string;
 }
 
-const BLOCKED_EMBED_HOSTS = [
-  'youtube.com',
-  'youtu.be',
-  'facebook.com',
-  'instagram.com',
-  'x.com',
-  'twitter.com',
-  'tiktok.com',
-  'netflix.com',
-  'twitch.tv',
-  'reddit.com',
-  'linkedin.com',
-];
-
-const isBlockedEmbedHost = (raw: string): boolean => {
-  try {
-    const host = new URL(raw).hostname.replace(/^www\.|^m\./, '');
-    // 谷歌不再直接判死刑：搜索页在 AIHub 已转站内搜索，其余谷歌页面先走服务端代理试打开，
-    // 真被挡时代理会回中文分类说明页 + 读页兜底，不再一上来就只给读页面板。
-    return BLOCKED_EMBED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
-  } catch {
-    return false;
-  }
-};
+// 顶级三层代理引擎（server/browserProxy.ts）已支持绝大多数站点原网页渲染 + 自动降级阅读模式，
+// 不再提前写死封杀列表；所有非官方嵌入视频页都直走 /api/browser/page。
+const isBlockedEmbedHost = (_raw: string): boolean => false;
 
 export interface WorkspaceSearchResult {
   title: string;
@@ -203,16 +193,84 @@ interface AiWorkspaceDockProps {
   compact?: boolean;
 }
 
-const QUICK_SITES = [
-  { label: 'Wikipedia', descZh: '全球百科词条', descEn: 'Free encyclopedia', url: 'https://zh.wikipedia.org' },
-  { label: 'GitHub', descZh: '代码仓库与开源项目', descEn: 'Open source code', url: 'https://github.com' },
-  { label: 'MDN Docs', descZh: 'Web 开发权威文档', descEn: 'Web platform docs', url: 'https://developer.mozilla.org' },
-  { label: 'arXiv', descZh: '前沿科研论文预印本', descEn: 'Scientific preprints', url: 'https://arxiv.org' },
-  { label: 'Bing', descZh: '必应实时网页搜索', descEn: 'Web search engine', url: 'https://www.bing.com' },
-  { label: '百度', descZh: '中文资讯与百科检索', descEn: 'Chinese search', url: 'https://www.baidu.com' },
-  { label: '知乎', descZh: '深度问答与专题讨论', descEn: 'Q&A community', url: 'https://www.zhihu.com' },
-  { label: 'Hacker News', descZh: '全球科技热点讨论', descEn: 'Tech community', url: 'https://news.ycombinator.com' },
+interface QuickSiteGroup {
+  groupZh: string;
+  groupEn: string;
+  items: Array<{ label: string; descZh: string; descEn: string; url: string }>;
+}
+
+const QUICK_SITE_GROUPS: QuickSiteGroup[] = [
+  {
+    groupZh: '常用与影音',
+    groupEn: 'Popular & Video',
+    items: [
+      { label: '视频热播', descZh: '站内直播 + AI 语音控播', descEn: 'Watch & voice control', url: 'https://www.youtube.com/results?search_query=%E7%83%AD%E9%97%A8%E7%A7%91%E6%8A%80%E4%BA%BA%E6%96%87&eo_platform=auto' },
+      { label: '哔哩哔哩', descZh: 'B站视频搜索与直播', descEn: 'Bilibili video search', url: 'https://search.bilibili.com/all?keyword=%E7%A7%91%E6%99%AE%E7%BA%AA%E5%BD%95%E7%89%87' },
+      { label: '必应 Bing', descZh: '全网实时检索入口', descEn: 'Bing web search', url: 'https://www.bing.com' },
+      { label: '百度', descZh: '中文资讯与百科检索', descEn: 'Baidu search', url: 'https://www.baidu.com' },
+    ],
+  },
+  {
+    groupZh: '学习与开发',
+    groupEn: 'Study & Dev',
+    items: [
+      { label: 'Wikipedia', descZh: '全球开放百科全书', descEn: 'Free encyclopedia', url: 'https://zh.wikipedia.org' },
+      { label: 'GitHub', descZh: '代码仓库与开源项目', descEn: 'Open source code', url: 'https://github.com' },
+      { label: 'MDN Docs', descZh: 'Web 开发权威文档', descEn: 'Web platform docs', url: 'https://developer.mozilla.org/zh-CN/' },
+      { label: 'arXiv', descZh: '前沿学术论文预印本', descEn: 'Scientific preprints', url: 'https://arxiv.org' },
+    ],
+  },
+  {
+    groupZh: '资讯与社区',
+    groupEn: 'News & Community',
+    items: [
+      { label: '知乎', descZh: '深度问答与专题讨论', descEn: 'Q&A community', url: 'https://www.zhihu.com' },
+      { label: 'Reddit', descZh: '全球社区讨论与资讯', descEn: 'Global communities', url: 'https://www.reddit.com' },
+      { label: 'Hacker News', descZh: '全球科技热点讨论', descEn: 'Tech community', url: 'https://news.ycombinator.com' },
+      { label: 'BBC News', descZh: '国际新闻与专题报道', descEn: 'World news', url: 'https://www.bbc.com' },
+    ],
+  },
 ];
+
+interface BrowserTabItem {
+  id: string;
+  url: string;
+  title: string;
+  uaMode: 'desktop' | 'mobile';
+  viewMode: 'live' | 'reader';
+  zoom: number;
+  readerFallback?: boolean;
+}
+
+interface BrowserBookmark {
+  url: string;
+  title: string;
+}
+
+const BOOKMARKS_STORAGE_KEY = 'eo-ai-browser-bookmarks-v1';
+
+function loadBrowserBookmarks(): BrowserBookmark[] {
+  try {
+    const raw = localStorage.getItem(BOOKMARKS_STORAGE_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x) => x && typeof x.url === 'string' && /^https?:\/\//i.test(x.url))
+      .slice(0, 24)
+      .map((x) => ({ url: x.url, title: String(x.title || x.url).slice(0, 48) }));
+  } catch {
+    return [];
+  }
+}
+
+function shortHostLabel(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return rawUrl.slice(0, 24);
+  }
+}
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes || 0))} B`;
@@ -326,25 +384,186 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const loadTimeoutRef = useRef(0);
   const autoReadRef = useRef('');
 
+  // Flagship multi-tab, view mode, UA mode, zoom, bookmarks, and Homework Submitter state
+  const [browserTabs, setBrowserTabs] = useState<BrowserTabItem[]>([
+    { id: 'tab-1', url: browserUrl || '', title: browserUrl ? shortHostLabel(browserUrl) : '', uaMode: 'desktop', viewMode: 'live', zoom: 1 },
+  ]);
+  const [activeBrowserTabId, setActiveBrowserTabId] = useState<string>('tab-1');
+  const activeBrowserTab = useMemo(
+    () => browserTabs.find((t) => t.id === activeBrowserTabId) || browserTabs[0],
+    [browserTabs, activeBrowserTabId]
+  );
+  const [bookmarks, setBookmarks] = useState<BrowserBookmark[]>(() => loadBrowserBookmarks());
+  const [copiedBrowserUrl, setCopiedBrowserUrl] = useState(false);
+  const [startSearchMode, setStartSearchMode] = useState<'web' | 'video' | 'url'>('web');
+  const [startSearchInput, setStartSearchInput] = useState('');
+
+  // Built-in Homework Submitter Drawer
+  const [showHomeworkDrawer, setShowHomeworkDrawer] = useState(false);
+  const [hwUrl, setHwUrl] = useState('');
+  const [hwTitle, setHwTitle] = useState('');
+  const [hwContent, setHwContent] = useState('');
+  const [hwFile, setHwFile] = useState('');
+  const [hwStudentName, setHwStudentName] = useState('');
+  const [hwStudentId, setHwStudentId] = useState('');
+
+  // Sync external browserUrl changes into the active tab & pre-fill homework portal URL
+  useEffect(() => {
+    setBrowserTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeBrowserTabId
+          ? {
+              ...t,
+              url: browserUrl,
+              title: browserUrl ? (t.url === browserUrl && t.title ? t.title : shortHostLabel(browserUrl)) : '',
+              readerFallback: t.url === browserUrl ? t.readerFallback : false,
+            }
+          : t
+      )
+    );
+    if (browserUrl && /^https?:\/\//i.test(browserUrl) && !getYouTubeEmbedUrl(browserUrl) && !getBilibiliEmbedUrl(browserUrl) && getVideoSearchIntent(browserUrl) === null) {
+      setHwUrl((prev) => prev || browserUrl);
+    }
+  }, [browserUrl, activeBrowserTabId]);
+
+  useEffect(() => {
+    const onOpenHw = () => {
+      if (browserUrl && /^https?:\/\//i.test(browserUrl)) setHwUrl(browserUrl);
+      setShowHomeworkDrawer(true);
+    };
+    window.addEventListener('one-ai-open-homework-helper', onOpenHw);
+    return () => window.removeEventListener('one-ai-open-homework-helper', onOpenHw);
+  }, [browserUrl]);
+
+  const updateActiveTab = useCallback(
+    (patch: Partial<BrowserTabItem>) => {
+      setBrowserTabs((prev) => prev.map((t) => (t.id === activeBrowserTabId ? { ...t, ...patch } : t)));
+    },
+    [activeBrowserTabId]
+  );
+
+  const handleOpenNewBrowserTab = useCallback(() => {
+    const id = `tab-${Date.now().toString(36)}`;
+    setBrowserTabs((prev) => [
+      ...prev.slice(-7),
+      { id, url: '', title: '', uaMode: 'desktop', viewMode: 'live', zoom: 1 },
+    ]);
+    setActiveBrowserTabId(id);
+    onBrowserHome();
+  }, [onBrowserHome]);
+
+  const handleSwitchBrowserTab = useCallback(
+    (tab: BrowserTabItem) => {
+      setActiveBrowserTabId(tab.id);
+      if (tab.url) {
+        if (tab.url !== browserUrl) onNavigateBrowser(tab.url);
+      } else {
+        onBrowserHome();
+      }
+    },
+    [browserUrl, onNavigateBrowser, onBrowserHome]
+  );
+
+  const handleCloseBrowserTab = useCallback(
+    (tabId: string) => {
+      setBrowserTabs((prev) => {
+        if (prev.length <= 1) {
+          onBrowserHome();
+          return [{ id: 'tab-1', url: '', title: '', uaMode: 'desktop', viewMode: 'live', zoom: 1 }];
+        }
+        const idx = prev.findIndex((t) => t.id === tabId);
+        const next = prev.filter((t) => t.id !== tabId);
+        if (tabId === activeBrowserTabId) {
+          const fallback = next[Math.max(0, idx - 1)] || next[0];
+          setActiveBrowserTabId(fallback.id);
+          if (fallback.url) onNavigateBrowser(fallback.url);
+          else onBrowserHome();
+        }
+        return next;
+      });
+    },
+    [activeBrowserTabId, onBrowserHome, onNavigateBrowser]
+  );
+
+  const isCurrentBookmarked = useMemo(
+    () => Boolean(browserUrl && bookmarks.some((b) => b.url === browserUrl)),
+    [browserUrl, bookmarks]
+  );
+
+  const toggleBookmarkCurrent = useCallback(() => {
+    if (!browserUrl || !/^https?:\/\//i.test(browserUrl)) return;
+    setBookmarks((prev) => {
+      const exists = prev.some((b) => b.url === browserUrl);
+      const next = exists
+        ? prev.filter((b) => b.url !== browserUrl)
+        : [{ url: browserUrl, title: activeBrowserTab?.title || shortHostLabel(browserUrl) }, ...prev].slice(0, 24);
+      try {
+        localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [browserUrl, activeBrowserTab?.title]);
+
+  const handleTranslateCurrentPage = useCallback(() => {
+    if (!browserUrl) return;
+    onAskAi(
+      isZh
+        ? `请使用 web_research 读取这个网页并将其核心内容自然流畅地翻译成中文：${browserUrl}`
+        : `Read this webpage with web_research and translate its key content clearly into English: ${browserUrl}`,
+      'translate',
+      isZh ? `翻译当前网页：${activeBrowserTab?.title || shortHostLabel(browserUrl)}` : `Translate page: ${browserUrl}`
+    );
+  }, [browserUrl, isZh, onAskAi, activeBrowserTab?.title]);
+
+  const handleRunHomeworkHelper = useCallback(
+    (mode: 'inspect' | 'submit') => {
+      const targetUrl = (hwUrl.trim() || browserUrl || '').trim();
+      if (mode === 'inspect') {
+        if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return;
+        const prompt = isZh
+          ? `请调用 submit_homework 工具检查这个作业网页的表单字段（mode="inspect"，url="${targetUrl}"），告诉我页面上有哪些需要填写的字段或文件上传框，先不要提交。`
+          : `Call submit_homework with mode="inspect" and url="${targetUrl}" to inspect the assignment form fields without submitting.`;
+        onAskAi(prompt, 'deep', isZh ? `检查作业页面表单：${shortHostLabel(targetUrl)}` : `Inspect homework form: ${shortHostLabel(targetUrl)}`);
+        setShowHomeworkDrawer(false);
+        return;
+      }
+      const title = hwTitle.trim() || (hwFile ? hwFile.replace(/\.[^.]+$/, '') : '课程作业');
+      const parts: string[] = [
+        `请调用 submit_homework 工具帮我处理这份作业：`,
+        targetUrl ? `- 作业提交网址 url: ${targetUrl}` : `- 暂未填网址，先用 mode="draft" 保存成工作区文件`,
+        `- 作业标题 title: ${title}`,
+        hwStudentName.trim() ? `- 学生姓名 studentName: ${hwStudentName.trim()}` : '',
+        hwStudentId.trim() ? `- 学号 studentId: ${hwStudentId.trim()}` : '',
+        hwFile ? `- 附带小电脑工作区文件 workspaceFile: ${hwFile}` : '',
+        hwContent.trim() ? `- 作业正文 content:\n${hwContent.trim()}` : '',
+        targetUrl ? `- mode: "submit"（外部提交前先经我确认）` : `- mode: "draft"`,
+      ].filter(Boolean);
+      onAskAi(
+        parts.join('\n'),
+        'deep',
+        targetUrl
+          ? isZh ? `提交作业「${title}」到 ${shortHostLabel(targetUrl)}` : `Submit homework "${title}"`
+          : isZh ? `保存作业草稿「${title}」到小电脑` : `Save homework draft "${title}"`
+      );
+      setShowHomeworkDrawer(false);
+    },
+    [hwUrl, browserUrl, hwTitle, hwContent, hwFile, hwStudentName, hwStudentId, isZh, onAskAi]
+  );
+
   useEffect(() => {
     if (browserUrl) setIframeLoading(true);
     setShowBlankHint(false);
     window.clearTimeout(blankHintTimerRef.current);
     window.clearTimeout(loadTimeoutRef.current);
-    // 死页面兜底：普通网页 12 秒还没加载完（多半被对方限制/代理拿不到内容），
-    // 自动切 AI 读页把内容显示出来，不许只剩空白页没下文。每个地址只自动触发一次。
-    if (browserUrl && !getYouTubeEmbedUrl(browserUrl) && getYouTubeSearchQuery(browserUrl) === null && !isBlockedEmbedHost(browserUrl)) {
-      const target = browserUrl;
+    // 兜底：若页面超过 12 秒仍未触发 onLoad，自动提示切换「阅读模式」或「重新加载」
+    if (browserUrl && !getYouTubeEmbedUrl(browserUrl) && !getBilibiliEmbedUrl(browserUrl) && getVideoSearchIntent(browserUrl) === null) {
       loadTimeoutRef.current = window.setTimeout(() => {
-        if (autoReadRef.current !== target) {
-          autoReadRef.current = target;
-          setShowBlankHint(true);
-          void summarizeRef.current();
-        }
+        setShowBlankHint(true);
+        setIframeLoading(false);
       }, 12000);
     }
     return () => window.clearTimeout(loadTimeoutRef.current);
-  }, [browserUrl, iframeReloadKey]);
+  }, [browserUrl, iframeReloadKey, activeBrowserTab?.viewMode, activeBrowserTab?.uaMode]);
 
   const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
   const ytEmbedUrlRef = useRef<string | null>(null);
@@ -1079,7 +1298,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     };
   }, [activeFileName, fileRefreshTick, profileKey]);
 
-  // 代理失败说明页里的按钮（让 AI 读 / 回主页）通过 postMessage 回到这里执行
+  // 代理页面与内置浏览器的双向通信：标题同步、站内点击链接同步地址栏、AI 读页、回主页
+  const latestBrowserUrlRef = useRef(browserUrl);
+  latestBrowserUrlRef.current = browserUrl;
   useEffect(() => {
     const onProxyMessage = (ev: MessageEvent) => {
       const payload = ev.data;
@@ -1088,12 +1309,38 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         void summarizeRef.current();
       } else if (payload.type === 'one-ai-browser-home') {
         onBrowserHome();
+      } else if (payload.type === 'one-ai-browser-meta') {
+        const title = typeof payload.title === 'string' ? payload.title.trim().slice(0, 80) : '';
+        const navUrl = typeof payload.url === 'string' && /^https?:\/\//i.test(payload.url) ? payload.url : '';
+        const isReaderFallback = payload.mode === 'reader-fallback';
+        setIframeLoading(false);
+        setShowBlankHint(false);
+        setBrowserTabs((prev) =>
+          prev.map((t) =>
+            t.id === activeBrowserTabId
+              ? {
+                  ...t,
+                  title: title || t.title || (navUrl ? shortHostLabel(navUrl) : ''),
+                  readerFallback: isReaderFallback,
+                }
+              : t
+          )
+        );
+        if (navUrl && navUrl !== latestBrowserUrlRef.current) {
+          setAddressInput(navUrl);
+        }
+      } else if (payload.type === 'one-ai-browser-nav') {
+        const navUrl = typeof payload.url === 'string' ? payload.url.trim() : '';
+        if (/^https?:\/\//i.test(navUrl) && navUrl !== latestBrowserUrlRef.current) {
+          setAddressInput(navUrl);
+          onNavigateBrowser(navUrl);
+        }
       }
     };
     window.addEventListener('message', onProxyMessage);
     return () => window.removeEventListener('message', onProxyMessage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activeBrowserTabId]);
 
   // Listen for sandboxed JS execution output
   useEffect(() => {
@@ -1407,13 +1654,62 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       {/* TAB 1: MINI BROWSER（小框模式强制显示浏览器视口） */}
       {(activeTab === 'browser' || compact) && (
         <div className="flex min-h-0 flex-1 flex-col">
-          {/* Browser Toolbar */}
-          <div className={`${compact ? 'hidden' : 'flex'} shrink-0 items-center gap-1.5 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 px-2.5 py-2`}>
+          {/* Multi-Tab Strip */}
+          {!compact && (
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2 pt-1.5 pb-1 [scrollbar-width:none]">
+              {browserTabs.map((tab) => {
+                const isActive = tab.id === activeBrowserTabId;
+                const tabTitle = tab.title || (tab.url ? shortHostLabel(tab.url) : isZh ? '新标签页' : 'New Tab');
+                return (
+                  <div
+                    key={tab.id}
+                    className={`group flex max-w-[170px] shrink-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-[11px] transition-colors ${
+                      isActive
+                        ? 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] font-medium text-[var(--color-one-text)]'
+                        : 'border-transparent bg-transparent text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)]/70'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchBrowserTab(tab)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
+                      title={tab.url || tabTitle}
+                    >
+                      <Globe className="h-3 w-3 shrink-0 opacity-65" />
+                      <span className="truncate">{tabTitle}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCloseBrowserTab(tab.id);
+                      }}
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-black/10 opacity-60 hover:opacity-100 cursor-pointer"
+                      title={isZh ? '关闭标签页' : 'Close tab'}
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={handleOpenNewBrowserTab}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                title={isZh ? '新建标签页' : 'New tab'}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Flagship Precision Omnibox Toolbar */}
+          <div className={`${compact ? 'hidden' : 'flex'} relative shrink-0 items-center gap-1 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-1.5`}>
             <button
               type="button"
               onClick={onBrowserBack}
               disabled={!canBack}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] disabled:opacity-30 cursor-pointer"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] disabled:opacity-30 cursor-pointer"
               title={isZh ? '后退' : 'Back'}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -1422,7 +1718,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
               type="button"
               onClick={onBrowserForward}
               disabled={!canForward}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] disabled:opacity-30 cursor-pointer"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] disabled:opacity-30 cursor-pointer"
               title={isZh ? '前进' : 'Forward'}
             >
               <ArrowRight className="h-3.5 w-3.5" />
@@ -1430,16 +1726,16 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
             <button
               type="button"
               onClick={() => (browserUrl ? setIframeReloadKey((k) => k + 1) : onBrowserHome())}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
               title={isZh ? '刷新' : 'Reload'}
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className={`h-3.5 w-3.5 ${iframeLoading ? 'animate-spin text-[var(--color-one-accent)]' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onBrowserHome}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
-              title={isZh ? '小浏览器主页' : 'Browser home'}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+              title={isZh ? '浏览器主页' : 'Browser home'}
             >
               <Home className="h-3.5 w-3.5" />
             </button>
@@ -1449,42 +1745,265 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 e.preventDefault();
                 if (addressInput.trim()) onNavigateBrowser(addressInput.trim());
               }}
-              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1 focus-within:border-[var(--color-one-accent)]"
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2.5 py-1 focus-within:border-[var(--color-one-accent)] focus-within:bg-[var(--color-one-surface)]"
             >
-              <Search className="h-3.5 w-3.5 shrink-0 text-[var(--color-one-text-dim)]" />
+              {browserUrl && /^https:\/\//i.test(browserUrl) ? (
+                <Lock className="h-3 w-3 shrink-0 text-emerald-600" />
+              ) : (
+                <Search className="h-3.5 w-3.5 shrink-0 text-[var(--color-one-text-dim)]" />
+              )}
               <input
                 type="text"
                 value={addressInput}
                 onChange={(e) => setAddressInput(e.target.value)}
-                placeholder={isZh ? '输入网址或搜索关键词…' : 'Enter URL or search web…'}
+                onFocus={(e) => e.currentTarget.select()}
+                placeholder={isZh ? '输入任意网址、搜网页或搜视频…' : 'Enter any URL or search…'}
                 className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
               />
+              {addressInput && (
+                <button
+                  type="button"
+                  onClick={() => setAddressInput('')}
+                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)] cursor-pointer"
+                  title={isZh ? '清空' : 'Clear'}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {browserUrl && (
+                <button
+                  type="button"
+                  onClick={toggleBookmarkCurrent}
+                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded cursor-pointer ${
+                    isCurrentBookmarked ? 'text-amber-500' : 'text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]'
+                  }`}
+                  title={isCurrentBookmarked ? (isZh ? '取消收藏' : 'Remove bookmark') : (isZh ? '收藏此页' : 'Bookmark page')}
+                >
+                  <Star className={`h-3.5 w-3.5 ${isCurrentBookmarked ? 'fill-current' : ''}`} />
+                </button>
+              )}
             </form>
 
+            <button
+              type="button"
+              onClick={() => {
+                if (!showHomeworkDrawer && browserUrl && /^https?:\/\//i.test(browserUrl)) setHwUrl(browserUrl);
+                setShowHomeworkDrawer((v) => !v);
+              }}
+              className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                showHomeworkDrawer
+                  ? 'bg-emerald-600 text-white'
+                  : 'border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-emerald-500/50 hover:text-emerald-700'
+              }`}
+              title={isZh ? '作业检查、建档与一键提交助手' : 'Homework inspect & submit helper'}
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span>{isZh ? '交作业' : 'Homework'}</span>
+            </button>
+
             {browserUrl && (
-              <>
+              <a
+                href={browserUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]"
+                title={isZh ? '在系统浏览器新标签打开' : 'Open externally'}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+
+            {/* Slim top loading bar */}
+            {iframeLoading && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-transparent">
+                <div className="h-full w-2/5 animate-pulse bg-[var(--color-one-accent)]" />
+              </div>
+            )}
+          </div>
+
+          {/* Secondary Power Strip for Active Webpages: Live/Reader, Desktop/Mobile, Zoom, AI Read, AI Translate, Copy */}
+          {!compact && browserUrl && !ytEmbedUrl && !biliEmbedUrl && ytSearchQuery === null && (
+            <div className="flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 px-2.5 py-1 text-[11px] [scrollbar-width:none]">
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => updateActiveTab({ viewMode: activeBrowserTab?.viewMode === 'reader' ? 'live' : 'reader' })}
+                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
+                    activeBrowserTab?.viewMode === 'reader'
+                      ? 'bg-[var(--color-one-accent)] text-white'
+                      : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'
+                  }`}
+                  title={isZh ? '切换原网页 / 杂志级纯净阅读模式' : 'Toggle Live / Reader view'}
+                >
+                  <BookOpen className="h-3 w-3" />
+                  <span>{activeBrowserTab?.viewMode === 'reader' ? (isZh ? '阅读中' : 'Reader') : (isZh ? '阅读模式' : 'Reader')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateActiveTab({ uaMode: activeBrowserTab?.uaMode === 'mobile' ? 'desktop' : 'mobile' })}
+                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
+                    activeBrowserTab?.uaMode === 'mobile'
+                      ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
+                      : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'
+                  }`}
+                  title={isZh ? '切换桌面版 / 手机版站点视图（部分网站手机版打开更流畅）' : 'Switch Desktop / Mobile UA'}
+                >
+                  {activeBrowserTab?.uaMode === 'mobile' ? <Smartphone className="h-3 w-3" /> : <Monitor className="h-3 w-3" />}
+                  <span>{activeBrowserTab?.uaMode === 'mobile' ? (isZh ? '手机版' : 'Mobile') : (isZh ? '桌面版' : 'Desktop')}</span>
+                </button>
+                <div className="mx-0.5 flex items-center rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface)]">
+                  <button
+                    type="button"
+                    onClick={() => updateActiveTab({ zoom: Math.max(0.85, Number(((activeBrowserTab?.zoom || 1) - 0.1).toFixed(2))) })}
+                    className="inline-flex h-5 w-5 items-center justify-center text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+                    title={isZh ? '缩小' : 'Zoom out'}
+                  >
+                    <ZoomOut className="h-3 w-3" />
+                  </button>
+                  <span className="px-1 font-mono text-[10px] tabular-nums text-[var(--color-one-text-muted)]">
+                    {Math.round((activeBrowserTab?.zoom || 1) * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateActiveTab({ zoom: Math.min(1.25, Number(((activeBrowserTab?.zoom || 1) + 0.1).toFixed(2))) })}
+                    className="inline-flex h-5 w-5 items-center justify-center text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
+                    title={isZh ? '放大' : 'Zoom in'}
+                  >
+                    <ZoomIn className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => void handleSummarizeCurrentPage()}
                   disabled={readingPage}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-[var(--color-one-accent-soft)] px-2 text-[11px] font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer whitespace-nowrap"
-                  title={isZh ? '让 AI 读取并总结当前网页' : 'Ask AI to summarize this page'}
+                  className="inline-flex h-6 items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
+                  title={isZh ? '让 AI 读取并总结当前网页' : 'AI summarize page'}
                 >
                   {readingPage ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                   <span>{isZh ? 'AI 读页' : 'Read'}</span>
                 </button>
-                <a
-                  href={browserUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]"
-                  title={isZh ? '外部浏览器打开' : 'Open externally'}
+                <button
+                  type="button"
+                  onClick={handleTranslateCurrentPage}
+                  className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
+                  title={isZh ? '让 AI 翻译当前网页' : 'AI translate page'}
                 >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </>
-            )}
-          </div>
+                  <Languages className="h-3 w-3" />
+                  <span>{isZh ? '翻译' : 'Translate'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      void navigator.clipboard.writeText(browserUrl);
+                      setCopiedBrowserUrl(true);
+                      setTimeout(() => setCopiedBrowserUrl(false), 1600);
+                    } catch {}
+                  }}
+                  className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
+                  title={isZh ? '复制当前网址' : 'Copy URL'}
+                >
+                  {copiedBrowserUrl ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Built-in Homework Submitter Drawer */}
+          {!compact && showHomeworkDrawer && (
+            <div className="shrink-0 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3 text-xs">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-[var(--color-one-text)]">
+                  <GraduationCap className="h-4 w-4 text-emerald-600" />
+                  <span>{isZh ? 'AI 作业提交助手（先确认后提交）' : 'AI Homework Submitter'}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHomeworkDrawer(false)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={hwUrl}
+                  onChange={(e) => setHwUrl(e.target.value)}
+                  placeholder={isZh ? '作业提交网页地址（留空则先存草稿）' : 'Homework portal URL (optional)'}
+                  className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2.5 text-xs outline-none focus:border-emerald-500 sm:col-span-2"
+                />
+                <input
+                  type="text"
+                  value={hwTitle}
+                  onChange={(e) => setHwTitle(e.target.value)}
+                  placeholder={isZh ? '作业标题（如：第3次物理作业）' : 'Assignment title'}
+                  className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2.5 text-xs outline-none focus:border-emerald-500"
+                />
+                <select
+                  value={hwFile}
+                  onChange={(e) => setHwFile(e.target.value)}
+                  className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2 text-xs outline-none focus:border-emerald-500"
+                >
+                  <option value="">{isZh ? '附加小电脑文件（可选）' : 'Attach workspace file (optional)'}</option>
+                  {files.map((f) => (
+                    <option key={f.name} value={f.name}>
+                      {f.name} ({formatBytes(f.size)})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={hwStudentName}
+                  onChange={(e) => setHwStudentName(e.target.value)}
+                  placeholder={isZh ? '姓名（可选）' : 'Student name (optional)'}
+                  className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2.5 text-xs outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  value={hwStudentId}
+                  onChange={(e) => setHwStudentId(e.target.value)}
+                  placeholder={isZh ? '学号（可选）' : 'Student ID (optional)'}
+                  className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2.5 text-xs outline-none focus:border-emerald-500"
+                />
+                <textarea
+                  value={hwContent}
+                  onChange={(e) => setHwContent(e.target.value)}
+                  rows={3}
+                  placeholder={isZh ? '输入作业正文 / 答案内容（会自动同步保存一份到小电脑工作区）…' : 'Paste or write homework answer…'}
+                  className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] p-2 text-xs outline-none focus:border-emerald-500 sm:col-span-2"
+                />
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--color-one-text-muted)]">
+                  {isZh ? '自动保留表单安全字段、支持附件上传，真实外部提交前会弹确认卡。' : 'Preserves CSRF tokens & asks confirmation before submit.'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!hwUrl.trim() && !browserUrl}
+                    onClick={() => handleRunHomeworkHelper('inspect')}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 text-[11px] font-medium text-[var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] disabled:opacity-40 cursor-pointer"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>{isZh ? '检查网页表单' : 'Inspect Form'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hwContent.trim() && !hwFile}
+                    onClick={() => handleRunHomeworkHelper('submit')}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{hwUrl.trim() ? (isZh ? '保存并提交作业' : 'Save & Submit') : (isZh ? '保存到小电脑' : 'Save Draft')}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Live AI browsing progress bar */}
           {!compact && workPanel && !workPanel.done && (
@@ -1751,50 +2270,69 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 </div>
               ) : (
               <>
-                <iframe
-                  key={`${browserUrl}_${iframeReloadKey}`}
-                  title={browserUrl}
-                  src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserUrl)}`)}
-                  className="h-full w-full bg-white"
-                  sandbox="allow-scripts allow-forms allow-popups"
-                  onLoad={() => {
-                    setIframeLoading(false);
-                    window.clearTimeout(blankHintTimerRef.current);
-                    blankHintTimerRef.current = window.setTimeout(() => setShowBlankHint(true), 7000);
-                  }}
-                />
+                <div className="h-full w-full overflow-hidden bg-white">
+                  <iframe
+                    key={`${browserUrl}_${activeBrowserTab?.uaMode || 'desktop'}_${activeBrowserTab?.viewMode || 'live'}_${iframeReloadKey}`}
+                    title={browserUrl}
+                    src={apiUrl(
+                      `/api/browser/page?url=${encodeURIComponent(browserUrl)}&ua=${activeBrowserTab?.uaMode || 'desktop'}${activeBrowserTab?.viewMode === 'reader' ? '&mode=reader' : ''}`
+                    )}
+                    className="h-full w-full bg-white"
+                    style={
+                      activeBrowserTab && activeBrowserTab.zoom !== 1
+                        ? {
+                            width: `${100 / activeBrowserTab.zoom}%`,
+                            height: `${100 / activeBrowserTab.zoom}%`,
+                            transform: `scale(${activeBrowserTab.zoom})`,
+                            transformOrigin: '0 0',
+                          }
+                        : undefined
+                    }
+                    sandbox="allow-scripts allow-forms allow-popups allow-presentation"
+                    onLoad={() => {
+                      setIframeLoading(false);
+                      window.clearTimeout(blankHintTimerRef.current);
+                      blankHintTimerRef.current = window.setTimeout(() => setShowBlankHint(true), 8000);
+                    }}
+                  />
+                </div>
                 {iframeLoading && (
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/90 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
                     <WorkingDots className="text-[#0284c7]" />
-                    <span className="truncate">{isZh ? `正在打开 ${browserUrl} …` : `Opening ${browserUrl}…`}</span>
+                    <span className="truncate">{isZh ? `正在打开 ${shortHostLabel(browserUrl)} …` : `Opening ${shortHostLabel(browserUrl)}…`}</span>
                   </div>
                 )}
-                {showBlankHint && !iframeLoading && (
+                {showBlankHint && !iframeLoading && !compact && (
                   <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/95 px-3 py-2 text-[11.5px] text-[var(--color-one-text)] shadow-lg backdrop-blur-sm">
                     <span className="min-w-0 truncate">
-                      {isZh ? '页面没打开或一直空白？可能是网站限制或暂时故障（如 502），可以重试或让 AI 读。' : 'Page not loading? It may be blocked or temporarily down (e.g. 502). Retry or let AI read it.'}
+                      {isZh ? '网页加载慢或排版异常？可一键切换「手机版」或「纯净阅读模式」。' : 'Page slow or broken? Try Mobile UA or Reader Mode.'}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setIframeReloadKey((k) => k + 1)}
-                        className="rounded-full border border-[var(--color-one-border)] px-3 py-1 font-semibold cursor-pointer"
+                        onClick={() => {
+                          updateActiveTab({ viewMode: 'reader' });
+                          setShowBlankHint(false);
+                        }}
+                        className="rounded-lg bg-[var(--color-one-accent)] px-2.5 py-1 font-semibold text-white cursor-pointer"
                       >
-                        {isZh ? '重新加载' : 'Reload'}
+                        {isZh ? '阅读模式' : 'Reader'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleSummarizeCurrentPage()}
-                        disabled={readingPage}
-                        className="rounded-full bg-[var(--color-one-accent)] px-3 py-1 font-semibold text-white cursor-pointer"
+                        onClick={() => {
+                          updateActiveTab({ uaMode: activeBrowserTab?.uaMode === 'mobile' ? 'desktop' : 'mobile' });
+                          setShowBlankHint(false);
+                        }}
+                        className="rounded-lg border border-[var(--color-one-border)] px-2.5 py-1 font-medium cursor-pointer"
                       >
-                        {isZh ? '让 AI 读这个页面' : 'Read it here'}
+                        {activeBrowserTab?.uaMode === 'mobile' ? (isZh ? '桌面版' : 'Desktop') : (isZh ? '手机版' : 'Mobile')}
                       </button>
                       <button
                         type="button"
                         aria-label={isZh ? '关闭提示' : 'Dismiss'}
                         onClick={() => setShowBlankHint(false)}
-                        className="rounded-full px-1.5 py-1 text-[var(--color-one-text-muted)] cursor-pointer"
+                        className="rounded-md px-1 py-1 text-[var(--color-one-text-muted)] cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -1813,7 +2351,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 <div className="flex items-center justify-between text-xs text-[var(--color-one-text-muted)]">
                   <span>
                     {isZh
-                      ? `「${browserSearchQuery}」的检索结果（点击直接在小浏览器打开）`
+                      ? `「${browserSearchQuery}」的检索结果（点击直接在内置浏览器打开）`
                       : `Results for "${browserSearchQuery}"`}
                   </span>
                   <button
@@ -1851,31 +2389,166 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="p-4">
-                <div className="mb-3">
-                  <h3 className="text-sm font-semibold text-[var(--color-one-text)]">
-                    {isZh ? '内置安全小浏览器' : 'Built-in Mini Browser'}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-[var(--color-one-text-muted)]">
-                    {isZh
-                      ? '可直接输入网址或关键词浏览，也可在左侧文字或语音对 AI 说“帮我打开维基百科 / 查一下最新动态”。'
-                      : 'Browse URLs or search directly here, or ask AI in chat/voice to open sites and summarize pages.'}
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {QUICK_SITES.map((site) => (
+              <div className="mx-auto max-w-[680px] space-y-5 p-4 sm:p-5">
+                {/* Flagship Start Page Search Box */}
+                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--color-one-text)]">
+                        {isZh ? 'AI 中心全能浏览器' : 'AI Center Universal Browser'}
+                      </h3>
+                      <p className="mt-0.5 text-[11.5px] text-[var(--color-one-text-muted)]">
+                        {isZh
+                          ? '支持绝大多数网站原网页直开、手机/桌面切换、阅读模式、站内视频直播与一键交作业。'
+                          : 'Live web browsing, mobile/desktop UA, reader mode, inline video, and homework submission.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mb-2 flex items-center gap-1">
+                    {([
+                      { id: 'web', zh: '全网搜索', en: 'Web Search', icon: Search },
+                      { id: 'video', zh: '搜视频播放', en: 'Play Video', icon: Video },
+                      { id: 'url', zh: '直达网址', en: 'Open URL', icon: Globe },
+                    ] as const).map((m) => {
+                      const Icon = m.icon;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setStartSearchMode(m.id)}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                            startSearchMode === m.id
+                              ? 'bg-[var(--color-one-accent)] text-white'
+                              : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)]'
+                          }`}
+                        >
+                          <Icon className="h-3 w-3" />
+                          <span>{isZh ? m.zh : m.en}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = startSearchInput.trim();
+                      if (!val) return;
+                      if (startSearchMode === 'video') {
+                        onNavigateBrowser(`https://www.youtube.com/results?search_query=${encodeURIComponent(val)}&eo_platform=auto`);
+                      } else if (startSearchMode === 'url') {
+                        onNavigateBrowser(/^https?:\/\//i.test(val) ? val : `https://${val}`);
+                      } else {
+                        onNavigateBrowser(val);
+                      }
+                      setStartSearchInput('');
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={startSearchInput}
+                      onChange={(e) => setStartSearchInput(e.target.value)}
+                      placeholder={
+                        startSearchMode === 'video'
+                          ? isZh ? '输入想看的视频关键词（如：量子力学科普）…' : 'Search a video to play inline…'
+                          : startSearchMode === 'url'
+                            ? isZh ? '输入任意网址（如：github.com 或作业平台网址）…' : 'Enter any URL…'
+                            : isZh ? '输入关键词全网搜索，或直接粘贴任意网址…' : 'Search the web or paste any URL…'
+                      }
+                      className="h-9 min-w-0 flex-1 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-3 text-xs text-[var(--color-one-text)] outline-none focus:border-[var(--color-one-accent)]"
+                    />
                     <button
-                      key={site.url}
-                      type="button"
-                      onClick={() => onNavigateBrowser(site.url)}
-                      className="flex flex-col items-start rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--color-one-accent)]/50 cursor-pointer"
+                      type="submit"
+                      className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-semibold text-white hover:brightness-105 cursor-pointer"
                     >
-                      <span className="text-xs font-semibold text-[var(--color-one-text)]">{site.label}</span>
-                      <span className="mt-0.5 text-[11px] text-[var(--color-one-text-muted)]">
-                        {isZh ? site.descZh : site.descEn}
-                      </span>
+                      {startSearchMode === 'video' ? (isZh ? '搜并播放' : 'Play') : (isZh ? '前往' : 'Go')}
                     </button>
+                  </form>
+                </div>
+
+                {/* Saved Bookmarks */}
+                {bookmarks.length > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-one-text-muted)]">
+                      <Star className="h-3.5 w-3.5 text-amber-500" />
+                      <span>{isZh ? '我的收藏' : 'Bookmarks'}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {bookmarks.map((bm) => (
+                        <div
+                          key={bm.url}
+                          className="inline-flex max-w-[190px] items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onNavigateBrowser(bm.url)}
+                            className="truncate text-left font-medium text-[var(--color-one-text)] hover:text-[var(--color-one-accent)] cursor-pointer"
+                          >
+                            {bm.title}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBookmarks((prev) => {
+                                const next = prev.filter((x) => x.url !== bm.url);
+                                try { localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+                                return next;
+                              });
+                            }}
+                            className="text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Categorized Quick Sites */}
+                <div className="space-y-4">
+                  {QUICK_SITE_GROUPS.map((grp) => (
+                    <div key={grp.groupEn}>
+                      <div className="mb-2 text-[11px] font-semibold text-[var(--color-one-text-muted)]">
+                        {isZh ? grp.groupZh : grp.groupEn}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {grp.items.map((site) => (
+                          <button
+                            key={site.url}
+                            type="button"
+                            onClick={() => onNavigateBrowser(site.url)}
+                            className="flex flex-col items-start rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--color-one-accent)]/50 cursor-pointer"
+                          >
+                            <span className="text-xs font-semibold text-[var(--color-one-text)]">{site.label}</span>
+                            <span className="mt-0.5 text-[11px] text-[var(--color-one-text-muted)]">
+                              {isZh ? site.descZh : site.descEn}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   ))}
+                </div>
+
+                {/* One-click Homework Submitter Banner */}
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                      <GraduationCap className="h-4 w-4 shrink-0" />
+                      <span>{isZh ? '需要写作业或往作业平台提交作业？' : 'Need to draft or submit homework?'}</span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[var(--color-one-text-muted)]">
+                      {isZh ? '打开作业提交助手，自动保存文件、检查网页表单并经你确认后直接提交。' : 'Inspect portal forms, attach files, and submit with confirmation.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowHomeworkDrawer(true)}
+                    className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                  >
+                    {isZh ? '打开交作业助手' : 'Open Helper'}
+                  </button>
                 </div>
               </div>
             )}

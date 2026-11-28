@@ -16,6 +16,39 @@ export type FixedCompanionId =
   | 'member-boy-2'
   | 'member-panda';
 
+export interface TeethMeshRig {
+  /** Whether the 3D upper/lower teeth mesh is active inside the oral cavity */
+  enabled: boolean;
+  /** Upper dental arch vertical height ratio relative to mouth aperture (0.28..0.52) */
+  upperArchHeight: number;
+  /** Lower dental arch vertical height ratio on wide/open vowels (0.10..0.28) */
+  lowerArchHeight: number;
+  /** Horizontal span of the dental arch relative to mouth half-width (0.76..0.92) */
+  widthRatio: number;
+  /** Upper-lip cast ambient occlusion intensity on the upper teeth top edge (0..1) */
+  occlusionDepth: number;
+  /** Specular porcelain enamel highlight intensity (0..1) */
+  incisorHighlight: number;
+  /** Minimum jawOpen threshold where upper teeth begin appearing */
+  minOpenVisibility: number;
+  enamelTopColor: string;
+  enamelMidColor: string;
+  enamelBottomColor: string;
+}
+
+export const DEFAULT_TEETH_MESH_RIG: TeethMeshRig = {
+  enabled: true,
+  upperArchHeight: 0.42,
+  lowerArchHeight: 0.19,
+  widthRatio: 0.86,
+  occlusionDepth: 0.26,
+  incisorHighlight: 0.72,
+  minOpenVisibility: 0.03,
+  enamelTopColor: 'rgba(232, 229, 226, 0.98)',
+  enamelMidColor: 'rgba(255, 255, 255, 1)',
+  enamelBottomColor: 'rgba(245, 243, 240, 0.98)',
+};
+
 export interface CompanionFaceRig {
   headCx: number;
   headCy: number;
@@ -36,6 +69,7 @@ export interface CompanionFaceRig {
   tongueColor: string;
   blushColor: string;
   patchMinY?: number;
+  teethRig?: TeethMeshRig;
 }
 
 export interface CompanionEdition {
@@ -151,8 +185,8 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
       ring: 'rgba(214, 166, 130, 0.6)',
       text: '#6E4528',
     },
-    frameScale: 1.38,
-    frameOriginY: '26%',
+    frameScale: 1.72,
+    frameOriginY: '12%',
     mouthBox: { cx: 49.2, cy: 50.5, rx: 6.8, ry: 2.2 },
     faceRig: {
       headCx: 0.505,
@@ -208,8 +242,8 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
       ring: 'rgba(148, 184, 216, 0.6)',
       text: '#334E68',
     },
-    frameScale: 1.38,
-    frameOriginY: '26%',
+    frameScale: 1.72,
+    frameOriginY: '12%',
     mouthBox: { cx: 49.6, cy: 50.6, rx: 6.8, ry: 2.2 },
     faceRig: {
       headCx: 0.508,
@@ -266,8 +300,8 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
       ring: 'rgba(201, 149, 91, 0.6)',
       text: '#5A3E1E',
     },
-    frameScale: 1.38,
-    frameOriginY: '24%',
+    frameScale: 1.72,
+    frameOriginY: '12%',
     mouthBox: { cx: 49.2, cy: 50.2, rx: 7.0, ry: 2.2 },
     faceRig: {
       headCx: 0.505,
@@ -321,8 +355,8 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
       ring: 'rgba(109, 131, 156, 0.6)',
       text: '#334155',
     },
-    frameScale: 1.34,
-    frameOriginY: '24%',
+    frameScale: 1.70,
+    frameOriginY: '14%',
     mouthBox: { cx: 54.2, cy: 52.2, rx: 7.0, ry: 2.2 },
     faceRig: {
       headCx: 0.518,
@@ -374,8 +408,8 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
       ring: 'rgba(100, 116, 139, 0.6)',
       text: '#1E293B',
     },
-    frameScale: 1.34,
-    frameOriginY: '26%',
+    frameScale: 1.70,
+    frameOriginY: '14%',
     mouthBox: { cx: 53.8, cy: 51.9, rx: 7.0, ry: 2.2 },
     faceRig: {
       headCx: 0.516,

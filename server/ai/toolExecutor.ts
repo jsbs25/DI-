@@ -74,6 +74,437 @@ function workspaceDownloadUrl(ctx: VoiceToolContext, safeName: string): string {
   return `/api/ai/files/${encodeURIComponent(safeName)}${qs}`;
 }
 
+const WEB_CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+interface ParsedFormField {
+  tag: 'input' | 'textarea' | 'select';
+  name: string;
+  type: string;
+  value: string;
+  placeholder: string;
+  id: string;
+  required: boolean;
+}
+
+interface ParsedHtmlForm {
+  index: number;
+  actionUrl: string;
+  method: 'GET' | 'POST';
+  enctype: string;
+  fields: ParsedFormField[];
+  hasPasswordField: boolean;
+  hasFileField: boolean;
+  hasTextarea: boolean;
+  isSearchLike: boolean;
+}
+
+function buildBrowserHeaders(ua: string, jar: Map<string, string>, referer?: string): Record<string, string> {
+  const cookie = [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  return {
+    'User-Agent': ua,
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+    ...(referer ? { Referer: referer } : {}),
+    ...(cookie ? { Cookie: cookie } : {}),
+  };
+}
+
+function saveCookiesToJar(jar: Map<string, string>, res: Response): void {
+  const sc = (res.headers as any).getSetCookie?.() || [];
+  for (const c of sc) {
+    const pair = String(c).split(';')[0];
+    const eq = pair.indexOf('=');
+    if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+  }
+}
+
+function stripHtmlToPlain(html: string): string {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getHtmlAttr(tag: string, attrName: string): string {
+  const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const m = tag.match(re);
+  return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim();
+}
+
+function parseHtmlForms(html: string, baseUrl: string): ParsedHtmlForm[] {
+  const forms: ParsedHtmlForm[] = [];
+  const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+  let m: RegExpExecArray | null;
+  let idx = 0;
+  while ((m = formRe.exec(html)) !== null && idx < 16) {
+    const attrs = m[1] || '';
+    const inner = m[2] || '';
+    const rawAction = getHtmlAttr(attrs, 'action');
+    let actionUrl = baseUrl;
+    try {
+      actionUrl = new URL(rawAction || baseUrl, baseUrl).toString();
+    } catch {}
+    const method: 'GET' | 'POST' = getHtmlAttr(attrs, 'method').toLowerCase() === 'post' ? 'POST' : 'GET';
+    const enctype = (getHtmlAttr(attrs, 'enctype') || 'application/x-www-form-urlencoded').toLowerCase();
+
+    const fields: ParsedFormField[] = [];
+    const inputRe = /<input\b([^>]*)>/gi;
+    let im: RegExpExecArray | null;
+    while ((im = inputRe.exec(inner)) !== null) {
+      const a = im[1] || '';
+      const name = getHtmlAttr(a, 'name');
+      const type = (getHtmlAttr(a, 'type') || 'text').toLowerCase();
+      if (!name && type !== 'submit') continue;
+      if (type === 'button' || type === 'reset' || type === 'image') continue;
+      if ((type === 'checkbox' || type === 'radio') && !/\bchecked\b/i.test(a)) continue;
+      fields.push({
+        tag: 'input',
+        name,
+        type,
+        value: getHtmlAttr(a, 'value'),
+        placeholder: getHtmlAttr(a, 'placeholder'),
+        id: getHtmlAttr(a, 'id'),
+        required: /\brequired\b/i.test(a),
+      });
+    }
+
+    const textareaRe = /<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/gi;
+    let tm: RegExpExecArray | null;
+    while ((tm = textareaRe.exec(inner)) !== null) {
+      const a = tm[1] || '';
+      const name = getHtmlAttr(a, 'name');
+      if (!name) continue;
+      fields.push({
+        tag: 'textarea',
+        name,
+        type: 'textarea',
+        value: stripHtmlToPlain(tm[2] || ''),
+        placeholder: getHtmlAttr(a, 'placeholder'),
+        id: getHtmlAttr(a, 'id'),
+        required: /\brequired\b/i.test(a),
+      });
+    }
+
+    const selectRe = /<select\b([^>]*)>([\s\S]*?)<\/select>/gi;
+    let sm: RegExpExecArray | null;
+    while ((sm = selectRe.exec(inner)) !== null) {
+      const a = sm[1] || '';
+      const name = getHtmlAttr(a, 'name');
+      if (!name) continue;
+      const optBody = sm[2] || '';
+      const selOpt =
+        optBody.match(/<option\b[^>]*\bselected\b[^>]*value=["']([^"']*)["']/i)?.[1] ||
+        optBody.match(/<option\b[^>]*value=["']([^"']*)["']/i)?.[1] ||
+        '';
+      fields.push({
+        tag: 'select',
+        name,
+        type: 'select',
+        value: selOpt,
+        placeholder: '',
+        id: getHtmlAttr(a, 'id'),
+        required: /\brequired\b/i.test(a),
+      });
+    }
+
+    const visibleInputs = fields.filter((f) => f.type !== 'hidden' && f.type !== 'submit');
+    const hasPasswordField = fields.some((f) => f.type === 'password');
+    const hasFileField = fields.some((f) => f.type === 'file');
+    const hasTextarea = fields.some((f) => f.tag === 'textarea');
+    const isSearchLike =
+      method === 'GET' &&
+      !hasPasswordField &&
+      !hasFileField &&
+      !hasTextarea &&
+      visibleInputs.length <= 2 &&
+      (visibleInputs.some((f) => f.type === 'search' || /^(q|query|s|kw|wd|keyword|search)$/i.test(f.name)) ||
+        /search/i.test(rawAction) ||
+        /\brole=["']search["']/i.test(attrs));
+
+    forms.push({
+      index: idx++,
+      actionUrl,
+      method,
+      enctype,
+      fields,
+      hasPasswordField,
+      hasFileField,
+      hasTextarea,
+      isSearchLike,
+    });
+  }
+  return forms;
+}
+
+function summarizeFormsForModel(forms: ParsedHtmlForm[]): Array<{
+  index: number;
+  method: string;
+  actionUrl: string;
+  hasFileUpload: boolean;
+  hasPassword: boolean;
+  fields: Array<{ name: string; type: string; placeholder?: string; required?: boolean }>;
+}> {
+  return forms.slice(0, 6).map((f) => ({
+    index: f.index,
+    method: f.method,
+    actionUrl: f.actionUrl,
+    hasFileUpload: f.hasFileField,
+    hasPassword: f.hasPasswordField,
+    fields: f.fields
+      .filter((x) => x.name && x.type !== 'hidden' && x.type !== 'submit')
+      .slice(0, 16)
+      .map((x) => ({
+        name: x.name,
+        type: x.type,
+        ...(x.placeholder ? { placeholder: x.placeholder.slice(0, 60) } : {}),
+        ...(x.required ? { required: true } : {}),
+      })),
+  }));
+}
+
+function pickBestForm(
+  forms: ParsedHtmlForm[],
+  userFields: Record<string, string>,
+  purpose: 'login' | 'submit'
+): ParsedHtmlForm | null {
+  if (!forms.length) return null;
+  const userKeys = Object.keys(userFields).map((k) => k.toLowerCase());
+  let best: ParsedHtmlForm | null = null;
+  let bestScore = -1000;
+  for (const form of forms) {
+    let score = 0;
+    if (form.method === 'POST') score += 8;
+    if (form.isSearchLike) score -= 20;
+    if (purpose === 'login') {
+      if (form.hasPasswordField) score += 25;
+      if (/login|signin|sign-in|auth/i.test(form.actionUrl)) score += 10;
+    } else {
+      if (form.hasFileField) score += 14;
+      if (form.hasTextarea) score += 12;
+      if (form.hasPasswordField && !userKeys.some((k) => /pass|pwd/i.test(k))) score -= 12;
+      if (/submit|homework|assignment|upload|turnin|post|answer|course/i.test(form.actionUrl)) score += 10;
+    }
+    const fieldNames = form.fields.map((f) => f.name.toLowerCase());
+    for (const k of userKeys) {
+      if (fieldNames.includes(k)) score += 10;
+    }
+    const visibleCount = form.fields.filter((f) => f.type !== 'hidden' && f.type !== 'submit').length;
+    if (visibleCount > 0) score += Math.min(6, visibleCount);
+    if (score > bestScore) {
+      bestScore = score;
+      best = form;
+    }
+  }
+  return best;
+}
+
+function readWorkspaceAttachment(
+  ctx: VoiceToolContext,
+  fileName: string
+): { fileName: string; buffer: Buffer; mimeType: string } | null {
+  const scopeId = resolveWorkspaceScopeId(ctx);
+  if (!scopeId || !fileName) return null;
+  const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+  const target = resolveConfinedFilePath(dir, fileName);
+  if (!target || !fs.existsSync(target.resolvedPath)) return null;
+  try {
+    const stat = fs.statSync(target.resolvedPath);
+    if (!stat.isFile() || stat.size > 8 * 1024 * 1024) return null;
+    const buffer = fs.readFileSync(target.resolvedPath);
+    const ext = path.extname(target.safeName).toLowerCase();
+    const mimeMap: Record<string, string> = {
+      '.txt': 'text/plain; charset=utf-8',
+      '.md': 'text/markdown; charset=utf-8',
+      '.pdf': 'application/pdf',
+      '.json': 'application/json',
+      '.csv': 'text/csv; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    };
+    return { fileName: target.safeName, buffer, mimeType: mimeMap[ext] || 'application/octet-stream' };
+  } catch {
+    return null;
+  }
+}
+
+function matchUserValueForField(field: ParsedFormField, userFields: Record<string, string>): string | undefined {
+  const nameLower = field.name.toLowerCase();
+  const idLower = field.id.toLowerCase();
+  const phLower = field.placeholder.toLowerCase();
+  const hint = `${nameLower} ${idLower} ${phLower}`;
+
+  // 1. Exact or case-insensitive match
+  for (const [k, v] of Object.entries(userFields)) {
+    if (k.toLowerCase() === nameLower) return v;
+  }
+  // 2. Semantic aliases for login & homework forms
+  const findAny = (patterns: RegExp[]): string | undefined => {
+    for (const [k, v] of Object.entries(userFields)) {
+      if (!v) continue;
+      if (patterns.some((p) => p.test(k))) return v;
+    }
+    return undefined;
+  };
+  if (field.type === 'password' || /pass(word|wd)?|pwd|密码/i.test(hint)) {
+    return findAny([/^pass(word|wd)?$/i, /^pwd$/i]);
+  }
+  if (/user(name)?|login|account|email|学号|账号|邮箱/i.test(hint)) {
+    return findAny([/^user(name)?$/i, /^account$/i, /^email$/i, /^student_?id$/i, /^sid$/i]);
+  }
+  if (/student.?name|real.?name|fullname|姓名|名字/i.test(hint) || nameLower === 'name') {
+    return findAny([/^student_?name$/i, /^name$/i, /^fullname$/i]);
+  }
+  if (/student.?id|sid|sno|学号/i.test(hint)) {
+    return findAny([/^student_?id$/i, /^sid$/i, /^sno$/i]);
+  }
+  if (/title|subject|topic|assignment|标题|题目|作业名/i.test(hint)) {
+    return findAny([/^title$/i, /^subject$/i, /^assignment$/i]);
+  }
+  if (field.tag === 'textarea' || /content|body|answer|homework|submission|essay|text|message|comment|正文|答案|作业内容/i.test(hint)) {
+    return findAny([/^content$/i, /^answer$/i, /^homework$/i, /^submission$/i, /^body$/i, /^text$/i, /^comment$/i]);
+  }
+  return undefined;
+}
+
+async function submitParsedForm(opts: {
+  form: ParsedHtmlForm;
+  pageUrl: string;
+  userFields: Record<string, string>;
+  attachment: { fileName: string; buffer: Buffer; mimeType: string } | null;
+  jar: Map<string, string>;
+  ua: string;
+}): Promise<{
+  ok: boolean;
+  status: number;
+  submitUrl: string;
+  finalUrl: string;
+  html: string;
+  matchedFields: string[];
+  hiddenCount: number;
+}> {
+  const { form, pageUrl, userFields, attachment, jar, ua } = opts;
+  const submitUrl = (await assertSafePublicUrl(form.actionUrl || pageUrl)).toString();
+  const matchedFields: string[] = [];
+  let hiddenCount = 0;
+
+  const entries: Array<[string, string]> = [];
+  const addedNames = new Set<string>();
+  let fileFieldName = '';
+
+  for (const field of form.fields) {
+    if (!field.name) continue;
+    if (field.type === 'file') {
+      if (!fileFieldName) fileFieldName = field.name;
+      continue;
+    }
+    if (field.type === 'hidden') {
+      entries.push([field.name, field.value]);
+      addedNames.add(field.name);
+      hiddenCount++;
+      continue;
+    }
+    if (field.type === 'submit') {
+      if (field.value) entries.push([field.name, field.value]);
+      continue;
+    }
+    const matched = matchUserValueForField(field, userFields);
+    if (matched !== undefined) {
+      entries.push([field.name, matched]);
+      addedNames.add(field.name);
+      matchedFields.push(field.name);
+    } else if (field.value) {
+      entries.push([field.name, field.value]);
+      addedNames.add(field.name);
+    }
+  }
+
+  // Include explicit userFields that were not mapped yet (in case JS-enhanced form expects exact keys)
+  for (const [k, v] of Object.entries(userFields)) {
+    if (!addedNames.has(k) && v !== '') {
+      // Skip broad synthetic alias keys unless exact match was not found at all
+      if (matchedFields.length > 0 && /^(subject|assignment|answer|homework|submission|body|text|comment|student_name|student_id|sid|account|email)$/.test(k)) {
+        continue;
+      }
+      entries.push([k, v]);
+      addedNames.add(k);
+    }
+  }
+
+  const useMultipart = form.method === 'POST' && (form.enctype.includes('multipart/form-data') || Boolean(attachment && fileFieldName));
+
+  let res: Response;
+  let finalUrl: string;
+  if (form.method === 'POST') {
+    if (useMultipart) {
+      const fd = new FormData();
+      for (const [k, v] of entries) fd.append(k, v);
+      if (attachment) {
+        const slot = fileFieldName || 'file';
+        const blob = new Blob([new Uint8Array(attachment.buffer)], { type: attachment.mimeType });
+        fd.append(slot, blob, attachment.fileName);
+        matchedFields.push(`${slot}(file:${attachment.fileName})`);
+      }
+      const out = await safePublicFetch(submitUrl, {
+        method: 'POST',
+        headers: buildBrowserHeaders(ua, jar, pageUrl),
+        body: fd,
+        timeoutMs: 12000,
+      });
+      res = out.response;
+      finalUrl = out.finalUrl;
+    } else {
+      const params = new URLSearchParams();
+      for (const [k, v] of entries) params.append(k, v);
+      const out = await safePublicFetch(submitUrl, {
+        method: 'POST',
+        headers: {
+          ...buildBrowserHeaders(ua, jar, pageUrl),
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params.toString(),
+        timeoutMs: 12000,
+      });
+      res = out.response;
+      finalUrl = out.finalUrl;
+    }
+  } else {
+    const params = new URLSearchParams();
+    for (const [k, v] of entries) params.append(k, v);
+    const sep = submitUrl.includes('?') ? '&' : '?';
+    const targetWithQuery = entries.length ? `${submitUrl}${sep}${params.toString()}` : submitUrl;
+    const out = await safePublicFetch(targetWithQuery, {
+      headers: buildBrowserHeaders(ua, jar, pageUrl),
+      timeoutMs: 12000,
+    });
+    res = out.response;
+    finalUrl = out.finalUrl;
+  }
+
+  saveCookiesToJar(jar, res);
+  const html = (await readResponseBufferWithLimit(res, 2 * 1024 * 1024)).toString('utf8');
+  return {
+    ok: res.ok,
+    status: res.status,
+    submitUrl,
+    finalUrl,
+    html,
+    matchedFields,
+    hiddenCount,
+  };
+}
+
 const handlers: Record<string, VoiceToolHandler> = {
   check_partner_activity: async (_args, ctx) => {
     const presence = getPartnerPresence(ctx.memberNumber);
@@ -296,29 +727,29 @@ const handlers: Record<string, VoiceToolHandler> = {
       const agentResult = await Promise.race([
         (async () => {
           const jar = new Map<string, string>();
-          const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36';
-          const cookieHeader = () => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
-          const saveCookies = (res: Response) => {
-            const sc = (res.headers as any).getSetCookie?.() || [];
-            for (const c of sc) {
-              const pair = String(c).split(';')[0];
-              const eq = pair.indexOf('=');
-              if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
-            }
-          };
+          const ua = WEB_CHROME_UA;
           let currentUrl = '';
           let currentHtml = '';
           const log: string[] = [];
-          for (const step of stepsArr.slice(0, 6)) {
+          let lastDetectedForms: ReturnType<typeof summarizeFormsForModel> = [];
+          for (const step of stepsArr.slice(0, 8)) {
             if (step.action === 'open' && typeof step.url === 'string') {
               const safeOpenUrl = (await assertSafePublicUrl(step.url)).toString();
               currentUrl = safeOpenUrl;
               ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: currentUrl });
-              const { response: r, finalUrl } = await safePublicFetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
-              saveCookies(r);
+              const { response: r, finalUrl } = await safePublicFetch(currentUrl, {
+                headers: buildBrowserHeaders(ua, jar),
+                timeoutMs: 10000,
+              });
+              saveCookiesToJar(jar, r);
               currentUrl = finalUrl;
               currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
-              log.push(`打开 ${currentUrl}（${r.status}）`);
+              lastDetectedForms = summarizeFormsForModel(parseHtmlForms(currentHtml, currentUrl));
+              log.push(`打开 ${currentUrl}（HTTP ${r.status}，识别到 ${lastDetectedForms.length} 个表单）`);
+            } else if (step.action === 'inspect_page') {
+              const forms = parseHtmlForms(currentHtml, currentUrl);
+              lastDetectedForms = summarizeFormsForModel(forms);
+              log.push(`检查页面表单：共 ${forms.length} 个表单`);
             } else if (step.action === 'click_link') {
               const want = String(step.text || '').trim();
               const linkRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
@@ -326,45 +757,54 @@ const handlers: Record<string, VoiceToolHandler> = {
               let m: RegExpExecArray | null;
               while ((m = linkRe.exec(currentHtml)) !== null) {
                 const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-                if (label && want && label.includes(want)) { found = m[1]; break; }
+                if (label && want && label.toLowerCase().includes(want.toLowerCase())) { found = m[1]; break; }
               }
               if (!found) { log.push(`没找到「${want}」这个链接`); continue; }
               const nextUrl = (await assertSafePublicUrl(new URL(found, currentUrl).toString())).toString();
               currentUrl = nextUrl;
               ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: `点进「${want}」` });
-              const { response: r, finalUrl } = await safePublicFetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
-              saveCookies(r);
+              const { response: r, finalUrl } = await safePublicFetch(currentUrl, {
+                headers: buildBrowserHeaders(ua, jar, currentUrl),
+                timeoutMs: 10000,
+              });
+              saveCookiesToJar(jar, r);
               currentUrl = finalUrl;
               currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
-              log.push(`点进「${want}」→ ${currentUrl}（${r.status}）`);
+              lastDetectedForms = summarizeFormsForModel(parseHtmlForms(currentHtml, currentUrl));
+              log.push(`点进「${want}」→ ${currentUrl}（HTTP ${r.status}）`);
             } else if (step.action === 'submit_form') {
-              const formMatch = currentHtml.match(/<form[^>]*>/i);
-              if (!formMatch) { log.push('当前页面没有表单'); continue; }
-              const formTag = formMatch[0];
-              const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
-              const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-              const submitUrl = (await assertSafePublicUrl(new URL(actionAttr || currentUrl, currentUrl).toString())).toString();
-              const params = new URLSearchParams();
-              for (const [k, v] of Object.entries(step.fields || {})) params.set(k, String(v));
-              ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交' });
-              const { response: r, finalUrl } = method === 'POST'
-                ? await safePublicFetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': ua, Referer: currentUrl, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, body: params.toString(), timeoutMs: 10000 })
-                : await safePublicFetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
-              saveCookies(r);
-              currentUrl = finalUrl;
-              currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
-              log.push(`提交到 ${submitUrl}（${r.status}）`);
+              const forms = parseHtmlForms(currentHtml, currentUrl);
+              const fieldsObj: Record<string, string> = {};
+              for (const [k, v] of Object.entries(step.fields || {})) fieldsObj[k] = String(v ?? '');
+              const chosen = pickBestForm(forms, fieldsObj, step.purpose === 'login' ? 'login' : 'submit');
+              if (!chosen) { log.push('当前页面没有可提交的表单'); continue; }
+              const attachFile = typeof step.attachFile === 'string' && step.attachFile.trim()
+                ? readWorkspaceAttachment(ctx, step.attachFile.trim())
+                : null;
+              ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: chosen.actionUrl, title: '正在提交表单' });
+              const sub = await submitParsedForm({
+                form: chosen,
+                pageUrl: currentUrl,
+                userFields: fieldsObj,
+                attachment: attachFile,
+                jar,
+                ua,
+              });
+              currentUrl = sub.finalUrl;
+              currentHtml = sub.html;
+              lastDetectedForms = summarizeFormsForModel(parseHtmlForms(currentHtml, currentUrl));
+              log.push(`提交到 ${sub.submitUrl}（HTTP ${sub.status}，已匹配字段：${sub.matchedFields.join(', ') || '默认'}）`);
             }
           }
-          const finalText = currentHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
-          return { stepsDone: log, finalUrl: currentUrl, resultText: finalText };
+          const finalText = stripHtmlToPlain(currentHtml).slice(0, 1400);
+          return { stepsDone: log, finalUrl: currentUrl, resultText: finalText, detectedForms: lastDetectedForms };
         })(),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 25000)),
       ]);
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '干完了', results: [] });
       return agentResult ? { ...agentResult, ok: true } : { ok: false, error: '干活超时了。' };
-    } catch {
-      return { ok: false, error: '这个网站没能操作成功，可能需要验证码或更复杂的登录。' };
+    } catch (err: any) {
+      return { ok: false, error: err?.message ? `网站操作未成功：${String(err.message).slice(0, 120)}` : '这个网站没能操作成功，可能需要验证码或更复杂的登录。' };
     } finally {
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
     }
@@ -373,35 +813,341 @@ const handlers: Record<string, VoiceToolHandler> = {
   web_submit: async (args, ctx) => {
     const targetUrl = String(args.url || '').trim();
     let fieldsObj: Record<string, string> = {};
-    try { fieldsObj = JSON.parse(String(args.fields || '{}')); } catch {}
+    try {
+      const parsed = JSON.parse(String(args.fields || '{}'));
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) fieldsObj[k] = String(v ?? '');
+      }
+    } catch {}
     ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: targetUrl, url: targetUrl });
     try {
       const result = await Promise.race([
         (async () => {
           const safeTarget = (await assertSafePublicUrl(targetUrl)).toString();
-          const { response: pageRes, finalUrl: resolvedPageUrl } = await safePublicFetch(safeTarget, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36' }, timeoutMs: 8000 });
+          const jar = new Map<string, string>();
+          const { response: pageRes, finalUrl: resolvedPageUrl } = await safePublicFetch(safeTarget, {
+            headers: buildBrowserHeaders(WEB_CHROME_UA, jar),
+            timeoutMs: 9000,
+          });
+          saveCookiesToJar(jar, pageRes);
           const html = (await readResponseBufferWithLimit(pageRes, 2 * 1024 * 1024)).toString('utf8');
-          const formMatch = html.match(/<form[^>]*>/i);
-          if (!formMatch) return { ok: false, error: '这个页面上没找到可以提交的表单。' };
-          const formTag = formMatch[0];
-          const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
-          const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-          const submitUrl = (await assertSafePublicUrl(new URL(actionAttr || resolvedPageUrl, resolvedPageUrl).toString())).toString();
-          const params = new URLSearchParams();
-          for (const [k, v] of Object.entries(fieldsObj)) params.set(k, String(v));
-          ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交表单' });
-          const { response: submitRes } = method === 'POST'
-            ? await safePublicFetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0' }, body: params.toString(), timeoutMs: 8000 })
-            : await safePublicFetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeoutMs: 8000 });
-          const outText = (await readResponseBufferWithLimit(submitRes, 2 * 1024 * 1024)).toString('utf8').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
-          return { ok: submitRes.ok, status: submitRes.status, resultText: outText, submittedTo: submitUrl };
+          const forms = parseHtmlForms(html, resolvedPageUrl);
+          const chosen = pickBestForm(forms, fieldsObj, 'submit');
+          if (!chosen) return { ok: false, error: '这个页面上没找到可以提交的标准表单（可能是需要登录后由前端渲染的页面）。', detectedForms: [] };
+          const attachName = typeof args.workspaceFile === 'string' ? args.workspaceFile.trim() : '';
+          const attachment = attachName ? readWorkspaceAttachment(ctx, attachName) : null;
+          ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: chosen.actionUrl, title: '正在提交表单' });
+          const sub = await submitParsedForm({
+            form: chosen,
+            pageUrl: resolvedPageUrl,
+            userFields: fieldsObj,
+            attachment,
+            jar,
+            ua: WEB_CHROME_UA,
+          });
+          return {
+            ok: sub.ok,
+            status: sub.status,
+            resultText: stripHtmlToPlain(sub.html).slice(0, 1200),
+            submittedTo: sub.submitUrl,
+            matchedFields: sub.matchedFields,
+            hiddenCount: sub.hiddenCount,
+          };
         })(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
       ]);
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '提交完成', results: [{ title: targetUrl, url: targetUrl }] });
-      return result ? { ...result, ok: true } : { ok: false, error: '提交超时了。' };
-    } catch {
-      return { ok: false, error: '提交失败，这个网站可能需要登录。' };
+      return result ? result : { ok: false, error: '提交超时了。' };
+    } catch (err: any) {
+      return { ok: false, error: err?.message ? `提交失败：${String(err.message).slice(0, 120)}` : '提交失败，这个网站可能需要登录或验证码。' };
+    } finally {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
+    }
+  },
+
+  submit_homework: async (args, ctx) => {
+    const targetUrl = String(args.url || '').trim();
+    const loginUrl = String(args.loginUrl || '').trim();
+    const title = String(args.title || '').trim();
+    const content = String(args.content || '').trim();
+    const studentName = String(args.studentName || '').trim();
+    const studentId = String(args.studentId || '').trim();
+    const username = String(args.username || '').trim();
+    const password = String(args.password || '').trim();
+    const requestedFile = String(args.workspaceFile || '').trim();
+    const rawMode = String(args.mode || '').trim().toLowerCase();
+    const mode: 'draft' | 'inspect' | 'submit' =
+      rawMode === 'draft' || rawMode === 'inspect' || rawMode === 'submit'
+        ? rawMode
+        : targetUrl
+          ? 'submit'
+          : 'draft';
+
+    let extraFields: Record<string, string> = {};
+    if (args.extraFields) {
+      try {
+        const parsed = typeof args.extraFields === 'string' ? JSON.parse(args.extraFields) : args.extraFields;
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) extraFields[k] = String(v ?? '');
+        }
+      } catch {}
+    }
+
+    // 1. Always save a clean workspace draft file when homework content is provided and no existing workspaceFile was passed
+    let savedFileName = requestedFile;
+    let savedDownloadUrl = '';
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    const workspaceDir = scopeId ? path.resolve(process.cwd(), 'data', 'ai-files', scopeId) : '';
+
+    if (!savedFileName && content && workspaceDir) {
+      try {
+        const slugBase = (title || '作业草稿')
+          .replace(/[\\/:*?"<>|\r\n]+/g, '-')
+          .replace(/\s+/g, '-')
+          .slice(0, 42) || '作业草稿';
+        const draftTarget = resolveConfinedFilePath(workspaceDir, `${slugBase}.md`, 'homework.md');
+        if (draftTarget) {
+          fs.mkdirSync(workspaceDir, { recursive: true });
+          const headerLines = [
+            title ? `# ${title}` : '# 作业提交稿',
+            studentName ? `- 姓名：${studentName}` : '',
+            studentId ? `- 学号：${studentId}` : '',
+            `- 生成时间：${new Date().toISOString()}`,
+            '',
+            content,
+          ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
+          fs.writeFileSync(draftTarget.resolvedPath, headerLines.join('\n'), 'utf8');
+          savedFileName = draftTarget.safeName;
+          savedDownloadUrl = workspaceDownloadUrl(ctx, draftTarget.safeName);
+          ctx.sendToClient({
+            type: 'tool_activity',
+            activity: 'create_file',
+            status: 'done',
+            fileName: draftTarget.safeName,
+            downloadUrl: savedDownloadUrl,
+          });
+        }
+      } catch {}
+    } else if (savedFileName && workspaceDir) {
+      const existing = resolveConfinedFilePath(workspaceDir, savedFileName);
+      if (existing && fs.existsSync(existing.resolvedPath)) {
+        savedFileName = existing.safeName;
+        savedDownloadUrl = workspaceDownloadUrl(ctx, existing.safeName);
+      }
+    }
+
+    // Draft-only mode (no targetUrl or explicit draft mode)
+    if (mode === 'draft' || !targetUrl) {
+      if (!savedFileName) {
+        return {
+          ok: false,
+          mode: 'draft',
+          error: '请提供作业内容或作业提交网址（url），我可以帮你整理成文件并提交到作业网站。',
+        };
+      }
+      return {
+        ok: true,
+        mode: 'draft',
+        fileName: savedFileName,
+        downloadUrl: savedDownloadUrl,
+        summary: `已将作业保存至 AI 中心小电脑工作区：${savedFileName}。如需直接提交到线上作业平台，请提供作业页面网址。`,
+      };
+    }
+
+    ctx.sendToClient({
+      type: 'tool_activity',
+      activity: 'web_research',
+      status: 'start',
+      step: 'open',
+      query: mode === 'inspect' ? '正在检查作业页面表单' : '正在提交作业',
+      url: targetUrl,
+    });
+
+    try {
+      const outcome = await Promise.race([
+        (async () => {
+          const jar = new Map<string, string>();
+          const log: string[] = [];
+
+          // Optional portal login step first
+          if (loginUrl && username && password) {
+            const safeLoginUrl = (await assertSafePublicUrl(loginUrl)).toString();
+            const { response: loginPageRes, finalUrl: resolvedLoginUrl } = await safePublicFetch(safeLoginUrl, {
+              headers: buildBrowserHeaders(WEB_CHROME_UA, jar),
+              timeoutMs: 9000,
+            });
+            saveCookiesToJar(jar, loginPageRes);
+            const loginHtml = (await readResponseBufferWithLimit(loginPageRes, 2 * 1024 * 1024)).toString('utf8');
+            const loginForms = parseHtmlForms(loginHtml, resolvedLoginUrl);
+            const loginForm = pickBestForm(loginForms, { username, password }, 'login');
+            if (loginForm) {
+              const loginSub = await submitParsedForm({
+                form: loginForm,
+                pageUrl: resolvedLoginUrl,
+                userFields: { username, email: username, account: username, student_id: studentId || username, password },
+                attachment: null,
+                jar,
+                ua: WEB_CHROME_UA,
+              });
+              log.push(`登录 ${resolvedLoginUrl} → HTTP ${loginSub.status}`);
+            } else {
+              log.push(`登录页 ${resolvedLoginUrl} 未识别到标准登录表单，尝试直接访问作业页`);
+            }
+          }
+
+          // Fetch target homework portal page
+          const safeTargetUrl = (await assertSafePublicUrl(targetUrl)).toString();
+          ctx.sendToClient({
+            type: 'tool_activity',
+            activity: 'web_research',
+            status: 'step',
+            step: 'open',
+            url: safeTargetUrl,
+            title: mode === 'inspect' ? '正在扫描作业表单字段' : '正在打开作业页面',
+          });
+          const { response: pageRes, finalUrl: resolvedPageUrl } = await safePublicFetch(safeTargetUrl, {
+            headers: buildBrowserHeaders(WEB_CHROME_UA, jar),
+            timeoutMs: 10000,
+          });
+          saveCookiesToJar(jar, pageRes);
+          const html = (await readResponseBufferWithLimit(pageRes, 2 * 1024 * 1024)).toString('utf8');
+          const forms = parseHtmlForms(html, resolvedPageUrl);
+          const detectedForms = summarizeFormsForModel(forms);
+          const hasCaptcha = /captcha|recaptcha|hcaptcha|turnstile|验证码/i.test(html);
+          const pageTitle = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
+
+          if (mode === 'inspect') {
+            return {
+              ok: true,
+              mode: 'inspect',
+              url: resolvedPageUrl,
+              pageTitle,
+              hasCaptcha,
+              fileName: savedFileName || undefined,
+              downloadUrl: savedDownloadUrl || undefined,
+              detectedForms,
+              needsInteractiveBrowser: forms.length === 0 || hasCaptcha,
+              summary: forms.length > 0
+                ? `已检查「${pageTitle || resolvedPageUrl}」，发现 ${forms.length} 个表单${hasCaptcha ? '（页面含验证码，可能需在内置浏览器手动完成）' : ''}。`
+                : `已检查「${pageTitle || resolvedPageUrl}」，页面没有静态 HTML 表单（可能是登录后动态渲染的作业系统，建议在 AI 中心内置浏览器里打开并操作）。`,
+            };
+          }
+
+          const userFields: Record<string, string> = {
+            ...(title ? { title, subject: title, assignment: title } : {}),
+            ...(content ? { content, answer: content, homework: content, submission: content, body: content, text: content, comment: content } : {}),
+            ...(studentName ? { studentName, student_name: studentName, name: studentName } : {}),
+            ...(studentId ? { studentId, student_id: studentId, sid: studentId } : {}),
+            ...extraFields,
+          };
+
+          const chosen = pickBestForm(forms, userFields, 'submit');
+          if (!chosen) {
+            return {
+              ok: false,
+              mode: 'submit',
+              url: resolvedPageUrl,
+              pageTitle,
+              hasCaptcha,
+              fileName: savedFileName || undefined,
+              downloadUrl: savedDownloadUrl || undefined,
+              detectedForms,
+              needsInteractiveBrowser: true,
+              error: hasCaptcha
+                ? '这个作业页面需要验证码或交互式登录，已在工作区为你保存好作业文件，请在右侧内置浏览器里打开页面直接粘贴或上传。'
+                : '这个作业页面是前端动态渲染或需要站内登录的系统，无法纯后台直提。已在工作区为你保存好作业文件，你可以让我在右侧内置浏览器打开该网页一起完成提交。',
+            };
+          }
+
+          const attachment = savedFileName ? readWorkspaceAttachment(ctx, savedFileName) : null;
+          ctx.sendToClient({
+            type: 'tool_activity',
+            activity: 'web_research',
+            status: 'step',
+            step: 'open',
+            url: chosen.actionUrl,
+            title: '正在提交作业',
+          });
+          const sub = await submitParsedForm({
+            form: chosen,
+            pageUrl: resolvedPageUrl,
+            userFields,
+            attachment,
+            jar,
+            ua: WEB_CHROME_UA,
+          });
+          log.push(`提交至 ${sub.submitUrl}（HTTP ${sub.status}）`);
+
+          // Persist sanitized submission receipt in workspace (NEVER store passwords/credentials!)
+          let receiptFile = '';
+          if (workspaceDir) {
+            try {
+              const receiptTarget = resolveConfinedFilePath(workspaceDir, 'homework-receipts.json');
+              if (receiptTarget) {
+                fs.mkdirSync(workspaceDir, { recursive: true });
+                let list: Array<Record<string, unknown>> = [];
+                if (fs.existsSync(receiptTarget.resolvedPath)) {
+                  try {
+                    const prev = JSON.parse(fs.readFileSync(receiptTarget.resolvedPath, 'utf8'));
+                    if (Array.isArray(prev)) list = prev;
+                  } catch {}
+                }
+                list.unshift({
+                  submittedAt: new Date().toISOString(),
+                  title: title || savedFileName || '未命名作业',
+                  portalUrl: resolvedPageUrl,
+                  submittedTo: sub.submitUrl,
+                  status: sub.status,
+                  ok: sub.ok,
+                  attachedFile: attachment ? attachment.fileName : null,
+                  matchedFields: sub.matchedFields,
+                });
+                fs.writeFileSync(receiptTarget.resolvedPath, JSON.stringify(list.slice(0, 50), null, 2), 'utf8');
+                receiptFile = receiptTarget.safeName;
+              }
+            } catch {}
+          }
+
+          const plainResp = stripHtmlToPlain(sub.html).slice(0, 1200);
+          return {
+            ok: sub.ok,
+            mode: 'submit',
+            status: sub.status,
+            submittedTo: sub.submitUrl,
+            matchedFields: sub.matchedFields,
+            attachedFile: attachment?.fileName || undefined,
+            fileName: savedFileName || undefined,
+            downloadUrl: savedDownloadUrl || undefined,
+            receiptFile: receiptFile || undefined,
+            stepsDone: log,
+            resultText: plainResp,
+            needsInteractiveBrowser: !sub.ok || hasCaptcha,
+            summary: sub.ok
+              ? `作业已提交至 ${sub.submitUrl}（HTTP ${sub.status}）${attachment ? `，已附带文件 ${attachment.fileName}` : ''}${receiptFile ? `，提交回执已记录到 ${receiptFile}` : ''}。`
+              : `提交返回 HTTP ${sub.status}，可能需要先登录或验证码确认，建议在内置浏览器中打开核对。`,
+          };
+        })(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 24000)),
+      ]);
+
+      ctx.sendToClient({
+        type: 'tool_activity',
+        activity: 'web_research',
+        status: 'step',
+        step: 'read',
+        title: outcome?.ok ? '作业操作完成' : '作业提交未完成',
+        results: [{ title: title || targetUrl, url: targetUrl }],
+      });
+      return outcome ? outcome : { ok: false, mode, error: '连接作业网站超时了，请稍后再试或直接在内置浏览器打开。', fileName: savedFileName || undefined, downloadUrl: savedDownloadUrl || undefined };
+    } catch (err: any) {
+      return {
+        ok: false,
+        mode,
+        fileName: savedFileName || undefined,
+        downloadUrl: savedDownloadUrl || undefined,
+        needsInteractiveBrowser: true,
+        error: err?.message ? `作业提交未成功：${String(err.message).slice(0, 140)}` : '无法连接该作业网站，请确认网址是否公网可访问。',
+      };
     } finally {
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
     }

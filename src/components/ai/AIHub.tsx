@@ -156,25 +156,27 @@ function normalizeUserBrowserInput(raw: string): { url?: string; query?: string 
   const clean = raw.trim();
   if (!clean) return {};
   if (/^https?:\/\//i.test(clean)) {
-    // 谷歌/必应/百度不让嵌进小浏览器：搜索页 URL 直接转成站内搜索（服务端真搜、结果在小浏览器里出），
-    // 谷歌首页不硬嵌，只打开小浏览器主页让用户在这里搜。
     try {
       const u = new URL(clean);
       const host = u.hostname.replace(/^www\.|^m\./, '');
-      if (host.startsWith('google.') || host === 'bing.com' || host === 'baidu.com') {
-        const q = u.searchParams.get('q') || u.searchParams.get('wd') || u.searchParams.get('query') || '';
-        return q ? { query: q } : {};
+      // 谷歌搜索页直转站内极速搜索；其余网站（含必应/百度/知乎/维基/GitHub/Reddit 等）直接交给三层顶级代理浏览器打开
+      if (host.startsWith('google.')) {
+        const q = u.searchParams.get('q') || u.searchParams.get('query') || '';
+        return q ? { query: q } : { url: clean };
       }
-      // YouTube 首页/无词搜索页不许当成「已打开」：没有主题就回小浏览器主页，
-      // 有主题走 results 搜索页自动搜+自动播第一个，不停在空搜索页让用户自己输入。
+      // YouTube 根路径直接进入内置视频探索与播放，不停在空搜索框
       if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
-        if (u.pathname === '/' || u.pathname === '') return {};
-        if (u.pathname === '/results' && !(u.searchParams.get('search_query') || '').trim()) return {};
+        if (u.pathname === '/' || u.pathname === '') {
+          return { url: 'https://www.youtube.com/results?search_query=%E7%83%AD%E9%97%A8%E7%A7%91%E6%8A%80%E4%BA%BA%E6%96%87&eo_platform=auto' };
+        }
+        if (u.pathname === '/results' && !(u.searchParams.get('search_query') || '').trim()) {
+          return { url: 'https://www.youtube.com/results?search_query=%E7%83%AD%E9%97%A8%E7%A7%91%E6%8A%80%E4%BA%BA%E6%96%87&eo_platform=auto' };
+        }
       }
     } catch {}
     return { url: clean };
   }
-  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|io|dev|ai|cn|edu|gov|app|co|me|wiki|tv)(?:\/[^\s]*)?$/i.test(clean)) {
+  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{2,})+(?:\/[^\s]*)?$/i.test(clean) && !/\s/.test(clean)) {
     return { url: `https://${clean}` };
   }
   return { query: clean };
@@ -297,6 +299,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     onNavigateTab,
     onBrowserSearchAction: (query) => {
       void miniBrowserNavRef.current(query || '', true);
+    },
+    onWatchDocumentaryAction: (opts) => {
+      const kw = (opts.query || '热门科技人文精选').trim();
+      const plat = opts.platform === 'bilibili' ? 'bilibili' : opts.platform === 'youtube' ? 'youtube' : 'auto';
+      const url =
+        plat === 'bilibili'
+          ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(kw)}`
+          : `https://www.youtube.com/results?search_query=${encodeURIComponent(kw)}&eo_platform=${plat}`;
+      void miniBrowserNavRef.current(url, true);
     },
     onPlayMusicAction: (opts) => {
       window.dispatchEvent(
@@ -2162,10 +2173,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             const target = String(args.url || args.query || '').trim();
             if (target) {
               void navigateMiniBrowser(target, true);
-              const embedBlocked = (() => { try { const h = new URL(target).hostname.replace(/^www\.|^m\./, ''); return h.startsWith('google.') || ['facebook.com','instagram.com','x.com','twitter.com','tiktok.com','netflix.com','twitch.tv','reddit.com','linkedin.com'].some((b) => h === b || h.endsWith(`.${b}`)); } catch { return false; } })();
-              responses.push({ id: call.id, name: call.name, response: embedBlocked ? { ok: true, openedInMiniBrowser: target, embedBlocked: true, note: '该站不让嵌进小浏览器，已自动用 AI 读页方式在小浏览器里打开内容；只能说正在用读页方式打开，不许说已经打开了' } : { ok: true, openedInMiniBrowser: target, note: '正在打开，页面是否加载完成未知，不许说已经打开了' } });
+              responses.push({
+                id: call.id,
+                name: call.name,
+                response: {
+                  ok: true,
+                  openedInMiniBrowser: target,
+                  note: '正在 AI 中心内置浏览器里为你打开（支持原网页/阅读模式/视频直播），页面加载状态以视口为准，先说正在打开。',
+                },
+              });
             } else {
               setWorkspaceTab('browser');
+              setWorkspaceOpen(true);
               responses.push({ id: call.id, name: call.name, response: { ok: true, openedMiniBrowser: true } });
             }
           } else {
@@ -2665,8 +2684,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               ? 'thinking'
                               : 'idle'
                     }
-                    behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
-                    working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
+                    behavior={hubWorking && !isSpeaking && livePhase !== 'speaking' ? 'studying' : 'normal'}
+                    working={hubWorking && !isSpeaking && livePhase !== 'speaking'}
                     mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                     mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                     visemeSource={hubVisemeSourceRef.current}
@@ -2843,6 +2862,49 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           {/* Clean Airy Conversation Canvas */}
           <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto px-5">
             <div className="mx-auto flex w-full max-w-[620px] flex-col py-3 sm:py-5">
+              {messages.length === 0 && (
+                <div className="mx-auto mt-2 grid w-full max-w-[520px] grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkspaceTab('browser');
+                      setWorkspaceOpen(true);
+                    }}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-black/[0.06] bg-white px-3 py-2.5 text-left transition hover:border-black/15 hover:bg-[#f8fafc] cursor-pointer"
+                  >
+                    <Globe className="h-4 w-4 text-[#0284c7]" />
+                    <span className="text-[12.5px] font-semibold text-[#111827]">{isZh ? '打开任意网页' : 'Open Webpage'}</span>
+                    <span className="text-[11px] text-[#6b7280]">{isZh ? '内置全能浏览器' : 'Built-in browser'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigateMiniBrowser(
+                        'https://www.youtube.com/results?search_query=%E7%83%AD%E9%97%A8%E7%A7%91%E6%8A%80%E4%BA%BA%E6%96%87&eo_platform=auto',
+                        true
+                      )
+                    }
+                    className="flex flex-col items-start gap-1 rounded-xl border border-black/[0.06] bg-white px-3 py-2.5 text-left transition hover:border-black/15 hover:bg-[#f8fafc] cursor-pointer"
+                  >
+                    <Sparkles className="h-4 w-4 text-rose-500" />
+                    <span className="text-[12.5px] font-semibold text-[#111827]">{isZh ? '打开看视频' : 'Watch Videos'}</span>
+                    <span className="text-[11px] text-[#6b7280]">{isZh ? '站内直播 + 语音操控' : 'Play & control inline'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkspaceTab('browser');
+                      setWorkspaceOpen(true);
+                      window.dispatchEvent(new CustomEvent('one-ai-open-homework-helper'));
+                    }}
+                    className="flex flex-col items-start gap-1 rounded-xl border border-black/[0.06] bg-white px-3 py-2.5 text-left transition hover:border-black/15 hover:bg-[#f8fafc] cursor-pointer"
+                  >
+                    <Laptop className="h-4 w-4 text-emerald-600" />
+                    <span className="text-[12.5px] font-semibold text-[#111827]">{isZh ? '写/提交作业' : 'Submit Homework'}</span>
+                    <span className="text-[11px] text-[#6b7280]">{isZh ? '建档、查表、附档提交' : 'Draft & submit'}</span>
+                  </button>
+                </div>
+              )}
               {messages.length > 0 && (
                 <div className="space-y-4 pb-4">
                   {messages.map((msg) => {

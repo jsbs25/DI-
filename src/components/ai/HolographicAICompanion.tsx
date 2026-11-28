@@ -38,9 +38,27 @@ import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
-import { getCompanionEdition, resolveConsistentCompanionEdition, useConsistentCompanionEdition } from './companionEditions.ts';
+import {
+  DEFAULT_TEETH_MESH_RIG,
+  getCompanionEdition,
+  resolveConsistentCompanionEdition,
+  useConsistentCompanionEdition,
+  type TeethMeshRig,
+} from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { FixedCompanionPicker } from './FixedCompanionPicker.tsx';
+
+// Explicit 3D oral teeth mesh & jaw rig configuration for HolographicAICompanion
+const HOLOGRAPHIC_3D_TEETH_RIG: TeethMeshRig = {
+  ...DEFAULT_TEETH_MESH_RIG,
+  enabled: true,
+  upperArchHeight: 0.44,
+  lowerArchHeight: 0.20,
+  widthRatio: 0.87,
+  occlusionDepth: 0.24,
+  incisorHighlight: 0.78,
+  minOpenVisibility: 0.025,
+};
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
@@ -2063,7 +2081,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             done: false,
           });
           if (researchingTimerRef.current) window.clearTimeout(researchingTimerRef.current);
-          researchingTimerRef.current = window.setTimeout(() => setIsResearching(false), 20000);
+          researchingTimerRef.current = window.setTimeout(() => setIsResearching(false), 7500);
         } else if (msg.status === 'step') {
           setWorkPanel((prev) => {
             const base = prev || { query: '', steps: [], results: [], done: false };
@@ -3254,7 +3272,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} />
+                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching && phase !== 'speaking' && !cheerSpeaking} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} teethRig={HOLOGRAPHIC_3D_TEETH_RIG} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -3455,7 +3473,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                       title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     >
-                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching || Boolean(liveActionLabel)} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
+                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching && phase !== 'speaking' && !cheerSpeaking} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} teethRig={HOLOGRAPHIC_3D_TEETH_RIG} livePortrait />
                     </button>
                 ) : (
                   <button
@@ -3471,7 +3489,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching || Boolean(liveActionLabel)} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} />
+                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching && phase !== 'speaking' && !cheerSpeaking} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} teethRig={HOLOGRAPHIC_3D_TEETH_RIG} />
                   </button>
                 )
               ) : (
@@ -3493,7 +3511,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   />
                 </div>
               )}
-              <div className="min-w-0">
+              <div className={`min-w-0 ${fullscreenChat ? 'flex flex-col items-center text-center' : ''}`}>
                 <div className={`flex items-center gap-1.5 text-xs font-semibold tracking-wide ${isDarkSurface ? 'text-[#eef6ff]' : 'text-[#0b192c]'}`}>
                   {companionEdition ? (
                     <FixedCompanionPicker
@@ -3501,20 +3519,24 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       onSelect={setSelectedCompanionId}
                       displayName={aiName}
                       isZh={isZh}
-                      variant="compact"
+                      variant={fullscreenChat ? 'pill' : 'compact'}
                       isDark={isDarkSurface}
-                      align="left"
+                      align={fullscreenChat ? 'center' : 'left'}
                     />
                   ) : (
                     <span>{aiName}</span>
                   )}
-                  <span className="opacity-40">·</span>
-                  <span className="inline-flex items-center gap-1 font-medium opacity-85 truncate">
-                    <EmotionIcon emotion={emotion} />
-                    <span>{isZh ? emotionInfo.zh : emotionInfo.en}</span>
-                  </span>
+                  {!fullscreenChat && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span className="inline-flex items-center gap-1 font-medium opacity-85 truncate">
+                        <EmotionIcon emotion={emotion} />
+                        <span>{isZh ? emotionInfo.zh : emotionInfo.en}</span>
+                      </span>
+                    </>
+                  )}
                 </div>
-                <div className={`flex items-center gap-1.5 text-[11px] truncate ${isDarkSurface ? 'text-sky-200/70' : 'text-slate-500'}`}>
+                <div className={`flex items-center gap-1.5 text-[11px] truncate ${fullscreenChat ? 'mt-1 justify-center' : ''} ${isDarkSurface ? 'text-sky-200/70' : 'text-slate-500'}`}>
                   {(liveActionLabel || isResearching) && phase !== 'error' && <WorkingDots className="shrink-0 text-sky-500" />}
                   <span className="truncate">
                     {liveActionLabel ? liveActionLabel : emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}

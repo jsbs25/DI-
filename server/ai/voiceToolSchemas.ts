@@ -662,5 +662,59 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
         "prompt"
       ]
     }
+  },
+  {
+    "name": "submit_homework",
+    "description": "Help the user draft, inspect, attach a workspace file, and submit homework to an online homework/course portal or form. Supports three modes: 'draft' (save homework cleanly in the AI Center Mini Computer workspace and return download link), 'inspect' (open the portal URL, detect all forms/input fields/file upload slots without submitting), and 'submit' (optionally log in if loginUrl+username+password are provided, auto-preserve hidden CSRF tokens, match form fields and attach workspaceFile if present, submit the homework, and save a submission receipt). Always ask for explicit confirmation before real external submission; if the portal requires CAPTCHA, OAuth, or JS-only login, honestly say so and open the portal in the built-in browser for the user to finish.",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Homework submission page or form URL (https://...)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Homework title or assignment name."
+        },
+        "content": {
+          "type": "string",
+          "description": "Full homework text, essay, or answer content."
+        },
+        "workspaceFile": {
+          "type": "string",
+          "description": "Optional existing file name in the Mini Computer workspace (data/ai-files) to attach/upload with the submission."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Optional student name."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "Optional student ID / number."
+        },
+        "loginUrl": {
+          "type": "string",
+          "description": "Optional login page URL if the homework portal requires signing in first."
+        },
+        "username": {
+          "type": "string",
+          "description": "Optional account/email/student ID for portal login."
+        },
+        "password": {
+          "type": "string",
+          "description": "Optional password for portal login (never stored or logged)."
+        },
+        "extraFields": {
+          "type": "string",
+          "description": "Optional JSON object string of additional form field name-value pairs."
+        },
+        "mode": {
+          "type": "string",
+          "description": "Operation mode: 'draft' (save to workspace only), 'inspect' (check portal forms/fields without submitting), or 'submit' (submit homework to url). Defaults to 'submit' when url is provided, otherwise 'draft'."
+        }
+      },
+      "required": []
+    }
   }
 ];

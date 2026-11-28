@@ -198,6 +198,25 @@ export function verifyToolResult(
         : { pass: false, evidence: 'GitHub 查询结果为空' };
     case 'memory_search':
       return { pass: true, evidence: Array.isArray(result.memories) && result.memories.length > 0 ? `检索到 ${result.memories.length} 条记忆` : '无匹配记忆（属实）' };
+    case 'submit_homework': {
+      const mode = String(result.mode || '');
+      if (mode === 'inspect') {
+        const forms = Array.isArray(result.detectedForms) ? result.detectedForms.length : 0;
+        return { pass: true, evidence: forms > 0 ? `已检查作业页面，识别到 ${forms} 个表单` : '已检查作业页面（未发现标准静态表单）' };
+      }
+      if (hasNonEmptyString(result.submittedTo)) {
+        const receipt = hasNonEmptyString(result.receiptFile) ? `，回执 ${String(result.receiptFile)}` : '';
+        return { pass: true, evidence: `作业已提交至 ${String(result.submittedTo)}（HTTP ${String(result.status ?? '200')}）${receipt}` };
+      }
+      if (hasNonEmptyString(result.fileName)) {
+        const disk = checkCreatedFileOnDisk(String(result.fileName), ctx);
+        if (disk && (!disk.exists || disk.size <= 0)) {
+          return { pass: false, evidence: `作业文件 ${String(result.fileName)} 在工作区不存在或为空` };
+        }
+        return { pass: true, evidence: `作业草稿 ${String(result.fileName)} 已保存至工作区` };
+      }
+      return { pass: false, evidence: '未确认作业草稿保存或外部提交结果' };
+    }
     default:
       if (result.dispatched === true) {
         return { pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' };

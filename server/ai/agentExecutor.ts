@@ -192,6 +192,7 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   send_to_partner: '给对方传话',
   web_submit: '提交网页表单',
   web_agent: '操作网站办事',
+  submit_homework: '提交作业',
   search_movies: '搜影视',
   navigate_to_space: '切换页面',
   control_music_player: '控制音乐',
@@ -199,6 +200,8 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   open_book_action: '打开书',
   browser_and_search: '小浏览器搜索',
   open_browser: '打开小浏览器',
+  control_youtube: '操控视频播放',
+  control_browser: '操控内置浏览器',
   close_browser: '关闭小浏览器',
   control_appearance: '调整外观',
   generate_image: '生成图片',
@@ -214,6 +217,18 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   download_file: '准备文件下载',
   respond_to_partner_share: '回应对方分享',
 };
+
+function redactSensitiveArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args || {})) {
+    if (/pass(word|wd)?|pwd|secret|token|cookie|authorization/i.test(k)) {
+      out[k] = '***';
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 function toolLabel(name: string): string {
   return TOOL_LABELS_ZH[name] || name;
@@ -576,7 +591,7 @@ async function runAgentTaskInner(
         sessionId: input.sessionId || null,
         userId: input.userId || null,
         toolName,
-        argsSummary: JSON.stringify(args).slice(0, 500),
+        argsSummary: JSON.stringify(redactSensitiveArgs(args)).slice(0, 500),
         ok,
         errorCode: errorCode !== undefined ? errorCode : ok ? null : 'tool_failed',
         durationMs: Date.now() - startedMs,
@@ -608,7 +623,7 @@ async function runAgentTaskInner(
     if (toolName === 'search_movies' && Array.isArray(result.movies)) {
       for (const m of result.movies as Array<Record<string, unknown>>) movieResults.push(m);
     }
-    if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
+    if ((toolName === 'create_file' || toolName === 'submit_homework') && ok && typeof result.downloadUrl === 'string' && result.downloadUrl) {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
     }
     // 生图：图片必须带回聊天界面显示，不能只存文件就当完成
@@ -693,7 +708,7 @@ async function runAgentTaskInner(
           actionType: call.name,
           targetId: call.name,
           summary,
-          preview: { tool: call.name, args: call.args },
+          preview: { tool: call.name, args: redactSensitiveArgs(call.args) },
         });
       } catch {}
       pendingToolCall = { name: call.name, args: call.args, step: stepNo };
@@ -1560,6 +1575,73 @@ async function runAgentTaskInner(
       checks.push({ step: fallbackStepNo, tool: 'control_browser', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
       verification = summarizeChecks(checks);
       finalText = '已把浏览器操控发过去了。';
+    } else if (/(打开|看|放|播|搜|找|刷).{0,12}(视频|短视频|油管|youtube|b站|bilibili|纪录片)/i.test(p) || /(视频|短视频).{0,6}(打开|播放|看)/.test(p)) {
+      const isShorts = /(短视频|抖音|tiktok|reels|shorts)/i.test(p);
+      const isBili = /(b站|bilibili|哔哩)/i.test(p);
+      const isYt = /(youtube|油管)/i.test(p);
+      const directUrl = p.match(/https?:\/\/[^\s"'<>]+/i)?.[0];
+      let targetVideoUrl = directUrl || '';
+      let kw = p
+        .replace(/https?:\/\/[^\s"'<>]+/gi, '')
+        .replace(/^(帮我|给我|请|我想|我要|去|到|在)?(打开|看|放|播放|搜|找|刷)(一个|一下|个|点|些)?/g, '')
+        .replace(/(b站|bilibili|哔哩哔哩|youtube|油管|短视频|视频|看看|吧|啊|呀|的)/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 60);
+      if (!kw) kw = isShorts ? '热门精选短视频' : '热门科技人文精选';
+      if (!targetVideoUrl) {
+        const platform = isBili ? 'bilibili' : isYt ? 'youtube' : 'auto';
+        targetVideoUrl = isBili
+          ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(kw)}`
+          : `https://www.youtube.com/results?search_query=${encodeURIComponent(kw)}&eo_platform=${platform}${isShorts ? '&eo_shorts=1' : ''}`;
+      }
+      clientToolCalls.push({ name: 'open_browser', args: { url: targetVideoUrl, label: kw } });
+      steps.push({ step: fallbackStepNo, tool: 'open_browser', argsSummary: targetVideoUrl.slice(0, 80), ok: true, resultSummary: `系统兜底：已在内置浏览器打开视频「${kw}」` });
+      checks.push({ step: fallbackStepNo, tool: 'open_browser', pass: true, evidence: '已下发到内置浏览器打开并自动播放视频' });
+      verification = summarizeChecks(checks);
+      finalText = `正在为你打开「${kw}」相关视频，内置浏览器会自动搜索并播放。`;
+    } else if (/(打开|访问|进|去|浏览).{0,10}(网页|网站|网址|链接|主页|官网|维基|github|知乎|百度|必应|bing|reddit|mdn|arxiv|hacker\s*news|bbc|stackoverflow|csdn|掘金|豆瓣|小红书|微博|淘宝|京东|youtube|b站|bilibili)/i.test(p) || /https?:\/\/[^\s"'<>]+/i.test(p)) {
+      const explicitUrl = p.match(/https?:\/\/[^\s"'<>]+/i)?.[0];
+      const domainMatch = !explicitUrl ? p.match(/\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|edu|gov|io|cn|co|ai|dev|app|me|tv|uk|jp|de|fr|xyz|cc|top|site|info|wiki)(?:\/[^\s"'<>]*)?)/i)?.[1] : undefined;
+      const siteShortcuts: Array<[RegExp, string, string]> = [
+        [/维基百科|wikipedia/i, 'https://zh.wikipedia.org', '维基百科'],
+        [/github/i, 'https://github.com', 'GitHub'],
+        [/知乎/i, 'https://www.zhihu.com', '知乎'],
+        [/b站|bilibili|哔哩/i, 'https://www.bilibili.com', '哔哩哔哩'],
+        [/百度/i, 'https://www.baidu.com', '百度'],
+        [/必应|bing/i, 'https://www.bing.com', '必应'],
+        [/mdn/i, 'https://developer.mozilla.org/zh-CN/', 'MDN Web Docs'],
+        [/arxiv/i, 'https://arxiv.org', 'arXiv'],
+        [/reddit/i, 'https://www.reddit.com', 'Reddit'],
+        [/hacker\s*news/i, 'https://news.ycombinator.com', 'Hacker News'],
+        [/bbc/i, 'https://www.bbc.com', 'BBC'],
+        [/stackoverflow/i, 'https://stackoverflow.com', 'Stack Overflow'],
+        [/豆瓣/i, 'https://www.douban.com', '豆瓣'],
+        [/掘金/i, 'https://juejin.cn', '稀土掘金'],
+        [/csdn/i, 'https://www.csdn.net', 'CSDN'],
+        [/微博/i, 'https://weibo.com', '微博'],
+      ];
+      let targetUrl = explicitUrl || (domainMatch ? `https://${domainMatch}` : '');
+      let label = targetUrl;
+      if (!targetUrl) {
+        for (const [re, u, name] of siteShortcuts) {
+          if (re.test(p)) {
+            targetUrl = u;
+            label = name;
+            break;
+          }
+        }
+      }
+      if (targetUrl) {
+        const isHomeworkIntent = /(提交作业|交作业|上传作业|作业网站|作业平台)/.test(p);
+        clientToolCalls.push({ name: 'open_browser', args: { url: targetUrl, label } });
+        steps.push({ step: fallbackStepNo, tool: 'open_browser', argsSummary: targetUrl.slice(0, 80), ok: true, resultSummary: `系统兜底：已在内置浏览器打开 ${label}` });
+        checks.push({ step: fallbackStepNo, tool: 'open_browser', pass: true, evidence: '已下发到内置浏览器打开网页' });
+        verification = summarizeChecks(checks);
+        finalText = isHomeworkIntent
+          ? `正在为你打开作业页面（${label}）。你可以点浏览器工具栏里的「交作业」按钮，让我自动检查表单、保存作业文件并帮你提交。`
+          : `正在内置浏览器里为你打开 ${label}。`;
+      }
     }
   }
 

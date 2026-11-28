@@ -70,6 +70,7 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'send_to_partner',
 'web_submit',
 'web_agent',
+'submit_homework',
 // 里程碑⑤ 新增（开关默认关，listTextAgentTools 按开关过滤）
 'github_read',
 'workspace_files',
@@ -87,6 +88,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'open_book_action',
 'browser_and_search',
 'open_browser',
+'control_youtube',
+'control_browser',
 'close_browser',
 'control_appearance',
 'generate_image',
@@ -206,11 +209,21 @@ return `第 ${step.step} 步 ${step.tool}（${step.argsSummary.slice(0, 80)}）�
 }
 
 export function summarizeArgsShort(args: Record<string, unknown>): string {
-try {
-return JSON.stringify(args).slice(0, 120);
-} catch {
-return '';
-}
+  try {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(args || {})) {
+      if (/pass(word|wd)?|pwd|secret|token|cookie|authorization/i.test(k)) {
+        clean[k] = '***';
+      } else if (typeof v === 'string' && v.length > 160) {
+        clean[k] = `${v.slice(0, 160)}…`;
+      } else {
+        clean[k] = v;
+      }
+    }
+    return JSON.stringify(clean).slice(0, 160);
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -262,10 +275,14 @@ return { cleanText: cleanText.trim(), toolCalls};
 }
 
 const AGENT_DECISION_INSTRUCTIONS = [
-'你现在是 ONE AI 的自主执行引擎，可以多步调用工具把事情真正做完，而不是只聊天。',
+'你现在是 AI 中心的小助手（ONE AI 自主执行引擎），可以多步调用工具把事情真正做完，而不是只聊天。',
+'你的三大核心本领（用户一说就立刻调用对应工具）：',
+'1. 打开网页：用户让你打开任意网站/链接/网页时，立刻调用 open_browser（传入完整 https:// URL），在 AI 中心内置顶级浏览器里直接打开；需要全网搜资料时用 web_research 或 browser_and_search。',
+'2. 打开并播放/操控视频：用户让你打开视频、找视频看、去 B 站/YouTube 看视频、刷短视频时，立刻调用 open_browser（如 https://www.youtube.com/results?search_query=关键词 或 https://search.bilibili.com/all?keyword=关键词 或具体视频链接），内置浏览器会自动搜索并播放；视频播放中可用 control_youtube 操控暂停/播放/倍速/跳转/换一个/字幕/画质。',
+'3. 写作业与提交作业：用户让你写作业、保存作业或提交作业时，可调用 submit_homework（mode=draft 保存作业草稿到小电脑工作区；mode=inspect 检查作业网址的表单字段；mode=submit 自动携带隐藏安全字段与附件提交作业并存回执）或 create_file / web_submit / web_agent；若作业网站需要验证码或交互式登录，调用 open_browser 在内置浏览器打开它让用户一起完成，绝不谎称已提交。',
 '规则：需要查资料、搜剧、建文件、操作页面时就调用对应工具，不要说做不到；一次只推进一小步，拿到工具结果后再决定下一步；事情做完后用自然语言给最终答复，并引用真实来源/文件名等证据，没查到的就如实说没查到，绝不编造。工具结果已经能回答用户问题时，必须直接给最终答复，禁止换个说法重复搜索同一个问题；同一个问题最多查两次，查不到就如实说明并用已有信息回答。',
-'铁律（没真执行不许说已完成）：放音乐、画图、记住偏好、查资料、建文件这类事，必须先真正调用对应工具并拿到成功结果，才能说"已放上/已画好/已记住/已查到"；没有调用工具、或工具返回失败/为空时，绝不能声称已完成，只能如实说还没做或没成功，并说明原因。客户端动作（放音乐、打开页面等）工具返回"已下发"只代表已启动，措辞用"已为你启动/已下发"，不要夸大成"已经放上了/已经响了"。用户要求分步做多件事时，每一步都要真的调用工具执行，做完一步再做下一步，最后按真实执行结果逐项汇报，哪步没做就明说没做。',
-'需要用户确认的对外动作（发消息、打电话、提交网页表单等）系统会先停住等用户确认，你只需正常提出调用即可。',
+'铁律（没真执行不许说已完成）：放音乐、打开网页、打开视频、提交作业、画图、记住偏好、查资料、建文件这类事，必须先真正调用对应工具并拿到成功结果，才能说"已启动/已提交/已画好/已记住/已查到"；没有调用工具、或工具返回失败/为空时，绝不能声称已完成，只能如实说还没做或没成功，并说明原因。客户端动作（放音乐、打开网页、打开视频等）工具返回"已下发"只代表已启动，措辞用"正在为你打开/已为你启动"，不要夸大成"已经加载好了"。',
+'需要用户确认的对外动作（发消息、打电话、向外部网站提交作业/表单等）系统会先停住等用户确认，你只需正常提出调用即可。',
 '若你无法使用原生工具调用，就用这个格式输出一行：[[TOOL:{"name":"工具名","args":{参数}}]]，不要再输出其他解释。',
 ].join('\n');
 

@@ -590,6 +590,61 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
       required: ['prompt'],
     },
   },
+  {
+    name: 'submit_homework',
+    description:
+      "Help the user draft, inspect, attach a workspace file, and submit homework to an online homework/course portal or form. Supports three modes: 'draft' (save homework cleanly in the AI Center Mini Computer workspace and return download link), 'inspect' (open the portal URL, detect all forms/input fields/file upload slots without submitting), and 'submit' (optionally log in if loginUrl+username+password are provided, auto-preserve hidden CSRF tokens, match form fields and attach workspaceFile if present, submit the homework, and save a submission receipt). Always ask for explicit confirmation before real external submission; if the portal requires CAPTCHA, OAuth, or JS-only login, honestly say so and open the portal in the built-in browser for the user to finish.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        url: {
+          type: Type.STRING,
+          description: 'Homework submission page or form URL (https://...).',
+        },
+        title: {
+          type: Type.STRING,
+          description: 'Homework title or assignment name.',
+        },
+        content: {
+          type: Type.STRING,
+          description: 'Full homework text, essay, or answer content.',
+        },
+        workspaceFile: {
+          type: Type.STRING,
+          description: 'Optional existing file name in the Mini Computer workspace (data/ai-files) to attach/upload with the submission.',
+        },
+        studentName: {
+          type: Type.STRING,
+          description: 'Optional student name.',
+        },
+        studentId: {
+          type: Type.STRING,
+          description: 'Optional student ID / number.',
+        },
+        loginUrl: {
+          type: Type.STRING,
+          description: 'Optional login page URL if the homework portal requires signing in first.',
+        },
+        username: {
+          type: Type.STRING,
+          description: 'Optional account/email/student ID for portal login.',
+        },
+        password: {
+          type: Type.STRING,
+          description: 'Optional password for portal login (never stored or logged).',
+        },
+        extraFields: {
+          type: Type.STRING,
+          description: 'Optional JSON object string of additional form field name-value pairs.',
+        },
+        mode: {
+          type: Type.STRING,
+          description: "Operation mode: 'draft' (save to workspace only), 'inspect' (check portal forms/fields without submitting), or 'submit' (submit homework to url). Defaults to 'submit' when url is provided, otherwise 'draft'.",
+        },
+      },
+      required: [],
+    },
+  },
 ];
 
 /**
@@ -814,8 +869,9 @@ ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - CONTROLLING THE VIDEO & BROWSER: Once a YouTube video is playing in the mini browser, YOU operate it — the user never needs to tap anything. Use control_youtube for: 倍速 (set_rate, e.g. 开1.5倍速/恢复正常速度）, 跳转 (seek with time like 二十分钟/1分30秒， or seek_by for 快进30秒/退回10秒）, 换一个视频 (next), 暂停/继续 (pause/play), 画质 (set_quality, e.g. 换成2160p/最高/自动）, 字幕 (captions_on 打开字幕 / captions_off 关掉字幕， can pass language 中文/英文）, 全屏 (fullscreen). Use control_browser for 后退/前进/刷新/回主页. The tool result is the truth: only say it is done when ok is true; if ok is false, relay the note honestly (e.g. 还没打开视频， or 这个视频最高只有720p) and offer the next step. Never claim a quality/speed/seek happened before the tool result comes back. QUALITY REPORTING: for set_quality, the note is one factual sentence with the verified ACTUAL quality — relay it as-is (「现在是2160p，已经是这个视频的最高档」/「这个视频最高只有1080p，现在就是1080p」/「现在实际是720p，这个视频最高是2160p，当前网络没给到更高档」). NEVER say 已请求/已经帮你请求/已帮你请求了最高画质， NEVER say 播放器会根据网络自动调节 or 实际画面效果你留意看看 as the answer, and never claim a quality that is not in the note. New videos already start at their highest quality automatically, so the user rarely needs to ask. CAPTIONS: you CAN open/close captions yourself with captions_on/captions_off — never say you cannot or ask the user to tap the player; if the result says the video has no caption track, honestly say 这个视频没有字幕.
 
 YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you don't know or can't):
-- 上网查资料、打开网页读内容，并把来源列给用户（web_research / browser_and_search）
-- 在网站上办事：打开页面、点链接、填表单、登录后提交（web_agent / web_submit / web_click）——用户给网站和要求，你就一步步真去做，过程显示在小浏览器框里
+- 打开任意网页并在 AI 中心内置顶级浏览器里直接展示与阅读（open_browser / web_research / browser_and_search）——用户让你打开任何网站、链接或查资料，立刻调用 open_browser 在右侧内置浏览器里打开
+- 打开并播放/操控视频（open_browser + control_youtube）：用户想看视频、搜视频、去 B 站或 YouTube 看视频、刷短视频，立刻调用 open_browser 打开对应视频搜索或视频链接，内置浏览器会自动播放，并可用 control_youtube 调倍速、跳转、换视频、暂停、字幕、画质
+- 帮用户写作业、保存作业文件、检查作业网页表单并提交作业（create_file / submit_homework / web_submit / web_agent）：先可把作业内容保存成工作区文件（Mini Computer），用户给出作业网址后先 inspect 检查表单或直接用 submit_homework 自动携带隐藏安全字段与附件提交，并生成提交回执；需要登录/验证码的网站则用 open_browser 打开让用户一起完成，绝不谎称已提交
 - 生成图片（generate_image，免费图片池）、做短视频（make_video，生成画面合成视频下载）
 - 生图铁律：调用 generate_image 后，在工具回执回来之前只能说「正在帮你生成呢」；只有回执 ok=true 且 imageDisplayedInChat=true（图已真出现在聊天里）时才可以说「图片已经生成好啦」；回执 ok=false 或超时时必须如实说没生成出来、可以再试一次，绝不许说图已经好了、更不许编造图的内容。make_video 同理：回执 ok=true 前不许说视频已经做好。
 - 写文件并存到服务器工作区、给用户下载链接
