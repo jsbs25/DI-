@@ -320,9 +320,37 @@ async function generateWithAi(level: ExamLevel): Promise<ExamQuestion[] | null> 
   }
 }
 
+/** AI 卷题量不足时用题库补齐到整卷结构（听力4/阅读5/词汇10/写作2，满分100），保证每张卷都是完整卷 */
+function topUpFromBank(aiQuestions: ExamQuestion[], level: ExamLevel): ExamQuestion[] {
+  const bank = pickFromBank(level);
+  const result = [...aiQuestions];
+  for (const plan of SECTION_PLAN) {
+    const have = result.filter((q) => q.section === plan.section).length;
+    if (have >= plan.count) continue;
+    const fillers = bank.filter((q) => q.section === plan.section).slice(0, plan.count - have);
+    for (const f of fillers) {
+      const idx = result.filter((q) => q.section === plan.section).length;
+      const points = plan.section === 'writing' ? (WRITING_POINTS[idx] ?? 10) : plan.pointsEach;
+      result.push({ ...f, id: newId('q'), points });
+    }
+  }
+  // 按 SECTION_PLAN 顺序排好，写作题分值按位置重排（10/15）
+  const ordered: ExamQuestion[] = [];
+  for (const plan of SECTION_PLAN) {
+    const sectionQs = result.filter((q) => q.section === plan.section).slice(0, plan.count);
+    sectionQs.forEach((q, idx) => {
+      const points = plan.section === 'writing' ? (WRITING_POINTS[idx] ?? 10) : plan.pointsEach;
+      ordered.push({ ...q, points });
+    });
+  }
+  return ordered;
+}
+
 export async function buildExamPaper(language: ExamLanguage, level: ExamLevel): Promise<ExamPaper> {
   const aiQuestions = await generateWithAi(level);
-  const questions = aiQuestions ?? pickFromBank(level);
+  // AI 卷题量不足时用题库补齐到整卷（满分100），补过记 'mixed'
+  const toppedUp = aiQuestions ? topUpFromBank(aiQuestions, level) : null;
+  const questions = toppedUp ?? pickFromBank(level);
   return {
     id: newId('paper'),
     language,
@@ -330,7 +358,7 @@ export async function buildExamPaper(language: ExamLanguage, level: ExamLevel): 
     createdAt: Date.now(),
     timeLimitSec: LEVEL_TIME_LIMIT[level],
     totalPoints: questions.reduce((s, q) => s + q.points, 0),
-    source: aiQuestions ? 'ai' : 'bank',
+    source: !aiQuestions ? 'bank' : toppedUp && toppedUp.length > aiQuestions.length ? 'mixed' : 'ai',
     questions,
   };
 }

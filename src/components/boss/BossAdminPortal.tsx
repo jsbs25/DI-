@@ -522,7 +522,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.success) {
         setFishSettings((prev) => ({ ...prev, apiKey: '', hasApiKey: Boolean(data.settings?.hasApiKey), voiceId: data.settings?.voiceId || prev.voiceId }));
-        flashBanner('ok', L('克隆声音设置已保存，全站 AI 语音立即生效。', 'Cloned voice saved and active site-wide.'));
+        flashBanner('ok', L('克隆声音设置已保存（克隆已停用，全站仍用谷歌声音，不受影响）。', 'Cloned voice settings saved (clone disabled; site keeps Google voices).'));
       } else {
         flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
       }
@@ -1426,9 +1426,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                 {/* Fish Audio Cloned Voice */}
                 <form onSubmit={handleSaveFishVoice} className={`${t.card} space-y-3 p-4`}>
                   <div>
-                    <div className={`text-sm font-semibold ${t.heading}`}>{L('我的克隆声音（Fish Audio）', 'My Cloned Voice (Fish Audio)')}</div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('我的克隆声音（Fish Audio，已停用）', 'My Cloned Voice (Fish Audio, disabled)')}</div>
                     <p className={`mt-1 text-xs ${t.muted}`}>
-                      {L('填好 Fish Audio 的 API 密钥，保存后全站 AI 都用浑厚男声说话；声音 ID 留空就是默认浑厚男声，填别的 ID 就换成那个声音。', 'Fill in your Fish Audio API key; the whole site AI will speak in the deep male voice. Leave voice ID empty for the default.')}
+                      {L('克隆声音已停用：全站声音只用谷歌的声音（2026-11-27 定版）。这里保存只保留历史设置，不会改变全站声音。', 'Cloned voice is disabled: the whole site uses Google voices only. Saving here keeps legacy settings only and will not change site voices.')}
                     </p>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

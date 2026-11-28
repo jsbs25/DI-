@@ -200,6 +200,11 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
     () => LANGUAGES.find((l) => l.code === targetLang) || LANGUAGES[0],
     [targetLang]
   );
+  // 阿拉伯语规范化：RTL + 真字体 + 行高（与语言中心其他模块同一套）
+  const isRtlTarget = targetLang === 'ar';
+  const targetTextProps = isRtlTarget
+    ? { dir: 'rtl' as const, lang: 'ar', className: 'font-arabic-ui text-right', style: { lineHeight: 1.9 } }
+    : {};
 
   // Sync external launch config (when user says "我要学语言 / 英语实景对话 / 给我出题" to Spirit!)
   useEffect(() => {
@@ -626,6 +631,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
       return;
     }
     stopSpiritSpeech();
+    setRoleplayError(null);
     const rec = new SpeechRec();
     recognitionRef.current = rec;
     rec.lang = langMeta.speechLocale;
@@ -644,11 +650,18 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
       if (target === 'roleplay') setRoleplayInput(combined);
       else setSpokenAttempt(combined);
     };
-    rec.onerror = () => setListeningField('none');
+    rec.onerror = () => {
+      setListeningField('none');
+      // 没听清诚实提示，不静默失败、不假评测
+      setRoleplayError('没听清你刚才说的，这次不算分。靠近一点、声音大一点，再说一次吧。');
+    };
     rec.onend = () => {
       setListeningField('none');
       const cleaned = finalStr.trim();
-      if (!cleaned) return;
+      if (!cleaned) {
+        setRoleplayError('没听清你刚才说的，这次不算分。靠近一点、声音大一点，再说一次吧。');
+        return;
+      }
       if (target === 'roleplay') {
         void handleSendRoleplayTurn(cleaned);
       } else {
@@ -951,7 +964,11 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="font-medium leading-relaxed">{m.text}</div>
+                      {m.role === 'npc' && isRtlTarget ? (
+                        <div {...targetTextProps} className="font-arabic-ui flex-1 text-right font-medium">{m.text}</div>
+                      ) : (
+                        <div className="font-medium leading-relaxed">{m.text}</div>
+                      )}
                       {m.role === 'npc' && (
                         <button
                           type="button"
@@ -967,7 +984,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                       <div className="mt-1 text-[11px] opacity-75">{m.translationZh}</div>
                     )}
                     {m.phonetic && (
-                      <div className="mt-0.5 font-mono text-[10px] opacity-55">{m.phonetic}</div>
+                      <div className="mt-0.5 font-mono text-[11px] opacity-70">{m.phonetic}</div>
                     )}
                   </div>
 
@@ -982,7 +999,11 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                         <div className="mt-1 flex items-center justify-between gap-1.5">
                           <div className="min-w-0">
                             <span className="opacity-65">更地道说法：</span>
-                            <span className="font-medium">{m.feedback.betterWay}</span>
+                            {isRtlTarget ? (
+                              <span {...targetTextProps} className="font-arabic-ui font-medium">{m.feedback.betterWay}</span>
+                            ) : (
+                              <span className="font-medium">{m.feedback.betterWay}</span>
+                            )}
                           </div>
                           <button
                             type="button"
@@ -1075,7 +1096,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                       </div>
                       <div className="mt-1 font-medium">{c.targetText}</div>
                       <div className="text-[11px] opacity-75">{c.translationZh}</div>
-                      {c.phonetic && <div className="font-mono text-[10px] opacity-55">{c.phonetic}</div>}
+                      {c.phonetic && <div className="font-mono text-[11px] opacity-70">{c.phonetic}</div>}
                     </div>
                   ))}
                 </div>
@@ -1268,11 +1289,17 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                 <div className="text-[11px] opacity-70">场景：{currentQuestion.contextZh}</div>
               )}
 
-              <div className="text-sm font-semibold leading-relaxed">
-                {currentQuestion.type === 'listen_choose'
-                  ? '点击上方「听示范发音」，选出最符合语境的含义或回应：'
-                  : currentQuestion.prompt}
-              </div>
+              {currentQuestion.type === 'listen_choose' ? (
+                <div className="text-sm font-semibold leading-relaxed">
+                  点击上方「听示范发音」，选出最符合语境的含义或回应：
+                </div>
+              ) : isRtlTarget ? (
+                <div {...targetTextProps} className="font-arabic-ui text-right text-base font-semibold">
+                  {currentQuestion.prompt}
+                </div>
+              ) : (
+                <div className="text-sm font-semibold leading-relaxed">{currentQuestion.prompt}</div>
+              )}
               {currentQuestion.promptZh && (
                 <div className="text-xs opacity-75">{currentQuestion.promptZh}</div>
               )}
@@ -1334,9 +1361,15 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                         onClick={() => handleSelectQuizOption(opt)}
                         className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium cursor-pointer transition-colors ${optCls}`}
                       >
-                        <span>
-                          {String.fromCharCode(65 + idx)}. {opt}
-                        </span>
+                        {isRtlTarget ? (
+                          <span {...targetTextProps} className="font-arabic-ui flex-1 text-right text-sm">
+                            {opt}
+                          </span>
+                        ) : (
+                          <span>
+                            {String.fromCharCode(65 + idx)}. {opt}
+                          </span>
+                        )}
                         {isAnswered && isRight && <Check className="h-3.5 w-3.5 shrink-0" />}
                       </button>
                     );

@@ -112,7 +112,8 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
     primaryModel: 'gemini-3.1-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     expressiveVoiceEnabled: true,
-    voiceName: 'Kore',
+    // 语言中心陪练默认低沉男声 Charon（用户 2026-11-27 定版，与前端默认一致）
+    voiceName: 'Charon',
     emotionStyle: 'warm_tutor',
   },
   floating: {
