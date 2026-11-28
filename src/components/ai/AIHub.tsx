@@ -40,6 +40,7 @@ import { useCompanionLife } from './companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { executeGeminiToolCall, type WebsiteControlHandlers } from '../../utils/oneAgentController.ts';
+import { uploadAndCalibratePortrait } from './customAvatarStore.ts';
 import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
@@ -443,6 +444,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [miniBoxRect, setMiniBoxRect] = useState<{ left: number; top: number; width: number; height: number; visible: boolean } | null>(null);
   const browserActivityRef = useRef<typeof browserActivity>(null);
   browserActivityRef.current = browserActivity;
+  // 安静形态上报（用户三形态定版③）：小框视频真播放时告诉服务端暂停主动问候/续说，
+  // 用户开口叫它才回应；视频停了恢复正常。只在状态翻转时发，避免刷屏。
+  const watchingVideoSentRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    const watching = browserActivity?.kind === 'yt-video' && browserActivity?.playerState === 1;
+    if (watchingVideoSentRef.current === watching) return;
+    watchingVideoSentRef.current = watching;
+    const ws = liveWsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify({ type: 'context', watchingVideo: watching }));
+      } catch {}
+    }
+  }, [browserActivity?.kind, browserActivity?.playerState]);
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [fileRefreshTick, setFileRefreshTick] = useState(0);
   const [workspaceFileCount, setWorkspaceFileCount] = useState(0);
@@ -463,19 +478,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const livePhaseRef = useRef<'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error'>('idle');
   const liveMutedRef = useRef(false);
   const liveWsRef = useRef<WebSocket | null>(null);
-  // 安静形态（用户 2026-11-28 20:14 定版三形态之③）：小框视频真正在播时上报服务端，
-  // 暂停主动问候/续说，用户开口叫它才回应；视频停了恢复正常。
-  const watchingVideoNow = browserActivity?.kind === 'yt-video' && browserActivity.playerState === 1;
-  const watchingVideoRef = useRef(false);
-  watchingVideoRef.current = watchingVideoNow;
-  useEffect(() => {
-    const ws = liveWsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      try {
-        ws.send(JSON.stringify({ type: 'context', watchingVideo: watchingVideoNow }));
-      } catch {}
-    }
-  }, [watchingVideoNow]);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
   // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
   const hubVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
@@ -1137,7 +1139,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     // 多平台（用户定版 2026-11-28）：说 B站走 B站，说刷短视频走短视频
     // （YouTube Shorts/B站，站内真播）；Instagram/抖音不让站内嵌，如实给站内可播的短视频。
     const wantsShorts = /(短视频|刷视频|刷一刷|抖音|快手|instagram|reels|shorts)/i.test(textToSend);
-    const wantsBilibili = /(b站|哔哩哔哩|bilibili)/i.test(textToSend);
+    // 明说平台按说的来（两边都提到时以最后提到的为准）；没说才走多平台自动选。
+    // 此前明说 YouTube 时标记被丢弃、落到 auto 后被服务端按中文占比改去 B站，是「总打开 B站」的根因之一。
+    const explicitVideoPlatform = (() => {
+      const lower = textToSend.toLowerCase();
+      const bi = Math.max(lower.lastIndexOf('bilibili'), lower.lastIndexOf('哔哩哔哩'), lower.lastIndexOf('b站'));
+      const yi = Math.max(lower.lastIndexOf('youtube'), lower.lastIndexOf('油管'), lower.lastIndexOf('youtu.be'));
+      if (bi < 0 && yi < 0) return '';
+      return bi > yi ? 'bilibili' : 'youtube';
+    })();
+    const wantsBilibili = explicitVideoPlatform === 'bilibili';
     const videoTopic = (() => {
       if (!/(视频|youtube|油管|电影|电视剧|剧集|短视频|b站|哔哩哔哩|bilibili|抖音|快手|instagram|reels|shorts)/i.test(textToSend)) return '';
       if (!/(看|播放|放|找|搜|打开|刷)/.test(textToSend)) return '';
@@ -1175,11 +1186,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 不用等用户说「打开浏览器」：查资料类任务直接弹出小浏览器，在里面真实搜索、打开页面
       const urlInText = textToSend.match(/https?:\/\/[^\s"'<>，。]+/i)?.[0];
       autoSearchedQueryRef.current = autoQuery;
-      // 按意图选平台：B站→B站搜索入口；刷短视频→带 eo_shorts 的视频搜索入口
-      // （小浏览器按短视频排序，YouTube Shorts+B站站内真播）；其余走多平台自动选。
+      // 按意图选平台：明说 B站→B站搜索入口；明说 YouTube→带 eo_platform=youtube 锁 YouTube；
+      // 刷短视频→带 eo_shorts 的视频搜索入口（小浏览器按短视频排序，YouTube Shorts+B站站内真播）；
+      // 没说平台→多平台自动选（服务端按相关性在两边结果里选最对题的，不再一律 B站）。
       const videoEntryUrl = wantsBilibili
         ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(videoTopic)}`
-        : `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}${wantsShorts ? '&eo_shorts=1' : ''}`;
+        : `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}${explicitVideoPlatform === 'youtube' ? '&eo_platform=youtube' : ''}${wantsShorts ? '&eo_shorts=1' : ''}`;
       void navigateMiniBrowser(urlInText || (videoTopic ? videoEntryUrl : autoQuery), true);
     }
 
@@ -1865,8 +1877,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           aiName: hubCompanionEdition.name,
           sessionId,
           voiceName: hubCompanionEdition.voiceName || 'Kore',
-          watchingVideo: watchingVideoRef.current,
           profileKey,
+          // 安静形态：接通时若小框视频正在播，服务端暂停主动问候（用户看视频时不废话）
+          watchingVideo:
+            browserActivityRef.current?.kind === 'yt-video' && browserActivityRef.current?.playerState === 1,
           pageContext: collectLivePageContext({
             currentTab: 'aihub',
             theme: 'light',
@@ -2047,6 +2061,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
 
       if (msg.type === 'tool_activity') {
+        if (msg.activity === 'set_companion_avatar' && typeof msg.downloadUrl === 'string') {
+          // 伙伴自换形象真上身：把服务端生成的新形象图拉下来走既有五官校准流程，
+          // 校准完头像立即换上（此前只存档不显示，AI 说换了其实没换）。
+          void (async () => {
+            try {
+              const res = await fetch(apiUrl(msg.downloadUrl));
+              if (!res.ok) return;
+              const blob = await res.blob();
+              const file = new File([blob], typeof msg.fileName === 'string' ? msg.fileName : 'companion-avatar.png', {
+                type: blob.type || 'image/png',
+              });
+              await uploadAndCalibratePortrait(file);
+            } catch {}
+          })();
+          return;
+        }
         if (msg.activity === 'create_file' && typeof msg.fileName === 'string') {
           // 不自动弹面板：进度在聊天小框/工作条显示，用户点开才展开
           setActiveFileName(msg.fileName);
@@ -2691,7 +2721,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               : 'idle'
                     }
                     behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
-                    working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
+                    working={hubWorking}
                     mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                     mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                     visemeSource={hubVisemeSourceRef.current}

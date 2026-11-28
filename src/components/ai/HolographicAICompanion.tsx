@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
+import { uploadAndCalibratePortrait } from './customAvatarStore.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
@@ -515,6 +516,25 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       window.removeEventListener('eo-open-browser', onOpen as EventListener);
       window.removeEventListener('eo-close-browser', onClose as EventListener);
     };
+  }, []);
+  // 安静形态上报（用户三形态定版③）：小框视频真播放时告诉服务端暂停主动问候/续说，
+  // 用户开口叫它才回应；视频停了恢复正常。只在状态翻转时发。
+  const watchingVideoRef = useRef(false);
+  useEffect(() => {
+    const onActivity = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      const watching = d.kind === 'yt-video' && d.playerState === 1;
+      if (watchingVideoRef.current === watching) return;
+      watchingVideoRef.current = watching;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: 'context', watchingVideo: watching }));
+        } catch {}
+      }
+    };
+    window.addEventListener('eo-browser-activity', onActivity as EventListener);
+    return () => window.removeEventListener('eo-browser-activity', onActivity as EventListener);
   }, []);
   const [workPanel, setWorkPanel] = useState<null | {
     query: string;
@@ -1819,6 +1839,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           sessionId: voiceSessionIdRef.current,
           voiceName: voiceNameRef.current,
           profileKey: profileKeyRef.current,
+          watchingVideo: watchingVideoRef.current,
           pageContext: getPageContext(),
         })
       );
@@ -2047,6 +2068,22 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         setEmotion(nextEmotion);
         if (typeof msg.intensity === 'number') setEmotionIntensity(msg.intensity);
         if (typeof msg.reason === 'string') setEmotionReason(msg.reason);
+        return;
+      }
+
+      if (msg.type === 'tool_activity' && msg.activity === 'set_companion_avatar' && typeof msg.downloadUrl === 'string') {
+        // 伙伴自换形象真上身：拉新形象图走既有五官校准流程，校准完头像立即换上
+        void (async () => {
+          try {
+            const res = await fetch(apiUrl(msg.downloadUrl));
+            if (!res.ok) return;
+            const blob = await res.blob();
+            const file = new File([blob], typeof msg.fileName === 'string' ? msg.fileName : 'companion-avatar.png', {
+              type: blob.type || 'image/png',
+            });
+            await uploadAndCalibratePortrait(file);
+          } catch {}
+        })();
         return;
       }
 
