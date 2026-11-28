@@ -53,6 +53,19 @@ export {
 } from './commandRunner.ts';
 export type { RunCommandInput, RunCommandResult, WorkspaceJobRecord } from './commandRunner.ts';
 
+export {
+  buildDockerRunArgs,
+  containerCpus,
+  containerImage,
+  containerMemoryMb,
+  detectContainerBackend,
+  runContainerCommand,
+  seccompProfilePath,
+  userVolumeName,
+  workspaceBackend,
+} from './containerRunner.ts';
+export type { ContainerBackendStatus, ContainerRunOutcome } from './containerRunner.ts';
+
 export { registerAgentWorkspaceRoutes } from './routes.ts';
 export type { AgentWorkspaceRouteDeps } from './routes.ts';
 

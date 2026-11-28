@@ -1,0 +1,68 @@
+# One Workspace · 容器隔离编排（完整容器隔离，Boss 2026-11-28 22:27 授权）
+#
+# 用法（在装有 Docker 的服务器上）：
+#   cd deploy/agent-workspace
+#   ONE_AGENT_USER_ID=00001 docker compose -f docker-compose.agent.yml up -d --build
+#
+# 说明：
+# - workspace-exec：命令执行容器，**无网络**（network_mode: none），只读根文件系统，
+#   仅 /workspace 工作卷可写，资源封顶，非 root，capabilities 全收紧。
+# - browser：真浏览器容器（Chromium/Playwright），需要出网打开网页，走独立 bridge 网络，
+#   同样只读根 + 工作卷 + 资源封顶；登录状态按用户隔离在工作卷内。
+# - 每用户一个命名卷 one-ws-<用户编号>，容器删掉文件不丢（持久化）。
+# - 一次性命令执行也可不走 compose：服务端 containerRunner 直接 `docker run --rm`
+#   拉起同等加固参数（见 server/agentWorkspace/containerRunner.ts）。
+
+name: one-agent
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=256m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+    - seccomp=./seccomp.json
+  user: "10001:10001"
+  pids_limit: 256
+  mem_limit: 1g
+  cpus: 1.0
+  restart: "no"
+  environment:
+    HOME: /workspace
+    LANG: C.UTF-8
+    NODE_ENV: production
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+
+services:
+  workspace-exec:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: one-agent-workspace:latest
+    container_name: one-ws-exec-${ONE_AGENT_USER_ID:-default}
+    network_mode: "none"
+    volumes:
+      - one-ws-${ONE_AGENT_USER_ID:-default}:/workspace
+    working_dir: /workspace
+
+  browser:
+    <<: *hardening
+    image: one-agent-workspace:latest
+    container_name: one-ws-browser-${ONE_AGENT_USER_ID:-default}
+    networks:
+      - agent-egress
+    volumes:
+      - one-ws-${ONE_AGENT_USER_ID:-default}:/workspace
+    working_dir: /workspace
+    mem_limit: 1536m
+
+networks:
+  agent-egress:
+    driver: bridge
+
+volumes:
+  one-ws-${ONE_AGENT_USER_ID:-default}:
+    name: one-ws-${ONE_AGENT_USER_ID:-default}

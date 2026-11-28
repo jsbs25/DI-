@@ -20,9 +20,11 @@
  * （EARTH_ONE_AI_DB_FILE || server_data/one_ai.db），只建 agent_workspace_jobs
  * 表；测试可用 ONE_AGENT_WORKSPACE_DB_FILE 指向临时 DB。
  *
- * 诚实边界：这是「进程 + 目录围栏」，不是容器隔离。被允许运行的工作区脚本
- * 本身是用户自己的代码，能以服务进程的操作系统身份访问本机文件系统——围栏
- * 约束的是 ONE AI 经本层发起的命令入口与环境变量，不是操作系统沙箱。生产
+ * 诚实边界：默认后端仍是「进程 + 目录围栏」；设 ONE_AGENT_WORKSPACE_BACKEND=
+ * container 且服务器装好 Docker + 工作空间镜像后，命令改走一次性加固容器
+ * （见 containerRunner.ts：只读根、cap-drop ALL、seccomp、非 root、资源封顶、
+ * 无网络、每用户命名卷持久化），这才是操作系统级隔离。Docker 不可用时
+ * workspaceBackend() 诚实回退进程围栏，不假装容器隔离。生产
  * 服务器资源有限（小规格 VPS），并发与超时上限即为资源保护。
  */
 
@@ -37,6 +39,7 @@ import {
   ensureWorkspace,
   sanitizeUserId,
 } from './workspaceService.ts';
+import { runContainerCommand, workspaceBackend } from './containerRunner.ts';
 
 export interface RunCommandInput {
   cmd: string;
@@ -403,8 +406,22 @@ export async function runCommand(
     childEnv.NODE_OPTIONS = `--max-old-space-size=${nodeMemoryMb}`;
   }
 
+  // 容器隔离后端（Boss 2026-11-28 22:27 授权）：ONE_AGENT_WORKSPACE_BACKEND=container
+  // 且本机 Docker+镜像可用时走一次性加固容器；否则回退进程围栏（诚实降级）。
+  const backend = workspaceBackend();
+  const containerArgv: string[] =
+    cmd === 'node'
+      ? [
+          'node',
+          `--max-old-space-size=${nodeMemoryMb}`,
+          `/workspace/${path.relative(wsDir, confinePath(userId, args[0])).split(path.sep).join('/')}`,
+        ]
+      : [cmd, ...args];
+
   try {
-    const outcome = await new Promise<{
+    const outcome = backend === 'container'
+      ? await runContainerCommand(userId, containerArgv, timeoutMs)
+      : await new Promise<{
       exitCode: number | null;
       signal: string | null;
       stdout: string;

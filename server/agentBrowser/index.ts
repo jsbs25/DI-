@@ -25,6 +25,8 @@ export { detectHeadless, headlessEnabled, headlessScreenshot, headlessRenderSnap
 export type { HeadlessCapability, ScreenshotResult, RenderSnapshotResult } from './headless.ts';
 export { registerAgentBrowserRoutes, agentBrowserEnabled } from './routes.ts';
 export type { AgentBrowserRouteDeps } from './routes.ts';
+export { detectPlaywright, playwrightEnabled, runPlaywrightActions } from './playwright.ts';
+export type { PlaywrightAction, PlaywrightActionResult, PlaywrightCapability } from './playwright.ts';
 
 export interface SnapshotUrlResult {
   ok: boolean;
