@@ -238,7 +238,13 @@ import { registerLanguageExamRoutes } from './server/languageExam.ts';
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const isAiStudioRuntime = Boolean(process.env.K_SERVICE && process.env.K_SERVICE.startsWith('ais-'));
+const PORT =
+  process.env.NODE_ENV !== 'production' || isAiStudioRuntime
+    ? 3000
+    : process.env.PORT
+      ? parseInt(process.env.PORT, 10)
+      : 3000;
 startEventLoopMonitor();
 
 if (process.env.NODE_ENV === 'production' || process.env.TRUST_PROXY === '1' || process.env.EARTH_ONE_SERVE_DIST === 'true') {

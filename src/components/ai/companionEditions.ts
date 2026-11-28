@@ -63,9 +63,33 @@ export interface CompanionEdition {
   // 由常态帧与大张帧逐像素差异定位）。渲染层把大张帧的嘴部贴图按逐帧口型参数
   // 连续缩放（纵向张合 + 横向宽窄），其余脸部像素完全不动。
   mouthBox?: { cx: number; cy: number; rx: number; ry: number };
+  // 实时面部微表情与连续生成口型绑定坐标（0..1 源图归一化坐标，由 512×512 原图逐像素校准）
+  faceRig?: CompanionFaceRig;
   // 学习时定时逗开心的话（悬浮 AI 里轮播）
   cheerPhrasesZh: string[];
   cheerPhrasesEn: string[];
+}
+
+export interface CompanionFaceRig {
+  headCx: number;
+  headCy: number;
+  headRx: number;
+  headRy: number;
+  neckY: number;
+  leftEye: { cx: number; cy: number; rx: number; ry: number };
+  rightEye: { cx: number; cy: number; rx: number; ry: number };
+  browY: number;
+  leftCheek: { cx: number; cy: number; r: number };
+  rightCheek: { cx: number; cy: number; r: number };
+  mouth: { cx: number; cy: number; rx: number; ry: number };
+  chinY: number;
+  mouthStyle: 'human' | 'mascot';
+  lipLineColor: string;
+  upperLipColor: string;
+  cavityColor: string;
+  tongueColor: string;
+  blushColor: string;
+  patchMinY?: number;
 }
 
 export const COMPANION_EDITIONS: CompanionEdition[] = [
@@ -124,6 +148,26 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     frameScale: 1.3,
     frameOriginY: '10%',
     mouthBox: { cx: 51.4, cy: 37.3, rx: 11.5, ry: 9.5 },
+    faceRig: {
+      headCx: 0.50,
+      headCy: 0.31,
+      headRx: 0.24,
+      headRy: 0.22,
+      neckY: 0.455,
+      leftEye: { cx: 0.410, cy: 0.313, rx: 0.068, ry: 0.056 },
+      rightEye: { cx: 0.580, cy: 0.318, rx: 0.068, ry: 0.056 },
+      browY: 0.256,
+      leftCheek: { cx: 0.405, cy: 0.365, r: 0.052 },
+      rightCheek: { cx: 0.592, cy: 0.365, r: 0.052 },
+      mouth: { cx: 0.505, cy: 0.392, rx: 0.044, ry: 0.026 },
+      chinY: 0.445,
+      mouthStyle: 'human',
+      lipLineColor: '#7a3f38',
+      upperLipColor: '#e28880',
+      cavityColor: '#8d3640',
+      tongueColor: '#ee8d98',
+      blushColor: 'rgba(244, 114, 132, 0.34)',
+    },
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，晓晓给你加油！',
       '哇，你认真学习的样子最帅了，继续冲呀！',
@@ -196,6 +240,26 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     frameScale: 1.22,
     frameOriginY: '10%',
     mouthBox: { cx: 51.6, cy: 38.0, rx: 11, ry: 9 },
+    faceRig: {
+      headCx: 0.515,
+      headCy: 0.30,
+      headRx: 0.24,
+      headRy: 0.21,
+      neckY: 0.445,
+      leftEye: { cx: 0.443, cy: 0.308, rx: 0.058, ry: 0.052 },
+      rightEye: { cx: 0.595, cy: 0.294, rx: 0.058, ry: 0.052 },
+      browY: 0.248,
+      leftCheek: { cx: 0.420, cy: 0.358, r: 0.052 },
+      rightCheek: { cx: 0.612, cy: 0.348, r: 0.052 },
+      mouth: { cx: 0.516, cy: 0.374, rx: 0.048, ry: 0.028 },
+      chinY: 0.438,
+      mouthStyle: 'human',
+      lipLineColor: '#6f3a32',
+      upperLipColor: '#df8578',
+      cavityColor: '#88343d',
+      tongueColor: '#ee8c96',
+      blushColor: 'rgba(242, 118, 120, 0.32)',
+    },
     cheerPhrasesZh: [
       '嘿，学累了没？别硬撑，我可看见你打哈欠了。',
       '哟，这都能学会？行吧，算你厉害。',
@@ -284,6 +348,26 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     frameScale: 1.05,
     frameOriginY: '12%',
     mouthBox: { cx: 49.4, cy: 48.2, rx: 12.5, ry: 8 },
+    faceRig: {
+      headCx: 0.498,
+      headCy: 0.39,
+      headRx: 0.27,
+      headRy: 0.25,
+      neckY: 0.56,
+      leftEye: { cx: 0.392, cy: 0.434, rx: 0.068, ry: 0.052 },
+      rightEye: { cx: 0.596, cy: 0.426, rx: 0.068, ry: 0.052 },
+      browY: 0.375,
+      leftCheek: { cx: 0.350, cy: 0.482, r: 0.048 },
+      rightCheek: { cx: 0.642, cy: 0.478, r: 0.048 },
+      mouth: { cx: 0.497, cy: 0.483, rx: 0.046, ry: 0.032 },
+      chinY: 0.555,
+      mouthStyle: 'mascot',
+      lipLineColor: '#4c3228',
+      upperLipColor: '#5c3c31',
+      cavityColor: '#5e2c32',
+      tongueColor: '#f29aa5',
+      blushColor: 'rgba(248, 134, 146, 0.32)',
+    },
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，奶团给你加油！',
       '你认真学习的样子最棒了，继续冲呀！',
@@ -355,6 +439,27 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     frameScale: 1.28,
     frameOriginY: '10%',
     mouthBox: { cx: 49.5, cy: 40.2, rx: 12, ry: 8.5 },
+    faceRig: {
+      headCx: 0.50,
+      headCy: 0.34,
+      headRx: 0.25,
+      headRy: 0.22,
+      neckY: 0.485,
+      leftEye: { cx: 0.425, cy: 0.359, rx: 0.072, ry: 0.056 },
+      rightEye: { cx: 0.570, cy: 0.352, rx: 0.072, ry: 0.056 },
+      browY: 0.255,
+      leftCheek: { cx: 0.365, cy: 0.404, r: 0.048 },
+      rightCheek: { cx: 0.630, cy: 0.398, r: 0.048 },
+      mouth: { cx: 0.500, cy: 0.402, rx: 0.046, ry: 0.028 },
+      chinY: 0.472,
+      patchMinY: 0.385,
+      mouthStyle: 'mascot',
+      lipLineColor: '#2d2424',
+      upperLipColor: '#3b2d2d',
+      cavityColor: '#692a34',
+      tongueColor: '#f294a2',
+      blushColor: 'rgba(246, 130, 140, 0.30)',
+    },
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，胖达陪你歇会儿。',
       '你认真学习的样子最棒了，继续冲，学完吃好吃的！',

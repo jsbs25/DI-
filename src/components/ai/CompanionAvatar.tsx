@@ -3,6 +3,7 @@ import type { CompanionEdition } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
 import { levelMouthParams, visemeFrameWeights, visemeMouthParams, type MouthParams, type VisemeFrameWeights, type VisemeState } from './visemeMotion.ts';
+import { LivePortraitCanvas } from './LivePortraitCanvas.tsx';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
@@ -32,6 +33,13 @@ interface CompanionAvatarProps {
   // 逐音口型读取函数（用户定版 2026-11-28）：实时系统一帧一帧算，念什么音/字
   // 就是什么口型。返回 null 表示当前没有逐音信息，退回电平开合驱动。
   visemeSource?: () => VisemeState | null;
+  // 实时情绪与强度：驱动面部微表情（笑眼、眉形、苹果肌、腮红、嘴角上扬、点头活力）
+  emotion?: string;
+  emotionIntensity?: number;
+  // 用户实时说话能量（0~1）：聆听时随用户说话轻轻点头互动
+  inputLevelSource?: () => number;
+  // 强制启用实时活体人像引擎（AI 中心与语言中心实时对话始终保持活体微表情与实时口型，不退回静态贴纸）
+  livePortrait?: boolean;
 }
 
 type FaceFrame = 'neutral' | 'blink' | 'talk' | 'talkSmall' | 'talkWide' | 'talkRound' | 'talkFlat' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
@@ -54,6 +62,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   mouthLevel,
   mouthLevelSource,
   visemeSource,
+  emotion,
+  emotionIntensity,
+  inputLevelSource,
+  livePortrait = false,
 }) => {
   const mouthLevelRef = useRef(0);
   mouthLevelRef.current = mouthLevel ?? 0;
@@ -89,11 +101,15 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
   const baseOutfit = outfitKey === undefined || outfitKey === 'base';
-  // 说话时无论穿哪套衣服都要有口型帧（嘴必须动）；平时基础装才走表情帧，换装时显示衣服图
-  const layered = !sleeping && !eating && (baseOutfit || speaking);
+  // 说话时无论穿哪套衣服都要有口型帧（嘴必须动）；开启 livePortrait 时始终保持活体微表情与实时口型；
+  // 其余场景基础装走表情帧，换装时显示衣服图
+  const layered = !sleeping && !eating && (livePortrait || baseOutfit || speaking);
+  // 实时活体人像引擎（60fps 2.5D 网格形变 + 微表情 + 实时生成口型）：
+  // 有框头像且尺寸 >= 52px（AI 中心、语言中心实时对话、悬浮大头像等）全部启用
+  const useLivePortraitCanvas = !frameless && layered && !!edition.faceRig && (livePortrait || size >= 52);
   // 连续形变口型只走有框头像（object-cover、方图对方框，嘴坐标百分比可直用）；
   // 无框庭院漫游（object-contain 可能留边）退回整帧淡化路径。
-  const continuousMouth = !frameless && !!edition.mouthBox;
+  const continuousMouth = !frameless && !useLivePortraitCanvas && !!edition.mouthBox;
 
   // 头像整体安静定版（2026-11-28）：圆框/容器不弹跳、不晃动、不闪烁；
   // 角色本身只保留眨眼、说话口型等小动作。无框庭院漫游才保留走路/跳舞帧。
@@ -141,9 +157,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     mouthLayerRef.current?.decode?.().catch(() => {});
   }, [edition.id, layered]);
 
-  // 分层表情状态机
+  // 分层表情状态机（LivePortraitCanvas 启用时由 60fps 引擎接管，避免双循环）
   useEffect(() => {
-    if (!layered) return;
+    if (!layered || useLivePortraitCanvas) return;
     let alive = true;
     const timers: number[] = [];
     const later = (fn: () => void, ms: number) => {
@@ -349,14 +365,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       alive = false;
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [layered, speaking, edition.id, frameless, continuousMouth, mouthLevel !== undefined, mouthLevelSource !== undefined]);
+  }, [layered, useLivePortraitCanvas, speaking, edition.id, frameless, continuousMouth, mouthLevel !== undefined, mouthLevelSource !== undefined]);
 
-  // 头部小动作（用户定版 2026-11-28）：没聊天时头可以像 Pip 头像一样稍微动一动，
-  // 可爱待机——小幅歪头/轻摆，慢速平滑；说话时幅度减半、自然带一点；
-  // 干活看电脑（deskMode）时停住不晃。框与容器不动、不跳、不闪，只动角色的头。
-  // 每帧直写 transform，不经 React 状态，避免重渲染打架。
+  // 头部小动作（LivePortraitCanvas 启用时由 2.5D 实时人像网格接管，避免双 rAF）
   useEffect(() => {
-    if (!layered || sleeping) return;
+    if (!layered || sleeping || useLivePortraitCanvas) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     let raf = 0;
     let alive = true;
@@ -390,7 +403,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       window.cancelAnimationFrame(raf);
       if (headRef.current) headRef.current.style.transform = '';
     };
-  }, [layered, sleeping, speaking, deskMode, edition.id]);
+  }, [layered, useLivePortraitCanvas, sleeping, speaking, deskMode, edition.id]);
 
   // 整图动画一律去掉（用户定版 2026-11-28）：有框无框都安静稳定，
   // 走路/跳舞只靠人物帧交替，眨眼/口型/目光照常，不再叠加晃动/弹跳/呼吸缩放。
@@ -503,6 +516,34 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               />
             ))}
           </span>
+        ) : useLivePortraitCanvas && edition.faceRig ? (
+          <span className="relative block h-full w-full">
+            <LivePortraitCanvas
+              edition={edition}
+              faceRig={edition.faceRig}
+              size={size}
+              phase={phase}
+              speaking={speaking}
+              deskMode={deskMode}
+              emotion={emotion}
+              emotionIntensity={emotionIntensity}
+              mouthLevel={mouthLevel}
+              mouthLevelSource={mouthLevelSource}
+              visemeSource={visemeSource}
+              inputLevelSource={inputLevelSource}
+              onError={() => setImgFailed(true)}
+            />
+            {/* 干活看电脑帧：与面对用户实时活体交叉淡化切换，不闪、不跳 */}
+            <img
+              src={edition.activitySrcs.study}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              onError={() => setImgFailed(true)}
+              className="eo-alive-face pointer-events-none absolute inset-0 h-full w-full object-cover"
+              style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
+            />
+          </span>
         ) : layered ? (
           <span className="relative block h-full w-full">
             <span ref={headRef} className="relative block h-full w-full" style={{ transformOrigin: '50% 72%', willChange: 'transform' }}>
@@ -527,11 +568,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 style={{ ...(speaking ? { transition: 'none' } : { opacity: face === key ? 1 : 0 }), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
-            {/* 嘴部连续形变层（用户定版 2026-11-28 17:06）：大张帧只露嘴部一小块
-                （椭圆羽化遮罩），每帧按口型参数连续缩放——纵向张合、横向宽窄
-                （圆唇收窄/扁嘴拉宽）都是实时算出来的，不是整帧叠加淡化；
-                无声时透明度归零，只剩常态脸本身的闭嘴。外层套与表情帧相同的
-                取景缩放，内层以嘴中心为原点形变。 */}
+            {/* 嘴部连续形变层（兜底路径） */}
             {continuousMouth && edition.mouthBox && (
               <span
                 aria-hidden="true"

@@ -2367,6 +2367,29 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // 不含视频播放状态——播视频时伙伴面对用户，不看电脑。
   const hubWorking = Boolean(workPanel && !workPanel.done) || Boolean(liveActionLabel);
 
+  // 实时面部情绪与微表情驱动：根据当前对话内容与互动状态实时微调笑眼、眉形、嘴角弧度与活力
+  const hubLiveEmotion = React.useMemo(() => {
+    if (hubWorking || isLoading || livePhase === 'thinking' || livePhase === 'connecting') {
+      return { emotion: 'thinking', intensity: 0.68 };
+    }
+    let lastUser = '';
+    let lastAi = '';
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (!lastAi && m.role === 'assistant' && m.content) lastAi = m.content;
+      if (!lastUser && m.role === 'user' && m.content) lastUser = m.content;
+      if (lastAi && lastUser) break;
+    }
+    if (!lastAi && !lastUser) {
+      return { emotion: liveVoiceActive ? 'cheerful' : 'calm', intensity: liveVoiceActive ? 0.52 : 0.45 };
+    }
+    const analysis = analyzeDialogueEmotion(lastUser, lastAi);
+    if (analysis.emotion === 'calm' && /开心|高兴|太好了|真棒|恭喜|喜欢|谢谢|感谢|棒极了|哈哈|嘻嘻|😊|😄|😁|🎉|❤️|great|happy|glad|awesome|love|thank/i.test(`${lastUser} ${lastAi}`)) {
+      return { emotion: 'cheerful', intensity: 0.86 };
+    }
+    return { emotion: analysis.emotion, intensity: analysis.intensity };
+  }, [hubWorking, isLoading, livePhase, liveVoiceActive, messages]);
+
   return (
     <div
       onPointerDown={() => {
@@ -2600,6 +2623,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                   mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                   visemeSource={hubVisemeSourceRef.current}
+                  inputLevelSource={() => liveAudioRef.current?.getEnergies().input ?? 0}
+                  emotion={hubLiveEmotion.emotion}
+                  emotionIntensity={hubLiveEmotion.intensity}
+                  livePortrait
                 />
               </div>
 

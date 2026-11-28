@@ -36,6 +36,7 @@ import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 import { useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
+import { analyzeDialogueEmotion } from '../../utils/emotionEngine.ts';
 
 interface LiveCorrectionCard {
   hasError: boolean;
@@ -2027,6 +2028,47 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     return isZh ? `一键开启${langPreset.nameZh}真人感实时对话` : `Start live ${langPreset.nativeName} voice chat`;
   }, [isZh, langPreset.nameZh, langPreset.nativeName, status]);
 
+  // 语言中心实时对话微表情：夸奖/高兴/答对时眉眼带笑、嘴角上扬，纠错时温柔共情，提问时带好奇歪头
+  const tutorLiveEmotion = useMemo(() => {
+    if (status === 'thinking' || status === 'connecting') {
+      return { emotion: 'thinking', intensity: 0.65 };
+    }
+    let lastUser = liveUserDraft;
+    let lastTutor = liveTutorDraft || liveTutorPartialZh;
+    let latestCorrection: LiveCorrectionCard | null = null;
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const t = turns[i];
+      if (!lastTutor && t.role === 'assistant') {
+        lastTutor = `${t.text || ''} ${t.translationZh || ''}`.trim();
+      }
+      if (!lastUser && t.role === 'user') {
+        lastUser = t.text || '';
+      }
+      if (!latestCorrection && t.correction) {
+        latestCorrection = t.correction;
+      }
+      if (lastTutor && lastUser) break;
+    }
+    const combined = `${lastUser} ${lastTutor} ${latestCorrection?.praiseZh || ''}`;
+    if (
+      /ممتاز|رائع|أحسنت|جيد جداً|مذهل|bravo|great|awesome|excellent|wonderful|perfect|super|parfait|gut gemacht|すごい|素晴らしい|훌륭|잘했|太棒|真棒|很好|厉害|不错|棒极了|开心|高兴|哈哈|恭喜|完美|😊|😄|🎉|👏/i.test(combined) ||
+      (latestCorrection && !latestCorrection.hasError && Boolean(latestCorrection.praiseZh))
+    ) {
+      return { emotion: 'excited', intensity: 0.92 };
+    }
+    if (latestCorrection?.hasError && status !== 'speaking') {
+      return { emotion: 'empathetic', intensity: 0.72 };
+    }
+    if (!lastTutor && !lastUser) {
+      return { emotion: status === 'listening' ? 'cheerful' : 'calm', intensity: status === 'listening' ? 0.56 : 0.48 };
+    }
+    const analysis = analyzeDialogueEmotion(lastUser, lastTutor);
+    if (analysis.emotion === 'calm' && /[?？؟]/.test(lastTutor)) {
+      return { emotion: 'curious', intensity: 0.72 };
+    }
+    return { emotion: analysis.emotion, intensity: analysis.intensity };
+  }, [liveTutorDraft, liveTutorPartialZh, liveUserDraft, status, turns, encouragementCount]);
+
   return (
     <div className="flex flex-col gap-5">
       {/* WORLD LANGUAGES BAR — Arabic first by default, instant switch across 10 world languages */}
@@ -2145,6 +2187,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
                   mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
                   visemeSource={tutorVisemeSourceRef.current}
+                  inputLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().input : 0)}
+                  emotion={tutorLiveEmotion.emotion}
+                  emotionIntensity={tutorLiveEmotion.intensity}
+                  livePortrait
                 />
                 <div className="absolute bottom-2 flex h-5 items-center gap-1">
                   {waveBars.map((val, idx) => (
