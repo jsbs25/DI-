@@ -1,7 +1,17 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Disc3, Pause, Play, SkipForward, X } from 'lucide-react';
 import { usePlayerContext } from './PlayerContext.tsx';
+import { getEmbedSrc } from './playback/embedAdapter.ts';
 import type { Language } from '../types/index.ts';
+
+function buildEmbedSrc(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  if (!/youtube/.test(raw)) return raw;
+  const sep = raw.includes('?') ? '&' : '?';
+  // Muted autoplay is allowed on iOS; we unmute via postMessage once the
+  // player reports it is actually playing (avatar tap already unlocked audio).
+  return `${raw}${sep}autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`;
+}
 
 interface GlobalMiniPlayerProps {
   currentTab: string;
@@ -20,9 +30,75 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
 }) => {
   const { state, currentTrack, sessionActivated, togglePlay, playNext, stopPlayback } = usePlayerContext();
 
+  const embedRaw = currentTrack?.playback.kind === 'embed' ? getEmbedSrc(currentTrack) : undefined;
+  const isEmbed = Boolean(embedRaw);
+  const embedSrc = buildEmbedSrc(embedRaw);
+  const isYouTubeEmbed = Boolean(embedRaw && /youtube/.test(embedRaw));
+  const embedFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const [embedPlaying, setEmbedPlaying] = useState(false);
+  const embedTrackId = isEmbed ? currentTrack?.id : undefined;
+
+  const postToEmbed = (func: string, args: unknown[] = []) => {
+    try {
+      embedFrameRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func, args }),
+        '*'
+      );
+    } catch {}
+  };
+
+  // Sync icon with the embed player's REAL state; unmute once truly playing.
+  useEffect(() => {
+    setEmbedPlaying(false);
+    if (!isYouTubeEmbed || !embedTrackId) return;
+    const onMessage = (e: MessageEvent) => {
+      if (typeof e.origin !== 'string' || !e.origin.includes('youtube')) return;
+      try {
+        const msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+        const ps =
+          msg?.event === 'onStateChange'
+            ? Number(msg?.info)
+            : msg?.event === 'infoDelivery'
+              ? Number(msg?.info?.playerState)
+              : NaN;
+        if (ps === 1) {
+          setEmbedPlaying(true);
+          postToEmbed('unMute');
+          postToEmbed('setVolume', [100]);
+        } else if (ps === 2 || ps === 0) {
+          setEmbedPlaying(false);
+        }
+      } catch {}
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isYouTubeEmbed, embedTrackId]);
+
+  // Follow play/pause intent for embeds.
+  useEffect(() => {
+    if (!isYouTubeEmbed || !embedTrackId) return;
+    if (state.isPlaying) postToEmbed('playVideo');
+    else postToEmbed('pauseVideo');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isYouTubeEmbed, embedTrackId, state.isPlaying]);
+
   if (!currentTrack || !sessionActivated || currentTab === 'venus') {
     return null;
   }
+
+  const effectivePlaying = isEmbed ? embedPlaying : state.isPlaying;
+
+  const handleToggle = () => {
+    if (isYouTubeEmbed) {
+      postToEmbed(embedPlaying ? 'pauseVideo' : 'playVideo');
+      if (!embedPlaying) {
+        postToEmbed('unMute');
+        postToEmbed('setVolume', [100]);
+      }
+    }
+    togglePlay();
+  };
 
   const progressPct =
     state.durationSec > 0
@@ -61,7 +137,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center text-sky-300">
-                  <Disc3 className={`h-4 w-4 ${state.isPlaying ? 'animate-spin' : ''}`} />
+                  <Disc3 className={`h-4 w-4 ${effectivePlaying ? 'animate-spin' : ''}`} />
                 </div>
               )}
             </div>
@@ -78,11 +154,11 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={togglePlay}
-              aria-label={state.isPlaying ? 'Pause' : 'Play'}
+              onClick={handleToggle}
+              aria-label={effectivePlaying ? 'Pause' : 'Play'}
               className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-300/30 bg-sky-400/20 text-sky-100 hover:bg-sky-400/30 transition-colors cursor-pointer"
             >
-              {state.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />}
+              {effectivePlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />}
             </button>
             <button
               type="button"
@@ -110,6 +186,30 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
           />
         </div>
       </div>
+
+      {/* Embed tracks (YouTube/Bilibili) have no audio-element playback;
+          render the official iframe hidden here so voice-triggered music
+          actually sounds outside the Music page too. */}
+      {isEmbed && embedSrc && (
+        <iframe
+          ref={embedFrameRef}
+          key={embedTrackId}
+          src={embedSrc}
+          title={currentTrack.title || 'music'}
+          allow="autoplay; encrypted-media"
+          aria-hidden="true"
+          tabIndex={-1}
+          style={{
+            position: 'fixed',
+            width: 1,
+            height: 1,
+            opacity: 0,
+            pointerEvents: 'none',
+            left: -9999,
+            top: 0,
+          }}
+        />
+      )}
     </div>
   );
 };

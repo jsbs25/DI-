@@ -153,6 +153,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [markTrackFailed]
   );
 
+  // AIHub avatar tap (the one user gesture) dispatches 'eo-audio-unlock';
+  // use it to unlock the music audio element so later async play() works
+  // on iOS with zero further taps.
+  useEffect(() => {
+    const onUnlock = () => {
+      engine.unlockPlayback();
+      void engine.resumeContext();
+    };
+    window.addEventListener('eo-audio-unlock', onUnlock);
+    return () => window.removeEventListener('eo-audio-unlock', onUnlock);
+  }, [engine]);
+
   useEffect(() => {
     const onForceStop = () => {
       if (stallTimerRef.current) {
@@ -229,7 +241,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
     });
     const offPlay = engine.on('play', () => {});
-    const offPause = engine.on('pause', () => {});
+    // Keep UI truthful: if the element really pauses (iOS interruption,
+    // autoplay block, etc.) while state claims playing, sync state down.
+    const offPause = engine.on('pause', () => {
+      const el = engine.getElement();
+      if (stateRef.current.isPlaying && el && !el.ended && getActiveTrack(stateRef.current)?.playback.kind === 'audio') {
+        dispatch({ type: 'PAUSE' });
+      }
+    });
     return () => {
       offTime();
       offLoaded();
