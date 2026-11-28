@@ -682,5 +682,19 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
         "prompt"
       ]
     }
+  },
+  {
+    "name": "get_weather",
+    "description": "Get REAL current weather (temperature, condition, humidity, wind) from the site's built-in free weather service (Open-Meteo). Whenever the user asks about weather/temperature/rain/forecast （天气/气温/下雨/冷不冷/热不热）, call THIS tool FIRST and answer from its real data — never use web research or open a weather website instead. Opening a weather site in the mini browser is only an optional visual extra after you already have the data.",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string",
+          "description": "City name the user asked about (e.g. 安曼 / Amman / 北京）. Leave empty to use the user's own location fallback."
+        }
+      },
+      "required": []
+    }
   }
 ];

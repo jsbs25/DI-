@@ -28,6 +28,7 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'web_agent',
   'web_submit',
   'web_research',
+  'get_weather',
   'github_read',
   'workspace_files',
   'memory_search',
