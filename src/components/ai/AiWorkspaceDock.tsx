@@ -547,7 +547,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   useEffect(() => {
     if (ytLoading && ytSearchQuery) {
-      dispatchBrowserActivity({ kind: 'yt-search', query: ytSearchQuery });
+      dispatchBrowserActivity({
+        kind: 'yt-search',
+        query: ytSearchQuery,
+        shorts: Boolean(videoSearchIntentRef.current?.shorts),
+      });
     }
   }, [ytLoading, ytSearchQuery, dispatchBrowserActivity]);
 
@@ -562,6 +566,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         platform: isBili ? 'bilibili' : 'youtube',
         videoId: ytPlayingId,
         title: video?.title || '',
+        shorts: Boolean(videoSearchIntentRef.current?.shorts),
         thumb: video?.thumb || (isBili ? '' : `https://i.ytimg.com/vi/${ytPlayingId}/mqdefault.jpg`),
         // B站无状态回报：加载完成=已起播（3 缓冲中→1 播放中），不编造进度/画质
         playerState: isBili ? (biliLoadedId === ytPlayingId ? 1 : 3) : st.playerState,
@@ -588,6 +593,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         kind: 'yt-video',
         videoId,
         title: '',
+        shorts: /\/shorts\//.test(browserUrl || ''),
         thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
         playerState: st.playerState,
         currentTime: Math.floor(st.currentTime || 0),
@@ -1586,7 +1592,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           key={ytPlayingId}
                           title={playingItem?.title || 'Bilibili'}
                           src={playingItem?.embedUrl || ''}
-                          className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
+                          className={
+                            compact
+                              ? 'h-full w-full bg-black'
+                              : videoSearchIntent?.shorts
+                                ? 'mx-auto aspect-[9/16] h-[min(70vh,640px)] w-auto max-w-full bg-black'
+                                : 'aspect-video w-full bg-black'
+                          }
                           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                           allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                           allowFullScreen
@@ -1598,7 +1610,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           ref={ytSearchIframeRef}
                           title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
                           src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`}
-                          className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
+                          className={
+                            compact
+                              ? 'h-full w-full bg-black'
+                              : videoSearchIntent?.shorts
+                                ? 'mx-auto aspect-[9/16] h-[min(70vh,640px)] w-auto max-w-full bg-black'
+                                : 'aspect-video w-full bg-black'
+                          }
                           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                           allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                           allowFullScreen
