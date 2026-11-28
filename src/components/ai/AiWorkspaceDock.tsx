@@ -92,7 +92,8 @@ const BLOCKED_EMBED_HOSTS = [
 const isBlockedEmbedHost = (raw: string): boolean => {
   try {
     const host = new URL(raw).hostname.replace(/^www\.|^m\./, '');
-    if (host.startsWith('google.')) return true;
+    // 谷歌不再直接判死刑：搜索页在 AIHub 已转站内搜索，其余谷歌页面先走服务端代理试打开，
+    // 真被挡时代理会回中文分类说明页 + 读页兜底，不再一上来就只给读页面板。
     return BLOCKED_EMBED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
   } catch {
     return false;
@@ -249,6 +250,18 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const [iframeReloadKey, setIframeReloadKey] = useState(0);
   const [iframeLoading, setIframeLoading] = useState(false);
   const [readingPage, setReadingPage] = useState(false);
+  // 被挡站点的读页直显：服务端提取的正文/图片/链接直接显示在小浏览器里，不只发去聊天
+  const [readView, setReadView] = useState<{
+    url: string;
+    title: string;
+    content: string;
+    images: string[];
+    links: string[];
+    readable: boolean;
+    reason: string;
+  } | null>(null);
+  const [readViewLoading, setReadViewLoading] = useState(false);
+  const readViewForRef = useRef('');
   const [showBlankHint, setShowBlankHint] = useState(false);
   const blankHintTimerRef = useRef(0);
 
@@ -466,6 +479,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       dispatchBrowserActivity({ kind: 'none' });
     }
   }, [browserUrl, ytEmbedUrl, ytSearchQuery, ytPlayingId, dispatchBrowserActivity]);
+
+  // 关浏览器（browserUrl 清空）时一并清掉播放状态，免得 2 秒回报把聊天小框又顶回来
+  useEffect(() => {
+    if (!browserUrl && ytPlayingId) setYtPlayingId('');
+  }, [browserUrl, ytPlayingId]);
 
   // 字幕模块加载确认（onApiChange）时间戳，供字幕开关回执核对
   const ytCaptionsApiReadyAtRef = useRef(0);
@@ -855,6 +873,22 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     };
   }, [activeFileName, fileRefreshTick, profileKey]);
 
+  // 代理失败说明页里的按钮（让 AI 读 / 回主页）通过 postMessage 回到这里执行
+  useEffect(() => {
+    const onProxyMessage = (ev: MessageEvent) => {
+      const payload = ev.data;
+      if (!payload || typeof payload.type !== 'string') return;
+      if (payload.type === 'one-ai-browser-read-request') {
+        void summarizeRef.current();
+      } else if (payload.type === 'one-ai-browser-home') {
+        onBrowserHome();
+      }
+    };
+    window.addEventListener('message', onProxyMessage);
+    return () => window.removeEventListener('message', onProxyMessage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Listen for sandboxed JS execution output
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
@@ -1023,6 +1057,45 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       autoReadRef.current = browserUrl;
       void handleSummarizeCurrentPage();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockedEmbed, browserUrl]);
+
+  // 被挡站点：服务端读页内容直接在小浏览器里显示（正文/图片/可点链接），不空白、不跳窗
+  useEffect(() => {
+    if (!blockedEmbed || !browserUrl) return;
+    if (readViewForRef.current === browserUrl) return;
+    readViewForRef.current = browserUrl;
+    const target = browserUrl;
+    setReadViewLoading(true);
+    setReadView(null);
+    void (async () => {
+      try {
+        const res = await fetch(apiUrl('/api/browser/fetch-preview'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: target }),
+        });
+        const data = await res.json().catch(() => null);
+        if (readViewForRef.current !== target) return;
+        const content = String(data?.content || data?.description || '');
+        const readable = Boolean(data?.success) && data?.readable !== false && content.replace(/\s+/g, ' ').trim().length >= 20;
+        setReadView({
+          url: target,
+          title: String(data?.title || target),
+          content,
+          images: Array.isArray(data?.images) ? data.images.filter((x: unknown) => typeof x === 'string') : [],
+          links: Array.isArray(data?.links) ? data.links.filter((x: unknown) => typeof x === 'string') : [],
+          readable,
+          reason: String(data?.error || ''),
+        });
+      } catch {
+        if (readViewForRef.current === target) {
+          setReadView({ url: target, title: target, content: '', images: [], links: [], readable: false, reason: '' });
+        }
+      } finally {
+        if (readViewForRef.current === target) setReadViewLoading(false);
+      }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blockedEmbed, browserUrl]);
 
@@ -1342,43 +1415,87 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   </div>
                 </div>
               ) : blockedEmbed ? (
-                <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                  <Globe className="h-8 w-8 text-[var(--color-one-text-dim)]" />
-                  <div className="max-w-[320px] text-[13px] leading-relaxed text-[var(--color-one-text)]">
-                    {isZh
-                      ? '这个网站不让嵌在小浏览器里打开（是对方网站的安全限制，嵌进来只会空白）。已自动用 AI 读页方式在这里打开内容…'
-                      : 'This site does not allow embedding in the mini browser.'}
+                <div className="flex h-full min-h-0 flex-col">
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2">
+                    <span className="min-w-0 truncate text-[12px] text-[var(--color-one-text-muted)]">
+                      {isZh ? '这个网站不让直接嵌进来，已用读页方式在这里打开' : 'Shown via reader mode'}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleSummarizeCurrentPage()}
+                        disabled={readingPage}
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--color-one-accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white cursor-pointer"
+                      >
+                        {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                        {isZh ? '让 AI 提炼要点' : 'AI summary'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onBrowserHome}
+                        className="rounded-full px-2.5 py-1.5 text-[11.5px] text-[var(--color-one-text-muted)] cursor-pointer"
+                      >
+                        {isZh ? '返回主页' : 'Home'}
+                      </button>
+                    </span>
                   </div>
-                  <div className="max-w-full truncate text-[11px] text-[var(--color-one-text-muted)]">{browserUrl}</div>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleSummarizeCurrentPage()}
-                      disabled={readingPage}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-one-accent)] px-4 py-2 text-[12.5px] font-semibold text-white shadow-sm transition hover:brightness-110 cursor-pointer"
-                    >
-                      {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                      {isZh ? '让 AI 读这个页面（就在这里看）' : 'Read it here with AI'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onBrowserHome}
-                      className="rounded-full px-3 py-2 text-[12px] text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-text)] cursor-pointer"
-                    >
-                      {isZh ? '返回主页' : 'Home'}
-                    </button>
-                  </div>
-                  <a
-                    href={browserUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-[var(--color-one-text-muted)] underline-offset-2 transition hover:text-[var(--color-one-text)] hover:underline"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    {isZh ? '实在想去原站，再点这里' : 'Open original site'}
-                  </a>
-                  <div className="max-w-[320px] text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
-                    {isZh ? '想看视频的话，把视频链接发给 AI，它能在小浏览器里直接播放。' : 'Send a video link and it will play here directly.'}
+                  <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                    {readViewLoading ? (
+                      <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--color-one-text-muted)]">
+                        <WorkingDots className="text-[var(--color-one-accent)]" />
+                        <span>{isZh ? '正在把这个页面读进来…' : 'Reading this page…'}</span>
+                      </div>
+                    ) : readView && readView.url === browserUrl && readView.readable ? (
+                      <article className="mx-auto max-w-[640px]">
+                        <h3 className="mb-1 text-[16px] font-bold leading-snug text-[var(--color-one-text)]">{readView.title}</h3>
+                        <div className="mb-3 truncate text-[11px] text-[var(--color-one-text-muted)]">{browserUrl}</div>
+                        {readView.images.slice(0, 3).map((img) => (
+                          <img
+                            key={img}
+                            src={apiUrl(`/api/browser/page?url=${encodeURIComponent(img)}`)}
+                            alt=""
+                            className="mb-3 w-full rounded-xl"
+                            loading="lazy"
+                          />
+                        ))}
+                        {readView.content.split(/\n\n+/).map((para, i) => (
+                          <p key={i} className="mb-3 text-[13.5px] leading-[1.8] text-[var(--color-one-text)]">
+                            {para}
+                          </p>
+                        ))}
+                        {readView.links.length > 0 && (
+                          <div className="mt-4 border-t border-[var(--color-one-border)] pt-3">
+                            <div className="mb-2 text-[12px] font-semibold text-[var(--color-one-text)]">{isZh ? '页面里的链接（点开继续在小浏览器里看）' : 'Links on this page'}</div>
+                            <div className="space-y-1.5">
+                              {readView.links.slice(0, 12).map((link) => (
+                                <button
+                                  key={link}
+                                  type="button"
+                                  onClick={() => onNavigateBrowser(link)}
+                                  className="block w-full truncate text-left text-[12px] text-[var(--color-one-accent)] hover:underline cursor-pointer"
+                                >
+                                  {link}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    ) : (
+                      <div className="mx-auto max-w-[420px] py-8 text-center">
+                        <Globe className="mx-auto mb-3 h-8 w-8 text-[var(--color-one-text-dim)]" />
+                        <div className="text-[13px] leading-relaxed text-[var(--color-one-text)]">
+                          {readView?.reason ||
+                            (isZh
+                              ? '这个页面读不到正文（可能需要登录才能看，或对方挡住了自动访问）。'
+                              : 'This page could not be read (it may require login).')}
+                        </div>
+                        <div className="mt-2 truncate text-[11px] text-[var(--color-one-text-muted)]">{browserUrl}</div>
+                        <div className="mt-3 text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
+                          {isZh ? '想看视频的话，把视频链接发给 AI，它能在小浏览器里直接播放。' : 'Send a video link and it will play here directly.'}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1422,14 +1539,6 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       >
                         {isZh ? '让 AI 读这个页面' : 'Read it here'}
                       </button>
-                      <a
-                        href={browserUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[10.5px] text-[var(--color-one-text-muted)] underline-offset-2 hover:underline"
-                      >
-                        {isZh ? '新窗口' : 'New window'}
-                      </a>
                       <button
                         type="button"
                         aria-label={isZh ? '关闭提示' : 'Dismiss'}

@@ -8,7 +8,7 @@
  * gracefully so the UI never crashes on a dead link.
  */
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
-import { assertSafePublicUrl, readResponseBufferWithLimit, safePublicFetch } from './urlSafety.ts';
+import { assertSafePublicUrl, decodeHtmlBuffer, readResponseBufferWithLimit, safePublicFetch } from './urlSafety.ts';
 
 export interface SearchResult {
   title: string;
@@ -52,7 +52,7 @@ const USER_AGENT =
 const WIKIMEDIA_USER_AGENT =
   'EarthOneLibrary/2.0 (https://github.com/jsbs25/DI-; educational-digital-library) node-fetch/20';
 
-function selectUserAgentForUrl(url: string): string {
+export function selectUserAgentForUrl(url: string): string {
   try {
     const host = new URL(url).hostname.toLowerCase();
     if (
@@ -164,10 +164,12 @@ async function fetchText(url: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): P
   });
   if (!res.ok) {
     try { await res.body?.cancel(); } catch {}
-    throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    const err = new Error(`HTTP ${res.status} ${res.statusText}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   const buf = await readResponseBufferWithLimit(res, 5 * 1024 * 1024);
-  return buf.toString('utf8');
+  return decodeHtmlBuffer(buf, res.headers.get('content-type'));
 }
 
 // ---------------------------------------------------------------------------
@@ -308,17 +310,51 @@ function extractHeadings(html: string): string[] {
 
 function extractImages(html: string, baseUrl: string): string[] {
   const images = new Set<string>();
-  const re = /<img[^>]+src=["']([^"']+)["']/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) !== null && images.size < 8) {
+  const add = (raw: string) => {
     try {
-      const absolute = new URL(m[1], baseUrl);
+      const absolute = new URL(raw, baseUrl);
       if ((absolute.protocol === 'http:' || absolute.protocol === 'https:') && !absolute.href.includes('1x1') && !absolute.href.includes('tracking')) {
         images.add(absolute.toString());
       }
     } catch {}
+  };
+  const re = /<img[^>]+(?:src|data-src|data-original)=["']([^"']+)["']/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null && images.size < 8) add(m[1]);
+  if (images.size < 8) {
+    const srcsetRe = /<img[^>]+srcset=["']([^"']+)["']/gi;
+    while ((m = srcsetRe.exec(html)) !== null && images.size < 8) {
+      const first = m[1].split(',')[0]?.trim().split(/\s+/)[0];
+      if (first) add(first);
+    }
   }
   return Array.from(images);
+}
+
+/** JSON-LD 结构化数据里的正文（新闻站常用），JS 重的页面也能拿到真内容 */
+function extractJsonLdArticleBody(html: string): string {
+  const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  let best = '';
+  while ((m = re.exec(html)) !== null) {
+    try {
+      const data = JSON.parse(m[1]);
+      const stack: unknown[] = [data];
+      while (stack.length > 0) {
+        const cur = stack.pop();
+        if (Array.isArray(cur)) {
+          stack.push(...cur);
+        } else if (cur && typeof cur === 'object') {
+          const rec = cur as Record<string, unknown>;
+          if (typeof rec.articleBody === 'string' && rec.articleBody.length > best.length) {
+            best = rec.articleBody;
+          }
+          stack.push(...Object.values(rec));
+        }
+      }
+    } catch {}
+  }
+  return best.replace(/\s+/g, ' ').trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -340,13 +376,25 @@ async function fetchAndExtractUncached(url: string): Promise<ExtractedPage> {
   const description = extractDescription(html);
   let content = extractMainText(html);
 
+  // 正文太少时依次补：JSON-LD 结构化正文 → noscript 内容 → 页面简介
+  if (content.length < 200) {
+    const jsonLd = extractJsonLdArticleBody(html);
+    if (jsonLd.length > content.length) content = jsonLd.slice(0, 8000);
+  }
+  if (content.length < 80) {
+    const noscriptText = [...html.matchAll(/<noscript[^>]*>([\s\S]*?)<\/noscript>/gi)]
+      .map((x) => stripHtml(x[1]))
+      .filter((t) => t.length > 20)
+      .join('\n\n');
+    if (noscriptText.length > content.length) content = noscriptText.slice(0, 8000);
+  }
   if (content.length < 80) content = description || content;
 
   const hostname = new URL(url).hostname.replace(/^www\./, '');
   const wordCount = content.split(/\s+/).filter(Boolean).length;
   const charCount = content.length;
   const headings = extractHeadings(html);
-  const links = extractLinks(html, url).slice(0, 16);
+  const links = extractLinks(html, url).slice(0, 24);
   const images = extractImages(html, url);
 
   const page: ExtractedPage = {
