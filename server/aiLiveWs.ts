@@ -86,6 +86,8 @@ interface WsIncomingMessage {
   tutorLang?: string;
   tutorScenario?: string;
   tutorLevel?: 'beginner' | 'intermediate' | 'advanced';
+  tutorAccent?: string;
+  tutorSpeed?: 'slow' | 'normal' | 'fast';
   draftText?: string;
   targetLang?: string;
   scenario?: string;
@@ -159,6 +161,8 @@ export function attachAiLiveWs(
     let latestTutorLang = 'ar';
     let latestTutorScenario = '日常轻松聊天';
     let latestTutorLevel: 'beginner' | 'intermediate' | 'advanced' = 'intermediate';
+    let latestTutorAccent = '';
+    let latestTutorSpeed: 'slow' | 'normal' | 'fast' = 'normal';
     // 夫妻工具身份只认登录会话编号，忽略客户端消息里自报的 memberNumber（防冒充）
     let latestMemberNumber = String(authUser?.memberNumber || '').trim();
     let latestContext: LivePageContextSummary | string | null = null;
@@ -588,7 +592,7 @@ export function attachAiLiveWs(
         }
       }
       const systemInstruction = isTutorMode
-        ? buildWorldLanguageVoiceTutorSystemInstruction(latestTutorLang, latestTutorLevel, latestTutorScenario)
+        ? buildWorldLanguageVoiceTutorSystemInstruction(latestTutorLang, latestTutorLevel, latestTutorScenario, latestTutorAccent || undefined, latestTutorSpeed)
         : buildCompanionSystemInstruction(
             lang,
             pageContext,
@@ -608,6 +612,8 @@ export function attachAiLiveWs(
               voiceConfig: {
                 prebuiltVoiceConfig: { voiceName: resolvedVoice },
               },
+              // 陪练发音变体（如 en-GB 英式 / en-US 美式）：让谷歌声音按所选地区发音
+              ...(isTutorMode && latestTutorAccent ? { languageCode: latestTutorAccent } : {}),
             },
             realtimeInputConfig: {
               automaticActivityDetection: isTutorMode
@@ -1150,6 +1156,12 @@ export function attachAiLiveWs(
         }
         if (msg.tutorLevel === 'beginner' || msg.tutorLevel === 'intermediate' || msg.tutorLevel === 'advanced') {
           latestTutorLevel = msg.tutorLevel;
+        }
+        if (typeof msg.tutorAccent === 'string' && /^[a-z]{2}-[A-Z]{2}$/.test(msg.tutorAccent.trim())) {
+          latestTutorAccent = msg.tutorAccent.trim();
+        }
+        if (msg.tutorSpeed === 'slow' || msg.tutorSpeed === 'normal' || msg.tutorSpeed === 'fast') {
+          latestTutorSpeed = msg.tutorSpeed;
         }
         if (msg.profileKey && !authUser?.id) urlProfileKey = msg.profileKey.trim().slice(0, 64);
         if (typeof msg.memoryToken === 'string' && msg.memoryToken.trim()) {
