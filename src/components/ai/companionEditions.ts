@@ -4,7 +4,10 @@ import { useEffect, useState } from 'react';
 // 图片以静态文件 /companions/fixed-*.png 提供（prebuild 从 src/assets/companions/fixed-*.b64.txt 自动解码生成），
 // 并由 LivePortraitCanvas 60fps 实时 3D 网格形变 + 肌色眨眼 + 零延迟 512 点 Web Audio Morph Target 口型驱动，
 // 打造如 Meta Muse 般自然鲜活的实时面对面 AI 伴侣体验。
-const png = (name: string) => `/companions/${name}.png?v=20261128d`; // 版本号破 CDN/浏览器长缓存，新形象立即生效
+// 三形态（用户 2026-11-28 20:14 定版）：①日常形态=去电脑版正面图（fixed-*-nolaptop），没电脑、萌萌地面对用户；
+// ②干活形态=侧身看电脑图（fixed-*-laptop），只在真查资料/打开网页/工具执行时出现，干完立刻切回日常；
+// ③安静形态=用户看视频时 AI 不主动说话（服务端 aiLiveWs 的 watchingVideo 逻辑，不在此文件）。
+const png = (name: string) => `/companions/${name}.png?v=20261128e`; // 版本号破 CDN/浏览器长缓存，新形象立即生效
 
 export type CompanionGender = 'girl' | 'boy';
 export type MemberCompanionGender = CompanionGender;
@@ -118,18 +121,18 @@ function buildStaticFrames(frontSrc: string, laptopSrc: string) {
   };
 }
 
-// 女生固定 2 位（正面聊天 + 侧身查电脑）
-const GIRL_1_SRC = png('fixed-girl-1');
+// 女生固定 2 位（日常形态=去电脑正面聊天 + 干活形态=侧身查电脑）
+const GIRL_1_SRC = png('fixed-girl-1-nolaptop');
 const GIRL_1_LAPTOP_SRC = png('fixed-girl-1-laptop');
-const GIRL_2_SRC = png('fixed-girl-2');
+const GIRL_2_SRC = png('fixed-girl-2-nolaptop');
 const GIRL_2_LAPTOP_SRC = png('fixed-girl-2-laptop');
 
-// 男生固定 3 位（正面聊天 + 侧身查电脑）
-const BOY_1_SRC = png('fixed-boy-1');
+// 男生固定 3 位（日常形态=去电脑正面聊天 + 干活形态=侧身查电脑）
+const BOY_1_SRC = png('fixed-boy-1-nolaptop');
 const BOY_1_LAPTOP_SRC = png('fixed-boy-1-laptop');
-const BOY_2_SRC = png('fixed-boy-2');
+const BOY_2_SRC = png('fixed-boy-2-nolaptop');
 const BOY_2_LAPTOP_SRC = png('fixed-boy-2-laptop');
-const BOY_3_SRC = png('fixed-boy-3');
+const BOY_3_SRC = png('fixed-boy-3-nolaptop');
 const BOY_3_LAPTOP_SRC = png('fixed-boy-3-laptop');
 
 export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
@@ -153,21 +156,21 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
     },
     frameScale: 1.38,
     frameOriginY: '26%',
-    mouthBox: { cx: 49.2, cy: 50.5, rx: 6.8, ry: 2.2 },
+    mouthBox: { cx: 50.0, cy: 49.0, rx: 6.8, ry: 2.2 },
     faceRig: {
       headCx: 0.505,
-      headCy: 0.38,
+      headCy: 0.37,
       headRx: 0.24,
       headRy: 0.22,
-      neckY: 0.56,
-      leftEye: { cx: 0.405, cy: 0.422, rx: 0.052, ry: 0.044 },
-      rightEye: { cx: 0.585, cy: 0.412, rx: 0.054, ry: 0.044 },
-      browY: 0.335,
-      leftCheek: { cx: 0.392, cy: 0.478, r: 0.045 },
-      rightCheek: { cx: 0.602, cy: 0.470, r: 0.045 },
-      mouth: { cx: 0.492, cy: 0.505, rx: 0.042, ry: 0.019 },
-      chinY: 0.556,
-      patchMinY: 0.484,
+      neckY: 0.55,
+      leftEye: { cx: 0.406, cy: 0.410, rx: 0.052, ry: 0.044 },
+      rightEye: { cx: 0.590, cy: 0.403, rx: 0.054, ry: 0.044 },
+      browY: 0.324,
+      leftCheek: { cx: 0.390, cy: 0.467, r: 0.045 },
+      rightCheek: { cx: 0.604, cy: 0.459, r: 0.045 },
+      mouth: { cx: 0.500, cy: 0.490, rx: 0.042, ry: 0.019 },
+      chinY: 0.546,
+      patchMinY: 0.469,
       mouthStyle: 'human',
       lipLineColor: '#6f3830',
       upperLipColor: '#e28880',
@@ -210,21 +213,21 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
     },
     frameScale: 1.38,
     frameOriginY: '26%',
-    mouthBox: { cx: 49.6, cy: 50.6, rx: 6.8, ry: 2.2 },
+    mouthBox: { cx: 49.7, cy: 50.0, rx: 6.8, ry: 2.2 },
     faceRig: {
       headCx: 0.508,
       headCy: 0.38,
       headRx: 0.24,
       headRy: 0.22,
-      neckY: 0.56,
-      leftEye: { cx: 0.412, cy: 0.418, rx: 0.052, ry: 0.044 },
-      rightEye: { cx: 0.584, cy: 0.408, rx: 0.054, ry: 0.044 },
-      browY: 0.335,
-      leftCheek: { cx: 0.398, cy: 0.476, r: 0.045 },
-      rightCheek: { cx: 0.602, cy: 0.470, r: 0.045 },
-      mouth: { cx: 0.496, cy: 0.506, rx: 0.043, ry: 0.019 },
-      chinY: 0.555,
-      patchMinY: 0.484,
+      neckY: 0.565,
+      leftEye: { cx: 0.405, cy: 0.405, rx: 0.052, ry: 0.044 },
+      rightEye: { cx: 0.586, cy: 0.397, rx: 0.054, ry: 0.044 },
+      browY: 0.323,
+      leftCheek: { cx: 0.398, cy: 0.464, r: 0.045 },
+      rightCheek: { cx: 0.602, cy: 0.458, r: 0.045 },
+      mouth: { cx: 0.497, cy: 0.500, rx: 0.043, ry: 0.019 },
+      chinY: 0.562,
+      patchMinY: 0.478,
       mouthStyle: 'human',
       lipLineColor: '#6f3830',
       upperLipColor: '#e48b84',
@@ -268,21 +271,21 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     },
     frameScale: 1.38,
     frameOriginY: '24%',
-    mouthBox: { cx: 49.2, cy: 50.2, rx: 7.0, ry: 2.2 },
+    mouthBox: { cx: 49.6, cy: 49.8, rx: 7.0, ry: 2.2 },
     faceRig: {
       headCx: 0.505,
       headCy: 0.38,
       headRx: 0.24,
       headRy: 0.22,
-      neckY: 0.558,
-      leftEye: { cx: 0.412, cy: 0.430, rx: 0.048, ry: 0.040 },
-      rightEye: { cx: 0.576, cy: 0.422, rx: 0.050, ry: 0.040 },
+      neckY: 0.565,
+      leftEye: { cx: 0.406, cy: 0.431, rx: 0.048, ry: 0.040 },
+      rightEye: { cx: 0.578, cy: 0.424, rx: 0.050, ry: 0.040 },
       browY: 0.352,
       leftCheek: { cx: 0.396, cy: 0.478, r: 0.044 },
       rightCheek: { cx: 0.594, cy: 0.472, r: 0.044 },
-      mouth: { cx: 0.492, cy: 0.502, rx: 0.045, ry: 0.019 },
-      chinY: 0.555,
-      patchMinY: 0.478,
+      mouth: { cx: 0.496, cy: 0.498, rx: 0.045, ry: 0.019 },
+      chinY: 0.562,
+      patchMinY: 0.476,
       mouthStyle: 'human',
       lipLineColor: '#6a372f',
       upperLipColor: '#df8578',
@@ -323,21 +326,21 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     },
     frameScale: 1.34,
     frameOriginY: '24%',
-    mouthBox: { cx: 54.2, cy: 52.2, rx: 7.0, ry: 2.2 },
+    mouthBox: { cx: 53.8, cy: 51.4, rx: 7.0, ry: 2.2 },
     faceRig: {
       headCx: 0.518,
       headCy: 0.40,
       headRx: 0.25,
       headRy: 0.23,
-      neckY: 0.575,
-      leftEye: { cx: 0.456, cy: 0.436, rx: 0.052, ry: 0.044 },
-      rightEye: { cx: 0.630, cy: 0.438, rx: 0.048, ry: 0.044 },
-      browY: 0.352,
-      leftCheek: { cx: 0.424, cy: 0.492, r: 0.046 },
-      rightCheek: { cx: 0.648, cy: 0.494, r: 0.044 },
-      mouth: { cx: 0.542, cy: 0.522, rx: 0.045, ry: 0.019 },
-      chinY: 0.572,
-      patchMinY: 0.498,
+      neckY: 0.585,
+      leftEye: { cx: 0.456, cy: 0.426, rx: 0.052, ry: 0.044 },
+      rightEye: { cx: 0.639, cy: 0.426, rx: 0.048, ry: 0.044 },
+      browY: 0.341,
+      leftCheek: { cx: 0.424, cy: 0.481, r: 0.046 },
+      rightCheek: { cx: 0.648, cy: 0.483, r: 0.044 },
+      mouth: { cx: 0.538, cy: 0.514, rx: 0.045, ry: 0.019 },
+      chinY: 0.586,
+      patchMinY: 0.490,
       mouthStyle: 'human',
       lipLineColor: '#6a372f',
       upperLipColor: '#df8578',
@@ -376,21 +379,21 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     },
     frameScale: 1.34,
     frameOriginY: '26%',
-    mouthBox: { cx: 53.8, cy: 51.9, rx: 7.0, ry: 2.2 },
+    mouthBox: { cx: 52.9, cy: 52.2, rx: 7.0, ry: 2.2 },
     faceRig: {
       headCx: 0.516,
       headCy: 0.39,
       headRx: 0.25,
       headRy: 0.23,
-      neckY: 0.576,
-      leftEye: { cx: 0.448, cy: 0.428, rx: 0.052, ry: 0.044 },
-      rightEye: { cx: 0.620, cy: 0.432, rx: 0.048, ry: 0.044 },
-      browY: 0.340,
-      leftCheek: { cx: 0.415, cy: 0.492, r: 0.044 },
-      rightCheek: { cx: 0.646, cy: 0.496, r: 0.042 },
-      mouth: { cx: 0.538, cy: 0.519, rx: 0.045, ry: 0.019 },
-      chinY: 0.574,
-      patchMinY: 0.498,
+      neckY: 0.590,
+      leftEye: { cx: 0.447, cy: 0.424, rx: 0.052, ry: 0.044 },
+      rightEye: { cx: 0.622, cy: 0.426, rx: 0.048, ry: 0.044 },
+      browY: 0.335,
+      leftCheek: { cx: 0.415, cy: 0.488, r: 0.044 },
+      rightCheek: { cx: 0.646, cy: 0.492, r: 0.042 },
+      mouth: { cx: 0.529, cy: 0.522, rx: 0.045, ry: 0.019 },
+      chinY: 0.592,
+      patchMinY: 0.501,
       mouthStyle: 'human',
       lipLineColor: '#6a372f',
       upperLipColor: '#df8578',
