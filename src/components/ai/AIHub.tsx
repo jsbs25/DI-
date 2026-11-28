@@ -409,6 +409,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // 聊天流里的小浏览器小框：AI 干活时在聊天里能看见它在干什么，点一下才展开完整界面
   const [browserActivity, setBrowserActivity] = useState<{
     kind: string;
+    platform?: string;
     query?: string;
     url?: string;
     videoId?: string;
@@ -451,15 +452,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const liveMutedRef = useRef(false);
   const liveWsRef = useRef<WebSocket | null>(null);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
-  // Web Audio API 实时音频流口型分析器
-  const hubLipSyncSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionLipSyncSource>>) | null>(null);
-  if (!hubLipSyncSourceRef.current) {
-    hubLipSyncSourceRef.current = createCompanionLipSyncSource(() => liveAudioRef.current?.getLipSyncFrame() ?? null);
-  }
   // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
   const hubVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
   if (!hubVisemeSourceRef.current) {
     hubVisemeSourceRef.current = createCompanionVisemeSource(() => liveAudioRef.current?.getOutputFreqData() ?? null);
+  }
+  // Web Audio API 实时音频流口型分析器
+  const hubLipSyncSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionLipSyncSource>>) | null>(null);
+  if (!hubLipSyncSourceRef.current) {
+    hubLipSyncSourceRef.current = createCompanionLipSyncSource(() => liveAudioRef.current?.getLipSyncFrame() ?? null);
   }
   const liveEngineRef = useRef<'none' | 'gemini-live' | 'fallback'>('none');
   const liveSpeechRecRef = useRef<any>(null);
@@ -1092,15 +1093,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
     // 看视频意图：「我想看伊斯兰的视频」→ 自己搜、自己选第一个直接播，
     // 不停在 YouTube 空搜索页让用户自己输入点选。
+    // 多平台（用户定版 2026-11-28）：说 B站走 B站，说刷短视频走短视频
+    // （YouTube Shorts/B站，站内真播）；Instagram/抖音不让站内嵌，如实给站内可播的短视频。
+    const wantsShorts = /(短视频|刷视频|刷一刷|抖音|快手|instagram|reels|shorts)/i.test(textToSend);
+    const wantsBilibili = /(b站|哔哩哔哩|bilibili)/i.test(textToSend);
     const videoTopic = (() => {
-      if (!/(视频|youtube|油管|电影|电视剧|剧集)/i.test(textToSend)) return '';
-      if (!/(看|播放|放|找|搜|打开)/.test(textToSend)) return '';
+      if (!/(视频|youtube|油管|电影|电视剧|剧集|短视频|b站|哔哩哔哩|bilibili|抖音|快手|instagram|reels|shorts)/i.test(textToSend)) return '';
+      if (!/(看|播放|放|找|搜|打开|刷)/.test(textToSend)) return '';
       const topic = textToSend
-        .replace(/^(帮我|请|麻烦|帮忙|我想|我要|想|要)?\s*(在|去)?\s*(youtube|油管)?\s*(上|里|里面)?\s*(找个|找一个|找|搜个|搜一下|搜|看个|看一个|看|播放|放个|放|打开)?\s*/i, '')
-        .replace(/(的)?(视频|电影|电视剧|剧集)(看看|看一下|吧|呀|啊)?\s*$/i, '')
+        .replace(/^(帮我|请|麻烦|帮忙|我想|我要|想|要)?\s*(在|去)?\s*(youtube|油管|b站|哔哩哔哩|bilibili|抖音|快手|instagram)?\s*(上|里|里面)?\s*(找个|找一个|找|搜个|搜一下|搜|看个|看一个|看|播放|放个|放|打开|刷)?\s*/i, '')
+        .replace(/(的)?(短视频|视频|电影|电视剧|剧集)(看看|看一下|吧|呀|啊)?\s*$/i, '')
         .replace(/^(一下|一个|个|些)\s*/, '')
         .trim();
-      return topic.length >= 2 ? topic.slice(0, 80) : '';
+      if (topic.length >= 2) return topic.slice(0, 80);
+      // 「我想刷短视频」这类没主题的：给个默认主题直接开刷，不让用户再点选
+      return wantsShorts ? (isZh ? '热门短视频' : 'trending shorts') : '';
     })();
     const looksLikeWebTask =
       activeMode === 'research' ||
@@ -1110,7 +1117,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const autoQuery = extractSearchQueryFromText(textToSend);
       const firstStep = videoTopic
         ? isZh
-          ? `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
+          ? wantsShorts && /(抖音|快手|instagram)/i.test(textToSend)
+            ? `抖音/Instagram 不让在站内直接播，我给你刷站内能播的短视频（YouTube Shorts/B站），找到就直接播放…`
+            : `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
           : `Finding a "${videoTopic}" video and playing it…`
         : isZh
           ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…`
@@ -1125,10 +1134,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 不用等用户说「打开浏览器」：查资料类任务直接弹出小浏览器，在里面真实搜索、打开页面
       const urlInText = textToSend.match(/https?:\/\/[^\s"'<>，。]+/i)?.[0];
       autoSearchedQueryRef.current = autoQuery;
-      void navigateMiniBrowser(
-        urlInText || (videoTopic ? `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}` : autoQuery),
-        true
-      );
+      // 按意图选平台：B站→B站搜索入口；刷短视频→带 eo_shorts 的视频搜索入口
+      // （小浏览器按短视频排序，YouTube Shorts+B站站内真播）；其余走多平台自动选。
+      const videoEntryUrl = wantsBilibili
+        ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(videoTopic)}`
+        : `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}${wantsShorts ? '&eo_shorts=1' : ''}`;
+      void navigateMiniBrowser(urlInText || (videoTopic ? videoEntryUrl : autoQuery), true);
     }
 
     // 夫妻定制款打电话快速通道：打字说「给我老婆打电话/打视频」直接真拨号，
@@ -2995,7 +3006,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] font-medium text-[#111827]">
                             {browserActivity.kind === 'yt-video'
-                              ? browserActivity.title || (isZh ? 'YouTube 视频' : 'YouTube video')
+                              ? browserActivity.title || (browserActivity.platform === 'bilibili' ? (isZh ? 'B站视频' : 'Bilibili video') : isZh ? 'YouTube 视频' : 'YouTube video')
                               : browserActivity.kind === 'yt-search'
                                 ? isZh
                                   ? `正在找「${browserActivity.query || ''}」的视频…`
@@ -3006,7 +3017,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             {browserActivity.kind === 'yt-video'
                               ? browserActivity.playerState === 1
                                 ? isZh
-                                  ? `${browserActivity.muted ? '静音播放中' : '正在播放'} ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
+                                  ? browserActivity.platform === 'bilibili'
+                                    ? '正在播放（B站）'
+                                    : `${browserActivity.muted ? '静音播放中' : '正在播放'} ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
                                   : 'Playing'
                                 : browserActivity.playerState === 2
                                   ? isZh
