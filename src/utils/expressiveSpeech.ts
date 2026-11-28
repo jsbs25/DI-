@@ -6,6 +6,8 @@
  * Includes chunking & background prefetch for seamless gapless book narration.
  */
 
+import { getTutorSpeechPrefs } from '../components/learning/tutorPrefs.ts';
+
 export type SpeechModule = 'language' | 'library' | 'floating' | 'general';
 export type SpeechEmotion =
   | 'heartfelt'
@@ -23,6 +25,8 @@ export interface ExpressiveSpeakOptions {
   emotion?: SpeechEmotion;
   voiceName?: string;
   rate?: number;
+  /** 发音变体 locale（如 en-GB 英式、en-US 美式）；语言中心未传时自动读陪练偏好 */
+  locale?: string;
   onStart?: () => void;
   onEnd?: () => void;
   onError?: () => void;
@@ -165,9 +169,10 @@ async function fetchExpressiveTtsAudioUrl(params: {
   mod: SpeechModule;
   emotion: SpeechEmotion;
   voiceName?: string;
+  locale?: string;
   signal?: AbortSignal;
 }): Promise<string | null> {
-  const cacheKey = `${params.mod}:${params.emotion}:${params.voiceName || 'default'}:${params.resolvedLang}:${params.cleanText}`;
+  const cacheKey = `${params.mod}:${params.emotion}:${params.voiceName || 'default'}:${params.locale || params.resolvedLang}:${params.cleanText}`;
   const cached = audioUrlCache.get(cacheKey);
   if (cached) return cached;
 
@@ -189,6 +194,7 @@ async function fetchExpressiveTtsAudioUrl(params: {
             module: params.mod,
             emotion: params.emotion,
             voiceName: params.voiceName,
+            locale: params.locale || undefined,
           }),
         });
         if (res.ok) {
@@ -293,7 +299,17 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
   const mod: SpeechModule = opts.module || 'language';
   const emotion: SpeechEmotion =
     opts.emotion || (mod === 'language' ? 'warm_tutor' : mod === 'library' ? 'storyteller' : 'heartfelt');
-  const rate = typeof opts.rate === 'number' ? Math.max(0.65, Math.min(1.5, opts.rate)) : 1.0;
+  // 语言中心：未显式传口音/语速时，自动沿用陪练偏好（英式/美式等变体 + 慢/正常/快），
+  // 保证朗读、跟读、词典发音与实时对话同一套发音与语速
+  let locale = typeof opts.locale === 'string' && opts.locale ? opts.locale : '';
+  let rate = typeof opts.rate === 'number' ? Math.max(0.65, Math.min(1.5, opts.rate)) : 1.0;
+  if (mod === 'language' && (!locale || typeof opts.rate !== 'number')) {
+    try {
+      const prefs = getTutorSpeechPrefs(resolvedLang);
+      if (!locale) locale = prefs.locale;
+      if (typeof opts.rate !== 'number') rate = prefs.rate;
+    } catch {}
+  }
 
   const playUrl = (url: string): Promise<boolean> =>
     new Promise((resolve) => {
@@ -337,6 +353,7 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
       mod,
       emotion,
       voiceName: opts.voiceName,
+      locale: locale || undefined,
       signal: controller.signal,
     });
     if (seq !== activePlaySeq) return false;
