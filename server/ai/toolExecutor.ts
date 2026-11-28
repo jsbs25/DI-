@@ -36,6 +36,7 @@ import {
   isPersonaStateEnabled,
   personaStateToVoiceEmotion,
 } from './personaState.ts';
+import { isSemanticMemoryEnabled } from './semanticMemory.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -602,7 +603,7 @@ const handlers: Record<string, VoiceToolHandler> = {
       includeCorePreferences: true,
       semantic: wantSemantic,
     });
-    const semanticApplied = wantSemantic && process.env.ONE_AI_SEMANTIC_MEMORY === '1';
+    const semanticApplied = wantSemantic && isSemanticMemoryEnabled();
     return {
       ok: true,
       memories: memories.map((m) => ({ category: m.category, summary: m.summary })),

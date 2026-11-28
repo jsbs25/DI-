@@ -19,9 +19,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
+/** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。 */
 export function isPersonaStateEnabled(): boolean {
-  return process.env.ONE_AI_PERSONA_STATE === '1';
+  return isOneAiSwitchOn('ONE_AI_PERSONA_STATE');
 }
 
 // ---------- 状态集（克制可解释，与四位伙伴人设定版的情绪谱对齐） ----------

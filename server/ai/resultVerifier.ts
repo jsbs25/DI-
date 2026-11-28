@@ -23,10 +23,11 @@ import { oneAiRouter } from '../oneAi/router.ts';
 import type { UnifiedMessage, UserTier } from '../oneAi/types.ts';
 import { extractJsonObjectFromText } from './unifiedAiCore.ts';
 import type { ToolDef } from './toolRegistry.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
-/** 开关：默认关。开 → 深度任务加模型自检层；关 → 只剩确定性检查（随引擎走）。 */
+/** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → 深度任务加模型自检层；关 → 只剩确定性检查（随引擎走）。 */
 export function isVerifierEnabled(): boolean {
-  return process.env.ONE_AI_VERIFIER === '1';
+  return isOneAiSwitchOn('ONE_AI_VERIFIER');
 }
 
 export interface StepCheck {
