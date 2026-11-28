@@ -175,6 +175,52 @@ export function attachAiLiveWs(
     let userSpeechStartedAt = 0;
     let suppressModelTurn = false;
     let echoCheckedThisTurn = false;
+    // 主动开口（2026-11-28 定版）：接通先招呼；说完后用户没说话时，有限次自然续说/找话聊。
+    // 边界：只在伙伴模式；每轮用户发言后最多主动 2 次；用户一开口立刻取消并清零；
+    // 回声防护（isSelfEcho/客户端回声抑制）不变——主动说话是服务端触发，不是把回声当用户。
+    let proactiveTimer: ReturnType<typeof setTimeout> | null = null;
+    let proactiveNudges = 0;
+    const clearProactiveTimer = () => {
+      if (proactiveTimer) {
+        clearTimeout(proactiveTimer);
+        proactiveTimer = null;
+      }
+    };
+    const resetProactive = () => {
+      clearProactiveTimer();
+      proactiveNudges = 0;
+    };
+    const scheduleProactiveNudge = (finishedSpeech: string) => {
+      clearProactiveTimer();
+      if (latestSessionMode !== 'companion') return;
+      if (proactiveNudges >= 2) return;
+      const trimmed = (finishedSpeech || '').trim();
+      // 用户本轮会话还没说过话（刚打完招呼）或回复已完整 → 走「安静一会儿再找话」；
+      // 回复很短像没说完 → 很快续上。两种都只触发有限次。
+      const neverSpoke = userSpeechStartedAt === 0;
+      const looksUnfinished = !neverSpoke && trimmed.length > 0 && trimmed.length < 24;
+      const delayMs = looksUnfinished ? 4500 : 20000;
+      proactiveTimer = setTimeout(() => {
+        proactiveTimer = null;
+        if (isClosing || !geminiSession) return;
+        if (latestSessionMode !== 'companion') return;
+        // 用户已经开口（或正在说）就让路，绝不抢话
+        if (bufferedUserSpeech.trim()) return;
+        if (userSpeechStartedAt > lastAssistantTurnEndedAt) return;
+        if (pendingToolTimers.size > 0) return;
+        if (proactiveNudges >= 2) return;
+        proactiveNudges += 1;
+        const nudgeText = looksUnfinished
+          ? '[系统提示（不要念出来）：你刚才的话好像还没说完，用户在听着。如果你还有想说的，就自然地接着说完；如果已经说完了，就保持安静，不要硬找话。]'
+          : '[系统提示（不要念出来）：用户有一会儿没说话了。你可以自然地再聊一句、把刚才的话题往下带一带，或者轻轻问一句他在想什么；如果没什么可说的，就保持安静。]';
+        try {
+          geminiSession.sendClientContent({
+            turns: [{ role: 'user', parts: [{ text: nudgeText }] }],
+            turnComplete: true,
+          });
+        } catch {}
+      }, delayMs);
+    };
     let lastTutorAudioEndAt = 0;
     const rememberAssistantSpeech = (text: string) => {
       const clean = (text || '').trim();
@@ -218,6 +264,7 @@ export function attachAiLiveWs(
     };
 
     const closeGeminiSession = () => {
+      clearProactiveTimer();
       for (const timer of pendingToolTimers.values()) clearTimeout(timer);
       pendingToolTimers.clear();
       if (geminiSession) {
@@ -472,7 +519,8 @@ export function attachAiLiveWs(
     const connectGeminiLive = async (
       lang: string,
       voiceName: string,
-      pageContext: LivePageContextSummary | string | null
+      pageContext: LivePageContextSummary | string | null,
+      greetOnOpen = false
     ): Promise<Session | null> => {
       if (geminiSession) return geminiSession;
       if (connectingPromise) return connectingPromise;
@@ -613,6 +661,8 @@ export function attachAiLiveWs(
                 suppressModelTurn = false;
                 echoCheckedThisTurn = false;
                 currentAssistantSpeech = '';
+                // 用户打断了：取消待触发的主动续说
+                resetProactive();
                 safeSend(clientWs, { type: 'interrupted' });
               }
 
@@ -620,6 +670,8 @@ export function attachAiLiveWs(
                 // New user speech recognized by Gemini Live — release local barge-in suppression
                 suppressAudioUntilNextTurn = false;
                 suppressAudioUntilMs = 0;
+                // 用户开口了：取消待触发的主动续说，计数清零（绝不抢话）
+                resetProactive();
                 if (!bufferedUserSpeech) userSpeechStartedAt = Date.now();
                 bufferedUserSpeech += sc.inputTranscription.text;
                 safeSend(clientWs, {
@@ -761,6 +813,8 @@ export function attachAiLiveWs(
               if (sc?.turnComplete) {
                 suppressAudioUntilNextTurn = false;
                 suppressAudioUntilMs = 0;
+                const finishedSpeech = currentAssistantSpeech;
+                const wasSuppressed = suppressModelTurn;
                 if (latestSessionMode !== 'arabic-tutor') {
                   flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
                 }
@@ -769,6 +823,9 @@ export function attachAiLiveWs(
                 echoCheckedThisTurn = false;
                 currentAssistantSpeech = '';
                 safeSend(clientWs, { type: 'turn_complete' });
+                // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；
+                // 回声被抑制的轮次不触发，避免自己跟自己聊）
+                if (!wasSuppressed) scheduleProactiveNudge(finishedSpeech);
               }
             },
             onerror: (err: any) => {
@@ -796,6 +853,26 @@ export function attachAiLiveWs(
                 callbacks: buildCallbacks(candidateModel),
               });
               geminiSession = liveSession;
+              // 主动开口：用户点开头像接通后，伙伴先打招呼（像接电话），不等用户先说。
+              // 只在 init 触发的连接上发（greetOnOpen）；用户若已在说话则不打断；
+              // 语言中心陪练不走这里（保持原有教学流程）。
+              if (greetOnOpen && !isTutorMode && !bufferedUserSpeech.trim()) {
+                try {
+                  liveSession.sendClientContent({
+                    turns: [
+                      {
+                        role: 'user',
+                        parts: [
+                          {
+                            text: '[系统提示（不要念出来）：用户刚刚点开你的头像，接通了实时语音，就像电话接通一样。现在请你先主动开口，用你的性格自然地打个招呼，一两句就好，别等用户先说话。]',
+                          },
+                        ],
+                      },
+                    ],
+                    turnComplete: true,
+                  });
+                } catch {}
+              }
               return liveSession;
             } catch (err: any) {
               lastErr = err;
@@ -853,6 +930,8 @@ export function attachAiLiveWs(
 
       if (msg.type === 'interrupt') {
         currentAssistantSpeech = '';
+        // 用户打断了：取消待触发的主动续说
+        resetProactive();
         suppressAudioUntilNextTurn = true;
         suppressAudioUntilMs = Date.now() + 1800;
         suppressModelTurn = false;
@@ -937,6 +1016,8 @@ export function attachAiLiveWs(
       }
 
       if (msg.type === 'user_turn') {
+        // 用户发话了：取消待触发的主动续说，计数清零
+        resetProactive();
         const prompt = typeof msg.prompt === 'string' ? msg.prompt.trim() : '';
         if (!prompt) {
           safeSend(clientWs, {
@@ -1018,8 +1099,9 @@ export function attachAiLiveWs(
         suppressAudioUntilMs = 0;
         suppressModelTurn = false;
         echoCheckedThisTurn = false;
+        resetProactive();
         closeGeminiSession();
-        await connectGeminiLive(latestLang, latestVoice, latestContext);
+        await connectGeminiLive(latestLang, latestVoice, latestContext, true);
         return;
       }
 
@@ -1061,6 +1143,8 @@ export function attachAiLiveWs(
 
       if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
         const cleanText = msg.text.trim();
+        // 用户发话了：取消待触发的主动续说，计数清零
+        resetProactive();
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;
         if (geminiSession) {
