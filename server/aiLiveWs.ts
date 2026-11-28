@@ -166,6 +166,9 @@ export function attachAiLiveWs(
     // 已回执过的工具调用 key：超时回执后客户端迟到的真回执不再二次转发给模型
     const respondedToolKeys = new Set<string>();
     let bufferedUserSpeech = '';
+    // 本轮用户语音全文（不被记忆落盘清空）：轮次结束时以 input_transcript_final 兜底下发，
+    // 保证客户端聊天框里一定能看到用户这句话的完整文字（流式分片丢了也不缺字）。
+    let turnUserSpeech = '';
     let currentAssistantSpeech = '';
     let suppressAudioUntilNextTurn = false;
     let suppressAudioUntilMs = 0;
@@ -416,6 +419,10 @@ export function attachAiLiveWs(
           savedMemories,
         });
         if (params.emitLiveTranscript) {
+          // 兜底全文：语音模式下把整句回复以 final 再发一遍，客户端据此把聊天框气泡补全
+          if (clean.trim()) {
+            safeSend(clientWs, { type: 'output_transcript_final', text: clean });
+          }
           safeSend(clientWs, { type: 'turn_complete' });
         }
       };
@@ -674,6 +681,7 @@ export function attachAiLiveWs(
                 resetProactive();
                 if (!bufferedUserSpeech) userSpeechStartedAt = Date.now();
                 bufferedUserSpeech += sc.inputTranscription.text;
+                turnUserSpeech += sc.inputTranscription.text;
                 safeSend(clientWs, {
                   type: 'input_transcript',
                   text: sc.inputTranscription.text,
@@ -700,6 +708,7 @@ export function attachAiLiveWs(
                 ) {
                   suppressModelTurn = true;
                   bufferedUserSpeech = '';
+                  turnUserSpeech = '';
                   safeSend(clientWs, { type: 'self_echo_dropped' });
                 }
               }
@@ -833,6 +842,18 @@ export function attachAiLiveWs(
                 suppressModelTurn = false;
                 echoCheckedThisTurn = false;
                 currentAssistantSpeech = '';
+                // 轮次收尾兜底：把本轮用户与 AI 的完整文字再发一遍（final），
+                // 客户端据此把聊天框气泡补全——流式分片就算被过滤/丢失，文字也一定进聊天框。
+                const finishedUserSpeech = turnUserSpeech;
+                turnUserSpeech = '';
+                if (!wasSuppressed) {
+                  if (finishedUserSpeech.trim()) {
+                    safeSend(clientWs, { type: 'input_transcript_final', text: finishedUserSpeech });
+                  }
+                  if (finishedSpeech.trim()) {
+                    safeSend(clientWs, { type: 'output_transcript_final', text: finishedSpeech });
+                  }
+                }
                 safeSend(clientWs, { type: 'turn_complete' });
                 // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；
                 // 回声被抑制的轮次不触发，避免自己跟自己聊）

@@ -36,6 +36,8 @@ class SpiritLiveVoiceController {
   private fallbackBusy = false;
   private currentAiText = '';
   private currentUserText = '';
+  // 本轮用户语音全文（进聊天记录用，不截断）：AI 开始回复或轮次结束时写入聊天框
+  private turnUserFullText = '';
   private lastDispatchedUtterance = '';
   private suppressUserUntil = 0;
   private dropAudioUntilMs = 0;
@@ -60,6 +62,7 @@ class SpiritLiveVoiceController {
     this.fallbackBusy = false;
     this.currentAiText = '';
     this.currentUserText = '';
+    this.turnUserFullText = '';
     this.suppressUserUntil = 0;
     this.dropAudioUntilMs = 0;
 
@@ -244,6 +247,7 @@ class SpiritLiveVoiceController {
           }
           this.currentAiText = '';
           this.currentUserText = (this.currentUserText + piece).slice(-140);
+          this.turnUserFullText += piece;
           uiStateManager.setVoiceStatus({
             voiceListening: true,
             lastSpokenTranscript: this.currentUserText.trim(),
@@ -259,6 +263,11 @@ class SpiritLiveVoiceController {
           if (this.currentUserText.trim()) {
             void this.maybeExecuteSpokenIntent(this.currentUserText.trim());
           }
+          // 用户这句话进聊天记录（此前只留作意图识别、从不写入聊天框）
+          if (this.turnUserFullText.trim()) {
+            uiStateManager.appendChatMessage('user', this.turnUserFullText.trim());
+            this.turnUserFullText = '';
+          }
           this.currentUserText = '';
           this.currentAiText += cleanPiece;
           uiStateManager.setSpiritBubble({
@@ -271,11 +280,43 @@ class SpiritLiveVoiceController {
           return;
         }
 
+        // 轮次收尾兜底全文（用户定版 2026-11-28）：服务端每轮结束补发完整文字，
+        // 据此把本轮记录补全，流式分片丢了聊天框里也有完整对话。
+        if (msg.type === 'input_transcript_final' && typeof msg.text === 'string') {
+          if (msg.text.trim()) {
+            this.turnUserFullText = msg.text;
+            this.currentUserText = msg.text.slice(-140);
+          }
+          return;
+        }
+
+        if (msg.type === 'output_transcript_final' && typeof msg.text === 'string') {
+          const cleanFull = msg.text
+            .replace(/<think>[\s\S]*?<\/think>/gi, '')
+            .replace(/\[\[(?:EMO|EMOTION|ACTION):[^\]]*\]\]/gi, '');
+          if (cleanFull.trim()) {
+            this.currentAiText = cleanFull;
+            uiStateManager.setSpiritBubble({
+              visible: true,
+              isLoading: false,
+              speaking: true,
+              badge: isZh ? '实时对话中' : 'Live Voice',
+              text: this.currentAiText.trim(),
+            });
+          }
+          return;
+        }
+
         if (msg.type === 'turn_complete') {
           audioClient.setAssistantOutputting(false);
           this.suppressUserUntil = Date.now() + 750;
           if (this.currentUserText.trim()) {
             void this.maybeExecuteSpokenIntent(this.currentUserText.trim());
+          }
+          // AI 没回复时用户的话也要进聊天记录
+          if (this.turnUserFullText.trim()) {
+            uiStateManager.appendChatMessage('user', this.turnUserFullText.trim());
+            this.turnUserFullText = '';
           }
           const finishedText = this.currentAiText.trim();
           if (finishedText) {

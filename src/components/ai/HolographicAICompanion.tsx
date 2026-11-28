@@ -1945,6 +1945,44 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         return;
       }
 
+      // 轮次收尾兜底全文（用户定版 2026-11-28）：语音对话的文字必须进聊天框——
+      // 服务端每轮结束会把用户与 AI 的完整文字再发一遍，这里据此把气泡补全，
+      // 流式分片就算被过滤/丢失，聊天记录里也一定有完整对话。
+      if (msg.type === 'input_transcript_final' && typeof msg.text === 'string') {
+        const full = msg.text;
+        if (!full.trim()) return;
+        setTranscript((prev) => {
+          const existingId = currentInputTurnIdRef.current;
+          if (existingId && prev.some((item) => item.id === existingId)) {
+            return prev.map((item) => (item.id === existingId ? { ...item, text: full } : item));
+          }
+          const newId = `user_${Date.now()}`;
+          currentInputTurnIdRef.current = newId;
+          return [...prev.slice(-24), { id: newId, role: 'user', text: full }];
+        });
+        return;
+      }
+
+      if (msg.type === 'output_transcript_final' && typeof msg.text === 'string') {
+        const full = stripCompanionMarkup(msg.text);
+        if (!full.trim()) return;
+        setTranscript((prev) => {
+          const existingId = currentOutputTurnIdRef.current;
+          if (existingId && prev.some((item) => item.id === existingId)) {
+            return prev.map((item) =>
+              item.id === existingId ? { ...item, text: full, emotion: emotionRef.current } : item
+            );
+          }
+          const newId = `assistant_${Date.now()}`;
+          currentOutputTurnIdRef.current = newId;
+          return [
+            ...prev.slice(-24),
+            { id: newId, role: 'assistant', text: full, emotion: emotionRef.current },
+          ];
+        });
+        return;
+      }
+
       if (msg.type === 'couple_call_start') {
         // 用户对 AI 说了「打电话」：真拨夫妻通话；等 AI 说完确认句就停掉实时语音，
         // 把麦克风/扬声器让给通话（防回声、防 AI 在通话中抢话）
