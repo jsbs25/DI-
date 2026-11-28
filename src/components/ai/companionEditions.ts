@@ -31,6 +31,9 @@ export interface CompanionEdition {
     // 口型四档（像 Pip 头像那样跟声音大小走）：微张 / 大张，缺省时退回 talk
     talkSmall?: string;
     talkWide?: string;
+    // 逐音口型帧（用户定版 2026-11-28）：圆唇（哦/呜）/ 扁嘴（衣/咦），缺省时退回 talk
+    talkRound?: string;
+    talkFlat?: string;
     wave: string;
     // 目光自由游走：不用一直盯着屏幕，可以看左/看右/看上
     lookLeft: string;
@@ -92,6 +95,8 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       talk: png('xiaoxiao-talk'),
       talkSmall: png('xiaoxiao-talk-small'),
       talkWide: png('xiaoxiao-talk-wide'),
+      talkRound: png('xiaoxiao-talk-round'),
+      talkFlat: png('xiaoxiao-talk-flat'),
       wave: png('xiaoxiao-wave'),
       lookLeft: png('xiaoxiao-look-left'),
       lookRight: png('xiaoxiao-look-right'),
@@ -161,6 +166,8 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
       talk: png('chengcheng-talk'),
       talkSmall: png('chengcheng-talk-small'),
       talkWide: png('chengcheng-talk-wide'),
+      talkRound: png('chengcheng-talk-round'),
+      talkFlat: png('chengcheng-talk-flat'),
       wave: png('chengcheng-wave'),
       lookLeft: png('chengcheng-look-left'),
       lookRight: png('chengcheng-look-right'),
@@ -245,6 +252,8 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       talk: png('member-girl-talk'),
       talkSmall: png('member-girl-talk-small'),
       talkWide: png('member-girl-talk-wide'),
+      talkRound: png('member-girl-talk-round'),
+      talkFlat: png('member-girl-talk-flat'),
       wave: png('member-girl-wave'),
       lookLeft: png('member-girl-neutral'),
       lookRight: png('member-girl-neutral'),
@@ -313,6 +322,8 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
       talk: png('member-panda-talk'),
       talkSmall: png('member-panda-talk-small'),
       talkWide: png('member-panda-talk-wide'),
+      talkRound: png('member-panda-talk-round'),
+      talkFlat: png('member-panda-talk-flat'),
       wave: png('member-panda-wave'),
       lookLeft: png('member-panda-neutral'),
       lookRight: png('member-panda-neutral'),

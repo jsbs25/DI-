@@ -86,6 +86,14 @@ export class AudioLiveClient {
     return false;
   }
 
+  /** 输出频谱原始数据（供逐帧口型判定：按频谱区分元音口型）；没在播返回 null */
+  public getOutputFreqData(): { freqDb: Float32Array; sampleRate: number; level: number } | null {
+    if (!this.outputAnalyser || !this.outputCtx || !this.isPlayingOutput()) return null;
+    const freqDb = new Float32Array(this.outputAnalyser.frequencyBinCount);
+    this.outputAnalyser.getFloatFrequencyData(freqDb);
+    return { freqDb, sampleRate: this.outputCtx.sampleRate, level: this.getEnergies().output };
+  }
+
   public getEnergies(): { input: number; output: number } {
     let output = 0;
     if (this.outputAnalyser && this.isPlayingOutput()) {

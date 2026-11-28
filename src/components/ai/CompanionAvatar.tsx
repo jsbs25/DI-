@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import type { CompanionEdition } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
+import { visemeFrameWeights, type VisemeFrameWeights, type VisemeState } from './visemeMotion.ts';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
@@ -28,9 +29,12 @@ interface CompanionAvatarProps {
   // 口型像真人一样随每个音节连续开合，不经 React 状态中转、不跳变。
   // 返回 NaN 表示这条路径没有真实电平，头像内部用音节感合成电平兜底。
   mouthLevelSource?: () => number;
+  // 逐音口型读取函数（用户定版 2026-11-28）：实时系统一帧一帧算，念什么音/字
+  // 就是什么口型。返回 null 表示当前没有逐音信息，退回电平开合驱动。
+  visemeSource?: () => VisemeState | null;
 }
 
-type FaceFrame = 'neutral' | 'blink' | 'talk' | 'talkSmall' | 'talkWide' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
+type FaceFrame = 'neutral' | 'blink' | 'talk' | 'talkSmall' | 'talkWide' | 'talkRound' | 'talkFlat' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
 
 // 真活体伴侣：角色本身在动，不是整张图片晃。
 // 基础装扮时用分层表情帧动画：常态脸、定时眨眼、说话时嘴巴开合。
@@ -49,11 +53,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   working = false,
   mouthLevel,
   mouthLevelSource,
+  visemeSource,
 }) => {
   const mouthLevelRef = useRef(0);
   mouthLevelRef.current = mouthLevel ?? 0;
   const mouthLevelSourceRef = useRef(mouthLevelSource);
   mouthLevelSourceRef.current = mouthLevelSource;
+  const visemeSourceRef = useRef(visemeSource);
+  visemeSourceRef.current = visemeSource;
   // 说话口型帧的 DOM 直控（每帧改 opacity，不走 React 状态，避免跳变与重渲染）
   const faceImgRefs = useRef(new Map<FaceFrame, HTMLImageElement>());
   // 稳定 ref 回调（用户定版 2026-11-28：不许闪）：旧版内联 ref 每次渲染都
@@ -140,7 +147,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       // 不是开/关两档、不是机械一开一闭；停顿自然闭合，无声绝不残留张嘴。
       // 每帧直读电平、直写 opacity，不经 React 状态中转，帧间平滑无跳变。
       // 没有真实电平的路径（朗读等）用音节感合成电平兜底，同样连续插值。
-      const MOUTH_FRAMES: FaceFrame[] = ['neutral', 'talkSmall', 'talk', 'talkWide'];
+      const MOUTH_FRAMES: FaceFrame[] = ['neutral', 'talkSmall', 'talk', 'talkWide', 'talkRound', 'talkFlat'];
       const synthetic = createSyntheticLevelSource();
       let openness = 0;
       // 眨眼也走平滑权重（用户定版 2026-11-28：说话时只有嘴动、不许闪）：
@@ -168,12 +175,43 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         writeOpacity('talkSmall', weights[1] * mouth);
         writeOpacity('talk', weights[2] * mouth);
         writeOpacity('talkWide', weights[3] * mouth);
+        writeOpacity('talkRound', 0);
+        writeOpacity('talkFlat', 0);
+        writeOpacity('blink', blinkWeight);
+      };
+      // 逐音口型（用户定版 2026-11-28）：有逐音信息时按口型帧权重驱动——
+      // 圆唇/扁嘴/大张各走各的帧，权重逐帧平滑（~45ms），帧间不跳变；
+      // 闭嘴底图锚定不变，只有嘴部在变，其余像素稳住。
+      const visemeCur: VisemeFrameWeights = { talkSmall: 0, talk: 0, talkWide: 0, talkRound: 0, talkFlat: 0 };
+      const applyViseme = (target: VisemeFrameWeights, dt: number) => {
+        const k = 1 - Math.exp(-Math.max(1, Math.min(100, dt)) / 45);
+        const mouth = 1 - blinkWeight;
+        (Object.keys(visemeCur) as Array<keyof VisemeFrameWeights>).forEach((key) => {
+          visemeCur[key] += (target[key] - visemeCur[key]) * k;
+          if (target[key] === 0 && visemeCur[key] < 0.01) visemeCur[key] = 0;
+        });
+        writeOpacity('neutral', 1);
+        writeOpacity('talkSmall', visemeCur.talkSmall * mouth);
+        writeOpacity('talk', visemeCur.talk * mouth);
+        writeOpacity('talkWide', visemeCur.talkWide * mouth);
+        writeOpacity('talkRound', visemeCur.talkRound * mouth);
+        writeOpacity('talkFlat', visemeCur.talkFlat * mouth);
         writeOpacity('blink', blinkWeight);
       };
       const frame = (ts: number) => {
         if (!alive) return;
         const dt = lastTs ? ts - lastTs : 16;
         lastTs = ts;
+        // 逐音口型优先：朗读按文字时间轴逐字对、实时语音按频谱逐音判
+        const vs = visemeSourceRef.current?.() ?? null;
+        if (vs) {
+          const bTauV = blinkTarget > blinkWeight ? 70 : 90;
+          blinkWeight += (blinkTarget - blinkWeight) * (1 - Math.exp(-Math.max(1, Math.min(100, dt)) / bTauV));
+          if (blinkTarget === 0 && blinkWeight < 0.01) blinkWeight = 0;
+          applyViseme(visemeFrameWeights(vs), dt);
+          raf = window.requestAnimationFrame(frame);
+          return;
+        }
         const src = mouthLevelSourceRef.current;
         const rawLevel = src ? src() : mouthLevel !== undefined ? mouthLevelRef.current : NaN;
         // NaN = 这条路径没有真实电平（如陪练兜底朗读）：用音节感合成电平，照样连续动
@@ -203,6 +241,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         writeOpacity('talkSmall', 0);
         writeOpacity('talk', 0);
         writeOpacity('talkWide', 0);
+        writeOpacity('talkRound', 0);
+        writeOpacity('talkFlat', 0);
         writeOpacity('blink', 0);
       };
     } else {
@@ -319,6 +359,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     talk: edition.faceSrcs.talk,
     talkSmall: edition.faceSrcs.talkSmall || edition.faceSrcs.talk,
     talkWide: edition.faceSrcs.talkWide || edition.faceSrcs.talk,
+    talkRound: edition.faceSrcs.talkRound || edition.faceSrcs.talk,
+    talkFlat: edition.faceSrcs.talkFlat || edition.faceSrcs.talk,
     wave: edition.faceSrcs.wave,
     playful: edition.avatarSrc,
     lookLeft: edition.faceSrcs.lookLeft,
