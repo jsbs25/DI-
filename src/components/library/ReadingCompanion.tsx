@@ -4,6 +4,7 @@ import type { CompanionEdition } from '../ai/companionEditions.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { getReadingPhrase, useCompanionLife } from '../ai/companionLife.ts';
+import { useAgentUiState } from '../../agent/uiStateManager.ts';
 
 // 陪读伴侣（书上坐着版）：打开书以后伙伴坐在书页上边缘，脚悬着晃、左右看看，
 // 不挡正文字；点它弹出真功能菜单：分析这一页 / 朗读这一页 / 翻译这一页 / 问伙伴。
@@ -19,7 +20,8 @@ export const ReadingCompanion: React.FC<{
   onAsk?: () => void;
 }> = ({ edition, lang, busy = false, speaking = false, onAnalyze, onReadAloud, onTranslatePage, onAsk }) => {
   const isZh = lang !== 'en';
-  const life = useCompanionLife(edition, null);
+  const agentSnap = useAgentUiState();
+  const life = useCompanionLife(edition, agentSnap.liveWeather ?? null);
   const [hidden, setHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bubble, setBubble] = useState<string | null>(

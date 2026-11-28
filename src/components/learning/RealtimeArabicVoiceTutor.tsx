@@ -22,6 +22,8 @@ import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveS
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
+import { useCompanionLife } from '../ai/companionLife.ts';
+import { useAgentUiState } from '../../agent/uiStateManager.ts';
 
 interface LiveCorrectionCard {
   hasError: boolean;
@@ -341,6 +343,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     } catch { /* ignore */ }
     return getMemberCompanionEdition(gender);
   }, [memberNumber]);
+  // 十套衣服自动轮换（用户定版 2026-11-26）：陪练头像与悬浮/AI 中心同一套生活系统
+  const tutorAgentSnap = useAgentUiState();
+  const tutorLife = useCompanionLife(tutorCompanionEdition, tutorAgentSnap.liveWeather ?? null);
   const isZh = lang === 'zh';
   const [targetLangCode, setTargetLangCode] = useState<string>('ar');
   const [scenarioId, setScenarioId] = useState<string>(SCENARIOS[0].id);
@@ -360,6 +365,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const tutorVoiceRef = useRef<string>(tutorVoice);
   useEffect(() => { tutorVoiceRef.current = tutorVoice; }, [tutorVoice]);
   const [status, setStatus] = useState<SessionStatus>('idle');
+  // 会话进行中伙伴必须醒着：被叫醒时穿当日轮换套，不用睡觉图（与悬浮伙伴同规则）
+  const tutorEffectiveActivity = tutorLife.activity === 'sleep' && status !== 'idle' ? 'study' : tutorLife.activity;
+  const tutorEffectiveOutfitKey = tutorEffectiveActivity !== tutorLife.activity
+    ? (tutorLife.isBaseOutfit ? 'base' : 'daily')
+    : tutorLife.outfitKey;
+  const tutorEffectiveAvatarSrc = tutorEffectiveActivity !== tutorLife.activity
+    ? tutorLife.dailyAvatarSrc
+    : tutorLife.avatarSrc;
   const [liveMode, setLiveMode] = useState<'gemini_live' | 'fallback_voice'>('gemini_live');
   const [notice, setNotice] = useState<string>('');
   const [turns, setTurns] = useState<TutorTurn[]>([]);
@@ -2094,6 +2107,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 <CompanionAvatar
                   edition={tutorCompanionEdition}
                   size={104}
+                  srcOverride={tutorEffectiveAvatarSrc}
+                  outfitKey={tutorEffectiveOutfitKey}
+                  activity={tutorEffectiveActivity}
                   phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
                   behavior="normal"
                   mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
