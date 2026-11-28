@@ -88,3 +88,12 @@ One Workspace 从「进程 + 目录围栏」升级为完整容器隔离，并落
 - 关真浏览器：`ONE_AGENT_BROWSER_PLAYWRIGHT` 改回空重启。
 - 删镜像/卷：`docker rmi one-agent-workspace:latest`、`docker volume rm one-ws-<编号>`
   （删卷会删该用户工作区文件，慎用）。
+
+## 远程对接（网站服务端 ↔ VPS，2026-11-29）
+
+网站服务端不在装 Docker 的机器上时，走远程对接：VPS 上跑
+`vps-agent.mjs`（systemd 服务 one-vps-agent，端口 8791，HMAC 签名鉴权），
+网站侧 `server/agentWorkspace/remoteContainerRunner.ts` 远程调用。
+Boss 在 VPS 上的操作步骤见操作清单（拉代码 → 装 nodejs → 生成密钥 →
+systemd 启动 → 验证 → Boss 后台「VPS 容器服务」表单填地址+密钥）。
+VPS 未连通时网站诚实回退进程围栏，Boss 后台表单会显示连通状态。

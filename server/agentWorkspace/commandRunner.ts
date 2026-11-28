@@ -40,6 +40,7 @@ import {
   sanitizeUserId,
 } from './workspaceService.ts';
 import { runContainerCommand, workspaceBackend } from './containerRunner.ts';
+import { runRemoteContainerCommand } from './remoteContainerRunner.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 export interface RunCommandInput {
@@ -419,10 +420,7 @@ export async function runCommand(
         ]
       : [cmd, ...args];
 
-  try {
-    const outcome = backend === 'container'
-      ? await runContainerCommand(userId, containerArgv, timeoutMs)
-      : await new Promise<{
+  const runProcess = () => new Promise<{
       exitCode: number | null;
       signal: string | null;
       stdout: string;
@@ -503,6 +501,21 @@ export async function runCommand(
         finish(code, signal);
       });
     });
+
+  try {
+    let outcome;
+    if (backend === 'remote') {
+      try {
+        outcome = await runRemoteContainerCommand(userId, containerArgv, timeoutMs);
+      } catch {
+        // VPS 临时连不上：诚实回退进程围栏（结果仍真实，只是隔离级别降级）
+        outcome = await runProcess();
+      }
+    } else if (backend === 'container') {
+      outcome = await runContainerCommand(userId, containerArgv, timeoutMs);
+    } else {
+      outcome = await runProcess();
+    }
 
     const durationMs = Date.now() - startedAt;
     const outputHash = createHash('sha256')

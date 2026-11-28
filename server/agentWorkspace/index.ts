@@ -67,6 +67,18 @@ export {
 } from './containerRunner.ts';
 export type { ContainerBackendStatus, ContainerRunOutcome } from './containerRunner.ts';
 
+export {
+  detectRemoteContainerBackend,
+  remoteBrowserRenderHtml,
+  remoteBrowserScreenshot,
+  remoteContainerConfig,
+  remoteContainerStatusCached,
+  runRemoteContainerCommand,
+  setRemoteContainerConfigOverride,
+  signVpsRequest,
+} from './remoteContainerRunner.ts';
+export type { RemoteBackendStatus, RemoteBrowserResult, RemoteContainerConfig } from './remoteContainerRunner.ts';
+
 export { registerAgentWorkspaceRoutes } from './routes.ts';
 export type { AgentWorkspaceRouteDeps } from './routes.ts';
 

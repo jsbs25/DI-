@@ -26,11 +26,16 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { extractPageSnapshot, type PageSnapshot } from './snapshot.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import {
+  remoteBrowserRenderHtml,
+  remoteBrowserScreenshot,
+  remoteContainerStatusCached,
+} from '../agentWorkspace/remoteContainerRunner.ts';
 
 export interface HeadlessCapability {
   available: boolean;
   reason: string;
-  engine?: 'chromium-cli';
+  engine?: 'chromium-cli' | 'remote-vps';
   binaryPath?: string;
 }
 
@@ -92,6 +97,10 @@ export function detectHeadless(): HeadlessCapability {
   }
   const binary = findChromiumBinary();
   if (!binary) {
+    const remote = remoteContainerStatusCached();
+    if (remote?.available) {
+      return { available: true, reason: '可用（经 VPS 远程真浏览器）', engine: 'remote-vps' };
+    }
     return {
       available: false,
       reason: '服务器上没有找到 Chromium 浏览器程序，无头截图/真渲染不可用；页面快照仍可走服务端抓取（不执行页面 JS）',
@@ -137,6 +146,12 @@ function baseArgs(): string[] {
 /** 无头截图。不可用时诚实降级，不伪造图片。 */
 export async function headlessScreenshot(url: string, opts: { timeoutMs?: number } = {}): Promise<ScreenshotResult> {
   const cap = detectHeadless();
+  if (cap.engine === 'remote-vps') {
+    const r = await remoteBrowserScreenshot(url, opts.timeoutMs ?? 30_000);
+    return r.ok && r.imageBase64
+      ? { available: true, imageBase64: r.imageBase64, url }
+      : { available: false, reason: r.ok ? '远程真浏览器没有返回图片。' : r.reason };
+  }
   if (!cap.available) return { available: false, reason: cap.reason };
   const outFile = path.join(os.tmpdir(), `one-agent-shot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`);
   try {
@@ -159,6 +174,12 @@ export async function headlessScreenshot(url: string, opts: { timeoutMs?: number
 /** 真渲染（执行页面 JS）后提取快照。不可用时诚实降级。 */
 export async function headlessRenderSnapshot(url: string, opts: { timeoutMs?: number } = {}): Promise<RenderSnapshotResult> {
   const cap = detectHeadless();
+  if (cap.engine === 'remote-vps') {
+    const r = await remoteBrowserRenderHtml(url, opts.timeoutMs ?? 30_000);
+    return r.ok && r.html
+      ? { available: true, snapshot: extractPageSnapshot(r.html, url) }
+      : { available: false, reason: r.ok ? '远程真浏览器没有返回页面内容。' : r.reason };
+  }
   if (!cap.available) return { available: false, reason: cap.reason };
   try {
     const { stdout, code, stderr } = await runChromium(

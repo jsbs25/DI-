@@ -1,0 +1,234 @@
+/**
+ * One Workspace · 远程容器客户端（网站服务端 ↔ VPS 容器对接，Boss 2026-11-29 02:09 授权）
+ *
+ * 背景：网站服务端在 Enzonic（无 Docker），容器镜像与真浏览器在犹他 VPS 上。
+ * VPS 侧跑一个小型 HTTP Agent（deploy/agent-workspace/vps-agent.mjs），
+ * 本模块是网站侧客户端：
+ * - 配置：Boss 后台「VPS 容器服务」表单优先（server.ts 启动/保存时经
+ *   setRemoteContainerConfigOverride 注入），表单为空时用环境变量
+ *   ONE_AGENT_VPS_AGENT_URL / ONE_AGENT_VPS_AGENT_SECRET。密钥只存服务端
+ *   数据文件，接口打码，绝不下发前端、绝不进仓库。
+ * - 鉴权：HMAC-SHA256 签名（X-One-Timestamp + X-One-Signature），密钥本身
+ *   不经过网络。
+ * - 健康探测：30 秒缓存；VPS 未连通/密钥不对/Docker 未就绪时诚实报不可用，
+ *   commandRunner 回退进程围栏，不假装容器隔离。
+ * - 远程执行：POST /exec → VPS 上一次性加固容器（与本地 containerRunner
+ *   同等加固参数）；真浏览器：POST /browser/screenshot|snapshot（镜像内
+ *   Playwright + Chromium），供 agentBrowser/headless.ts 在本机无 Chromium
+ *   时对接。
+ */
+
+import { createHmac } from 'node:crypto';
+import type { ContainerRunOutcome } from './containerRunner.ts';
+
+export interface RemoteContainerConfig {
+  url: string;
+  secret: string;
+  configured: boolean;
+}
+
+export interface RemoteBackendStatus {
+  available: boolean;
+  configured: boolean;
+  reason: string;
+  docker?: boolean;
+  image?: boolean;
+}
+
+let configOverride: { url: string; secret: string } | null = null;
+
+/** Boss 后台表单注入（server.ts 启动与保存表单时调用，与 LiveKit 同套路） */
+export function setRemoteContainerConfigOverride(cfg: { url?: string; secret?: string } | null): void {
+  if (!cfg) {
+    configOverride = null;
+    return;
+  }
+  configOverride = {
+    url: String(cfg.url || '').trim(),
+    secret: String(cfg.secret || '').trim(),
+  };
+  // 配置变更后旧健康缓存作废，下一次探测重新判定
+  cachedStatus = null;
+  cachedAt = 0;
+}
+
+/** 当前生效配置：表单（override 非空字段）优先，环境变量兜底 */
+export function remoteContainerConfig(): RemoteContainerConfig {
+  const url = (configOverride?.url || process.env.ONE_AGENT_VPS_AGENT_URL || '').trim().replace(/\/+$/, '');
+  const secret = (configOverride?.secret || process.env.ONE_AGENT_VPS_AGENT_SECRET || '').trim();
+  return { url, secret, configured: Boolean(url && secret) };
+}
+
+/** HMAC 签名（导出供测试）：签名内容 `${timestamp}.${原始请求体}` */
+export function signVpsRequest(secret: string, body: string, tsSeconds?: number): { timestamp: string; signature: string } {
+  const timestamp = String(tsSeconds ?? Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+  return { timestamp, signature };
+}
+
+async function vpsFetch(
+  pathName: string,
+  init: { method: 'GET' | 'POST'; body?: unknown },
+  timeoutMs: number,
+): Promise<{ status: number; json: any }> {
+  const cfg = remoteContainerConfig();
+  const bodyText = init.method === 'POST' ? JSON.stringify(init.body ?? {}) : '';
+  const { timestamp, signature } = signVpsRequest(cfg.secret, bodyText);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${cfg.url}${pathName}`, {
+      method: init.method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-One-Timestamp': timestamp,
+        'X-One-Signature': signature,
+      },
+      body: init.method === 'POST' ? bodyText : undefined,
+      signal: controller.signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    return { status: res.status, json };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---------------- 健康探测（30 秒缓存 + 同步缓存读） ---------------- */
+
+let cachedStatus: RemoteBackendStatus | null = null;
+let cachedAt = 0;
+const STATUS_TTL_MS = 30_000;
+let probeInFlight: Promise<RemoteBackendStatus> | null = null;
+
+async function probeRemote(): Promise<RemoteBackendStatus> {
+  const cfg = remoteContainerConfig();
+  if (!cfg.configured) {
+    return { available: false, configured: false, reason: 'VPS 容器服务未配置（Boss 后台「VPS 容器服务」表单未填地址/密钥）。' };
+  }
+  try {
+    const { status, json } = await vpsFetch('/health', { method: 'GET' }, 4_000);
+    if (status === 401) {
+      return { available: false, configured: true, reason: 'VPS 密钥不对（签名校验失败），请核对 Boss 后台表单与 VPS 上的密钥。' };
+    }
+    if (status !== 200 || !json?.ok) {
+      return { available: false, configured: true, reason: `VPS 未连通（健康检查返回 ${status}）。` };
+    }
+    const docker = Boolean(json.docker);
+    const image = Boolean(json.image);
+    if (!docker || !image) {
+      return { available: false, configured: true, docker, image, reason: 'VPS 已连通但 Docker 或工作空间镜像未就绪，容器不可用。' };
+    }
+    return { available: true, configured: true, docker, image, reason: 'VPS 容器服务可用。' };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { available: false, configured: true, reason: `VPS 未连通（连接失败：${msg.slice(0, 120)}）。` };
+  }
+}
+
+/** 探测远程容器后端（30 秒缓存；force 绕过缓存） */
+export async function detectRemoteContainerBackend(force = false): Promise<RemoteBackendStatus> {
+  const now = Date.now();
+  if (!force && cachedStatus && now - cachedAt < STATUS_TTL_MS) return cachedStatus;
+  if (!probeInFlight) {
+    probeInFlight = probeRemote()
+      .then((status) => {
+        cachedStatus = status;
+        cachedAt = Date.now();
+        return status;
+      })
+      .finally(() => {
+        probeInFlight = null;
+      });
+  }
+  return probeInFlight;
+}
+
+/**
+ * 同步读最近一次健康状态（供 containerRunner.workspaceBackend / headless
+ * 的同步判定用）。缓存过期时后台触发刷新，先返回旧值；从未探测过返回 null。
+ */
+export function remoteContainerStatusCached(): RemoteBackendStatus | null {
+  if (!cachedStatus || Date.now() - cachedAt >= STATUS_TTL_MS) {
+    void detectRemoteContainerBackend().catch(() => undefined);
+  }
+  return cachedStatus;
+}
+
+/* ---------------- 远程命令执行 ---------------- */
+
+/**
+ * 在 VPS 的一次性加固容器里执行命令。调用方（commandRunner）已做白名单与
+ * 围栏校验；本层只负责签名请求与结果映射。传输/HTTP 失败时抛错，由调用方
+ * 诚实回退进程围栏。
+ */
+export async function runRemoteContainerCommand(
+  userId: string,
+  argv: string[],
+  timeoutMs: number,
+): Promise<ContainerRunOutcome> {
+  const cfg = remoteContainerConfig();
+  if (!cfg.configured) {
+    throw new Error('VPS 容器服务未配置。');
+  }
+  let status: number;
+  let json: any;
+  try {
+    ({ status, json } = await vpsFetch('/exec', { method: 'POST', body: { userId, argv, timeoutMs } }, timeoutMs + 20_000));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`VPS 未连通（连接失败：${msg.slice(0, 120)}）。`);
+  }
+  if (status === 401) throw new Error('VPS 密钥不对（签名校验失败）。');
+  if (status !== 200 || !json?.ok) {
+    throw new Error(typeof json?.error === 'string' && json.error ? json.error : `VPS 容器执行失败（HTTP ${status}）。`);
+  }
+  return {
+    exitCode: json.exitCode === null || json.exitCode === undefined ? null : Number(json.exitCode),
+    signal: json.signal ? String(json.signal) : null,
+    stdout: String(json.stdout || ''),
+    stderr: String(json.stderr || ''),
+    truncated: Boolean(json.truncated),
+    timedOut: Boolean(json.timedOut),
+    stdoutBytes: Number(json.stdoutBytes || 0),
+    stderrBytes: Number(json.stderrBytes || 0),
+  };
+}
+
+/* ---------------- 远程真浏览器（供 headless.ts 对接） ---------------- */
+
+export type RemoteBrowserResult =
+  | { ok: true; imageBase64?: string; html?: string; title?: string; finalUrl?: string }
+  | { ok: false; reason: string };
+
+async function remoteBrowserCall(pathName: string, url: string, timeoutMs: number): Promise<RemoteBrowserResult> {
+  const cfg = remoteContainerConfig();
+  if (!cfg.configured) return { ok: false, reason: 'VPS 容器服务未配置，真浏览器不可用。' };
+  try {
+    const { status, json } = await vpsFetch(pathName, { method: 'POST', body: { url, timeoutMs } }, timeoutMs + 20_000);
+    if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），真浏览器不可用。' };
+    if (status !== 200 || !json?.ok) {
+      return { ok: false, reason: typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器失败（HTTP ${status}）。` };
+    }
+    return {
+      ok: true,
+      imageBase64: typeof json.imageBase64 === 'string' ? json.imageBase64 : undefined,
+      html: typeof json.html === 'string' ? json.html : undefined,
+      title: typeof json.title === 'string' ? json.title : undefined,
+      finalUrl: typeof json.finalUrl === 'string' ? json.finalUrl : undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, reason: `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器不可用。` };
+  }
+}
+
+/** 远程真浏览器截图（PNG base64） */
+export async function remoteBrowserScreenshot(url: string, timeoutMs = 30_000): Promise<RemoteBrowserResult> {
+  return remoteBrowserCall('/browser/screenshot', url, timeoutMs);
+}
+
+/** 远程真渲染：返回执行过 JS 的页面 HTML（网站侧再提取快照） */
+export async function remoteBrowserRenderHtml(url: string, timeoutMs = 30_000): Promise<RemoteBrowserResult> {
+  return remoteBrowserCall('/browser/snapshot', url, timeoutMs);
+}

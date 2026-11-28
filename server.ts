@@ -159,6 +159,7 @@ import { getMailProvider, mailStatus, normalizeGoogleOrQQAccount, setMailCredent
 setMailCredentialsOverride({ user: store.mailConfig().smtpUser, pass: store.mailConfig().smtpPass });
 // 通话服务 LiveKit 配置：Boss 后台表单优先，表单为空时用环境变量（表单存服务器数据文件）
 setLivekitConfigOverride({ url: store.livekitSettings.url, apiKey: store.livekitSettings.apiKey, apiSecret: store.livekitSettings.apiSecret });
+setRemoteContainerConfigOverride({ url: store.vpsAgentSettings.url, secret: store.vpsAgentSettings.secret });
 import { createChallenge, deleteChallenge, verifyChallenge, canSendTo, releaseSendSlot, normalizePhone, isValidE164 } from './server/otp.ts';
 import {
   getUserPushSubscriptionCount,
@@ -243,6 +244,10 @@ import {
 } from './server/agentRuntime/index.ts';
 import { registerAgentOrchestratorRoutes } from './server/agentOrchestrator/index.ts';
 import { registerAgentWorkspaceRoutes } from './server/agentWorkspace/index.ts';
+import {
+  detectRemoteContainerBackend,
+  setRemoteContainerConfigOverride,
+} from './server/agentWorkspace/remoteContainerRunner.ts';
 import { registerAgentBrowserRoutes } from './server/agentBrowser/index.ts';
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
@@ -1380,6 +1385,43 @@ app.post('/api/boss/livekit-settings', async (req, res) => {
     });
     setLivekitConfigOverride({ url: store.livekitSettings.url, apiKey: store.livekitSettings.apiKey, apiSecret: store.livekitSettings.apiSecret });
     return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+app.get('/api/boss/vps-agent-settings', async (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  const health = await detectRemoteContainerBackend(true).catch(() => null);
+  res.json({
+    success: true,
+    settings: {
+      ...store.getVpsAgentSettingsMasked(),
+      health: health ? { available: health.available, reason: health.reason } : null,
+    },
+  });
+});
+
+app.post('/api/boss/vps-agent-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setVpsAgentSettings(req.body || {});
+      store.addAudit(boss.id, 'vps_agent_settings_update', 'VPS agent settings updated', req.ip);
+    });
+    setRemoteContainerConfigOverride({ url: store.vpsAgentSettings.url, secret: store.vpsAgentSettings.secret });
+    const health = await detectRemoteContainerBackend(true).catch(() => null);
+    return res.json({
+      success: true,
+      settings: {
+        ...settings,
+        health: health ? { available: health.available, reason: health.reason } : null,
+      },
+    });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
   }

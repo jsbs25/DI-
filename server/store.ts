@@ -750,6 +750,8 @@ class DataStore {
   mailSettings: { smtpUser: string; smtpPass: string } = { smtpUser: '', smtpPass: '' };
   // 通话服务 LiveKit 配置（Boss 后台填写 URL/API Key/API Secret，存服务器数据文件；后台表单优先，表单为空时用环境变量；密钥绝不进代码仓库）
   livekitSettings: { url: string; apiKey: string; apiSecret: string } = { url: '', apiKey: '', apiSecret: '' };
+  // VPS 容器服务配置（Boss 后台填写 VPS Agent 地址/密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 ONE_AGENT_VPS_AGENT_URL / ONE_AGENT_VPS_AGENT_SECRET；密钥绝不进代码仓库）
+  vpsAgentSettings: { url: string; secret: string } = { url: '', secret: '' };
   // 搜剧目录 TMDB 配置（Boss 后台填写 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 TMDB_API_KEY；密钥绝不进代码仓库）
   tmdbSettings: { apiKey: string } = { apiKey: '' };
   // OMDb 评分配置（Boss 后台填写免费 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 OMDB_API_KEY；密钥绝不进代码仓库）
@@ -910,6 +912,7 @@ class DataStore {
       googleOAuthSettings: this.googleOAuthSettings,
       mailSettings: this.mailSettings,
       livekitSettings: this.livekitSettings,
+      vpsAgentSettings: this.vpsAgentSettings,
       tmdbSettings: this.tmdbSettings,
       omdbSettings: this.omdbSettings,
       githubSettings: this.githubSettings,
@@ -1099,6 +1102,10 @@ class DataStore {
       const lks = (data as any).livekitSettings;
       if (lks && typeof lks === 'object') {
         this.livekitSettings = { url: String(lks.url || ''), apiKey: String(lks.apiKey || ''), apiSecret: String(lks.apiSecret || '') };
+      }
+      const vas = (data as any).vpsAgentSettings;
+      if (vas && typeof vas === 'object') {
+        this.vpsAgentSettings = { url: String(vas.url || ''), secret: String(vas.secret || '') };
       }
       const tks = (data as any).tmdbSettings;
       if (tks && typeof tks === 'object') {
@@ -1989,6 +1996,32 @@ class DataStore {
     this.livekitSettings = next;
     this.persist();
     return this.getLivekitSettingsMasked();
+  }
+
+  vpsAgentConfig() {
+    return {
+      url: this.vpsAgentSettings.url.trim() || (process.env.ONE_AGENT_VPS_AGENT_URL || '').trim(),
+      secret: this.vpsAgentSettings.secret.trim() || (process.env.ONE_AGENT_VPS_AGENT_SECRET || '').trim(),
+    };
+  }
+
+  // 接口返回一律打码：只回 URL 和「是否已保存」，密钥绝不下发前端
+  getVpsAgentSettingsMasked() {
+    const cfg = this.vpsAgentConfig();
+    return {
+      url: cfg.url,
+      hasSecret: Boolean(cfg.secret),
+      configured: Boolean(cfg.url && cfg.secret),
+    };
+  }
+
+  setVpsAgentSettings(partial: Partial<{ url: string; secret: string }>) {
+    const next = { ...this.vpsAgentSettings };
+    if (typeof partial.url === 'string' && partial.url.trim()) next.url = partial.url.trim().slice(0, 512);
+    if (typeof partial.secret === 'string' && partial.secret.trim()) next.secret = partial.secret.trim().slice(0, 256);
+    this.vpsAgentSettings = next;
+    this.persist();
+    return this.getVpsAgentSettingsMasked();
   }
 
   // 搜剧目录 TMDB：后台表单优先，表单为空时用环境变量 TMDB_API_KEY
