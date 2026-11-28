@@ -298,6 +298,38 @@ export function createSpectrumVisemeClassifier(): (f: SpectrumFeatures, nowMs?: 
   };
 }
 
+/**
+ * 连续口型参数（用户定版 2026-11-28 17:06：不要几张静态帧叠加淡入淡出，
+ * 要按 Pip 头像的原理实时逐帧算）：渲染层只保留一张闭嘴常态底图，
+ * 嘴部贴图按这里给出的参数做连续形变——openness 控制纵向张合，
+ * width 控制横向宽窄（圆唇收窄、扁嘴拉宽）。参数逐帧由音素/频谱算出，
+ * 渲染层再做平滑，嘴型是算出来的，不是切帧切出来的。
+ */
+export interface MouthParams {
+  /** 纵向开合度 0~1（0 = 闭嘴，只显示常态脸本身的嘴） */
+  openness: number;
+  /** 横向宽窄倍率：圆唇 ~0.6，扁嘴 ~1.32，常态 1 */
+  width: number;
+}
+
+export function visemeMouthParams(state: VisemeState): MouthParams {
+  const o = Math.max(0, Math.min(1, state.openness));
+  switch (state.viseme) {
+    case 'closed': return { openness: 0, width: 1 };
+    case 'small': return { openness: o * 0.55, width: 1.0 };
+    case 'open': return { openness: o, width: 1.02 };
+    case 'wide': return { openness: o, width: 1.14 };
+    case 'round': return { openness: o, width: 0.6 };
+    case 'flat': return { openness: o * 0.6, width: 1.32 };
+  }
+}
+
+/** 只有电平、没有逐音信息时的连续参数：张得越大略越宽 */
+export function levelMouthParams(openness: number): MouthParams {
+  const o = Math.max(0, Math.min(1, openness));
+  return { openness: o, width: 1 + 0.14 * o };
+}
+
 /** 口型 → 六张嘴帧权重（闭嘴底图恒 1 由渲染层锚定，这里给各张嘴帧的目标权重） */
 export interface VisemeFrameWeights {
   talkSmall: number;
