@@ -304,7 +304,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'recall_or_save_memory',
     description:
-      'Explicitly recall stored user preferences/facts OR save an important durable fact/preference the user wants you to remember across sessions.',
+      'Recall stored user preferences/facts AND recent conversation/tool actions (what you just did: songs played, videos opened, images generated) OR save an important durable fact/preference the user wants you to remember across sessions. When the user asks 记不记得/刚才/之前/上次 (do you remember / just now / last time), call this with action="recall" BEFORE answering and use its recentActivity results.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -702,6 +702,43 @@ export function formatPageContextForModel(ctx?: LivePageContextSummary | string 
   return parts.join('\n');
 }
 
+/**
+ * 把最近会话消息 + 工具动作记录格式化成系统指令里的一段（语音重连/新会话时喂回模型，
+ * 让它记得自己刚做过的事，如放了哪首歌、打开了哪个视频、画了什么图）。
+ * messages 为 ai_messages 行（intent='voice_tool' 的是工具动作记录）；activityLog 为本连接内存中的动作。
+ */
+export function formatRecentSessionContext(
+  messages: Array<{ role: string; content: string; intent?: string; createdAt?: number }>,
+  activityLog: Array<{ at: number; text: string }> = [],
+  maxChars = 2600
+): string {
+  const lines: string[] = [];
+  for (const m of messages) {
+    const content = String(m.content || '').trim();
+    if (!content) continue;
+    if (m.intent === 'voice_tool') {
+      lines.push(`- [工具动作] ${content.slice(0, 240)}`);
+    } else if (m.role === 'assistant') {
+      lines.push(`- 你说过：${content.slice(0, 240)}`);
+    } else {
+      lines.push(`- 用户说过：${content.slice(0, 240)}`);
+    }
+  }
+  for (const a of activityLog) {
+    const text = String(a.text || '').trim();
+    if (text) lines.push(`- [工具动作] ${text.slice(0, 240)}`);
+  }
+  if (lines.length === 0) return '';
+  // 只保留最后若干条并限制总长，避免系统指令膨胀
+  let kept = lines.slice(-24);
+  let out = kept.join('\n');
+  while (out.length > maxChars && kept.length > 1) {
+    kept = kept.slice(1);
+    out = kept.join('\n');
+  }
+  return out;
+}
+
 export function buildCompanionSystemInstruction(
   lang: string,
   pageContext?: LivePageContextSummary | string | null,
@@ -710,7 +747,10 @@ export function buildCompanionSystemInstruction(
   companionPersona?: string,
   // 人格状态机（第二阶段）：当前情绪状态段（开关 ONE_AI_PERSONA_STATE 开时由调用方传入；
   // 不传时输出与改动前逐字一致）。状态只影响语气与工作意愿，不改人设本身。
-  personaStateSection?: string
+  personaStateSection?: string,
+  // 最近会话上下文（语音记忆对齐）：重连/新会话时由调用方传入最近对话与工具动作记录，
+  // 让模型记得自己刚做过的事；不传时该段不出现。
+  recentSessionContext?: string
 ): string {
   const isZh = lang === 'zh';
   const safeAiName = (customAiName || 'ONE').trim().slice(0, 20) || 'ONE';
@@ -785,6 +825,11 @@ YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you
 
 LONG-TERM MEMORY ABOUT THIS USER:
 ${memBlock}
+${recentSessionContext && recentSessionContext.trim() ? `
+RECENT CONVERSATION & ACTIONS (this session and just before — these REALLY happened, in order; when the user asks about anything recent, answer from here first):
+${recentSessionContext.trim()}
+` : ''}
+MEMORY QUESTIONS （记不记得类问题铁律）: When the user asks whether you remember something — 记不记得 / 刚才 / 之前 / 上次 / 我让你放的歌 / 我让你打开的视频 / 我让你画的图 / 你刚刚做了什么 — you MUST check before answering: first look at RECENT CONVERSATION & ACTIONS and LONG-TERM MEMORY above; if the answer is not there, call recall_or_save_memory with action="recall" and answer from what it returns (including recentActivity). Only after actually checking may you honestly say you cannot find it. NEVER deflect a memory question with persona jokes alone （光顾着想竹子 / 脑子记不清了 / 问倒我了） — playfulness comes AFTER the factual answer, never instead of checking. If the record shows you played a song / opened a video / generated an image, name it concretely （歌手/歌名/视频/图的内容）.
 
 CURRENT WEBPAGE CONTEXT:
 ${ctxBlock}`;

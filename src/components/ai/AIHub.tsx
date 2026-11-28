@@ -8,7 +8,7 @@ import {
   type AIResearchSource,
   type AIWorkspaceAction,
 } from '../../utils/aiStream.ts';
-import { getAiProfileKey } from '../../utils/aiProfile.ts';
+import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { loadAIConversationHistory, saveAIConversationHistory } from '../../utils/aiSessionHistory.ts';
 import { analyzeDialogueEmotion, buildExpressivePhrases } from '../../utils/emotionEngine.ts';
 import {
@@ -1582,7 +1582,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setLiveStatusNote(isZh ? '正在连接实时语音…' : 'Connecting live voice…');
 
     const profileKey = getAiProfileKey();
-    const liveWsUrl = `${wsUrl('/ws/ai-live')}?profileKey=${encodeURIComponent(profileKey)}`;
+    const liveWsUrl = appendAiMemoryTokenParam(`${wsUrl('/ws/ai-live')}?profileKey=${encodeURIComponent(profileKey)}`);
     let ws: WebSocket;
     try {
       ws = new WebSocket(liveWsUrl);
