@@ -223,6 +223,14 @@ export default function App() {
       setHasOpenedLibrary(true);
     }
   }, [currentTab, libraryFocusBookId]);
+  // AI 中心保活（Boss 2026-11-29）：打开过就常驻不卸载，站内切页时实时语音会话不断，
+  // 回到 AI 中心还是同一个会话（仿图书馆 hasOpenedLibrary 写法）。
+  const [hasOpenedAiHub, setHasOpenedAiHub] = useState<boolean>(() => currentTab === 'aihub');
+  useEffect(() => {
+    if (currentTab === 'aihub') {
+      setHasOpenedAiHub(true);
+    }
+  }, [currentTab]);
   const [knowledgeFocusNodeId, setKnowledgeFocusNodeId] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<any[]>([]);
   const [directOpenSeq, setDirectOpenSeq] = useState<number>(() => {
@@ -1115,7 +1123,11 @@ export default function App() {
           onIncomingAlert={handleIncomingAlert}
           onUnreadSummaryChange={setUnreadSummary}
         />
-        {currentTab === 'aihub' && <div className="h-full w-full max-w-full bg-[#ffffff] text-[#111827]"><AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} /></div>}
+        {hasOpenedAiHub && (
+          <div className={currentTab === 'aihub' ? 'h-full w-full max-w-full bg-[#ffffff] text-[#111827]' : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+            <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} />
+          </div>
+        )}
         {hasOpenedLibrary && (
         <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}>
           <div className="min-h-[100dvh] w-full max-w-full pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">

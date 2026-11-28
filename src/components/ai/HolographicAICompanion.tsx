@@ -506,6 +506,22 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     return () => window.removeEventListener(LIVE_ACTION_EVENT, onLiveAction as EventListener);
   }, []);
   const [voiceActive, setVoiceActive] = useState(false);
+  // AI 中心实时语音是否进行中（保活后切页不断）：悬浮伙伴据此显示「语音进行中」并回 AI 中心接回
+  const [hubVoiceActive, setHubVoiceActive] = useState<boolean>(() => {
+    try {
+      return Boolean((window as any).__oneHubLiveState?.active);
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const onHubState = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { active?: boolean } | undefined;
+      setHubVoiceActive(Boolean(detail?.active));
+    };
+    window.addEventListener('one-hub-live-state', onHubState);
+    return () => window.removeEventListener('one-hub-live-state', onHubState);
+  }, []);
   const [hudOpen, setHudOpen] = useState(false);
   const [readerOpen, setReaderOpen] = useState(false);
   const [fullscreenChat, setFullscreenChat] = useState(false);
@@ -1106,6 +1122,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     setPhase('idle');
     resumeMusicIfPausedForVoice();
   }, [resumeMusicIfPausedForVoice, stopAllOutputImmediately]);
+
+  // 单会话协调：AI 中心开语音时，悬浮伙伴让出麦克风
+  useEffect(() => {
+    const onStopCompanion = () => stopVoiceSession();
+    window.addEventListener('one-stop-companion-voice', onStopCompanion);
+    return () => window.removeEventListener('one-stop-companion-voice', onStopCompanion);
+  }, [stopVoiceSession]);
 
   useEffect(() => {
     return () => {
@@ -1823,6 +1846,10 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
   // Start Gemini Live real-time full-duplex bidirectional voice session
   const startLiveVoiceSession = useCallback(async () => {
+    // 单会话协调（Boss 2026-11-29 保活配套）：悬浮伙伴开语音时让 AI 中心的会话让出麦克风
+    try {
+      window.dispatchEvent(new Event('one-close-hub-live-voice'));
+    } catch {}
     stopVoiceSession();
     voiceActiveRef.current = true;
     setVoiceActive(true);
@@ -2766,6 +2793,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const handleLauncherClick = () => {
     if (suppressClickRef.current) return;
     player?.unlockAudio();
+    // AI 中心语音保活中：点悬浮伙伴回 AI 中心接回同一个会话，不另开新会话
+    if (hubVoiceActive && !voiceActive) {
+      props.onOpenAIHub?.();
+      return;
+    }
     if (!voiceActive) {
       setHudOpen(true);
       void startLiveVoiceSession();
@@ -3149,6 +3181,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             className="fixed bottom-[calc(5.1rem+env(safe-area-inset-bottom))] md:bottom-7 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center select-none"
           >
             {renderMusicPopover()}
+            {hubVoiceActive && !voiceActive && (
+              <div
+                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#0a1019]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md"
+                style={{ WebkitBackdropFilter: 'blur(12px)' }}
+              >
+                {isZh ? '语音进行中 · 点我回 AI 中心' : 'Voice on · tap to return'}
+              </div>
+            )}
             <div
               className={`inline-flex min-h-[46px] items-center gap-1.5 rounded-full border p-1 transition-all duration-300 ${activeBorderClass}`}
             >
@@ -3282,6 +3322,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 style={{ WebkitBackdropFilter: 'blur(12px)' }}
               >
                 {isZh ? '点击唤醒 ONE AI 语音' : 'Tap to wake ONE AI'}
+              </div>
+            )}
+            {hubVoiceActive && !voiceActive && (
+              <div
+                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#0a1019]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md"
+                style={{ WebkitBackdropFilter: 'blur(12px)' }}
+              >
+                {isZh ? '语音进行中 · 点我回 AI 中心' : 'Voice on · tap to return'}
               </div>
             )}
             <div
