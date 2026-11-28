@@ -151,9 +151,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   // 连续形变口型只走兜底路径
   const continuousMouth = !frameless && !useLivePortraitCanvas && !!edition.mouthBox;
 
-  const deskPhase = thinking || connecting;
-  // 查资料/搜天气/思考中（且未开口说话）时立即转身看电脑；开口说话、聆听或空闲时立刻转回正面聊天
-  const deskMode = !frameless && !speaking && !sleeping && !eating && !walking && (working || deskPhase);
+  // 仅当真正触发搜索/查资料工具（working=true）且未开口说话时才短时转身看电脑；
+  // 普通聊天、连接、思考、聆听、说话一律正面对着用户，绝不一直低头看电脑。
+  const deskMode = !frameless && !speaking && !sleeping && !eating && !walking && Boolean(working);
   const hasLaptopPose = Boolean(edition.activitySrcs.study && edition.activitySrcs.study !== edition.faceSrcs.neutral);
   const showLaptopPose = deskMode && hasLaptopPose;
   // 单图固定伴侣（无多帧旧图）在兜底小尺寸时只渲染一张干净底图，绝不叠加多张 <img>

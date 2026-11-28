@@ -2185,7 +2185,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     activity={tutorEffectiveActivity}
                     phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
                     behavior="normal"
-                    working={status === 'thinking'}
+                    working={false}
                     mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
                     mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
                     visemeSource={tutorVisemeSourceRef.current}

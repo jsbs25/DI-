@@ -1289,7 +1289,37 @@ function drawIllustratedMouth(
     }
   }
 
-  // Clean Pip-style chibi mouth: warm oral cavity + soft pink tongue, ZERO teeth drawn
+  // Clear Pearlescent Curved Upper Teeth Arch (always clearly visible when mouth opens during speech!)
+  const teethDrive = clamp(0.72 + upperUp * 0.45 + stretch * 0.25, 0, 1) * (1 - roundness * 0.45);
+  const teethVis = clamp((open - 0.04) * 5.0, 0, 1) * teethDrive * (0.92 + Math.max(0, smile) * 0.16);
+  const teethH = Math.min(apertureH * 0.40, Math.max(2.2, baseHalfH * 0.58)) * teethVis;
+  if (teethH > 0.55) {
+    const teethGrad = ctx.createLinearGradient(0, upperMidY, 0, upperMidY + teethH * 1.35);
+    teethGrad.addColorStop(0, 'rgba(238, 236, 234, 0.98)');
+    teethGrad.addColorStop(0.32, 'rgba(255, 255, 255, 1)');
+    teethGrad.addColorStop(1, 'rgba(248, 246, 244, 0.98)');
+    ctx.fillStyle = teethGrad;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.86, upperMidY - 1);
+    ctx.lineTo(hw * 0.86, upperMidY - 1);
+    ctx.quadraticCurveTo(0, upperMidY + teethH * 1.52, -hw * 0.86, upperMidY - 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Subtle lower teeth row on open / wide sounds
+  if (open > 0.28 && roundness < 0.35) {
+    const lowTeethH = Math.min(apertureH * 0.18, baseHalfH * 0.28) * clamp(0.45 + stretch * 0.65, 0, 1);
+    if (lowTeethH > 0.55) {
+      ctx.fillStyle = 'rgba(252, 250, 248, 0.88)';
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.58, lowerMidY + 1);
+      ctx.lineTo(hw * 0.58, lowerMidY + 1);
+      ctx.quadraticCurveTo(0, lowerMidY - lowTeethH, -hw * 0.58, lowerMidY + 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
   ctx.restore();
 
   // 5. Lower-Lip Cushion Tint & Specular Rim Sheen (gives soft 3D Pixar lip volume)
