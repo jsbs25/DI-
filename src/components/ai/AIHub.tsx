@@ -2332,11 +2332,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const companionDisplayName = isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn;
 
-  // 状态条实时动作：工具执行中的动作文字优先；小浏览器找视频/缓冲打开中也算真实动作
+  // 状态条实时动作：工具执行中的动作文字优先；小浏览器找视频/打开视频中也算真实动作。
+  // 播放器未开始（-1）/已载入未播（5）/缓冲（3）都算「正在打开」，此前只认缓冲，
+  // 播放器停在封面时状态条就掉回「我在听呢」假装没事干。
   const browserActionText =
     browserActivity?.kind === 'yt-search'
       ? (isZh ? '正在帮你找视频…' : 'Finding videos…')
-      : browserActivity?.kind === 'yt-video' && browserActivity.playerState === 3
+      : browserActivity?.kind === 'yt-video' &&
+          (browserActivity.playerState === -1 || browserActivity.playerState === 5 || browserActivity.playerState === 3)
         ? (isZh ? '正在帮你打开视频…' : 'Opening video…')
         : '';
   const liveActionText = liveActionLabel || browserActionText;

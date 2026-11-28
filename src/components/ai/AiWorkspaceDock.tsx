@@ -350,6 +350,10 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const ytCommandRef = useRef<typeof ytCommand | null>(null);
   ytCommandRef.current = ytCommand;
 
+  // 自动播看门狗状态：用户/AI 明确暂停过就不再自动补播；听过播放器回报才算握手成功
+  const ytUserPausedRef = useRef(false);
+  const ytHeardRef = useRef(false);
+
   // ── 画质锁定（用户定版：要最高就真到最高，不要只「请求」一下） ──
   // 三段式尽最大努力：①锁画质范围等核验 ②原地 seek 重缓冲再核验
   // ③带建议画质重载视频（loadVideoById）再核验。每段都等播放器回报
@@ -436,6 +440,36 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       frame?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
     } catch {}
   }, []);
+
+  // 零点击自动播看门狗（用户定版：点头像后说看视频，小框里自己播起来，不等用户点）：
+  // 此前只在 iframe onLoad 后 600ms 发一次 playVideo，4G 下播放器还没就绪命令就丢了，
+  // 播放器一直停在封面（cued）状态没人再补。现在只要目标视频在、播放器还没真播起来
+  // （状态 -1 未开始 / 5 已载入未播），就周期性补发「先静音再播」（静音自动播系统放行，
+  // 播起来后由状态回报处自动开声）；用户明确暂停（状态 2 或操控 pause）绝不抢播。
+  useEffect(() => {
+    const targetId = ytPlayingId || (ytEmbedUrl ? (ytEmbedUrl.match(/\/embed\/([^?]+)/) || [])[1] || '' : '');
+    if (!targetId) return;
+    ytUserPausedRef.current = false;
+    ytHeardRef.current = false;
+    let tries = 0;
+    const kick = () => {
+      if (ytUserPausedRef.current) return;
+      const st = ytPlayerStateRef.current;
+      if (st.playerState === 1 || st.playerState === 2 || st.playerState === 0) return;
+      if (tries >= 25) return;
+      tries += 1;
+      const frame = ytSearchIframeRef.current || ytEmbedIframeRef.current;
+      if (!ytHeardRef.current) ytHandshake(frame);
+      ytCommand('mute');
+      ytCommand('playVideo');
+    };
+    const t1 = window.setTimeout(kick, 800);
+    const timer = window.setInterval(kick, 1200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearInterval(timer);
+    };
+  }, [ytPlayingId, ytEmbedUrl, ytCommand, ytHandshake]);
 
   // 把小浏览器正在干什么同步给聊天流里的小框（真实状态：搜什么/播什么/播到哪/暂停还是在播）
   const dispatchBrowserActivity = useCallback(
@@ -536,7 +570,18 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         ytCaptionsApiReadyAtRef.current = Date.now();
         return;
       }
+      if (payload.event === 'onReady') {
+        // 播放器真就绪了才下播放命令（此前 onLoad 后 600ms 盲发，慢网下命令被丢，
+        // 播放器一直停在封面）。先静音播，播起来后由状态回报处自动开声。
+        ytHeardRef.current = true;
+        if (!ytUserPausedRef.current) {
+          ytCommandRef.current?.('mute');
+          ytCommandRef.current?.('playVideo');
+        }
+        return;
+      }
       if (payload.event !== 'infoDelivery' && payload.event !== 'initialDelivery') return;
+      ytHeardRef.current = true;
       const info = payload.info || {};
       const st = ytPlayerStateRef.current;
       if (typeof info.currentTime === 'number') st.currentTime = info.currentTime;
@@ -626,8 +671,10 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         return;
       }
       if (action === 'play') {
+        ytUserPausedRef.current = false;
         ack(requestId, ytCommand('playVideo'), '正在继续播放');
       } else if (action === 'pause') {
+        ytUserPausedRef.current = true;
         ack(requestId, ytCommand('pauseVideo'), '已暂停');
       } else if (action === 'seek') {
         const sec = Math.max(0, Math.floor(Number(d.seconds) || 0));
@@ -1343,10 +1390,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     onLoad={() => {
                       setIframeLoading(false);
                       ytHandshake(ytEmbedIframeRef.current);
+                      // 先静音播（有声自动播会被系统拦）；播起来后状态回报处自动开声。
+                      // 这一脚没接住还有自动播看门狗周期性补发，不会停在封面。
                       window.setTimeout(() => {
+                        ytCommand('mute');
                         ytCommand('playVideo');
-                        ytCommand('unMute');
-                        ytCommand('setVolume', [100]);
                       }, 600);
                     }}
                   />
@@ -1392,12 +1440,12 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                         allowFullScreen
                         onLoad={() => {
                           ytHandshake(ytSearchIframeRef.current);
-                          // 自动播被系统拦时再补一脚 playVideo；真播没播由播放器状态回报，
-                          // 聊天小框按真实状态显示（暂停就显示暂停，不谎报已播放）
+                          // 先静音播（有声自动播会被系统拦），播起来后状态回报处自动开声；
+                          // 这一脚没接住还有自动播看门狗周期性补发，不会停在封面。
+                          // 真播没播由播放器状态回报，聊天小框按真实状态显示，不谎报已播放。
                           window.setTimeout(() => {
+                            ytCommand('mute');
                             ytCommand('playVideo');
-                            ytCommand('unMute');
-                            ytCommand('setVolume', [100]);
                           }, 600);
                         }}
                       />
