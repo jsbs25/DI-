@@ -240,6 +240,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [isSpeaking, setIsSpeaking] = useState(false);
   // 客户端工具执行（放音乐/导航等）：服务端下发的 clientToolCalls 必须真正在本页执行
   const player = useOptionalPlayerContext();
+  // 小浏览器导航函数在下方定义，先用 ref 占位，定义后回填，供工具执行器调用
+  const miniBrowserNavRef = useRef<(input: string, openDock?: boolean) => Promise<void>>(async () => {});
   const controlHandlersRef = useRef<WebsiteControlHandlers>({
     lang,
     theme: 'light',
@@ -256,6 +258,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         theme: 'light',
         lang,
         isAuthenticated: true,
+        memberNumber: memberNumber || undefined,
         music: player
           ? {
               isPlaying: player.state.isPlaying,
@@ -267,6 +270,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           : undefined,
       }),
     onNavigateTab,
+    onBrowserSearchAction: (query) => {
+      void miniBrowserNavRef.current(query || '', true);
+    },
     onPlayMusicAction: (opts) => {
       window.dispatchEvent(
         new CustomEvent('one-music-play-inline', { detail: { query: opts.query || '轻音乐 钢琴' } })
@@ -648,6 +654,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
     }
   }, [browserHistoryIdx, isZh]);
+  miniBrowserNavRef.current = navigateMiniBrowser;
+
+  // open_browser 工具（文字+语音）在 AI 中心内真打开：此前只有悬浮伙伴监听 eo-open-browser，
+  // AI 中心全屏里没人接，工具说了「已打开」其实没打开。现在 AI 中心自己的小浏览器接住。
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      if (typeof detail.url === 'string' && detail.url) {
+        void miniBrowserNavRef.current(detail.url, true);
+      }
+    };
+    window.addEventListener('eo-open-browser', onOpen as EventListener);
+    return () => window.removeEventListener('eo-open-browser', onOpen as EventListener);
+  }, []);
 
   const handleBrowserBack = useCallback(() => {
     if (browserHistoryIdx <= 0) return;
@@ -824,9 +844,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         mode: activeMode === 'deep' ? 'reasoning' : activeMode,
         privacyMode: strictPrivacyMode ? 'strict_zdr' : 'standard',
         idempotencyKey,
+        // 真实页面上下文：必须带 isAuthenticated/memberNumber，否则服务端会误判用户还在登录界面
         pageContext: {
-          currentTab: 'aihub',
-          lang,
+          ...collectLivePageContext({
+            currentTab: 'aihub',
+            theme: 'light',
+            lang,
+            isAuthenticated: true,
+            memberNumber: memberNumber || undefined,
+            music: player
+              ? {
+                  isPlaying: player.state.isPlaying,
+                  title: player.currentTrack?.title,
+                  artist: player.currentTrack?.artist,
+                  volume: Math.round((player.state.volume ?? 0.8) * 100),
+                  muted: player.state.muted,
+                }
+              : undefined,
+          }),
           capabilityMode: activeMode,
           activeBrowserUrl: browserUrl || undefined,
           activeComputerFile: activeFileName || undefined,
@@ -1395,7 +1430,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           sessionId,
           voiceName: hubCompanionEdition.voiceName || 'Kore',
           profileKey,
-          pageContext: { currentTab: 'aihub', lang },
+          pageContext: collectLivePageContext({
+            currentTab: 'aihub',
+            theme: 'light',
+            lang,
+            isAuthenticated: true,
+            memberNumber: memberNumber || undefined,
+          }),
         })
       );
       try {
@@ -1641,7 +1682,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               responses.push({ id: call.id, name: call.name, response: { ok: true, openedMiniBrowser: true } });
             }
           } else {
-            responses.push({ id: call.id, name: call.name, response: { ok: true, handledInHub: true } });
+            // 真执行：此前这里直接回假 ok（handledInHub），音乐不响、图不出现、页面不动，
+            // AI 却以为做完了。现在走与悬浮伙伴相同的执行器，没做成回真结果。
+            try {
+              const fb = await executeGeminiToolCall(call.name, args as Record<string, unknown>, controlHandlersRef.current);
+              responses.push({ id: call.id, name: call.name, response: fb.response });
+            } catch {
+              responses.push({ id: call.id, name: call.name, response: { ok: false, error: 'tool execution failed in AI Hub' } });
+            }
           }
         }
         if (ws.readyState === WebSocket.OPEN && responses.length > 0) {
