@@ -218,6 +218,11 @@ export function classifyVisemeFromSpectrum(f: SpectrumFeatures): VisemeState {
   // 共振峰判定（元音主体）
   if (f.formantStrength >= 0.22 && f.f1Hz > 0) {
     if (f.f1Hz >= 600) return { viseme: 'wide', openness: Math.max(openness, 0.6) };
+    // 平坦谱「啊」：能量铺满 200~1400Hz 时峰值拾取会落在平台边缘（假低 F1），
+    // 误判圆唇。中频能量明显主导且重心在中段时，F1 实际在高位 → 大张。
+    if (f.midRatio > 0.55 && f.midRatio > f.lowRatio * 2 && f.centroidHz > 650) {
+      return { viseme: 'wide', openness: Math.max(openness, 0.6) };
+    }
     if (f.f1Hz <= 430) {
       return f.f2Hz >= 1650
         ? { viseme: 'flat', openness: Math.max(openness, 0.45) }

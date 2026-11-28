@@ -120,18 +120,9 @@ export function activityLabel(activity: CompanionActivity, isZh: boolean): strin
   }
 }
 
-// 吃饭/睡觉作息变体仍懒加载（只有定制款有）；日常十套与雨/冷套已在 edition.outfits 里
+// 固定 5 位卡通伴侣统一使用当前选中形象，不再加载旧吃饭/睡觉变体图
 type VariantLoader = () => Promise<{ default: string }>;
-const VARIANT_LOADERS: Record<string, Partial<Record<Exclude<CompanionOutfitKey, 'base'>, VariantLoader>>> = {
-  xiaoxiao: {
-    eating: () => Promise.resolve({ default: '/companions/xiaoxiao-eating.png' }),
-    sleep: () => Promise.resolve({ default: '/companions/xiaoxiao-sleep.png' }),
-  },
-  chengcheng: {
-    eating: () => Promise.resolve({ default: '/companions/chengcheng-eating.png' }),
-    sleep: () => Promise.resolve({ default: '/companions/chengcheng-sleep.png' }),
-  },
-};
+const VARIANT_LOADERS: Record<string, Partial<Record<Exclude<CompanionOutfitKey, 'base'>, VariantLoader>>> = {};
 
 const variantCache = new Map<string, string>();
 

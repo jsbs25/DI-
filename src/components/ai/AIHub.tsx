@@ -1674,7 +1674,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             const level = sum / buf.length;
             setLiveEnergy((prev) => ({ ...prev, input: Math.min(1, level / 24) }));
             if (level > 6) { spoke = true; silentMs = 0; } else if (spoke) silentMs += 120;
-            if ((spoke && silentMs >= 1100) || elapsed >= 28000 || stopped || !liveActiveRef.current) {
+            // 2026-11-28 插话审查：兜底录音路径原 1.1 秒静默就截断发送，用户停顿想词会被抢话；拉长到 2 秒
+            if ((spoke && silentMs >= 2000) || elapsed >= 28000 || stopped || !liveActiveRef.current) {
               window.clearInterval(timer);
               try { rec.stop(); } catch { resolve(null); }
             }

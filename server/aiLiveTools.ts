@@ -177,7 +177,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'browser_and_search',
     description:
-      'Open the built-in web browser (in-site mini browser) to search or visit a URL.',
+      'Open the built-in web browser (in-site mini browser) to SHOW a search page or visit a URL in front of the user. IMPORTANT: this returns NO page content and NO search results to you — you learn nothing from it. When you need actual facts, answers, or sources to tell the user, use web_research instead; use this only when the user wants to SEE a page opened in the mini browser.',
     parameters: {
       type: Type.OBJECT,
       properties: {
