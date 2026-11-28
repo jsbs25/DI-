@@ -31,6 +31,9 @@ import {
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
+import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
+import { executeGeminiToolCall, type WebsiteControlHandlers } from '../../utils/oneAgentController.ts';
+import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
@@ -74,6 +77,7 @@ interface AIHubProps {
   memberNumber?: string;
   isBoss?: boolean;
   onBack?: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 type AiCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate';
@@ -232,8 +236,43 @@ const FormattedMessageContent: React.FC<{
   );
 };
 
-export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack }) => {
+export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack, onNavigateTab }) => {
   const [isSpeaking, setIsSpeaking] = useState(false);
+  // 客户端工具执行（放音乐/导航等）：服务端下发的 clientToolCalls 必须真正在本页执行
+  const player = useOptionalPlayerContext();
+  const controlHandlersRef = useRef<WebsiteControlHandlers>({
+    lang,
+    theme: 'light',
+    player,
+    getPageContext: () => collectLivePageContext({ currentTab: 'aihub', theme: 'light', lang, isAuthenticated: true }),
+  });
+  controlHandlersRef.current = {
+    lang,
+    theme: 'light',
+    player,
+    getPageContext: () =>
+      collectLivePageContext({
+        currentTab: 'aihub',
+        theme: 'light',
+        lang,
+        isAuthenticated: true,
+        music: player
+          ? {
+              isPlaying: player.state.isPlaying,
+              title: player.currentTrack?.title,
+              artist: player.currentTrack?.artist,
+              volume: Math.round((player.state.volume ?? 0.8) * 100),
+              muted: player.state.muted,
+            }
+          : undefined,
+      }),
+    onNavigateTab,
+    onPlayMusicAction: (opts) => {
+      window.dispatchEvent(
+        new CustomEvent('one-music-play-inline', { detail: { query: opts.query || '轻音乐 钢琴' } })
+      );
+    },
+  };
   const hubCompanionEdition = getCompanionEdition(memberNumber, isBoss)
     ?? getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })());
   const isZh = lang === 'zh';
@@ -914,6 +953,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         applyWorkspaceAction(streamResult.workspaceAction, sources);
       }
 
+      const serverImages = (streamResult.generatedImages || []).map((g) => g.url).filter(Boolean);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === activeStreamId
@@ -927,10 +967,47 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 createdFile: createdFile || undefined,
                 savedCount: streamResult.savedMemories?.length || 0,
                 movies: streamResult.movieResults?.length ? streamResult.movieResults : undefined,
+                images: serverImages.length > 0 ? serverImages : m.images,
               }
             : m
         )
       );
+      // 客户端工具真执行：服务端下发的 clientToolCalls（放音乐/画图/导航等）必须在本页跑起来，
+      // 不能只下发不执行（此前 AI 中心文字聊天里音乐不响、图不出现就是因为没人执行）。
+      if (Array.isArray(streamResult.clientToolCalls) && streamResult.clientToolCalls.length > 0) {
+        const calls = streamResult.clientToolCalls;
+        void (async () => {
+          for (const call of calls) {
+            try {
+              if (call.name === 'generate_image') {
+                const prompt = String((call.args as any)?.prompt || '').trim();
+                if (!prompt) continue;
+                const imgRes = await fetch(apiUrl('/api/ai/generate-image'), {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    prompt,
+                    mode: 'standalone',
+                    aspectRatio: (call.args as any)?.aspectRatio || '4:3',
+                    style: (call.args as any)?.style,
+                  }),
+                });
+                const imgData: any = await imgRes.json().catch(() => ({}));
+                const imageUrl = imgData?.image?.imageUrl;
+                if (imageUrl) {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === activeStreamId ? { ...m, images: [...(m.images || []), String(imageUrl)] } : m
+                    )
+                  );
+                }
+                continue;
+              }
+              await executeGeminiToolCall(call.name, call.args as Record<string, unknown>, controlHandlersRef.current);
+            } catch {}
+          }
+        })();
+      }
       if (streamResult.savedMemories && streamResult.savedMemories.length > 0) void fetchMemories();
       if ((voiceOutput || options?.forceSpeak) && replyContent) {
         await speakText(replyContent);
@@ -2177,6 +2254,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             isZh={isZh}
                             onSaveCodeToComputer={(code, codeLang) => void handleSaveCodeBlockToComputer(code, codeLang)}
                           />
+
+                          {/* Generated Images -> shown inline in chat */}
+                          {Array.isArray(msg.images) && msg.images.length > 0 && (
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              {msg.images.map((src, i) => (
+                                <img
+                                  key={i}
+                                  src={src.startsWith('/') ? apiUrl(src) : src}
+                                  alt={isZh ? '生成的图片' : 'Generated image'}
+                                  className="max-h-64 w-auto max-w-full rounded-2xl object-contain ring-1 ring-black/[0.05]"
+                                  loading="lazy"
+                                />
+                              ))}
+                            </div>
+                          )}
 
                           {/* Created File Card */}
                           {msg.createdFile && (

@@ -153,13 +153,16 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
   }, [phase]);
 
   const startExam = async () => {
+    if (phase === 'generating') return;
     setError('');
     setPhase('generating');
     try {
+      // 前端超时兜底：40 秒没回来就停转圈报错（服务端 AI 出题 20 秒内降级题库，正常不会走到这里）
       const res = await fetch('/api/language-exam/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ language: 'ar', level }),
+        signal: AbortSignal.timeout(40_000),
       });
       const data = await res.json();
       if (!data?.success) throw new Error(data?.error || '出题失败');
@@ -170,7 +173,8 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
       submittedRef.current = false;
       setPhase('exam');
     } catch (e: any) {
-      setError(e?.message || '出题失败，请重试。');
+      const isTimeout = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      setError(isTimeout ? '出卷超时了，请再点一次开始（会自动用题库卷，不会一直等）。' : e?.message || '出题失败，请重试。');
       setPhase('setup');
     }
   };

@@ -5753,6 +5753,8 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         savedMemories,
         agentSteps: agentResult.steps.map((s) => ({ step: s.step, tool: s.tool, ok: s.ok })),
         clientToolCalls: agentResult.clientToolCalls,
+        // 生图结果：前端在聊天里直接显示（旧客户端忽略）
+        ...(agentResult.generatedImages?.length ? { generatedImages: agentResult.generatedImages } : {}),
         // 里程碑③：任务 id 与状态（旧客户端忽略；waiting_confirm 时前端展示确认卡）
         taskId: agentResult.taskId,
         taskStatus: agentResult.taskStatus,
