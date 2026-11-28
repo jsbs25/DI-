@@ -8,7 +8,7 @@ import {
   type AIResearchSource,
   type AIWorkspaceAction,
 } from '../../utils/aiStream.ts';
-import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
+import { aiMemoryTokenHeaders, appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { loadAIConversationHistory, saveAIConversationHistory } from '../../utils/aiSessionHistory.ts';
 import { analyzeDialogueEmotion, buildExpressivePhrases } from '../../utils/emotionEngine.ts';
 import {
@@ -550,7 +550,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setMemoryLoading(true);
     try {
       const profileKey = getAiProfileKey();
-      const res = await fetch(`/api/ai/memories?profileKey=${encodeURIComponent(profileKey)}`);
+      const res = await fetch(`/api/ai/memories?profileKey=${encodeURIComponent(profileKey)}`, {
+        headers: aiMemoryTokenHeaders(),
+      });
       const d = await res.json().catch(() => null);
       if (d?.success && Array.isArray(d.memories)) {
         setMemories(d.memories);
@@ -591,7 +593,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   useEffect(() => {
     if (!sessionId || messages.length > 0) return;
-    fetch(`/api/ai/sessions/${encodeURIComponent(sessionId)}/messages?profileKey=${encodeURIComponent(getAiProfileKey())}`)
+    fetch(`/api/ai/sessions/${encodeURIComponent(sessionId)}/messages?profileKey=${encodeURIComponent(getAiProfileKey())}`, {
+      headers: aiMemoryTokenHeaders(),
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.success && Array.isArray(d.messages) && d.messages.length > 0) {
@@ -618,7 +622,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       savedTaskId = localStorage.getItem(TASK_STORAGE_KEY) || '';
     } catch {}
     if (!savedTaskId) return;
-    fetch(`/api/ai/agent/task/${encodeURIComponent(savedTaskId)}?profileKey=${encodeURIComponent(getAiProfileKey())}`)
+    fetch(`/api/ai/agent/task/${encodeURIComponent(savedTaskId)}?profileKey=${encodeURIComponent(getAiProfileKey())}`, {
+      headers: aiMemoryTokenHeaders(),
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const task = d?.task;
@@ -1399,7 +1405,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         try {
           const res = await fetch('/api/one-ai/chat', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
             body: JSON.stringify(payload),
             signal: abortCtrl.signal,
           });
@@ -1567,7 +1573,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     try {
       const res = await fetch(`/api/ai/agent/task/${encodeURIComponent(pending.taskId)}/confirm`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
         body: JSON.stringify({
           confirmToken: pending.confirmToken,
           decision,
@@ -1779,7 +1785,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         });
         const resp = await fetch(apiUrl('/api/ai/voice-turn'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
           body: JSON.stringify({ audioBase64: b64, mimeType: blob.type || 'audio/webm', lang }),
         });
         const data = await resp.json().catch(() => null);
@@ -2408,7 +2414,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     try {
       const res = await fetch('/api/ai/memories', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
         body: JSON.stringify({ summary: clean, category: newMemoryCategory, importance: 8, profileKey: getAiProfileKey() }),
       });
       const data = await res.json().catch(() => null);
@@ -2425,7 +2431,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     try {
       const res = await fetch(`/api/ai/memories/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
         body: JSON.stringify({ summary: clean, profileKey: getAiProfileKey() }),
       });
       const data = await res.json().catch(() => null);
@@ -2439,7 +2445,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const handleDeleteMemory = async (id: string) => {
     try {
-      const res = await fetch(`/api/ai/memories/${encodeURIComponent(id)}?profileKey=${encodeURIComponent(getAiProfileKey())}`, { method: 'DELETE' });
+      const res = await fetch(`/api/ai/memories/${encodeURIComponent(id)}?profileKey=${encodeURIComponent(getAiProfileKey())}`, {
+        method: 'DELETE',
+        headers: aiMemoryTokenHeaders(),
+      });
       const data = await res.json().catch(() => null);
       if (data?.success) setMemories((prev) => prev.filter((m) => m.id !== id));
     } catch {}

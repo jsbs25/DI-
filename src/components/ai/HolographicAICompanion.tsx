@@ -36,7 +36,7 @@ import type { Language } from '../../types/index.ts';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { uploadAndCalibratePortrait } from './customAvatarStore.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
-import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
+import { aiMemoryTokenHeaders, appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import {
@@ -1461,7 +1461,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         // Primary ultra-fast SSE streaming path so replies start appearing within ~300-600ms
         const streamRes = await fetch(apiUrl('/api/ai/companion-turn-stream'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
           signal: ac.signal,
           body: requestBody,
         });

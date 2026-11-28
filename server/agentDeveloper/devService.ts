@@ -127,9 +127,26 @@ export interface DevServiceDeps {
   verificationFn?: DevEngine['runVerificationSuite'];
 }
 
+export interface DevRepairResult {
+  /** 最后一轮的运行记录（成功为 applied_verified，耗尽轮次为 rolled_back/failed） */
+  finalRun: AgentDevRunRecord;
+  /** 每一轮的应用结果（含首轮；修复提案生成失败的那轮也计入） */
+  rounds: AgentDevRunRecord[];
+  /** 是否靠修复轮才成功 */
+  repaired: boolean;
+}
+
 export interface DevService {
   devPropose(input: { goal: string; files?: string[]; userId?: string; modelFn?: DevModelFn }): Promise<AgentDevRunRecord>;
   devApply(proposalId: string, opts?: { userId?: string; runTsc?: boolean; testScripts?: string[] }): Promise<AgentDevRunRecord>;
+  /**
+   * 多轮自愈：应用 → 验证失败已回滚 → 把失败信息喂回模型生成修复提案 → 再应用验证，
+   * 最多 maxRepairRounds 轮修复（默认 2、上限 3）。每轮独立快照+独立回滚，绝不带病保留改动。
+   */
+  devApplyWithRepair(
+    proposalId: string,
+    opts?: { userId?: string; runTsc?: boolean; testScripts?: string[]; maxRepairRounds?: number; modelFn?: DevModelFn }
+  ): Promise<DevRepairResult>;
   devReport(runId: string): string | null;
   getRun(runId: string): AgentDevRunRecord | null;
   listRuns(limit?: number): AgentDevRunRecord[];
@@ -388,6 +405,53 @@ export function createDevService(deps: DevServiceDeps = {}): DevService {
     return run;
   }
 
+  /** 把一轮验证失败压成给模型看的修复上下文（有界长度，goal 上限 1000 字符内）。 */
+  function summarizeVerificationFailure(run: AgentDevRunRecord): string {
+    const v = run.verification;
+    if (!v) return run.errorMessage || '验证未通过（无明细）。';
+    const parts: string[] = [];
+    for (const c of v.checks.filter((x) => !x.ok).slice(0, 3)) {
+      const diags = (c.diagnostics || [])
+        .slice(0, 3)
+        .map((d) => `${d.file}:${d.line}:${d.col} ${d.code} ${d.message}`)
+        .join('；');
+      const tail = String(c.output || '').slice(-200).replace(/\s+/g, ' ').trim();
+      parts.push(`检查「${c.name}」失败（exit ${c.exitCode}）${diags ? `，诊断：${diags}` : ''}${tail ? `，输出尾部：${tail}` : ''}`);
+    }
+    return (parts.join('。') || '验证未通过。').slice(0, 480);
+  }
+
+  async function devApplyWithRepair(
+    proposalId: string,
+    opts: { userId?: string; runTsc?: boolean; testScripts?: string[]; maxRepairRounds?: number; modelFn?: DevModelFn } = {}
+  ): Promise<DevRepairResult> {
+    const maxRounds = Math.max(0, Math.min(3, Math.floor(opts.maxRepairRounds ?? 2)));
+    const first = await devApply(proposalId, opts);
+    const rounds: AgentDevRunRecord[] = [first];
+    let current = first;
+    let repair = 0;
+    while (current.status === 'rolled_back' && repair < maxRounds) {
+      repair += 1;
+      const repairGoal =
+        `${current.goal}\n\n【自愈修复第 ${repair} 轮】上一轮改动验证失败、已自动回滚到原始状态。失败信息：` +
+        `${summarizeVerificationFailure(current)}\n请针对失败原因给出修复后的完整改动方案（基于回滚后的原始文件状态，不要假设上一轮改动还在）。`;
+      const proposal = await devPropose({ goal: repairGoal, userId: opts.userId || current.userId, modelFn: opts.modelFn });
+      if (proposal.status !== 'proposed') {
+        rounds.push(proposal);
+        current = proposal;
+        break;
+      }
+      const applied = await devApply(proposal.runId, opts);
+      rounds.push(applied);
+      current = applied;
+    }
+    return {
+      finalRun: current,
+      rounds,
+      repaired: rounds.length > 1 && current.status === 'applied_verified',
+    };
+  }
+
   function devReport(runId: string): string | null {
     const run = getRun(runId);
     if (!run) return null;
@@ -447,6 +511,7 @@ export function createDevService(deps: DevServiceDeps = {}): DevService {
   return {
     devPropose,
     devApply,
+    devApplyWithRepair,
     devReport,
     getRun,
     listRuns,
@@ -477,6 +542,13 @@ export function devApply(
   opts?: { userId?: string; runTsc?: boolean; testScripts?: string[] }
 ): Promise<AgentDevRunRecord> {
   return devService.devApply(proposalId, opts);
+}
+
+export function devApplyWithRepair(
+  proposalId: string,
+  opts?: { userId?: string; runTsc?: boolean; testScripts?: string[]; maxRepairRounds?: number; modelFn?: DevModelFn }
+): Promise<DevRepairResult> {
+  return devService.devApplyWithRepair(proposalId, opts);
 }
 
 export function devReport(runId: string): string | null {

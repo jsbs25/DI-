@@ -43,6 +43,12 @@ export interface RuntimeWorkerOptions {
   heartbeatMs?: number;
   /** 任务完成/失败时是否写站内通知，默认 true */
   notify?: boolean;
+  /**
+   * 站内通知同时走 Web Push 的发送函数（可注入便于测试）。
+   * 不传时动态 import pushNotificationService.sendWebPushToUser；
+   * 推送是尽力而为：无订阅/未配 VAPID 时静默，失败绝不影响任务状态机。
+   */
+  pushNotify?: (userId: string, payload: { type: 'notification'; title: string; body: string; tag?: string; url?: string }) => Promise<unknown>;
 }
 
 export interface RuntimeWorkerHandle {
@@ -118,6 +124,23 @@ export function createRuntimeWorker(opts: RuntimeWorkerOptions = {}): RuntimeWor
   const heartbeatMs = Math.max(500, Math.trunc(opts.heartbeatMs ?? Math.floor(leaseMs / 3)));
   const notify = opts.notify !== false;
 
+  /** 写站内通知 + 尽力而为 Web Push（推送失败静默，不影响任务状态机）。 */
+  function notifyUser(input: { userId: string; taskId: string; title: string; body: string }): void {
+    createNotification(input);
+    void (async () => {
+      try {
+        const push = opts.pushNotify ?? (await import('../pushNotificationService.ts')).sendWebPushToUser;
+        await push(input.userId, {
+          type: 'notification',
+          title: input.title,
+          body: input.body,
+          tag: `agent-task-${input.taskId}`,
+          url: '/',
+        });
+      } catch {}
+    })();
+  }
+
   let timer: ReturnType<typeof setInterval> | null = null;
   let stopped = true;
   const active = new Map<string, AbortController>();
@@ -154,7 +177,7 @@ export function createRuntimeWorker(opts: RuntimeWorkerOptions = {}): RuntimeWor
       if (resultObj.__waitingConfirm === true) {
         setWaitingConfirm(task.id, result);
         if (notify) {
-          createNotification({
+          notifyUser({
             userId: task.user_id,
             taskId: task.id,
             title: '有个任务等你确认',
@@ -165,7 +188,7 @@ export function createRuntimeWorker(opts: RuntimeWorkerOptions = {}): RuntimeWor
       }
       const done = complete(task.id, result, { workerId });
       if (done && notify) {
-        createNotification({
+        notifyUser({
           userId: task.user_id,
           taskId: task.id,
           title: '任务已完成',
@@ -182,7 +205,7 @@ export function createRuntimeWorker(opts: RuntimeWorkerOptions = {}): RuntimeWor
       const message = err instanceof Error ? err.message : String(err);
       const { willRetry } = fail(task.id, message, { workerId });
       if (!willRetry && notify) {
-        createNotification({
+        notifyUser({
           userId: task.user_id,
           taskId: task.id,
           title: '任务没能完成',

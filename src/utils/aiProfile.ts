@@ -65,6 +65,19 @@ export function ensureAiMemoryToken(): Promise<string> {
   return memoryTokenFetchPromise;
 }
 
+/**
+ * 给 HTTP 文字聊天等请求带上记忆令牌头（x-memory-token，服务端 extractMemoryToken 优先读头）。
+ * 没有缓存令牌时先触发领取、本次不带（下次请求生效）；语义开关关时服务端忽略该头，行为不变。
+ */
+export function aiMemoryTokenHeaders(): Record<string, string> {
+  const token = getCachedAiMemoryToken();
+  if (!token) {
+    void ensureAiMemoryToken();
+    return {};
+  }
+  return { 'x-memory-token': token };
+}
+
 /** 给语音 WS 地址带上已缓存的记忆令牌（没有就先触发领取，下次连接生效）。 */
 export function appendAiMemoryTokenParam(url: string): string {
   const token = getCachedAiMemoryToken();

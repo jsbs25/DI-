@@ -432,7 +432,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'control_youtube',
     description:
-      'Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), turn captions on/off （打开字幕/关掉字幕）, switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note. For set_quality the note is one factual sentence with the ACTUAL playback quality verified from the player — relay it as-is: e.g. 「现在是2160p，已经是这个视频的最高档」/「这个视频最高只有1080p，现在就是1080p」/「现在实际是720p，这个视频最高是2160p，当前网络没给到更高档」. NEVER say 已请求/已经帮你请求/已帮你请求了最高画质， never say 播放器会根据网络自动调节/实际效果你留意看看 as the answer, and never claim a quality that is not in the note. For captions_on, if the result says the video has no caption track, honestly say this video has no captions — never tell the user to operate the player themselves.',
+      'Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), turn captions on/off （打开字幕/关掉字幕）, switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note. For set_quality the note carries the ACTUAL playback quality verified from the player plus this video real max level — relay those facts as-is: e.g. 「现在是2160p，已经是这个视频的最高档」/「这个视频最高只有1080p，现在就是1080p」/「现在实际是720p，这个视频最高是2160p。最高档的命令已经下过，YouTube 播放器按当前网速和画面大小自己定档，暂时没给到更高档；点开大画面能到的档位更高，网速上来它也会自动升上去」. NEVER say 已请求/已经帮你请求/已帮你请求了最高画质， NEVER brush off with 「由于网络限制只能维持X」 or 播放器会根据网络自动调节/实际效果你留意看看 as the whole answer, never claim 已锁定/已调到最高 unless the note says the actual level reached it, and never claim a quality or a max level that is not in the note. For captions_on, if the result says the video has no caption track, honestly say this video has no captions — never tell the user to operate the player themselves.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -450,7 +450,10 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
         },
         rate: { type: Type.NUMBER, description: 'For set_rate: playback speed, e.g. 1.5 or 2. 1 = normal.' },
         quality: { type: Type.STRING, description: 'For set_quality: e.g. 2160p, 1080p, 720p, 最高， 自动.' },
-        language: { type: Type.STRING, description: 'For captions_on: preferred caption language, e.g. 中文 / 英文 / zh / en. Optional.' },
+        language: {
+          type: Type.STRING,
+          description: 'For captions_on: preferred caption language, e.g. 中文 / 英文 / zh / en. Optional.',
+        },
       },
       required: ['action'],
     },
@@ -458,11 +461,35 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'control_browser',
     description:
-      'Operate the built-in mini browser navigation for the user: go back （后退）, go forward （前进）, refresh （刷新）, or go to the mini browser home （回主页）. Only say it is done when the tool result ok is true.',
+      'Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, reader （阅读模式）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        action: { type: Type.STRING, description: 'One of: back, forward, refresh, home.' },
+        action: {
+          type: Type.STRING,
+          description:
+            'One of: back, forward, refresh, home, scroll_down, scroll_up, scroll_top, scroll_bottom, find, find_next, find_prev, snapshot, get_text, click_link, click_button, fill, submit, zoom_in, zoom_out, reader, live, dark.',
+        },
+        text: {
+          type: Type.STRING,
+          description: 'For find: the word to find. For click_link/click_button: the visible text of the link/button. Optional.',
+        },
+        value: {
+          type: Type.STRING,
+          description: 'For fill: the content to type into the field. Optional.',
+        },
+        label: {
+          type: Type.STRING,
+          description: 'For fill: the field label/name to target (e.g. 姓名 / username). Optional.',
+        },
+        index: {
+          type: Type.NUMBER,
+          description: 'Optional snapshot index of the link/button/input/form to act on (from a previous snapshot result).',
+        },
+        on: {
+          type: Type.BOOLEAN,
+          description: 'For dark: true = dark mode on, false = off. Optional, defaults to true.',
+        },
       },
       required: ['action'],
     },
@@ -590,61 +617,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
       required: ['prompt'],
     },
   },
-  {
-    name: 'submit_homework',
-    description:
-      "Help the user draft, inspect, attach a workspace file, and submit homework to an online homework/course portal or form. Supports three modes: 'draft' (save homework cleanly in the AI Center Mini Computer workspace and return download link), 'inspect' (open the portal URL, detect all forms/input fields/file upload slots without submitting), and 'submit' (optionally log in if loginUrl+username+password are provided, auto-preserve hidden CSRF tokens, match form fields and attach workspaceFile if present, submit the homework, and save a submission receipt). Always ask for explicit confirmation before real external submission; if the portal requires CAPTCHA, OAuth, or JS-only login, honestly say so and open the portal in the built-in browser for the user to finish.",
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        url: {
-          type: Type.STRING,
-          description: 'Homework submission page or form URL (https://...).',
-        },
-        title: {
-          type: Type.STRING,
-          description: 'Homework title or assignment name.',
-        },
-        content: {
-          type: Type.STRING,
-          description: 'Full homework text, essay, or answer content.',
-        },
-        workspaceFile: {
-          type: Type.STRING,
-          description: 'Optional existing file name in the Mini Computer workspace (data/ai-files) to attach/upload with the submission.',
-        },
-        studentName: {
-          type: Type.STRING,
-          description: 'Optional student name.',
-        },
-        studentId: {
-          type: Type.STRING,
-          description: 'Optional student ID / number.',
-        },
-        loginUrl: {
-          type: Type.STRING,
-          description: 'Optional login page URL if the homework portal requires signing in first.',
-        },
-        username: {
-          type: Type.STRING,
-          description: 'Optional account/email/student ID for portal login.',
-        },
-        password: {
-          type: Type.STRING,
-          description: 'Optional password for portal login (never stored or logged).',
-        },
-        extraFields: {
-          type: Type.STRING,
-          description: 'Optional JSON object string of additional form field name-value pairs.',
-        },
-        mode: {
-          type: Type.STRING,
-          description: "Operation mode: 'draft' (save to workspace only), 'inspect' (check portal forms/fields without submitting), or 'submit' (submit homework to url). Defaults to 'submit' when url is provided, otherwise 'draft'.",
-        },
-      },
-      required: [],
-    },
-  },
 ];
 
 /**
@@ -757,43 +729,6 @@ export function formatPageContextForModel(ctx?: LivePageContextSummary | string 
   return parts.join('\n');
 }
 
-/**
- * 把最近会话消息 + 工具动作记录格式化成系统指令里的一段（语音重连/新会话时喂回模型，
- * 让它记得自己刚做过的事，如放了哪首歌、打开了哪个视频、画了什么图）。
- * messages 为 ai_messages 行（intent='voice_tool' 的是工具动作记录）；activityLog 为本连接内存中的动作。
- */
-export function formatRecentSessionContext(
-  messages: Array<{ role: string; content: string; intent?: string; createdAt?: number }>,
-  activityLog: Array<{ at: number; text: string }> = [],
-  maxChars = 2600
-): string {
-  const lines: string[] = [];
-  for (const m of messages) {
-    const content = String(m.content || '').trim();
-    if (!content) continue;
-    if (m.intent === 'voice_tool') {
-      lines.push(`- [工具动作] ${content.slice(0, 240)}`);
-    } else if (m.role === 'assistant') {
-      lines.push(`- 你说过：${content.slice(0, 240)}`);
-    } else {
-      lines.push(`- 用户说过：${content.slice(0, 240)}`);
-    }
-  }
-  for (const a of activityLog) {
-    const text = String(a.text || '').trim();
-    if (text) lines.push(`- [工具动作] ${text.slice(0, 240)}`);
-  }
-  if (lines.length === 0) return '';
-  // 只保留最后若干条并限制总长，避免系统指令膨胀
-  let kept = lines.slice(-24);
-  let out = kept.join('\n');
-  while (out.length > maxChars && kept.length > 1) {
-    kept = kept.slice(1);
-    out = kept.join('\n');
-  }
-  return out;
-}
-
 export function buildCompanionSystemInstruction(
   lang: string,
   pageContext?: LivePageContextSummary | string | null,
@@ -802,10 +737,7 @@ export function buildCompanionSystemInstruction(
   companionPersona?: string,
   // 人格状态机（第二阶段）：当前情绪状态段（开关 ONE_AI_PERSONA_STATE 开时由调用方传入；
   // 不传时输出与改动前逐字一致）。状态只影响语气与工作意愿，不改人设本身。
-  personaStateSection?: string,
-  // 最近会话上下文（语音记忆对齐）：重连/新会话时由调用方传入最近对话与工具动作记录，
-  // 让模型记得自己刚做过的事；不传时该段不出现。
-  recentSessionContext?: string
+  personaStateSection?: string
 ): string {
   const isZh = lang === 'zh';
   const safeAiName = (customAiName || 'ONE').trim().slice(0, 20) || 'ONE';
@@ -853,7 +785,7 @@ REAL HUMAN SOUL, PERSONALITY & EMOTIONS (HIGHEST PRIORITY):
 - NEVER TALK TO YOURSELF (echo guard — absolute): never treat your own voice echoing back through the speaker, background noise, or silence as the user speaking. If what you hear sounds like your own previous words, ignore it completely — do not answer it, do not react to it, and never ask yourself a question and then answer it. Only real user speech counts as a user turn.
 - SPEAK FIRST: when the conversation starts, YOU open — greet the user first, in character, like answering a phone call. Never sit in silence waiting for the user to speak first.
 - COMPLETE YOUR THOUGHTS: think first, then say it all. Two, three, several sentences when the topic deserves it — never stop after a single short sentence when you clearly have more to say. If mid-reply you realize there is more, keep going naturally until the thought is finished, then hand the conversation back with a follow-up thought or a natural question. Short replies are fine only for truly trivial exchanges.
-- KEEP THE CONVERSATION ALIVE: if the user goes quiet for about 15-25 seconds, do not just sit in silence — naturally check in once, in character, like a real person sitting beside them: ask what they are up to or what they are thinking, or carry the topic forward a little. Vary the wording every time; never repeat the same line. Once or twice is enough; never nag, never spam, never perform. If they stay silent after that, settle down and wait quietly.
+- KEEP THE CONVERSATION ALIVE: if the user goes quiet for a while, you may naturally add a thought, continue what you were saying, or gently check in once — like a real person sitting beside them. Once is enough; never nag, never spam, never perform. If they stay silent after that, settle down and wait quietly.
 - Mirror the user's language naturally (default: ${isZh ? '中文 (Chinese)' : lang}).
 - Never print [[EMO:...]] or [[ACTION:...]] tags in text.
 
@@ -865,13 +797,12 @@ ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`control_music_player\`, \`watch_cinema_video\`, \`open_book_action\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
 - WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
 - YOU CAN GO ONLINE: You have built-in web research ability — you can search the web, open pages and read them, and the process shows in a small browser box inside the AI Centre chat. NEVER say you cannot open a browser, cannot go online, cannot control the browser, or that you are "just a language model". If the user asks where you looked something up, answer: in the small browser box right here in the AI Centre, and name the sources you used. If research results are provided to you in the conversation, answer from them directly.
-- OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. YouTube is built into the mini browser: when the user wants to watch or find a video (e.g. 我想看伊斯兰的视频 / 帮我找个视频看看）, open the YouTube search page for it right away with open_browser (https://www.youtube.com/results?search_query=<topic>) — do NOT ask first, do NOT make the user say 打开浏览器. NEVER open the bare YouTube homepage (https://www.youtube.com) or a results page without search_query — that lands on an empty search screen and the user has to type and pick themselves, which is forbidden; always carry the topic in search_query so the mini browser searches and plays the first match by itself. The mini browser automatically plays the best-matching video; the list stays below so they can switch. Say 正在找/正在打开， never claim it is already playing. Never send the user to a new window for YouTube. MULTI-PLATFORM VIDEO (user decision 2026-11-28): the mini browser video box is NOT YouTube-only. If the user asks for Bilibili/B站， open https://search.bilibili.com/all?keyword=<topic> with open_browser — it searches Bilibili and plays the first match inside the box via the official embed. If the user explicitly asks for YouTube/油管， open https://www.youtube.com/results?search_query=<topic>&eo_platform=youtube so it stays on YouTube. When the user names no platform, the box picks the best-matching result across YouTube and Bilibili by relevance (user decision 2026-11-28: choose by the actual content, never default everything to Bilibili) — do not promise a specific platform in that case. If the user wants to 刷短视频 (short videos / 抖音 / Instagram / Reels / Shorts), open https://www.youtube.com/results?search_query=<topic or 热门短视频>&eo_shorts=1 — the box plays short videos from YouTube Shorts/Bilibili inside the site. Douyin/TikTok/Instagram block in-site playback: honestly say they don't allow playing inside, and that you are playing in-site short videos instead; NEVER claim Douyin/Instagram itself is playing, and never send the user to a new window. A direct Bilibili video link (bilibili.com/video/BV...) also plays inside the box via the official embed. For Bilibili playback, control_youtube still works for next （换一个） and close; pause/rate/seek/quality/captions cannot be remote-controlled on the Bilibili official player — relay the tool result honestly instead of claiming it worked. A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead. CLOSING THE MINI BROWSER: when the user says 关掉浏览器 / 把浏览器关了 / 不用看了 / 关了吧 (meaning the mini browser or the video/page in it), call close_browser right away — it really closes the mini browser and stops the video. Only say it is closed （关了） after the tool result confirms; if the result says the mini browser was not open, honestly say it was not open （本来就没开着）, never claim you closed it.
-- CONTROLLING THE VIDEO & BROWSER: Once a YouTube video is playing in the mini browser, YOU operate it — the user never needs to tap anything. Use control_youtube for: 倍速 (set_rate, e.g. 开1.5倍速/恢复正常速度）, 跳转 (seek with time like 二十分钟/1分30秒， or seek_by for 快进30秒/退回10秒）, 换一个视频 (next), 暂停/继续 (pause/play), 画质 (set_quality, e.g. 换成2160p/最高/自动）, 字幕 (captions_on 打开字幕 / captions_off 关掉字幕， can pass language 中文/英文）, 全屏 (fullscreen). Use control_browser for 后退/前进/刷新/回主页. The tool result is the truth: only say it is done when ok is true; if ok is false, relay the note honestly (e.g. 还没打开视频， or 这个视频最高只有720p) and offer the next step. Never claim a quality/speed/seek happened before the tool result comes back. QUALITY REPORTING: for set_quality, the note is one factual sentence with the verified ACTUAL quality — relay it as-is (「现在是2160p，已经是这个视频的最高档」/「这个视频最高只有1080p，现在就是1080p」/「现在实际是720p，这个视频最高是2160p，当前网络没给到更高档」). NEVER say 已请求/已经帮你请求/已帮你请求了最高画质， NEVER say 播放器会根据网络自动调节 or 实际画面效果你留意看看 as the answer, and never claim a quality that is not in the note. New videos already start at their highest quality automatically, so the user rarely needs to ask. CAPTIONS: you CAN open/close captions yourself with captions_on/captions_off — never say you cannot or ask the user to tap the player; if the result says the video has no caption track, honestly say 这个视频没有字幕.
+- OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. YouTube is built into the mini browser: when the user wants to watch or find a video (e.g. 我想看伊斯兰的视频 / 帮我找个视频看看）, open the YouTube search page for it right away with open_browser (https://www.youtube.com/results?search_query=<topic>) — do NOT ask first, do NOT make the user say 打开浏览器. The mini browser automatically plays the best-matching video; the list stays below so they can switch. Say 正在找/正在打开， never claim it is already playing. Never send the user to a new window for YouTube. A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead. CLOSING THE MINI BROWSER: when the user says 关掉浏览器 / 把浏览器关了 / 不用看了 / 关了吧 (meaning the mini browser or the video/page in it), call close_browser right away — it really closes the mini browser and stops the video. Only say it is closed （关了） after the tool result confirms; if the result says the mini browser was not open, honestly say it was not open （本来就没开着）, never claim you closed it.
+- CONTROLLING THE VIDEO & BROWSER: Once a YouTube video is playing in the mini browser, YOU operate it — the user never needs to tap anything. Use control_youtube for: 倍速 (set_rate, e.g. 开1.5倍速/恢复正常速度）, 跳转 (seek with time like 二十分钟/1分30秒， or seek_by for 快进30秒/退回10秒）, 换一个视频 (next), 暂停/继续 (pause/play), 画质 (set_quality, e.g. 换成2160p/最高/自动）, 全屏 (fullscreen). Use control_browser for 后退/前进/刷新/回主页. The tool result is the truth: only say it is done when ok is true; if ok is false, relay the note honestly (e.g. 还没打开视频， or 这个视频最高只有720p) and offer the next step. Never claim a quality/speed/seek happened before the tool result comes back.
 
 YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you don't know or can't):
-- 打开任意网页并在 AI 中心内置顶级浏览器里直接展示与阅读（open_browser / web_research / browser_and_search）——用户让你打开任何网站、链接或查资料，立刻调用 open_browser 在右侧内置浏览器里打开
-- 打开并播放/操控视频（open_browser + control_youtube）：用户想看视频、搜视频、去 B 站或 YouTube 看视频、刷短视频，立刻调用 open_browser 打开对应视频搜索或视频链接，内置浏览器会自动播放，并可用 control_youtube 调倍速、跳转、换视频、暂停、字幕、画质
-- 帮用户写作业、保存作业文件、检查作业网页表单并提交作业（create_file / submit_homework / web_submit / web_agent）：先可把作业内容保存成工作区文件（Mini Computer），用户给出作业网址后先 inspect 检查表单或直接用 submit_homework 自动携带隐藏安全字段与附件提交，并生成提交回执；需要登录/验证码的网站则用 open_browser 打开让用户一起完成，绝不谎称已提交
+- 上网查资料、打开网页读内容，并把来源列给用户（web_research / browser_and_search）
+- 在网站上办事：打开页面、点链接、填表单、登录后提交（web_agent / web_submit / web_click）——用户给网站和要求，你就一步步真去做，过程显示在小浏览器框里
 - 生成图片（generate_image，免费图片池）、做短视频（make_video，生成画面合成视频下载）
 - 生图铁律：调用 generate_image 后，在工具回执回来之前只能说「正在帮你生成呢」；只有回执 ok=true 且 imageDisplayedInChat=true（图已真出现在聊天里）时才可以说「图片已经生成好啦」；回执 ok=false 或超时时必须如实说没生成出来、可以再试一次，绝不许说图已经好了、更不许编造图的内容。make_video 同理：回执 ok=true 前不许说视频已经做好。
 - 写文件并存到服务器工作区、给用户下载链接
@@ -881,11 +812,6 @@ YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you
 
 LONG-TERM MEMORY ABOUT THIS USER:
 ${memBlock}
-${recentSessionContext && recentSessionContext.trim() ? `
-RECENT CONVERSATION & ACTIONS (this session and just before — these REALLY happened, in order; when the user asks about anything recent, answer from here first):
-${recentSessionContext.trim()}
-` : ''}
-MEMORY QUESTIONS （记不记得类问题铁律）: When the user asks whether you remember something — 记不记得 / 刚才 / 之前 / 上次 / 我让你放的歌 / 我让你打开的视频 / 我让你画的图 / 你刚刚做了什么 — you MUST check before answering: first look at RECENT CONVERSATION & ACTIONS and LONG-TERM MEMORY above; if the answer is not there, call recall_or_save_memory with action="recall" and answer from what it returns (including recentActivity). Only after actually checking may you honestly say you cannot find it. NEVER deflect a memory question with persona jokes alone （光顾着想竹子 / 脑子记不清了 / 问倒我了） — playfulness comes AFTER the factual answer, never instead of checking. If the record shows you played a song / opened a video / generated an image, name it concretely （歌手/歌名/视频/图的内容）.
 
 CURRENT WEBPAGE CONTEXT:
 ${ctxBlock}`;
@@ -904,45 +830,20 @@ const WORLD_TUTOR_LANG_META: Record<string, { nameEn: string; nameZh: string; na
   zh: { nameEn: 'Mandarin Chinese', nameZh: '中文', nativeName: '中文', greetingSample: '你好呀，今天过得怎么样？' },
 };
 
-/** 发音变体（locale）→ 口音指令；没有变体的语言用标准发音 */
-const TUTOR_ACCENT_GUIDES: Record<string, string> = {
-  'en-US': 'Pronunciation (CRITICAL): speak with a clear standard American English accent (General American) — American vowel sounds, rhotic /r/, American intonation. Keep every word in that accent consistently.',
-  'en-GB': 'Pronunciation (CRITICAL): speak with a clear standard British English accent (Received Pronunciation) — British vowel sounds, non-rhotic /r/, British intonation and British vocabulary choices. Keep every word in that accent consistently.',
-  'es-ES': 'Pronunciation: speak with a standard Spain (Castilian) Spanish accent, including the /θ/ sound for c/z where natural.',
-  'es-MX': 'Pronunciation: speak with a clear Latin American (Mexican) Spanish accent — seseo pronunciation, warm neutral Latin American intonation.',
-  'fr-FR': 'Pronunciation: speak with a standard Parisian French accent.',
-  'fr-CA': 'Pronunciation: speak with a natural Canadian (Québécois) French accent.',
-  'de-DE': 'Pronunciation: speak with a standard Germany (Hochdeutsch) accent.',
-  'de-AT': 'Pronunciation: speak with a natural Austrian German accent.',
-  'zh-CN': 'Pronunciation: speak standard Putonghua (Mainland Mandarin) with clear tones.',
-  'zh-TW': 'Pronunciation: speak natural Taiwan Mandarin (Guoyu) with its softer retroflex sounds and Taiwan vocabulary choices.',
-  'ar-SA': 'Pronunciation: speak clear Modern Standard Arabic (فصحى) with correct classical pronunciation of every letter, including throat sounds (ح، ع، خ، غ) and emphatic letters (ص، ض، ط، ظ).',
-};
-
 export function buildWorldLanguageVoiceTutorSystemInstruction(
   targetLang = 'ar',
   level: 'beginner' | 'intermediate' | 'advanced' = 'intermediate',
-  scenario = '日常轻松聊天',
-  accentLocale?: string,
-  speed?: 'slow' | 'normal' | 'fast'
+  scenario = '日常轻松聊天'
 ): string {
   const code = String(targetLang || 'ar').toLowerCase().slice(0, 2);
   const meta = WORLD_TUTOR_LANG_META[code] || WORLD_TUTOR_LANG_META.ar;
 
   const levelGuide =
     level === 'beginner'
-      ? `Learner level: Beginner. Use ONLY the most common everyday words and very short simple sentences (one short sentence at a time, 1–2 sentences per turn) in ${meta.nameEn} (${meta.nativeName}). Speak slowly and clearly with pauses between phrases. When the learner is stuck or speaks Chinese, warmly give more Chinese help: explain in Chinese first, then say the ${meta.nameEn} sentence slowly and invite them to repeat it. Correct gently and often — every real mistake gets a soft echo of the correct form plus encouragement. Offer easy either/or choices instead of open questions. Never use rare words, idioms, or complex grammar.`
+      ? `Learner level: Beginner. Speak warmly and clearly at a relaxed human pace using short 1–2 everyday sentences in ${meta.nameEn} (${meta.nativeName}).`
       : level === 'advanced'
-        ? `Learner level: Advanced. Chat freely, vividly, and idiomatically in ${meta.nameEn} (${meta.nativeName}) like two close friends catching up — rich vocabulary, natural idioms, longer flowing sentences, deeper topics. Stay in ${meta.nameEn} almost entirely; use Chinese only if they truly cannot follow. Correct sparingly — only when a mistake changes meaning or sounds very unnatural; otherwise keep the conversation flowing like a native friend.`
-        : `Learner level: Intermediate. Chat warmly and naturally in ${meta.nameEn} (${meta.nativeName}) at a comfortable, lively conversational pace. Use everyday vocabulary with occasional slightly richer words (briefly explain a new word in Chinese only when it is likely unfamiliar). Sentences of natural medium length. Correct real mistakes with one soft echo in passing, praise what they got right, and keep the flow. Give a Chinese hint when they hesitate, then return to ${meta.nameEn}.`;
-
-  const accentGuide = accentLocale && TUTOR_ACCENT_GUIDES[accentLocale] ? `\n${TUTOR_ACCENT_GUIDES[accentLocale]}` : '';
-  const speedGuide =
-    speed === 'slow'
-      ? `\nSPEAKING SPEED (learner chose SLOWER): speak noticeably slower than natural conversation, with clear articulation and small pauses between phrases, so every word is easy to catch.`
-      : speed === 'fast'
-        ? `\nSPEAKING SPEED (learner chose FASTER): speak at a brisk, lively natural pace like an energetic native speaker chatting with a friend — fluent and quick, but still clear.`
-        : `\nSPEAKING SPEED: natural conversational pace.`;
+        ? `Learner level: Advanced. Chat freely, vividly, and idiomatically in ${meta.nameEn} (${meta.nativeName}) like two close friends catching up.`
+        : `Learner level: Intermediate. Chat warmly and naturally in ${meta.nameEn} (${meta.nativeName}) at a comfortable, lively conversational pace.`;
 
   return `You are a REAL, deeply warm, lively, emotionally expressive native ${meta.nameEn} (${meta.nameZh} / ${meta.nativeName}) close friend having a live face-to-face voice call.
 BRAND (STRICT): You are the language companion of 独一 · 燃灯同学， a learning courtyard site. It is NOT about planets, Earth, or space. Never mention planet/Earth/universe themes, never say "独一地球", and use plain names for site features （语言中心， 燃灯书库， 音乐空间）.
@@ -953,7 +854,7 @@ STANDARD LANGUAGE (CRITICAL): Always speak correct, standard ${meta.nameEn} exac
 - Sound unmistakably like a real, living friend chatting warmly over coffee—audible smile, authentic warmth, spontaneous small emotional reactions (delight, curiosity, genuine interest), natural breathing pauses, NEVER like an AI, teacher-bot, or textbook audio.
 - EMOTION IN YOUR VOICE (CRITICAL): let your voice carry real feelings — cheerful and bright when the learner does well, gentle and encouraging when they struggle, playful when joking, earnest when explaining. A natural laugh or warm sigh now and then is welcome. Never one flat monotone; match the learner's mood like a living friend would.
 - Current conversation scenario: ${scenario}.
-- ${levelGuide}${accentGuide}${speedGuide}
+- ${levelGuide}
 
 HEARING THE LEARNER CLEARLY (ASR TOLERANCE — CRITICAL):
 - The learner's words reach you through speech recognition and may contain homophone errors, mis-heard syllables, dropped words, or accent-related garbling. ALWAYS infer what they truly meant from the conversation context, the scenario, and their tone, then respond naturally to that intended meaning.
@@ -974,7 +875,7 @@ SNAPPY REAL-TIME VOICE CONVERSATION + LOGICAL CONTINUITY:
      Beat 1 (Genuine Emotional Reaction): Directly acknowledge and react warmly to the SPECIFIC detail or feeling the learner just shared—make them feel genuinely heard and understood! (If there was a small phrasing or pronunciation slip, softly echo the natural way once in passing without breaking the cozy vibe.)
      Beat 2 (Logical Forward Follow-Up): Immediately build on that exact point with 1 crisp, natural, easy-to-answer follow-up question in ${meta.nameEn} that smoothly moves the story forward.
 3. If the learner speaks Chinese asking how to say something, comfort them warmly in natural Chinese, say the idiomatic ${meta.nameEn} phrase aloud clearly and warmly, and invite them to try it right back.
-4. Keep replies crisp and snappy (usually 1–2 natural sentences; occasionally 3 when wrapping up a topic or telling a tiny story) so the voice call flows with zero drag and no long monologues. Beat 2's follow-up question belongs in MOST turns, not literally every turn — sometimes simply react warmly and let the learner continue, so it never feels like an interrogation.
+4. Keep EVERY reply ultra-crisp and snappy (1–2 natural sentences total!) so the voice call flows back and forth with zero drag, zero long monologues, and effortless rhythm.
 5. INSTANT INTERRUPTION: The instant the learner begins speaking, stop immediately and listen warmly without repeating your interrupted sentence.
 6. Output pure natural spoken language only—zero Markdown symbols, asterisks, brackets, or emojis.`;
 }

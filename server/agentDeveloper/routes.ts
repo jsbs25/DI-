@@ -81,6 +81,41 @@ export function registerAgentDeveloperRoutes(app: Express, deps: AgentDeveloperR
     }
   });
 
+  app.post('/api/agent-developer/apply-repair', async (req, res) => {
+    const user = requireLogin(req, res);
+    if (!user) return;
+    if (req.body?.confirm !== true) {
+      return res.status(400).json({
+        success: false,
+        error: '应用提案需要明确确认（confirm 必须为 true），ONE AI 不会擅自改文件。',
+        needsConfirm: true,
+      });
+    }
+    if (deps.isBoss && !bossFlag(req)) {
+      return res.status(403).json({ success: false, error: '只有 Boss 本人可以批准应用自主开发提案。' });
+    }
+    const proposalId = typeof req.body?.proposalId === 'string' ? req.body.proposalId.trim() : '';
+    if (!proposalId) {
+      return res.status(400).json({ success: false, error: '缺少 proposalId。' });
+    }
+    try {
+      const result = await service.devApplyWithRepair(proposalId, {
+        userId: user.id,
+        runTsc: req.body?.runTsc !== false,
+        testScripts: Array.isArray(req.body?.testScripts) ? req.body.testScripts.map(String) : undefined,
+        maxRepairRounds: typeof req.body?.maxRepairRounds === 'number' ? req.body.maxRepairRounds : undefined,
+      });
+      return res.json({
+        success: result.finalRun.status === 'applied_verified',
+        run: result.finalRun,
+        rounds: result.rounds.map((r) => ({ runId: r.runId, status: r.status })),
+        repaired: result.repaired,
+      });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, error: err?.message || '提案不存在。' });
+    }
+  });
+
   app.get('/api/agent-developer/runs', (req, res) => {
     const user = requireLogin(req, res);
     if (!user) return;

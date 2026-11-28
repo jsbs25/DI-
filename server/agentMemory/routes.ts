@@ -33,24 +33,25 @@ export function isAgentMemoryAdminEnabled(): boolean {
  *   向 POST /api/ai/memory-identity 领取服务端签名令牌并存 localStorage；
  *   appendAiMemoryTokenParam() 给 WS 地址带 memoryToken；AIHub.tsx 与
  *   HolographicAICompanion.tsx 均已调用。服务端 aiLiveWs 解析 url/msg 令牌。
- * - 未覆盖：HTTP 文字聊天请求未带 memoryToken / x-memory-token（src 内除
- *   aiProfile 外无其他引用），HTTP 路径靠登录会话 userId（登录用户不受影响），
- *   匿名文字聊天在语义开关关时走旧 profileKey 逻辑。
+ * - HTTP 文字路径（2026-11-28 接续轮次已补齐）：aiProfile.ts 新增
+ *   aiMemoryTokenHeaders()，AIHub 的文字聊天/语音回合/记忆 CRUD/会话/任务确认
+ *   与悬浮伙伴 companion-turn-stream 请求均带 x-memory-token 头（服务端
+ *   extractMemoryToken 优先读头）；语义开关关时服务端忽略该头，行为不变。
  * - oneAiSwitches.ts 中「前端从不调用签发接口」的注释已过时；语义开关仍
  *   默认关，是否开启待 Boss 拍板，本任务不改默认值。
  */
 export const FRONTEND_MEMORY_TOKEN_WIRING = {
   verifiedAt: '2026-11-28',
   wsVoicePathWired: true,
-  httpChatPathWired: false,
+  httpChatPathWired: true,
   evidence: [
     'src/utils/aiProfile.ts: ensureAiMemoryToken() POST /api/ai/memory-identity + localStorage 缓存',
     'src/utils/aiProfile.ts: appendAiMemoryTokenParam() 给 WS URL 追加 memoryToken',
     'src/components/ai/AIHub.tsx 与 HolographicAICompanion.tsx 均已调用 appendAiMemoryTokenParam',
-    'src 内除 aiProfile.ts 外无 memoryToken / x-memory-token 引用（HTTP 路径未带令牌）',
+    'src/utils/aiProfile.ts: aiMemoryTokenHeaders() 给 HTTP 请求带 x-memory-token 头，AIHub 文字聊天/记忆/会话/任务确认与悬浮伙伴 companion-turn-stream 均已接入',
   ],
   conclusion:
-    '前端身份令牌已接线（语音 WS 路径）；HTTP 文字路径未带令牌，登录用户靠会话 userId 不受影响。语义记忆开关仍默认关，待 Boss 拍板。',
+    '前端身份令牌已接线（语音 WS + HTTP 文字两条路径）；登录用户仍靠会话 userId 优先。语义记忆开关仍默认关，待 Boss 拍板。',
 } as const;
 
 const CATEGORIES: MemoryCategory[] = ['goal', 'project', 'habit', 'preference', 'decision', 'fact', 'relationship'];

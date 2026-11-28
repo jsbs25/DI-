@@ -1,9 +1,19 @@
 # ONE AUTONOMOUS INTELLIGENCE 交付报告
 
 > Boss 指令：2026-11-28 21:27 立即启动研发，硬截止 2026-11-29 12:00 (Asia/Amman)。
-> 基线：GitHub jsbs25/DI- main `4c63161`。成果在独立分支 `feat/one-autonomous-intelligence`，
-> **未合并 main、未部署生产、未改生产服务器/配置**，等 Boss 授权。
+> 基线：GitHub jsbs25/DI- main `4c63161`。成果在独立分支 `feat/one-autonomous-intelligence`
+> （首批提交 `c2c5c0159be2` + 接续轮次提交），**未合并 main、未部署生产、未改生产服务器/配置**，等 Boss 授权。
+>
+> **接续轮次（2026-11-28 21:55 后，Boss 定版授权范围：研发/仓库写入/测试全权交开发侧，唯独上线权利 Boss 保留）**：
+> 独立复验全部套件后补齐四项缺口——Sentinel 守卫接进 toolExecutor 执行链、Runtime 通知接 Web Push、
+> Developer 多轮自愈修复、前端 HTTP 请求带记忆令牌头；并修复 search_movies 目录重复登记与
+> 4 条语音工具声明手写/生成漂移（verify-tool-registry 转全绿）。详见第 9 节更新。
 > 架构设计见 `autonomous-intelligence-architecture.md`；技术研究见 `research-2026-11-28.md`。
+>
+> **时序说明（2026-11-28 21:55 Boss 追加「今晚不推送、不弹批准卡」）**：该追加指令到达时，
+> 独立分支的创建与推送已经完成（推送只到独立分支，不触发部署；main 与生产全程未动）。
+> 追加指令到达后已立即停用一切连接器操作，后续只用本地文件工作。明天授权时可直接用
+> 该分支合并，也可弃用重推——本地工作区 `~/workspace/earth-one-di-oai` 与分支内容一致。
 
 ## 1. 十个模块交付状态
 
@@ -15,10 +25,10 @@
 | One Browser 浏览器操作 | ✅ 完成（边界内） | 页面语义快照+编号引用+拦截检测+浏览器任务记录+无头可选层；真 Chromium 需服务器装包，见已知问题 |
 | One Workspace 云端工作空间 | ✅ 完成 | 每用户隔离目录+配额+白名单命令+审计，97 项测试；进程级围栏非容器隔离 |
 | One Orchestrator 多智能体 | ✅ 完成 | 七角色（主控/研究/浏览器/开发/测试/安全/运维）、并行分层、失败隔离、合并验证，54 项测试 |
-| One Tools 动态工具系统 | ✅ 补强完成 | 工具健康检查+目录/版本 API；发现 search_movies 重复登记 1 条（未擅自改注册表） |
-| One Developer 自主开发 | ✅ 闭环完成 | 提案→校验→快照→应用→验证→回滚→报告；GitHub 只开 PR（四重门、默认关），47 项测试（与记忆合并套件） |
-| One Scheduler 主动任务 | ✅ 完成 | 一次性/间隔/cron 子集+通知（随 Runtime 套件 86 项） |
-| One Sentinel 安全管理 | ✅ 完成 | 五级权限+急停+审计脱敏+提示注入过滤，51 项测试 |
+| One Tools 动态工具系统 | ✅ 补强完成 | 工具健康检查+目录/版本 API；search_movies 双来源登记已在目录层按优先级去重（校验语义不变）；4 条语音声明手写/生成漂移已同步，verify-tool-registry 全绿 |
+| One Developer 自主开发 | ✅ 闭环+自愈完成 | 提案→校验→快照→应用→验证→回滚→报告；多轮自愈（失败喂回模型修复、默认 2 轮上限 3、每轮独立快照回滚，`POST /api/agent-developer/apply-repair`）；GitHub 只开 PR（四重门、默认关），47+14 项测试 |
+| One Scheduler 主动任务 | ✅ 完成 | 一次性/间隔/cron 子集+通知（随 Runtime 套件 86 项）；任务通知已接 Web Push（尽力而为，7 项测试） |
+| One Sentinel 安全管理 | ✅ 完成+接线 | 五级权限+急停+审计脱敏+提示注入过滤，51 项测试；守卫已接进 toolExecutor 执行链（开关开才生效，关时零变化，6 项接线测试） |
 
 全流程端到端（任务→入队→编排拆解→三角色执行→合并→完成→通知→记忆→工作区→快照→守卫）：
 `scripts/test_oai_e2e.ts` 全部通过。
@@ -34,8 +44,12 @@
 | test_oai_sentinel | 51/51 通过 |
 | test_oai_memory_dev | 47/47 通过 |
 | test_oai_e2e | 全部通过（13 项断言） |
-| `npx tsc --noEmit` | 干净 |
-| `npm run build` | 通过（PWA 预缓存 242 条） |
+| test_oai_sentinel_wiring（接续轮次新增） | 6/6 通过（守卫接线：急停拦截/确认门/开关关零变化） |
+| test_oai_runtime_push（接续轮次新增） | 7/7 通过（通知落库+推送调用+推送抛错不影响任务） |
+| test_oai_dev_repair（接续轮次新增） | 14/14 通过（自愈成功/轮次耗尽/首轮直通） |
+| scripts/verify-tool-registry | 全部通过（接续轮次修复 4 条声明漂移后转绿） |
+| `npx tsc --noEmit` | 干净（接续轮次复验） |
+| `npm run build` | 通过（PWA 预缓存 242 条；接续轮次复验） |
 
 模型评测（43 题对基线 79/生产 74）：沙箱无免费模型凭据，未跑；新开关默认全关，
 生产行为零变化。开开关后请 Boss 在 Boss 后台「评测基线」跑一轮对生产基线 74，
@@ -49,7 +63,7 @@
 - Browser：`POST /api/agent-browser/snapshot`、`GET /tasks`、`GET /tasks/:id`、`POST /screenshot`、`GET /capabilities`
 - Security/Tools：`GET /api/agent-security/matrix|status|audit`、`POST /api/agent-security/emergency-stop`（仅 Boss）、`GET /api/agent-tools/health|catalog`
 - Memory：`GET /api/agent-memory/list`、`PATCH/DELETE /:id`、`GET /export`、`POST /dedup`、`GET /status`
-- Developer：`POST /api/agent-developer/propose|apply`、`GET /runs`、`GET /runs/:id/report`、`POST /github/pr`（四重门）
+- Developer：`POST /api/agent-developer/propose|apply|apply-repair`（apply-repair 为多轮自愈：验证失败喂回模型修复再应用，默认 2 轮上限 3）、`GET /runs`、`GET /runs/:id/report`、`POST /github/pr`（四重门）
 
 ## 4. 数据库迁移
 
@@ -90,13 +104,13 @@ ONE_AGENT_DEVELOPER_GITHUB_WRITE、ONE_AGENT_EMERGENCY_STOP（=1 急停）。
 
 1. **模型评测未跑**：沙箱无免费模型凭据；需 Boss 后台或有凭据环境跑对基线（见第 2 节）。
 2. **真 Chromium/Playwright 未落地**：沙箱与现服务器无浏览器二进制；无头层接口已备好（装 Chromium 后设 CHROMIUM_PATH 即用其 CLI 截图/真渲染），是否装包待 Boss 确认服务器权限。
-3. **语义记忆真向量未接**：仍同义混合过渡版；前端令牌语音 WS 已接线、HTTP 未带；开关默认关，待 Boss 拍板（开之前建议补 HTTP 带令牌）。
+3. **语义记忆真向量未接**：仍同义混合过渡版；前端令牌语音 WS + HTTP 两条路径均已接线（接续轮次补 HTTP x-memory-token 头）；开关默认关，待 Boss 拍板（开开关前需定匿名旧记忆迁移口径）。
 4. **编排器工具子集是提示词级约束**，不是代码硬过滤（runAgentTask 无工具过滤参数）；确认门仍由执行器把守。
 5. **Workspace 是进程+目录围栏**，非容器隔离；工作区脚本以服务进程身份运行——真沙箱（容器/独立用户）未做。
-6. **search_movies 工具重复登记**（toolHealth 检出）：未擅自改注册表，待 Boss 决定处理。
-7. **Sentinel 守卫未接进 toolExecutor 执行链**（函数与路由已备好，签名见 server/agentSecurity/index.ts 注释）；接线需改 toolExecutor，本期按铁律未动现有文件。
-8. **Runtime 通知未接推送**（只落库+接口可查；pushNotificationService 未动）。
-9. **Developer 多轮自愈修复未做**：单轮验证+失败自动回滚（selfDevEngine 已有 applyRunAndVerify 可复用扩展）。
+6. ~~search_movies 工具重复登记~~ **已处理（接续轮次）**：双来源登记各有用途（语音 def + clientAction 类型校验），listTools 目录层按 getToolDef 优先级去重，校验语义不变；另修复 4 条语音声明手写/生成漂移（browser_and_search、recall_or_save_memory、control_youtube、control_browser 以 voiceToolSchemas 为准同步），verify-tool-registry 全绿。
+7. ~~Sentinel 守卫未接进 toolExecutor 执行链~~ **已接线（接续轮次）**：executeVoiceServerTool 在开关 ONE_AGENT_SENTINEL=1 时先过守卫（enabled→急停→权限等级→确认门，拦截写审计如实回包）；语音路径以当场指令为确认、文字路径以执行器确认门为确认；开关关零行为变化（6 项接线测试）。
+8. ~~Runtime 通知未接推送~~ **已接（接续轮次）**：worker 完成/失败/待确认通知落库后尽力而为 Web Push（无订阅静默、推送失败不影响任务，7 项测试）。
+9. ~~Developer 多轮自愈修复未做~~ **已做（接续轮次）**：devApplyWithRepair 验证失败把诊断喂回模型生成修复提案再应用（默认 2 轮上限 3，每轮独立快照+回滚），`POST /api/agent-developer/apply-repair`（同 apply 的 confirm+Boss 门），14 项测试。
 10. **前端面板未做真机验收**：构建通过、接口降级齐全；需 Boss 手机 PWA 实测（开关开后）。
 11. **训练自有模型/自有声音引擎**：不在本期（需数据积累+外部 GPU），与既定路线一致。
 12. cron 只支持 5 段子集（无英文名/别名/秒级）；interval/cron 错过不补跑。

@@ -74,7 +74,6 @@ const SERVER_VOICE_TOOLS = new Set([
   'web_agent',
   'web_submit',
   'web_research',
-  'submit_homework',
 ]);
 
 const COUPLE_ONLY_TOOLS = new Set([
@@ -123,7 +122,6 @@ const SIDE_EFFECTS: Record<string, ToolSideEffect> = {
   language_rescue_hint: 'write',
   make_video: 'write',
   generate_image: 'write',
-  submit_homework: 'external',
 };
 
 const TOOL_TIMEOUTS: Record<string, number> = {
@@ -133,14 +131,12 @@ const TOOL_TIMEOUTS: Record<string, number> = {
   lookup_live_knowledge: 15000,
   make_video: 60000,
   generate_image: 60000,
-  submit_homework: 25000,
 };
 
 const TOOL_QUOTA_COSTS: Record<string, number> = {
   make_video: 3,
   generate_image: 2,
   web_agent: 2,
-  submit_homework: 2,
 };
 
 /** server.ts extractDeterministicFallbackTools 产出的工具（规则逻辑保留，只登记+校验） */
@@ -158,7 +154,7 @@ export const DETERMINISTIC_TOOL_NAMES = new Set([
 /** 文字聊天（AI 中心）也要能真干活的网页工具：服务端执行（web_agent/web_submit/web_research）
  *  与站内小浏览器打开（open_browser，客户端执行）。此前只登记在 voice 通道，
  *  文字侧模型根本调不到「打开网站→登录→填→提交」这类多步任务。确认门照旧。 */
-const TEXT_ALSO_TOOL_NAMES = new Set(['web_agent', 'web_submit', 'web_research', 'submit_homework', 'open_browser', 'control_youtube', 'control_browser', 'close_browser']);
+const TEXT_ALSO_TOOL_NAMES = new Set(['web_agent', 'web_submit', 'web_research', 'open_browser', 'control_youtube', 'control_browser', 'close_browser']);
 
 function buildVoiceToolDefs(): ToolDef[] {
   return VOICE_TOOL_SCHEMAS.map((s) => {
@@ -166,14 +162,6 @@ function buildVoiceToolDefs(): ToolDef[] {
       DETERMINISTIC_TOOL_NAMES.has(s.name) || TEXT_ALSO_TOOL_NAMES.has(s.name)
         ? ['voice', 'text']
         : ['voice'];
-    const requiresConfirmFor =
-      s.name === 'submit_homework'
-        ? (args: Record<string, unknown>) => {
-            const url = String(args?.url || '').trim();
-            const mode = String(args?.mode || '').trim().toLowerCase();
-            return Boolean(url) && mode !== 'inspect' && mode !== 'draft';
-          }
-        : undefined;
     return {
       name: s.name,
       description: s.description,
@@ -181,7 +169,6 @@ function buildVoiceToolDefs(): ToolDef[] {
       executor: SERVER_VOICE_TOOLS.has(s.name) ? 'server' : 'client',
       channels,
       requiresConfirm: CONFIRM_TOOLS.has(s.name) || undefined,
-      requiresConfirmFor,
       sideEffect: SIDE_EFFECTS[s.name] || 'write',
       coupleOnly: COUPLE_ONLY_TOOLS.has(s.name) || undefined,
       timeoutMs: TOOL_TIMEOUTS[s.name] || 10000,
@@ -408,7 +395,17 @@ export function isServerVoiceTool(name: string): boolean {
 }
 
 export function listTools(channel?: ToolChannel): ToolDef[] {
-  const all = [...VOICE_TOOL_DEFS, ...TEXT_ONLY_TOOL_DEFS, ...CLIENT_ACTION_DEFS];
+  // 同名工具多来源登记时按 getToolDef 的优先级去重（语音 > 文字专用 > clientAction），
+  // 目录/健康检查只出现一条。如 search_movies 同时是语音工具（VOICE_TOOL_DEFS）与
+  // orchestrator 的 clientAction 类型（CLIENT_ACTION_DEFS，filterValidClientActions 校验用），
+  // 两处登记各有用途、保留不动，目录层以语音 def 为准只展示一条。
+  const seen = new Set<string>();
+  const all: ToolDef[] = [];
+  for (const d of [...VOICE_TOOL_DEFS, ...TEXT_ONLY_TOOL_DEFS, ...CLIENT_ACTION_DEFS]) {
+    if (seen.has(d.name)) continue;
+    seen.add(d.name);
+    all.push(d);
+  }
   return channel ? all.filter((d) => d.channels.includes(channel)) : all;
 }
 
