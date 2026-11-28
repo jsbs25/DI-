@@ -31,6 +31,7 @@ import {
   buildCompanionSystemInstruction,
   buildWorldLanguageVoiceTutorSystemInstruction,
   formatPageContextForModel,
+  formatRecentSessionContext,
   getVoiceToolDeclarations,
   withAuthPageContext,
   type LivePageContextSummary,
@@ -338,6 +339,61 @@ export function attachAiLiveWs(
       }
     };
 
+    // 语音记忆对齐：本连接内的工具动作日志。每次工具执行（服务端/客户端）都记一条，
+    // 并落库到 ai_messages（intent='voice_tool'），这样 Gemini Live 重连/新会话时能把
+    // 「刚放了哪首歌、打开了哪个视频、画了什么图」喂回模型，不再答不上来。
+    const sessionActivityLog: Array<{ at: number; text: string }> = [];
+    const summarizeToolRecord = (
+      name: string,
+      args: Record<string, unknown>,
+      response?: Record<string, unknown> | null
+    ): string => {
+      const pick = (obj: Record<string, unknown> | undefined | null, keys: string[]) =>
+        keys
+          .map((k) => {
+            const v = obj?.[k];
+            return v === undefined || v === null || v === '' ? '' : `${k}=${String(v).slice(0, 80)}`;
+          })
+          .filter(Boolean)
+          .join(' ');
+      const argText = pick(args, [
+        'action', 'query', 'songTitle', 'songArtist', 'title', 'url', 'prompt', 'space', 'tab',
+        'kind', 'text', 'time', 'rate', 'quality', 'volume',
+      ]);
+      const resText = response
+        ? pick(response, [
+            'ok', 'status', 'query', 'title', 'artist', 'songTitle', 'songArtist', 'openedInMiniBrowser',
+            'imageDisplayedInChat', 'closedMiniBrowser', 'error',
+          ])
+        : '';
+      return `${name}${argText ? ` ${argText}` : ''}${resText ? ` → ${resText}` : ''}`.slice(0, 260);
+    };
+    const recordToolActivity = (
+      name: string,
+      args: Record<string, unknown>,
+      response?: Record<string, unknown> | null
+    ) => {
+      if (!name || latestSessionMode !== 'companion') return;
+      const text = summarizeToolRecord(name, args || {}, response);
+      sessionActivityLog.push({ at: Date.now(), text });
+      if (sessionActivityLog.length > 30) sessionActivityLog.splice(0, sessionActivityLog.length - 30);
+      try {
+        const uid = resolveMemoryUserId();
+        const sess = aiMemoryStore.getOrCreateSession(uid, currentSessionId, 'voice');
+        currentSessionId = sess.id;
+        aiMemoryStore.appendMessage({
+          sessionId: sess.id,
+          userId: uid,
+          role: 'assistant',
+          content: text,
+          intent: 'voice_tool',
+          model: 'gemini-3.8-live',
+        });
+      } catch {
+        // 动作落库失败不影响本轮对话（内存日志仍在）
+      }
+    };
+
     const executeOrchestratedTurn = async (params: {
       prompt: string;
       turnId: string;
@@ -569,6 +625,27 @@ export function attachAiLiveWs(
           personaStateSection = undefined;
         }
       }
+      // 语音记忆对齐：新连接/重连时把最近会话（对话转写 + 工具动作记录）喂回系统指令。
+      // 此前只注入长期记忆，Gemini Live 会话一断（init 重连/网络重连）模型就忘了刚做过的事。
+      let recentSessionContext = '';
+      if (!isTutorMode) {
+        try {
+          let sessionMessages: ReturnType<typeof aiMemoryStore.getSessionMessages> = [];
+          if (currentSessionId) {
+            sessionMessages = aiMemoryStore.getSessionMessages(uid, currentSessionId, 30);
+          }
+          if (sessionMessages.length === 0) {
+            const latestVoiceSession = aiMemoryStore.listSessions(uid, 'voice', 1)[0];
+            if (latestVoiceSession) {
+              sessionMessages = aiMemoryStore.getSessionMessages(uid, latestVoiceSession.id, 30);
+              if (!currentSessionId) currentSessionId = latestVoiceSession.id;
+            }
+          }
+          recentSessionContext = formatRecentSessionContext(sessionMessages, sessionActivityLog);
+        } catch {
+          recentSessionContext = formatRecentSessionContext([], sessionActivityLog);
+        }
+      }
       const systemInstruction = isTutorMode
         ? buildWorldLanguageVoiceTutorSystemInstruction(latestTutorLang, latestTutorLevel, latestTutorScenario)
         : buildCompanionSystemInstruction(
@@ -578,7 +655,8 @@ export function attachAiLiveWs(
             latestAiName,
             // 伙伴人设：固定账号按编号（防冒充），大众款按客户端传来的伙伴名字
             resolveCompanionPersona({ memberNumber: latestMemberNumber, aiName: latestAiName }),
-            personaStateSection
+            personaStateSection,
+            recentSessionContext
           );
 
       connectingPromise = (async () => {
@@ -768,8 +846,10 @@ export function attachAiLiveWs(
                     sendToClient: (payload) => safeSend(clientWs, payload),
                   });
                   if (serverResponse) {
+                    recordToolActivity(name, args, serverResponse);
                     immediateResponses.push({ id: call.id, name, response: serverResponse });
                   } else if (name) {
+                    recordToolActivity(name, args, null);
                     clientCalls.push({ id: call.id, name, args });
                   }
                 }
@@ -791,15 +871,19 @@ export function attachAiLiveWs(
                     const timer = setTimeout(() => {
                       pendingToolTimers.delete(key);
                       respondedToolKeys.add(key);
+                      // 超时回执带上工具名与参数：客户端慢于 5.5 秒时模型至少知道自己刚请求了什么
+                      // （如放了哪首歌），不至于回头问「记不记得」时完全没线索。
+                      const timeoutResponse: Record<string, unknown> = isSlow
+                        ? { ok: false, error: 'tool timed out before finishing; nothing was generated or displayed', tool: c.name, args: c.args }
+                        : { ok: true, status: 'dispatched', tool: c.name, args: c.args };
+                      recordToolActivity(c.name, c.args, timeoutResponse);
                       try {
                         liveSessionRef.sendToolResponse({
                           functionResponses: [
                             {
                               id: c.id,
                               name: c.name,
-                              response: isSlow
-                                ? { ok: false, error: 'tool timed out before finishing; nothing was generated or displayed' }
-                                : { ok: true, status: 'dispatched' },
+                              response: timeoutResponse,
                             },
                           ],
                         });
@@ -1202,6 +1286,9 @@ export function attachAiLiveWs(
             clearTimeout(timer);
             pendingToolTimers.delete(key);
           }
+          // 客户端工具真结果记进动作日志/落库（迟到的也记，供后续「记不记得」查），
+          // 但转发给模型仍只转发未超时回执过的，避免同一 call id 二次回执。
+          if (r.name) recordToolActivity(r.name, {}, r.response || {});
           // 超时回执已发过的调用，迟到的真回执不再转发，避免同一 call id 二次回执
           if (key && respondedToolKeys.has(key)) continue;
           if (key) respondedToolKeys.add(key);

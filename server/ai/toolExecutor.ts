@@ -183,9 +183,55 @@ const handlers: Record<string, VoiceToolHandler> = {
       limit: 8,
       includeCorePreferences: true,
     });
+    // 语音记忆对齐：召回同时查最近会话记录（含工具动作 voice_tool 行），
+    // 让「记不记得刚才放谁的歌/打开的视频/画的图」能从会话记录里答出来，
+    // 而不只是长期记忆。只查本用户自己的会话，不跨用户。
+    const recentActivity: Array<{ at: number; role: string; kind: string; content: string }> = [];
+    try {
+      const splitTokens = queryOrContent
+        .split(/[\s,，。？?！!、/]+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2);
+      // 中文没空格：再加二字组（bigram）做命中词，如「刚才放谁的歌」→「的歌」能命中「放一首周杰伦的歌」
+      const bigrams: string[] = [];
+      for (const t of splitTokens) {
+        for (let i = 0; i + 2 <= t.length; i += 1) bigrams.push(t.slice(i, i + 2));
+      }
+      const queryTokens = Array.from(new Set([...splitTokens, ...bigrams]));
+      const sessions = aiMemoryStore.listSessions(ctx.uid, undefined, 5);
+      const all: Array<{ at: number; role: string; kind: string; content: string }> = [];
+      for (const s of sessions) {
+        for (const m of aiMemoryStore.getSessionMessages(ctx.uid, s.id, 80)) {
+          all.push({
+            at: m.createdAt,
+            role: m.role,
+            kind: m.intent === 'voice_tool' ? 'tool_action' : 'message',
+            content: m.content.slice(0, 240),
+          });
+        }
+      }
+      all.sort((a, b) => a.at - b.at);
+      const matched = queryTokens.length
+        ? all.filter((r) => queryTokens.some((t) => r.content.includes(t)))
+        : [];
+      // 命中优先，并带上同期的工具动作记录（模型问「放谁的歌」时，动作行才是答案）；
+      // 没命中（或没给关键词）时回最近的工具动作 + 最近几条对话，保证模型有据可查。
+      const withActions = matched.length > 0
+        ? all.filter((r) => matched.includes(r) || r.kind === 'tool_action')
+        : all;
+      const picked = withActions.slice(-12);
+      recentActivity.push(...picked);
+    } catch {
+      // 会话记录查询失败不影响长期记忆召回
+    }
     return {
       ok: true,
       memories: memories.map((m) => ({ category: m.category, summary: m.summary })),
+      recentActivity,
+      note:
+        recentActivity.length > 0
+          ? 'recentActivity 是最近会话的真实记录（含你执行过的工具动作），回答记不记得类问题时以它为准；没有相关记录就如实说查不到，不要编造。'
+          : '最近会话里没有相关记录；如实告诉用户查不到，不要编造。',
     };
   },
 

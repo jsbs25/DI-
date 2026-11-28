@@ -28,7 +28,7 @@ import {
 import type { Language } from '../../types/index.ts';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
-import { getAiProfileKey } from '../../utils/aiProfile.ts';
+import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
@@ -1774,7 +1774,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     const audioClient = new AudioLiveClient();
     audioClientRef.current = audioClient;
 
-    const liveWsUrl = `${wsUrl('/ws/ai-live')}?profileKey=${encodeURIComponent(profileKeyRef.current)}`;
+    const liveWsUrl = appendAiMemoryTokenParam(`${wsUrl('/ws/ai-live')}?profileKey=${encodeURIComponent(profileKeyRef.current)}`);
     const ws = new WebSocket(liveWsUrl);
     wsRef.current = ws;
 

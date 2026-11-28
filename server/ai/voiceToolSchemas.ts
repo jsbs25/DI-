@@ -311,7 +311,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "recall_or_save_memory",
-    "description": "Explicitly recall stored user preferences/facts OR save an important durable fact/preference the user wants you to remember across sessions.",
+    "description": "Recall stored user preferences/facts AND recent conversation/tool actions (what you just did: songs played, videos opened, images generated) OR save an important durable fact/preference the user wants you to remember across sessions. When the user asks 记不记得/刚才/之前/上次 (do you remember / just now / last time), call this with action=\"recall\" BEFORE answering and use its recentActivity results.",
     "paramsSchema": {
       "type": "object",
       "properties": {

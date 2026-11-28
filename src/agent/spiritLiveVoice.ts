@@ -13,7 +13,7 @@
 
 import type { Language } from '../types/index.ts';
 import { wsUrl } from '../apiBase.ts';
-import { getAiProfileKey } from '../utils/aiProfile.ts';
+import { appendAiMemoryTokenParam, getAiProfileKey } from '../utils/aiProfile.ts';
 import { AudioLiveClient } from '../components/ai/audioLiveClient.ts';
 import { stopSteadyVoice, unlockSteadyVoiceAudio } from '../utils/steadyVoicePlayer.ts';
 import { uiStateManager } from './uiStateManager.ts';
@@ -92,7 +92,7 @@ class SpiritLiveVoiceController {
 
     let liveFailed = false;
     const profileKey = getAiProfileKey();
-    const liveWsUrl = `${wsUrl('/ws/ai-live')}?profileKey=${encodeURIComponent(profileKey)}`;
+    const liveWsUrl = appendAiMemoryTokenParam(`${wsUrl('/ws/ai-live')}?profileKey=${encodeURIComponent(profileKey)}`);
 
     try {
       const ws = new WebSocket(liveWsUrl);
