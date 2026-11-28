@@ -47,7 +47,7 @@ const getYouTubeEmbedUrl = (raw: string): string | null => {
       else if (u.pathname.startsWith('/shorts/') || u.pathname.startsWith('/embed/') || u.pathname.startsWith('/live/'))
         id = u.pathname.split('/')[2] || '';
     }
-    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&enablejsapi=1` : null;
+    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&playsinline=1&rel=0&enablejsapi=1` : null;
   } catch {
     return null;
   }
@@ -142,7 +142,7 @@ interface AiWorkspaceDockProps {
   activeFileName: string | null;
   fileRefreshTick: number;
   onSelectFile: (name: string | null) => void;
-  onAskAi: (prompt: string, mode?: 'general' | 'deep' | 'research' | 'code' | 'translate') => void;
+  onAskAi: (prompt: string, mode?: 'general' | 'deep' | 'research' | 'code' | 'translate', displayText?: string) => void;
   onFilesCountChange?: (count: number) => void;
 }
 
@@ -330,6 +330,55 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     } catch {}
   }, []);
 
+  // 把小浏览器正在干什么同步给聊天流里的小框（真实状态：搜什么/播什么/播到哪/暂停还是在播）
+  const dispatchBrowserActivity = useCallback(
+    (detail: Record<string, unknown>) => {
+      try {
+        window.dispatchEvent(new CustomEvent('eo-browser-activity', { detail }));
+      } catch {}
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (ytLoading && ytSearchQuery) {
+      dispatchBrowserActivity({ kind: 'yt-search', query: ytSearchQuery });
+    }
+  }, [ytLoading, ytSearchQuery, dispatchBrowserActivity]);
+
+  useEffect(() => {
+    if (!ytPlayingId) return;
+    const report = () => {
+      const st = ytPlayerStateRef.current;
+      const video = ytVideos.find((v) => v.id === ytPlayingId);
+      dispatchBrowserActivity({
+        kind: 'yt-video',
+        videoId: ytPlayingId,
+        title: video?.title || '',
+        thumb: video?.thumb || `https://i.ytimg.com/vi/${ytPlayingId}/mqdefault.jpg`,
+        playerState: st.playerState,
+        currentTime: Math.floor(st.currentTime || 0),
+        duration: Math.floor(st.duration || 0),
+        quality: st.playbackQuality || '',
+      });
+    };
+    report();
+    const timer = window.setInterval(report, 2000);
+    return () => window.clearInterval(timer);
+  }, [ytPlayingId, ytVideos, dispatchBrowserActivity]);
+
+  useEffect(() => {
+    if (browserUrl && !ytEmbedUrl && ytSearchQuery === null) {
+      dispatchBrowserActivity({ kind: 'page', url: browserUrl });
+    }
+    if (!browserUrl && !ytPlayingId) {
+      dispatchBrowserActivity({ kind: 'none' });
+    }
+  }, [browserUrl, ytEmbedUrl, ytSearchQuery, ytPlayingId, dispatchBrowserActivity]);
+
+  // 字幕模块加载确认（onApiChange）时间戳，供字幕开关回执核对
+  const ytCaptionsApiReadyAtRef = useRef(0);
+
   // 接收播放器回传状态（进度/时长/画质/可用清晰度），供操控回执核对
   useEffect(() => {
     const onYtMessage = (ev: MessageEvent) => {
@@ -340,7 +389,16 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       } catch {
         return;
       }
-      if (!payload || (payload.event !== 'infoDelivery' && payload.event !== 'initialDelivery')) return;
+      if (!payload) return;
+      if (payload.event === 'onPlaybackQualityChange' && typeof payload.info === 'string') {
+        ytPlayerStateRef.current.playbackQuality = payload.info;
+        return;
+      }
+      if (payload.event === 'onApiChange') {
+        ytCaptionsApiReadyAtRef.current = Date.now();
+        return;
+      }
+      if (payload.event !== 'infoDelivery' && payload.event !== 'initialDelivery') return;
       const info = payload.info || {};
       const st = ytPlayerStateRef.current;
       if (typeof info.currentTime === 'number') st.currentTime = info.currentTime;
@@ -413,21 +471,119 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         const rate = Number(d.rate) || 1;
         ack(requestId, ytCommand('setPlaybackRate', [rate]), `已设为 ${rate} 倍速`);
       } else if (action === 'set_quality') {
-        const levels = ytPlayerStateRef.current.availableQualityLevels;
-        const q = String(d.quality || 'auto') === 'max' ? levels[0] || 'hd2160' : String(d.quality || 'auto');
-        if (q !== 'auto' && levels.length > 0 && !levels.includes(q)) {
-          const max = YT_QUALITY_LABELS[levels[0]] || levels[0];
-          ack(requestId, false, `这个视频没有 ${YT_QUALITY_LABELS[q] || q}，最高只有 ${max}`);
-        } else {
-          const sent = ytCommand('setPlaybackQuality', [q]);
-          ack(
-            requestId,
-            sent,
-            sent
-              ? `已请求 ${YT_QUALITY_LABELS[q] || q}（播放器会按网络自动调，实际以画面为准）`
-              : '播放器没接住画质命令'
-          );
-        }
+        // YouTube 官方接口对画质只能「建议」不能强制（setPlaybackQuality 已过时、常被忽略）。
+        // 尽最大努力真切换：锁定画质范围 + 必要时原地 seek 触发重新缓冲，然后等播放器
+        // 回报实际画质核验；没真变就如实回报实际是几 P，绝不谎报已换/已锁定。
+        void (async () => {
+          const levels = ytPlayerStateRef.current.availableQualityLevels;
+          const q = String(d.quality || 'auto') === 'max' ? levels[0] || 'hd2160' : String(d.quality || 'auto');
+          const qLabel = YT_QUALITY_LABELS[q] || q;
+          if (q !== 'auto' && levels.length > 0 && !levels.includes(q)) {
+            const max = YT_QUALITY_LABELS[levels[0]] || levels[0];
+            ack(requestId, false, `这个视频没有 ${qLabel}，最高只有 ${max}`);
+            return;
+          }
+          const waitForQuality = async (target: string, timeoutMs: number): Promise<boolean> => {
+            const deadline = Date.now() + timeoutMs;
+            while (Date.now() < deadline) {
+              if (ytPlayerStateRef.current.playbackQuality === target) return true;
+              await new Promise((r) => window.setTimeout(r, 300));
+            }
+            return ytPlayerStateRef.current.playbackQuality === target;
+          };
+          let sent = false;
+          if (q === 'auto') {
+            sent = ytCommand('setPlaybackQuality', ['auto']);
+            ack(requestId, sent, sent ? '已切回自动画质（播放器按网络自己选）' : '播放器没接住画质命令');
+            return;
+          }
+          sent = ytCommand('setPlaybackQualityRange', [q, q]) || sent;
+          sent = ytCommand('setPlaybackQuality', [q]) || sent;
+          if (!sent) {
+            ack(requestId, false, '播放器没接住画质命令');
+            return;
+          }
+          let ok = await waitForQuality(q, 5000);
+          if (!ok) {
+            // 原地 seek 一次，逼播放器按新画质重新缓冲
+            ytCommand('seekTo', [Math.max(0, Math.floor(ytPlayerStateRef.current.currentTime)), true]);
+            ok = await waitForQuality(q, 5000);
+          }
+          const actual = ytPlayerStateRef.current.playbackQuality;
+          const actualLabel = YT_QUALITY_LABELS[actual] || actual || '未知';
+          if (ok) {
+            ack(requestId, true, `已换到 ${qLabel}（播放器回报当前画质 ${actualLabel}）`);
+          } else {
+            ack(
+              requestId,
+              false,
+              `已向播放器请求 ${qLabel}，但播放器当前实际画质还是 ${actualLabel}。YouTube 官方接口对画质只能建议、不能强制，播放器会按网络和设备自动选，网络够快时它会自己升上去；如实告诉用户现在实际是 ${actualLabel}，不许说已锁定或已换好。`
+            );
+          }
+        })();
+      } else if (action === 'captions_on' || action === 'captions_off') {
+        // 字幕开关：官方 captions 模块。开之前先查这个视频有没有字幕轨、有哪些语言，
+        // 没有就如实说没有字幕，不让用户自己去播放器里点。
+        void (async () => {
+          if (action === 'captions_off') {
+            const sentOff = ytCommand('unloadModule', ['captions']);
+            ack(requestId, sentOff, sentOff ? '字幕已关掉' : '播放器没接住关字幕命令');
+            return;
+          }
+          const embedId = ytEmbedUrl ? (ytEmbedUrl.match(/\/embed\/([^?]+)/) || [])[1] || '' : '';
+          const videoId = ytPlayingId || embedId;
+          const wantLang = String(d.language || '').trim().toLowerCase();
+          let tracks: Array<{ languageCode: string; name: string; kind?: string }> = [];
+          let trackLookupOk = false;
+          if (videoId) {
+            try {
+              const res = await fetch(apiUrl(`/api/browser/youtube-captions?v=${encodeURIComponent(videoId)}`));
+              const data = await res.json();
+              if (data?.success && Array.isArray(data.tracks)) {
+                tracks = data.tracks;
+                trackLookupOk = true;
+              }
+            } catch {}
+          }
+          if (trackLookupOk && tracks.length === 0) {
+            ack(requestId, false, '这个视频没有字幕轨，没法开字幕');
+            return;
+          }
+          const pick =
+            tracks.find((t) => wantLang && t.languageCode.toLowerCase().startsWith(wantLang)) ||
+            tracks.find((t) => t.languageCode.toLowerCase().startsWith('zh')) ||
+            tracks.find((t) => t.languageCode.toLowerCase().startsWith('en')) ||
+            tracks.find((t) => t.kind !== 'asr') ||
+            tracks[0];
+          const langCode = pick?.languageCode || (wantLang || 'en');
+          const langName = pick?.name || langCode;
+          const readyBefore = ytCaptionsApiReadyAtRef.current;
+          const sentLoad = ytCommand('loadModule', ['captions']);
+          if (!sentLoad) {
+            ack(requestId, false, '播放器没接住开字幕命令');
+            return;
+          }
+          await new Promise((r) => window.setTimeout(r, 500));
+          ytCommand('setOption', ['captions', 'track', { languageCode: langCode }]);
+          const deadline = Date.now() + 3000;
+          let confirmed = false;
+          while (Date.now() < deadline) {
+            if (ytCaptionsApiReadyAtRef.current > readyBefore) {
+              confirmed = true;
+              break;
+            }
+            await new Promise((r) => window.setTimeout(r, 250));
+          }
+          if (confirmed) {
+            ack(requestId, true, `字幕已打开（${langName}）`);
+          } else {
+            ack(
+              requestId,
+              false,
+              `已请求打开${langName}字幕，但播放器没回确认信号，没法保证字幕真显示了；如实告诉用户字幕可能没开成，不要说已经打开了。`
+            );
+          }
+        })();
       } else if (action === 'fullscreen') {
         const el: any = ytPlayerBoxRef.current || ytActiveIframe();
         try {
@@ -461,7 +617,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       window.removeEventListener('eo-browser-control', onBrowserControl as EventListener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ytVideos, ytPlayingId, ytActiveIframe, ytCommand]);
+  }, [ytVideos, ytPlayingId, ytActiveIframe, ytCommand, ytEmbedUrl]);
 
   const runYtSearch = useCallback(async (query: string) => {
     const q = query.trim();
@@ -696,6 +852,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const handleSummarizeCurrentPage = async () => {
     if (!browserUrl || readingPage) return;
     setReadingPage(true);
+    // 内部提炼指令只许内部传递：用户气泡和进度行只显示人话 displayText，
+    // 绝不把「深度提炼…正文摘录…」这类内部指令原文摆进聊天。
+    const displayText = isZh ? `帮我读一下这个页面：${browserUrl}` : `Read this page for me: ${browserUrl}`;
     try {
       const res = await fetch(apiUrl('/api/browser/fetch-preview'), {
         method: 'POST',
@@ -703,17 +862,36 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         body: JSON.stringify({ url: browserUrl }),
       });
       const data = await res.json().catch(() => null);
-      if (data?.success) {
-        const excerpt = String(data.content || data.description || '').replace(/\s+/g, ' ').slice(0, 2600);
+      const rawContent = String(data?.content || data?.description || '');
+      const unreadable =
+        !data?.success ||
+        data?.readable === false ||
+        /^No extractable text/i.test(rawContent.trim()) ||
+        rawContent.replace(/\s+/g, ' ').trim().length < 20;
+      if (!unreadable) {
+        const excerpt = rawContent.replace(/\s+/g, ' ').slice(0, 2600);
         const prompt = isZh
           ? `请帮我深度提炼这个网页的核心内容与可执行要点：\n标题：${data.title || browserUrl}\n网址：${browserUrl}\n正文摘录：${excerpt}`
           : `Summarize key insights and actionable takeaways from this webpage:\nTitle: ${data.title || browserUrl}\nURL: ${browserUrl}\nExcerpt: ${excerpt}`;
-        onAskAi(prompt, 'deep');
+        onAskAi(prompt, 'deep', isZh ? `帮我读一下这个页面：${data.title || browserUrl}` : displayText);
       } else {
-        onAskAi(isZh ? `帮我分析一下这个网页：${browserUrl}` : `Analyze this webpage: ${browserUrl}`, 'research');
+        // 读不到正文（如需要登录的面板页）：中文如实说明，不甩英文报错、不编造内容
+        onAskAi(
+          isZh
+            ? `我打开的这个页面读不到正文（可能需要登录才能看）：${browserUrl}。请如实告诉我这个页面需要登录/读不到内容，不要编造页面里的内容。`
+            : `This page could not be read (it may require login): ${browserUrl}. Honestly tell me it needs login / cannot be read, do not invent its contents.`,
+          'research',
+          displayText
+        );
       }
     } catch {
-      onAskAi(isZh ? `帮我分析一下这个网页：${browserUrl}` : `Analyze this webpage: ${browserUrl}`, 'research');
+      onAskAi(
+        isZh
+          ? `我打开的这个页面读不到正文（可能需要登录才能看）：${browserUrl}。请如实告诉我这个页面需要登录/读不到内容，不要编造页面里的内容。`
+          : `This page could not be read (it may require login): ${browserUrl}. Honestly tell me it needs login / cannot be read, do not invent its contents.`,
+        'research',
+        displayText
+      );
     } finally {
       setReadingPage(false);
     }
@@ -981,12 +1159,17 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                         key={ytPlayingId}
                         ref={ytSearchIframeRef}
                         title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
-                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&rel=0&enablejsapi=1`}
+                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&playsinline=1&rel=0&enablejsapi=1`}
                         className="aspect-video w-full bg-black"
                         sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                         allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                         allowFullScreen
-                        onLoad={() => ytHandshake(ytSearchIframeRef.current)}
+                        onLoad={() => {
+                          ytHandshake(ytSearchIframeRef.current);
+                          // 自动播被系统拦时再补一脚 playVideo；真播没播由播放器状态回报，
+                          // 聊天小框按真实状态显示（暂停就显示暂停，不谎报已播放）
+                          window.setTimeout(() => ytCommand('playVideo'), 600);
+                        }}
                       />
                       <div className="flex items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]">
                         <Play className="h-3 w-3 shrink-0 text-red-500" />
@@ -1093,9 +1276,16 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 {showBlankHint && !iframeLoading && (
                   <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/95 px-3 py-2 text-[11.5px] text-[var(--color-one-text)] shadow-lg backdrop-blur-sm">
                     <span className="min-w-0 truncate">
-                      {isZh ? '页面一直空白？这个网站可能不让嵌进来。' : 'Still blank? This site may block embedding.'}
+                      {isZh ? '页面没打开或一直空白？可能是网站限制或暂时故障（如 502），可以重试或让 AI 读。' : 'Page not loading? It may be blocked or temporarily down (e.g. 502). Retry or let AI read it.'}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setIframeReloadKey((k) => k + 1)}
+                        className="rounded-full border border-[var(--color-one-border)] px-3 py-1 font-semibold cursor-pointer"
+                      >
+                        {isZh ? '重新加载' : 'Reload'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => void handleSummarizeCurrentPage()}
@@ -1403,7 +1593,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           isZh
                             ? `请帮我优化或完善小电脑中的文件「${activeFileName}」，并返回改进后的完整内容（附带 [[CREATE_FILE:${activeFileName}]]...[[/CREATE_FILE]] 直接更新）：\n\`\`\`\n${editorContent.slice(0, 6000)}\n\`\`\``
                             : `Please improve workspace file "${activeFileName}" and save it back with [[CREATE_FILE:${activeFileName}]]...[[/CREATE_FILE]]:\n\`\`\`\n${editorContent.slice(0, 6000)}\n\`\`\``,
-                          'code'
+                          'code',
+                          isZh ? `帮我优化小电脑里的文件「${activeFileName}」` : `Improve my workspace file "${activeFileName}"`
                         );
                       }}
                       className="inline-flex items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
@@ -1601,7 +1792,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                         isZh
                           ? '请帮我做一个精美的交互式预算计算器单页 HTML 工具，并用 [[CREATE_FILE:budget-tool.html]]...[[/CREATE_FILE]] 直接存到我的小电脑里。'
                           : 'Build a clean interactive budget calculator HTML app and save it via [[CREATE_FILE:budget-tool.html]]...[[/CREATE_FILE]].',
-                        'code'
+                        'code',
+                        isZh ? '帮我做一个预算计算器小工具存到小电脑里' : 'Build me a budget calculator tool'
                       )
                     }
                     className="rounded-xl bg-[var(--color-one-accent-soft)] px-3 py-2 text-xs font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"

@@ -158,6 +158,12 @@ function normalizeUserBrowserInput(raw: string): { url?: string; query?: string 
         const q = u.searchParams.get('q') || u.searchParams.get('wd') || u.searchParams.get('query') || '';
         return q ? { query: q } : {};
       }
+      // YouTube 首页/无词搜索页不许当成「已打开」：没有主题就回小浏览器主页，
+      // 有主题走 results 搜索页自动搜+自动播第一个，不停在空搜索页让用户自己输入。
+      if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+        if (u.pathname === '/' || u.pathname === '') return {};
+        if (u.pathname === '/results' && !(u.searchParams.get('search_query') || '').trim()) return {};
+      }
     } catch {}
     return { url: clean };
   }
@@ -356,6 +362,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [browserSearching, setBrowserSearching] = useState(false);
   const [browserSearchQuery, setBrowserSearchQuery] = useState('');
   const [workPanel, setWorkPanel] = useState<WorkspaceActivityPanel | null>(null);
+  // 聊天流里的小浏览器小框：AI 干活时在聊天里能看见它在干什么，点一下才展开完整界面
+  const [browserActivity, setBrowserActivity] = useState<{
+    kind: string;
+    query?: string;
+    url?: string;
+    videoId?: string;
+    title?: string;
+    thumb?: string;
+    playerState?: number;
+    currentTime?: number;
+    duration?: number;
+    quality?: string;
+  } | null>(null);
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [fileRefreshTick, setFileRefreshTick] = useState(0);
   const [workspaceFileCount, setWorkspaceFileCount] = useState(0);
@@ -637,7 +656,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const navigateMiniBrowser = useCallback(async (rawInput: string, openDock = true) => {
     const parsed = normalizeUserBrowserInput(rawInput);
     if (openDock) {
-      setWorkspaceOpen(true);
+      // 呈现定版：AI 干活先在聊天流里出小框，不直接跳全屏界面；桌面宽屏才自动开侧栏，
+      // 手机上等用户点小框才展开（小浏览器本体保持挂载，搜索/播放照常进行）。
+      if (typeof window === 'undefined' || window.innerWidth >= 1024) {
+        setWorkspaceOpen(true);
+      }
       setWorkspaceTab('browser');
       (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
     }
@@ -719,10 +742,27 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       setWorkspaceOpen(false);
       setWorkspaceExpanded(false);
       setBrowserUrl('');
+      setBrowserActivity(null);
       (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
     };
     window.addEventListener('eo-close-browser', onClose as EventListener);
     return () => window.removeEventListener('eo-close-browser', onClose as EventListener);
+  }, []);
+
+  // 小浏览器活动同步 → 聊天流小框（真实状态，不谎报）
+  useEffect(() => {
+    const onActivity = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.kind === 'none') {
+        setBrowserActivity(null);
+        return;
+      }
+      if (typeof d.kind === 'string' && d.kind) {
+        setBrowserActivity((prev) => ({ ...(prev || {}), ...d }));
+      }
+    };
+    window.addEventListener('eo-browser-activity', onActivity as EventListener);
+    return () => window.removeEventListener('eo-browser-activity', onActivity as EventListener);
   }, []);
 
   const handleBrowserBack = useCallback(() => {
@@ -828,7 +868,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const handleSend = async (
     overrideText?: string,
     overrideMode?: AiCapabilityMode,
-    options?: { forceSpeak?: boolean }
+    options?: { forceSpeak?: boolean; displayText?: string }
   ): Promise<string> => {
     const textToSend = (overrideText ?? promptInput).trim();
     const imagesToSend = overrideText ? [] : attachedImages;
@@ -843,7 +883,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const userMsg: Message = {
       id: `user_${Date.now()}`,
       role: 'user',
-      content: textToSend || (isZh ? '[已发送图片]' : '[Image attached]'),
+      // 内部指令（如读页提炼全文）只许内部传递：气泡只显示人话 displayText
+      content: options?.displayText || textToSend || (isZh ? '[已发送图片]' : '[Image attached]'),
       images: imagesToSend.length > 0 ? imagesToSend : undefined,
       mode: activeMode,
       timestamp: nowTime,
@@ -858,21 +899,45 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     };
     const promptPrefix = modePrefixMap[activeMode];
 
+    // 看视频意图：「我想看伊斯兰的视频」→ 自己搜、自己选第一个直接播，
+    // 不停在 YouTube 空搜索页让用户自己输入点选。
+    const videoTopic = (() => {
+      if (!/(视频|youtube|油管|电影|电视剧|剧集)/i.test(textToSend)) return '';
+      if (!/(看|播放|放|找|搜|打开)/.test(textToSend)) return '';
+      const topic = textToSend
+        .replace(/^(帮我|请|麻烦|帮忙|我想|我要|想|要)?\s*(在|去)?\s*(youtube|油管)?\s*(上|里|里面)?\s*(找个|找一个|找|搜个|搜一下|搜|看个|看一个|看|播放|放个|放|打开)?\s*/i, '')
+        .replace(/(的)?(视频|电影|电视剧|剧集)(看看|看一下|吧|呀|啊)?\s*$/i, '')
+        .replace(/^(一下|一个|个|些)\s*/, '')
+        .trim();
+      return topic.length >= 2 ? topic.slice(0, 80) : '';
+    })();
     const looksLikeWebTask =
       activeMode === 'research' ||
+      Boolean(videoTopic) ||
       /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend);
     if (looksLikeWebTask) {
       const autoQuery = extractSearchQueryFromText(textToSend);
       setWorkPanel({
-        query: textToSend.slice(0, 80),
-        steps: [isZh ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…` : `Searching "${autoQuery.slice(0, 40)}" in the mini browser…`],
+        query: (options?.displayText || textToSend).slice(0, 80),
+        steps: [
+          videoTopic
+            ? isZh
+              ? `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
+              : `Finding a "${videoTopic}" video and playing it…`
+            : isZh
+              ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…`
+              : `Searching "${autoQuery.slice(0, 40)}" in the mini browser…`,
+        ],
         results: [],
         done: false,
       });
       // 不用等用户说「打开浏览器」：查资料类任务直接弹出小浏览器，在里面真实搜索、打开页面
       const urlInText = textToSend.match(/https?:\/\/[^\s"'<>，。]+/i)?.[0];
       autoSearchedQueryRef.current = autoQuery;
-      void navigateMiniBrowser(urlInText || autoQuery, true);
+      void navigateMiniBrowser(
+        urlInText || (videoTopic ? `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}` : autoQuery),
+        true
+      );
     }
 
     // 夫妻定制款打电话快速通道：打字说「给我老婆打电话/打视频」直接真拨号，
@@ -2569,6 +2634,59 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       <span className="truncate">{workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
                     </div>
                   )}
+                  {/* 聊天流小框：AI 用小浏览器干活时在这里能看见它在干什么，点一下才展开完整界面 */}
+                  {browserActivity && !workspaceOpen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWorkspaceTab('browser');
+                        setWorkspaceOpen(true);
+                      }}
+                      className="flex w-full max-w-[420px] items-center gap-3 rounded-2xl border border-black/[0.06] bg-white p-2.5 text-left shadow-[0_6px_22px_rgba(15,23,42,0.08)] transition active:scale-[0.99] cursor-pointer"
+                    >
+                      {browserActivity.kind === 'yt-video' && browserActivity.thumb ? (
+                        <img
+                          src={browserActivity.thumb}
+                          alt=""
+                          className="h-12 w-20 shrink-0 rounded-lg object-cover bg-black"
+                        />
+                      ) : (
+                        <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-[#111827] text-white">
+                          <Search className="h-5 w-5" />
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium text-[#111827]">
+                          {browserActivity.kind === 'yt-video'
+                            ? browserActivity.title || (isZh ? 'YouTube 视频' : 'YouTube video')
+                            : browserActivity.kind === 'yt-search'
+                              ? isZh
+                                ? `正在找「${browserActivity.query || ''}」的视频…`
+                                : `Finding "${browserActivity.query || ''}" videos…`
+                              : browserActivity.url || (isZh ? '小浏览器' : 'Mini browser')}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px] text-[#6b7280]">
+                          {browserActivity.kind === 'yt-video'
+                            ? browserActivity.playerState === 1
+                              ? isZh
+                                ? `正在播放 ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
+                                : 'Playing'
+                              : browserActivity.playerState === 2
+                                ? isZh
+                                  ? '已暂停'
+                                  : 'Paused'
+                                : isZh
+                                  ? '正在打开…'
+                                  : 'Opening…'
+                            : isZh
+                              ? '小浏览器工作中'
+                              : 'Mini browser working'}
+                          {' · '}
+                          {isZh ? '点开看完整画面' : 'Tap to open'}
+                        </span>
+                      </span>
+                    </button>
+                  )}
                   <div ref={chatEndRef} />
                 </div>
               )}
@@ -2698,9 +2816,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           </div>
         </section>
 
-        {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace (opens cleanly on demand) */}
-        {workspaceOpen && (
-          <div className={workspaceExpanded ? 'h-full w-full' : 'h-full w-full lg:w-[52%] xl:w-[54%]'}>
+        {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace.
+            呈现定版：AI 干活时先在聊天里出小框，点小框才展开；本体常驻挂载（收起时藏到 1px），
+            搜索/播放照常进行，不跳界面打断聊天。 */}
+        <div
+          className={
+            workspaceOpen
+              ? workspaceExpanded
+                ? 'h-full w-full'
+                : 'h-full w-full lg:w-[52%] xl:w-[54%]'
+              : 'pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0'
+          }
+          aria-hidden={!workspaceOpen}
+        >
             <AiWorkspaceDock
               isZh={isZh}
               activeTab={workspaceTab}
@@ -2710,6 +2838,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               onClose={() => {
                 setWorkspaceOpen(false);
                 setWorkspaceExpanded(false);
+                setBrowserUrl('');
+                setBrowserActivity(null);
                 (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
               }}
               browserUrl={browserUrl}
@@ -2727,17 +2857,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               activeFileName={activeFileName}
               fileRefreshTick={fileRefreshTick}
               onSelectFile={setActiveFileName}
-              onAskAi={(prompt, mode) => {
+              onAskAi={(prompt, mode, displayText) => {
                 if (typeof window !== 'undefined' && window.innerWidth < 1024) {
                   setWorkspaceOpen(false);
                 }
                 if (mode) setCapabilityMode(mode);
-                void handleSend(prompt, mode);
+                void handleSend(prompt, mode, { displayText });
               }}
               onFilesCountChange={setWorkspaceFileCount}
             />
-          </div>
-        )}
+        </div>
       </div>
 
       {showAdminConsole && (

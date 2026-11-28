@@ -22,7 +22,14 @@ export function sanitizeAiPlainReply(
     .replace(/\[\[CREATE_FILE:[^\]]*\]\][\s\S]*?\[\[\/CREATE_FILE\]\]\s*/gi, '')
     .replace(/\[\[CREATE_FILE:[\s\S]*$/i, '')
     .replace(/\[\[(?:EMO|EMOTION)(?::[a-z_-]*)?\]?\]?$/i, '')
-    .replace(/\[\[ACTION:[\s\S]*$/i, '');
+    .replace(/\[\[ACTION:[\s\S]*$/i, '')
+    // 语音模型内部控制标记（<no speech>、{pause}、[silence] 一类）绝不许显示/朗读：
+    // 完整标签、花括号/方括号标记、流式分片留下的孤儿残片、结尾未闭合标签一律剥掉。
+    .replace(/<\/?\s*(?:no[\s_-]?speech|speech|pause|silence|break|speak|prosody|emphasis|voice|audio|emotion|system|tool|function|thinking|reasoning|end[\s_-]?of[\s_-]?turn|turn)[^>]*>/gi, '')
+    .replace(/\{\s*(?:pause|silence|break|no[\s_-]?speech|speech|breath|laugh|sigh)[^}]*\}/gi, '')
+    .replace(/\[\s*(?:pause|silence|break|no[\s_-]?speech|speech|breath|laugh|sigh)\s*\]/gi, '')
+    .replace(/^\s*(?:no[\s_-]?speech|speech|pause|silence)\s*>\s*/i, '')
+    .replace(/<\/?[a-zA-Z][a-zA-Z ]{0,24}$/, '');
 
   const codeBlocks: string[] = [];
   if (preserveCodeBlocks) {

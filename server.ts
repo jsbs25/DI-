@@ -8216,6 +8216,62 @@ app.get('/api/browser/youtube-search', async (req, res) => {
   }
 });
 
+// 小浏览器字幕：查某个 YouTube 视频有没有字幕轨、有哪些语言（供 AI 开字幕前核对，
+// 没有字幕轨就如实说没有，不让用户自己去播放器里点）
+app.get('/api/browser/youtube-captions', async (req, res) => {
+  const v = typeof req.query.v === 'string' ? req.query.v.trim().slice(0, 40) : '';
+  if (!/^[\w-]{6,20}$/.test(v)) return res.json({ success: false, tracks: [], error: '视频编号不对' });
+  try {
+    const { response: upstream } = await safePublicFetch(
+      `https://www.youtube.com/watch?v=${encodeURIComponent(v)}&hl=zh-CN`,
+      {
+        timeoutMs: 15000,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          Cookie: 'CONSENT=YES+cb; SOCS=CAI',
+        },
+      }
+    );
+    const html = await upstream.text();
+    const marker = 'var ytInitialPlayerResponse = ';
+    const start = html.indexOf(marker);
+    if (start < 0) return res.json({ success: false, tracks: [], error: '字幕信息暂时查不到' });
+    let depth = 0;
+    let end = -1;
+    for (let i = start + marker.length; i < html.length; i += 1) {
+      const ch = html[i];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    if (end < 0) return res.json({ success: false, tracks: [], error: '字幕信息暂时查不到' });
+    const data = JSON.parse(html.slice(start + marker.length, end));
+    // 没有 captions 字段 = 这次没查到（YouTube 对部分请求不下发字幕信息），
+    // 不能误判成「视频没有字幕」；字段在但轨道为空才是真没有。
+    if (!data?.captions?.playerCaptionsTracklistRenderer) {
+      return res.json({ success: false, tracks: [], error: '字幕信息暂时查不到' });
+    }
+    const rawTracks =
+      data?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    const tracks = (Array.isArray(rawTracks) ? rawTracks : [])
+      .map((t: any) => ({
+        languageCode: String(t?.languageCode || ''),
+        name: String(t?.name?.simpleText || (t?.name?.runs || []).map((r: any) => r?.text || '').join('') || t?.languageCode || ''),
+        kind: String(t?.kind || ''),
+      }))
+      .filter((t: { languageCode: string }) => t.languageCode);
+    return res.json({ success: true, tracks });
+  } catch {
+    return res.json({ success: false, tracks: [], error: '字幕信息暂时查不到' });
+  }
+});
+
 // 夫妻定制款互相感知：固定账号客户端上报当前活动（仅 00001/00002 生效）
 // 上报响应顺带带回待送达的互叫/分享消息，对方伙伴会出声询问是否接受
 // 鉴权：必须登录且会话为固定账号，编号以会话为准（requireFixedMemberNumber）
@@ -9706,7 +9762,10 @@ app.post('/api/browser/fetch-preview', async (req, res) => {
 
   try {
     const extracted = await fetchAndExtract(safeUrl.toString());
-    res.json({ success: true, ...extracted, hostname: safeUrl.hostname });
+    // 读不到正文（如需登录的面板页）明确标 readable=false，前端据此中文如实说明，
+    // 不把英文 "No extractable text ..." 原样甩进聊天。
+    const readable = !/^No extractable text/i.test(String(extracted.content || '').trim());
+    res.json({ success: true, ...extracted, readable, hostname: safeUrl.hostname });
   } catch (err: any) {
     res.status(502).json({ success: false, error: err.message || 'Unable to fetch this URL' });
   }
