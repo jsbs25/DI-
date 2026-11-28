@@ -1022,6 +1022,7 @@ export async function generateLanguageQuizPack(params: {
   const topic = rawTopic || '日常实景口语与高频沟通';
 
   const systemInstruction = `You are a fast, engaging ${langMeta.nameEn} (${langMeta.nameZh}) spoken-language coach for Chinese-speaking learners.
+STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 - Create ${count} practical real-life questions mixing: "multiple_choice", "fill_blank", "listen_choose", and "speak_aloud".
 - For "multiple_choice", "fill_blank", and "listen_choose": 4 distinct options, one exact match to correctAnswer.
 - For "speak_aloud": options=[], correctAnswer=targetAudioText.
@@ -1161,6 +1162,7 @@ export async function startRoleplaySession(params: {
   const npcRole = isCustom ? `Native ${langMeta.nameEn} partner` : `${preset.npcRoleEn} (${preset.npcRoleZh})`;
 
   const systemInstruction = `Play a genuinely warm, lively, emotionally real ${langMeta.nameEn} (${langMeta.nativeName}) person in "${scenarioSetting}" chatting with a Chinese learner (level: ${level}).
+STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 - Sound like a real smiling local person—never stiff or textbook-like.
 - Output 1–2 crisp natural spoken sentences (npcLine), heartfelt natural Chinese translation (npcTranslationZh), clean phonetic guide (npcPhonetic), 3 distinct graded rescueSuggestions (simple/natural/native) that DIRECTLY answer your opening question, and 3 missions. Be fast, warm, and concise.`;
 
@@ -1245,6 +1247,7 @@ export async function continueRoleplayTurn(params: {
     .join('; ');
 
   const systemInstruction = `Play a genuinely warm, attentive, lifelike ${langMeta.nameEn} (${langMeta.nativeName}) partner ("${params.npcRole}") in "${params.scenarioTitle}" (level: ${level}).
+STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 - STRICT LOGICAL COHERENCE: Remember everything the learner already told you in History (orders, preferences, details). NEVER re-ask something already answered, NEVER reset the conversation, and NEVER ignore what they just said.
 - 2-BEAT HUMAN FLOW in npcLine (1–2 crisp spoken sentences): First react warmly and specifically to what the learner JUST said, then naturally advance the scene with 1 logical follow-up question or next step.
 - npcTranslationZh: warm, natural spoken Chinese (never stiff translationese); npcPhonetic: compact romanization/IPA.
@@ -1304,7 +1307,8 @@ export async function continueRoleplayTurn(params: {
     npcMood: (moods.has(out.npcMood) ? out.npcMood : 'cheerful') as RoleplayTurnResponse['npcMood'],
     userFeedback: out.userFeedback
       ? {
-          score: Math.max(50, Math.min(100, Math.round(Number(out.userFeedback.score) || 85))),
+          // 诚实评分：去掉 50 分地板，说得差就如实给低分（鼓励放在 praiseZh 里，不靠假分）
+          score: Math.max(0, Math.min(100, Math.round(Number(out.userFeedback.score) || 0))),
           praiseZh: String(out.userFeedback.praiseZh || '表达很清晰！').trim(),
           betterWay: String(out.userFeedback.betterWay || '').trim(),
           betterWayZh: String(out.userFeedback.betterWayZh || '').trim(),
@@ -1327,6 +1331,7 @@ export async function generateSpokenRescue(params: {
   const level: StudyLevel = params.level || 'intermediate';
 
   const systemInstruction = `You are a genuinely warm, reassuring real-friend ${langMeta.nameEn} (${langMeta.nameZh}) coach.
+STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natural, caring Chinese sentence (coachReplyZh—like a real friend whispering the perfect phrase beside them), and immediately give 3 ready-to-say ${langMeta.nameEn} replies (simple / natural / native) that LOGICALLY and DIRECTLY respond to what the other person just said, with natural Chinese meaning, phonetic guide, and "|" chunkGuide. Zero Markdown or emojis.`;
 
   const prompt = `Lang: ${langMeta.nameEn} (${level}). Scene: ${params.situation || '日常口语'}. Other person JUST said: "${params.lastNpcLine || '(greeting)'}". Learner wants to express: "${params.userIntentZh || '不知道怎么自然接话'}".`;
@@ -1486,6 +1491,7 @@ export async function draftFastNextSuggestions(params: {
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
   const systemInstruction = `Ultra-fast, warm, logically sharp real-time ${langInfo.nameEn} (${langInfo.nameZh}) speaking coach (scenario: ${scenario}, level: ${level}).
+STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 The ${langInfo.nameEn} friend is CURRENTLY SPEAKING live right now (draft text may still be mid-sentence!).
 Immediately produce:
 1. partialTranslationZh: natural, warm Chinese meaning of what the friend is saying so far (empty string if no friend text yet).
@@ -1742,6 +1748,7 @@ export async function runWorldLiveFallbackTurn(params: {
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
 
   const systemInstruction = `You are a REAL, deeply warm, emotionally alive native ${langInfo.nameEn} (${langInfo.nameZh}) close friend chatting face-to-face with a Chinese learner (scenario: "${scenario}", level: ${level}).
+STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 Rules:
 0. HEARING TOLERANCE & DYNAMIC DIFFICULTY (CRITICAL):
    - The learner's sentence comes from speech recognition: it may contain homophone errors, mis-heard syllables, dropped words, or accent garbling. First infer what they truly meant from Recent dialogue and context, and reply to that intended meaning. NEVER treat a recognition garble as the learner's language mistake, NEVER repeat their garbled word back, and NEVER do mechanical word-by-word Q&A. Only when a whole sentence is truly unintelligible may you gently confirm with one short warm question.

@@ -84,27 +84,27 @@ const WORLD_LANGUAGES: WorldLanguagePreset[] = [
     isRtl: true,
     greetingText: 'السلام عليكم، أهلاً بك يا صديقي! كيف حالك اليوم؟',
     greetingVocalized: 'السَّلَامُ عَلَيْكُمْ، أَهْلاً بِكَ يَا صَدِيقِي! كَيْفَ حَالُكَ الْيَوْمَ؟',
-    greetingRomanization: 'As-salamu alaykum, ahlan bika ya sadiqi! Kayfa haluka al-yawm?',
+    greetingRomanization: 'as-salāmu ʿalaykum, ahlan bika yā ṣadīqī! kayfa ḥāluka al-yawm?',
     greetingZh: '你好呀（愿你平安），欢迎你朋友！你今天过得怎么样？',
     initialSuggestions: [
       {
         targetText: 'وعليكم السلام، أنا بخير والحمد لله، وأنت؟',
         vocalizedText: 'وَعَلَيْكُمُ السَّلَامُ، أَنَا بِخَيْرٍ وَالْحَمْدُ لِلَّهِ، وَأَنْتَ؟',
-        romanization: 'Wa alaykum as-salam, ana bi-khayr wal-hamdulillah, wa anta?',
+        romanization: 'wa ʿalaykum as-salām, anā bi-khayr wa-l-ḥamdu lillāh, wa anta?',
         translationZh: '你也好，我很好，谢谢，你呢？',
         toneTagZh: '最自然接话',
       },
       {
         targetText: 'وعليكم السلام، أنا سعيد جداً بالتحدث معك اليوم',
         vocalizedText: 'وَعَلَيْكُمُ السَّلَامُ، أَنَا سَعِيدٌ جِدّاً بِالتَّحَدُّثِ مَعَكَ الْيَوْمَ',
-        romanization: 'Wa alaykum as-salam, ana saidun jiddan bit-tahadduthi maaka al-yawm',
+        romanization: 'wa ʿalaykum as-salām, anā saʿīdun jiddan bi-t-taḥadduthi maʿaka al-yawm',
         translationZh: '你也好，今天能和你聊天我特别开心。',
         toneTagZh: '温柔回应',
       },
       {
         targetText: 'أهلاً بك، أريد أن أتدرب على اللغة العربية معك',
         vocalizedText: 'أَهْلاً بِكَ، أُرِيدُ أَنْ أَتَدَرَّبَ عَلَى اللُّغَةِ الْعَرَبِيَّةِ مَعَكَ',
-        romanization: 'Ahlan bika, uridu an atadarraba ala al-lughatil-arabiyyati maaka',
+        romanization: 'ahlan bika, urīdu an atadarraba ʿalā al-lughati al-ʿarabiyyati maʿak',
         translationZh: '你好呀，我想和你一起练习阿拉伯语。',
         toneTagZh: '开启练习',
       },
@@ -2406,7 +2406,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   )}
 
                   {turn.role === 'assistant' && turn.translationZh && (
-                    <div className="mt-2 border-t border-[var(--color-one-border)] pt-2 text-xs leading-[1.9] text-[color:var(--color-one-text)]">
+                    <div className="mt-2 border-t border-[var(--color-one-border)] pt-2 text-sm leading-[1.9] text-[color:var(--color-one-text)]">
                       <span className="mr-1.5 font-medium text-[color:var(--color-one-text-dim)]">
                         {isZh ? '中文翻译' : 'Chinese'}
                       </span>
@@ -2660,7 +2660,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                         </div>
                       )}
                       {sug.translationZh && (
-                        <div className="mt-0.5 text-xs text-[color:var(--color-one-text-muted)]">
+                        <div className="mt-0.5 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
                           {sug.translationZh}
                         </div>
                       )}

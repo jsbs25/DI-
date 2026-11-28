@@ -50,6 +50,11 @@ export function createCompanionVisemeSource(
     }
     const expressive = getExpressiveSpeechPlayback();
     if (expressive && expressive.text) {
+      // 进度门控：音频还没真正开始（progress<0）或已播完（>1）时闭嘴，
+      // 不让时间轴在无声处驱动嘴动（与稳声路径电平门控同一目的）
+      if (expressive.progress < 0 || expressive.progress > 1) {
+        return { viseme: 'closed', openness: 0 };
+      }
       return visemeAtProgress(timelineFor(expressive.text), expressive.progress);
     }
     // ② 稳声频谱（文字没登记时）：逐音判元音
