@@ -5,13 +5,13 @@
 
 import {
   buildVisemeTimeline,
-  classifyVisemeFromSpectrum,
+  createSpectrumVisemeClassifier,
   spectrumFeaturesFromFreqData,
   visemeAtProgress,
   type VisemeState,
   type VisemeTimeline,
 } from './visemeMotion.ts';
-import { getSteadyVoiceFreqData, getSteadyVoicePlayback } from '../../utils/steadyVoicePlayer.ts';
+import { getSteadyVoiceFreqData, getSteadyVoiceLevel, getSteadyVoicePlayback } from '../../utils/steadyVoicePlayer.ts';
 import { getExpressiveSpeechPlayback } from '../../utils/expressiveSpeech.ts';
 
 type FreqData = { freqDb: Float32Array; sampleRate: number; level: number } | null;
@@ -32,11 +32,21 @@ export function createCompanionVisemeSource(
     }
     return cachedTimeline;
   };
+  // 频谱路径用带状态分类器：特征平滑 + 口型驻留 + 开合度自适应，
+  // 避免逐帧硬判定一帧一个口型乱跳（用户实测「嘴型还是不对」的来源之一）
+  const spectrumClassifier = createSpectrumVisemeClassifier();
   return () => {
     // ① 文字已知：稳声朗读 / expressive 朗读 → 逐字对口型
     const steady = getSteadyVoicePlayback();
     if (steady && steady.text) {
-      return visemeAtProgress(timelineFor(steady.text), steady.progress);
+      const st = visemeAtProgress(timelineFor(steady.text), steady.progress);
+      // 电平门控：口型形状按文字走，开合跟真实声音走——
+      // 音频里的停顿处嘴必须闭上（时间轴漂移时也不会无声张嘴），
+      // 弱音节开合自动变小，强音节张满，像真人一样。
+      const lvl = getSteadyVoiceLevel();
+      if (lvl <= 0.03) return { viseme: 'closed', openness: 0 };
+      const blend = 0.4 + 0.6 * Math.min(1, lvl / 0.45);
+      return { viseme: st.viseme, openness: st.openness * blend };
     }
     const expressive = getExpressiveSpeechPlayback();
     if (expressive && expressive.text) {
@@ -44,13 +54,13 @@ export function createCompanionVisemeSource(
     }
     // ② 稳声频谱（文字没登记时）：逐音判元音
     const sf = getSteadyVoiceFreqData();
-    if (sf && sf.level > 0.035) {
-      return classifyVisemeFromSpectrum(spectrumFeaturesFromFreqData(sf.freqDb, sf.sampleRate, sf.level));
+    if (sf && sf.level > 0.03) {
+      return spectrumClassifier(spectrumFeaturesFromFreqData(sf.freqDb, sf.sampleRate, sf.level));
     }
     // ③ 实时语音频谱：逐音判元音，无声闭嘴
     const lf = getLiveFreqData?.() ?? null;
     if (lf) {
-      return classifyVisemeFromSpectrum(spectrumFeaturesFromFreqData(lf.freqDb, lf.sampleRate, lf.level));
+      return spectrumClassifier(spectrumFeaturesFromFreqData(lf.freqDb, lf.sampleRate, lf.level));
     }
     return null;
   };

@@ -52,6 +52,8 @@ export class AudioLiveClient {
 
   private outputGain: GainNode | null = null;
   private outputAnalyser: AnalyserNode | null = null;
+  // 高分辨率频谱分析器（逐音口型用）：256 点 FFT 分不清共振峰，口型判定要用 1024 点
+  private outputFreqAnalyser: AnalyserNode | null = null;
   private activeSources = new Set<AudioBufferSourceNode>();
   private nextStartTime = 0;
 
@@ -88,9 +90,10 @@ export class AudioLiveClient {
 
   /** 输出频谱原始数据（供逐帧口型判定：按频谱区分元音口型）；没在播返回 null */
   public getOutputFreqData(): { freqDb: Float32Array; sampleRate: number; level: number } | null {
-    if (!this.outputAnalyser || !this.outputCtx || !this.isPlayingOutput()) return null;
-    const freqDb = new Float32Array(this.outputAnalyser.frequencyBinCount);
-    this.outputAnalyser.getFloatFrequencyData(freqDb);
+    const analyser = this.outputFreqAnalyser || this.outputAnalyser;
+    if (!analyser || !this.outputCtx || !this.isPlayingOutput()) return null;
+    const freqDb = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(freqDb);
     return { freqDb, sampleRate: this.outputCtx.sampleRate, level: this.getEnergies().output };
   }
 
@@ -133,9 +136,15 @@ export class AudioLiveClient {
       this.outputAnalyser = this.outputCtx.createAnalyser();
       this.outputAnalyser.fftSize = 256;
       this.outputAnalyser.smoothingTimeConstant = 0.35;
+      // 逐音口型频谱分析：1024 点 FFT 才分得清共振峰（F1/F2），串在电平
+      // 分析器之后（AnalyserNode 原样透传音频，不影响声音）
+      this.outputFreqAnalyser = this.outputCtx.createAnalyser();
+      this.outputFreqAnalyser.fftSize = 1024;
+      this.outputFreqAnalyser.smoothingTimeConstant = 0.5;
       this.outputGain.connect(compressor);
       compressor.connect(this.outputAnalyser);
-      this.outputAnalyser.connect(this.outputCtx.destination);
+      this.outputAnalyser.connect(this.outputFreqAnalyser);
+      this.outputFreqAnalyser.connect(this.outputCtx.destination);
       this.analyserData = new Uint8Array(this.outputAnalyser.frequencyBinCount);
       this.nextStartTime = this.outputCtx.currentTime;
     }
@@ -409,5 +418,6 @@ export class AudioLiveClient {
     }
     this.outputGain = null;
     this.outputAnalyser = null;
+    this.outputFreqAnalyser = null;
   }
 }

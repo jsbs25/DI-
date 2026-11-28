@@ -17,6 +17,9 @@ let sharedHighPass: BiquadFilterNode | null = null;
 let sharedCompressor: DynamicsCompressorNode | null = null;
 let sharedMasterGain: GainNode | null = null;
 let sharedAnalyser: AnalyserNode | null = null;
+// 高分辨率频谱分析器（逐音口型用）：256 点 FFT 分辨率太粗，分不清共振峰，
+// 口型判定要用 1024 点；时域电平仍走 256 点的 sharedAnalyser（响应快）。
+let sharedFreqAnalyser: AnalyserNode | null = null;
 
 let activeSource: AudioBufferSourceNode | null = null;
 let activeEnvelope: GainNode | null = null;
@@ -29,33 +32,45 @@ let pendingSpeechText = '';
 let activeSpeechText = '';
 let activeStartedAtCtx = 0;
 let activeDurationSec = 0;
+// 语音实际起止（秒）：TTS 音频头尾常有静音，按整段时长算进度会让口型
+// 一开始就超前、越走越偏；解码时扫出真正出声的区间，进度只在区间内走。
+let activeSpeechStartSec = 0;
+let activeSpeechEndSec = 0;
 
 /** 播放前登记这段语音的文字（紧接着调用 playNormalized* 时生效） */
 export function setSteadyVoiceText(text: string): void {
   pendingSpeechText = String(text || '');
 }
 
-/** 当前稳声播放的文字与进度（0~1）；没在播返回 null */
+/**
+ * 当前稳声播放的文字与进度；没在播返回 null。
+ * 进度按实际出声区间算（头尾静音已剔除）：还没出声时为负、播完后 ≥1，
+ * 口型层据此闭嘴，不会无声张嘴。
+ */
 export function getSteadyVoicePlayback(): { text: string; progress: number } | null {
   if (activeHtmlAudio && !activeHtmlAudio.paused && !activeHtmlAudio.ended) {
     const d = activeHtmlAudio.duration;
     if (d && Number.isFinite(d) && d > 0) {
-      return { text: activeSpeechText, progress: Math.min(1, activeHtmlAudio.currentTime / d) };
+      // HTMLAudio 兜底路径拿不到样本级起止，按经验值剔除头尾静音
+      const span = Math.max(0.05, d - 0.15);
+      return { text: activeSpeechText, progress: (activeHtmlAudio.currentTime - 0.1) / span };
     }
-    return { text: activeSpeechText, progress: 0 };
+    return { text: activeSpeechText, progress: -0.01 };
   }
   if (activeSource && sharedCtx && activeDurationSec > 0) {
     const elapsed = sharedCtx.currentTime - activeStartedAtCtx;
-    return { text: activeSpeechText, progress: Math.max(0, Math.min(1, elapsed / activeDurationSec)) };
+    const span = Math.max(0.05, activeSpeechEndSec - activeSpeechStartSec);
+    return { text: activeSpeechText, progress: (elapsed - activeSpeechStartSec) / span };
   }
   return null;
 }
 
 /** 当前稳声播放的频谱原始数据（供逐帧口型判定）；没在播返回 null */
 export function getSteadyVoiceFreqData(): { freqDb: Float32Array; sampleRate: number; level: number } | null {
-  if (!sharedAnalyser || !sharedCtx || sharedCtx.state !== 'running') return null;
-  const freqDb = new Float32Array(sharedAnalyser.frequencyBinCount);
-  sharedAnalyser.getFloatFrequencyData(freqDb);
+  const analyser = sharedFreqAnalyser || sharedAnalyser;
+  if (!analyser || !sharedCtx || sharedCtx.state !== 'running') return null;
+  const freqDb = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(freqDb);
   return { freqDb, sampleRate: sharedCtx.sampleRate, level: getSteadyVoiceLevel() };
 }
 
@@ -94,10 +109,17 @@ function ensureVoiceBus(): AudioContext | null {
     sharedAnalyser.fftSize = 256;
     sharedAnalyser.smoothingTimeConstant = 0.35;
 
+    // 逐音口型频谱分析：1024 点 FFT 才分得清共振峰（F1/F2），串在电平
+    // 分析器之后（AnalyserNode 原样透传音频，不影响声音）
+    sharedFreqAnalyser = sharedCtx.createAnalyser();
+    sharedFreqAnalyser.fftSize = 1024;
+    sharedFreqAnalyser.smoothingTimeConstant = 0.5;
+
     sharedHighPass.connect(sharedCompressor);
     sharedCompressor.connect(sharedMasterGain);
     sharedMasterGain.connect(sharedAnalyser);
-    sharedAnalyser.connect(sharedCtx.destination);
+    sharedAnalyser.connect(sharedFreqAnalyser);
+    sharedFreqAnalyser.connect(sharedCtx.destination);
   }
 
   return sharedCtx;
@@ -138,6 +160,8 @@ export function stopSteadyVoice(): void {
   activePlayToken += 1;
   activeSpeechText = '';
   activeDurationSec = 0;
+  activeSpeechStartSec = 0;
+  activeSpeechEndSec = 0;
 
   if (activeEnvelope && sharedCtx && sharedCtx.state === 'running') {
     try {
@@ -184,15 +208,21 @@ export function stopSteadyVoice(): void {
  * with soft-knee peak limiting so every voice source (Gemini WAV or fallback MP3)
  * plays at the exact same comfortable, unchanging volume.
  */
-function normalizeDecodedBufferInPlace(buffer: AudioBuffer): void {
+/**
+ * 归一化并扫出实际出声区间（首/末个高于静音门限的样本）。
+ * 返回出声起止秒数，供口型进度校准；扫不到返回 null（按整段算）。
+ */
+function normalizeDecodedBufferInPlace(buffer: AudioBuffer): { startSec: number; endSec: number } | null {
   const channels = buffer.numberOfChannels;
   const len = buffer.length;
-  if (len === 0 || channels === 0) return;
+  if (len === 0 || channels === 0) return null;
 
   // Measure active speech RMS (ignore silence frames below -42 dBFS ~ 0.008)
   let sumSq = 0;
   let activeCount = 0;
   let peak = 0;
+  let firstActive = -1;
+  let lastActive = -1;
 
   for (let c = 0; c < channels; c++) {
     const data = buffer.getChannelData(c);
@@ -203,11 +233,16 @@ function normalizeDecodedBufferInPlace(buffer: AudioBuffer): void {
       if (abs > 0.008) {
         sumSq += s * s;
         activeCount += 1;
+        if (firstActive < 0 || i < firstActive) firstActive = i;
+        if (i > lastActive) lastActive = i;
       }
     }
   }
 
-  if (activeCount < 64 || peak < 0.002) return;
+  if (activeCount < 64 || peak < 0.002) return null;
+  const bounds = firstActive >= 0 && lastActive > firstActive
+    ? { startSec: firstActive / buffer.sampleRate, endSec: (lastActive + 1) / buffer.sampleRate }
+    : null;
 
   const activeRms = Math.sqrt(sumSq / activeCount);
   // Target steady conversational RMS (~ -15.5 dBFS = 0.168)
@@ -233,6 +268,7 @@ function normalizeDecodedBufferInPlace(buffer: AudioBuffer): void {
       data[i] = v;
     }
   }
+  return bounds;
 }
 
 export function base64ToArrayBuffer(base64: string): ArrayBuffer {
@@ -267,7 +303,7 @@ export async function playNormalizedArrayBuffer(
       const decoded = await ctx.decodeAudioData(cloned);
       if (myToken !== activePlayToken || (shouldContinue && !shouldContinue())) return false;
 
-      normalizeDecodedBufferInPlace(decoded);
+      const speechBounds = normalizeDecodedBufferInPlace(decoded);
 
       return await new Promise<boolean>((resolve) => {
         if (myToken !== activePlayToken || (shouldContinue && !shouldContinue())) {
@@ -290,6 +326,8 @@ export async function playNormalizedArrayBuffer(
         pendingSpeechText = '';
         activeStartedAtCtx = ctx.currentTime;
         activeDurationSec = decoded.duration;
+        activeSpeechStartSec = speechBounds?.startSec ?? 0;
+        activeSpeechEndSec = speechBounds?.endSec ?? decoded.duration;
 
         let settled = false;
         const done = (ok: boolean) => {
@@ -300,6 +338,8 @@ export async function playNormalizedArrayBuffer(
             activeEnvelope = null;
             activeSpeechText = '';
             activeDurationSec = 0;
+            activeSpeechStartSec = 0;
+            activeSpeechEndSec = 0;
           }
           try {
             source.disconnect();

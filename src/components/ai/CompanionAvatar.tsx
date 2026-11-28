@@ -184,9 +184,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       // 闭嘴底图锚定不变，只有嘴部在变，其余像素稳住。
       const visemeCur: VisemeFrameWeights = { talkSmall: 0, talk: 0, talkWide: 0, talkRound: 0, talkFlat: 0 };
       const applyViseme = (target: VisemeFrameWeights, dt: number) => {
-        const k = 1 - Math.exp(-Math.max(1, Math.min(100, dt)) / 45);
+        // 开快收慢（像真人）：张嘴跟上音节起音（30ms），闭嘴稍缓（60ms），
+        // 避免口型比声音慢半拍、又不会在停顿处猛地合上显得机械
+        const step = Math.max(1, Math.min(100, dt));
+        const kUp = 1 - Math.exp(-step / 30);
+        const kDown = 1 - Math.exp(-step / 60);
         const mouth = 1 - blinkWeight;
         (Object.keys(visemeCur) as Array<keyof VisemeFrameWeights>).forEach((key) => {
+          const k = target[key] > visemeCur[key] ? kUp : kDown;
           visemeCur[key] += (target[key] - visemeCur[key]) * k;
           if (target[key] === 0 && visemeCur[key] < 0.01) visemeCur[key] = 0;
         });
