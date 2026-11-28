@@ -9,6 +9,7 @@
  */
 import type express from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { Readable } from 'node:stream';
 import {
   decodeHtmlBuffer,
   escapeHtml,
@@ -82,6 +83,7 @@ function buildBrowserHeaders(
   isSubresource: boolean,
   cookieHeader: string,
   postContentType: string,
+  rangeHeader = '',
 ): Record<string, string> {
   const isWiki = isWikimediaHost(target.hostname);
   const ua = isWiki ? WIKIMEDIA_UA : uaMode === 'mobile' ? MOBILE_SAFARI_UA : DESKTOP_CHROME_UA;
@@ -116,7 +118,49 @@ function buildBrowserHeaders(
 
   if (cookieHeader) headers.Cookie = cookieHeader;
   if (postContentType) headers['Content-Type'] = postContentType;
+  // 媒体分片请求（视频/音频拖动进度、断点续传）：把浏览器发来的 Range 原样转给上游
+  if (rangeHeader) headers.Range = rangeHeader;
   return headers;
+}
+
+// ---------------------------------------------------------------------------
+// 广告 / 跟踪脚本轻量拦截（学 Brave：只拦纯广告与统计脚本，保守清单，可按站关）
+// 只删除 <script src> 标签与拦截器里的动态脚本加载，不动页面自身业务脚本。
+// ---------------------------------------------------------------------------
+
+const AD_TRACKER_HOSTS = [
+  'doubleclick.net',
+  'googlesyndication.com',
+  'googleadservices.com',
+  'google-analytics.com',
+  'googletagmanager.com',
+  'connect.facebook.net',
+  'static.hotjar.com',
+  'script.hotjar.com',
+  'clarity.ms',
+  'bat.bing.com',
+  'analytics.twitter.com',
+  'ads.yahoo.com',
+  'amazon-adsystem.com',
+  'taboola.com',
+  'outbrain.com',
+  'criteo.com',
+  'scorecardresearch.com',
+  'quantserve.com',
+  'matomo.cloud',
+  'mc.yandex.ru',
+  'hm.baidu.com',
+  'cnzz.com',
+  'umeng.com',
+];
+
+export function isAdTrackerUrl(abs: string): boolean {
+  try {
+    const h = new URL(abs).hostname.toLowerCase();
+    return AD_TRACKER_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -475,12 +519,12 @@ async function tryBuildInteractiveReaderHtml(
   .btn:hover { background: #f3f4f6; }
   .btn.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
   .btn.primary:hover { background: #0369a1; }
-  main { max-width: 740px; margin: 0 auto; padding: 28px 22px 64px; }
+  main { max-width: 740px; margin: 0 auto; padding: 28px 22px 64px; font-size: 15px; }
   .domain { font-size: 12px; font-weight: 600; color: #0284c7; letter-spacing: 0.02em; margin-bottom: 6px; }
-  h1 { font-size: 24px; line-height: 1.35; margin: 0 0 10px; color: #0f172a; font-weight: 700; }
+  h1 { font-size: 1.6em; line-height: 1.35; margin: 0 0 10px; color: #0f172a; font-weight: 700; }
   .meta { font-size: 12px; color: #6b7280; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid #e5e7eb; word-break: break-all; }
-  h2 { font-size: 18px; line-height: 1.45; margin: 26px 0 10px; color: #0f172a; font-weight: 700; }
-  p { margin: 0 0 15px; font-size: 15px; color: #1f2937; word-break: break-word; }
+  h2 { font-size: 1.2em; line-height: 1.45; margin: 26px 0 10px; color: #0f172a; font-weight: 700; }
+  p { margin: 0 0 15px; font-size: 1em; color: #1f2937; word-break: break-word; }
   figure { margin: 16px 0 22px; }
   figure img { display: block; width: 100%; max-height: 420px; object-fit: cover; border-radius: 14px; border: 1px solid #e5e7eb; background: #f3f4f6; }
   .links { margin-top: 34px; padding-top: 20px; border-top: 1px solid #e5e7eb; }
@@ -497,6 +541,8 @@ async function tryBuildInteractiveReaderHtml(
       <span>${escapeHtml(autoTriggeredReason || '已自动净化排版并直达正文')}</span>
     </div>
     <div class="bar-actions">
+      <button class="btn" id="eo-reader-font-dec" type="button" title="字号减小">A-</button>
+      <button class="btn" id="eo-reader-font-inc" type="button" title="字号增大">A+</button>
       <a class="btn" href="${escapeHtml(liveHref)}" data-mode-switch="live">尝试原网页</a>
       <a class="btn" href="${escapeHtml(mobileHref)}">${uaMode === 'mobile' ? '切桌面版' : '切手机版'}</a>
       <button class="btn primary" id="eo-reader-ai" type="button">AI 总结要点</button>
@@ -521,6 +567,15 @@ async function tryBuildInteractiveReaderHtml(
       try { window.parent.postMessage({ type: 'one-ai-browser-read-request', url: target }, '*'); } catch (e) {}
     });
   }
+  var eoFontSize = 15;
+  function eoApplyFontSize() {
+    var main = document.querySelector('main');
+    if (main) main.style.fontSize = eoFontSize + 'px';
+  }
+  var decBtn = document.getElementById('eo-reader-font-dec');
+  var incBtn = document.getElementById('eo-reader-font-inc');
+  if (decBtn) decBtn.addEventListener('click', function () { eoFontSize = Math.max(12, eoFontSize - 1); eoApplyFontSize(); });
+  if (incBtn) incBtn.addEventListener('click', function () { eoFontSize = Math.min(24, eoFontSize + 1); eoApplyFontSize(); });
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[data-real-url]') : null;
     if (a) {
@@ -815,6 +870,13 @@ const INTERCEPTOR_SCRIPT = (
   }
 
   // 5. 动态属性 setter 拦截（JS 创建的 img/script/link/iframe/video/audio 自动走代理）
+  var EO_BLOCKED_HOSTS = ['doubleclick.net','googlesyndication.com','googleadservices.com','google-analytics.com','googletagmanager.com','connect.facebook.net','static.hotjar.com','script.hotjar.com','clarity.ms','bat.bing.com','analytics.twitter.com','ads.yahoo.com','amazon-adsystem.com','taboola.com','outbrain.com','criteo.com','scorecardresearch.com','quantserve.com','matomo.cloud','mc.yandex.ru','hm.baidu.com','cnzz.com','umeng.com'];
+  function eoIsBlocked(u) {
+    try {
+      var h = new URL(String(u), currentVirtualUrl).hostname.toLowerCase();
+      return EO_BLOCKED_HOSTS.some(function (d) { return h === d || h.endsWith('.' + d); });
+    } catch (e) { return false; }
+  }
   function patchProp(proto, prop) {
     try {
       var desc = Object.getOwnPropertyDescriptor(proto, prop);
@@ -824,6 +886,7 @@ const INTERCEPTOR_SCRIPT = (
         enumerable: desc.enumerable,
         get: desc.get,
         set: function (val) {
+          if (this.tagName === 'SCRIPT' && eoIsBlocked(val)) return desc.set.call(this, 'data:text/javascript,');
           var p = toProxy(val);
           return desc.set.call(this, p || val);
         }
@@ -903,6 +966,12 @@ const INTERCEPTOR_SCRIPT = (
     var real = isAlreadyProxied(href) ? extractOriginalUrl(href) : resolveAbs(href);
     if (real) {
       e.preventDefault();
+      // 下载类链接不往 iframe 里跳（会变空白页）：通知父浏览器走真下载
+      var isDownload = a.hasAttribute('download') || /\.(zip|rar|7z|tar|gz|pdf|docx?|xlsx?|pptx?|mp3|mp4|mkv|avi|mov|apk|exe|dmg|iso|epub)(\?|#|$)/i.test(real);
+      if (isDownload) {
+        try { window.parent.postMessage({ type: 'one-ai-browser-download', url: real, filename: a.getAttribute('download') || '' }, '*'); } catch (err) {}
+        return;
+      }
       navigateToReal(real);
     }
   }, true);
@@ -962,6 +1031,225 @@ const INTERCEPTOR_SCRIPT = (
     reportMeta();
   }
   window.addEventListener('load', reportMeta);
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      try { window.parent.postMessage({ type: 'one-ai-browser-ready', url: currentVirtualUrl, title: document.title || '' }, '*'); } catch (e) {}
+    }, 600);
+  });
+
+  // 9. 父浏览器 / AI 操控命令通道：滚动、页内查找、页面快照、点链接、填表单、提交、取正文、夜间模式。
+  // 每条命令都回执（one-ai-browser-cmd-result 带 requestId），父层没收到回执只许说「正在」，不许假报完成。
+  var eoFindMarks = [];
+  var eoFindIdx = -1;
+  var eoSnapLinks = [];
+  var eoSnapButtons = [];
+  var eoSnapInputs = [];
+  var eoSnapForms = [];
+
+  function eoReply(requestId, ok, note, data) {
+    try {
+      window.parent.postMessage({ type: 'one-ai-browser-cmd-result', requestId: requestId, ok: !!ok, note: note || '', data: data || null }, '*');
+    } catch (e) {}
+  }
+  function eoVisible(el) {
+    if (!el) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    var s = window.getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden';
+  }
+  function eoText(el) {
+    return String((el && (el.innerText || el.textContent)) || '').replace(/\s+/g, ' ').trim();
+  }
+  function eoClearFind() {
+    eoFindMarks.forEach(function (m) {
+      var parent = m.parentNode;
+      if (parent) { parent.replaceChild(document.createTextNode(m.textContent), m); parent.normalize(); }
+    });
+    eoFindMarks = [];
+    eoFindIdx = -1;
+  }
+  function eoGotoFind(i) {
+    if (!eoFindMarks.length) return;
+    eoFindIdx = ((i % eoFindMarks.length) + eoFindMarks.length) % eoFindMarks.length;
+    eoFindMarks.forEach(function (m, j) { m.style.background = j === eoFindIdx ? '#f59e0b' : '#fde68a'; });
+    try { eoFindMarks[eoFindIdx].scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+  }
+  function eoDoFind(text) {
+    eoClearFind();
+    var q = String(text || '').trim();
+    if (!q || !document.body) return 0;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        var p = node.parentNode;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        var tag = p.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'NOSCRIPT') return NodeFilter.FILTER_REJECT;
+        return node.nodeValue && node.nodeValue.toLowerCase().indexOf(q.toLowerCase()) >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      }
+    });
+    var nodes = [];
+    var n;
+    while ((n = walker.nextNode()) && nodes.length < 300) nodes.push(n);
+    nodes.forEach(function (node) {
+      var frag = document.createDocumentFragment();
+      var rest = node.nodeValue;
+      var lower = rest.toLowerCase();
+      var ql = q.toLowerCase();
+      var idx = lower.indexOf(ql);
+      while (idx >= 0) {
+        if (idx > 0) frag.appendChild(document.createTextNode(rest.slice(0, idx)));
+        var mark = document.createElement('mark');
+        mark.setAttribute('data-eo-find', '1');
+        mark.style.background = '#fde68a';
+        mark.style.color = '#111827';
+        mark.style.padding = '0 1px';
+        mark.textContent = rest.slice(idx, idx + q.length);
+        frag.appendChild(mark);
+        eoFindMarks.push(mark);
+        rest = rest.slice(idx + q.length);
+        lower = rest.toLowerCase();
+        idx = lower.indexOf(ql);
+      }
+      if (rest) frag.appendChild(document.createTextNode(rest));
+      node.parentNode.replaceChild(frag, node);
+    });
+    if (eoFindMarks.length > 0) { eoFindIdx = 0; eoGotoFind(0); }
+    return eoFindMarks.length;
+  }
+  function eoSnapshot() {
+    eoSnapLinks = []; eoSnapButtons = []; eoSnapInputs = []; eoSnapForms = [];
+    var headings = [];
+    document.querySelectorAll('h1,h2,h3').forEach(function (h) {
+      var t = eoText(h);
+      if (t && headings.length < 20) headings.push(t.slice(0, 120));
+    });
+    var links = [];
+    document.querySelectorAll('a[href]').forEach(function (a) {
+      if (links.length >= 40 || !eoVisible(a)) return;
+      var href = a.getAttribute('href') || '';
+      var real = isAlreadyProxied(href) ? extractOriginalUrl(href) : resolveAbs(href);
+      var t = eoText(a);
+      if (!real || !t) return;
+      eoSnapLinks.push(a);
+      links.push({ i: eoSnapLinks.length - 1, text: t.slice(0, 80), href: real });
+    });
+    var buttons = [];
+    document.querySelectorAll('button,[role="button"],input[type="submit"],input[type="button"]').forEach(function (b) {
+      if (buttons.length >= 20 || !eoVisible(b)) return;
+      var t = eoText(b) || b.value || b.getAttribute('aria-label') || '';
+      if (!t) return;
+      eoSnapButtons.push(b);
+      buttons.push({ i: eoSnapButtons.length - 1, text: String(t).slice(0, 60) });
+    });
+    var inputs = [];
+    document.querySelectorAll('input,textarea,select').forEach(function (el) {
+      if (inputs.length >= 20 || !eoVisible(el)) return;
+      var type = (el.getAttribute('type') || el.tagName.toLowerCase()).toLowerCase();
+      if (type === 'hidden' || type === 'submit' || type === 'button') return;
+      var label = '';
+      if (el.id) { var lab = document.querySelector('label[for="' + el.id + '"]'); if (lab) label = eoText(lab); }
+      if (!label) label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '';
+      eoSnapInputs.push(el);
+      inputs.push({ i: eoSnapInputs.length - 1, type: type, label: String(label).slice(0, 60), name: el.getAttribute('name') || '' });
+    });
+    document.querySelectorAll('form').forEach(function (f) { eoSnapForms.push(f); });
+    return { title: document.title || '', url: currentVirtualUrl, headings: headings, links: links, buttons: buttons, inputs: inputs, formCount: eoSnapForms.length };
+  }
+  function eoSetValue(el, value) {
+    try {
+      var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && desc.set) desc.set.call(el, value); else el.value = value;
+    } catch (e) { el.value = value; }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || d.type !== 'one-ai-browser-cmd') return;
+    var requestId = String(d.requestId || '');
+    var action = String(d.action || '');
+    try {
+      if (action === 'scroll') {
+        var dy = Number(d.dy) || 0;
+        if (d.to === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
+        else if (d.to === 'bottom') window.scrollTo({ top: document.body ? document.body.scrollHeight : 0, behavior: 'smooth' });
+        else window.scrollBy({ top: dy, behavior: 'smooth' });
+        eoReply(requestId, true, '已滚动页面', { scrollY: Math.round(window.scrollY || 0) });
+      } else if (action === 'find') {
+        var count = eoDoFind(d.text);
+        eoReply(requestId, count > 0, count > 0 ? '找到 ' + count + ' 处' : '页面里没找到这个词', { count: count });
+      } else if (action === 'findNext') {
+        eoGotoFind(eoFindIdx + 1);
+        eoReply(requestId, eoFindMarks.length > 0, eoFindMarks.length ? '第 ' + (eoFindIdx + 1) + ' / ' + eoFindMarks.length + ' 处' : '还没查找', { count: eoFindMarks.length, index: eoFindIdx });
+      } else if (action === 'findPrev') {
+        eoGotoFind(eoFindIdx - 1);
+        eoReply(requestId, eoFindMarks.length > 0, eoFindMarks.length ? '第 ' + (eoFindIdx + 1) + ' / ' + eoFindMarks.length + ' 处' : '还没查找', { count: eoFindMarks.length, index: eoFindIdx });
+      } else if (action === 'clearFind') {
+        eoClearFind();
+        eoReply(requestId, true, '已清除查找高亮', null);
+      } else if (action === 'snapshot') {
+        eoReply(requestId, true, '已读取页面结构', eoSnapshot());
+      } else if (action === 'click') {
+        var el = null;
+        if (d.kind === 'button') el = eoSnapButtons[Number(d.index)];
+        else if (d.kind === 'link') el = eoSnapLinks[Number(d.index)];
+        if (!el && d.text) {
+          var want = String(d.text).trim();
+          var all = Array.prototype.slice.call(document.querySelectorAll('a[href],button,[role="button"]'));
+          el = all.filter(function (x) { return eoVisible(x) && eoText(x).indexOf(want) >= 0; })[0] || null;
+        }
+        if (!el) { eoReply(requestId, false, '没找到要点的元素，先让我读一下页面结构', null); return; }
+        var clickLabel = eoText(el).slice(0, 40);
+        el.click();
+        eoReply(requestId, true, '已点击「' + clickLabel + '」', { text: clickLabel });
+      } else if (action === 'fill') {
+        var input = null;
+        if (d.index !== undefined && d.index !== null && d.index !== '') input = eoSnapInputs[Number(d.index)];
+        if (!input && (d.label || d.name)) {
+          var wantL = String(d.label || d.name || '').trim();
+          var inputsAll = Array.prototype.slice.call(document.querySelectorAll('input,textarea,select'));
+          input = inputsAll.filter(function (x) {
+            var lab = '';
+            if (x.id) { var l2 = document.querySelector('label[for="' + x.id + '"]'); if (l2) lab = eoText(l2); }
+            var hay = (lab + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('placeholder') || '') + ' ' + (x.getAttribute('name') || ''));
+            return hay.indexOf(wantL) >= 0;
+          })[0] || null;
+        }
+        if (!input) { eoReply(requestId, false, '没找到要填的输入框，先让我读一下页面结构', null); return; }
+        eoSetValue(input, String(d.value == null ? '' : d.value));
+        eoReply(requestId, true, '已填好输入框', { value: String(d.value == null ? '' : d.value).slice(0, 40) });
+      } else if (action === 'submit') {
+        var form = eoSnapForms[Number(d.index) || 0] || document.querySelector('form');
+        if (!form) { eoReply(requestId, false, '这个页面没有可提交的表单', null); return; }
+        if (form.requestSubmit) form.requestSubmit(); else form.submit();
+        eoReply(requestId, true, '已提交表单', null);
+      } else if (action === 'getText') {
+        var txt = String((document.body && document.body.innerText) || '').replace(/\n{3,}/g, '\n\n').slice(0, 6000);
+        eoReply(requestId, txt.length > 0, txt.length > 0 ? '已读取页面正文' : '页面正文为空', { text: txt, title: document.title || '', url: currentVirtualUrl });
+      } else if (action === 'dark') {
+        var styleId = 'eo-dark-style';
+        var existing = document.getElementById(styleId);
+        if (d.on) {
+          if (!existing) {
+            var st = document.createElement('style');
+            st.id = styleId;
+            st.textContent = 'html{filter:invert(0.92) hue-rotate(180deg);background:#111}img,video,canvas,svg{filter:invert(1) hue-rotate(180deg)}';
+            (document.head || document.documentElement).appendChild(st);
+          }
+          eoReply(requestId, true, '已开启夜间模式', null);
+        } else {
+          if (existing) existing.remove();
+          eoReply(requestId, true, '已关闭夜间模式', null);
+        }
+      } else {
+        eoReply(requestId, false, '这个浏览器动作我还不会', null);
+      }
+    } catch (err) {
+      eoReply(requestId, false, '操作没成功：' + String((err && err.message) || err).slice(0, 80), null);
+    }
+  });
 })();
 </script>`;
 
@@ -986,6 +1274,16 @@ export function rewriteProxiedHtml(
   out = out.replace(/\s+integrity=["'][^"']*["']/gi, '');
   out = out.replace(/\s+nonce=["'][^"']*["']/gi, '');
   out = out.replace(/\s+crossorigin(?:=["'][^"']*["'])?/gi, '');
+
+  // 广告/跟踪脚本拦截：整段删掉 src 命中保守清单的 <script> 标签（页面业务脚本不受影响）
+  out = out.replace(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>(?:[\s\S]*?<\/script>)?/gi, (m, src) => {
+    try {
+      const abs = new URL(String(src).trim(), base).toString();
+      return isAdTrackerUrl(abs) ? '' : m;
+    } catch {
+      return m;
+    }
+  });
 
   // target="_blank" / "_top" / "_parent" 统一留在当前浏览器视口
   out = out.replace(/\btarget=["']?(?:_blank|_top|_parent)["']?/gi, 'target="_self"');
@@ -1081,6 +1379,9 @@ const proxyPageCache = new Map<
   }
 >();
 const PROXY_CACHE_TTL_MS = 90 * 1000;
+// 缓存分层（学主流浏览器）：正文页短缓存保新鲜，静态资源长缓存保速度，immutable 资源最长
+const PROXY_CACHE_TTL_ASSET_MS = 10 * 60 * 1000;
+const PROXY_CACHE_TTL_IMMUTABLE_MS = 60 * 60 * 1000;
 const PROXY_CACHE_MAX = 120;
 const PROXY_MAX_HTML_BYTES = 8 * 1024 * 1024;
 const PROXY_MAX_ASSET_BYTES = 14 * 1024 * 1024;
@@ -1100,12 +1401,17 @@ function cacheSet(
   body: Buffer | string,
   contentType: string,
   extra?: { rawHtml?: string; rawCss?: string; finalUrl?: string; uaMode?: BrowserUaMode },
+  ttlMs: number = PROXY_CACHE_TTL_MS,
 ) {
   if (proxyPageCache.size >= PROXY_CACHE_MAX) {
     const oldest = proxyPageCache.keys().next().value;
     if (oldest !== undefined) proxyPageCache.delete(oldest);
   }
-  proxyPageCache.set(key, { body, contentType, expiresAt: Date.now() + PROXY_CACHE_TTL_MS, ...extra });
+  proxyPageCache.set(key, { body, contentType, expiresAt: Date.now() + ttlMs, ...extra });
+}
+
+function assetCacheTtl(upstreamCacheControl: string): number {
+  return /immutable/i.test(upstreamCacheControl) ? PROXY_CACHE_TTL_IMMUTABLE_MS : PROXY_CACHE_TTL_ASSET_MS;
 }
 
 function guessContentType(url: string, upstreamType: string): string {
@@ -1147,7 +1453,11 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
       res.setHeader('Content-Security-Policy', 'sandbox');
       return res.status(401).type('text/html; charset=utf-8').send(renderProxyLoginRequiredPage());
     }
-    const proxyToken = signProxyToken(user.sessionKey);
+    // 无痕标签：前端带 priv=<随机id> 时，Cookie 会话隔离到独立罐子（学 Chrome 无痕模式），
+    // 子资源 token 里签的也是隔离后的会话键，整页资源自动走同一隔离罐。
+    const privId = typeof req.query.priv === 'string' ? req.query.priv.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) : '';
+    const effectiveSessionKey = privId && !user.sessionKey.includes('::priv::') ? `${user.sessionKey}::priv::${privId}` : user.sessionKey;
+    const proxyToken = signProxyToken(effectiveSessionKey);
 
     const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     const parsedTarget = parseSafePublicUrlSync(target);
@@ -1172,7 +1482,8 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     const uaMode: BrowserUaMode = req.query.ua === 'mobile' ? 'mobile' : 'desktop';
     const requestedMode = req.query.mode === 'reader' ? 'reader' : 'live';
     const method = (req.method || 'GET').toUpperCase();
-    const sessionKey = user.sessionKey;
+    const sessionKey = effectiveSessionKey;
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
 
     // 显式要求「极速阅读模式」时直接返回杂志级交互阅读页
     if (method === 'GET' && requestedMode === 'reader') {
@@ -1193,7 +1504,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     const cookieHeader = cookieHeaderFor(sessionKey, target);
     const cacheKey = `${uaMode}|${target}`;
 
-    if (method === 'GET' && !cookieHeader) {
+    if (method === 'GET' && !cookieHeader && !rangeHeader) {
       const cached = cacheGet(cacheKey);
       if (cached) {
         res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
@@ -1209,33 +1520,28 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
       }
     }
 
-    // POST 表单转发
-    let postBody: string | undefined;
+    // POST 表单转发：urlencoded / multipart（含文件上传）走路由级 raw 解析原样转发；
+    // JSON 接口请求保持 JSON 转发，不再误转成表单编码（否则页面自己的 API 调用全坏）。
+    let postBody: string | Blob | undefined;
     let postContentType = '';
     if (method === 'POST') {
       const ct = String(req.headers['content-type'] || '');
-      if (ct.includes('multipart/form-data')) {
-        res.setHeader('Content-Security-Policy', 'sandbox');
-        return res
-          .status(400)
-          .type('text/html; charset=utf-8')
-          .send(
-            renderProxyErrorPage(
-              { kind: 'generic', title: '暂不支持直接上传文件表单', message: '带文件上传的表单请在外置浏览器提交，或直接发给 AI 协助处理。' },
-              target,
-              deps.proxyPath,
-              uaMode,
-            ),
-          );
-      }
-      if (req.body && typeof req.body === 'object') {
-        const params = new URLSearchParams();
-        for (const [k, v] of Object.entries(req.body as Record<string, unknown>)) {
-          if (Array.isArray(v)) v.forEach((item) => params.append(k, String(item)));
-          else if (v !== undefined && v !== null) params.append(k, String(v));
+      if (Buffer.isBuffer(req.body)) {
+        postBody = new Blob([Uint8Array.from(req.body)]);
+        postContentType = ct || 'application/octet-stream';
+      } else if (req.body && typeof req.body === 'object') {
+        if (ct.includes('application/json')) {
+          postBody = JSON.stringify(req.body);
+          postContentType = 'application/json';
+        } else {
+          const params = new URLSearchParams();
+          for (const [k, v] of Object.entries(req.body as Record<string, unknown>)) {
+            if (Array.isArray(v)) v.forEach((item) => params.append(k, String(item)));
+            else if (v !== undefined && v !== null) params.append(k, String(v));
+          }
+          postBody = params.toString();
+          postContentType = 'application/x-www-form-urlencoded';
         }
-        postBody = params.toString();
-        postContentType = 'application/x-www-form-urlencoded';
       } else if (typeof req.body === 'string') {
         postBody = req.body;
         postContentType = ct || 'application/x-www-form-urlencoded';
@@ -1249,7 +1555,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     let upstreamSetCookies: string[] = [];
     const doFetch = async (fetchUrl: string, modeUa: BrowserUaMode) => {
       const parsed = new URL(fetchUrl);
-      const headers = buildBrowserHeaders(parsed, modeUa, isLikelySubresource, cookieHeader, postContentType);
+      const headers = buildBrowserHeaders(parsed, modeUa, isLikelySubresource, cookieHeader, postContentType, method === 'GET' ? rangeHeader : '');
       return safePublicFetch(fetchUrl, {
         timeoutMs: 14000,
         maxRedirects: 8,
@@ -1371,18 +1677,55 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         const css = decodeHtmlBuffer(buf, ctype);
         const rewrittenCss = rewriteCssUrls(css, new URL(finalUrl), deps.proxyPath, proxyToken, effectiveUa);
         if (method === 'GET' && !cookieHeader && upstreamSetCookies.length === 0) {
-          cacheSet(cacheKey, rewrittenCss, 'text/css; charset=utf-8', { rawCss: css, finalUrl, uaMode: effectiveUa });
+          cacheSet(
+            cacheKey,
+            rewrittenCss,
+            'text/css; charset=utf-8',
+            { rawCss: css, finalUrl, uaMode: effectiveUa },
+            assetCacheTtl(upstream.headers.get('cache-control') || ''),
+          );
         }
         res.setHeader('Cache-Control', 'private, max-age=300');
         res.setHeader('Content-Type', 'text/css; charset=utf-8');
         return res.send(rewrittenCss);
       }
 
-      const buf = await readResponseBufferWithLimit(upstream, PROXY_MAX_ASSET_BYTES);
+      // 其余资源（图片/脚本/字体/媒体/下载文件）：
+      // - 小资源整包缓冲 + 长缓存（速度快）
+      // - 大文件 / 媒体分片（206）/ 附件下载：流式直通（学真浏览器：边下边播、可拖进度、真下载）
       const finalCtype = guessContentType(finalUrl, ctype);
-      if (method === 'GET' && !cookieHeader && upstreamSetCookies.length === 0) {
-        cacheSet(cacheKey, buf, finalCtype);
+      const disposition = upstream.headers.get('content-disposition') || '';
+      const upstreamLen = Number(upstream.headers.get('content-length') || 0);
+      const isAttachment = /attachment/i.test(disposition);
+      const shouldStream =
+        method === 'GET' &&
+        !!upstream.body &&
+        (status === 206 || isAttachment || (Number.isFinite(upstreamLen) && upstreamLen > 2 * 1024 * 1024));
+      if (shouldStream) {
+        res.status(status === 206 ? 206 : 200);
+        res.setHeader('Content-Type', finalCtype);
+        const passHeaders = ['content-length', 'content-range', 'accept-ranges', 'content-disposition', 'last-modified', 'etag'];
+        for (const h of passHeaders) {
+          const v = upstream.headers.get(h);
+          if (v) res.setHeader(h, v);
+        }
+        if (isAttachment) res.setHeader('Cache-Control', 'private, no-store');
+        else res.setHeader('Cache-Control', 'private, max-age=300');
+        const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+        nodeStream.on('error', () => {
+          try { res.destroy(); } catch {}
+        });
+        req.on('close', () => {
+          try { nodeStream.destroy(); } catch {}
+        });
+        return nodeStream.pipe(res);
       }
+
+      const buf = await readResponseBufferWithLimit(upstream, PROXY_MAX_ASSET_BYTES);
+      if (method === 'GET' && !cookieHeader && upstreamSetCookies.length === 0 && !rangeHeader) {
+        cacheSet(cacheKey, buf, finalCtype, undefined, assetCacheTtl(upstream.headers.get('cache-control') || ''));
+      }
+      if (disposition) res.setHeader('Content-Disposition', disposition);
       res.setHeader('Cache-Control', 'private, max-age=300');
       res.setHeader('Content-Type', finalCtype);
       return res.send(buf);

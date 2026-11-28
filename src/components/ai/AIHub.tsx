@@ -790,13 +790,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }, 30000);
       setBrowserUrl(nextUrl);
       setBrowserSearchQuery('');
-      setBrowserHistory((prev) => {
-        const sliced = browserHistoryIdx >= 0 ? prev.slice(0, browserHistoryIdx + 1) : [];
-        if (sliced[sliced.length - 1] === nextUrl) return sliced;
-        const next = [...sliced, nextUrl].slice(-25);
-        setBrowserHistoryIdx(next.length - 1);
-        return next;
-      });
+      // 无痕标签不记历史（Dock 在 window 上打标记，学 Chrome 无痕窗口不留痕）
+      const inPrivateTab = Boolean((window as unknown as { __eoBrowserPrivateTab?: boolean }).__eoBrowserPrivateTab);
+      if (!inPrivateTab) {
+        setBrowserHistory((prev) => {
+          const sliced = browserHistoryIdx >= 0 ? prev.slice(0, browserHistoryIdx + 1) : [];
+          if (sliced[sliced.length - 1] === nextUrl) return sliced;
+          const next = [...sliced, nextUrl].slice(-25);
+          setBrowserHistoryIdx(next.length - 1);
+          return next;
+        });
+      }
       return;
     }
     if (parsed.query) {
