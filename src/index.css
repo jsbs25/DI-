@@ -779,3 +779,6 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
 }
 
 
+
+/* 2026-11-29 deploy cache-bust: force new CSS asset hash to bypass poisoned empty-CSS cache */
+:root { --one-deploy-bust: 20261129; }
