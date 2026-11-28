@@ -91,6 +91,12 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'control_youtube',
 'control_browser',
 'close_browser',
+// 文字通道补齐（2026-11-28 全面审查）：注册表早已标 text 通道、前端执行器也都有，
+// 此前 agent 清单漏列，打字说「暂停/跳到20分钟/关字幕」模型调不到。确认门照旧。
+'control_youtube',
+'control_browser',
+'interact_with_page',
+'start_language_studio',
 'control_appearance',
 'generate_image',
 'make_video',

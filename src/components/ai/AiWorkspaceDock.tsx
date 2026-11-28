@@ -137,6 +137,8 @@ interface YtVideoItem {
   channel: string;
   platform?: 'youtube' | 'bilibili';
   embedUrl?: string;
+  // 服务端按标题等信号标的竖屏提示；客户端还会量封面实际比例兜底判定
+  vertical?: boolean;
 }
 
 // 顶级三层代理引擎（server/browserProxy.ts）已支持绝大多数站点原网页渲染 + 自动降级阅读模式，
@@ -590,6 +592,37 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   // 当前在播条目的平台（多平台小框：YouTube 走 JS API 全操控，B站走官方嵌入）
   const playingItem = ytVideos.find((v) => v.id === ytPlayingId) || null;
   const playingPlatform: 'youtube' | 'bilibili' = playingItem?.platform === 'bilibili' ? 'bilibili' : 'youtube';
+  // 竖屏判定按「正在播的这条视频本身」，不只看用户有没有说刷短视频：
+  // 普通搜索也可能搜出竖屏视频（如 B站转载的 shorts），框要跟着视频实际比例走，
+  // 竖屏就 9:16、横屏就 16:9，不留大黑边。信号：意图 shorts / 服务端 vertical 标记 /
+  // 标题带 shorts / 封面实测为竖图。
+  const [thumbVerticalById, setThumbVerticalById] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    let cancelled = false;
+    for (const v of ytVideos) {
+      if (!v.thumb) continue;
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled || img.naturalWidth <= 0) return;
+        const vertical = img.naturalHeight > img.naturalWidth * 1.05;
+        setThumbVerticalById((prev) =>
+          prev[v.id] === vertical ? prev : { ...prev, [v.id]: vertical }
+        );
+      };
+      img.src = v.thumb;
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [ytVideos]);
+  const isItemVertical = (v: YtVideoItem | null | undefined): boolean =>
+    Boolean(
+      videoSearchIntent?.shorts ||
+        v?.vertical ||
+        (v && /#shorts|#ytshort|竖屏/i.test(v.title)) ||
+        (v && thumbVerticalById[v.id])
+    );
+  const playingVertical = isItemVertical(playingItem);
   const playingPlatformRef = useRef<'youtube' | 'bilibili'>('youtube');
   playingPlatformRef.current = playingPlatform;
   // B站官方播放器没有状态回报通道：iframe 加载完成视为已起播（autoplay=1），如实按此回报
@@ -766,7 +799,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   useEffect(() => {
     if (ytLoading && ytSearchQuery) {
-      dispatchBrowserActivity({ kind: 'yt-search', query: ytSearchQuery });
+      dispatchBrowserActivity({
+        kind: 'yt-search',
+        query: ytSearchQuery,
+        shorts: Boolean(videoSearchIntentRef.current?.shorts),
+      });
     }
   }, [ytLoading, ytSearchQuery, dispatchBrowserActivity]);
 
@@ -781,6 +818,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         platform: isBili ? 'bilibili' : 'youtube',
         videoId: ytPlayingId,
         title: video?.title || '',
+        // 小框比例按正在播这条的实际竖/横走（竖屏视频即使不是「刷短视频」意图也要竖框）
+        shorts: isItemVertical(video),
         thumb: video?.thumb || (isBili ? '' : `https://i.ytimg.com/vi/${ytPlayingId}/mqdefault.jpg`),
         // B站无状态回报：加载完成=已起播（3 缓冲中→1 播放中），不编造进度/画质
         playerState: isBili ? (biliLoadedId === ytPlayingId ? 1 : 3) : st.playerState,
@@ -793,7 +832,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     report();
     const timer = window.setInterval(report, 2000);
     return () => window.clearInterval(timer);
-  }, [ytPlayingId, ytVideos, biliLoadedId, dispatchBrowserActivity]);
+  }, [ytPlayingId, ytVideos, biliLoadedId, thumbVerticalById, dispatchBrowserActivity]);
 
   // 直达视频链接（embed 路径）也同步给聊天小框：小框里直接显示正在播的真画面
   useEffect(() => {
@@ -807,6 +846,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         kind: 'yt-video',
         videoId,
         title: '',
+        shorts: /\/shorts\//.test(browserUrl || ''),
         thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
         playerState: st.playerState,
         currentTime: Math.floor(st.currentTime || 0),
@@ -1169,8 +1209,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ytVideos, ytPlayingId, ytActiveIframe, ytCommand, ytEmbedUrl]);
 
-  // 多平台视频搜索：按意图选平台（auto=中文 B站优先，其余 YouTube 优先；
-  // shorts=刷短视频，短的排前面）。条目全是官方嵌入，搜到就自动播第一个。
+  // 多平台视频搜索：明说平台按说的来；auto 由服务端按相关性在两边结果里选最对题的
+  // （不再一律 B站优先）；shorts=刷短视频，短的排前面。条目全是官方嵌入，搜到就自动播第一个。
   const videoSearchIntentRef = useRef<VideoSearchIntent | null>(null);
   videoSearchIntentRef.current = videoSearchIntent;
   const runYtSearch = useCallback(async (query: string) => {
@@ -2105,7 +2145,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           key={ytPlayingId}
                           title={playingItem?.title || 'Bilibili'}
                           src={playingItem?.embedUrl || ''}
-                          className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
+                          className={
+                            compact
+                              ? 'h-full w-full bg-black'
+                              : playingVertical
+                                ? 'mx-auto aspect-[9/16] h-[min(70vh,640px)] w-auto max-w-full bg-black'
+                                : 'aspect-video w-full bg-black'
+                          }
                           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                           allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                           allowFullScreen
@@ -2117,7 +2163,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           ref={ytSearchIframeRef}
                           title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
                           src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`}
-                          className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
+                          className={
+                            compact
+                              ? 'h-full w-full bg-black'
+                              : playingVertical
+                                ? 'mx-auto aspect-[9/16] h-[min(70vh,640px)] w-auto max-w-full bg-black'
+                                : 'aspect-video w-full bg-black'
+                          }
                           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                           allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                           allowFullScreen
