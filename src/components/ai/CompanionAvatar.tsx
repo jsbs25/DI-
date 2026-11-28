@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CompanionEdition } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
@@ -56,6 +56,15 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   mouthLevelSourceRef.current = mouthLevelSource;
   // 说话口型帧的 DOM 直控（每帧改 opacity，不走 React 状态，避免跳变与重渲染）
   const faceImgRefs = useRef(new Map<FaceFrame, HTMLImageElement>());
+  // 稳定 ref 回调（用户定版 2026-11-28：不许闪）：旧版内联 ref 每次渲染都
+  // 卸载/重挂，语音界面一重渲染就把说话口型 opacity 重置成闭嘴，rAF 下一帧
+  // 再写回——嘴部以渲染频率闪烁。稳定回调只在挂载/卸载时跑，不再重置。
+  const setFaceImgRef = useCallback((el: HTMLImageElement | null) => {
+    if (!el) return;
+    const key = el.dataset.face as FaceFrame;
+    faceImgRefs.current.set(key, el);
+    return () => { faceImgRefs.current.delete(key); };
+  }, []);
   // 头部小动作层（用户定版 2026-11-28）：空闲时头像可以像 Pip 一样稍微动一动——
   // 只动角色的头（小幅歪头/轻摆），框与容器本身不动、不跳、不闪。
   const headRef = useRef<HTMLSpanElement | null>(null);
@@ -97,6 +106,22 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
 
   const faceRef = useRef<FaceFrame>('neutral');
   faceRef.current = face;
+
+  // 说话开始瞬间先摆好初始透明度（绘制前执行）：说话时 style 里不再带
+  // opacity，React 会把旧 opacity 摘掉，十帧全不透明叠一帧（最上层是
+  // lookUp 帧）——每次开口闪一下整脸。layout 阶段先写好，杜绝这一帧。
+  useLayoutEffect(() => {
+    if (!speaking) return;
+    faceImgRefs.current.forEach((el, key) => {
+      el.style.opacity = key === 'neutral' ? '1' : '0';
+    });
+  }, [speaking]);
+
+  // 帧图预解码：opacity 为 0 的图浏览器可能没解码，第一次淡入时才解码会
+  // 白闪一帧；挂载后主动 decode，切换时直接可用。
+  useEffect(() => {
+    faceImgRefs.current.forEach((el) => { el.decode?.().catch(() => {}); });
+  }, [edition.id, layered]);
 
   // 分层表情状态机
   useEffect(() => {
@@ -249,6 +274,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const t0 = performance.now();
     const phaseA = Math.random() * Math.PI * 2;
     const phaseB = Math.random() * Math.PI * 2;
+    let lastRot = 0;
+    let lastTy = 0;
     const frame = (ts: number) => {
       if (!alive) return;
       const el = headRef.current;
@@ -259,7 +286,12 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         const amp = (deskMode ? 0 : speaking ? 0.45 : 1) * ramp;
         const rot = (Math.sin(t * 0.55 + phaseA) * 1.5 + Math.sin(t * 0.23 + phaseB) * 0.6) * amp;
         const ty = Math.sin(t * 0.42 + phaseB) * 0.7 * amp;
-        el.style.transform = `rotate(${rot.toFixed(3)}deg) translateY(${ty.toFixed(3)}%)`;
+        // 量化写入：变化太小时不重写 transform，避免缩放图每帧重采样发虚/闪
+        if (Math.abs(rot - lastRot) > 0.02 || Math.abs(ty - lastTy) > 0.02) {
+          lastRot = rot;
+          lastTy = ty;
+          el.style.transform = `rotate(${rot.toFixed(3)}deg) translateY(${ty.toFixed(3)}%)`;
+        }
       }
       raf = window.requestAnimationFrame(frame);
     };
@@ -386,13 +418,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             {(Object.keys(faceSrc) as FaceFrame[]).map((key) => (
               <img
                 key={key}
-                ref={(el) => {
-                  if (el) {
-                    faceImgRefs.current.set(key, el);
-                    // 说话中挂载时先摆好初始透明度，避免四帧全不透明叠一帧闪烁
-                    if (speakingRef.current) el.style.opacity = key === 'neutral' ? '1' : '0';
-                  } else faceImgRefs.current.delete(key);
-                }}
+                ref={setFaceImgRef}
+                data-face={key}
                 src={faceSrc[key]}
                 alt={key === 'neutral' ? edition.name : ''}
                 aria-hidden={key !== 'neutral'}
