@@ -89,6 +89,7 @@ import {
 } from '../../utils/voiceModeSettings.ts';
 import { uiStateManager, useAgentUiState } from '../../agent/uiStateManager.ts';
 import {
+  getSteadyVoiceLevel,
   playNormalizedArrayBuffer,
   playNormalizedBase64Audio,
   stopSteadyVoice,
@@ -3365,7 +3366,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} mouthLevel={voiceActive ? energySnapshot.output : undefined} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} />
                   </button>
                 ) : (
                   <button

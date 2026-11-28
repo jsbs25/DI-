@@ -89,14 +89,11 @@ export class AudioLiveClient {
   public getEnergies(): { input: number; output: number } {
     let output = 0;
     if (this.outputAnalyser && this.isPlayingOutput()) {
-      // 时域 RMS 对音节起伏最敏感，口型跟着一个字一个字走
-      const td = new Uint8Array(this.outputAnalyser.fftSize);
-      this.outputAnalyser.getByteTimeDomainData(td);
+      // 时域 RMS 对音节起伏最敏感，口型跟着一个字一个字走（浮点时域更平滑）
+      const td = new Float32Array(this.outputAnalyser.fftSize);
+      this.outputAnalyser.getFloatTimeDomainData(td);
       let sumSq = 0;
-      for (let i = 0; i < td.length; i++) {
-        const v = (td[i] - 128) / 128;
-        sumSq += v * v;
-      }
+      for (let i = 0; i < td.length; i++) sumSq += td[i] * td[i];
       const rms = Math.sqrt(sumSq / Math.max(1, td.length));
       output = Math.min(1, rms * 3.2);
     }
@@ -126,7 +123,8 @@ export class AudioLiveClient {
       compressor.release.value = 0.12;
 
       this.outputAnalyser = this.outputCtx.createAnalyser();
-      this.outputAnalyser.fftSize = 64;
+      this.outputAnalyser.fftSize = 256;
+      this.outputAnalyser.smoothingTimeConstant = 0.35;
       this.outputGain.connect(compressor);
       compressor.connect(this.outputAnalyser);
       this.outputAnalyser.connect(this.outputCtx.destination);

@@ -12,6 +12,7 @@ import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile
 import { loadAIConversationHistory, saveAIConversationHistory } from '../../utils/aiSessionHistory.ts';
 import { analyzeDialogueEmotion, buildExpressivePhrases } from '../../utils/emotionEngine.ts';
 import {
+  getSteadyVoiceLevel,
   playNormalizedArrayBuffer,
   playNormalizedBase64Audio,
   stopSteadyVoice,
@@ -374,6 +375,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     currentTime?: number;
     duration?: number;
     quality?: string;
+    muted?: boolean;
   } | null>(null);
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [fileRefreshTick, setFileRefreshTick] = useState(0);
@@ -1571,6 +1573,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     stopHubLiveVoice();
     // Unlock iOS WebAudio synchronously inside user click gesture
     unlockSteadyVoiceAudio();
+    // 零点击：点头像这一下手势顺带解锁小浏览器视频声音，之后全程不用再点
+    try {
+      window.dispatchEvent(new CustomEvent('eo-audio-unlock'));
+    } catch {}
     const audioClient = new AudioLiveClient();
     liveAudioRef.current = audioClient;
     void audioClient.ensureOutputReady().catch(() => {});
@@ -2086,6 +2092,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   return (
     <div
+      onPointerDown={() => {
+        // 任意一次触摸都顺带尝试解锁视频声音（系统只认手势，借用户本来就要点的那一下）
+        try {
+          window.dispatchEvent(new CustomEvent('eo-audio-unlock'));
+        } catch {}
+      }}
       className="flex h-full min-h-0 flex-col bg-[#ffffff] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[#111827]"
       style={{
         ['--color-one-bg' as string]: '#ffffff',
@@ -2309,6 +2321,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   }
                   behavior={isLoading || livePhase === 'thinking' || (workPanel && !workPanel.done) ? 'studying' : 'normal'}
                   mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
+                  mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                 />
               </div>
 
@@ -2669,7 +2682,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           {browserActivity.kind === 'yt-video'
                             ? browserActivity.playerState === 1
                               ? isZh
-                                ? `正在播放 ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
+                                ? `${browserActivity.muted ? '静音播放中' : '正在播放'} ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
                                 : 'Playing'
                               : browserActivity.playerState === 2
                                 ? isZh
