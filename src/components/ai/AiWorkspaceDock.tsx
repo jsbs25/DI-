@@ -53,6 +53,57 @@ const getYouTubeEmbedUrl = (raw: string): string | null => {
   }
 };
 
+// B站视频链接走官方嵌入播放器（player.bilibili.com），站内真播，不跳新窗口
+const getBilibiliEmbedUrl = (raw: string): string | null => {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^www\.|^m\./, '');
+    if (host !== 'bilibili.com') return null;
+    const m = u.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/);
+    if (m) return `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(m[1])}&page=1&high_quality=1&as_wide=1&danmaku=0&autoplay=1`;
+    const av = u.pathname.match(/\/video\/av(\d+)/i);
+    if (av) return `https://player.bilibili.com/player.html?aid=${encodeURIComponent(av[1])}&page=1&high_quality=1&as_wide=1&danmaku=0&autoplay=1`;
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+// 多平台视频搜索意图（用户定版 2026-11-28：小框不只 YouTube，看视频可弹 B站，
+// 刷短视频走 Shorts/B站）：从入口 URL 读出关键词+平台偏好+是否短视频，
+// 搜索统一走 /api/browser/video-search（官方嵌入条目），结果在小框里真播。
+interface VideoSearchIntent {
+  query: string;
+  platform: 'auto' | 'youtube' | 'bilibili';
+  shorts: boolean;
+}
+
+const getVideoSearchIntent = (raw: string): VideoSearchIntent | null => {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^www\.|^m\./, '');
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      if (u.pathname !== '/results' && u.pathname !== '/' && u.pathname !== '') return null;
+      const p = (u.searchParams.get('eo_platform') || '').toLowerCase();
+      return {
+        query: u.searchParams.get('search_query') || '',
+        platform: p === 'bilibili' || p === 'youtube' ? p : 'auto',
+        shorts: u.searchParams.get('eo_shorts') === '1',
+      };
+    }
+    if (host === 'search.bilibili.com' || (host === 'bilibili.com' && u.pathname.startsWith('/search'))) {
+      return {
+        query: u.searchParams.get('keyword') || u.searchParams.get('q') || '',
+        platform: 'bilibili',
+        shorts: u.searchParams.get('eo_shorts') === '1',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 // YouTube 非视频页（首页/搜索页）：在小浏览器里做成原生搜索+列表，点视频直接在里面播，不跳出
 const getYouTubeSearchQuery = (raw: string): string | null => {
   try {
@@ -73,6 +124,8 @@ interface YtVideoItem {
   thumb: string;
   duration: string;
   channel: string;
+  platform?: 'youtube' | 'bilibili';
+  embedUrl?: string;
 }
 
 const BLOCKED_EMBED_HOSTS = [
@@ -296,8 +349,12 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
   const ytEmbedUrlRef = useRef<string | null>(null);
   ytEmbedUrlRef.current = ytEmbedUrl;
-  const ytSearchQuery = browserUrl && !ytEmbedUrl ? getYouTubeSearchQuery(browserUrl) : null;
-  const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && ytSearchQuery === null && isBlockedEmbedHost(browserUrl));
+  const biliEmbedUrl = browserUrl && !ytEmbedUrl ? getBilibiliEmbedUrl(browserUrl) : null;
+  const biliEmbedUrlRef = useRef<string | null>(null);
+  biliEmbedUrlRef.current = biliEmbedUrl;
+  const videoSearchIntent = browserUrl && !ytEmbedUrl && !biliEmbedUrl ? getVideoSearchIntent(browserUrl) : null;
+  const ytSearchQuery = videoSearchIntent ? videoSearchIntent.query : null;
+  const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && !biliEmbedUrl && ytSearchQuery === null && isBlockedEmbedHost(browserUrl));
   // 被嵌限制挡住时自动切 AI 读页（就在这里看），不等用户点按钮；每个地址只自动触发一次
   // （声明已上移到加载兜底 effect 之前，这里保留说明）
 
@@ -311,6 +368,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const [ytPlayingId, setYtPlayingId] = useState('');
   const ytPlayingIdRef = useRef('');
   ytPlayingIdRef.current = ytPlayingId;
+  // 当前在播条目的平台（多平台小框：YouTube 走 JS API 全操控，B站走官方嵌入）
+  const playingItem = ytVideos.find((v) => v.id === ytPlayingId) || null;
+  const playingPlatform: 'youtube' | 'bilibili' = playingItem?.platform === 'bilibili' ? 'bilibili' : 'youtube';
+  const playingPlatformRef = useRef<'youtube' | 'bilibili'>('youtube');
+  playingPlatformRef.current = playingPlatform;
+  // B站官方播放器没有状态回报通道：iframe 加载完成视为已起播（autoplay=1），如实按此回报
+  const [biliLoadedId, setBiliLoadedId] = useState('');
 
   // ── YouTube 播放全操控（AI 一句话操控，用户不用动手） ──
   // 播放器走官方嵌入 + enablejsapi，用 postMessage 下命令；播放器回传的
@@ -492,22 +556,25 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     const report = () => {
       const st = ytPlayerStateRef.current;
       const video = ytVideos.find((v) => v.id === ytPlayingId);
+      const isBili = video?.platform === 'bilibili';
       dispatchBrowserActivity({
         kind: 'yt-video',
+        platform: isBili ? 'bilibili' : 'youtube',
         videoId: ytPlayingId,
         title: video?.title || '',
-        thumb: video?.thumb || `https://i.ytimg.com/vi/${ytPlayingId}/mqdefault.jpg`,
-        playerState: st.playerState,
-        currentTime: Math.floor(st.currentTime || 0),
-        duration: Math.floor(st.duration || 0),
-        quality: st.playbackQuality || '',
-        muted: st.muted,
+        thumb: video?.thumb || (isBili ? '' : `https://i.ytimg.com/vi/${ytPlayingId}/mqdefault.jpg`),
+        // B站无状态回报：加载完成=已起播（3 缓冲中→1 播放中），不编造进度/画质
+        playerState: isBili ? (biliLoadedId === ytPlayingId ? 1 : 3) : st.playerState,
+        currentTime: isBili ? 0 : Math.floor(st.currentTime || 0),
+        duration: isBili ? 0 : Math.floor(st.duration || 0),
+        quality: isBili ? '' : st.playbackQuality || '',
+        muted: isBili ? false : st.muted,
       });
     };
     report();
     const timer = window.setInterval(report, 2000);
     return () => window.clearInterval(timer);
-  }, [ytPlayingId, ytVideos, dispatchBrowserActivity]);
+  }, [ytPlayingId, ytVideos, biliLoadedId, dispatchBrowserActivity]);
 
   // 直达视频链接（embed 路径）也同步给聊天小框：小框里直接显示正在播的真画面
   useEffect(() => {
@@ -534,14 +601,36 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     return () => window.clearInterval(timer);
   }, [ytEmbedUrl, dispatchBrowserActivity]);
 
+  // 直达 B站视频链接也同步给聊天小框（官方嵌入真播）
   useEffect(() => {
-    if (browserUrl && !ytEmbedUrl && ytSearchQuery === null) {
+    if (!biliEmbedUrl) return;
+    const report = () => {
+      dispatchBrowserActivity({
+        kind: 'yt-video',
+        platform: 'bilibili',
+        videoId: '',
+        title: '',
+        thumb: '',
+        playerState: biliLoadedId === biliEmbedUrl ? 1 : 3,
+        currentTime: 0,
+        duration: 0,
+        quality: '',
+        muted: false,
+      });
+    };
+    report();
+    const timer = window.setInterval(report, 2000);
+    return () => window.clearInterval(timer);
+  }, [biliEmbedUrl, biliLoadedId, dispatchBrowserActivity]);
+
+  useEffect(() => {
+    if (browserUrl && !ytEmbedUrl && !biliEmbedUrl && ytSearchQuery === null) {
       dispatchBrowserActivity({ kind: 'page', url: browserUrl });
     }
     if (!browserUrl && !ytPlayingId) {
       dispatchBrowserActivity({ kind: 'none' });
     }
-  }, [browserUrl, ytEmbedUrl, ytSearchQuery, ytPlayingId, dispatchBrowserActivity]);
+  }, [browserUrl, ytEmbedUrl, biliEmbedUrl, ytSearchQuery, ytPlayingId, dispatchBrowserActivity]);
 
   // 关浏览器（browserUrl 清空）时一并清掉播放状态，免得 2 秒回报把聊天小框又顶回来
   useEffect(() => {
@@ -664,6 +753,34 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         } else {
           ack(requestId, false, '现在不是搜索播放模式，没有下一个可换');
         }
+        return;
+      }
+      // B站官方播放器没有远程操控接口：换一个/关闭能真做（换条目/关小浏览器），
+      // 暂停/倍速/跳转/画质/字幕没法远程下命令，如实回执，不许假装执行了。
+      const biliActive = playingPlatformRef.current === 'bilibili' || Boolean(biliEmbedUrlRef.current);
+      if (biliActive && action !== 'next') {
+        if (action === 'fullscreen') {
+          const el: any = ytPlayerBoxRef.current;
+          try {
+            if (el?.requestFullscreen) {
+              void el.requestFullscreen();
+              ack(requestId, true, '已请求全屏');
+            } else if (el?.webkitRequestFullscreen) {
+              el.webkitRequestFullscreen();
+              ack(requestId, true, '已请求全屏');
+            } else {
+              ack(requestId, false, '这台设备不让程序直接全屏，点一下播放器右下角的全屏按钮就行');
+            }
+          } catch {
+            ack(requestId, false, '全屏被系统拦住了，点一下播放器右下角的全屏按钮就行');
+          }
+          return;
+        }
+        ack(
+          requestId,
+          false,
+          '现在播的是 B站视频，B站官方播放器不让我远程暂停/倍速/跳转，点一下画面就能停；要换一个或者关掉我能直接做'
+        );
         return;
       }
       if (!hasPlayer) {
@@ -832,18 +949,30 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ytVideos, ytPlayingId, ytActiveIframe, ytCommand, ytEmbedUrl]);
 
+  // 多平台视频搜索：按意图选平台（auto=中文 B站优先，其余 YouTube 优先；
+  // shorts=刷短视频，短的排前面）。条目全是官方嵌入，搜到就自动播第一个。
+  const videoSearchIntentRef = useRef<VideoSearchIntent | null>(null);
+  videoSearchIntentRef.current = videoSearchIntent;
   const runYtSearch = useCallback(async (query: string) => {
     const q = query.trim();
     if (!q) return;
     ytSearchedRef.current = q;
     setYtLoading(true);
     setYtError('');
+    const intent = videoSearchIntentRef.current;
+    const platform = intent?.platform || 'auto';
+    const shorts = intent?.shorts ? '1' : '0';
     try {
-      const res = await fetch(apiUrl(`/api/browser/youtube-search?q=${encodeURIComponent(q)}`));
+      const res = await fetch(
+        apiUrl(`/api/browser/video-search?q=${encodeURIComponent(q)}&platform=${platform}&shorts=${shorts}`)
+      );
       const data = await res.json();
       if (ytSearchedRef.current !== q) return;
       if (data?.success && Array.isArray(data.videos) && data.videos.length > 0) {
-        const vids = data.videos as YtVideoItem[];
+        const vids = (data.videos as YtVideoItem[]).map((v) => ({
+          ...v,
+          platform: v.platform === 'bilibili' ? ('bilibili' as const) : ('youtube' as const),
+        }));
         setYtVideos(vids);
         setYtPlayingId(vids[0].id);
       } else {
@@ -1405,10 +1534,32 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </div>
                   )}
                 </>
+              ) : biliEmbedUrl ? (
+                <>
+                  <iframe
+                    key={`${biliEmbedUrl}_${iframeReloadKey}`}
+                    title={browserUrl}
+                    src={biliEmbedUrl}
+                    className="h-full w-full bg-black"
+                    sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                    allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                    onLoad={() => {
+                      setIframeLoading(false);
+                      setBiliLoadedId(biliEmbedUrl);
+                    }}
+                  />
+                  {iframeLoading && (
+                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
+                      <WorkingDots className="text-[#0284c7]" />
+                      <span className="truncate">{isZh ? '正在打开视频…' : 'Opening video…'}</span>
+                    </div>
+                  )}
+                </>
               ) : ytSearchQuery !== null ? (
                 <div className="flex h-full flex-col">
                   <div className={`${compact ? 'hidden' : 'flex'} items-center gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5`}>
-                    <span className="shrink-0 rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">YouTube</span>
+                    <span className="shrink-0 rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{videoSearchIntent?.platform === 'bilibili' ? 'B站' : videoSearchIntent?.shorts ? (isZh ? '短视频' : 'Shorts') : isZh ? '视频' : 'Video'}</span>
                     <input
                       value={ytInput}
                       onChange={(e) => setYtInput(e.target.value)}
@@ -1429,26 +1580,39 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   </div>
                   {ytPlayingId && !ytLoading && (
                     <div className={compact ? 'h-full bg-black' : 'shrink-0 bg-black'} ref={ytPlayerBoxRef}>
-                      <iframe
-                        key={ytPlayingId}
-                        ref={ytSearchIframeRef}
-                        title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
-                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`}
-                        className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
-                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-                        allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
-                        allowFullScreen
-                        onLoad={() => {
-                          ytHandshake(ytSearchIframeRef.current);
-                          // 先静音播（有声自动播会被系统拦），播起来后状态回报处自动开声；
-                          // 这一脚没接住还有自动播看门狗周期性补发，不会停在封面。
-                          // 真播没播由播放器状态回报，聊天小框按真实状态显示，不谎报已播放。
-                          window.setTimeout(() => {
-                            ytCommand('mute');
-                            ytCommand('playVideo');
-                          }, 600);
-                        }}
-                      />
+                      {playingPlatform === 'bilibili' ? (
+                        <iframe
+                          key={ytPlayingId}
+                          title={playingItem?.title || 'Bilibili'}
+                          src={playingItem?.embedUrl || ''}
+                          className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
+                          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                          allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                          allowFullScreen
+                          onLoad={() => setBiliLoadedId(ytPlayingId)}
+                        />
+                      ) : (
+                        <iframe
+                          key={ytPlayingId}
+                          ref={ytSearchIframeRef}
+                          title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
+                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`}
+                          className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
+                          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                          allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                          allowFullScreen
+                          onLoad={() => {
+                            ytHandshake(ytSearchIframeRef.current);
+                            // 先静音播（有声自动播会被系统拦），播起来后状态回报处自动开声；
+                            // 这一脚没接住还有自动播看门狗周期性补发，不会停在封面。
+                            // 真播没播由播放器状态回报，聊天小框按真实状态显示，不谎报已播放。
+                            window.setTimeout(() => {
+                              ytCommand('mute');
+                              ytCommand('playVideo');
+                            }, 600);
+                          }}
+                        />
+                      )}
                       <div className={`${compact ? 'hidden' : 'flex'} items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]`}>
                         <Play className="h-3 w-3 shrink-0 text-red-500" />
                         <span className="truncate">
@@ -1461,14 +1625,14 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   {compact && !ytPlayingId && (
                     <div className="flex min-h-0 flex-1 items-center justify-center gap-2 bg-black p-4 text-xs text-white/80">
                       <WorkingDots className="text-red-500" />
-                      <span>{ytLoading ? (isZh ? '正在 YouTube 里找，找到了马上播…' : 'Searching YouTube…') : (isZh ? '正在打开视频…' : 'Opening video…')}</span>
+                      <span>{ytLoading ? (isZh ? '正在找视频，找到了马上播…' : 'Finding a video…') : (isZh ? '正在打开视频…' : 'Opening video…')}</span>
                     </div>
                   )}
                   <div className={`${compact ? 'hidden' : ''} min-h-0 flex-1 overflow-y-auto p-3`}>
                     {ytLoading ? (
                       <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--color-one-text-muted)]">
                         <WorkingDots className="text-red-500" />
-                        <span>{isZh ? '正在 YouTube 里找，找到了马上播…' : 'Searching YouTube…'}</span>
+                        <span>{isZh ? '正在找视频，找到了马上播…' : 'Finding a video…'}</span>
                       </div>
                     ) : ytVideos.length > 0 ? (
                       <div className="grid grid-cols-2 gap-3">
@@ -1481,6 +1645,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           >
                             <span className="relative block overflow-hidden rounded-xl bg-black">
                               <img src={v.thumb} alt="" className="aspect-video w-full object-cover transition group-hover:scale-105" loading="lazy" />
+                              <span className={`absolute left-1 top-1 rounded px-1 py-px text-[10px] font-bold text-white ${v.platform === 'bilibili' ? 'bg-sky-500' : 'bg-red-600'}`}>
+                                {v.platform === 'bilibili' ? 'B站' : 'YouTube'}
+                              </span>
                               {v.duration && (
                                 <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 py-px text-[10px] font-medium text-white">{v.duration}</span>
                               )}

@@ -8199,6 +8199,150 @@ app.get('/api/browser/youtube-search', async (req, res) => {
   }
 });
 
+// 小浏览器多平台视频搜索（用户定版 2026-11-28：AI 中心聊天小框不只 YouTube，
+// 看视频可弹 B站，刷短视频走 Shorts/B站）：统一返回官方嵌入可播的条目，
+// platform=auto 时中文查询 B站优先、其余 YouTube 优先；只走官方嵌入，不接聚合源。
+const parseVideoDurationSeconds = (text: string): number => {
+  const parts = String(text || '').trim().split(':').map((p) => Number(p));
+  if (!parts.length || parts.some((n) => !Number.isFinite(n))) return Number.MAX_SAFE_INTEGER;
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+};
+
+const searchYouTubeVideosForBrowser = async (
+  q: string
+): Promise<Array<{ id: string; title: string; thumb: string; duration: string; channel: string }>> => {
+  const { response: upstream } = await safePublicFetch(
+    `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=zh-CN`,
+    {
+      timeoutMs: 15000,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        Cookie: 'CONSENT=YES+cb.20240101-01-p0.en+FX+1; SOCS=CAESEwgDEgk2NzM0NjU5NjkaAmVuIAEaBgiA_LyaBg',
+      },
+    }
+  );
+  const html = await upstream.text();
+  const marker = 'var ytInitialData = ';
+  const start = html.indexOf(marker);
+  if (start < 0) return [];
+  let depth = 0;
+  let end = -1;
+  for (let i = start + marker.length; i < html.length; i += 1) {
+    const ch = html[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        end = i + 1;
+        break;
+      }
+    }
+  }
+  if (end < 0) return [];
+  const data = JSON.parse(html.slice(start + marker.length, end));
+  const videos: Array<{ id: string; title: string; thumb: string; duration: string; channel: string }> = [];
+  const seen = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object' || videos.length >= 24) return;
+    const obj = node as Record<string, unknown>;
+    const vr = obj.videoRenderer as Record<string, unknown> | undefined;
+    if (vr && typeof vr.videoId === 'string' && !seen.has(vr.videoId)) {
+      seen.add(vr.videoId);
+      const titleRuns = (vr.title as { runs?: Array<{ text?: string }> } | undefined)?.runs || [];
+      const thumbs = (vr.thumbnail as { thumbnails?: Array<{ url?: string }> } | undefined)?.thumbnails || [];
+      const ownerRuns = (vr.ownerText as { runs?: Array<{ text?: string }> } | undefined)?.runs || [];
+      videos.push({
+        id: vr.videoId,
+        title: titleRuns.map((r) => r.text || '').join('') || '视频',
+        thumb: thumbs.length ? String(thumbs[thumbs.length - 1].url || '') : `https://i.ytimg.com/vi/${vr.videoId}/mqdefault.jpg`,
+        duration: String((vr.lengthText as { simpleText?: string } | undefined)?.simpleText || ''),
+        channel: ownerRuns.map((r) => r.text || '').join(''),
+      });
+    }
+    for (const v of Object.values(obj)) walk(v);
+  };
+  walk(data);
+  return videos;
+};
+
+app.get('/api/browser/video-search', async (req, res) => {
+  if (!requireBrowserUserJson(req, res)) return;
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+  if (!q) return res.json({ success: true, videos: [] });
+  const platformRaw = typeof req.query.platform === 'string' ? req.query.platform.toLowerCase() : 'auto';
+  const shorts = req.query.shorts === '1';
+  const cjkCount = (q.match(/[\u4e00-\u9fff]/g) || []).length;
+  const preferBilibili =
+    platformRaw === 'bilibili' || (platformRaw !== 'youtube' && cjkCount >= Math.max(2, q.length / 3));
+  type BrowserVideoItem = {
+    platform: 'youtube' | 'bilibili';
+    id: string;
+    title: string;
+    thumb: string;
+    duration: string;
+    channel: string;
+    embedUrl: string;
+  };
+  const ytItems: BrowserVideoItem[] = [];
+  const biliItems: BrowserVideoItem[] = [];
+  const jobs: Array<Promise<void>> = [];
+  if (platformRaw !== 'bilibili') {
+    jobs.push(
+      (async () => {
+        try {
+          const found = await searchYouTubeVideosForBrowser(shorts ? `${q} shorts` : q);
+          for (const v of found) {
+            ytItems.push({
+              platform: 'youtube',
+              id: v.id,
+              title: v.title,
+              thumb: v.thumb,
+              duration: v.duration,
+              channel: v.channel,
+              embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`,
+            });
+          }
+        } catch {}
+      })()
+    );
+  }
+  if (platformRaw !== 'youtube') {
+    jobs.push(
+      (async () => {
+        try {
+          const found = await searchBilibiliVideos(q, 16);
+          for (const b of found) {
+            if (!b.bvid) continue;
+            biliItems.push({
+              platform: 'bilibili',
+              id: b.bvid,
+              title: b.title || '视频',
+              thumb: b.pic || '',
+              duration: b.duration || '',
+              channel: b.author || '',
+              embedUrl: buildBilibiliEmbedUrl(b.bvid, true),
+            });
+          }
+        } catch {}
+      })()
+    );
+  }
+  await Promise.all(jobs);
+  let videos = preferBilibili ? [...biliItems, ...ytItems] : [...ytItems, ...biliItems];
+  if (shorts) {
+    // 刷短视频：短的排前面（能解析出时长的按时长升序，无时长的保持原序靠后）
+    videos = [...videos].sort(
+      (a, b) => parseVideoDurationSeconds(a.duration) - parseVideoDurationSeconds(b.duration)
+    );
+  }
+  return res.json({
+    success: videos.length > 0,
+    videos: videos.slice(0, 24),
+    ...(videos.length === 0 ? { error: '没搜到，换个词试试' } : {}),
+  });
+});
+
 // 小浏览器字幕：查某个 YouTube 视频有没有字幕轨、有哪些语言（供 AI 开字幕前核对，
 // 没有字幕轨就如实说没有，不让用户自己去播放器里点）
 app.get('/api/browser/youtube-captions', async (req, res) => {
