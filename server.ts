@@ -9762,7 +9762,10 @@ app.post('/api/browser/fetch-preview', async (req, res) => {
 
   try {
     const extracted = await fetchAndExtract(safeUrl.toString());
-    res.json({ success: true, ...extracted, hostname: safeUrl.hostname });
+    // 读不到正文（如需登录的面板页）明确标 readable=false，前端据此中文如实说明，
+    // 不把英文 "No extractable text ..." 原样甩进聊天。
+    const readable = !/^No extractable text/i.test(String(extracted.content || '').trim());
+    res.json({ success: true, ...extracted, readable, hostname: safeUrl.hostname });
   } catch (err: any) {
     res.status(502).json({ success: false, error: err.message || 'Unable to fetch this URL' });
   }
