@@ -24,7 +24,6 @@ import {
   assertSafePublicUrl,
   escapeHtml,
   parseSafePublicUrlSync,
-  readResponseBufferWithLimit,
   resolveConfinedFilePath,
   safePublicFetch,
 } from './server/urlSafety.ts';
@@ -114,6 +113,7 @@ import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mer
 import { buildReadingPrompt, resolveReadingEvidence } from './server/libraryReadingAi.ts';
 import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
 import { fetchAndExtract, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
+import { classifyProxyFailure, createBrowserProxyHandler, renderProxyLoginRequiredPage } from './server/browserProxy.ts';
 import { searchYouTubeVideos } from './server/youtubeSearch.ts';
 import {
   LANGUAGE_CATALOG,
@@ -352,6 +352,28 @@ function getSessionUser(req: express.Request) {
 
 function getAuthUser(req: express.Request) {
   return getSessionUser(req);
+}
+
+// 小浏览器鉴权：代理/读页/搜索只服务本站登录用户，不做开放代理。
+// iframe 类接口未登录回中文提示页；JSON 接口回 401 JSON。
+function browserSessionKey(req: express.Request): string | undefined {
+  const user = getSessionUser(req) as any;
+  if (!user) return undefined;
+  return String(user.id || user.memberNumber || user.earthId || 'member');
+}
+
+function requireBrowserUserHtml(req: express.Request, res: express.Response): boolean {
+  if (browserSessionKey(req)) return true;
+  res.setHeader('Content-Security-Policy', 'sandbox');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.status(401).type('text/html; charset=utf-8').send(renderProxyLoginRequiredPage());
+  return false;
+}
+
+function requireBrowserUserJson(req: express.Request, res: express.Response): boolean {
+  if (browserSessionKey(req)) return true;
+  res.status(401).json({ success: false, error: '请先登录后再使用小浏览器' });
+  return false;
 }
 
 // 夫妻通道鉴权：必须已登录，且会话会员编号为固定账号 00001/00002；编号一律以会话为准，
@@ -8055,69 +8077,17 @@ app.post('/api/ai/tts', async (req, res) => {
 });
 
 const ttsAudioCache = new Map<string, Buffer>();
-// AI 中心内置浏览器：服务器代理打开网页（去掉禁止嵌入的头，链接改走代理），在 AI 中心小框里真浏览
-// 小浏览器页面短缓存：同一页面短时间内重复打开/后退前进直接命中，不再重复抓取
-const browserPageCache = new Map<string, { body: Buffer | string; contentType: string; expiresAt: number }>();
-const BROWSER_PAGE_CACHE_TTL_MS = 90 * 1000;
-const BROWSER_PAGE_CACHE_MAX = 60;
-
-app.get('/api/browser/page', async (req, res) => {
-  const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
-  if (!parseSafePublicUrlSync(target)) return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required.');
-  const cachedPage = browserPageCache.get(target);
-  if (cachedPage && cachedPage.expiresAt > Date.now()) {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
-    res.setHeader('Cache-Control', 'private, max-age=90');
-    res.setHeader('Content-Type', cachedPage.contentType);
-    return res.send(cachedPage.body);
-  }
-  try {
-    const { response: upstream, finalUrl } = await safePublicFetch(target, {
-      timeoutMs: 12000,
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
-    });
-    const ctype = upstream.headers.get('content-type') || '';
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
-    if (!ctype.includes('text/html')) {
-      const buf = await readResponseBufferWithLimit(upstream, 5 * 1024 * 1024);
-      const finalCtype = ctype || 'application/octet-stream';
-      if (browserPageCache.size >= BROWSER_PAGE_CACHE_MAX) {
-        const oldest = browserPageCache.keys().next().value;
-        if (oldest !== undefined) browserPageCache.delete(oldest);
-      }
-      browserPageCache.set(target, { body: buf, contentType: finalCtype, expiresAt: Date.now() + BROWSER_PAGE_CACHE_TTL_MS });
-      res.setHeader('Cache-Control', 'private, max-age=90');
-      res.setHeader('Content-Type', finalCtype);
-      return res.send(buf);
-    }
-    let html = (await readResponseBufferWithLimit(upstream, 5 * 1024 * 1024)).toString('utf8');
-    const base = new URL(finalUrl);
-    // 相对地址改绝对；站内链接改走代理继续浏览
-    html = html.replace(/(href|src|action)=["']([^"']+)["']/gi, (_m, attr, val) => {
-      try {
-        const abs = new URL(val, base).toString();
-        if (String(attr).toLowerCase() === 'href' && /^https?:/i.test(abs)) {
-          return `${attr}="/api/browser/page?url=${encodeURIComponent(abs)}"`;
-        }
-        return `${attr}="${escapeHtml(abs)}"`;
-      } catch { return _m; }
-    });
-    html = html.replace(/<base[^>]*>/gi, '');
-    if (browserPageCache.size >= BROWSER_PAGE_CACHE_MAX) {
-      const oldest = browserPageCache.keys().next().value;
-      if (oldest !== undefined) browserPageCache.delete(oldest);
-    }
-    browserPageCache.set(target, { body: html, contentType: 'text/html; charset=utf-8', expiresAt: Date.now() + BROWSER_PAGE_CACHE_TTL_MS });
-    res.setHeader('Cache-Control', 'private, max-age=90');
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    return res.send(html);
-  } catch {
-    res.setHeader('Content-Security-Policy', 'sandbox');
-    return res.status(502).type('text/html; charset=utf-8').send('<html><body style="font-family:sans-serif;padding:16px">这个页面没能打开，换一个试试。</body></html>');
-  }
+// AI 中心内置浏览器：服务器代理打开网页（实现见 server/browserProxy.ts）
+// 登录鉴权 + Cookie 会话保持 + 字符集解码 + 资源全改走代理 + 失败中文分类页
+const browserPageProxyHandler = createBrowserProxyHandler({
+  resolveUser: (req) => {
+    const sessionKey = browserSessionKey(req);
+    return sessionKey ? { sessionKey } : undefined;
+  },
+  proxyPath: '/api/browser/page',
 });
+app.get('/api/browser/page', browserPageProxyHandler);
+app.post('/api/browser/page', browserPageProxyHandler);
 
 // AI 的小电脑工作区：严格按用户/会话隔离、路径隔离的文件工作台 API
 app.get('/api/ai/files', (req, res) => {
@@ -8154,6 +8124,7 @@ app.get('/api/ai/files', (req, res) => {
 
 // 小浏览器内置 YouTube：服务端搜视频，客户端在小浏览器里直接列表+播放，不跳出页面
 app.get('/api/browser/youtube-search', async (req, res) => {
+  if (!requireBrowserUserJson(req, res)) return;
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
   if (!q) return res.json({ success: true, videos: [] });
   try {
@@ -8219,6 +8190,7 @@ app.get('/api/browser/youtube-search', async (req, res) => {
 // 小浏览器字幕：查某个 YouTube 视频有没有字幕轨、有哪些语言（供 AI 开字幕前核对，
 // 没有字幕轨就如实说没有，不让用户自己去播放器里点）
 app.get('/api/browser/youtube-captions', async (req, res) => {
+  if (!requireBrowserUserJson(req, res)) return;
   const v = typeof req.query.v === 'string' ? req.query.v.trim().slice(0, 40) : '';
   if (!/^[\w-]{6,20}$/.test(v)) return res.json({ success: false, tracks: [], error: '视频编号不对' });
   try {
@@ -9752,12 +9724,13 @@ app.delete('/api/browser/saved-articles/:id', (req, res) => {
 });
 
 app.post('/api/browser/fetch-preview', async (req, res) => {
+  if (!requireBrowserUserJson(req, res)) return;
   const { url } = req.body || {};
   let safeUrl: URL;
   try {
     safeUrl = await assertSafePublicUrl(url);
   } catch {
-    return res.status(400).json({ success: false, error: 'A safe public HTTP(S) URL is required.' });
+    return res.status(400).json({ success: false, error: '网址不对，需要 http 或 https 开头的完整网址', reason: 'badurl' });
   }
 
   try {
@@ -9767,17 +9740,19 @@ app.post('/api/browser/fetch-preview', async (req, res) => {
     const readable = !/^No extractable text/i.test(String(extracted.content || '').trim());
     res.json({ success: true, ...extracted, readable, hostname: safeUrl.hostname });
   } catch (err: any) {
-    res.status(502).json({ success: false, error: err.message || 'Unable to fetch this URL' });
+    const failure = classifyProxyFailure({ status: typeof err?.status === 'number' ? err.status : undefined, error: err, finalUrl: safeUrl.toString() });
+    res.status(502).json({ success: false, error: failure.message, reason: failure.kind, title: failure.title });
   }
 });
 
 app.get('/api/browser/raw-html', async (req, res) => {
+  if (!requireBrowserUserHtml(req, res)) return;
   const targetUrl = req.query.url;
   let safeUrl: URL;
   try {
     safeUrl = await assertSafePublicUrl(typeof targetUrl === 'string' ? targetUrl : '');
   } catch {
-    return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required.');
+    return res.status(400).type('text/plain; charset=utf-8').send('网址不对，需要 http 或 https 开头的完整网址');
   }
 
   try {
@@ -9798,92 +9773,20 @@ app.get('/api/browser/raw-html', async (req, res) => {
   }
 });
 
-// Interactive Web Content Proxy for Browser Viewport
-app.get('/api/browser/proxy', async (req, res) => {
-  const targetUrl = req.query.url;
-  let parsed: URL;
-  try {
-    parsed = await assertSafePublicUrl(typeof targetUrl === 'string' ? targetUrl : '');
-  } catch {
-    return res.status(400).type('text/plain; charset=utf-8').send('A safe public HTTP(S) URL is required');
-  }
-
-  try {
-    const { response, finalUrl } = await safePublicFetch(parsed.toString(), {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-        'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7'
-      },
-      timeoutMs: 12000
-    });
-
-    const contentType = response.headers.get('content-type') || 'text/html';
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
-
-    // Non-HTML assets (images, fonts, stylesheets) are streamed as-is (bounded)
-    if (!contentType.includes('text/html')) {
-      res.setHeader('Content-Type', contentType);
-      const buffer = await readResponseBufferWithLimit(response, 8 * 1024 * 1024);
-      return res.send(buffer);
-    }
-
-    let html = (await readResponseBufferWithLimit(response, 5 * 1024 * 1024)).toString('utf8');
-    const resolvedFinal = new URL(finalUrl);
-
-    // Inject base href so relative resources, CSS, scripts, and images load correctly
-    const baseHref = escapeHtml(`${resolvedFinal.protocol}//${resolvedFinal.host}${resolvedFinal.pathname.substring(0, resolvedFinal.pathname.lastIndexOf('/') + 1)}`);
-    const baseTag = `<base href="${baseHref}">`;
-
-    if (html.includes('<head>')) {
-      html = html.replace('<head>', `<head>${baseTag}`);
-    } else if (html.includes('<HEAD>')) {
-      html = html.replace('<HEAD>', `<HEAD>${baseTag}`);
-    } else {
-      html = `${baseTag}${html}`;
-    }
-
-    // Strip frame busters and restrictive meta tags
-    html = html.replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '');
-    html = html.replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '');
-
-    res.removeHeader('X-Frame-Options');
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(html);
-  } catch (err: any) {
-    const safeHref = escapeHtml(parsed.toString());
-    const safeErrMsg = escapeHtml(err?.message || '网络连接超时');
-    res.setHeader('Content-Security-Policy', 'sandbox allow-popups');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.status(502).type('text/html; charset=utf-8').send(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <title>页面加载提示</title>
-        <style>
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #080d13; color: #cbd5e1; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
-          .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 32px; max-width: 520px; text-align: center; }
-          h2 { color: #f87171; margin-top: 0; font-size: 20px; }
-          p { font-size: 14px; line-height: 1.6; color: #94a3b8; }
-          a { display: inline-block; margin-top: 16px; padding: 10px 20px; background: #0284c7; color: white; border-radius: 9999px; text-decoration: none; font-size: 13px; font-weight: 600; }
-        </style>
-      </head>
-      <body>
-        <div class="card">
-          <h2>🌐 页面加载状态</h2>
-          <p>当前站点可能需要直接在独立标签页中开启访问，或远程目标响应超时（${safeErrMsg}）。</p>
-          <a href="${safeHref}" target="_blank" rel="noopener noreferrer">在新标签页中直接开启 ↗</a>
-        </div>
-      </body>
-      </html>
-    `);
-  }
+// Interactive Web Content Proxy for Browser Viewport（与 /api/browser/page 同一实现）
+const browserLegacyProxyHandler = createBrowserProxyHandler({
+  resolveUser: (req) => {
+    const sessionKey = browserSessionKey(req);
+    return sessionKey ? { sessionKey } : undefined;
+  },
+  proxyPath: '/api/browser/proxy',
 });
+app.get('/api/browser/proxy', browserLegacyProxyHandler);
+app.post('/api/browser/proxy', browserLegacyProxyHandler);
 
 // Live web search (Bing / DuckDuckGo / Wikipedia)
 app.get('/api/browser/search', async (req, res) => {
+  if (!requireBrowserUserJson(req, res)) return;
   const { q, engine, lang } = req.query;
   if (!q || typeof q !== 'string' || !q.trim()) {
     return res.status(400).json({ success: false, error: 'Search query required' });

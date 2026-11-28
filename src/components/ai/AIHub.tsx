@@ -658,11 +658,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const navigateMiniBrowser = useCallback(async (rawInput: string, openDock = true) => {
     const parsed = normalizeUserBrowserInput(rawInput);
     if (openDock) {
-      // 呈现定版：AI 干活先在聊天流里出小框，不直接跳全屏界面；桌面宽屏才自动开侧栏，
-      // 手机上等用户点小框才展开（小浏览器本体保持挂载，搜索/播放照常进行）。
-      if (typeof window === 'undefined' || window.innerWidth >= 1024) {
-        setWorkspaceOpen(true);
-      }
+      // 呈现定版（2026-11-28 用户再确认，桌面手机一致）：AI 打开网页/播视频只在聊天流里出小框，
+      // 右侧停靠面板不许自动弹出；只有用户点小框才展开（小浏览器本体保持挂载，搜索/播放照常进行）。
       setWorkspaceTab('browser');
       (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
     }
@@ -739,6 +736,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // close_browser 工具（文字+语音）：用户说关就真关——收起工作台、清掉页面（视频随之停）。
   const workspaceOpenRef = useRef(false);
   workspaceOpenRef.current = workspaceOpen;
+  const browserUrlRef = useRef('');
+  browserUrlRef.current = browserUrl;
   useEffect(() => {
     const onClose = () => {
       setWorkspaceOpen(false);
@@ -843,9 +842,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const applyWorkspaceAction = useCallback((action?: AIWorkspaceAction, sources?: AIResearchSource[]) => {
     if (action?.createdFile?.name) {
+      // 不自动弹面板：聊天里有文件卡，用户点「小电脑打开」才展开
       setActiveFileName(action.createdFile.name);
       setFileRefreshTick((t) => t + 1);
-      setWorkspaceOpen(true);
       setWorkspaceTab('computer');
     }
     if (action?.openUrl) {
@@ -861,7 +860,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       } else if (autoSearchedQueryRef.current !== action.searchQuery) {
         void navigateMiniBrowser(action.searchQuery, !action?.createdFile?.name);
       } else if (!action?.createdFile?.name) {
-        setWorkspaceOpen(true);
         setWorkspaceTab('browser');
       }
     }
@@ -1748,9 +1746,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
       if (msg.type === 'tool_activity') {
         if (msg.activity === 'create_file' && typeof msg.fileName === 'string') {
+          // 不自动弹面板：进度在聊天小框/工作条显示，用户点开才展开
           setActiveFileName(msg.fileName);
           setFileRefreshTick((t) => t + 1);
-          setWorkspaceOpen(true);
           setWorkspaceTab('computer');
           setWorkPanel((prev) => ({
             query: prev?.query || (isZh ? '小电脑文件任务' : 'Mini Computer Task'),
@@ -1763,7 +1761,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (msg.activity === 'web_research') {
           if (msg.status === 'start') {
             const q = String(msg.query || msg.url || '').trim();
-            setWorkspaceOpen(true);
             setWorkspaceTab('browser');
             if (q && !/^https?:\/\//i.test(q)) setBrowserSearchQuery(q);
             if (/^https?:\/\//i.test(String(msg.url || ''))) {
@@ -1855,11 +1852,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             });
           } else if (call.name === 'close_browser') {
             // 真关闭：收起工作台并清掉页面（视频随之停）；本来没开着就如实回执，不许假装关了。
-            const wasOpen = workspaceOpenRef.current;
+            // 面板没展开但页面/视频在小框里活动着，也算开着（关了要真停、如实说关了）。
+            const w = window as unknown as { __eoMiniBrowserOpen?: boolean };
+            const wasOpen = workspaceOpenRef.current || w.__eoMiniBrowserOpen === true || Boolean(browserUrlRef.current);
             setWorkspaceOpen(false);
             setWorkspaceExpanded(false);
             setBrowserUrl('');
-            (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
+            setBrowserActivity(null);
+            w.__eoMiniBrowserOpen = false;
             responses.push({
               id: call.id,
               name: call.name,
@@ -1874,7 +1874,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               const embedBlocked = (() => { try { const h = new URL(target).hostname.replace(/^www\.|^m\./, ''); return h.startsWith('google.') || ['facebook.com','instagram.com','x.com','twitter.com','tiktok.com','netflix.com','twitch.tv','reddit.com','linkedin.com'].some((b) => h === b || h.endsWith(`.${b}`)); } catch { return false; } })();
               responses.push({ id: call.id, name: call.name, response: embedBlocked ? { ok: true, openedInMiniBrowser: target, embedBlocked: true, note: '该站不让嵌进小浏览器，已自动用 AI 读页方式在小浏览器里打开内容；只能说正在用读页方式打开，不许说已经打开了' } : { ok: true, openedInMiniBrowser: target, note: '正在打开，页面是否加载完成未知，不许说已经打开了' } });
             } else {
-              setWorkspaceOpen(true);
               setWorkspaceTab('browser');
               responses.push({ id: call.id, name: call.name, response: { ok: true, openedMiniBrowser: true } });
             }

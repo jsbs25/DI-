@@ -151,13 +151,15 @@ export interface SafeFetchInit extends Omit<RequestInit, 'redirect'> {
   maxRedirects?: number;
   timeoutMs?: number;
   allowHttp?: boolean;
+  /** 每一跳（包括重定向跳）拿到响应后回调，供调用方收集 Set-Cookie 等 */
+  onResponse?: (response: Response, url: string) => void;
 }
 
 export async function safePublicFetch(
   rawUrl: unknown,
   init: SafeFetchInit = {}
 ): Promise<{ response: Response; finalUrl: string }> {
-  const { maxRedirects = 5, timeoutMs = 12000, allowHttp = true, headers: rawHeaders, ...restInit } = init;
+  const { maxRedirects = 5, timeoutMs = 12000, allowHttp = true, headers: rawHeaders, onResponse, ...restInit } = init;
   let currentUrl = (await assertSafePublicUrl(rawUrl, { allowHttp })).toString();
   let currentMethod = (restInit.method || 'GET').toUpperCase();
   let currentBody = restInit.body;
@@ -195,6 +197,10 @@ export async function safePublicFetch(
       if (externalSignal) {
         externalSignal.removeEventListener('abort', onExternalAbort);
       }
+    }
+
+    if (onResponse) {
+      try { onResponse(response, currentUrl); } catch {}
     }
 
     if (response.status >= 300 && response.status < 400) {
@@ -261,6 +267,30 @@ export async function readResponseBufferWithLimit(response: Response, maxBytes: 
     chunks.push(value);
   }
   return Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength)));
+}
+
+/** 按 Content-Type / meta 嗅探字符集解码 HTML 字节（GBK 等中文站不乱码） */
+export function decodeHtmlBuffer(buf: Buffer, contentTypeHeader: string | null | undefined): string {
+  let charset = '';
+  const ctMatch = /charset=([^;\s]+)/i.exec(contentTypeHeader || '');
+  if (ctMatch) charset = ctMatch[1].replace(/["']/g, '').trim().toLowerCase();
+  if (!charset) {
+    const head = buf.subarray(0, 2048).toString('latin1');
+    const metaMatch =
+      /<meta[^>]+charset=["']?([a-z0-9._-]+)/i.exec(head) ||
+      /<meta[^>]+content=["'][^"']*charset=([a-z0-9._-]+)/i.exec(head);
+    if (metaMatch) charset = metaMatch[1].trim().toLowerCase();
+  }
+  if (charset === 'gb2312' || charset === 'gb_2312' || charset === 'x-gbk') charset = 'gbk';
+  if (charset === 'utf8') charset = 'utf-8';
+  if (charset && charset !== 'utf-8') {
+    try {
+      return new TextDecoder(charset).decode(buf);
+    } catch {
+      // 未知字符集标签时退回 utf-8
+    }
+  }
+  return buf.toString('utf8');
 }
 
 export function escapeHtml(input: unknown): string {
