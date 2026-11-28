@@ -8,8 +8,44 @@
  * - 失败分类：被挡/超时/需登录/404/连不上，全部中文说明页，不甩英文错误页
  */
 import type express from 'express';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { decodeHtmlBuffer, escapeHtml, parseSafePublicUrlSync, readResponseBufferWithLimit, safePublicFetch } from './urlSafety.ts';
 import { selectUserAgentForUrl } from './webFetcher.ts';
+
+// ---------------------------------------------------------------------------
+// 子资源签名 token：沙箱 iframe（无 allow-same-origin）是不透明源，
+// 页面里的 CSS/JS/图片请求不带本站 Cookie，代理若只认 Cookie 会对子资源
+// 全部回 401 登录页 → 页面无样式无脚本（2026-11-28 weather.com.cn 实测破损）。
+// 顶层页面仍走 Cookie 鉴权；改写出的子资源 URL 带短期签名 token，
+// 代理凭 token 放行 GET 子资源。密钥进程内随机生成，重启即失效（重开页面即换新）。
+// ---------------------------------------------------------------------------
+
+const PROXY_TOKEN_SECRET = randomBytes(32);
+const PROXY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+
+export function signProxyToken(sessionKey: string): string {
+  const exp = Date.now() + PROXY_TOKEN_TTL_MS;
+  const payload = `${exp}.${Buffer.from(sessionKey, 'utf8').toString('base64url')}`;
+  const sig = createHmac('sha256', PROXY_TOKEN_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifyProxyToken(token: string): string | undefined {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return undefined;
+  const [expStr, keyB64, sig] = parts;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp <= Date.now()) return undefined;
+  const expected = createHmac('sha256', PROXY_TOKEN_SECRET).update(`${expStr}.${keyB64}`).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return undefined;
+  try {
+    return Buffer.from(keyB64, 'base64url').toString('utf8') || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Cookie 会话保持（内存、按登录用户隔离、上限+过期）
@@ -244,25 +280,39 @@ export function renderProxyLoginRequiredPage(): string {
 // HTML / CSS 改写（资源与链接全部改走代理）
 // ---------------------------------------------------------------------------
 
-function proxiedUrl(proxyPath: string, abs: string): string {
-  return `${proxyPath}?url=${encodeURIComponent(abs)}`;
+function proxiedUrl(proxyPath: string, abs: string, token?: string): string {
+  const base = `${proxyPath}?url=${encodeURIComponent(abs)}`;
+  return token ? `${base}&t=${encodeURIComponent(token)}` : base;
 }
 
-function rewriteCssUrls(css: string, base: URL, proxyPath: string): string {
-  return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, _q, val) => {
+function rewriteCssUrls(css: string, base: URL, proxyPath: string, token?: string): string {
+  // @import "..." 字符串形式（url() 形式由下面统一处理）
+  let out = css.replace(/@import\s+(['"])([^'"]+)\1/gi, (m, q, val) => {
+    const v = String(val || '').trim();
+    if (!v || v.startsWith('data:')) return m;
+    try {
+      const abs = new URL(v, base).toString();
+      if (!/^https?:/i.test(abs)) return m;
+      return `@import ${q}${proxiedUrl(proxyPath, abs, token)}${q}`;
+    } catch {
+      return m;
+    }
+  });
+  out = out.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, _q, val) => {
     const v = String(val || '').trim();
     if (!v || v.startsWith('data:') || v.startsWith('blob:') || v.startsWith('#')) return m;
     try {
       const abs = new URL(v, base).toString();
       if (!/^https?:/i.test(abs)) return m;
-      return `url("${proxiedUrl(proxyPath, abs)}")`;
+      return `url("${proxiedUrl(proxyPath, abs, token)}")`;
     } catch {
       return m;
     }
   });
+  return out;
 }
 
-function rewriteSrcset(value: string, base: URL, proxyPath: string): string {
+function rewriteSrcset(value: string, base: URL, proxyPath: string, token?: string): string {
   return value
     .split(',')
     .map((part) => {
@@ -272,7 +322,7 @@ function rewriteSrcset(value: string, base: URL, proxyPath: string): string {
       try {
         const abs = new URL(urlPart, base).toString();
         if (!/^https?:/i.test(abs)) return part;
-        return [proxiedUrl(proxyPath, abs), ...rest].join(' ');
+        return [proxiedUrl(proxyPath, abs, token), ...rest].join(' ');
       } catch {
         return part;
       }
@@ -280,17 +330,85 @@ function rewriteSrcset(value: string, base: URL, proxyPath: string): string {
     .join(', ');
 }
 
-const INTERCEPTOR_SCRIPT = (proxyPath: string) => `<script>
+const INTERCEPTOR_SCRIPT = (proxyPath: string, token: string | undefined, pageUrl: string) => `<script>
 (function () {
   var PROXY = ${JSON.stringify(proxyPath)};
+  var TOKEN = ${JSON.stringify(token || '')};
+  var PAGE = ${JSON.stringify(pageUrl)};
+  function withToken(u) { return TOKEN ? u + '&t=' + encodeURIComponent(TOKEN) : u; }
   function toProxy(u) {
     try {
-      var abs = new URL(u, location.href).toString();
+      var abs = new URL(u, PAGE).toString();
       if (!/^https?:/i.test(abs)) return null;
       if (abs.indexOf(location.origin + PROXY) === 0) return null;
-      return PROXY + '?url=' + encodeURIComponent(abs);
+      return withToken(PROXY + '?url=' + encodeURIComponent(abs));
     } catch (e) { return null; }
   }
+  // 沙箱不透明源下 localStorage/sessionStorage 访问会抛错，很多站点脚本第一行就死；
+  // 给内存垫片，让页面 JS 能继续跑（数据只活在本页，不落本站存储）
+  function storageShim() {
+    var m = {};
+    return {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+      setItem: function (k, v) { m[k] = String(v); },
+      removeItem: function (k) { delete m[k]; },
+      clear: function () { m = {}; },
+      key: function (i) { return Object.keys(m)[i] || null; },
+      get length() { return Object.keys(m).length; }
+    };
+  }
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { void window[name]; } catch (e) {
+      try { Object.defineProperty(window, name, { value: storageShim(), configurable: true }); } catch (e2) {}
+    }
+  });
+  // 页面 JS 的 fetch/XHR 一律改走代理（相对地址按目标页解析，不按代理地址解析），
+  // 否则跨域被 CORS 挡、相对地址打到本站 404，数据型页面（天气/新闻等）就剩空壳
+  if (window.fetch) {
+    var origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        var p = url ? toProxy(url) : null;
+        if (p) {
+          if (typeof input === 'string') return origFetch.call(window, p, init);
+          return origFetch.call(window, new Request(p, input), init);
+        }
+      } catch (e) {}
+      return origFetch.apply(window, arguments);
+    };
+  }
+  if (window.XMLHttpRequest) {
+    var origOpenXhr = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url) {
+      try {
+        var p = url ? toProxy(String(url)) : null;
+        if (p) arguments[1] = p;
+      } catch (e) {}
+      return origOpenXhr.apply(this, arguments);
+    };
+  }
+  // JS 动态插入的图片/脚本/样式：绝对地址改走代理（防混合内容被挡、子资源无 Cookie 被拒）
+  function fixEl(el) {
+    if (!el || !el.getAttribute) return;
+    var attr = el.tagName === 'LINK' ? 'href' : 'src';
+    var v = el.getAttribute(attr);
+    if (!v || el.dataset.eoProxied) return;
+    var p = toProxy(v);
+    if (p) { el.dataset.eoProxied = '1'; el.setAttribute(attr, p); }
+  }
+  try {
+    var mo = new MutationObserver(function (muts) {
+      muts.forEach(function (mu) {
+        mu.addedNodes.forEach(function (n) {
+          if (n.nodeType !== 1) return;
+          if (/^(IMG|SCRIPT|LINK|IFRAME)$/.test(n.tagName)) fixEl(n);
+          if (n.querySelectorAll) n.querySelectorAll('img[src],script[src],link[href],iframe[src]').forEach(fixEl);
+        });
+      });
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a) return;
@@ -302,7 +420,7 @@ const INTERCEPTOR_SCRIPT = (proxyPath: string) => `<script>
   document.addEventListener('submit', function (e) {
     var f = e.target;
     if (!f || !f.getAttribute) return;
-    var action = f.getAttribute('action') || location.href;
+    var action = f.getAttribute('action') || PAGE;
     var p = toProxy(action);
     if (!p) return;
     var method = (f.getAttribute('method') || 'get').toLowerCase();
@@ -312,9 +430,9 @@ const INTERCEPTOR_SCRIPT = (proxyPath: string) => `<script>
         var fd = new FormData(f);
         var qs = new URLSearchParams();
         fd.forEach(function (v, k) { qs.append(k, String(v)); });
-        var abs = new URL(action, location.href);
+        var abs = new URL(action, PAGE);
         qs.forEach(function (v, k) { abs.searchParams.set(k, v); });
-        location.href = PROXY + '?url=' + encodeURIComponent(abs.toString());
+        location.href = withToken(PROXY + '?url=' + encodeURIComponent(abs.toString()));
       } catch (err) { location.href = p; }
     } else {
       f.setAttribute('action', p);
@@ -329,7 +447,7 @@ const INTERCEPTOR_SCRIPT = (proxyPath: string) => `<script>
 })();
 </script>`;
 
-export function rewriteProxiedHtml(html: string, finalUrl: string, proxyPath: string): string {
+export function rewriteProxiedHtml(html: string, finalUrl: string, proxyPath: string, token?: string): string {
   const base = new URL(finalUrl);
   let out = html.replace(/<base[^>]*>/gi, '');
 
@@ -349,7 +467,7 @@ export function rewriteProxiedHtml(html: string, finalUrl: string, proxyPath: st
     (_m, pre, val, post) => {
       try {
         const abs = new URL(String(val).trim(), base).toString();
-        return /^https?:/i.test(abs) ? `${pre}${proxiedUrl(proxyPath, abs)}${post}` : _m;
+        return /^https?:/i.test(abs) ? `${pre}${proxiedUrl(proxyPath, abs, token)}${post}` : _m;
       } catch {
         return _m;
       }
@@ -358,7 +476,7 @@ export function rewriteProxiedHtml(html: string, finalUrl: string, proxyPath: st
 
   // <style> 里的 url(...)
   out = out.replace(/<style([^>]*)>([\s\S]*?)<\/style>/gi, (_m, attrs, css) => {
-    return `<style${attrs}>${rewriteCssUrls(String(css), base, proxyPath)}</style>`;
+    return `<style${attrs}>${rewriteCssUrls(String(css), base, proxyPath, token)}</style>`;
   });
 
   // 属性改写：href/src/action/poster/data-src/data-original/srcset/style
@@ -370,24 +488,24 @@ export function rewriteProxiedHtml(html: string, finalUrl: string, proxyPath: st
       try {
         const abs = new URL(v, base).toString();
         if (!/^https?:/i.test(abs)) return _m;
-        return `${attr}="${escapeHtml(proxiedUrl(proxyPath, abs))}"`;
+        return `${attr}="${escapeHtml(proxiedUrl(proxyPath, abs, token))}"`;
       } catch {
         return _m;
       }
     }
   );
   out = out.replace(/\bsrcset=["']([^"']+)["']/gi, (_m, val) => {
-    return `srcset="${escapeHtml(rewriteSrcset(String(val), base, proxyPath))}"`;
+    return `srcset="${escapeHtml(rewriteSrcset(String(val), base, proxyPath, token))}"`;
   });
   out = out.replace(/\bstyle="([^"]*url\([^"]*)"/gi, (_m, val) => {
-    return `style="${escapeHtml(rewriteCssUrls(String(val), base, proxyPath))}"`;
+    return `style="${escapeHtml(rewriteCssUrls(String(val), base, proxyPath, token))}"`;
   });
   out = out.replace(/\bstyle='([^']*url\([^']*)'/gi, (_m, val) => {
-    return `style='${escapeHtml(rewriteCssUrls(String(val), base, proxyPath))}'`;
+    return `style='${escapeHtml(rewriteCssUrls(String(val), base, proxyPath, token))}'`;
   });
 
   // 注入点击/表单拦截：页面 JS 动态生成的链接也走代理，不逃逸到新窗口/空白
-  const script = INTERCEPTOR_SCRIPT(proxyPath);
+  const script = INTERCEPTOR_SCRIPT(proxyPath, token, finalUrl);
   if (/<\/body>/i.test(out)) out = out.replace(/<\/body>/i, `${script}</body>`);
   else out += script;
   return out;
@@ -403,7 +521,7 @@ export interface BrowserProxyDeps {
   proxyPath: string;
 }
 
-const proxyPageCache = new Map<string, { body: Buffer | string; contentType: string; expiresAt: number }>();
+const proxyPageCache = new Map<string, { body: Buffer | string; contentType: string; expiresAt: number; rawHtml?: string; rawCss?: string; finalUrl?: string }>();
 const PROXY_CACHE_TTL_MS = 90 * 1000;
 const PROXY_CACHE_MAX = 80;
 const PROXY_MAX_HTML_BYTES = 6 * 1024 * 1024;
@@ -419,12 +537,12 @@ function cacheGet(target: string) {
   return hit;
 }
 
-function cacheSet(target: string, body: Buffer | string, contentType: string) {
+function cacheSet(target: string, body: Buffer | string, contentType: string, extra?: { rawHtml?: string; rawCss?: string; finalUrl?: string }) {
   if (proxyPageCache.size >= PROXY_CACHE_MAX) {
     const oldest = proxyPageCache.keys().next().value;
     if (oldest !== undefined) proxyPageCache.delete(oldest);
   }
-  proxyPageCache.set(target, { body, contentType, expiresAt: Date.now() + PROXY_CACHE_TTL_MS });
+  proxyPageCache.set(target, { body, contentType, expiresAt: Date.now() + PROXY_CACHE_TTL_MS, ...extra });
 }
 
 function guessContentType(url: string, upstreamType: string): string {
@@ -448,12 +566,25 @@ function guessContentType(url: string, upstreamType: string): string {
 
 export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
   return async (req: express.Request, res: express.Response) => {
-    const user = deps.resolveUser(req);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // 沙箱不透明源里的 fetch/XHR 跨源读代理响应需要 CORS 放行（token 在 URL 里，不靠 Cookie）
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if ((req.method || '').toUpperCase() === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      return res.status(204).send('');
+    }
+    let user = deps.resolveUser(req);
+    // 子资源请求不带 Cookie（沙箱不透明源）：凭改写时签发的短期 token 放行 GET
+    if (!user && (req.method || 'GET').toUpperCase() === 'GET' && typeof req.query.t === 'string') {
+      const sessionKey = verifyProxyToken(req.query.t);
+      if (sessionKey) user = { sessionKey };
+    }
     if (!user) {
       res.setHeader('Content-Security-Policy', 'sandbox');
       return res.status(401).type('text/html; charset=utf-8').send(renderProxyLoginRequiredPage());
     }
+    const proxyToken = signProxyToken(user.sessionKey);
 
     const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     const parsedTarget = parseSafePublicUrlSync(target);
@@ -475,6 +606,13 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
         res.setHeader('Cache-Control', 'private, max-age=90');
         res.setHeader('Content-Type', cached.contentType);
+        // HTML/CSS 缓存的是未改写原文：按当前请求用户的 token 现改写，不串别人的 token
+        if (cached.rawHtml && cached.finalUrl) {
+          return res.send(rewriteProxiedHtml(cached.rawHtml, cached.finalUrl, deps.proxyPath, proxyToken));
+        }
+        if (cached.rawCss && cached.finalUrl) {
+          return res.send(rewriteCssUrls(cached.rawCss, new URL(cached.finalUrl), deps.proxyPath, proxyToken));
+        }
         return res.send(cached.body);
       }
     }
@@ -557,7 +695,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         if (isHtml && bodyText) {
           res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
-          return res.send(rewriteProxiedHtml(bodyText, finalUrl, deps.proxyPath));
+          return res.send(rewriteProxiedHtml(bodyText, finalUrl, deps.proxyPath, proxyToken));
         }
         res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
         return res.status(200).type('text/html; charset=utf-8').send(renderProxyErrorPage(failure, target, deps.proxyPath));
@@ -574,9 +712,9 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
           res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
           return res.status(200).type('text/html; charset=utf-8').send(renderProxyErrorPage(failure, target, deps.proxyPath));
         }
-        const rewritten = rewriteProxiedHtml(html, finalUrl, deps.proxyPath);
+        const rewritten = rewriteProxiedHtml(html, finalUrl, deps.proxyPath, proxyToken);
         if (method === 'GET' && !cookieHeader && upstreamSetCookies.length === 0) {
-          cacheSet(target, rewritten, 'text/html; charset=utf-8');
+          cacheSet(target, rewritten, 'text/html; charset=utf-8', { rawHtml: html, finalUrl });
         }
         res.setHeader('Cache-Control', 'private, max-age=90');
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -586,9 +724,9 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
       if (isCss) {
         const buf = await readResponseBufferWithLimit(upstream, PROXY_MAX_ASSET_BYTES);
         const css = decodeHtmlBuffer(buf, ctype);
-        const rewrittenCss = rewriteCssUrls(css, new URL(finalUrl), deps.proxyPath);
+        const rewrittenCss = rewriteCssUrls(css, new URL(finalUrl), deps.proxyPath, proxyToken);
         if (method === 'GET' && !cookieHeader && upstreamSetCookies.length === 0) {
-          cacheSet(target, rewrittenCss, 'text/css; charset=utf-8');
+          cacheSet(target, rewrittenCss, 'text/css; charset=utf-8', { rawCss: css, finalUrl });
         }
         res.setHeader('Cache-Control', 'private, max-age=300');
         res.setHeader('Content-Type', 'text/css; charset=utf-8');
