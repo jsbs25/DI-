@@ -1513,6 +1513,52 @@ async function runAgentTaskInner(
       checks.push({ step: fallbackStepNo, tool: 'generate_image', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
       verification = summarizeChecks(checks);
       finalText = '已为你启动画图，图片生成好会直接显示在下面。';
+    } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速/.test(p)) {
+      const rateText = /正常速度|原速/.test(p) ? '1' : (p.match(/(\d+(?:\.\d+)?)\s*倍/)?.[1] || (/两倍/.test(p) ? '2' : '1.5'));
+      clientToolCalls.push({ name: 'control_youtube', args: { action: 'set_rate', rate: Number(rateText) } });
+      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: `set_rate ${rateText}`, ok: true, resultSummary: '系统兜底：已下发倍速操控到小浏览器' });
+      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = `已把倍速操控发给小浏览器：${rateText} 倍速，视频播着的话马上变速。`;
+    } else if (/(跳到|快进|退回|倒退)/.test(p)) {
+      const isBy = /(快进|退回|倒退)/.test(p);
+      clientToolCalls.push({ name: 'control_youtube', args: { action: isBy ? 'seek_by' : 'seek', time: p } });
+      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: `${isBy ? 'seek_by' : 'seek'} ${p.slice(0, 30)}`, ok: true, resultSummary: '系统兜底：已下发跳转操控到小浏览器' });
+      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = '已把跳转操控发给小浏览器，视频播着的话马上跳过去。';
+    } else if (/(换一个视频|换个视频|下一个视频|换别的视频|换一集)/.test(p)) {
+      clientToolCalls.push({ name: 'control_youtube', args: { action: 'next' } });
+      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: 'next', ok: true, resultSummary: '系统兜底：已下发换视频操控到小浏览器' });
+      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = '已让小浏览器换下一个视频。';
+    } else if (/(2160|1440|1080|720|480|360|240|144)\s*p|画质|清晰度|4k/i.test(p)) {
+      clientToolCalls.push({ name: 'control_youtube', args: { action: 'set_quality', quality: p } });
+      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: `set_quality ${p.slice(0, 30)}`, ok: true, resultSummary: '系统兜底：已下发画质操控到小浏览器' });
+      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = '已把画质操控发给小浏览器；视频没有那个清晰度的话，播放器会用它能给的最高画质。';
+    } else if (/全屏/.test(p)) {
+      clientToolCalls.push({ name: 'control_youtube', args: { action: 'fullscreen' } });
+      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: 'fullscreen', ok: true, resultSummary: '系统兜底：已下发全屏操控到小浏览器' });
+      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = '已请求全屏；要是系统不让程序直接全屏，点一下播放器右下角的全屏按钮就行。';
+    } else if (/(暂停|继续播|接着播)/.test(p) && !/(音乐|歌)/.test(p)) {
+      const act = /暂停/.test(p) ? 'pause' : 'play';
+      clientToolCalls.push({ name: 'control_youtube', args: { action: act } });
+      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: act, ok: true, resultSummary: '系统兜底：已下发播放操控到小浏览器' });
+      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = act === 'pause' ? '已让小浏览器暂停视频。' : '已让小浏览器继续播放。';
+    } else if (/(后退|上一页|前进|下一页|刷新|回主页)/.test(p) && /(浏览器|页面|网页|上一页|下一页|刷新|主页)/.test(p)) {
+      const act = /刷新/.test(p) ? 'refresh' : /主页/.test(p) ? 'home' : /(前进|下一页)/.test(p) ? 'forward' : 'back';
+      clientToolCalls.push({ name: 'control_browser', args: { action: act } });
+      steps.push({ step: fallbackStepNo, tool: 'control_browser', argsSummary: act, ok: true, resultSummary: '系统兜底：已下发浏览器导航操控' });
+      checks.push({ step: fallbackStepNo, tool: 'control_browser', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = '已把浏览器操控发过去了。';
     }
   }
 

@@ -473,6 +473,54 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
     }
   },
   {
+    "name": "control_youtube",
+    "description": "Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time (跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质/清晰度， e.g. 2160p), switch to the next video （换一个视频）, or fullscreen. Use whenever the user asks to operate the video. The tool result tells you what really happened — only say it is done when ok is true; if ok is false, honestly relay the note (e.g. no video open yet, or that quality does not exist for this video).",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "One of: play, pause, seek, seek_by, set_rate, set_quality, next, fullscreen."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "For seek: absolute seconds from start. For seek_by: seconds to move (positive forward, negative back)."
+        },
+        "time": {
+          "type": "string",
+          "description": "Alternative to seconds, in the user's words, e.g. 二十分钟 / 1分30秒 / 20秒 / 快进30秒 / 退回10秒."
+        },
+        "rate": {
+          "type": "number",
+          "description": "For set_rate: playback speed, e.g. 1.5 or 2. 1 = normal speed."
+        },
+        "quality": {
+          "type": "string",
+          "description": "For set_quality: e.g. 2160p, 1080p, 720p, 480p, 最高， 自动."
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
+    "name": "control_browser",
+    "description": "Operate the built-in mini browser navigation for the user: go back （后退/上一页）, go forward （前进/下一页）, refresh （刷新）, or go to the mini browser home （回主页）. Use when the user asks to navigate the mini browser. Only say it is done when the tool result ok is true.",
+    "paramsSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "One of: back, forward, refresh, home."
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
     "name": "create_file",
     "description": "Create a file in your own workspace on the server (your little computer) and give the user a download link — e.g. write an essay, summary, homework draft, or notes as a .txt/.md file.",
     "paramsSchema": {

@@ -47,7 +47,7 @@ const getYouTubeEmbedUrl = (raw: string): string | null => {
       else if (u.pathname.startsWith('/shorts/') || u.pathname.startsWith('/embed/') || u.pathname.startsWith('/live/'))
         id = u.pathname.split('/')[2] || '';
     }
-    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0` : null;
+    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&enablejsapi=1` : null;
   } catch {
     return null;
   }
@@ -252,17 +252,35 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const [showBlankHint, setShowBlankHint] = useState(false);
   const blankHintTimerRef = useRef(0);
 
+  const summarizeRef = useRef<() => Promise<void>>(async () => {});
+  const loadTimeoutRef = useRef(0);
+  const autoReadRef = useRef('');
+
   useEffect(() => {
     if (browserUrl) setIframeLoading(true);
     setShowBlankHint(false);
     window.clearTimeout(blankHintTimerRef.current);
+    window.clearTimeout(loadTimeoutRef.current);
+    // 死页面兜底：普通网页 12 秒还没加载完（多半被对方限制/代理拿不到内容），
+    // 自动切 AI 读页把内容显示出来，不许只剩空白页没下文。每个地址只自动触发一次。
+    if (browserUrl && !getYouTubeEmbedUrl(browserUrl) && getYouTubeSearchQuery(browserUrl) === null && !isBlockedEmbedHost(browserUrl)) {
+      const target = browserUrl;
+      loadTimeoutRef.current = window.setTimeout(() => {
+        if (autoReadRef.current !== target) {
+          autoReadRef.current = target;
+          setShowBlankHint(true);
+          void summarizeRef.current();
+        }
+      }, 12000);
+    }
+    return () => window.clearTimeout(loadTimeoutRef.current);
   }, [browserUrl, iframeReloadKey]);
 
   const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
   const ytSearchQuery = browserUrl && !ytEmbedUrl ? getYouTubeSearchQuery(browserUrl) : null;
   const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && ytSearchQuery === null && isBlockedEmbedHost(browserUrl));
   // 被嵌限制挡住时自动切 AI 读页（就在这里看），不等用户点按钮；每个地址只自动触发一次
-  const autoReadRef = useRef('');
+  // （声明已上移到加载兜底 effect 之前，这里保留说明）
 
   // 内置 YouTube 搜索（全部在小浏览器里完成，不跳出）
   const [ytInput, setYtInput] = useState('');
@@ -272,6 +290,178 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const ytSearchedRef = useRef('');
   // 搜到就自动播最匹配的一个（用户定版：不要只出列表让他再点选）；列表保留在下面可换
   const [ytPlayingId, setYtPlayingId] = useState('');
+
+  // ── YouTube 播放全操控（AI 一句话操控，用户不用动手） ──
+  // 播放器走官方嵌入 + enablejsapi，用 postMessage 下命令；播放器回传的
+  // infoDelivery 用来核对进度/画质，操控结果据此回执，动作没真执行不许报好了。
+  const ytSearchIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const ytEmbedIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const ytPlayerBoxRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerStateRef = useRef<{
+    currentTime: number;
+    duration: number;
+    playbackQuality: string;
+    availableQualityLevels: string[];
+    playerState: number;
+  }>({ currentTime: 0, duration: 0, playbackQuality: '', availableQualityLevels: [], playerState: -1 });
+
+  const ytActiveIframe = useCallback((): HTMLIFrameElement | null => {
+    if (ytPlayingId && ytSearchIframeRef.current) return ytSearchIframeRef.current;
+    return ytEmbedIframeRef.current || ytSearchIframeRef.current;
+  }, [ytPlayingId]);
+
+  const ytCommand = useCallback(
+    (func: string, args: unknown[] = []): boolean => {
+      const win = ytActiveIframe()?.contentWindow;
+      if (!win) return false;
+      try {
+        win.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [ytActiveIframe]
+  );
+
+  const ytHandshake = useCallback((frame: HTMLIFrameElement | null) => {
+    try {
+      frame?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+    } catch {}
+  }, []);
+
+  // 接收播放器回传状态（进度/时长/画质/可用清晰度），供操控回执核对
+  useEffect(() => {
+    const onYtMessage = (ev: MessageEvent) => {
+      if (typeof ev.data !== 'string') return;
+      let payload: any = null;
+      try {
+        payload = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+      if (!payload || (payload.event !== 'infoDelivery' && payload.event !== 'initialDelivery')) return;
+      const info = payload.info || {};
+      const st = ytPlayerStateRef.current;
+      if (typeof info.currentTime === 'number') st.currentTime = info.currentTime;
+      if (typeof info.duration === 'number') st.duration = info.duration;
+      if (typeof info.playbackQuality === 'string') st.playbackQuality = info.playbackQuality;
+      if (Array.isArray(info.availableQualityLevels)) st.availableQualityLevels = info.availableQualityLevels;
+      if (typeof info.playerState === 'number') st.playerState = info.playerState;
+    };
+    window.addEventListener('message', onYtMessage);
+    return () => window.removeEventListener('message', onYtMessage);
+  }, []);
+
+  const YT_QUALITY_LABELS: Record<string, string> = {
+    hd2160: '2160p',
+    hd1440: '1440p',
+    hd1080: '1080p',
+    hd720: '720p',
+    large: '480p',
+    medium: '360p',
+    small: '240p',
+    tiny: '144p',
+    auto: '自动',
+  };
+
+  // AI 操控入口：control_youtube / control_browser 工具经事件进来，执行后回执
+  useEffect(() => {
+    const ack = (requestId: string, ok: boolean, note: string) => {
+      window.dispatchEvent(
+        new CustomEvent('eo-control-ack', {
+          detail: { requestId, ok, note, state: { ...ytPlayerStateRef.current } },
+        })
+      );
+    };
+    const onYtControl = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      const requestId = String(d.requestId || '');
+      const action = String(d.action || '');
+      const hasPlayer = Boolean(ytActiveIframe());
+      if (action === 'next') {
+        if (ytVideos.length > 0 && ytPlayingId) {
+          const idx = ytVideos.findIndex((v) => v.id === ytPlayingId);
+          const next = ytVideos[idx + 1];
+          if (next) {
+            setYtPlayingId(next.id);
+            ack(requestId, true, `已换到下一个：${next.title}`);
+          } else {
+            ack(requestId, false, '已经是列表里最后一个视频了，可以换个主题再搜');
+          }
+        } else {
+          ack(requestId, false, '现在不是搜索播放模式，没有下一个可换');
+        }
+        return;
+      }
+      if (!hasPlayer) {
+        ack(requestId, false, '小浏览器里还没打开视频，先让我找个视频播放');
+        return;
+      }
+      if (action === 'play') {
+        ack(requestId, ytCommand('playVideo'), '正在继续播放');
+      } else if (action === 'pause') {
+        ack(requestId, ytCommand('pauseVideo'), '已暂停');
+      } else if (action === 'seek') {
+        const sec = Math.max(0, Math.floor(Number(d.seconds) || 0));
+        ack(requestId, ytCommand('seekTo', [sec, true]), `已跳到 ${sec} 秒`);
+      } else if (action === 'seek_by') {
+        const delta = Math.floor(Number(d.seconds) || 0);
+        const target = Math.max(0, Math.floor(ytPlayerStateRef.current.currentTime + delta));
+        ack(requestId, ytCommand('seekTo', [target, true]), `已${delta >= 0 ? '快进' : '退回'}到 ${target} 秒`);
+      } else if (action === 'set_rate') {
+        const rate = Number(d.rate) || 1;
+        ack(requestId, ytCommand('setPlaybackRate', [rate]), `已设为 ${rate} 倍速`);
+      } else if (action === 'set_quality') {
+        const levels = ytPlayerStateRef.current.availableQualityLevels;
+        const q = String(d.quality || 'auto') === 'max' ? levels[0] || 'hd2160' : String(d.quality || 'auto');
+        if (q !== 'auto' && levels.length > 0 && !levels.includes(q)) {
+          const max = YT_QUALITY_LABELS[levels[0]] || levels[0];
+          ack(requestId, false, `这个视频没有 ${YT_QUALITY_LABELS[q] || q}，最高只有 ${max}`);
+        } else {
+          const sent = ytCommand('setPlaybackQuality', [q]);
+          ack(
+            requestId,
+            sent,
+            sent
+              ? `已请求 ${YT_QUALITY_LABELS[q] || q}（播放器会按网络自动调，实际以画面为准）`
+              : '播放器没接住画质命令'
+          );
+        }
+      } else if (action === 'fullscreen') {
+        const el: any = ytPlayerBoxRef.current || ytActiveIframe();
+        try {
+          if (el?.requestFullscreen) {
+            void el.requestFullscreen();
+            ack(requestId, true, '已请求全屏');
+          } else if (el?.webkitRequestFullscreen) {
+            el.webkitRequestFullscreen();
+            ack(requestId, true, '已请求全屏');
+          } else {
+            ack(requestId, false, '这台设备不让程序直接全屏，点一下播放器右下角的全屏按钮就行');
+          }
+        } catch {
+          ack(requestId, false, '全屏被系统拦住了，点一下播放器右下角的全屏按钮就行');
+        }
+      } else {
+        ack(requestId, false, `不支持的操控：${action}`);
+      }
+    };
+    const onBrowserControl = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (String(d.action || '') === 'refresh') {
+        setIframeReloadKey((k) => k + 1);
+        ack(String(d.requestId || ''), true, '已刷新当前页面');
+      }
+    };
+    window.addEventListener('eo-yt-control', onYtControl as EventListener);
+    window.addEventListener('eo-browser-control', onBrowserControl as EventListener);
+    return () => {
+      window.removeEventListener('eo-yt-control', onYtControl as EventListener);
+      window.removeEventListener('eo-browser-control', onBrowserControl as EventListener);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ytVideos, ytPlayingId, ytActiveIframe, ytCommand]);
 
   const runYtSearch = useCallback(async (query: string) => {
     const q = query.trim();
@@ -529,6 +719,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     }
   };
 
+  summarizeRef.current = handleSummarizeCurrentPage;
+
   useEffect(() => {
     if (blockedEmbed && browserUrl && autoReadRef.current !== browserUrl) {
       autoReadRef.current = browserUrl;
@@ -742,13 +934,17 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 <>
                   <iframe
                     key={`${ytEmbedUrl}_${iframeReloadKey}`}
+                    ref={ytEmbedIframeRef}
                     title={browserUrl}
                     src={ytEmbedUrl}
                     className="h-full w-full bg-black"
                     sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                     allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                     allowFullScreen
-                    onLoad={() => setIframeLoading(false)}
+                    onLoad={() => {
+                      setIframeLoading(false);
+                      ytHandshake(ytEmbedIframeRef.current);
+                    }}
                   />
                   {iframeLoading && (
                     <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
@@ -780,15 +976,17 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </button>
                   </div>
                   {ytPlayingId && !ytLoading && (
-                    <div className="shrink-0 bg-black">
+                    <div className="shrink-0 bg-black" ref={ytPlayerBoxRef}>
                       <iframe
                         key={ytPlayingId}
+                        ref={ytSearchIframeRef}
                         title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
-                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&rel=0`}
+                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&rel=0&enablejsapi=1`}
                         className="aspect-video w-full bg-black"
                         sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                         allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                         allowFullScreen
+                        onLoad={() => ytHandshake(ytSearchIframeRef.current)}
                       />
                       <div className="flex items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]">
                         <Play className="h-3 w-3 shrink-0 text-red-500" />
@@ -898,13 +1096,21 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       {isZh ? '页面一直空白？这个网站可能不让嵌进来。' : 'Still blank? This site may block embedding.'}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleSummarizeCurrentPage()}
+                        disabled={readingPage}
+                        className="rounded-full bg-[var(--color-one-accent)] px-3 py-1 font-semibold text-white cursor-pointer"
+                      >
+                        {isZh ? '让 AI 读这个页面' : 'Read it here'}
+                      </button>
                       <a
                         href={browserUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-full bg-[var(--color-one-accent)] px-3 py-1 font-semibold text-white"
+                        className="text-[10.5px] text-[var(--color-one-text-muted)] underline-offset-2 hover:underline"
                       >
-                        {isZh ? '新窗口打开' : 'Open'}
+                        {isZh ? '新窗口' : 'New window'}
                       </a>
                       <button
                         type="button"
