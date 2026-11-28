@@ -58,6 +58,11 @@ export interface CompanionEdition {
   // 圆圈框里的取景缩放（按各自头部实际位置定，避免头太大/被裁/耳机压脸）
   frameScale?: number;
   frameOriginY?: string;
+  // 嘴部连续形变区（用户定版 2026-11-28 17:06：实时逐帧算口型，不要静态帧叠加）：
+  // cx/cy 是嘴中心、rx/ry 是羽化椭圆半径，单位都是源图边长的百分比（源图 512×512，
+  // 由常态帧与大张帧逐像素差异定位）。渲染层把大张帧的嘴部贴图按逐帧口型参数
+  // 连续缩放（纵向张合 + 横向宽窄），其余脸部像素完全不动。
+  mouthBox?: { cx: number; cy: number; rx: number; ry: number };
   // 学习时定时逗开心的话（悬浮 AI 里轮播）
   cheerPhrasesZh: string[];
   cheerPhrasesEn: string[];
@@ -118,6 +123,7 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.3,
     frameOriginY: '10%',
+    mouthBox: { cx: 51.4, cy: 37.3, rx: 11.5, ry: 9.5 },
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，晓晓给你加油！',
       '哇，你认真学习的样子最帅了，继续冲呀！',
@@ -189,6 +195,7 @@ export const COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.22,
     frameOriginY: '10%',
+    mouthBox: { cx: 51.6, cy: 38.0, rx: 11, ry: 9 },
     cheerPhrasesZh: [
       '嘿，学累了没？别硬撑，我可看见你打哈欠了。',
       '哟，这都能学会？行吧，算你厉害。',
@@ -276,6 +283,7 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.05,
     frameOriginY: '12%',
+    mouthBox: { cx: 49.4, cy: 48.2, rx: 12.5, ry: 8 },
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，奶团给你加油！',
       '你认真学习的样子最棒了，继续冲呀！',
@@ -346,6 +354,7 @@ export const MEMBER_COMPANION_EDITIONS: CompanionEdition[] = [
     },
     frameScale: 1.28,
     frameOriginY: '10%',
+    mouthBox: { cx: 49.5, cy: 40.2, rx: 12, ry: 8.5 },
     cheerPhrasesZh: [
       '学累了吧？伸个懒腰，胖达陪你歇会儿。',
       '你认真学习的样子最棒了，继续冲，学完吃好吃的！',

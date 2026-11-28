@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import type { CompanionEdition } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
-import { visemeFrameWeights, type VisemeFrameWeights, type VisemeState } from './visemeMotion.ts';
+import { levelMouthParams, visemeFrameWeights, visemeMouthParams, type MouthParams, type VisemeFrameWeights, type VisemeState } from './visemeMotion.ts';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
@@ -75,6 +75,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   // 头部小动作层（用户定版 2026-11-28）：空闲时头像可以像 Pip 一样稍微动一动——
   // 只动角色的头（小幅歪头/轻摆），框与容器本身不动、不跳、不闪。
   const headRef = useRef<HTMLSpanElement | null>(null);
+  // 嘴部连续形变层（用户定版 2026-11-28 17:06）：大张帧只露嘴部一小块
+  // （椭圆羽化遮罩），每帧按口型参数连续缩放，不再整帧叠加淡入淡出。
+  const mouthLayerRef = useRef<HTMLImageElement | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
@@ -88,6 +91,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const baseOutfit = outfitKey === undefined || outfitKey === 'base';
   // 说话时无论穿哪套衣服都要有口型帧（嘴必须动）；平时基础装才走表情帧，换装时显示衣服图
   const layered = !sleeping && !eating && (baseOutfit || speaking);
+  // 连续形变口型只走有框头像（object-cover、方图对方框，嘴坐标百分比可直用）；
+  // 无框庭院漫游（object-contain 可能留边）退回整帧淡化路径。
+  const continuousMouth = !frameless && !!edition.mouthBox;
 
   // 头像整体安静定版（2026-11-28）：圆框/容器不弹跳、不晃动、不闪烁；
   // 角色本身只保留眨眼、说话口型等小动作。无框庭院漫游才保留走路/跳舞帧。
@@ -122,12 +128,17 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     faceImgRefs.current.forEach((el, key) => {
       el.style.opacity = key === 'neutral' ? '1' : '0';
     });
+    if (mouthLayerRef.current) {
+      mouthLayerRef.current.style.opacity = '0';
+      mouthLayerRef.current.style.transform = '';
+    }
   }, [speaking]);
 
   // 帧图预解码：opacity 为 0 的图浏览器可能没解码，第一次淡入时才解码会
   // 白闪一帧；挂载后主动 decode，切换时直接可用。
   useEffect(() => {
     faceImgRefs.current.forEach((el) => { el.decode?.().catch(() => {}); });
+    mouthLayerRef.current?.decode?.().catch(() => {});
   }, [edition.id, layered]);
 
   // 分层表情状态机
@@ -203,6 +214,33 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         writeOpacity('talkFlat', visemeCur.talkFlat * mouth);
         writeOpacity('blink', blinkWeight);
       };
+      // 连续形变口型（用户定版 2026-11-28 17:06：不要几张静态帧叠加淡入淡出，
+      // 要按 Pip 的原理实时逐帧算）：底图永远是闭嘴常态脸，嘴部贴图（大张帧的
+      // 嘴一小块，羽化遮罩）按逐帧口型参数连续缩放——纵向张合跟开合度走，
+      // 横向宽窄跟口型走（圆唇收窄、扁嘴拉宽）。参数开快收慢平滑，无声归零
+      // 淡出、只露常态脸本身的闭嘴；其余脸部像素一动不动，不闪。
+      const mouthCur: MouthParams = { openness: 0, width: 1 };
+      let lastMouthTransform = '';
+      let lastMouthOpacity = -1;
+      const applyMouthParams = (target: MouthParams, dt: number) => {
+        const step = Math.max(1, Math.min(100, dt));
+        const kUp = 1 - Math.exp(-step / 30);
+        const kDown = 1 - Math.exp(-step / 60);
+        const kW = 1 - Math.exp(-step / 45);
+        mouthCur.openness += (target.openness - mouthCur.openness) * (target.openness > mouthCur.openness ? kUp : kDown);
+        if (target.openness === 0 && mouthCur.openness < 0.01) mouthCur.openness = 0;
+        mouthCur.width += (target.width - mouthCur.width) * kW;
+        writeOpacity('neutral', 1);
+        writeOpacity('blink', blinkWeight);
+        const el = mouthLayerRef.current;
+        if (!el) return;
+        const o = mouthCur.openness;
+        const sy = 0.1 + 0.9 * o;
+        const tr = `scale(${mouthCur.width.toFixed(3)}, ${sy.toFixed(3)})`;
+        if (tr !== lastMouthTransform) { lastMouthTransform = tr; el.style.transform = tr; }
+        const op = Math.round(Math.max(0, Math.min(1, (o - 0.03) / 0.12)) * (1 - blinkWeight) * 1000) / 1000;
+        if (Math.abs(op - lastMouthOpacity) >= 0.003) { lastMouthOpacity = op; el.style.opacity = String(op); }
+      };
       const frame = (ts: number) => {
         if (!alive) return;
         const dt = lastTs ? ts - lastTs : 16;
@@ -213,7 +251,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           const bTauV = blinkTarget > blinkWeight ? 70 : 90;
           blinkWeight += (blinkTarget - blinkWeight) * (1 - Math.exp(-Math.max(1, Math.min(100, dt)) / bTauV));
           if (blinkTarget === 0 && blinkWeight < 0.01) blinkWeight = 0;
-          applyViseme(visemeFrameWeights(vs), dt);
+          if (continuousMouth) applyMouthParams(visemeMouthParams(vs), dt);
+          else applyViseme(visemeFrameWeights(vs), dt);
           raf = window.requestAnimationFrame(frame);
           return;
         }
@@ -225,7 +264,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         const bTau = blinkTarget > blinkWeight ? 70 : 90;
         blinkWeight += (blinkTarget - blinkWeight) * (1 - Math.exp(-Math.max(1, Math.min(100, dt)) / bTau));
         if (blinkTarget === 0 && blinkWeight < 0.01) blinkWeight = 0;
-        applyMouth(mouthFrameWeights(openness));
+        if (continuousMouth) applyMouthParams(levelMouthParams(levelToOpenness(level)), dt);
+        else applyMouth(mouthFrameWeights(openness));
         raf = window.requestAnimationFrame(frame);
       };
       raf = window.requestAnimationFrame(frame);
@@ -249,6 +289,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         writeOpacity('talkRound', 0);
         writeOpacity('talkFlat', 0);
         writeOpacity('blink', 0);
+        if (mouthLayerRef.current) {
+          mouthLayerRef.current.style.opacity = '0';
+          mouthLayerRef.current.style.transform = '';
+        }
       };
     } else {
       setFace('neutral');
@@ -305,7 +349,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       alive = false;
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [layered, speaking, edition.id, frameless, mouthLevel !== undefined, mouthLevelSource !== undefined]);
+  }, [layered, speaking, edition.id, frameless, continuousMouth, mouthLevel !== undefined, mouthLevelSource !== undefined]);
 
   // 头部小动作（用户定版 2026-11-28）：没聊天时头可以像 Pip 头像一样稍微动一动，
   // 可爱待机——小幅歪头/轻摆，慢速平滑；说话时幅度减半、自然带一点；
@@ -462,7 +506,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         ) : layered ? (
           <span className="relative block h-full w-full">
             <span ref={headRef} className="relative block h-full w-full" style={{ transformOrigin: '50% 72%', willChange: 'transform' }}>
-            {(Object.keys(faceSrc) as FaceFrame[]).map((key) => (
+            {(Object.keys(faceSrc) as FaceFrame[])
+              // 连续形变口型时不再渲染整张说话帧（用户定版 2026-11-28 17:06：
+              // 不要几张图叠加淡入淡出），嘴只由下面的嘴部形变层实时算出来
+              .filter((key) => !continuousMouth || !key.startsWith('talk'))
+              .map((key) => (
               <img
                 key={key}
                 ref={setFaceImgRef}
@@ -479,6 +527,34 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 style={{ ...(speaking ? { transition: 'none' } : { opacity: face === key ? 1 : 0 }), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
+            {/* 嘴部连续形变层（用户定版 2026-11-28 17:06）：大张帧只露嘴部一小块
+                （椭圆羽化遮罩），每帧按口型参数连续缩放——纵向张合、横向宽窄
+                （圆唇收窄/扁嘴拉宽）都是实时算出来的，不是整帧叠加淡化；
+                无声时透明度归零，只剩常态脸本身的闭嘴。外层套与表情帧相同的
+                取景缩放，内层以嘴中心为原点形变。 */}
+            {continuousMouth && edition.mouthBox && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 block"
+                style={{ transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }}
+              >
+                <img
+                  ref={mouthLayerRef}
+                  src={edition.faceSrcs.talkWide || edition.faceSrcs.talk}
+                  alt=""
+                  draggable={false}
+                  onError={() => setImgFailed(true)}
+                  className="absolute inset-0 h-full w-full object-cover"
+                  style={{
+                    opacity: 0,
+                    transformOrigin: `${edition.mouthBox.cx}% ${edition.mouthBox.cy}%`,
+                    maskImage: `radial-gradient(ellipse ${edition.mouthBox.rx}% ${edition.mouthBox.ry}% at ${edition.mouthBox.cx}% ${edition.mouthBox.cy}%, black 55%, transparent 78%)`,
+                    WebkitMaskImage: `radial-gradient(ellipse ${edition.mouthBox.rx}% ${edition.mouthBox.ry}% at ${edition.mouthBox.cx}% ${edition.mouthBox.cy}%, black 55%, transparent 78%)`,
+                    willChange: 'transform, opacity',
+                  }}
+                />
+              </span>
+            )}
             {/* 干活看电脑帧：与面对用户帧交叉淡化切换，不闪、不跳 */}
             {!frameless && (
               <img
