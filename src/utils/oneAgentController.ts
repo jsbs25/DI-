@@ -615,10 +615,11 @@ export async function executeGeminiToolCall(
               : lang.toLowerCase();
       }
       // 画质/字幕要等播放器真切换并回报实际状态，给足核验时间，别 1.6 秒就假报完成
+      // 画质锁定三段式（锁范围→seek→重载核验）最长约 30 秒，超时给 45 秒
       const ack = await dispatchBrowserControl(
         'eo-yt-control',
         detail,
-        action === 'set_quality' || action === 'captions_on' ? 15000 : 1600
+        action === 'set_quality' ? 45000 : action === 'captions_on' ? 15000 : 1600
       );
       return {
         ok: ack.ok,

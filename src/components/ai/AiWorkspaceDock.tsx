@@ -277,6 +277,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   }, [browserUrl, iframeReloadKey]);
 
   const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
+  const ytEmbedUrlRef = useRef<string | null>(null);
+  ytEmbedUrlRef.current = ytEmbedUrl;
   const ytSearchQuery = browserUrl && !ytEmbedUrl ? getYouTubeSearchQuery(browserUrl) : null;
   const blockedEmbed = Boolean(browserUrl && !ytEmbedUrl && ytSearchQuery === null && isBlockedEmbedHost(browserUrl));
   // 被嵌限制挡住时自动切 AI 读页（就在这里看），不等用户点按钮；每个地址只自动触发一次
@@ -290,6 +292,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const ytSearchedRef = useRef('');
   // 搜到就自动播最匹配的一个（用户定版：不要只出列表让他再点选）；列表保留在下面可换
   const [ytPlayingId, setYtPlayingId] = useState('');
+  const ytPlayingIdRef = useRef('');
+  ytPlayingIdRef.current = ytPlayingId;
 
   // ── YouTube 播放全操控（AI 一句话操控，用户不用动手） ──
   // 播放器走官方嵌入 + enablejsapi，用 postMessage 下命令；播放器回传的
@@ -328,6 +332,72 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   const ytCommandRef = useRef<typeof ytCommand | null>(null);
   ytCommandRef.current = ytCommand;
+
+  // ── 画质锁定（用户定版：要最高就真到最高，不要只「请求」一下） ──
+  // 三段式尽最大努力：①锁画质范围等核验 ②原地 seek 重缓冲再核验
+  // ③带建议画质重载视频（loadVideoById）再核验。每段都等播放器回报
+  // 实际画质，回报结果只说真实档位。
+  const ytQualityLockBusyRef = useRef(false);
+  const ytAutoQualityLockedForRef = useRef('');
+
+  const ytCurrentVideoId = useCallback((): string => {
+    if (ytPlayingId) return ytPlayingId;
+    const m = ytEmbedUrl ? ytEmbedUrl.match(/\/embed\/([^?]+)/) : null;
+    return m ? m[1] : '';
+  }, [ytPlayingId, ytEmbedUrl]);
+
+  const ytWaitForQuality = useCallback(async (target: string, timeoutMs: number): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (ytPlayerStateRef.current.playbackQuality === target) return true;
+      await new Promise((r) => window.setTimeout(r, 300));
+    }
+    return ytPlayerStateRef.current.playbackQuality === target;
+  }, []);
+
+  const ytLockQuality = useCallback(
+    async (target: string): Promise<{ ok: boolean; actual: string; max: string; sent: boolean }> => {
+      const st = ytPlayerStateRef.current;
+      // 等可用档位回报（新视频刚起播时可能还没到）
+      const levelsDeadline = Date.now() + 6000;
+      while (st.availableQualityLevels.length === 0 && Date.now() < levelsDeadline) {
+        await new Promise((r) => window.setTimeout(r, 300));
+      }
+      const levels = st.availableQualityLevels;
+      const max = levels[0] || '';
+      let sent = false;
+      sent = ytCommand('setPlaybackQualityRange', [target, target]) || sent;
+      sent = ytCommand('setPlaybackQuality', [target]) || sent;
+      if (!sent) return { ok: false, actual: st.playbackQuality, max, sent };
+      let ok = await ytWaitForQuality(target, 6000);
+      if (!ok) {
+        // 原地 seek 一次，逼播放器按新画质重新缓冲
+        ytCommand('seekTo', [Math.max(0, Math.floor(st.currentTime)), true]);
+        ok = await ytWaitForQuality(target, 6000);
+      }
+      if (!ok) {
+        // 还不行就带建议画质重载当前视频（从当前时间点续播），加载期就按目标档起
+        const videoId = ytCurrentVideoId();
+        if (videoId) {
+          const startSeconds = Math.max(0, Math.floor(st.currentTime));
+          ytCommand('loadVideoById', [{ videoId, startSeconds, suggestedQuality: target }]);
+          // 等重载后开始播放，再补一次范围锁并核验
+          const playDeadline = Date.now() + 8000;
+          while (Date.now() < playDeadline && st.playerState !== 1) {
+            await new Promise((r) => window.setTimeout(r, 300));
+          }
+          ytCommand('setPlaybackQualityRange', [target, target]);
+          ytCommand('setPlaybackQuality', [target]);
+          ok = await ytWaitForQuality(target, 10000);
+        }
+      }
+      return { ok, actual: st.playbackQuality, max, sent };
+    },
+    [ytCommand, ytCurrentVideoId, ytWaitForQuality]
+  );
+
+  const ytLockQualityRef = useRef<typeof ytLockQuality | null>(null);
+  ytLockQualityRef.current = ytLockQuality;
 
   // 零点击声音解锁：点头像开语音/任意触摸时借那一下手势给视频开声，不用用户再点播放器
   useEffect(() => {
@@ -437,6 +507,27 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           ytCommandRef.current?.('setVolume', [100]);
         }
       }
+      // 新视频默认最高档起播（用户定版：最高是常态，不等他每次说）。
+      // 每个视频只自动锁一次；已经在最高档就不用动。
+      if (
+        st.playerState === 1 &&
+        st.availableQualityLevels.length > 0 &&
+        !ytQualityLockBusyRef.current
+      ) {
+        const embedM = ytEmbedUrlRef.current ? ytEmbedUrlRef.current.match(/\/embed\/([^?]+)/) : null;
+        const vid = ytPlayingIdRef.current || (embedM ? embedM[1] : '');
+        const top = st.availableQualityLevels[0];
+        if (vid && top && ytAutoQualityLockedForRef.current !== vid && st.playbackQuality !== top) {
+          ytAutoQualityLockedForRef.current = vid;
+          ytQualityLockBusyRef.current = true;
+          void ytLockQualityRef
+            .current?.(top)
+            .catch(() => undefined)
+            .finally(() => {
+              ytQualityLockBusyRef.current = false;
+            });
+        }
+      }
     };
     window.addEventListener('message', onYtMessage);
     return () => window.removeEventListener('message', onYtMessage);
@@ -502,54 +593,51 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         const rate = Number(d.rate) || 1;
         ack(requestId, ytCommand('setPlaybackRate', [rate]), `已设为 ${rate} 倍速`);
       } else if (action === 'set_quality') {
-        // YouTube 官方接口对画质只能「建议」不能强制（setPlaybackQuality 已过时、常被忽略）。
-        // 尽最大努力真切换：锁定画质范围 + 必要时原地 seek 触发重新缓冲，然后等播放器
-        // 回报实际画质核验；没真变就如实回报实际是几 P，绝不谎报已换/已锁定。
+        // 画质锁定三段式（ytLockQuality）：锁范围→seek 重缓冲→带建议画质重载，
+        // 每段等播放器回报实际画质核验。回执只报真实档位一句话，不许出现
+        // 「已请求/已帮你请求/留意看看」这类说法。
         void (async () => {
-          const levels = ytPlayerStateRef.current.availableQualityLevels;
-          const q = String(d.quality || 'auto') === 'max' ? levels[0] || 'hd2160' : String(d.quality || 'auto');
-          const qLabel = YT_QUALITY_LABELS[q] || q;
-          if (q !== 'auto' && levels.length > 0 && !levels.includes(q)) {
-            const max = YT_QUALITY_LABELS[levels[0]] || levels[0];
-            ack(requestId, false, `这个视频没有 ${qLabel}，最高只有 ${max}`);
-            return;
-          }
-          const waitForQuality = async (target: string, timeoutMs: number): Promise<boolean> => {
-            const deadline = Date.now() + timeoutMs;
-            while (Date.now() < deadline) {
-              if (ytPlayerStateRef.current.playbackQuality === target) return true;
+          if (ytQualityLockBusyRef.current) {
+            // 已有一次锁定在跑（比如新视频自动最高档），等它跑完再核验当前档位
+            const busyDeadline = Date.now() + 30000;
+            while (ytQualityLockBusyRef.current && Date.now() < busyDeadline) {
               await new Promise((r) => window.setTimeout(r, 300));
             }
-            return ytPlayerStateRef.current.playbackQuality === target;
-          };
-          let sent = false;
+          }
+          const levels = ytPlayerStateRef.current.availableQualityLevels;
+          const wantMax = String(d.quality || 'auto') === 'max';
+          let q = wantMax ? levels[0] || 'hd2160' : String(d.quality || 'auto');
           if (q === 'auto') {
-            sent = ytCommand('setPlaybackQuality', ['auto']);
+            const sent = ytCommand('setPlaybackQuality', ['auto']);
             ack(requestId, sent, sent ? '已切回自动画质（播放器按网络自己选）' : '播放器没接住画质命令');
             return;
           }
-          sent = ytCommand('setPlaybackQualityRange', [q, q]) || sent;
-          sent = ytCommand('setPlaybackQuality', [q]) || sent;
-          if (!sent) {
+          // 要的档这个视频没有：直接锁到它真实最高档再回报
+          const overMax = levels.length > 0 && !levels.includes(q);
+          if (overMax) q = levels[0];
+          ytQualityLockBusyRef.current = true;
+          let result: { ok: boolean; actual: string; max: string; sent: boolean };
+          try {
+            result = await ytLockQuality(q);
+          } finally {
+            ytQualityLockBusyRef.current = false;
+          }
+          if (!result.sent) {
             ack(requestId, false, '播放器没接住画质命令');
             return;
           }
-          let ok = await waitForQuality(q, 5000);
-          if (!ok) {
-            // 原地 seek 一次，逼播放器按新画质重新缓冲
-            ytCommand('seekTo', [Math.max(0, Math.floor(ytPlayerStateRef.current.currentTime)), true]);
-            ok = await waitForQuality(q, 5000);
-          }
-          const actual = ytPlayerStateRef.current.playbackQuality;
-          const actualLabel = YT_QUALITY_LABELS[actual] || actual || '未知';
-          if (ok) {
-            ack(requestId, true, `已换到 ${qLabel}（播放器回报当前画质 ${actualLabel}）`);
-          } else {
+          const actualLabel = YT_QUALITY_LABELS[result.actual] || result.actual || '未知';
+          const maxLabel = YT_QUALITY_LABELS[result.max] || result.max || YT_QUALITY_LABELS[q] || q;
+          if (result.ok && overMax) {
+            ack(requestId, true, `这个视频最高只有 ${maxLabel}，现在就是 ${actualLabel}`);
+          } else if (result.ok) {
             ack(
               requestId,
-              false,
-              `已向播放器请求 ${qLabel}，但播放器当前实际画质还是 ${actualLabel}。YouTube 官方接口对画质只能建议、不能强制，播放器会按网络和设备自动选，网络够快时它会自己升上去；如实告诉用户现在实际是 ${actualLabel}，不许说已锁定或已换好。`
+              true,
+              q === result.max ? `现在是 ${actualLabel}，已经是这个视频的最高档` : `现在是 ${actualLabel}`
             );
+          } else {
+            ack(requestId, false, `现在实际是 ${actualLabel}，这个视频最高是 ${maxLabel}，当前网络没给到更高档`);
           }
         })();
       } else if (action === 'captions_on' || action === 'captions_off') {
