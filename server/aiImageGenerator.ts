@@ -62,14 +62,61 @@ function markNodeFailure(node: ImageNodeRuntime, reason: string, cooldownMs = 60
 function dimensionsForAspect(aspectRatio: ImageAspectRatio): { width: number; height: number } {
   switch (aspectRatio) {
     case '16:9':
-      return { width: 960, height: 540 };
+      return { width: 1280, height: 720 };
     case '4:3':
-      return { width: 880, height: 660 };
+      return { width: 1024, height: 768 };
     case '3:4':
-      return { width: 660, height: 880 };
+      return { width: 768, height: 1024 };
     default:
-      return { width: 800, height: 800 };
+      return { width: 1024, height: 1024 };
   }
+}
+
+// 中文需求里的主体词 → 英文画面主体（模型导演失败走本地兜底时，主体不许丢：
+// 此前「小狗」不在任何词表里，兜底提示词只剩泛泛风景，画出来自然没狗）
+const SUBJECT_KEYWORDS: Array<[RegExp, string]> = [
+  [/小狗|狗狗|狗|puppy|dog/i, 'a cute fluffy puppy dog'],
+  [/小猫|猫咪|猫|cat|kitten/i, 'a cute fluffy cat'],
+  [/熊猫|panda/i, 'a cute chubby giant panda'],
+  [/兔子|兔|rabbit|bunny/i, 'a cute white rabbit'],
+  [/小鸟|鸟|bird/i, 'a colorful little bird'],
+  [/马|horse/i, 'a beautiful horse'],
+  [/鱼|fish/i, 'colorful tropical fish'],
+  [/女孩|girl/i, 'a cute little girl'],
+  [/男孩|boy/i, 'a cute little boy'],
+  [/城堡|castle/i, 'a fairytale castle'],
+  [/花|flower|blossom/i, 'beautiful blooming flowers'],
+  [/山|mountain/i, 'majestic mountains'],
+  [/海|ocean|sea|beach/i, 'a beautiful seaside beach'],
+  [/草地|草原|meadow|grassland/i, 'on a green grassy meadow'],
+  [/森林|forest/i, 'in a lush green forest'],
+  [/城市|city/i, 'a modern city skyline'],
+  [/月亮|moon/i, 'under a bright full moon'],
+  [/太阳|sun|sunshine/i, 'under warm sunshine'],
+];
+
+function subjectEnglishFromPrompt(text: string): string {
+  const parts: string[] = [];
+  for (const [re, en] of SUBJECT_KEYWORDS) {
+    if (re.test(text)) parts.push(en);
+  }
+  return parts.slice(0, 3).join(', ');
+}
+
+const IMAGE_QUALITY_SUFFIX = 'highly detailed, sharp focus, rich natural colors, professional quality';
+
+function ensureDetailedPrompt(prompt: string, rawPrompt: string): string {
+  let out = String(prompt || '').trim();
+  const subjectEn = subjectEnglishFromPrompt(rawPrompt);
+  // 模型导演给的提示词若丢了主体（如只剩风景词），把主体补回最前面
+  if (subjectEn) {
+    const firstSubjectWord = subjectEn.split(',')[0].replace(/^a |^an |^the /, '').split(' ').pop() || '';
+    if (firstSubjectWord && !out.toLowerCase().includes(firstSubjectWord.toLowerCase())) {
+      out = `${subjectEn}, ${out}`;
+    }
+  }
+  if (!/highly detailed/i.test(out)) out = `${out}, ${IMAGE_QUALITY_SUFFIX}`;
+  return out.slice(0, 800);
 }
 
 function readImageCreds() {
@@ -112,7 +159,6 @@ export function getFreeImagePoolStatus() {
     { id: 'zhipu_cogview_flash', labelZh: 'ONE 高速渲染节点 B', kind: 'zhipu_free', configured: Boolean(creds.zhipuKey), quotaNote: '高清极速出图' },
     { id: 'huggingface_flux', labelZh: 'ONE 高速渲染节点 C', kind: 'huggingface', configured: Boolean(creds.hfToken), quotaNote: '写实光影引擎' },
     { id: 'pollinations_free', labelZh: 'ONE 免费渲染节点 D', kind: 'pollinations', configured: true, quotaNote: '免密钥免费出图（约数十秒一张）' },
-    { id: 'one_art_studio', labelZh: 'ONE 极速视觉画室', kind: 'one_studio', configured: true, quotaNote: '秒级艺术渲染' },
   ];
 
   return defs.map((d) => {
@@ -190,9 +236,11 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 
 async function tryWorkersAiImage(
   enhancedPrompt: string,
-  creds: { cfToken: string; cfAccount: string }
+  creds: { cfToken: string; cfAccount: string },
+  aspectRatio: ImageAspectRatio = '4:3'
 ): Promise<{ dataUrl: string; mimeType: string } | null> {
   if (!creds.cfToken || !creds.cfAccount) return null;
+  const { width, height } = dimensionsForAspect(aspectRatio);
   try {
     const res = await fetchWithTimeout(
       `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(creds.cfAccount)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
@@ -202,11 +250,15 @@ async function tryWorkersAiImage(
           Authorization: `Bearer ${creds.cfToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ prompt: enhancedPrompt, num_steps: 4 }),
+        body: JSON.stringify({ prompt: enhancedPrompt, num_steps: 8, width, height }),
       },
-      7500
+      30000
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // 把失败原因抛给调用方记进节点状态（此前静默吞掉，查不到是权限还是额度问题）
+      const detail = await res.text().catch(() => '');
+      throw new Error(`Cloudflare HTTP ${res.status}${detail ? `: ${detail.slice(0, 120)}` : ''}`);
+    }
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (ct.includes('application/json')) {
       const json = await res.json().catch(() => null);
@@ -221,10 +273,11 @@ async function tryWorkersAiImage(
         return { dataUrl: `data:${mime};base64,${buf.toString('base64')}`, mimeType: mime };
       }
     }
-  } catch {
-    // ignore
+    throw new Error('Cloudflare 返回了空图片');
+  } catch (err: any) {
+    if (err instanceof Error && /Cloudflare/.test(err.message)) throw err;
+    throw new Error(`Cloudflare 连不上：${String(err?.message || err).slice(0, 100)}`);
   }
-  return null;
 }
 
 async function tryZhipuCogView(
@@ -252,7 +305,7 @@ async function tryZhipuCogView(
         },
         body: JSON.stringify({ model: 'cogview-3-flash', prompt: enhancedPrompt, size }),
       },
-      8000
+      30000
     );
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
@@ -286,7 +339,7 @@ async function tryHuggingFaceImage(
         },
         body: JSON.stringify({ inputs: enhancedPrompt }),
       },
-      8000
+      30000
     );
     if (!res.ok) return null;
     const ct = (res.headers.get('content-type') || '').toLowerCase();
@@ -422,7 +475,7 @@ function inferLocalBlueprint(rawPrompt: string, dialogueContext?: string): Scene
   }
   return {
     captionZh: rawPrompt.slice(0, 20) || '诗意山水花境',
-    enhancedPrompt: `${rawPrompt}, luminous sunlit garden lake, cherry blossoms, misty mountains, painterly fine art`,
+    enhancedPrompt: `${subjectEnglishFromPrompt(text) || 'a beautiful scenic landscape'}, ${isNight ? 'at night under a starry sky' : 'in bright warm daylight'}, ${IMAGE_QUALITY_SUFFIX}`,
     skyTop: isNight ? '#0e1933' : '#356699',
     skyMid: isNight ? '#21365c' : '#9bc2d4',
     skyHorizon: isNight ? '#465878' : '#fbe3c4',
@@ -486,7 +539,7 @@ async function generateSceneBlueprintFast(params: {
     required: ['captionZh', 'enhancedPrompt', 'skyTop', 'skyMid', 'skyHorizon', 'groundFar', 'groundNear', 'accentColor', 'isNight', 'hasWater', 'backdrop', 'subject'],
   };
 
-  const sys = `Act as a visual scene director. Pick rich harmonious hex colors (#RRGGBB), concise Chinese caption (6-16 chars), concise English prompt (<=35 words), backdrop from [mountains, desert_dunes, city_skyline, coastal_cliffs, cafe_interior, garden_pavilion, arabian_palace], subject from [cat, coffee_table, companion, sailboat, lantern_boat, blossom_tree, camel_caravan, bird_flight]. Output compact JSON.`;
+  const sys = `Act as a visual scene director for an AI image generator. Pick rich harmonious hex colors (#RRGGBB), concise Chinese caption (6-16 chars), backdrop from [mountains, desert_dunes, city_skyline, coastal_cliffs, cafe_interior, garden_pavilion, arabian_palace], subject from [cat, coffee_table, companion, sailboat, lantern_boat, blossom_tree, camel_caravan, bird_flight]. The enhancedPrompt is the most important field: write a DETAILED English image-generation prompt (40-70 words) that starts with the exact main subject the user asked for (translate it faithfully, e.g. 小狗 -> "a cute fluffy puppy dog"), then its appearance/action, the setting, lighting, mood and style. Never drop the main subject. Output compact JSON.`;
 
   const callModel = (model: string): Promise<SceneArtBlueprint | null> =>
     withTimeout(
@@ -815,64 +868,50 @@ export async function generateAiImage(params: {
       });
   };
 
+  // 真 AI 生图优先：详细英文提示词送真栅格引擎竞速，谁先出真图用谁。
+  // 此前整场竞速只给 6.5 秒（各引擎自身超时 7.5–9 秒），真图永远来不及，
+  // 必然落到本地 SVG 风景模板冒充生成结果（用户实证：说小狗画出抽象风景无狗）。
+  // 现在：Cloudflare Workers AI（Boss 后台已填凭据才启用）/ 智谱 / HF / Pollinations
+  // 各给真实超时，全部失败就诚实抛错，绝不拿占位图冒充。
+  const detailedPrompt = ensureDetailedPrompt(blueprint.enhancedPrompt, cleanPrompt);
   const rasterTasks: Array<Promise<RaceWin | null>> = [];
-  // Pollinations 免费节点（无需密钥）：把又一份免费额度并进池子
+  if (creds.cfToken && creds.cfAccount) {
+    const rt = getRuntime('workers_ai_flux', 'ONE 高速渲染节点 A', 'workers_ai');
+    if (rt.cooldownUntil <= now) rasterTasks.push(wrapCandidate(rt, () => tryWorkersAiImage(detailedPrompt, creds, aspectRatio)));
+  }
+  if (creds.zhipuKey) {
+    const rt = getRuntime('zhipu_cogview_flash', 'ONE 高速渲染节点 B', 'zhipu_free');
+    if (rt.cooldownUntil <= now) rasterTasks.push(wrapCandidate(rt, () => tryZhipuCogView(detailedPrompt, creds.zhipuKey, aspectRatio)));
+  }
+  if (creds.hfToken) {
+    const rt = getRuntime('huggingface_flux', 'ONE 高速渲染节点 C', 'huggingface');
+    if (rt.cooldownUntil <= now) rasterTasks.push(wrapCandidate(rt, () => tryHuggingFaceImage(detailedPrompt, creds.hfToken)));
+  }
+  // Pollinations 免费节点（无需密钥）：约数十秒一张，给足 55 秒
   {
     const rt = getRuntime('pollinations_free', 'ONE 免费渲染节点 D', 'pollinations');
     if (rt.cooldownUntil <= now) {
       rasterTasks.push(wrapCandidate(rt, async () => {
-        const seed = Math.floor(Math.random() * 100000);
-        const res = await fetchWithTimeout(
-          `https://image.pollinations.ai/prompt/${encodeURIComponent(blueprint.enhancedPrompt)}?width=${width}&height=${height}&seed=${seed}&nologo=true`,
-          { method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0' } },
-          9000
-        );
-        if (!res.ok) return null;
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (!ct.startsWith('image/')) return null;
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length < 2000) return null;
-        const mime = ct.split(';')[0].trim() || 'image/jpeg';
-        return { dataUrl: `data:${mime};base64,${buf.toString('base64')}`, mimeType: mime };
+        const direct = await generateImageViaPollinations(detailedPrompt, aspectRatio, 55_000);
+        return { dataUrl: `data:${direct.mimeType};base64,${direct.buffer.toString('base64')}`, mimeType: direct.mimeType };
       }));
     }
-  }
-  if (creds.cfToken && creds.cfAccount) {
-    const rt = getRuntime('workers_ai_flux', 'ONE 高速渲染节点 A', 'workers_ai');
-    if (rt.cooldownUntil <= now) rasterTasks.push(wrapCandidate(rt, () => tryWorkersAiImage(blueprint.enhancedPrompt, creds)));
-  }
-  if (creds.zhipuKey) {
-    const rt = getRuntime('zhipu_cogview_flash', 'ONE 高速渲染节点 B', 'zhipu_free');
-    if (rt.cooldownUntil <= now) rasterTasks.push(wrapCandidate(rt, () => tryZhipuCogView(blueprint.enhancedPrompt, creds.zhipuKey, aspectRatio)));
-  }
-  if (creds.hfToken) {
-    const rt = getRuntime('huggingface_flux', 'ONE 高速渲染节点 C', 'huggingface');
-    if (rt.cooldownUntil <= now) rasterTasks.push(wrapCandidate(rt, () => tryHuggingFaceImage(blueprint.enhancedPrompt, creds.hfToken)));
   }
 
   let winner: RaceWin | null = null;
   if (rasterTasks.length > 0) {
-    winner = await withTimeout(raceFirstValid(rasterTasks), 6500);
+    winner = await withTimeout(raceFirstValid(rasterTasks), 60_000);
   }
 
-  // Ultra-fast ONE Art Studio render (<5ms!) guarantees 100% instant output every single time!
   if (!winner) {
-    const studioRt = getRuntime('one_art_studio', 'ONE 极速视觉画室', 'one_studio');
-    const t0 = Date.now();
-    const svg = renderGallerySvg(blueprint, width, height);
-    markNodeSuccess(studioRt, Date.now() - t0);
-    winner = {
-      dataUrl: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`,
-      mimeType: 'image/svg+xml',
-      engineId: 'one_art_studio',
-    };
+    throw new Error('图片没生成出来：免费生图节点暂时都不可用，稍后再试一次。');
   }
 
   return {
     imageUrl: winner.dataUrl,
     mimeType: winner.mimeType,
     prompt: cleanPrompt,
-    enhancedPrompt: blueprint.enhancedPrompt,
+    enhancedPrompt: detailedPrompt,
     captionZh: blueprint.captionZh,
     aspectRatio,
     mode,
@@ -927,7 +966,7 @@ export async function generateImageViaPollinations(
   let res: Response;
   try {
     res = await fetchWithTimeout(
-      `https://image.pollinations.ai/prompt/${encodeURIComponent(clean)}?width=${width}&height=${height}&seed=${seed}&nologo=true`,
+      `https://image.pollinations.ai/prompt/${encodeURIComponent(clean)}?width=${width}&height=${height}&seed=${seed}&model=flux&nologo=true`,
       { method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0' } },
       timeoutMs
     );
@@ -973,11 +1012,18 @@ export async function generateImageDirect(params: {
       : '1:1';
   const creds = readImageCreds();
   const errors: string[] = [];
+  // 工具调用方给的可能是中文原句：补主体英文与质量词再送模型，避免跑偏
+  const detailed = ensureDetailedPrompt(clean, clean);
 
   // Cloudflare Workers AI：只有 Boss 后台表单/环境变量/oneAiDb 任一配了凭据才启用；未配置直接跳过（不假装接通）
   if (creds.cfToken && creds.cfAccount) {
     const started = Date.now();
-    const cf = await tryWorkersAiImage(clean, creds).catch(() => null);
+    let cf: { dataUrl: string; mimeType: string } | null = null;
+    try {
+      cf = await tryWorkersAiImage(detailed, creds, aspectRatio);
+    } catch (err: any) {
+      errors.push(String(err?.message || 'Cloudflare 节点没能出图'));
+    }
     const buf = cf ? dataUrlToBuffer(cf.dataUrl) : null;
     if (cf && buf) {
       return {
@@ -988,11 +1034,11 @@ export async function generateImageDirect(params: {
         latencyMs: Date.now() - started,
       };
     }
-    errors.push('Cloudflare 节点没能出图');
+    if (!errors.length) errors.push('Cloudflare 节点没能出图');
   }
 
   try {
-    return await generateImageViaPollinations(clean, aspectRatio, params.timeoutMs ?? 50_000);
+    return await generateImageViaPollinations(detailed, aspectRatio, params.timeoutMs ?? 50_000);
   } catch (err: any) {
     errors.push(String(err?.message || '免费生图节点失败'));
   }
