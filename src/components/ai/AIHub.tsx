@@ -15,11 +15,13 @@ import {
   getSteadyVoiceLevel,
   playNormalizedArrayBuffer,
   playNormalizedBase64Audio,
+  setSteadyVoiceText,
   stopSteadyVoice,
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
+import { createCompanionVisemeSource } from './visemeSource.ts';
 import { CoupleChatPanel } from './CoupleChatPanel.tsx';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
@@ -433,6 +435,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const liveMutedRef = useRef(false);
   const liveWsRef = useRef<WebSocket | null>(null);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
+  // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
+  const hubVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
+  if (!hubVisemeSourceRef.current) {
+    hubVisemeSourceRef.current = createCompanionVisemeSource(() => liveAudioRef.current?.getOutputFreqData() ?? null);
+  }
   const liveEngineRef = useRef<'none' | 'gemini-live' | 'fallback'>('none');
   const liveSpeechRecRef = useRef<any>(null);
   const liveSpeechTimerRef = useRef<number | null>(null);
@@ -598,6 +605,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (res.ok && !signal.aborted) {
           const data = await res.json();
           if (data?.audioBase64 && !signal.aborted) {
+            setSteadyVoiceText(spokenText);
             const played = await playNormalizedBase64Audio(
               data.audioBase64,
               data.mimeType || 'audio/wav',
@@ -620,6 +628,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             return;
           }
           const buf = await r.arrayBuffer();
+          setSteadyVoiceText(p.text);
           await playNormalizedArrayBuffer(buf, r.headers.get('content-type') || 'audio/mpeg', () => !signal.aborted);
         } catch {
           if (!signal.aborted) await playBrowserFallback();
@@ -2556,6 +2565,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
                   mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                   mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
+                  visemeSource={hubVisemeSourceRef.current}
                 />
               </div>
 

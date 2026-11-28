@@ -33,6 +33,7 @@ import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
+import { createCompanionVisemeSource } from './visemeSource.ts';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
   collectLivePageContext,
@@ -94,6 +95,7 @@ import {
   getSteadyVoiceLevel,
   playNormalizedArrayBuffer,
   playNormalizedBase64Audio,
+  setSteadyVoiceText,
   stopSteadyVoice,
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
@@ -614,6 +616,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioClientRef = useRef<AudioLiveClient | null>(null);
+  // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
+  const visemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
+  if (!visemeSourceRef.current) {
+    visemeSourceRef.current = createCompanionVisemeSource(() => audioClientRef.current?.getOutputFreqData() ?? null);
+  }
   const fallbackAudioRef = useRef<HTMLAudioElement | null>(null);
   const fallbackObjectUrlRef = useRef<string | null>(null);
   const speakSeqRef = useRef(0);
@@ -1117,6 +1124,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         if (res.ok) {
           const data = await res.json();
           if (data?.success && data.audioBase64) {
+            setSteadyVoiceText(clean);
             const played = await playNormalizedBase64Audio(
               data.audioBase64,
               data.mimeType || 'audio/wav',
@@ -1165,6 +1173,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           if (getRes.ok) {
             const ab = await getRes.arrayBuffer();
             if (ab.byteLength > 200) {
+              setSteadyVoiceText(p.text);
               phrasePlayed = await playNormalizedArrayBuffer(
                 ab,
                 'audio/mpeg',
@@ -3217,7 +3226,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} />
+                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -3311,7 +3320,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className="flex items-start gap-2.5">
               <span className="mt-0.5 shrink-0 overflow-hidden rounded-full bg-white/70">
-                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : 'idle'} />
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : 'idle'} visemeSource={visemeSourceRef.current} />
               </span>
               <div className="min-w-0 flex-1 text-left text-[13px] font-medium leading-snug">
                 {partnerNotice || cheerBubble}
@@ -3408,7 +3417,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} />
                   </button>
                 ) : (
                   <button
@@ -3424,7 +3433,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} />
                   </button>
                 )
               ) : (
