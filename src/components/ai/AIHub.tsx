@@ -1707,6 +1707,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     return () => window.removeEventListener('one-couple-call-active', onCallActive);
   }, [stopHubLiveVoice]);
 
+  // 单会话协调（Boss 2026-11-29 保活配套）：悬浮伙伴开语音时让出麦克风，
+  // 保证同一时间只有一个实时会话在收音/出声。
+  useEffect(() => {
+    const onCloseHub = () => stopHubLiveVoice();
+    window.addEventListener('one-close-hub-live-voice', onCloseHub);
+    return () => window.removeEventListener('one-close-hub-live-voice', onCloseHub);
+  }, [stopHubLiveVoice]);
+
+  // 把 AI 中心实时语音状态广播给悬浮伙伴：切到别的页签时它显示「语音进行中」，
+  // 点它回 AI 中心接回同一个会话，而不是另开一个新会话。
+  useEffect(() => {
+    const state = { active: liveVoiceActive, phase: livePhase };
+    try {
+      (window as any).__oneHubLiveState = state;
+      window.dispatchEvent(new CustomEvent('one-hub-live-state', { detail: state }));
+    } catch {}
+  }, [liveVoiceActive, livePhase]);
+
   // Fallback Tier 3: Continuous VAD MediaRecorder loop (for iOS standalone PWA without SpeechRecognition)
   const startHubRecorderFallback = useCallback(async () => {
     liveEngineRef.current = 'fallback';
@@ -1888,6 +1906,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   // Primary Tier 1: Gemini Live Full-Duplex PCM over /ws/ai-live (auto-falls back to Tier 2/3)
   const startHubLiveVoice = useCallback(async () => {
+    // 单会话协调：AI 中心开语音时先让悬浮伙伴的会话让出麦克风
+    try {
+      window.dispatchEvent(new Event('one-stop-companion-voice'));
+    } catch {}
     stopHubLiveVoice();
     // Unlock iOS WebAudio synchronously inside user click gesture
     unlockSteadyVoiceAudio();
@@ -2740,7 +2762,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={() => {
-                  if (liveVoiceActive) stopHubLiveVoice();
+                  // 保活（Boss 2026-11-29）：离开 AI 中心不再杀会话——切页后语音继续，
+                  // 回来还是同一个会话；结束语音仍是再点头像那一下。
                   window.dispatchEvent(new Event('one-close-live-companion'));
                   onBack();
                 }}
