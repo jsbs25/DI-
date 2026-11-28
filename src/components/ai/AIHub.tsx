@@ -487,6 +487,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         ws.send(JSON.stringify({ type: 'context', watchingVideo: watchingVideoNow }));
       } catch {}
     }
+    // 视频真播起来：清掉残留的「正在打开视频」动作标签，不等 30 秒兜底，
+    // 免得头像在播视频时还被判成干活、侧身看电脑（用户 2026-11-28 20:57 截图）
+    if (watchingVideoNow && /打开视频|Opening video/.test(liveActionLabelRef.current)) {
+      emitLiveAction('');
+    }
   }, [watchingVideoNow]);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
   // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
@@ -2476,7 +2481,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const liveActionText = liveActionLabel || browserActionText;
   // 真干活信号（查资料/打开网页/工具执行中）：只认工具执行动作与查资料工作台，
   // 不含视频播放状态——播视频时伙伴面对用户，不看电脑。
-  const hubWorking = Boolean(workPanel && !workPanel.done) || Boolean(liveActionLabel);
+  // 视频真播起来后强制不算干活：打开视频的动作标签有 30 秒兜底清除，播起来后若还挂着，
+  // 头像会一直侧身看电脑（用户 2026-11-28 20:57 截图实证），必须以真实播放状态为准。
+  const hubWorking =
+    (Boolean(workPanel && !workPanel.done) || Boolean(liveActionLabel)) && !watchingVideoNow;
 
   // 实时面部情绪与微表情驱动：根据当前对话内容与互动状态实时微调笑眼、眉形、嘴角弧度与活力
   const hubLiveEmotion = React.useMemo(() => {

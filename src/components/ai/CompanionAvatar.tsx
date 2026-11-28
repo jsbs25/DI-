@@ -620,16 +620,39 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       <span className="relative block h-full w-full">
       {!imgFailed ? (
         showLaptopPose ? (
-          /* 查资料/搜天气/思考状态：只渲染一张干净的侧身看银色电脑图，绝不与正面图叠影 */
-          <span className="relative block h-full w-full overflow-hidden bg-white">
-            <img
-              src={edition.activitySrcs.study}
-              alt={edition.name}
-              draggable={false}
-              onError={() => setImgFailed(true)}
-              className="eo-laptop-pose absolute inset-0 h-full w-full object-cover"
-            />
-          </span>
+          useLivePortraitCanvas && activeFaceRig ? (
+            /* 干活形态：侧身看电脑图走活体画布，手在键盘上自然打字、头随节奏轻动，
+               整个人连贯活着（用户 2026-11-28 20:57 定版），不再是静止图片 */
+            <span className="relative block h-full w-full bg-white">
+              <LivePortraitCanvas
+                edition={edition}
+                faceRig={activeFaceRig}
+                size={size}
+                phase={phase}
+                speaking={false}
+                deskMode={true}
+                typing={true}
+                emotion={activeEmotion}
+                emotionIntensity={activeEmotionIntensity}
+                imageSrcOverride={edition.activitySrcs.study}
+                blinkSrcOverride={null}
+                frameScaleOverride={1}
+                frameOriginYOverride="50%"
+                onError={() => setImgFailed(true)}
+              />
+            </span>
+          ) : (
+            /* 小尺寸兜底：一张干净的侧身看电脑图，绝不与正面图叠影 */
+            <span className="relative block h-full w-full overflow-hidden bg-white">
+              <img
+                src={edition.activitySrcs.study}
+                alt={edition.name}
+                draggable={false}
+                onError={() => setImgFailed(true)}
+                className="eo-laptop-pose absolute inset-0 h-full w-full object-cover"
+              />
+            </span>
+          )
         ) : behaviorActive && frameless ? (
           <span className="relative block h-full w-full">
             {activityFrames.map((src, i) => (
