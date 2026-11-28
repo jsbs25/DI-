@@ -31,6 +31,23 @@ export interface AIStreamResult {
   workspaceAction?: AIWorkspaceAction;
   savedMemories?: Array<{ action: string; summary: string }>;
   movieResults?: import('../types/index.ts').MovieCardItem[];
+  /** 里程碑② 自主执行引擎：已执行步骤摘要与待客户端执行的动作（旧服务端不返回，全部可选） */
+  agentSteps?: Array<{ step: number; tool: string; ok: boolean }>;
+  clientToolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
+  confirmRequest?: { tool: string; summary: string; confirmToken: string };
+  /** 里程碑③ 任务持久化：任务 id 与状态（旧服务端不返回，全部可选） */
+  taskId?: string;
+  taskStatus?: 'pending' | 'running' | 'waiting_confirm' | 'paused' | 'failed' | 'completed' | 'cancelled';
+  waitingConfirm?: boolean;
+}
+
+/** 里程碑② 自主执行进度事件（NDJSON agent_step 行） */
+export interface AIAgentStepEvent {
+  type: 'agent_step';
+  step: number;
+  tool?: string;
+  status: 'started' | 'done' | 'failed' | 'confirm_required' | 'planning' | 'finished';
+  label: string;
 }
 
 export interface AIResearchProgress {
@@ -44,7 +61,8 @@ export interface AIResearchProgress {
 export async function readAIStream(
   response: Response,
   onDelta: (delta: string) => void,
-  onProgress?: (progress: AIResearchProgress) => void
+  onProgress?: (progress: AIResearchProgress) => void,
+  onAgentStep?: (event: AIAgentStepEvent) => void
 ): Promise<AIStreamResult> {
   if (!response.ok) {
     const data = await response.json().catch(() => null);
@@ -68,6 +86,12 @@ export async function readAIStream(
       workspaceAction: data.workspaceAction && typeof data.workspaceAction === 'object' ? data.workspaceAction : undefined,
       savedMemories: Array.isArray(data.savedMemories) ? data.savedMemories : undefined,
       movieResults: Array.isArray(data.movieResults) ? data.movieResults : undefined,
+      agentSteps: Array.isArray(data.agentSteps) ? data.agentSteps : undefined,
+      clientToolCalls: Array.isArray(data.clientToolCalls) ? data.clientToolCalls : undefined,
+      confirmRequest: data.confirmRequest && typeof data.confirmRequest === 'object' ? data.confirmRequest : undefined,
+      taskId: typeof data.taskId === 'string' ? data.taskId : undefined,
+      taskStatus: typeof data.taskStatus === 'string' ? data.taskStatus : undefined,
+      waitingConfirm: data.waitingConfirm === true ? true : undefined,
     };
   }
 
@@ -86,6 +110,9 @@ export async function readAIStream(
     if (chunk.progress && typeof chunk.progress === 'object' && typeof chunk.progress.stage === 'string') {
       onProgress?.(chunk.progress as AIResearchProgress);
     }
+    if (chunk.agent_step && typeof chunk.agent_step === 'object' && typeof chunk.agent_step.label === 'string') {
+      onAgentStep?.(chunk.agent_step as AIAgentStepEvent);
+    }
     if (typeof chunk.delta === 'string') onDelta(chunk.delta);
     if (chunk.done) {
       completed = true;
@@ -100,6 +127,12 @@ export async function readAIStream(
         workspaceAction: chunk.workspaceAction && typeof chunk.workspaceAction === 'object' ? chunk.workspaceAction : undefined,
         savedMemories: Array.isArray(chunk.savedMemories) ? chunk.savedMemories : undefined,
         movieResults: Array.isArray(chunk.movieResults) ? chunk.movieResults : undefined,
+        agentSteps: Array.isArray(chunk.agentSteps) ? chunk.agentSteps : undefined,
+        clientToolCalls: Array.isArray(chunk.clientToolCalls) ? chunk.clientToolCalls : undefined,
+        confirmRequest: chunk.confirmRequest && typeof chunk.confirmRequest === 'object' ? chunk.confirmRequest : undefined,
+        taskId: typeof chunk.taskId === 'string' ? chunk.taskId : undefined,
+        taskStatus: typeof chunk.taskStatus === 'string' ? chunk.taskStatus : undefined,
+        waitingConfirm: chunk.waitingConfirm === true ? true : undefined,
       };
     }
   };

@@ -188,6 +188,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [savingMailSettings, setSavingMailSettings] = useState(false);
   const [livekitSettings, setLivekitSettings] = useState({ url: '', apiKey: '', apiSecret: '', hasApiKey: false, hasApiSecret: false, configured: false });
   const [savingLivekitSettings, setSavingLivekitSettings] = useState(false);
+  const [cloudflareImageSettings, setCloudflareImageSettings] = useState({ apiToken: '', accountId: '', hasApiToken: false, configured: false });
+  const [savingCloudflareImageSettings, setSavingCloudflareImageSettings] = useState(false);
   const [tmdbSettings, setTmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
   const [savingTmdbSettings, setSavingTmdbSettings] = useState(false);
   const [omdbSettings, setOmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
@@ -277,6 +279,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const lkres = await fetch('/api/boss/livekit-settings');
           const lkdata = await lkres.json().catch(() => ({}));
           if (lkres.ok && lkdata?.success && lkdata.settings) setLivekitSettings((prev) => ({ ...prev, url: lkdata.settings.url || '', hasApiKey: Boolean(lkdata.settings.hasApiKey), hasApiSecret: Boolean(lkdata.settings.hasApiSecret), configured: Boolean(lkdata.settings.configured) }));
+          const cfres = await fetch('/api/boss/cloudflare-image-settings');
+          const cfdata = await cfres.json().catch(() => ({}));
+          if (cfres.ok && cfdata?.success && cfdata.settings) setCloudflareImageSettings((prev) => ({ ...prev, accountId: cfdata.settings.accountId || '', hasApiToken: Boolean(cfdata.settings.hasApiToken), configured: Boolean(cfdata.settings.configured) }));
           const tres = await fetch('/api/boss/tmdb-settings');
           const tdata = await tres.json().catch(() => ({}));
           if (tres.ok && tdata?.success && tdata.settings) setTmdbSettings((prev) => ({ ...prev, hasApiKey: Boolean(tdata.settings.hasApiKey), configured: Boolean(tdata.settings.configured) }));
@@ -669,6 +674,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingTmdbSettings(false);
+    }
+  };
+
+  const handleSaveCloudflareImageSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingCloudflareImageSettings) return;
+    setSavingCloudflareImageSettings(true);
+    try {
+      const res = await fetch('/api/boss/cloudflare-image-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiToken: cloudflareImageSettings.apiToken, accountId: cloudflareImageSettings.accountId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setCloudflareImageSettings((prev) => ({ ...prev, apiToken: '', accountId: data.settings?.accountId || prev.accountId, hasApiToken: Boolean(data.settings?.hasApiToken), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('Cloudflare 生图设置已保存，AI 生成图片文件将优先用它。', 'Cloudflare image settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingCloudflareImageSettings(false);
     }
   };
 
@@ -1551,6 +1580,29 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingOmdbSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingOmdbSettings ? L('保存中…', 'Saving…') : L('保存 OMDb 评分设置', 'Save OMDb Settings')}
+                  </button>
+                </form>
+
+                {/* Cloudflare Image Generation Settings */}
+                <form onSubmit={handleSaveCloudflareImageSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('生图服务（Cloudflare）', 'Image Service (Cloudflare)')}{cloudflareImageSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('可选。注册 Cloudflare 免费账号后，在后台创建 API Token（需 Workers AI 权限），把 Token 和 Account ID 填进来保存即生效，AI 生成图片文件会优先用它（免费额度约每天一百多张）。不填也没关系：会走免密钥的免费生图节点，只是慢一些。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。表单填了以表单为准；表单为空时用服务器环境变量的配置。', 'Optional. Paste a Cloudflare API Token (Workers AI permission) and Account ID to enable fast image generation. Without it, the free no-key image node is used instead. Secrets stay on the server only.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('API Token', 'API Token')}{cloudflareImageSettings.hasApiToken ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={cloudflareImageSettings.apiToken} onChange={(e) => setCloudflareImageSettings({ ...cloudflareImageSettings, apiToken: e.target.value })} placeholder={L('Cloudflare 后台创建的 Token', 'Token from Cloudflare dashboard')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('Account ID', 'Account ID')}</span>
+                      <input type="text" value={cloudflareImageSettings.accountId} onChange={(e) => setCloudflareImageSettings({ ...cloudflareImageSettings, accountId: e.target.value })} placeholder={L('Cloudflare 账号 ID', 'Cloudflare Account ID')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingCloudflareImageSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingCloudflareImageSettings ? L('保存中…', 'Saving…') : L('保存生图服务设置', 'Save Image Settings')}
                   </button>
                 </form>
 
