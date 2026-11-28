@@ -145,6 +145,9 @@ interface AiWorkspaceDockProps {
   onSelectFile: (name: string | null) => void;
   onAskAi: (prompt: string, mode?: 'general' | 'deep' | 'research' | 'code' | 'translate', displayText?: string) => void;
   onFilesCountChange?: (count: number) => void;
+  // 聊天流小框模式：只显示视口画面本体（视频真播/网页真呈现），隐藏全部工具栏与列表；
+  // 本体始终同一个挂载节点，展开/收起只换样式，播放不中断不重播
+  compact?: boolean;
 }
 
 const QUICK_SITES = [
@@ -244,6 +247,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   onSelectFile,
   onAskAi,
   onFilesCountChange,
+  compact = false,
 }) => {
   // Mini Browser state
   const [addressInput, setAddressInput] = useState(browserUrl || browserSearchQuery || '');
@@ -470,6 +474,31 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     const timer = window.setInterval(report, 2000);
     return () => window.clearInterval(timer);
   }, [ytPlayingId, ytVideos, dispatchBrowserActivity]);
+
+  // 直达视频链接（embed 路径）也同步给聊天小框：小框里直接显示正在播的真画面
+  useEffect(() => {
+    if (!ytEmbedUrl) return;
+    const m = ytEmbedUrl.match(/\/embed\/([^?]+)/);
+    const videoId = m ? m[1] : '';
+    if (!videoId) return;
+    const report = () => {
+      const st = ytPlayerStateRef.current;
+      dispatchBrowserActivity({
+        kind: 'yt-video',
+        videoId,
+        title: '',
+        thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+        playerState: st.playerState,
+        currentTime: Math.floor(st.currentTime || 0),
+        duration: Math.floor(st.duration || 0),
+        quality: st.playbackQuality || '',
+        muted: st.muted,
+      });
+    };
+    report();
+    const timer = window.setInterval(report, 2000);
+    return () => window.clearInterval(timer);
+  }, [ytEmbedUrl, dispatchBrowserActivity]);
 
   useEffect(() => {
     if (browserUrl && !ytEmbedUrl && ytSearchQuery === null) {
@@ -1127,9 +1156,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const canForward = browserHistoryIdx >= 0 && browserHistoryIdx < browserHistory.length - 1;
 
   return (
-    <aside className="flex h-full min-h-0 flex-col border-l border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)]">
+    <aside className={`flex h-full min-h-0 flex-col text-[var(--color-one-text)] ${compact ? 'bg-black' : 'border-l border-[var(--color-one-border)] bg-[var(--color-one-surface)]'}`}>
       {/* Top Workspace Tabs */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2">
+      <div className={`${compact ? 'hidden' : 'flex'} shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2`}>
         <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           <button
             type="button"
@@ -1198,11 +1227,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         </div>
       </div>
 
-      {/* TAB 1: MINI BROWSER */}
-      {activeTab === 'browser' && (
+      {/* TAB 1: MINI BROWSER（小框模式强制显示浏览器视口） */}
+      {(activeTab === 'browser' || compact) && (
         <div className="flex min-h-0 flex-1 flex-col">
           {/* Browser Toolbar */}
-          <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 px-2.5 py-2">
+          <div className={`${compact ? 'hidden' : 'flex'} shrink-0 items-center gap-1.5 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 px-2.5 py-2`}>
             <button
               type="button"
               onClick={onBrowserBack}
@@ -1281,7 +1310,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           </div>
 
           {/* Live AI browsing progress bar */}
-          {workPanel && !workPanel.done && (
+          {!compact && workPanel && !workPanel.done && (
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-sky-500/10 px-3 py-1.5 text-xs text-sky-700 dark:text-sky-300">
               <div className="flex min-w-0 items-center gap-2">
                 <WorkingDots className="shrink-0" />
@@ -1298,7 +1327,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           )}
 
           {/* Browser Viewport */}
-          <div className="relative min-h-0 flex-1 overflow-y-auto bg-[var(--color-one-bg)]">
+          <div className={`relative min-h-0 flex-1 ${compact ? 'overflow-hidden bg-black' : 'overflow-y-auto bg-[var(--color-one-bg)]'}`}>
             {browserUrl ? (
               ytEmbedUrl ? (
                 <>
@@ -1330,7 +1359,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 </>
               ) : ytSearchQuery !== null ? (
                 <div className="flex h-full flex-col">
-                  <div className="flex items-center gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5">
+                  <div className={`${compact ? 'hidden' : 'flex'} items-center gap-2 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2.5`}>
                     <span className="shrink-0 rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">YouTube</span>
                     <input
                       value={ytInput}
@@ -1351,13 +1380,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </button>
                   </div>
                   {ytPlayingId && !ytLoading && (
-                    <div className="shrink-0 bg-black" ref={ytPlayerBoxRef}>
+                    <div className={compact ? 'h-full bg-black' : 'shrink-0 bg-black'} ref={ytPlayerBoxRef}>
                       <iframe
                         key={ytPlayingId}
                         ref={ytSearchIframeRef}
                         title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
                         src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`}
-                        className="aspect-video w-full bg-black"
+                        className={compact ? 'h-full w-full bg-black' : 'aspect-video w-full bg-black'}
                         sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                         allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
                         allowFullScreen
@@ -1372,7 +1401,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           }, 600);
                         }}
                       />
-                      <div className="flex items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]">
+                      <div className={`${compact ? 'hidden' : 'flex'} items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]`}>
                         <Play className="h-3 w-3 shrink-0 text-red-500" />
                         <span className="truncate">
                           {isZh ? '正在播放：' : 'Now playing: '}
@@ -1381,7 +1410,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       </div>
                     </div>
                   )}
-                  <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                  {compact && !ytPlayingId && (
+                    <div className="flex min-h-0 flex-1 items-center justify-center gap-2 bg-black p-4 text-xs text-white/80">
+                      <WorkingDots className="text-red-500" />
+                      <span>{ytLoading ? (isZh ? '正在 YouTube 里找，找到了马上播…' : 'Searching YouTube…') : (isZh ? '正在打开视频…' : 'Opening video…')}</span>
+                    </div>
+                  )}
+                  <div className={`${compact ? 'hidden' : ''} min-h-0 flex-1 overflow-y-auto p-3`}>
                     {ytLoading ? (
                       <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--color-one-text-muted)]">
                         <WorkingDots className="text-red-500" />
@@ -1416,7 +1451,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 </div>
               ) : blockedEmbed ? (
                 <div className="flex h-full min-h-0 flex-col">
-                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2">
+                  <div className={`${compact ? 'hidden' : 'flex'} shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2`}>
                     <span className="min-w-0 truncate text-[12px] text-[var(--color-one-text-muted)]">
                       {isZh ? '这个网站不让直接嵌进来，已用读页方式在这里打开' : 'Shown via reader mode'}
                     </span>
@@ -1633,7 +1668,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       )}
 
       {/* TAB 2: MINI COMPUTER */}
-      {activeTab === 'computer' && (
+      {!compact && activeTab === 'computer' && (
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           {/* File Explorer Sidebar */}
           <div className="flex max-h-44 shrink-0 flex-col border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/40 sm:max-h-none sm:w-48 sm:border-r sm:border-b-0">
@@ -2045,7 +2080,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       )}
 
       {/* TAB 3: LIVE TASKS & SOURCES */}
-      {activeTab === 'tasks' && (
+      {!compact && activeTab === 'tasks' && (
         <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
           {workPanel ? (
             <div className="space-y-3">

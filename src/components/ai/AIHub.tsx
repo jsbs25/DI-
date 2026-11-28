@@ -31,6 +31,7 @@ import {
 } from './AiWorkspaceDock.tsx';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
+import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { executeGeminiToolCall, type WebsiteControlHandlers } from '../../utils/oneAgentController.ts';
@@ -334,6 +335,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [liveVoiceActive, setLiveVoiceActive] = useState(false);
   const [livePhase, setLivePhase] = useState<'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error'>('idle');
   const [liveStatusNote, setLiveStatusNote] = useState('');
+  // 实时动作状态：工具真执行时显示「正在干什么」，结束切回聆听/说话（与悬浮伙伴共用事件通道）
+  const [liveActionLabel, setLiveActionLabel] = useState('');
+  useEffect(() => {
+    const onLiveAction = (e: Event) => {
+      const label = (e as CustomEvent).detail?.label;
+      setLiveActionLabel(typeof label === 'string' ? label : '');
+    };
+    window.addEventListener(LIVE_ACTION_EVENT, onLiveAction as EventListener);
+    return () => window.removeEventListener(LIVE_ACTION_EVENT, onLiveAction as EventListener);
+  }, []);
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveEnergy, setLiveEnergy] = useState({ input: 0, output: 0 });
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -377,11 +388,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     quality?: string;
     muted?: boolean;
   } | null>(null);
+  // 聊天小框真画面模式（用户定版 2026-11-28）：有视频在播且工作台没展开时，
+  // Dock 本体以 compact 形态贴到聊天流小框槽位上，画面直接在小框里动着播；
+  // 播放器元素不搬家、不重载，点小框展开还是同一个播放器。
+  const miniVideoActive = !workspaceOpen && browserActivity?.kind === 'yt-video';
+  // 小框画面定位：工作台本体常驻挂载，收起时把本体贴到聊天流小框占位的位置真播画面，
+  // 展开/收起只改定位样式、不换节点，视频不重载不断播
+  const miniBoxRef = useRef<HTMLDivElement>(null);
+  const [miniBoxRect, setMiniBoxRect] = useState<{ left: number; top: number; width: number; height: number; visible: boolean } | null>(null);
+  const browserActivityRef = useRef<typeof browserActivity>(null);
+  browserActivityRef.current = browserActivity;
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [fileRefreshTick, setFileRefreshTick] = useState(0);
   const [workspaceFileCount, setWorkspaceFileCount] = useState(0);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const miniVideoSlotRef = useRef<HTMLDivElement>(null);
+  const miniDockRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
@@ -765,6 +790,109 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     window.addEventListener('eo-browser-activity', onActivity as EventListener);
     return () => window.removeEventListener('eo-browser-activity', onActivity as EventListener);
   }, []);
+
+  // 小框真画面：把 Dock 本体（compact，只剩播放器）每帧贴到聊天流槽位的位置上。
+  // 只改容器 CSS 位置/裁剪，iframe 本身不动 → 展开/收起不断播、不重载。
+  useEffect(() => {
+    if (!miniVideoActive) return;
+    let raf = 0;
+    const sync = () => {
+      const slot = miniVideoSlotRef.current;
+      const dock = miniDockRef.current;
+      const split = splitContainerRef.current;
+      if (dock) {
+        if (!slot || !split) {
+          dock.style.visibility = 'hidden';
+        } else {
+          const r = slot.getBoundingClientRect();
+          const c = split.getBoundingClientRect();
+          const s = chatScrollRef.current?.getBoundingClientRect();
+          if (r.width < 10 || r.height < 10) {
+            dock.style.visibility = 'hidden';
+          } else {
+            dock.style.left = `${r.left - c.left}px`;
+            dock.style.top = `${r.top - c.top}px`;
+            dock.style.width = `${r.width}px`;
+            dock.style.height = `${r.height}px`;
+            if (s) {
+              const ix1 = Math.max(r.left, s.left);
+              const iy1 = Math.max(r.top, s.top);
+              const ix2 = Math.min(r.right, s.right);
+              const iy2 = Math.min(r.bottom, s.bottom);
+              if (ix2 <= ix1 || iy2 <= iy1) {
+                dock.style.visibility = 'hidden';
+              } else {
+                dock.style.visibility = 'visible';
+                dock.style.clipPath = `inset(${iy1 - r.top}px ${r.right - ix2}px ${r.bottom - iy2}px ${ix1 - r.left}px round 16px)`;
+              }
+            } else {
+              dock.style.visibility = 'visible';
+              dock.style.clipPath = 'inset(0 round 16px)';
+            }
+          }
+        }
+      }
+      raf = window.requestAnimationFrame(sync);
+    };
+    raf = window.requestAnimationFrame(sync);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      const dock = miniDockRef.current;
+      if (dock) {
+        dock.style.left = '';
+        dock.style.top = '';
+        dock.style.width = '';
+        dock.style.height = '';
+        dock.style.clipPath = '';
+        dock.style.visibility = '';
+      }
+    };
+  }, [miniVideoActive]);
+
+  // 把工作台本体贴到聊天流小框占位上：滚动/缩放/新消息/键盘弹起都跟上
+  useEffect(() => {
+    if (workspaceOpen || !browserActivity) return;
+    let raf = 0;
+    const measure = () => {
+      const el = miniBoxRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const visible = r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      setMiniBoxRect((prev) =>
+        prev &&
+        Math.abs(prev.left - r.left) < 0.5 &&
+        Math.abs(prev.top - r.top) < 0.5 &&
+        Math.abs(prev.width - r.width) < 0.5 &&
+        Math.abs(prev.height - r.height) < 0.5 &&
+        prev.visible === visible
+          ? prev
+          : { left: r.left, top: r.top, width: r.width, height: r.height, visible }
+      );
+    };
+    const schedule = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(measure);
+    };
+    measure();
+    const timer = window.setInterval(measure, 400);
+    window.addEventListener('resize', schedule);
+    document.addEventListener('scroll', schedule, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearInterval(timer);
+      window.removeEventListener('resize', schedule);
+      document.removeEventListener('scroll', schedule, true);
+    };
+  }, [workspaceOpen, browserActivity]);
+
+  // 真关小浏览器：收起工作台并清掉页面（视频随之停）；与「收起回小框继续播」区分
+  const closeMiniBrowserFully = () => {
+    setWorkspaceOpen(false);
+    setWorkspaceExpanded(false);
+    setBrowserUrl('');
+    setBrowserActivity(null);
+    (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
+  };
 
   const handleBrowserBack = useCallback(() => {
     if (browserHistoryIdx <= 0) return;
@@ -1796,6 +1924,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (msg.activity === 'web_research') {
           if (msg.status === 'start') {
             const q = String(msg.query || msg.url || '').trim();
+            emitLiveAction(q && !/^https?:\/\//i.test(q) ? (isZh ? `正在搜索「${q}」…` : `Searching "${q}"…`) : (isZh ? '正在查资料…' : 'Researching…'));
             setWorkspaceTab('browser');
             if (q && !/^https?:\/\//i.test(q)) setBrowserSearchQuery(q);
             if (/^https?:\/\//i.test(String(msg.url || ''))) {
@@ -1808,6 +1937,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               done: false,
             });
           } else if (msg.status === 'step') {
+            if (msg.step === 'open') emitLiveAction(isZh ? '正在打开网页…' : 'Opening page…');
+            if (msg.step === 'read') emitLiveAction(isZh ? '正在整理资料…' : 'Preparing summary…');
             if (msg.step === 'open' && typeof msg.url === 'string' && /^https?:\/\//i.test(msg.url)) {
               void navigateMiniBrowser(msg.url, true);
             }
@@ -1837,6 +1968,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               return { ...base, steps, results };
             });
           } else {
+            emitLiveAction('');
             setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
           }
           return;
@@ -1848,6 +1980,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         const responses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
         for (const call of msg.calls) {
           const args = call.args || {};
+          emitLiveAction(liveActionLabelForTool(call.name, isZh));
           if (call.name === 'search_movies') {
             const query = String(args.query || '').trim();
             let movies: import('../../types/index.ts').MovieCardItem[] = [];
@@ -1941,6 +2074,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             }
           }
         }
+        emitLiveAction('');
         if (ws.readyState === WebSocket.OPEN && responses.length > 0) {
           ws.send(JSON.stringify({ type: 'tool_response', responses }));
         }
@@ -2124,6 +2258,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const companionDisplayName = isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn;
 
+  // 状态条实时动作：工具执行中的动作文字优先；小浏览器找视频/缓冲打开中也算真实动作
+  const browserActionText =
+    browserActivity?.kind === 'yt-search'
+      ? (isZh ? '正在帮你找视频…' : 'Finding videos…')
+      : browserActivity?.kind === 'yt-video' && browserActivity.playerState === 3
+        ? (isZh ? '正在帮你打开视频…' : 'Opening video…')
+        : '';
+  const liveActionText = liveActionLabel || browserActionText;
+
   return (
     <div
       onPointerDown={() => {
@@ -2145,7 +2288,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }}
     >
       {/* Main Split Container: Pure White Muse Canvas on Left + On-Demand Mini Browser / Mini Computer on Right */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div ref={splitContainerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Left Pane: Ultra-Clean Muse Chat & Clickable Live Voice Avatar */}
         <section
           className={`relative flex min-h-0 min-w-0 flex-col bg-[#ffffff] transition-all ${
@@ -2368,23 +2511,28 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             {/* Minimal Live Voice Controls (only shown while actively in a voice call) */}
             {liveVoiceActive && (
               <div className="mt-2.5 flex items-center gap-2 rounded-full bg-[#f4f4f6] px-3 py-1 text-xs text-[#4b5563] ring-1 ring-black/[0.04]">
-                <div className="flex h-3.5 items-center gap-0.5">
-                  {[0.45, 0.8, 1.0, 0.75, 0.55, 0.9, 0.6].map((w, idx) => {
-                    const lvl = Math.max(liveEnergy.input, liveEnergy.output);
-                    const scale = Math.max(0.24, Math.min(1, 0.24 + lvl * w * 1.15));
-                    return (
-                      <span
-                        key={idx}
-                        style={{ transform: `scaleY(${scale})` }}
-                        className={`h-3 w-1 rounded-full transition-transform duration-75 ${
-                          isSpeaking || livePhase === 'speaking' ? 'bg-sky-500' : 'bg-emerald-500'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
+                {liveActionText ? (
+                  <WorkingDots className="text-sky-500" />
+                ) : (
+                  <div className="flex h-3.5 items-center gap-0.5">
+                    {[0.45, 0.8, 1.0, 0.75, 0.55, 0.9, 0.6].map((w, idx) => {
+                      const lvl = Math.max(liveEnergy.input, liveEnergy.output);
+                      const scale = Math.max(0.24, Math.min(1, 0.24 + lvl * w * 1.15));
+                      return (
+                        <span
+                          key={idx}
+                          style={{ transform: `scaleY(${scale})` }}
+                          className={`h-3 w-1 rounded-full transition-transform duration-75 ${
+                            isSpeaking || livePhase === 'speaking' ? 'bg-sky-500' : 'bg-emerald-500'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
                 <span className="text-[11px] font-medium">
-                  {liveStatusNote ||
+                  {liveActionText ||
+                    liveStatusNote ||
                     (isSpeaking || livePhase === 'speaking'
                       ? isZh ? '正在说话' : 'Speaking'
                       : livePhase === 'connecting'
@@ -2498,7 +2646,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           )}
 
           {/* Clean Airy Conversation Canvas */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-5">
+          <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto px-5">
             <div className="mx-auto flex w-full max-w-[620px] flex-col py-3 sm:py-5">
               {messages.length > 0 && (
                 <div className="space-y-4 pb-4">
@@ -2673,58 +2821,54 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       <span className="truncate">{workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
                     </div>
                   )}
-                  {/* 聊天流小框：AI 用小浏览器干活时在这里能看见它在干什么，点一下才展开完整界面 */}
+                  {/* 聊天流小框：工作台本体贴到占位上真播画面（miniBoxRect 定位），点一下展开完整界面 */}
                   {browserActivity && !workspaceOpen && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWorkspaceTab('browser');
-                        setWorkspaceOpen(true);
-                      }}
-                      className="flex w-full max-w-[420px] items-center gap-3 rounded-2xl border border-black/[0.06] bg-white p-2.5 text-left shadow-[0_6px_22px_rgba(15,23,42,0.08)] transition active:scale-[0.99] cursor-pointer"
-                    >
-                      {browserActivity.kind === 'yt-video' && browserActivity.thumb ? (
-                        <img
-                          src={browserActivity.thumb}
-                          alt=""
-                          className="h-12 w-20 shrink-0 rounded-lg object-cover bg-black"
-                        />
-                      ) : (
-                        <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-[#111827] text-white">
-                          <Search className="h-5 w-5" />
-                        </span>
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-[#111827]">
-                          {browserActivity.kind === 'yt-video'
-                            ? browserActivity.title || (isZh ? 'YouTube 视频' : 'YouTube video')
-                            : browserActivity.kind === 'yt-search'
-                              ? isZh
-                                ? `正在找「${browserActivity.query || ''}」的视频…`
-                                : `Finding "${browserActivity.query || ''}" videos…`
-                              : browserActivity.url || (isZh ? '小浏览器' : 'Mini browser')}
-                        </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-[#6b7280]">
-                          {browserActivity.kind === 'yt-video'
-                            ? browserActivity.playerState === 1
-                              ? isZh
-                                ? `${browserActivity.muted ? '静音播放中' : '正在播放'} ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
-                                : 'Playing'
-                              : browserActivity.playerState === 2
+                    <div className="w-full max-w-[420px]">
+                      <div
+                        ref={miniBoxRef}
+                        className="aspect-video w-full overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_6px_22px_rgba(15,23,42,0.08)]"
+                      />
+                      <div className="mt-1.5 flex items-start gap-2 px-0.5">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-medium text-[#111827]">
+                            {browserActivity.kind === 'yt-video'
+                              ? browserActivity.title || (isZh ? 'YouTube 视频' : 'YouTube video')
+                              : browserActivity.kind === 'yt-search'
                                 ? isZh
-                                  ? '已暂停'
-                                  : 'Paused'
-                                : isZh
-                                  ? '正在打开…'
-                                  : 'Opening…'
-                            : isZh
-                              ? '小浏览器工作中'
-                              : 'Mini browser working'}
-                          {' · '}
-                          {isZh ? '点开看完整画面' : 'Tap to open'}
+                                  ? `正在找「${browserActivity.query || ''}」的视频…`
+                                  : `Finding "${browserActivity.query || ''}" videos…`
+                                : browserActivity.url || (isZh ? '小浏览器' : 'Mini browser')}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[11px] text-[#6b7280]">
+                            {browserActivity.kind === 'yt-video'
+                              ? browserActivity.playerState === 1
+                                ? isZh
+                                  ? `${browserActivity.muted ? '静音播放中' : '正在播放'} ${Math.floor((browserActivity.currentTime || 0) / 60)}:${String((browserActivity.currentTime || 0) % 60).padStart(2, '0')}${browserActivity.duration ? ` / ${Math.floor(browserActivity.duration / 60)}:${String(browserActivity.duration % 60).padStart(2, '0')}` : ''}${browserActivity.quality ? ` · ${browserActivity.quality}` : ''}`
+                                  : 'Playing'
+                                : browserActivity.playerState === 2
+                                  ? isZh
+                                    ? '已暂停'
+                                    : 'Paused'
+                                  : isZh
+                                    ? '正在打开…'
+                                    : 'Opening…'
+                              : isZh
+                                ? '小浏览器工作中'
+                                : 'Mini browser working'}
+                            {' · '}
+                            {isZh ? '点开看完整画面' : 'Tap to open'}
+                          </span>
                         </span>
-                      </span>
-                    </button>
+                        <button
+                          type="button"
+                          aria-label={isZh ? '关闭小浏览器' : 'Close mini browser'}
+                          onClick={closeMiniBrowserFully}
+                          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#6b7280] hover:bg-black/[0.05] cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   )}
                   <div ref={chatEndRef} />
                 </div>
@@ -2856,7 +3000,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         </section>
 
         {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace.
-            呈现定版：AI 干活时先在聊天里出小框，点小框才展开；本体常驻挂载（收起时藏到 1px），
+            呈现定版：AI 干活时先在聊天里出小框，点小框才展开；本体常驻挂载同一个节点，
+            收起时定位贴到聊天流小框上真播画面（compact），展开/收起只改定位不重载，
             搜索/播放照常进行，不跳界面打断聊天。 */}
         <div
           className={
@@ -2864,22 +3009,32 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               ? workspaceExpanded
                 ? 'h-full w-full'
                 : 'h-full w-full lg:w-[52%] xl:w-[54%]'
-              : 'pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0'
+              : browserActivity && miniBoxRect
+                ? `fixed z-20 overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_10px_30px_rgba(15,23,42,0.18)] ${miniBoxRect.visible ? '' : 'invisible'}`
+                : 'pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0'
           }
-          aria-hidden={!workspaceOpen}
+          style={
+            !workspaceOpen && browserActivity && miniBoxRect
+              ? { left: miniBoxRect.left, top: miniBoxRect.top, width: miniBoxRect.width, height: miniBoxRect.height }
+              : undefined
+          }
+          aria-hidden={!workspaceOpen && !browserActivity}
         >
             <AiWorkspaceDock
               isZh={isZh}
+              compact={!workspaceOpen}
               activeTab={workspaceTab}
               onTabChange={setWorkspaceTab}
               expanded={workspaceExpanded}
               onToggleExpand={() => setWorkspaceExpanded((v) => !v)}
               onClose={() => {
-                setWorkspaceOpen(false);
-                setWorkspaceExpanded(false);
-                setBrowserUrl('');
-                setBrowserActivity(null);
-                (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = false;
+                // 展开时点收起：还有活动就缩回聊天小框继续播，没活动才真关
+                if (browserActivityRef.current) {
+                  setWorkspaceOpen(false);
+                  setWorkspaceExpanded(false);
+                } else {
+                  closeMiniBrowserFully();
+                }
               }}
               browserUrl={browserUrl}
               browserHistory={browserHistory}
@@ -2905,6 +3060,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               }}
               onFilesCountChange={setWorkspaceFileCount}
             />
+            {/* 小框形态：整框可点，点一下展开完整画面（iframe 吃点击，靠这层接住） */}
+            {!workspaceOpen && browserActivity && (
+              <button
+                type="button"
+                aria-label={isZh ? '点开看完整画面' : 'Tap to open full view'}
+                onClick={() => {
+                  setWorkspaceTab('browser');
+                  setWorkspaceOpen(true);
+                }}
+                className="absolute inset-0 z-20 cursor-pointer"
+              >
+                <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+                  {isZh ? '点开看完整画面' : 'Tap to open'}
+                </span>
+              </button>
+            )}
         </div>
       </div>
 

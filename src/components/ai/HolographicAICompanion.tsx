@@ -45,6 +45,8 @@ import {
   type WebsiteControlHandlers,
 } from '../../utils/oneAgentController.ts';
 import { dispatchAgentClientActions } from '../../agent/agentClient.ts';
+import { WorkingDots } from './WorkingDots.tsx';
+import { LIVE_ACTION_EVENT } from './liveAction.ts';
 
 // 夫妻互叫 + 互动分享：对方伙伴传来的待送达消息（仅固定账号 00001/00002）
 interface PartnerDelivery {
@@ -471,6 +473,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isGardenDay = isGardenHome && agentSnap.gardenDaylight > 0.44;
 
   const [phase, setPhase] = useState<VoicePhase>('idle');
+  // 实时动作状态：工具真执行时显示「正在干什么」，结束切回聆听/说话（与 AI 中心共用事件通道）
+  const [liveActionLabel, setLiveActionLabel] = useState('');
+  useEffect(() => {
+    const onLiveAction = (e: Event) => {
+      const label = (e as CustomEvent).detail?.label;
+      setLiveActionLabel(typeof label === 'string' ? label : '');
+    };
+    window.addEventListener(LIVE_ACTION_EVENT, onLiveAction as EventListener);
+    return () => window.removeEventListener(LIVE_ACTION_EVENT, onLiveAction as EventListener);
+  }, []);
   const [voiceActive, setVoiceActive] = useState(false);
   const [hudOpen, setHudOpen] = useState(false);
   const [readerOpen, setReaderOpen] = useState(false);
@@ -2766,6 +2778,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const activeBorderClass = launcherShellClass;
 
   const phaseLabel = (() => {
+    // 干活时显示具体动作（真实工具执行驱动），不一直挂着聆听；权限错误优先
+    if (phase !== 'error' && liveActionLabel) return liveActionLabel;
+    if (phase !== 'error' && isResearching) return isZh ? '正在查资料…' : 'Researching…';
     switch (phase) {
       case 'connecting':
         return isZh ? '正在连接' : 'Connecting';
@@ -3440,9 +3455,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     <span>{isZh ? emotionInfo.zh : emotionInfo.en}</span>
                   </span>
                 </div>
-                <div className={`text-[11px] truncate ${isDarkSurface ? 'text-sky-200/70' : 'text-slate-500'}`}>
-                  {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
-                  {companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
+                <div className={`flex items-center gap-1.5 text-[11px] truncate ${isDarkSurface ? 'text-sky-200/70' : 'text-slate-500'}`}>
+                  {(liveActionLabel || isResearching) && phase !== 'error' && <WorkingDots className="shrink-0 text-sky-500" />}
+                  <span className="truncate">
+                    {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
+                    {companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
+                  </span>
                 </div>
               </div>
             </div>
