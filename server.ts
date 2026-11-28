@@ -314,6 +314,18 @@ app.use((req, res, next) => {
   return express.json({ limit: '20mb' })(req, res, next);
 });
 
+// 请求体超限（大图原样发）等 body 解析错误：回中文 JSON，别让默认 HTML 错误页/连接重置
+// 变成前端看到的英文报错或 Cloudflare 520
+app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    return res.status(413).json({ success: false, error: '图片太大了，没发出去。换一张小一点的图再发一次。' });
+  }
+  if (err instanceof SyntaxError && 'body' in err) {
+    return res.status(400).json({ success: false, error: '请求内容有问题，再试一次。' });
+  }
+  return next(err);
+});
+
 // All AI generation, translation, and voice intelligence use DeepSeek via aiGateway.
 
 // Resolve only an explicitly valid session. Keep the legacy guest fallback
@@ -5284,6 +5296,10 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         .map((a: any) => ({ type: 'image_url' as const, imageUrl: a.imageUrl.trim() }))
     : [];
 
+  // 用户发了图但全被过滤掉（太大/格式不对）：不能静默当没发图，更不能让 AI 说「你没发图片」
+  const attachmentsAllDropped =
+    Array.isArray(attachments) && attachments.length > 0 && cleanAttachments.length === 0;
+
   const rawPrompt = String(
     prompt || (Array.isArray(messages) && messages.length > 0 ? messages[messages.length - 1].content : '') || ''
   ).trim();
@@ -5502,6 +5518,17 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     });
   };
 
+  // 发了图但全被过滤（太大/格式不支持）：诚实告诉用户没收到，别让模型瞎猜或说没发图
+  if (attachmentsAllDropped) {
+    const droppedReply = '这张图片我没收到，可能是太大了或者格式不对。换一张小一点的图（jpg、png 都行）再发给我看看。';
+    markIdempotencyFinished(quota.subjectKey, cleanIdem, {
+      reply: droppedReply,
+      tokens: Math.ceil(droppedReply.length / 2),
+      intent: ctx.intent.kind,
+    });
+    return emitDirectAnswer(droppedReply, 'ONE AI');
+  }
+
   // 夫妻互叫 + 互动分享（文字意图）：只对固定账号 00001/00002，
   // 识别到「帮我叫一下我老婆」「把这本书分享给我老婆」等直接走传话通道，不经模型。
   if (cleanAttachments.length === 0) {
@@ -5518,6 +5545,20 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       return emitDirectAnswer(sent.status, 'ONE AI');
     }
   }
+
+  // 带图请求的安全网：模型回「你没发图/没看到附件」说明这条通道没真看图，
+  // 换成诚实降级话术，别让用户以为自己没发成功
+  const guardImageDenial = (content: string): string => {
+    if (cleanAttachments.length === 0) return content;
+    // 只拦短回复：真看过图的回答一般较长且在描述图里内容，短句+否认措辞才是没看成图
+    if (
+      content.trim().length <= 140 &&
+      /(没发图|没看到[^。！？]{0,12}(图|附件)|没有[^。！？]{0,8}附件|未收到[^。！？]{0,8}图|看不到[^。！？]{0,12}(图|图片)|把[^。！？]{0,12}(图片|图)发(给我|来|上来)|发(图片|图)(给我|来|上来)|还没(把|将)?[^。！？]{0,8}(发|传)(图|图片|上来|过来)|没看见|啥都没传|没传过来|只看到一句话|发张图|截个图[^。！？]{0,10}发)/.test(content)
+    ) {
+      return '这张图我这次没能看清楚，可能是图太大或通道暂时不支持看图。换一张小一点的图再发给我，或者把图里的内容用文字说给我，我照样帮你。';
+    }
+    return content;
+  };
 
   const runOneAiOrGateway = async (onDelta?: (delta: string) => void) => {
     const useUnifiedCore =
@@ -5551,7 +5592,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       if (unifiedRes.success && unifiedRes.content.trim()) {
         return {
           success: true,
-          content: unifiedRes.content,
+          content: guardImageDenial(unifiedRes.content),
           tokens: unifiedRes.tokens,
           modelLabel: 'ONE AI',
           taskType: fastMode ? 'quick_qa' : 'deep_reasoning',
@@ -5604,7 +5645,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       if (routed.success && routed.content.trim()) {
         return {
           success: true,
-          content: routed.content,
+          content: guardImageDenial(routed.content),
           tokens: routed.totalTokens,
           modelLabel: 'ONE AI',
           taskType: routed.taskType,
@@ -5630,7 +5671,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     );
     return {
       success: gwRes.success,
-      content: gwRes.content,
+      // 网关这条路不带图：用户发了图却走到这里，说明能看图的通道没成，先诚实说明再回答
+      content:
+        gwRes.success && cleanAttachments.length > 0
+          ? guardImageDenial(`这张图我这次没能看清楚，先按你说的话回答，你也可以换一张小一点的图再发。\n${gwRes.content}`)
+          : gwRes.content,
       tokens: gwRes.tokens,
       modelLabel: resolvedModelId === 'one-ai' ? 'ONE AI' : resolvedModelId,
       taskType: undefined as string | undefined,
@@ -5866,7 +5911,10 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         }
       } else {
         const fallback = await generateContextAwareFallbackReply(ctx, mode);
-        const cleanFallback = stripAiControlTags(fallback.text, { preserveCodeBlocks }).reply || fallback.text;
+        // 带图请求模型没看成图时诚实降级：先说明没看清，再给文字回答，不装作看过图
+        const cleanFallback =
+          (cleanAttachments.length > 0 ? '这张图我这次没能看清楚，先按你说的话回答，你也可以换一张小一点的图再发。\n' : '') +
+          (stripAiControlTags(fallback.text, { preserveCodeBlocks }).reply || fallback.text);
         const workspaceAction = buildWorkspaceAction();
         const savedMemories = persistTurnAndExtractMemories({
           ctx,
@@ -5909,7 +5957,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         return;
       }
       const fallback = await generateContextAwareFallbackReply(ctx, mode);
-      const cleanFallback = stripAiControlTags(fallback.text, { preserveCodeBlocks }).reply || fallback.text;
+      const cleanFallback =
+        (cleanAttachments.length > 0 ? '这张图我这次没能看清楚，先按你说的话回答，你也可以换一张小一点的图再发。\n' : '') +
+        (stripAiControlTags(fallback.text, { preserveCodeBlocks }).reply || fallback.text);
       const workspaceAction = buildWorkspaceAction();
       const savedMemories = persistTurnAndExtractMemories({
         ctx,
