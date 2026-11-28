@@ -421,11 +421,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     quality?: string;
     muted?: boolean;
     loading?: boolean;
+    shorts?: boolean;
   } | null>(null);
   // 聊天小框真画面模式（用户定版 2026-11-28）：有视频在播且工作台没展开时，
   // Dock 本体以 compact 形态贴到聊天流小框槽位上，画面直接在小框里动着播；
   // 播放器元素不搬家、不重载，点小框展开还是同一个播放器。
   const miniVideoActive = !workspaceOpen && browserActivity?.kind === 'yt-video';
+  // 竖屏短视频：小框改竖屏比例（9:16），不拉伸变形、不留大黑边
+  const miniPortrait = Boolean(browserActivity?.shorts);
+  // 小框「点开看完整画面」提示：出现几秒后自动淡出，不长期挡画面
+  const [miniHintVisible, setMiniHintVisible] = useState(true);
+  useEffect(() => {
+    if (!browserActivity || workspaceOpen) return;
+    setMiniHintVisible(true);
+    const t = window.setTimeout(() => setMiniHintVisible(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [browserActivity?.videoId, browserActivity?.kind, workspaceOpen]);
   // 小框画面定位：工作台本体常驻挂载，收起时把本体贴到聊天流小框占位的位置真播画面，
   // 展开/收起只改定位样式、不换节点，视频不重载不断播
   const miniBoxRef = useRef<HTMLDivElement>(null);
@@ -3019,10 +3030,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   )}
                   {/* 聊天流小框：工作台本体贴到占位上真播画面（miniBoxRect 定位），点一下展开完整界面 */}
                   {browserActivity && !workspaceOpen && (
-                    <div className="w-full max-w-[420px]">
+                    <div className={miniPortrait ? 'w-[min(300px,62vw)]' : 'w-full max-w-[560px]'}>
                       <div
                         ref={miniBoxRef}
-                        className="aspect-video w-full overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_6px_22px_rgba(15,23,42,0.08)]"
+                        className={`${miniPortrait ? 'aspect-[9/16]' : 'aspect-video'} w-full overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_6px_22px_rgba(15,23,42,0.08)]`}
                       />
                       <div className="mt-1.5 flex items-start gap-2 px-0.5">
                         <span className="min-w-0 flex-1">
@@ -3057,8 +3068,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                 : isZh
                                   ? '小浏览器工作中'
                                   : 'Mini browser working'}
-                            {' · '}
-                            {isZh ? '点开看完整画面' : 'Tap to open'}
                           </span>
                         </span>
                         <button
@@ -3273,7 +3282,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 }}
                 className="absolute inset-0 z-20 cursor-pointer"
               >
-                <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+                <span
+                  className={`absolute bottom-2 right-2 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm transition-opacity duration-700 ${
+                    miniHintVisible ? 'opacity-100' : 'opacity-0'
+                  }`}
+                >
                   {isZh ? '点开看完整画面' : 'Tap to open'}
                 </span>
               </button>
