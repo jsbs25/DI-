@@ -42,6 +42,7 @@ import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleA
 import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
 import { resolveCompanionPersona, resolveCompanionPersonaId } from './ai/companionPersona.ts';
 import { isSelfEcho } from './ai/selfEchoFilter.ts';
+import { isGeminiModelInCooldown, recordGeminiModelFailure } from './ai/unifiedAiCore.ts';
 import { isSemanticMemoryEnabled, resolveSemanticMemoryOwnerId } from './ai/semanticMemory.ts';
 import {
   buildPersonaStatePromptSection,
@@ -177,7 +178,7 @@ export function attachAiLiveWs(
     let lastAssistantTurnEndedAt = 0;
     let userSpeechStartedAt = 0;
     let suppressModelTurn = false;
-    let echoCheckedThisTurn = false;
+    let echoCheckedLen = 0;
     // 主动开口（2026-11-28 定版）：接通先招呼；说完后用户没说话时，有限次自然续说/找话聊。
     // 边界：只在伙伴模式；每轮用户发言后最多主动 2 次；用户一开口立刻取消并清零；
     // 回声防护（isSelfEcho/客户端回声抑制）不变——主动说话是服务端触发，不是把回声当用户。
@@ -195,7 +196,10 @@ export function attachAiLiveWs(
     };
     const scheduleProactiveNudge = (finishedSpeech: string) => {
       clearProactiveTimer();
-      if (latestSessionMode !== 'companion') return;
+      const isCompanion = latestSessionMode === 'companion';
+      // 语言中心陪练也允许沉默兜底（学员卡住时一句鼓励+给选项），但只在学员已开口过之后，
+      // 且间隔更长（18~26 秒），不打扰思考；伙伴模式保持原定版（14~26 秒主动问）。
+      if (!isCompanion && userSpeechStartedAt === 0) return;
       if (proactiveNudges >= 2) return;
       const trimmed = (finishedSpeech || '').trim();
       // 用户本轮会话还没说过话（刚打完招呼）或回复已完整 → 走「安静一会儿再找话」；
@@ -203,21 +207,26 @@ export function attachAiLiveWs(
       // 沉默间隔（用户 2026-11-28 16:59 定版）：用户十几到二十几秒没说话就主动问一句，
       // 间隔在 14~26 秒之间随机，像真人随口搭话，不要机械定时器感。
       const neverSpoke = userSpeechStartedAt === 0;
-      const looksUnfinished = !neverSpoke && trimmed.length > 0 && trimmed.length < 24;
-      const delayMs = looksUnfinished ? 4500 : 14000 + Math.floor(Math.random() * 12000);
+      const looksUnfinished = isCompanion && !neverSpoke && trimmed.length > 0 && trimmed.length < 24;
+      const delayMs = looksUnfinished
+        ? 4500
+        : isCompanion
+          ? 14000 + Math.floor(Math.random() * 12000)
+          : 18000 + Math.floor(Math.random() * 8000);
       proactiveTimer = setTimeout(() => {
         proactiveTimer = null;
         if (isClosing || !geminiSession) return;
-        if (latestSessionMode !== 'companion') return;
         // 用户已经开口（或正在说）就让路，绝不抢话
         if (bufferedUserSpeech.trim()) return;
         if (userSpeechStartedAt > lastAssistantTurnEndedAt) return;
         if (pendingToolTimers.size > 0) return;
         if (proactiveNudges >= 2) return;
         proactiveNudges += 1;
-        const nudgeText = looksUnfinished
-          ? '[系统提示（不要念出来）：你刚才的话好像还没说完，用户在听着。如果你还有想说的，就自然地接着说完；如果已经说完了，就轻轻问一句用户在想什么、在干什么，别干等着。]'
-          : '[系统提示（不要念出来）：用户已经十几二十秒没说话了。现在请你主动开口，用你的性格自然地问一句他在干什么、在想什么，或者把刚才的话题往下带一带，一两句就好，每次换个说法，别重复同一句。不要干等着，也不要念这条提示。]';
+        const nudgeText = !isCompanion
+          ? '[系统提示（不要念出来）：学员已经十几二十秒没开口了，可能卡住了。现在请你用目标语言温和地鼓励一句，并给一个二选一的小问题帮他开口（比如问他想选 A 还是 B），一两句就好，别讲课，别念这条提示。]'
+          : looksUnfinished
+            ? '[系统提示（不要念出来）：你刚才的话好像还没说完，用户在听着。如果你还有想说的，就自然地接着说完；如果已经说完了，就轻轻问一句用户在想什么、在干什么，别干等着。]'
+            : '[系统提示（不要念出来）：用户已经十几二十秒没说话了。现在请你主动开口，用你的性格自然地问一句他在干什么、在想什么，或者把刚才的话题往下带一带，一两句就好，每次换个说法，别重复同一句。不要干等着，也不要念这条提示。]';
         try {
           geminiSession.sendClientContent({
             turns: [{ role: 'user', parts: [{ text: nudgeText }] }],
@@ -606,10 +615,13 @@ export function attachAiLiveWs(
                     disabled: false,
                     // 低灵敏度起音：扬声器回声/环境声不容易被误判成学员说话，避免自问自答
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
-                    // 教学对话要耐心等学员把一句话说完：静默满 1.3 秒才判定说完（学员常停顿想词），避免抢话
+                    // 教学对话要耐心等学员把一句话说完，避免抢话；按等级给耐心：
+                    // 初学者想词停顿最长（1.8 秒），高级学员语速快（1.0 秒），中级 1.3 秒
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                    prefixPaddingMs: 300,
-                    silenceDurationMs: 1300,
+                    // 前缀留 500ms：轻声起头（尤其阿拉伯语喉音）不被削掉首音节
+                    prefixPaddingMs: 500,
+                    silenceDurationMs:
+                      latestTutorLevel === 'beginner' ? 1800 : latestTutorLevel === 'advanced' ? 1000 : 1300,
                   }
                 : {
                     disabled: false,
@@ -668,7 +680,7 @@ export function attachAiLiveWs(
                 suppressAudioUntilNextTurn = false;
                 suppressAudioUntilMs = 0;
                 suppressModelTurn = false;
-                echoCheckedThisTurn = false;
+                echoCheckedLen = 0;
                 currentAssistantSpeech = '';
                 // 用户打断了：取消待触发的主动续说
                 resetProactive();
@@ -690,18 +702,21 @@ export function attachAiLiveWs(
                 });
               }
 
-              // 自回声过滤：模型开始回复前判定一次——这段「用户语音」若是 AI 刚说的话
-              // 被麦克风拾回去的回声（文本高度相似 + 发生在 AI 说完的短窗口内），
-              // 就抑制本轮回复、不记入记忆，避免 AI 自己回答自己。
+              // 自回声过滤：这段「用户语音」若是 AI 刚说的话被麦克风拾回去的回声
+              // （文本高度相似 + 发生在 AI 说完的短窗口内），就抑制本轮回复、不记入记忆，
+              // 避免 AI 自己回答自己。转写是分段到达的：每段新转写都增量判定，
+              // 不再只在首个模型 token 时查一次（转写晚到会漏检）。
               if (
-                !echoCheckedThisTurn &&
+                !suppressModelTurn &&
                 bufferedUserSpeech.trim() &&
+                bufferedUserSpeech.length !== echoCheckedLen &&
                 (sc?.outputTranscription?.text || sc?.modelTurn?.parts?.length)
               ) {
-                echoCheckedThisTurn = true;
+                echoCheckedLen = bufferedUserSpeech.length;
                 const isTutor = latestSessionMode !== 'companion';
                 const windowMs = isTutor ? 1800 : 3000;
-                const threshold = isTutor ? 0.9 : 0.8;
+                // 陪练阈值 0.82：阿拉伯语回声经转写后与原话相似度常低于 0.9，0.9 挡不住
+                const threshold = isTutor ? 0.82 : 0.8;
                 const withinWindow =
                   lastAssistantTurnEndedAt > 0 && userSpeechStartedAt - lastAssistantTurnEndedAt <= windowMs;
                 if (
@@ -842,7 +857,7 @@ export function attachAiLiveWs(
                 }
                 if (!suppressModelTurn) rememberAssistantSpeech(currentAssistantSpeech);
                 suppressModelTurn = false;
-                echoCheckedThisTurn = false;
+                echoCheckedLen = 0;
                 currentAssistantSpeech = '';
                 // 轮次收尾兜底：把本轮用户与 AI 的完整文字再发一遍（final），
                 // 客户端据此把聊天框气泡补全——流式分片就算被过滤/丢失，文字也一定进聊天框。
@@ -857,8 +872,8 @@ export function attachAiLiveWs(
                   }
                 }
                 safeSend(clientWs, { type: 'turn_complete' });
-                // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式专属；
-                // 回声被抑制的轮次不触发，避免自己跟自己聊）
+                // 主动续说：说完后用户没开口时，有限次自然接着说/找话聊（伙伴模式主动问；
+                // 语言陪练沉默鼓励+给选项；回声被抑制的轮次不触发，避免自己跟自己聊）
                 if (!wasSuppressed) scheduleProactiveNudge(finishedSpeech);
               }
             },
@@ -880,12 +895,23 @@ export function attachAiLiveWs(
 
           let lastErr: any = null;
           for (const candidateModel of candidateModels) {
+            // 冷却中的模型直接跳过：配额耗尽/模型不存在时别每个新会话都从头白等一轮
+            if (isGeminiModelInCooldown(candidateModel)) {
+              lastErr = new Error(`model ${candidateModel} in cooldown`);
+              continue;
+            }
             try {
-              const liveSession = await ai.live.connect({
-                model: candidateModel,
-                config: liveConfig as any,
-                callbacks: buildCallbacks(candidateModel),
-              });
+              // 单模型建连加 3.5 秒超时：挂起的模型立刻切下一个，不让用户干等
+              const liveSession = await Promise.race([
+                ai.live.connect({
+                  model: candidateModel,
+                  config: liveConfig as any,
+                  callbacks: buildCallbacks(candidateModel),
+                }),
+                new Promise<never>((_, reject) =>
+                  setTimeout(() => reject(new Error(`connect timeout: ${candidateModel}`)), 3500)
+                ),
+              ]);
               geminiSession = liveSession;
               // 主动开口：用户点开头像接通后，伙伴先打招呼（像接电话），不等用户先说。
               // 只在 init 触发的连接上发（greetOnOpen）；用户若已在说话则不打断；
@@ -910,6 +936,8 @@ export function attachAiLiveWs(
               return liveSession;
             } catch (err: any) {
               lastErr = err;
+              // 失败记冷却：下次连接直接跳过死模型（与文本侧同一套熔断）
+              recordGeminiModelFailure(candidateModel, err);
               console.error(`[ai-live] model ${candidateModel} failed:`, String(err?.message || err).slice(0, 260));
             }
           }
@@ -969,7 +997,7 @@ export function attachAiLiveWs(
         suppressAudioUntilNextTurn = true;
         suppressAudioUntilMs = Date.now() + 1800;
         suppressModelTurn = false;
-        echoCheckedThisTurn = false;
+        echoCheckedLen = 0;
         predictiveTutor.cancel();
         cancelActiveTurn('client_barge_in');
         safeSend(clientWs, { type: 'interrupted', reason: 'client_barge_in' });
@@ -1132,7 +1160,7 @@ export function attachAiLiveWs(
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;
         suppressModelTurn = false;
-        echoCheckedThisTurn = false;
+        echoCheckedLen = 0;
         resetProactive();
         closeGeminiSession();
         await connectGeminiLive(latestLang, latestVoice, latestContext, true);

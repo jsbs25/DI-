@@ -187,6 +187,8 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
   const [recording, setRecording] = useState(false);
   const [spokenTranscript, setSpokenTranscript] = useState('');
   const [speechUnsupported, setSpeechUnsupported] = useState(false);
+  // 录完一句但没识别到任何内容：诚实提示「没听清」，不假评测、不无声无息
+  const [heardNothing, setHeardNothing] = useState(false);
   const recognitionRef = useRef<any>(null);
 
   // Tap-any-word lookup popover
@@ -283,20 +285,29 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
     }
     stopAudio();
     setSpeechUnsupported(false);
+    setHeardNothing(false);
     setSpokenTranscript('');
     const rec = new SpeechRec();
     rec.lang = passage.langCode;
     rec.interimResults = true;
     rec.continuous = false;
+    let heardText = '';
     rec.onresult = (event: any) => {
       const text = Array.from(event.results || [])
         .map((r: any) => r[0]?.transcript || '')
         .join(' ')
         .trim();
+      heardText = text;
       setSpokenTranscript(text);
     };
-    rec.onend = () => setRecording(false);
-    rec.onerror = () => setRecording(false);
+    rec.onend = () => {
+      setRecording(false);
+      if (!heardText.trim()) setHeardNothing(true);
+    };
+    rec.onerror = () => {
+      setRecording(false);
+      if (!heardText.trim()) setHeardNothing(true);
+    };
     recognitionRef.current = rec;
     setRecording(true);
     try {
@@ -680,6 +691,14 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                 {isZh
                   ? '当前浏览器不支持实时语音识别，可使用「听示范」与「单句循环」进行无障碍影子跟读。'
                   : 'Speech recognition is unavailable in this browser; use Model + Loop for shadowing.'}
+              </p>
+            )}
+
+            {heardNothing && !recording && !spokenTranscript && (
+              <p className="text-xs leading-relaxed text-amber-600 dark:text-amber-400">
+                {isZh
+                  ? '没听清你刚才说的，这次不算分。靠近一点、声音大一点，再点「开口跟读」说一次吧。'
+                  : "I couldn't hear that clearly, so no score this time. Move closer and try again."}
               </p>
             )}
 
