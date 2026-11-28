@@ -56,6 +56,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   mouthLevelSourceRef.current = mouthLevelSource;
   // 说话口型帧的 DOM 直控（每帧改 opacity，不走 React 状态，避免跳变与重渲染）
   const faceImgRefs = useRef(new Map<FaceFrame, HTMLImageElement>());
+  // 头部小动作层（用户定版 2026-11-28）：空闲时头像可以像 Pip 一样稍微动一动——
+  // 只动角色的头（小幅歪头/轻摆），框与容器本身不动、不跳、不闪。
+  const headRef = useRef<HTMLSpanElement | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
@@ -233,6 +236,40 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       timers.forEach((id) => window.clearTimeout(id));
     };
   }, [layered, speaking, edition.id, frameless, mouthLevel !== undefined, mouthLevelSource !== undefined]);
+
+  // 头部小动作（用户定版 2026-11-28）：没聊天时头可以像 Pip 头像一样稍微动一动，
+  // 可爱待机——小幅歪头/轻摆，慢速平滑；说话时幅度减半、自然带一点；
+  // 干活看电脑（deskMode）时停住不晃。框与容器不动、不跳、不闪，只动角色的头。
+  // 每帧直写 transform，不经 React 状态，避免重渲染打架。
+  useEffect(() => {
+    if (!layered || sleeping) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    let alive = true;
+    const t0 = performance.now();
+    const phaseA = Math.random() * Math.PI * 2;
+    const phaseB = Math.random() * Math.PI * 2;
+    const frame = (ts: number) => {
+      if (!alive) return;
+      const el = headRef.current;
+      if (el) {
+        const t = (ts - t0) / 1000;
+        // 前 1.5 秒渐入，避免挂载瞬间头跳一下
+        const ramp = Math.min(1, t / 1.5);
+        const amp = (deskMode ? 0 : speaking ? 0.45 : 1) * ramp;
+        const rot = (Math.sin(t * 0.55 + phaseA) * 1.5 + Math.sin(t * 0.23 + phaseB) * 0.6) * amp;
+        const ty = Math.sin(t * 0.42 + phaseB) * 0.7 * amp;
+        el.style.transform = `rotate(${rot.toFixed(3)}deg) translateY(${ty.toFixed(3)}%)`;
+      }
+      raf = window.requestAnimationFrame(frame);
+    };
+    raf = window.requestAnimationFrame(frame);
+    return () => {
+      alive = false;
+      window.cancelAnimationFrame(raf);
+      if (headRef.current) headRef.current.style.transform = '';
+    };
+  }, [layered, sleeping, speaking, deskMode, edition.id]);
 
   // 有框头像整体静止：不套任何整图弹跳/摇晃动画（角色只动眨眼与口型）；
   // 无框庭院漫游才保留走路/跳舞等身体动画。
@@ -444,6 +481,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           </span>
         ) : layered ? (
           <span className={`${animClass} relative block h-full w-full`}>
+            <span ref={headRef} className="relative block h-full w-full" style={{ transformOrigin: '50% 72%', willChange: 'transform' }}>
             {(Object.keys(faceSrc) as FaceFrame[]).map((key) => (
               <img
                 key={key}
@@ -478,6 +516,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
               />
             )}
+            </span>
           </span>
         ) : (
           <img
