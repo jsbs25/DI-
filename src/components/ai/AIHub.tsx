@@ -2677,7 +2677,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               : 'idle'
                     }
                     behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
-                    working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText) || hubWorking || isLoading}
+                    working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
                     mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                     mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                     visemeSource={hubVisemeSourceRef.current}
@@ -2704,13 +2704,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         : 'emerald'
                       : null
                   }
-                  statusText={
-                    liveActionText
-                      ? liveActionText
-                      : (hubWorking || isLoading) && !isSpeaking && livePhase !== 'speaking'
-                        ? isZh ? '正在查资料…' : 'Searching…'
-                        : null
-                  }
+                  statusText={liveActionText || null}
                   isZh={isZh}
                   variant="pill"
                   align="center"
