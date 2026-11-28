@@ -1040,7 +1040,14 @@ export class LiveKitCallSession implements ICallMediaSession {
         videoCodec: 'h264',
         backupCodec: { codec: 'vp8' },
         degradationPreference: this.clarityMode === 'clarity' ? 'balanced' : 'maintain-framerate',
-        videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720],
+        // 分层编码按所选画质补齐高层：选 1080p/2K 时 SFU 能给好网络的接收端发满层，
+        // 弱网接收端自动拿低层保流畅（此前顶层写死 720p，选高画质也发不出高层）
+        videoSimulcastLayers:
+          this.videoQuality === 'uhd2k'
+            ? [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080, VideoPresets.h1440]
+            : this.videoQuality === 'hd1080'
+              ? [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080]
+              : [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720],
         videoEncoding: {
           maxBitrate: preset.maxBitrate,
           maxFramerate: this.targetFps,

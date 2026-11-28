@@ -101,7 +101,12 @@ function enhanceVoiceClarity(samples: Float32Array, sampleRate: number): Float32
       sq += out[i] * out[i];
     }
     const rms = Math.sqrt(sq / Math.max(1, end - start));
-    if (peak < noiseFloor * 1.4 || rms < noiseFloor) {
+    if (peak < noiseFloor) {
+      // True silence / room hiss only: gate it down so pauses stay clean instead of
+      // amplifying background noise (threshold kept at the floor itself so soft
+      // word tails above the floor are never chopped)
+      blockGains[b] = 0.3;
+    } else if (peak < noiseFloor * 1.4 || rms < noiseFloor) {
       // Quiet room pause: keep gain modest so background hiss never pumps
       blockGains[b] = Math.min(1.4, baseGain * 0.75);
     } else {
@@ -173,8 +178,23 @@ export async function startClearVoiceRecorder(options?: {
       echoCancellation: true,
       noiseSuppression: true,
       autoGainControl: true,
+      // voiceIsolation：Chrome 桌面端更强的语音隔离降噪（治杂音），不支持的浏览器自动忽略
+      ...({ voiceIsolation: true } as any),
     },
   });
+  // 校验降噪/回声消除/自动增益是否真生效（部分设备会静默忽略约束），没生效就补强一次
+  try {
+    const t = stream.getAudioTracks()[0];
+    const s: any = t?.getSettings?.();
+    if (t && s && (s.echoCancellation === false || s.noiseSuppression === false || s.autoGainControl === false)) {
+      void t.applyConstraints({
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: { ideal: 1 },
+      }).catch(() => {});
+    }
+  } catch {}
 
   const startedAt = Date.now();
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

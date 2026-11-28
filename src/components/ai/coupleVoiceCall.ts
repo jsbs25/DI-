@@ -38,6 +38,8 @@ const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   noiseSuppression: { ideal: true },
   autoGainControl: { ideal: true },
   channelCount: { ideal: 1 },
+  // voiceIsolation：Chrome 桌面端更强的语音隔离降噪（治杂音），不支持的浏览器自动忽略
+  ...({ voiceIsolation: { ideal: true } } as any),
 };
 
 // 超高清：优先 1080p（iPhone 前置支持），设备不支持时浏览器按 ideal 自动降档；
@@ -55,29 +57,101 @@ const VIDEO_CONSTRAINTS_SD: MediaTrackConstraints = {
   frameRate: { ideal: 30 },
 };
 
-/** 拿到麦克风轨道后校验回声消除是否真的开了，没开就用 applyConstraints 补强一次。 */
+/** 拿到麦克风轨道后校验回声消除/降噪/自动增益是否真的开了（部分设备会静默忽略约束，
+ *  表面开了实际没开 → 杂音重），任一没生效就用 applyConstraints 补强一次。 */
 function hardenAudioTrack(track: MediaStreamTrack | undefined): void {
   if (!track) return;
   try {
-    const s = track.getSettings() as MediaTrackSettings & { echoCancellation?: boolean };
-    if (s.echoCancellation !== true) {
+    const s = track.getSettings() as MediaTrackSettings & {
+      echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean;
+    };
+    if (s.echoCancellation === false || s.noiseSuppression === false || s.autoGainControl === false) {
       void track.applyConstraints(AUDIO_CONSTRAINTS).catch(() => {});
     }
   } catch {}
 }
 
-/** 视频发送端调优：码率拉满约 4Mbps、保分辨率不降画质（弱网先降帧率）。 */
+// ── 自适应码率（抗卡顿核心）：按实时丢包/延迟逐档升降，弱网先保声音、画面降清不断 ──
+type BitrateTier = 'ultra' | 'high' | 'medium' | 'low';
+const TIER_ORDER: BitrateTier[] = ['low', 'medium', 'high', 'ultra'];
+const TIER_PARAMS: Record<BitrateTier, { maxBitrate: number; maxFramerate: number; scaleDown: number }> = {
+  ultra: { maxBitrate: 4_000_000, maxFramerate: 30, scaleDown: 1 },
+  high: { maxBitrate: 2_200_000, maxFramerate: 28, scaleDown: 1 },
+  medium: { maxBitrate: 1_100_000, maxFramerate: 24, scaleDown: 1.5 },
+  low: { maxBitrate: 350_000, maxFramerate: 18, scaleDown: 2 },
+};
+// 开局降一档起步（防开局卡顿），网络好再逐档升回
+let bitrateTier: BitrateTier = 'high';
+let badNetStreak = 0;
+let goodNetStreak = 0;
+
+/** 视频发送端调优：按当前档位设码率/帧率/缩放；balanced 降级（弱网先降清不冻屏）。 */
 function tuneVideoSender(sender: RTCRtpSender | null): void {
   if (!sender) return;
   try {
     const params = sender.getParameters();
     if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-    params.encodings[0].maxBitrate = 4_000_000;
-    params.encodings[0].maxFramerate = 30;
-    (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
-      'maintain-resolution';
+    const t = TIER_PARAMS[bitrateTier];
+    params.encodings[0].maxBitrate = t.maxBitrate;
+    params.encodings[0].maxFramerate = t.maxFramerate;
+    params.encodings[0].scaleResolutionDownBy = t.scaleDown;
+    params.encodings[0].priority = bitrateTier === 'low' ? 'low' : 'medium';
+    (params.encodings[0] as RTCRtpEncodingParameters & { networkPriority?: string }).networkPriority =
+      bitrateTier === 'low' ? 'low' : 'medium';
+    (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference = 'balanced';
     void sender.setParameters(params).catch(() => {});
   } catch {}
+}
+
+/** 音频发送端调优：48kbps Opus + 最高优先级，拥塞时先保声音清晰。 */
+function tuneAudioSender(sender: RTCRtpSender | null): void {
+  if (!sender) return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+    params.encodings[0].maxBitrate = 48_000;
+    params.encodings[0].priority = 'high';
+    (params.encodings[0] as RTCRtpEncodingParameters & { networkPriority?: string }).networkPriority = 'high';
+    void sender.setParameters(params).catch(() => {});
+  } catch {}
+}
+
+/** 弱网时把接收端音频抖动缓冲调大（250ms），减少断续/杂音感；正常时恢复默认（null）。 */
+function applyJitterBufferTarget(receiver: RTCRtpReceiver | null | undefined, weakNetwork: boolean): void {
+  if (!receiver || !('jitterBufferTarget' in receiver)) return;
+  try {
+    const target = weakNetwork ? 250 : null;
+    if ((receiver as any).jitterBufferTarget !== target) (receiver as any).jitterBufferTarget = target;
+  } catch {}
+}
+
+/** Opus SDP 增强：开带内 FEC（丢包自愈）+ DTX（静音省带宽）+ 48k 上限，弱网下语音仍可懂。 */
+function enhanceOpusSdp(sdp: string | undefined): string | undefined {
+  if (!sdp) return sdp;
+  const lines = sdp.split('\r\n');
+  let inAudio = false;
+  let opusPt: string | null = null;
+  for (const line of lines) {
+    if (line.startsWith('m=audio')) inAudio = true;
+    else if (line.startsWith('m=')) inAudio = false;
+    else if (inAudio && line.startsWith('a=rtpmap:') && /opus\/48000/i.test(line)) {
+      opusPt = line.slice(9).split(' ')[0];
+    }
+  }
+  if (!opusPt) return sdp;
+  return lines
+    .map((line) => {
+      if (line.startsWith(`a=fmtp:${opusPt} `)) {
+        if (!/maxaveragebitrate=/i.test(line)) line += ';maxaveragebitrate=48000';
+        if (!/useinbandfec=/i.test(line)) line += ';useinbandfec=1';
+        if (!/usedtx=/i.test(line)) line += ';usedtx=1';
+        if (!/minptime=/i.test(line)) line += ';minptime=10';
+        if (!/stereo=/i.test(line)) line += ';stereo=0';
+        if (!/sprop-stereo=/i.test(line)) line += ';sprop-stereo=0';
+      }
+      return line;
+    })
+    .join('\r\n');
 }
 
 /** 编码优先 H.264（iPhone 硬编、画质稳）；浏览器不支持时静默跳过。 */
@@ -142,13 +216,17 @@ let answerVersionSeen = 0;
 let lastSeq = 0;
 let remoteDescSet = false;
 let pendingCandidates: RTCIceCandidateInit[] = [];
-let restartAttempted = false;
+let restartAttempts = 0;
 let iceServersCache: RTCIceServer[] = FALLBACK_ICE;
 let pollTimer = 0;
 let ringTimeoutTimer = 0;
 let chimeTimer = 0;
 let secondsTimer = 0;
 let noteTimer = 0;
+let statsTimer = 0;
+let disconnectGraceTimer = 0;
+let prevPacketsReceived = 0;
+let prevPacketsLost = 0;
 
 /** 给 UI 挂 <video> 用：本地预览流（只有画面）和对方媒体流（音视频都在里面）。 */
 export function getCoupleLocalPreviewStream(): MediaStream | null {
@@ -243,6 +321,10 @@ function cleanupCall(): void {
   stopRingAlert();
   window.clearTimeout(ringTimeoutTimer);
   window.clearInterval(secondsTimer);
+  window.clearInterval(statsTimer);
+  statsTimer = 0;
+  window.clearTimeout(disconnectGraceTimer);
+  disconnectGraceTimer = 0;
   try { pc?.close(); } catch {}
   pc = null;
   try { localStream?.getTracks().forEach((t) => t.stop()); } catch {}
@@ -262,7 +344,12 @@ function cleanupCall(): void {
   lastSeq = 0;
   remoteDescSet = false;
   pendingCandidates = [];
-  restartAttempted = false;
+  restartAttempts = 0;
+  bitrateTier = 'high';
+  badNetStreak = 0;
+  goodNetStreak = 0;
+  prevPacketsReceived = 0;
+  prevPacketsLost = 0;
   emit({ phase: 'idle', isCaller: false, muted: false, seconds: 0, videoOn: false, remoteVideoOn: false, incomingVideo: false, mediaVersion: snapshot.mediaVersion + 1 });
 }
 
@@ -321,6 +408,104 @@ function attachLocalVideoTrack(track: MediaStreamTrack): void {
   emit({ videoOn: true, mediaVersion: snapshot.mediaVersion + 1 });
 }
 
+/** 主叫 ICE 重启：换一条网络路径重新协商（最多 3 次，间隔递增）。被叫等新 offer 自动应答。 */
+async function tryIceRestart(): Promise<void> {
+  if (!pc || !isCaller || snapshot.phase === 'idle') return;
+  if (restartAttempts >= 3) {
+    void post('/api/partner/call/end', { reason: 'failed' });
+    cleanupCall();
+    setNote('没接通，网络不太行，换个网络再试试。');
+    return;
+  }
+  restartAttempts += 1;
+  setNote('网络有点不稳，正在重新接通…');
+  try {
+    const offer = await pc.createOffer({ iceRestart: true });
+    await pc.setLocalDescription({ type: offer.type, sdp: enhanceOpusSdp(offer.sdp) });
+    await post('/api/partner/call/offer', { offer: JSON.stringify(pc.localDescription) });
+  } catch {
+    void post('/api/partner/call/end', { reason: 'failed' });
+    cleanupCall();
+    setNote('没接通，网络不太行，换个网络再试试。');
+  }
+}
+
+/** 通话质量监测：每 2 秒读一次 getStats，按窗口丢包率/延迟逐档调视频码率、调音频抖动缓冲。 */
+async function pollCallStats(): Promise<void> {
+  if (!pc || snapshot.phase !== 'connected') return;
+  let packetsReceived = 0;
+  let packetsLost = 0;
+  let rttMs: number | undefined;
+  try {
+    const stats = await pc.getStats();
+    stats.forEach((rep: any) => {
+      if (rep.type === 'inbound-rtp') {
+        packetsReceived += Number(rep.packetsReceived || 0);
+        packetsLost += Math.max(0, Number(rep.packetsLost || 0));
+      }
+      if (rep.type === 'candidate-pair' && (rep.selected || rep.nominated) && typeof rep.currentRoundTripTime === 'number') {
+        const ms = Math.round(rep.currentRoundTripTime * 1000);
+        rttMs = rttMs === undefined ? ms : Math.max(rttMs, ms);
+      }
+      if (rep.type === 'remote-inbound-rtp' && typeof rep.roundTripTime === 'number') {
+        const ms = Math.round(rep.roundTripTime * 1000);
+        rttMs = rttMs === undefined ? ms : Math.max(rttMs, ms);
+      }
+    });
+  } catch {
+    return;
+  }
+  const deltaRecv = Math.max(0, packetsReceived - prevPacketsReceived);
+  const deltaLost = Math.max(0, packetsLost - prevPacketsLost);
+  prevPacketsReceived = packetsReceived;
+  prevPacketsLost = packetsLost;
+  const deltaTotal = deltaRecv + deltaLost;
+  const lossPct = deltaTotal >= 8 ? (deltaLost / deltaTotal) * 100 : 0;
+
+  const iceBad = pc.iceConnectionState === 'disconnected';
+  const severe = lossPct > 5.5 || (typeof rttMs === 'number' && rttMs > 360) || iceBad;
+  const moderate = lossPct > 2.2 || (typeof rttMs === 'number' && rttMs > 210);
+  const weak = severe || moderate;
+
+  // 弱网调大音频抖动缓冲减断续，正常恢复默认
+  try {
+    for (const receiver of pc.getReceivers()) {
+      if (receiver.track?.kind === 'audio') applyJitterBufferTarget(receiver, weak);
+    }
+  } catch {}
+
+  const idx = TIER_ORDER.indexOf(bitrateTier);
+  if (severe) {
+    badNetStreak += 1;
+    goodNetStreak = 0;
+    if (bitrateTier !== 'low') {
+      bitrateTier = 'low';
+      tuneVideoSender(videoSender);
+    }
+  } else if (moderate) {
+    badNetStreak += 1;
+    goodNetStreak = 0;
+    if (badNetStreak >= 2 && idx > 0) {
+      bitrateTier = TIER_ORDER[idx - 1];
+      badNetStreak = 0;
+      tuneVideoSender(videoSender);
+    }
+  } else {
+    badNetStreak = 0;
+    goodNetStreak += 1;
+    if (goodNetStreak >= 4 && idx < TIER_ORDER.length - 1) {
+      bitrateTier = TIER_ORDER[idx + 1];
+      goodNetStreak = 0;
+      tuneVideoSender(videoSender);
+    }
+  }
+}
+
+function startStatsMonitor(): void {
+  window.clearInterval(statsTimer);
+  statsTimer = window.setInterval(() => void pollCallStats(), 2000);
+}
+
 function createPeer(asCaller: boolean): RTCPeerConnection {
   const peer = new RTCPeerConnection({ iceServers: iceServersCache });
   pc = peer;
@@ -349,45 +534,50 @@ function createPeer(asCaller: boolean): RTCPeerConnection {
     }
   };
   const onConnected = () => {
-    // 协商完成后 setParameters 才稳定生效，连接建立时再调一次视频码率
+    // 协商完成后 setParameters 才稳定生效，连接建立时再调一次发送参数
     tuneVideoSender(videoSender);
+    tuneAudioSender(peer.getSenders().find((s) => s.track?.kind === 'audio') || null);
+    window.clearTimeout(disconnectGraceTimer);
+    disconnectGraceTimer = 0;
+    restartAttempts = 0;
     if (snapshot.phase === 'connecting' || snapshot.phase === 'calling') {
       emit({ phase: 'connected', seconds: 0 });
       setNote('');
       window.clearInterval(secondsTimer);
       secondsTimer = window.setInterval(() => emit({ seconds: snapshot.seconds + 1 }), 1000);
+      startStatsMonitor();
     }
   };
   const onFailed = () => {
     if (snapshot.phase === 'idle') return;
-    if (isCaller && !restartAttempted && pc) {
-      // 主叫尝试 ICE 重启：换一条网络路径重新协商
-      restartAttempted = true;
-      setNote('网络有点不稳，正在重新接通…');
-      void (async () => {
-        try {
-          const offer = await pc!.createOffer({ iceRestart: true });
-          await pc!.setLocalDescription(offer);
-          await post('/api/partner/call/offer', { offer: JSON.stringify(pc!.localDescription) });
-        } catch {
-          void post('/api/partner/call/end', { reason: 'failed' });
-          cleanupCall();
-          setNote('没接通，网络不太行，换个网络再试试。');
-        }
-      })();
+    if (isCaller && pc) {
+      // 主叫 ICE 重启（最多 3 次）：换一条网络路径重新协商
+      void tryIceRestart();
       return;
     }
     void post('/api/partner/call/end', { reason: 'failed' });
     cleanupCall();
     setNote('没接通，网络不太行，换个网络再试试。');
   };
+  const onDisconnected = () => {
+    if (snapshot.phase === 'idle') return;
+    setNote('网络有点不稳，正在重连…');
+    // 不等 failed：断开 4 秒还没自己恢复，主叫就主动 ICE 重启（切网/弱网恢复更快）
+    window.clearTimeout(disconnectGraceTimer);
+    disconnectGraceTimer = window.setTimeout(() => {
+      if (pc && (pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected')) {
+        if (isCaller) void tryIceRestart();
+      }
+    }, 4000);
+  };
   peer.onconnectionstatechange = () => {
     if (peer.connectionState === 'connected') onConnected();
-    if (peer.connectionState === 'disconnected') setNote('网络有点不稳，正在重连…');
+    if (peer.connectionState === 'disconnected') onDisconnected();
     if (peer.connectionState === 'failed') onFailed();
   };
   peer.oniceconnectionstatechange = () => {
     if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') onConnected();
+    if (peer.iceConnectionState === 'disconnected') onDisconnected();
     if (peer.iceConnectionState === 'failed') onFailed();
   };
   if (asCaller) {
@@ -450,7 +640,7 @@ async function applyReOffer(offerJson: string): Promise<void> {
     remoteDescSet = true;
     await captureVideoSender(pc);
     const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
+    await pc.setLocalDescription({ type: answer.type, sdp: enhanceOpusSdp(answer.sdp) });
     await post('/api/partner/call/answer', { answer: JSON.stringify(pc.localDescription) });
     await flushCandidates();
   } catch {}
@@ -568,6 +758,14 @@ function ensureEngine(memberNumber: string): void {
   emit({ partnerLabel });
   if (started) return;
   started = true;
+  // 网络恢复（切网/Wi-Fi 回来）时主叫立即 ICE 重启，不等超时
+  window.addEventListener('online', () => {
+    if (pc && isCaller && snapshot.phase === 'connected' &&
+      (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' ||
+       pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed')) {
+      void tryIceRestart();
+    }
+  });
   void pollOnce().finally(schedulePoll);
   window.addEventListener('pagehide', () => {
     if (snapshot.phase === 'calling' || snapshot.phase === 'connecting' || snapshot.phase === 'connected') {
@@ -596,7 +794,7 @@ export async function startCoupleVoiceCall(withVideo = false): Promise<void> {
   localStream = stream;
   if (videoTrack) attachLocalVideoTrack(videoTrack);
   const peer = createPeer(true);
-  stream.getAudioTracks().forEach((t) => peer.addTrack(t, stream));
+  stream.getAudioTracks().forEach((t) => tuneAudioSender(peer.addTrack(t, stream)));
   isCaller = true;
   emit({ phase: 'calling', isCaller: true });
   announceCallActive();
@@ -606,7 +804,7 @@ export async function startCoupleVoiceCall(withVideo = false): Promise<void> {
       try { await videoSender.replaceTrack(localVideoTrack); } catch {}
     }
     const offer = await peer.createOffer();
-    await peer.setLocalDescription(offer);
+    await peer.setLocalDescription({ type: offer.type, sdp: enhanceOpusSdp(offer.sdp) });
     const res = await post('/api/partner/call/start', { offer: JSON.stringify(peer.localDescription), withVideo });
     if (Array.isArray(res?.iceServers) && res.iceServers.length) iceServersCache = res.iceServers as RTCIceServer[];
     if (!res?.success) {
@@ -656,7 +854,7 @@ export async function answerCoupleVoiceCall(): Promise<void> {
   localStream = stream;
   if (videoTrack) attachLocalVideoTrack(videoTrack);
   const peer = createPeer(false);
-  stream.getAudioTracks().forEach((t) => peer.addTrack(t, stream));
+  stream.getAudioTracks().forEach((t) => tuneAudioSender(peer.addTrack(t, stream)));
   emit({ phase: 'connecting' });
   announceCallActive();
   setNote('');
@@ -665,7 +863,7 @@ export async function answerCoupleVoiceCall(): Promise<void> {
     remoteDescSet = true;
     await captureVideoSender(peer);
     const answer = await peer.createAnswer();
-    await peer.setLocalDescription(answer);
+    await peer.setLocalDescription({ type: answer.type, sdp: enhanceOpusSdp(answer.sdp) });
     await post('/api/partner/call/answer', { answer: JSON.stringify(peer.localDescription) });
     await flushCandidates();
   } catch {
