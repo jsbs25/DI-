@@ -128,7 +128,18 @@ export default defineConfig(() => {
       dedupe: ['react', 'react-dom'],
     },
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'motion/react',
+        'pdfjs-dist',
+        'epubjs',
+        'livekit-client',
+        'cmdk',
+        'vaul',
+      ],
     },
     build: {
       rollupOptions: {

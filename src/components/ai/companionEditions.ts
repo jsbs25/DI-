@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 // 图片以静态文件 /companions/fixed-*.png 提供（prebuild 从 src/assets/companions/fixed-*.b64.txt 自动解码生成），
 // 并由 LivePortraitCanvas 60fps 实时 3D 网格形变 + 肌色眨眼 + 零延迟 512 点 Web Audio Morph Target 口型驱动，
 // 打造如 Meta Muse 般自然鲜活的实时面对面 AI 伴侣体验。
-const png = (name: string) => `/companions/${name}.png?v=20261128c`; // 版本号破 CDN/浏览器长缓存，新形象立即生效
+const png = (name: string) => `/companions/${name}.png?v=20261128d`; // 版本号破 CDN/浏览器长缓存，新形象立即生效
 
 export type CompanionGender = 'girl' | 'boy';
 export type MemberCompanionGender = CompanionGender;
@@ -88,43 +88,49 @@ export interface CompanionEdition {
   cheerPhrasesEn: string[];
 }
 
-function buildStaticFrames(src: string) {
+function buildStaticFrames(frontSrc: string, laptopSrc: string) {
   return {
-    outfits: [src],
+    outfits: [frontSrc],
     outfitLoaders: [null] as Array<(() => Promise<{ default: string }>) | null>,
     faceSrcs: {
-      neutral: src,
+      neutral: frontSrc,
       // 设为与 neutral 同源，触发 LivePortraitCanvas 真 3D 肌色眼睑平滑眨眼与俏皮单眼眨
-      blink: src,
-      talk: src,
-      talkSmall: src,
-      talkWide: src,
-      talkRound: src,
-      talkFlat: src,
-      wave: src,
-      lookLeft: src,
-      lookRight: src,
-      lookUp: src,
+      blink: frontSrc,
+      talk: frontSrc,
+      talkSmall: frontSrc,
+      talkWide: frontSrc,
+      talkRound: frontSrc,
+      talkFlat: frontSrc,
+      wave: frontSrc,
+      lookLeft: frontSrc,
+      lookRight: frontSrc,
+      lookUp: frontSrc,
     },
     activitySrcs: {
-      walkA: src,
-      walkMid: src,
-      walkB: src,
-      study: src,
-      danceA: src,
-      danceB: src,
+      walkA: frontSrc,
+      walkMid: frontSrc,
+      walkB: frontSrc,
+      // 查资料/搜天气/思考任务时立即转身看银色电脑（Pip 同款动作）
+      study: laptopSrc,
+      danceA: frontSrc,
+      danceB: frontSrc,
     },
   };
 }
 
-// 女生固定 2 位
+// 女生固定 2 位（正面聊天 + 侧身查电脑）
 const GIRL_1_SRC = png('fixed-girl-1');
+const GIRL_1_LAPTOP_SRC = png('fixed-girl-1-laptop');
 const GIRL_2_SRC = png('fixed-girl-2');
+const GIRL_2_LAPTOP_SRC = png('fixed-girl-2-laptop');
 
-// 男生固定 3 位
+// 男生固定 3 位（正面聊天 + 侧身查电脑）
 const BOY_1_SRC = png('fixed-boy-1');
+const BOY_1_LAPTOP_SRC = png('fixed-boy-1-laptop');
 const BOY_2_SRC = png('fixed-boy-2');
+const BOY_2_LAPTOP_SRC = png('fixed-boy-2-laptop');
 const BOY_3_SRC = png('fixed-boy-3');
+const BOY_3_LAPTOP_SRC = png('fixed-boy-3-laptop');
 
 export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
   {
@@ -138,7 +144,7 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
     taglineEn: 'Warm brown hijab & headphones companion',
     voiceName: 'Zephyr',
     avatarSrc: GIRL_1_SRC,
-    ...buildStaticFrames(GIRL_1_SRC),
+    ...buildStaticFrames(GIRL_1_SRC, GIRL_1_LAPTOP_SRC),
     theme: {
       from: '#D6A682',
       to: '#F4C9D6',
@@ -195,7 +201,7 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
     taglineEn: 'Bright patterned hijab & headphones companion',
     voiceName: 'Aoede',
     avatarSrc: GIRL_2_SRC,
-    ...buildStaticFrames(GIRL_2_SRC),
+    ...buildStaticFrames(GIRL_2_SRC, GIRL_2_LAPTOP_SRC),
     theme: {
       from: '#94B8D8',
       to: '#F2C6D8',
@@ -253,7 +259,7 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     taglineEn: 'Navy cap & brown jacket headphones buddy',
     voiceName: 'Puck',
     avatarSrc: BOY_1_SRC,
-    ...buildStaticFrames(BOY_1_SRC),
+    ...buildStaticFrames(BOY_1_SRC, BOY_1_LAPTOP_SRC),
     theme: {
       from: '#C9955B',
       to: '#6B88A8',
@@ -308,7 +314,7 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     taglineEn: 'Dark beanie & puffer jacket headphones buddy',
     voiceName: 'Charon',
     avatarSrc: BOY_2_SRC,
-    ...buildStaticFrames(BOY_2_SRC),
+    ...buildStaticFrames(BOY_2_SRC, BOY_2_LAPTOP_SRC),
     theme: {
       from: '#6D839C',
       to: '#C09268',
@@ -361,7 +367,7 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     taglineEn: 'White knit cap & glasses scholar buddy',
     voiceName: 'Fenrir',
     avatarSrc: BOY_3_SRC,
-    ...buildStaticFrames(BOY_3_SRC),
+    ...buildStaticFrames(BOY_3_SRC, BOY_3_LAPTOP_SRC),
     theme: {
       from: '#64748B',
       to: '#94A3B8',

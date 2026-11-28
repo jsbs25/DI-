@@ -2665,7 +2665,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               : 'idle'
                     }
                     behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
-                    working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
+                    working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText) || hubWorking || isLoading}
                     mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                     mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                     visemeSource={hubVisemeSourceRef.current}
@@ -2677,39 +2677,34 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     livePortrait
                   />
                 </div>
-
-                <span className="relative z-10 -mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-1 text-[16px] font-semibold tracking-tight text-[#111827] shadow-[0_6px_20px_rgba(15,23,42,0.10)] ring-1 ring-black/[0.04]">
-                  {liveVoiceActive && (
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        isSpeaking || livePhase === 'speaking'
-                          ? 'bg-sky-500'
-                          : 'bg-emerald-500'
-                      }`}
-                    />
-                  )}
-                  <span>{companionDisplayName}</span>
-                </span>
               </button>
 
-              {!liveVoiceActive && (
-                <div className="mt-2.5">
-                  <FixedCompanionPicker
-                    selectedId={hubCompanionEdition.id}
-                    onSelect={setHubCompanionId}
-                    isZh={isZh}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* 实时状态行（非语音时）：文字聊天执行工具/打开页面时在这里显示真在干什么 */}
-            {!liveVoiceActive && liveActionText && (
-              <div className="mt-2.5 inline-flex items-center gap-2 rounded-full bg-[#f4f4f6] px-3 py-1 text-[11px] font-medium text-[#4b5563] ring-1 ring-black/[0.04]">
-                <WorkingDots className="text-sky-500" />
-                <span>{liveActionText}</span>
+              {/* 点击名字弹出隐藏的 5 位伴侣选单（默认完全收起，界面只留干净单个头像与名字） */}
+              <div className="relative z-20 -mt-3.5">
+                <FixedCompanionPicker
+                  selectedId={hubCompanionEdition.id}
+                  onSelect={setHubCompanionId}
+                  displayName={companionDisplayName}
+                  liveDotColor={
+                    liveVoiceActive
+                      ? isSpeaking || livePhase === 'speaking'
+                        ? 'sky'
+                        : 'emerald'
+                      : null
+                  }
+                  statusText={
+                    liveActionText
+                      ? liveActionText
+                      : (hubWorking || isLoading) && !isSpeaking && livePhase !== 'speaking'
+                        ? isZh ? '正在查资料…' : 'Searching…'
+                        : null
+                  }
+                  isZh={isZh}
+                  variant="pill"
+                  align="center"
+                />
               </div>
-            )}
+            </div>
 
             {/* Minimal Live Voice Controls (only shown while actively in a voice call) */}
             {liveVoiceActive && (

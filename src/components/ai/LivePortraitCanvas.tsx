@@ -1085,7 +1085,8 @@ function drawIllustratedMouth(
   const smileOverride = clamp((Math.abs(smile) - 0.26) / 0.42, 0, 1);
   const poutOverride = clamp((pout - 0.2) / 0.42, 0, 1);
   const closeOverride = clamp((lipClose - 0.25) / 0.45, 0, 1);
-  const activeAlpha = clamp(Math.max(open * 7.2, closeOverride * 0.96, smileOverride * 0.92, poutOverride * 0.92), 0, 1);
+  // Snap cleanly to 1.0 as soon as the mouth opens so the static closed smile never ghosts underneath
+  const activeAlpha = clamp(Math.max(open * 16.0, closeOverride * 0.98, smileOverride * 0.94, poutOverride * 0.94), 0, 1);
   if (activeAlpha < 0.015) return;
 
   ctx.save();
@@ -1097,9 +1098,9 @@ function drawIllustratedMouth(
   const baseHalfH = Math.max(rig.mouth.ry * unitScale, baseHalfW * 0.34);
   const { skin } = colors;
 
-  // 1. Clean skin/fur-matched base blend strictly over the static closed mouth line (respecting Panda's nose!)
-  const patchRx = baseHalfW * (1.32 + stretch * 0.26 + Math.max(0, widthMul - 1) * 0.34);
-  const patchRy = baseHalfH * (1.02 + open * 0.62);
+  // 1. Clean opaque skin-matched base erase strictly over the static closed mouth line (zero double-mouth ghosting)
+  const patchRx = baseHalfW * (1.46 + stretch * 0.26 + Math.max(0, widthMul - 1) * 0.34);
+  const patchRy = baseHalfH * (1.28 + open * 0.58);
   let patchCy = open * baseHalfH * 0.14;
   if (minPatchYCanvas !== null) {
     const allowedTopLocal = minPatchYCanvas - anchorY;
@@ -1110,9 +1111,9 @@ function drawIllustratedMouth(
   ctx.globalAlpha = activeAlpha;
   ctx.translate(0, patchCy);
   ctx.scale(patchRx, patchRy);
-  const skinGrad = ctx.createRadialGradient(0, 0, 0.38, 0, 0, 1);
+  const skinGrad = ctx.createRadialGradient(0, 0, 0.56, 0, 0, 1);
   skinGrad.addColorStop(0, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 1)`);
-  skinGrad.addColorStop(0.7, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0.97)`);
+  skinGrad.addColorStop(0.76, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 1)`);
   skinGrad.addColorStop(1, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0)`);
   ctx.fillStyle = skinGrad;
   ctx.beginPath();
@@ -1288,38 +1289,7 @@ function drawIllustratedMouth(
     }
   }
 
-  // Pearlescent Curved Upper Teeth Arch (vivid on EE/IH/AH/S, cleanly hidden on O/U pucker!)
-  const teethDrive = clamp(upperUp * 1.15 + stretch * 0.32, 0, 1) * (1 - roundness * 0.85);
-  const mascotTeethScale = rig.mouthStyle === 'mascot' ? 0.68 : 1.0;
-  const teethVis = clamp((open - 0.08) * 3.0, 0, 1) * teethDrive * mascotTeethScale * (0.82 + Math.max(0, smile) * 0.25);
-  const teethH = Math.min(apertureH * 0.34, baseHalfH * 0.52) * teethVis;
-  if (teethH > 0.75) {
-    const teethGrad = ctx.createLinearGradient(0, upperMidY, 0, upperMidY + teethH * 1.35);
-    teethGrad.addColorStop(0, 'rgba(232, 228, 226, 0.94)');
-    teethGrad.addColorStop(0.35, 'rgba(255, 253, 251, 0.98)');
-    teethGrad.addColorStop(1, 'rgba(244, 240, 238, 0.95)');
-    ctx.fillStyle = teethGrad;
-    ctx.beginPath();
-    ctx.moveTo(-hw * 0.82, upperMidY - 1);
-    ctx.lineTo(hw * 0.82, upperMidY - 1);
-    ctx.quadraticCurveTo(0, upperMidY + teethH * 1.48, -hw * 0.82, upperMidY - 1);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Subtle lower teeth glint on crisp wide 'EE' / 'S' sounds
-  if (rig.mouthStyle === 'human' && open > 0.30 && stretch > 0.42 && roundness < 0.25) {
-    const lowTeethH = Math.min(apertureH * 0.16, baseHalfH * 0.24) * stretch;
-    if (lowTeethH > 0.65) {
-      ctx.fillStyle = 'rgba(250, 247, 245, 0.78)';
-      ctx.beginPath();
-      ctx.moveTo(-hw * 0.54, lowerMidY + 1);
-      ctx.lineTo(hw * 0.54, lowerMidY + 1);
-      ctx.quadraticCurveTo(0, lowerMidY - lowTeethH, -hw * 0.54, lowerMidY + 1);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
+  // Clean Pip-style chibi mouth: warm oral cavity + soft pink tongue, ZERO teeth drawn
   ctx.restore();
 
   // 5. Lower-Lip Cushion Tint & Specular Rim Sheen (gives soft 3D Pixar lip volume)

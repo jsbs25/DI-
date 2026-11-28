@@ -3454,7 +3454,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                       title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     >
-                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
+                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching || Boolean(liveActionLabel) || phase === 'thinking'} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
                     </button>
                 ) : (
                   <button
@@ -3470,7 +3470,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} />
+                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching || Boolean(liveActionLabel) || phase === 'thinking'} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} />
                   </button>
                 )
               ) : (
@@ -3494,7 +3494,19 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               )}
               <div className="min-w-0">
                 <div className={`flex items-center gap-1.5 text-xs font-semibold tracking-wide ${isDarkSurface ? 'text-[#eef6ff]' : 'text-[#0b192c]'}`}>
-                  <span>{aiName}</span>
+                  {companionEdition ? (
+                    <FixedCompanionPicker
+                      selectedId={companionEdition.id}
+                      onSelect={setSelectedCompanionId}
+                      displayName={aiName}
+                      isZh={isZh}
+                      variant="compact"
+                      isDark={isDarkSurface}
+                      align="left"
+                    />
+                  ) : (
+                    <span>{aiName}</span>
+                  )}
                   <span className="opacity-40">·</span>
                   <span className="inline-flex items-center gap-1 font-medium opacity-85 truncate">
                     <EmotionIcon emotion={emotion} />
@@ -3504,23 +3516,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 <div className={`flex items-center gap-1.5 text-[11px] truncate ${isDarkSurface ? 'text-sky-200/70' : 'text-slate-500'}`}>
                   {(liveActionLabel || isResearching) && phase !== 'error' && <WorkingDots className="shrink-0 text-sky-500" />}
                   <span className="truncate">
-                    {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
-                    {companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
+                    {liveActionLabel ? liveActionLabel : emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {companionEdition && (
-                <FixedCompanionPicker
-                  selectedId={companionEdition.id}
-                  onSelect={setSelectedCompanionId}
-                  isZh={isZh}
-                  compact
-                  isDark={isDarkSurface}
-                />
-              )}
               <button
                 type="button"
                 onClick={() => setMutedOutput((v) => !v)}

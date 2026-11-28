@@ -152,10 +152,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const continuousMouth = !frameless && !useLivePortraitCanvas && !!edition.mouthBox;
 
   const deskPhase = thinking || connecting;
-  const workingNow = working || (behavior === 'studying' && deskPhase);
-  const deskMode = !frameless && workingNow && deskPhase && !sleeping && !eating && !walking;
+  // 查资料/搜天气/思考中（且未开口说话）时立即转身看电脑；开口说话、聆听或空闲时立刻转回正面聊天
+  const deskMode = !frameless && !speaking && !sleeping && !eating && !walking && (working || deskPhase);
+  const hasLaptopPose = Boolean(edition.activitySrcs.study && edition.activitySrcs.study !== edition.faceSrcs.neutral);
+  const showLaptopPose = deskMode && hasLaptopPose;
+  // 单图固定伴侣（无多帧旧图）在兜底小尺寸时只渲染一张干净底图，绝不叠加多张 <img>
+  const isSingleFrameEdition = edition.faceSrcs.talk === edition.faceSrcs.neutral;
   const behaviorActive = !sleeping && !eating && !speaking && phase !== 'listening'
-    && (frameless ? behavior !== 'normal' && (behavior !== 'studying' || workingNow) : deskMode);
+    && (frameless ? behavior !== 'normal' && (behavior !== 'studying' || working) : showLaptopPose);
 
   useEffect(() => {
     if (!behaviorActive || behavior === 'studying') return;
@@ -183,12 +187,16 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     }
   }, [speaking]);
 
-  // 帧图预解码：opacity 为 0 的图浏览器可能没解码，第一次淡入时才解码会
-  // 白闪一帧；挂载后主动 decode，切换时直接可用。
+  // 帧图预解码：提前预加载侧身看电脑图，查资料转身时零闪烁秒切
   useEffect(() => {
     faceImgRefs.current.forEach((el) => { el.decode?.().catch(() => {}); });
     mouthLayerRef.current?.decode?.().catch(() => {});
-  }, [edition.id, layered]);
+    if (hasLaptopPose && typeof Image !== 'undefined') {
+      const preload = new Image();
+      preload.src = edition.activitySrcs.study;
+      preload.decode?.().catch(() => {});
+    }
+  }, [edition.id, edition.activitySrcs.study, hasLaptopPose, layered]);
 
   // 分层表情状态机（LivePortraitCanvas 启用时由 60fps 引擎接管，避免双循环）
   useEffect(() => {
@@ -555,9 +563,20 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       aria-label={edition.name}
       role="img"
     >
-      {/* 用户定版（2026-11-28）：整图不晃不跳不闪，只保留人物帧之间的透明度交叉淡化（眨眼/口型/目光） */}
+      {/* 干净单层渲染：绝不叠多张图导致重影；查电脑时带轻柔打字微动 */}
       <style>{`
         .eo-alive-face { transition: opacity 0.18s ease; }
+        @keyframes eo-laptop-focus {
+          0%, 100% { transform: scale(1.08) translate3d(0px, 0px, 0px); }
+          50% { transform: scale(1.095) translate3d(0.5px, -1.5px, 0px); }
+        }
+        .eo-laptop-pose {
+          animation: eo-laptop-focus 2.2s ease-in-out infinite;
+          transform-origin: 54% 48%;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .eo-laptop-pose { animation: none; transform: scale(1.08); }
+        }
       `}</style>
       {/* 思考状态不再套第二层圈（只要一层白圆圈） */}
       {sleeping && (
@@ -597,18 +616,18 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       <span className="block h-full w-full">
       <span className="relative block h-full w-full">
       {!imgFailed ? (
-        deskMode && !layered ? (
-          <span className="relative block h-full w-full">
+        showLaptopPose ? (
+          /* 查资料/搜天气/思考状态：只渲染一张干净的侧身看银色电脑图，绝不与正面图叠影 */
+          <span className="relative block h-full w-full overflow-hidden bg-white">
             <img
               src={edition.activitySrcs.study}
               alt={edition.name}
               draggable={false}
               onError={() => setImgFailed(true)}
-              className="eo-alive-face absolute inset-0 h-full w-full object-cover"
-              style={{ transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
+              className="eo-laptop-pose absolute inset-0 h-full w-full object-cover"
             />
           </span>
-        ) : behaviorActive && !(deskMode && layered) ? (
+        ) : behaviorActive && frameless ? (
           <span className="relative block h-full w-full">
             {activityFrames.map((src, i) => (
               <img
@@ -618,20 +637,21 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 aria-hidden={i !== 0}
                 draggable={false}
                 onError={() => setImgFailed(true)}
-                className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                style={{ opacity: actFrame === i ? 1 : 0, ...(frameless ? {} : { transform: 'scale(1.32)', transformOrigin: '50% 6%' }) }}
+                className="eo-alive-face absolute inset-0 h-full w-full object-contain"
+                style={{ opacity: actFrame === i ? 1 : 0 }}
               />
             ))}
           </span>
         ) : useLivePortraitCanvas && activeFaceRig ? (
-          <span className="relative block h-full w-full">
+          /* 正面聊天/聆听/说话：单一 3D 活体画布，零多图叠加 */
+          <span className="relative block h-full w-full bg-white">
             <LivePortraitCanvas
               edition={edition}
               faceRig={activeFaceRig}
               size={size}
               phase={phase}
               speaking={speaking}
-              deskMode={deskMode}
+              deskMode={false}
               emotion={activeEmotion}
               emotionIntensity={activeEmotionIntensity}
               mouthLevel={mouthLevel}
@@ -643,12 +663,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               onError={() => setImgFailed(true)}
             />
           </span>
-        ) : layered ? (
+        ) : layered && !isSingleFrameEdition ? (
           <span className="relative block h-full w-full">
             <span ref={headRef} className="relative block h-full w-full" style={{ transformOrigin: '50% 72%', willChange: 'transform' }}>
             {(Object.keys(faceSrc) as FaceFrame[])
-              // 连续形变口型时不再渲染整张说话帧（用户定版 2026-11-28 17:06：
-              // 不要几张图叠加淡入淡出），嘴只由下面的嘴部形变层实时算出来
               .filter((key) => !continuousMouth || !key.startsWith('talk'))
               .map((key) => (
               <img
@@ -661,13 +679,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 draggable={false}
                 onError={() => setImgFailed(true)}
                 className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                // 说话时 opacity 只归每帧直写管（用户定版 2026-11-28：不许闪）：
-                // 旧版 React 每次重渲染都把 opacity 刷回 face 值、与直写打架，
-                // 语音界面频繁重渲染 → 帧被打回一帧再恢复，整脸闪烁。
                 style={{ ...(speaking ? { transition: 'none' } : { opacity: face === key ? 1 : 0 }), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
-            {/* 嘴部连续形变层（兜底路径） */}
             {continuousMouth && edition.mouthBox && (
               <span
                 aria-hidden="true"
@@ -691,21 +705,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 />
               </span>
             )}
-            {/* 干活看电脑帧：与面对用户帧交叉淡化切换，不闪、不跳 */}
-            {!frameless && (
-              <img
-                src={edition.activitySrcs.study}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                onError={() => setImgFailed(true)}
-                className="eo-alive-face absolute inset-0 h-full w-full object-cover"
-                style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
-              />
-            )}
             </span>
           </span>
         ) : (
+          /* 小尺寸/单帧头像：严格只渲染一张干净图片，绝不叠加 */
           <img
             key={imgSrc.slice(0, 64)}
             src={imgSrc}
@@ -713,7 +716,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             draggable={false}
             onError={() => setImgFailed(true)}
             className={`h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-            style={frameless ? undefined : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }}
+            style={frameless ? undefined : { transform: `scale(${edition.frameScale ?? 1.38})`, transformOrigin: `50% ${edition.frameOriginY ?? '26%'}` }}
           />
         )
       ) : (

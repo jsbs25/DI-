@@ -34,31 +34,84 @@ import {
   type LearningAgentAction,
 } from './agent/agentClient.ts';
 
+// Resilient lazy wrapper: retries transient dynamic import / Vite dep-optimization fetch glitches
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+): React.LazyExoticComponent<T> {
+  return lazy(() => {
+    const attempt = (remaining: number): Promise<{ default: T }> =>
+      factory().catch((err) => {
+        if (remaining <= 0) throw err;
+        const delayMs = remaining === 3 ? 350 : remaining === 2 ? 900 : 1800;
+        return new Promise<{ default: T }>((resolve, reject) => {
+          window.setTimeout(() => {
+            attempt(remaining - 1).then(resolve, reject);
+          }, delayMs);
+        });
+      });
+    return attempt(3);
+  });
+}
+
 // Lazy-loaded workspaces for optimal LCP / INP / mobile bundle performance
-const AIHub = lazy(() => import('./components/ai/AIHub.tsx').then(m => ({ default: m.AIHub })));
-const DigitalLibrary = lazy(() => import('./components/library/DigitalLibrary.tsx').then(m => ({ default: m.DigitalLibrary })));
-const ArabicLearningHub = lazy(() => import('./components/learning/ArabicLearningHub.tsx').then(m => ({ default: m.ArabicLearningHub })));
-const VenusMusicSpace = lazy(() => import('./universe/VenusMusicSpace.tsx').then(m => ({ default: m.VenusMusicSpace })));
-const SaturnSpace = lazy(() => import('./universe/SaturnSpace.tsx').then(m => ({ default: m.SaturnSpace })));
-const MercurySearch = lazy(() => import('./components/search/MercurySearch.tsx').then(m => ({ default: m.MercurySearch })));
-const MoonSpaceObservatory = lazy(() => import('./universe/MoonSpaceObservatory.tsx').then(m => ({ default: m.MoonSpaceObservatory })));
-const MoonAcademy = lazy(() => import('./universe/MoonAcademy.tsx').then(m => ({ default: m.MoonAcademy })));
-const KnowledgeUniverse = lazy(() => import('./components/knowledge/KnowledgeUniverse.tsx').then(m => ({ default: m.KnowledgeUniverse })));
-const GlobalFeed = lazy(() => import('./components/social/GlobalFeed.tsx').then(m => ({ default: m.GlobalFeed })));
-const CreatorHub = lazy(() => import('./components/creator/CreatorHub.tsx').then(m => ({ default: m.CreatorHub })));
-const VideoCenter = lazy(() => import('./components/video/VideoCenter.tsx').then(m => ({ default: m.VideoCenter })));
-const GameCenter = lazy(() => import('./components/games/GameCenter.tsx').then(m => ({ default: m.GameCenter })));
-const CommunityList = lazy(() => import('./components/community/CommunityList.tsx').then(m => ({ default: m.CommunityList })));
-const CrawlerDashboard = lazy(() => import('./components/crawler/CrawlerDashboard.tsx').then(m => ({ default: m.CrawlerDashboard })));
-const OneNetworkCenter = lazy(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
-const BrandIdentitySystem = lazy(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
-const BossAdminPortal = lazy(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
+const AIHub = lazyWithRetry(() => import('./components/ai/AIHub.tsx').then(m => ({ default: m.AIHub })));
+const DigitalLibrary = lazyWithRetry(() => import('./components/library/DigitalLibrary.tsx').then(m => ({ default: m.DigitalLibrary })));
+const ArabicLearningHub = lazyWithRetry(() => import('./components/learning/ArabicLearningHub.tsx').then(m => ({ default: m.ArabicLearningHub })));
+const VenusMusicSpace = lazyWithRetry(() => import('./universe/VenusMusicSpace.tsx').then(m => ({ default: m.VenusMusicSpace })));
+const SaturnSpace = lazyWithRetry(() => import('./universe/SaturnSpace.tsx').then(m => ({ default: m.SaturnSpace })));
+const MercurySearch = lazyWithRetry(() => import('./components/search/MercurySearch.tsx').then(m => ({ default: m.MercurySearch })));
+const MoonSpaceObservatory = lazyWithRetry(() => import('./universe/MoonSpaceObservatory.tsx').then(m => ({ default: m.MoonSpaceObservatory })));
+const MoonAcademy = lazyWithRetry(() => import('./universe/MoonAcademy.tsx').then(m => ({ default: m.MoonAcademy })));
+const KnowledgeUniverse = lazyWithRetry(() => import('./components/knowledge/KnowledgeUniverse.tsx').then(m => ({ default: m.KnowledgeUniverse })));
+const GlobalFeed = lazyWithRetry(() => import('./components/social/GlobalFeed.tsx').then(m => ({ default: m.GlobalFeed })));
+const CreatorHub = lazyWithRetry(() => import('./components/creator/CreatorHub.tsx').then(m => ({ default: m.CreatorHub })));
+const VideoCenter = lazyWithRetry(() => import('./components/video/VideoCenter.tsx').then(m => ({ default: m.VideoCenter })));
+const GameCenter = lazyWithRetry(() => import('./components/games/GameCenter.tsx').then(m => ({ default: m.GameCenter })));
+const CommunityList = lazyWithRetry(() => import('./components/community/CommunityList.tsx').then(m => ({ default: m.CommunityList })));
+const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/CrawlerDashboard.tsx').then(m => ({ default: m.CrawlerDashboard })));
+const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
+const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
+const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
 
 const WorkspaceFallback: React.FC = () => (
   <div className="flex min-h-[60dvh] w-full items-center justify-center bg-[var(--color-one-bg)] text-[var(--color-one-text-muted)]">
     <Loader2 className="h-5 w-5 animate-spin text-[var(--color-one-accent)]" />
   </div>
 );
+
+class WorkspaceErrorBoundary extends React.Component<
+  { resetKey: string; lang: Language; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+          <p className="text-sm text-[var(--color-one-text-muted)]">
+            {this.props.lang === 'zh' ? '模块加载暂时中断，请点击重试。' : 'Module failed to load. Please retry.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+          >
+            {this.props.lang === 'zh' ? '重新加载' : 'Retry'}
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   const [lang, setLang] = useState<Language>('zh');
@@ -164,6 +217,12 @@ export default function App() {
   const [libraryFocusBookId, setLibraryFocusBookId] = useState<string | null>(null);
   const [libraryFocusSeq, setLibraryFocusSeq] = useState<number>(0);
   const [libraryFocusAutoRead, setLibraryFocusAutoRead] = useState<boolean>(false);
+  const [hasOpenedLibrary, setHasOpenedLibrary] = useState<boolean>(() => currentTab === 'library');
+  useEffect(() => {
+    if (currentTab === 'library' || libraryFocusBookId) {
+      setHasOpenedLibrary(true);
+    }
+  }, [currentTab, libraryFocusBookId]);
   const [knowledgeFocusNodeId, setKnowledgeFocusNodeId] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<any[]>([]);
   const [directOpenSeq, setDirectOpenSeq] = useState<number>(() => {
@@ -980,6 +1039,7 @@ export default function App() {
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
         className={`relative w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'}`}
       >
+        <WorkspaceErrorBoundary resetKey={currentTab} lang={lang}>
         <Suspense fallback={<WorkspaceFallback />}>
         {currentTab === 'globe' && (
           <OneHome
@@ -1056,6 +1116,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />
         {currentTab === 'aihub' && <div className="h-full w-full max-w-full bg-[#ffffff] text-[#111827]"><AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} /></div>}
+        {hasOpenedLibrary && (
         <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}>
           <div className="min-h-[100dvh] w-full max-w-full pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
             <DigitalLibrary
@@ -1114,6 +1175,7 @@ export default function App() {
             />
           </div>
         </div>
+        )}
         {false && currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
           <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]">
@@ -1178,6 +1240,7 @@ export default function App() {
         )}
         {false && currentTab === 'brand' && <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><BrandIdentitySystem lang={lang} onBackToGlobe={goBack} /></div>}
         </Suspense>
+        </WorkspaceErrorBoundary>
       </main>
 
       {!isSpaceExperience && <div className="pb-[var(--one-safe-bottom)] md:pb-0"><LuxuryAdBanner lang={lang} /></div>}

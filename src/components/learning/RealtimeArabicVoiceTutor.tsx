@@ -2185,6 +2185,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     activity={tutorEffectiveActivity}
                     phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
                     behavior="normal"
+                    working={status === 'thinking'}
                     mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
                     mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
                     visemeSource={tutorVisemeSourceRef.current}
@@ -2215,14 +2216,15 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 </button>
               </div>
 
-              <div className="mt-4 text-center">
-                <div className="text-sm font-medium text-[color:var(--color-one-text)]">{statusLabel}</div>
-                <div className="mt-2 flex justify-center">
+              <div className="mt-3 text-center">
+                <div className="flex justify-center">
                   <FixedCompanionPicker
                     selectedId={tutorCompanionEdition.id}
                     onSelect={setTutorCompanionId}
+                    statusText={statusLabel}
                     isZh={isZh}
-                    compact
+                    variant="pill"
+                    align="center"
                   />
                 </div>
                 <div
