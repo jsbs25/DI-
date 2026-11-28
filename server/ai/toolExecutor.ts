@@ -38,6 +38,7 @@ import {
   personaStateToVoiceEmotion,
 } from './personaState.ts';
 import { isSemanticMemoryEnabled } from './semanticMemory.ts';
+import { fetchRealEnvironmentWeather } from '../environmentWeather.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -80,6 +81,43 @@ function workspaceDownloadUrl(ctx: VoiceToolContext, safeName: string): string {
 }
 
 const handlers: Record<string, VoiceToolHandler> = {
+  // 天气（2026-11-28 Boss 验收未过修复）：复用站内免费天气服务 Open-Meteo，
+  // 问天气先调本工具拿真实数据，不再走通用抓网页（weather.com.cn 抓取不稳）。
+  get_weather: async (args, ctx) => {
+    const city = typeof args.city === 'string' ? args.city.trim().slice(0, 80) : '';
+    try {
+      const snap = await fetchRealEnvironmentWeather({ city: city || undefined, lang: ctx.lang });
+      if (city && snap.locationSource === 'default') {
+        return {
+          ok: false,
+          error: `没找到「${city}」这个地方的天气数据（地名没匹配上），请跟用户确认地名写法，或提议打开天气网站看。不要只说网络有问题。`,
+        };
+      }
+      return {
+        ok: true,
+        location: snap.locationName,
+        locationSource: snap.locationSource,
+        temperatureC: snap.temperatureC,
+        conditionZh: snap.conditionZh,
+        conditionEn: snap.conditionEn,
+        humidityPct: snap.humidityPct,
+        windSpeedKmh: snap.windSpeedKmh,
+        cloudCoverPct: snap.cloudCoverPct,
+        precipitationMm: snap.precipitationMm,
+        isDay: snap.isDay,
+        observedAt: snap.observedAt,
+        timezone: snap.timezone,
+        source: 'Open-Meteo（站内免费天气服务）',
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        error: `天气服务这次没拿到数据，真实原因：${reason}。请如实告诉用户原因并提议打开天气网站看，不要只说「网络有点问题」。`,
+      };
+    }
+  },
+
   check_partner_activity: async (_args, ctx) => {
     const presence = getPartnerPresence(ctx.memberNumber);
     return { ok: presence.ok, partnerLabel: presence.partnerLabel, status: presence.status, online: presence.online };
@@ -188,9 +226,31 @@ const handlers: Record<string, VoiceToolHandler> = {
       limit: 8,
       includeCorePreferences: true,
     });
+    // recentActivity：工具说明承诺「问记不记得/刚才先查 recentActivity」，
+    // 此前重构后 handler 只回 memories、承诺落空（test-voice-memory 断言失败）。
+    // 恢复：取本用户最近会话消息（工具动作行 intent=voice_tool → tool_action），
+    // store 按 userId 查询，跨用户不串。
+    let recentActivity: Array<{ kind: string; content: string; at?: number }> = [];
+    try {
+      const sessionId =
+        ctx.sessionId || aiMemoryStore.listSessions(ctx.uid, undefined, 1)[0]?.id || '';
+      if (sessionId) {
+        recentActivity = aiMemoryStore
+          .getSessionMessages(ctx.uid, sessionId, 30)
+          .map((m) => ({
+            kind: m.intent === 'voice_tool' ? 'tool_action' : m.role,
+            content: m.content,
+          }))
+          .filter((m) => m.content.trim().length > 0)
+          .slice(-20);
+      }
+    } catch {
+      // 近期活动查询失败不阻断长期记忆召回
+    }
     return {
       ok: true,
       memories: memories.map((m) => ({ category: m.category, summary: m.summary })),
+      recentActivity,
     };
   },
 

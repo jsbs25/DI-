@@ -1553,11 +1553,12 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     );
 
     let upstreamSetCookies: string[] = [];
-    const doFetch = async (fetchUrl: string, modeUa: BrowserUaMode) => {
+    const fetchStartedAt = Date.now();
+    const doFetch = async (fetchUrl: string, modeUa: BrowserUaMode, timeoutMs = 14000) => {
       const parsed = new URL(fetchUrl);
       const headers = buildBrowserHeaders(parsed, modeUa, isLikelySubresource, cookieHeader, postContentType, method === 'GET' ? rangeHeader : '');
       return safePublicFetch(fetchUrl, {
-        timeoutMs: 14000,
+        timeoutMs,
         maxRedirects: 8,
         method,
         body: postBody,
@@ -1575,7 +1576,30 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     };
 
     try {
-      let { response: upstream, finalUrl } = await doFetch(target, uaMode);
+      // 子资源加固（2026-11-28）：CSS/JS/图片等单次抓取失败或 5xx 时自动重试一次
+      // （第二次超时放宽到 25 秒）。法国服务器到部分 CDN 单次抓取慢/抖，失败即空 CSS
+      // 会让整页无样式（weather.com.cn 蓝块同类问题）；仍失败才走下方 502/错误页。
+      let firstFetch: Awaited<ReturnType<typeof doFetch>>;
+      try {
+        firstFetch = await doFetch(target, uaMode);
+        if (method === 'GET' && isLikelySubresource && firstFetch.response.status >= 500) {
+          console.warn(
+            `[browser-proxy] subresource ${firstFetch.response.status}, retrying once: host=${parsedTarget.hostname} elapsed=${Date.now() - fetchStartedAt}ms`,
+          );
+          try { await firstFetch.response.body?.cancel(); } catch {}
+          firstFetch = await doFetch(target, uaMode, 25000);
+        }
+      } catch (firstErr) {
+        if (method === 'GET' && isLikelySubresource) {
+          console.warn(
+            `[browser-proxy] subresource fetch failed, retrying once: host=${parsedTarget.hostname} err=${firstErr instanceof Error ? firstErr.message : String(firstErr)} elapsed=${Date.now() - fetchStartedAt}ms`,
+          );
+          firstFetch = await doFetch(target, uaMode, 25000);
+        } else {
+          throw firstErr;
+        }
+      }
+      let { response: upstream, finalUrl } = firstFetch;
       let effectiveUa = uaMode;
 
       // Tier 2 自动容错：顶层文档遇 403/429/503 或反爬挑战时，自动换移动 UA / 轻量兼容域名重试一次
@@ -1612,6 +1636,9 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
 
         // 子资源直接透传对应状态码，避免把 HTML 错误页塞进 <script> 或 <img>
         if (isLikelySubresource) {
+          console.warn(
+            `[browser-proxy] subresource upstream ${status}: host=${parsedTarget.hostname} elapsed=${Date.now() - fetchStartedAt}ms`,
+          );
           return res.status(status).send('');
         }
 
@@ -1731,6 +1758,9 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
       return res.send(buf);
     } catch (err) {
       if (isLikelySubresource) {
+        console.warn(
+          `[browser-proxy] subresource fetch failed after retry: host=${parsedTarget.hostname} err=${err instanceof Error ? err.message : String(err)} elapsed=${Date.now() - fetchStartedAt}ms`,
+        );
         return res.status(502).send('');
       }
       // 网络/超时异常时也尝试极速阅读兜底

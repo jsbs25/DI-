@@ -17,15 +17,17 @@
  * - ONE_AI_TEACHER_DISTILL 关 → 开
  * - ONE_AI_TOOLBOX         关 → 开
  * - ONE_AI_PERSONA_STATE   关 → 开
- * - ONE_AI_SEMANTIC_MEMORY 关 → 保持关（前端身份令牌已接线：语音 WS 带
- *   memoryToken、HTTP 文字请求带 x-memory-token 头；但打开后匿名旧记忆（旧编号）
- *   会与令牌身份断档，是否开启及如何迁移待 Boss 拍板，故仍默认关。）
+ * - ONE_AI_SEMANTIC_MEMORY 关 → 开（2026-11-28 23:34 Boss 下令「都开了，
+ *   你现在都开」；匿名旧记忆迁移走签发时认领旧编号，见 server.ts
+ *   /api/ai/memory-identity 与 src/utils/aiProfile.ts，记录见
+ *   docs/one-agent/semantic-memory-on-2026-11-28.md）
  *
  * 2026-11-28 22:42 Boss 再次下令「开关全开」：ONE AUTONOMOUS INTELLIGENCE
  * 新模块开关（ONE_AGENT_*）默认打开（见下表），各模块改走 isOneAiSwitchOn；
  * ONE_AGENT_WORKSPACE_BACKEND 默认优先容器（Docker 未就绪诚实回退进程围栏，
- * env=process 可强制回滚）。例外两项：ONE_AI_SEMANTIC_MEMORY 仍关（同上，
- * 待 Boss 拍板迁移）；ONE_AGENT_EMERGENCY_STOP 是刹车，默认关=不刹车。
+ * env=process 可强制回滚）。ONE_AI_SEMANTIC_MEMORY 已于 2026-11-28 23:34 经
+ * Boss 下令打开（迁移方式见 docs/one-agent/semantic-memory-on-2026-11-28.md，
+ * env=0 可回滚）；ONE_AGENT_EMERGENCY_STOP 是刹车，默认关=不刹车。
  *
  * 费用防线不在此列：ONE_AI_ALLOW_PAID 仍为纯环境变量、默认关
  * （quotaAndSecurity.isBossPaidEndpointsEnabled），付费调用必须为 0。
@@ -41,7 +43,10 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_AI_TEACHER_DISTILL: true,
   ONE_AI_TOOLBOX: true,
   ONE_AI_PERSONA_STATE: true,
-  ONE_AI_SEMANTIC_MEMORY: false,
+  // 2026-11-28 23:34 Boss 下令「都开了，你现在都开」：语义记忆默认开。
+  // 匿名旧记忆迁移走签发时认领旧编号（见 server.ts /api/ai/memory-identity
+  // 与 src/utils/aiProfile.ts），env ONE_AI_SEMANTIC_MEMORY=0 可回滚。
+  ONE_AI_SEMANTIC_MEMORY: true,
   // ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：Boss 2026-11-28 22:42 下令
   // 「把开关全开了」——新模块开关默认打开，各模块内部改走 isOneAiSwitchOn
   // 统一判定（env '1' 强开、'0' 强关回滚、未设用下表）。架构见

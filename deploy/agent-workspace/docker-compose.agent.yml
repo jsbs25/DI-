@@ -12,6 +12,11 @@
 # - 每用户一个命名卷 one-ws-<用户编号>，容器删掉文件不丢（持久化）。
 # - 一次性命令执行也可不走 compose：服务端 containerRunner 直接 `docker run --rm`
 #   拉起同等加固参数（见 server/agentWorkspace/containerRunner.ts）。
+#
+# 2026-11-28 修复：顶层 volumes 键不再用变量插值（旧版 docker compose 校验报
+# "volumes additional properties 'one-ws-${ONE_AGENT_USER_ID:-default}' not allowed"）。
+# 改为固定逻辑名 one-ws，真实卷名在 name 字段插值（compose 规范支持），
+# 服务内引用逻辑名 one-ws。
 
 name: one-agent
 
@@ -45,7 +50,7 @@ services:
     container_name: one-ws-exec-${ONE_AGENT_USER_ID:-default}
     network_mode: "none"
     volumes:
-      - one-ws-${ONE_AGENT_USER_ID:-default}:/workspace
+      - one-ws:/workspace
     working_dir: /workspace
 
   browser:
@@ -55,7 +60,7 @@ services:
     networks:
       - agent-egress
     volumes:
-      - one-ws-${ONE_AGENT_USER_ID:-default}:/workspace
+      - one-ws:/workspace
     working_dir: /workspace
     mem_limit: 1536m
 
@@ -64,5 +69,5 @@ networks:
     driver: bridge
 
 volumes:
-  one-ws-${ONE_AGENT_USER_ID:-default}:
+  one-ws:
     name: one-ws-${ONE_AGENT_USER_ID:-default}

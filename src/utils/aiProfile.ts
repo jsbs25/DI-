@@ -35,9 +35,36 @@ export function getCachedAiMemoryToken(): string {
   }
 }
 
+/** 旧口径匿名编号（与服务端旧路径同口径）：anon_<cleanedProfileKey> */
+function legacyAnonIdFromProfileKey(): string {
+  const clean = getAiProfileKey().trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  if (!clean || clean === 'default' || clean === 'guest') return '';
+  return clean.startsWith('anon_') ? clean : `anon_${clean}`;
+}
+
+/** 解令牌 payload 里的 uid（只读，验签在服务端）；解不出返回 '' */
+function memoryTokenUid(token: string): string {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts[0] !== 'v1') return '';
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(b64));
+    return typeof payload?.uid === 'string' ? payload.uid : '';
+  } catch {
+    return '';
+  }
+}
+
 export function ensureAiMemoryToken(): Promise<string> {
   const cached = getCachedAiMemoryToken();
-  if (cached) return Promise.resolve(cached);
+  if (cached) {
+    // 开关关时领的随机 uid 令牌与旧编号不一致 → 丢弃重领，认领旧记忆空间
+    const legacyId = legacyAnonIdFromProfileKey();
+    if (!legacyId || memoryTokenUid(cached) === legacyId) return Promise.resolve(cached);
+    try {
+      localStorage.removeItem(MEMORY_TOKEN_STORAGE_KEY);
+    } catch {}
+  }
   if (memoryTokenFetchPromise) return memoryTokenFetchPromise;
   memoryTokenFetchPromise = (async () => {
     try {
@@ -45,7 +72,7 @@ export function ensureAiMemoryToken(): Promise<string> {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: '{}',
+        body: JSON.stringify({ profileKey: getAiProfileKey() }),
       });
       const data: any = await res.json().catch(() => ({}));
       const token = typeof data?.memoryToken === 'string' ? data.memoryToken.trim() : '';

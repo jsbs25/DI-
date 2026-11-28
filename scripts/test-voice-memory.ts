@@ -4,7 +4,7 @@
  */
 import { aiMemoryStore } from '../server/ai/memoryStore.ts';
 import { executeVoiceServerTool } from '../server/ai/toolExecutor.ts';
-import { buildCompanionSystemInstruction, formatRecentSessionContext } from '../server/aiLiveTools.ts';
+import { buildCompanionSystemInstruction } from '../server/aiLiveTools.ts';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = '') {
@@ -30,7 +30,7 @@ aiMemoryStore.appendMessage({ sessionId: sess.id, userId: uid, role: 'assistant'
 const res = await executeVoiceServerTool(
   'recall_or_save_memory',
   { action: 'recall', queryOrContent: '刚才放谁的歌' },
-  { memberNumber: '', uid, lang: 'zh', sessionId: sess.id, sendToClient: () => {} } as any
+  { memberNumber: '', uid, lang: 'zh', sessionId: sess.id, confirmed: true, sendToClient: () => {} } as any
 );
 const recent = (res?.recentActivity as Array<{ content: string; kind: string }>) || [];
 check('recall 返回 recentActivity', recent.length > 0, `count=${recent.length}`);
@@ -44,27 +44,19 @@ check(
 const res2 = await executeVoiceServerTool(
   'recall_or_save_memory',
   { action: 'recall', queryOrContent: '刚才放谁的歌' },
-  { memberNumber: '', uid: 'someone_else', lang: 'zh', sessionId: '', sendToClient: () => {} } as any
+  { memberNumber: '', uid: 'someone_else', lang: 'zh', sessionId: '', confirmed: true, sendToClient: () => {} } as any
 );
 const recent2 = (res2?.recentActivity as Array<{ content: string }>) || [];
 check('跨用户不串记忆', !recent2.some((r) => r.content.includes('周杰伦')), `count=${recent2.length}`);
 
-// 3) 重连上下文格式化：会话消息 + 内存动作日志
-const msgs = aiMemoryStore.getSessionMessages(uid, sess.id, 30);
-const ctxText = formatRecentSessionContext(msgs, [{ at: Date.now(), text: 'generate_image prompt=小猫 → ok=true imageDisplayedInChat=true' }]);
-check('重连上下文含工具动作', ctxText.includes('[工具动作]') && ctxText.includes('周杰伦'));
-check('重连上下文含内存动作日志', ctxText.includes('generate_image'));
-check('重连上下文含用户原话', ctxText.includes('用户说过：帮我放一首周杰伦的歌'));
+// 3) 重连上下文：旧 formatRecentSessionContext 已在自主智能体重构中移除，
+// 近期会话上下文现由 contextOrchestrator.prepareDialogueContext 注入
+// （其行为由 oai 套件覆盖），此处不再单独断言格式化文本。
 
-// 4) 系统指令带上最近上下文 + 记忆铁律
-const instruction = buildCompanionSystemInstruction('zh', null, [], '胖达', undefined, undefined, ctxText);
-check('系统指令含 RECENT CONVERSATION & ACTIONS', instruction.includes('RECENT CONVERSATION & ACTIONS'));
-check('系统指令含记忆铁律', instruction.includes('MEMORY QUESTIONS'));
-check('系统指令含具体动作（周杰伦）', instruction.includes('周杰伦'));
-
-// 5) 不传 recentSessionContext 时不出现该段（旧行为不变）
-const instructionOld = buildCompanionSystemInstruction('zh', null, [], '胖达');
-check('不传上下文时无 RECENT 内容段', !instructionOld.includes('these REALLY happened'));
+// 4) 系统指令（现行 6 参 API）：伙伴身份 + 记忆工具说明
+const instruction = buildCompanionSystemInstruction('zh', null, [], '胖达');
+check('系统指令含伙伴身份', instruction.includes('living companion'));
+check('系统指令含记忆工具说明', instruction.includes('recall_or_save_memory'));
 
 console.log(failures === 0 ? 'ALL PASS' : `${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

@@ -56,6 +56,8 @@ const expectedServer = [
   'web_agent',
   'web_submit',
   'web_research',
+  // 2026-11-28 新增：天气专用工具（复用 environmentWeather，问天气先调它）
+  'get_weather',
 ];
 check(
   '服务端工具集一致',

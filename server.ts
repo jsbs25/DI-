@@ -5055,9 +5055,20 @@ function extractMemoryToken(req: express.Request): string {
 // 开关关时仍可签发（无害），但旧链路不校验；开关开后记忆读写只认此令牌（或登录会话）。
 app.post('/api/ai/memory-identity', (req, res) => {
   const authUser = getAuthUser(req);
+  // 匿名旧记忆迁移（2026-11-28 语义记忆开）：前端带上旧 profileKey 时，
+  // 按旧口径规范化成 anon_<key> 作令牌 uid，旧记忆原地续用、不搬数据。
+  // 认领信任级别与旧自报 profileKey 相同（key 为随机字符串）；认领后身份由签名令牌锁定。
+  const rawProfileKey = typeof (req.body as any)?.profileKey === 'string' ? String((req.body as any).profileKey) : '';
+  const cleanKey = rawProfileKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  const legacyAnonId =
+    cleanKey && cleanKey !== 'default' && cleanKey !== 'guest'
+      ? cleanKey.startsWith('anon_')
+        ? cleanKey
+        : `anon_${cleanKey}`
+      : '';
   const uid = authUser?.id?.trim()
     ? authUser.id.trim()
-    : `anon_${randomBytes(9).toString('base64url').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)}`;
+    : legacyAnonId || `anon_${randomBytes(9).toString('base64url').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)}`;
   const memoryToken = issueMemoryIdentityToken(uid);
   res.json({ success: true, userId: uid, memoryToken, semanticMemoryEnabled: isSemanticMemoryEnabled() });
 });

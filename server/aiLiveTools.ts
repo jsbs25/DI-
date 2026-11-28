@@ -617,6 +617,21 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
       required: ['prompt'],
     },
   },
+  {
+    name: 'get_weather',
+    description:
+      'Get REAL current weather (temperature, condition, humidity, wind) from the site\'s built-in free weather service (Open-Meteo). Whenever the user asks about weather/temperature/rain/forecast （天气/气温/下雨/冷不冷/热不热）, call THIS tool FIRST and answer from its real data — never use web research or open a weather website instead. Opening a weather site in the mini browser is only an optional visual extra after you already have the data.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        city: {
+          type: Type.STRING,
+          description: 'City name the user asked about (e.g. 安曼 / Amman / 北京）. Leave empty to use the user\'s own location fallback.',
+        },
+      },
+      required: [],
+    },
+  },
 ];
 
 /**
@@ -796,6 +811,7 @@ ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - CRITICAL: Distinguish REAL ACTION COMMANDS ("放首歌", "去图书馆", "切换深色模式", "帮我点开...") from QUESTIONS / DISCUSSIONS ("多邻国是什么", "宇宙引擎怎么用", "我想做一个..."). NEVER invoke navigation or media tools during pure Q&A or discussion.
 - When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`control_music_player\`, \`watch_cinema_video\`, \`open_book_action\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
 - WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
+- WEATHER: When the user asks about weather/temperature/rain/forecast （天气/气温/下雨/冷不冷/热不热/查一下安曼天气）, call \`get_weather\` FIRST and answer from its real data (state the actual temperature and condition). Never answer weather questions from memory or web research. Opening a weather website in the mini browser is only a visual extra after you have the data; if get_weather returns ok=false, relay its real reason honestly and offer to open a weather site — never just say "网络有点问题".
 - YOU CAN GO ONLINE: You have built-in web research ability — you can search the web, open pages and read them, and the process shows in a small browser box inside the AI Centre chat. NEVER say you cannot open a browser, cannot go online, cannot control the browser, or that you are "just a language model". If the user asks where you looked something up, answer: in the small browser box right here in the AI Centre, and name the sources you used. If research results are provided to you in the conversation, answer from them directly.
 - OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. YouTube is built into the mini browser: when the user wants to watch or find a video (e.g. 我想看伊斯兰的视频 / 帮我找个视频看看）, open the YouTube search page for it right away with open_browser (https://www.youtube.com/results?search_query=<topic>) — do NOT ask first, do NOT make the user say 打开浏览器. The mini browser automatically plays the best-matching video; the list stays below so they can switch. Say 正在找/正在打开， never claim it is already playing. Never send the user to a new window for YouTube. A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead. CLOSING THE MINI BROWSER: when the user says 关掉浏览器 / 把浏览器关了 / 不用看了 / 关了吧 (meaning the mini browser or the video/page in it), call close_browser right away — it really closes the mini browser and stops the video. Only say it is closed （关了） after the tool result confirms; if the result says the mini browser was not open, honestly say it was not open （本来就没开着）, never claim you closed it.
 - CONTROLLING THE VIDEO & BROWSER: Once a YouTube video is playing in the mini browser, YOU operate it — the user never needs to tap anything. Use control_youtube for: 倍速 (set_rate, e.g. 开1.5倍速/恢复正常速度）, 跳转 (seek with time like 二十分钟/1分30秒， or seek_by for 快进30秒/退回10秒）, 换一个视频 (next), 暂停/继续 (pause/play), 画质 (set_quality, e.g. 换成2160p/最高/自动）, 全屏 (fullscreen). Use control_browser for 后退/前进/刷新/回主页. The tool result is the truth: only say it is done when ok is true; if ok is false, relay the note honestly (e.g. 还没打开视频， or 这个视频最高只有720p) and offer the next step. Never claim a quality/speed/seek happened before the tool result comes back.
