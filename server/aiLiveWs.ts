@@ -200,9 +200,11 @@ export function attachAiLiveWs(
       const trimmed = (finishedSpeech || '').trim();
       // 用户本轮会话还没说过话（刚打完招呼）或回复已完整 → 走「安静一会儿再找话」；
       // 回复很短像没说完 → 很快续上。两种都只触发有限次。
+      // 沉默间隔（用户 2026-11-28 16:59 定版）：用户十几到二十几秒没说话就主动问一句，
+      // 间隔在 14~26 秒之间随机，像真人随口搭话，不要机械定时器感。
       const neverSpoke = userSpeechStartedAt === 0;
       const looksUnfinished = !neverSpoke && trimmed.length > 0 && trimmed.length < 24;
-      const delayMs = looksUnfinished ? 4500 : 20000;
+      const delayMs = looksUnfinished ? 4500 : 14000 + Math.floor(Math.random() * 12000);
       proactiveTimer = setTimeout(() => {
         proactiveTimer = null;
         if (isClosing || !geminiSession) return;
@@ -214,8 +216,8 @@ export function attachAiLiveWs(
         if (proactiveNudges >= 2) return;
         proactiveNudges += 1;
         const nudgeText = looksUnfinished
-          ? '[系统提示（不要念出来）：你刚才的话好像还没说完，用户在听着。如果你还有想说的，就自然地接着说完；如果已经说完了，就保持安静，不要硬找话。]'
-          : '[系统提示（不要念出来）：用户有一会儿没说话了。你可以自然地再聊一句、把刚才的话题往下带一带，或者轻轻问一句他在想什么；如果没什么可说的，就保持安静。]';
+          ? '[系统提示（不要念出来）：你刚才的话好像还没说完，用户在听着。如果你还有想说的，就自然地接着说完；如果已经说完了，就轻轻问一句用户在想什么、在干什么，别干等着。]'
+          : '[系统提示（不要念出来）：用户已经十几二十秒没说话了。现在请你主动开口，用你的性格自然地问一句他在干什么、在想什么，或者把刚才的话题往下带一带，一两句就好，每次换个说法，别重复同一句。不要干等着，也不要念这条提示。]';
         try {
           geminiSession.sendClientContent({
             turns: [{ role: 'user', parts: [{ text: nudgeText }] }],

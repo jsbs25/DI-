@@ -1,3 +1,10 @@
+/**
+ * 悬浮 AI 定位（用户 2026-11-28 16:59 定版）：
+ * 悬浮 AI 只是一个简单随意的 AI，不跟 AI 中心比，不需要太隆重太正式。
+ * AI 中心（AIHub）才是全功能主体，要达到所有标准；悬浮 AI 保持轻量：
+ * 聊天、语音、基本工具可用即可，不要再往这里堆 AI 中心同级的复杂面板/功能，
+ * 也不要为了「对齐 AI 中心」给悬浮加正式流程。已有基本功能保留，不删。
+ */
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
