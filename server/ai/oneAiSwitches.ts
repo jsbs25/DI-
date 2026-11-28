@@ -17,9 +17,9 @@
  * - ONE_AI_TEACHER_DISTILL 关 → 开
  * - ONE_AI_TOOLBOX         关 → 开
  * - ONE_AI_PERSONA_STATE   关 → 开
- * - ONE_AI_SEMANTIC_MEMORY 关 → 保持关（前端尚未接身份令牌签发：服务端签发接口
- *   POST /api/ai/memory-identity 已在，但前端从不调用、也不带 memoryToken；
- *   此时打开会让匿名语音用户全部落到共享 guest 记忆空间。待前端接线后再开。）
+ * - ONE_AI_SEMANTIC_MEMORY 关 → 保持关（前端身份令牌已接线：语音 WS 带
+ *   memoryToken、HTTP 文字请求带 x-memory-token 头；但打开后匿名旧记忆（旧编号）
+ *   会与令牌身份断档，是否开启及如何迁移待 Boss 拍板，故仍默认关。）
  *
  * 费用防线不在此列：ONE_AI_ALLOW_PAID 仍为纯环境变量、默认关
  * （quotaAndSecurity.isBossPaidEndpointsEnabled），付费调用必须为 0。
@@ -36,6 +36,19 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_AI_TOOLBOX: true,
   ONE_AI_PERSONA_STATE: true,
   ONE_AI_SEMANTIC_MEMORY: false,
+  // ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：新模块开关全部默认关，
+  // 环境变量设 '1' 才开。各模块内部同样按 env === '1' 判定，与此表一致；
+  // 此表登记供统一查询/回滚。架构见 docs/one-agent/autonomous-intelligence-architecture.md
+  ONE_AGENT_RUNTIME: false,
+  ONE_AGENT_ORCHESTRATOR: false,
+  ONE_AGENT_WORKSPACE: false,
+  ONE_AGENT_WORKSPACE_EXEC: false,
+  ONE_AGENT_BROWSER: false,
+  ONE_AGENT_BROWSER_HEADLESS: false,
+  ONE_AGENT_SENTINEL: false,
+  ONE_AGENT_MEMORY_ADMIN: false,
+  ONE_AGENT_DEVELOPER_GITHUB_WRITE: false,
+  ONE_AGENT_EMERGENCY_STOP: false,
 };
 
 export function isOneAiSwitchOn(name: string): boolean {

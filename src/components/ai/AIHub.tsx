@@ -8,7 +8,7 @@ import {
   type AIResearchSource,
   type AIWorkspaceAction,
 } from '../../utils/aiStream.ts';
-import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
+import { aiMemoryTokenHeaders, appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { loadAIConversationHistory, saveAIConversationHistory } from '../../utils/aiSessionHistory.ts';
 import { analyzeDialogueEmotion, buildExpressivePhrases } from '../../utils/emotionEngine.ts';
 import {
@@ -20,6 +20,8 @@ import {
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
+import { AgentWorkspacePanel } from './AgentWorkspacePanel.tsx';
+import { getRuntimeHealth } from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { CoupleChatPanel } from './CoupleChatPanel.tsx';
@@ -45,6 +47,7 @@ import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
+  Bot,
   Brain,
   Check,
   ChevronDown,
@@ -384,6 +387,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [showAdminConsole, setShowAdminConsole] = useState(false);
+  const [showAgentWorkspace, setShowAgentWorkspace] = useState(false);
+  const [agentRuntimeEnabled, setAgentRuntimeEnabled] = useState(false);
 
   const [showMemoryDrawer, setShowMemoryDrawer] = useState(false);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -545,7 +550,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setMemoryLoading(true);
     try {
       const profileKey = getAiProfileKey();
-      const res = await fetch(`/api/ai/memories?profileKey=${encodeURIComponent(profileKey)}`);
+      const res = await fetch(`/api/ai/memories?profileKey=${encodeURIComponent(profileKey)}`, {
+        headers: aiMemoryTokenHeaders(),
+      });
       const d = await res.json().catch(() => null);
       if (d?.success && Array.isArray(d.memories)) {
         setMemories(d.memories);
@@ -573,9 +580,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       .catch(() => {});
   }, []);
 
+  // 自主智能体工作台入口：后台未启用（404/失败）时整个入口不显示，零变化
+  useEffect(() => {
+    let cancelled = false;
+    void getRuntimeHealth().then((res) => {
+      if (!cancelled && res.ok) setAgentRuntimeEnabled(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (!sessionId || messages.length > 0) return;
-    fetch(`/api/ai/sessions/${encodeURIComponent(sessionId)}/messages?profileKey=${encodeURIComponent(getAiProfileKey())}`)
+    fetch(`/api/ai/sessions/${encodeURIComponent(sessionId)}/messages?profileKey=${encodeURIComponent(getAiProfileKey())}`, {
+      headers: aiMemoryTokenHeaders(),
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.success && Array.isArray(d.messages) && d.messages.length > 0) {
@@ -602,7 +622,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       savedTaskId = localStorage.getItem(TASK_STORAGE_KEY) || '';
     } catch {}
     if (!savedTaskId) return;
-    fetch(`/api/ai/agent/task/${encodeURIComponent(savedTaskId)}?profileKey=${encodeURIComponent(getAiProfileKey())}`)
+    fetch(`/api/ai/agent/task/${encodeURIComponent(savedTaskId)}?profileKey=${encodeURIComponent(getAiProfileKey())}`, {
+      headers: aiMemoryTokenHeaders(),
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const task = d?.task;
@@ -1383,7 +1405,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         try {
           const res = await fetch('/api/one-ai/chat', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
             body: JSON.stringify(payload),
             signal: abortCtrl.signal,
           });
@@ -1551,7 +1573,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     try {
       const res = await fetch(`/api/ai/agent/task/${encodeURIComponent(pending.taskId)}/confirm`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
         body: JSON.stringify({
           confirmToken: pending.confirmToken,
           decision,
@@ -1763,7 +1785,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         });
         const resp = await fetch(apiUrl('/api/ai/voice-turn'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
           body: JSON.stringify({ audioBase64: b64, mimeType: blob.type || 'audio/webm', lang }),
         });
         const data = await resp.json().catch(() => null);
@@ -2392,7 +2414,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     try {
       const res = await fetch('/api/ai/memories', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
         body: JSON.stringify({ summary: clean, category: newMemoryCategory, importance: 8, profileKey: getAiProfileKey() }),
       });
       const data = await res.json().catch(() => null);
@@ -2409,7 +2431,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     try {
       const res = await fetch(`/api/ai/memories/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
         body: JSON.stringify({ summary: clean, profileKey: getAiProfileKey() }),
       });
       const data = await res.json().catch(() => null);
@@ -2423,7 +2445,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const handleDeleteMemory = async (id: string) => {
     try {
-      const res = await fetch(`/api/ai/memories/${encodeURIComponent(id)}?profileKey=${encodeURIComponent(getAiProfileKey())}`, { method: 'DELETE' });
+      const res = await fetch(`/api/ai/memories/${encodeURIComponent(id)}?profileKey=${encodeURIComponent(getAiProfileKey())}`, {
+        method: 'DELETE',
+        headers: aiMemoryTokenHeaders(),
+      });
       const data = await res.json().catch(() => null);
       if (data?.success) setMemories((prev) => prev.filter((m) => m.id !== id));
     } catch {}
@@ -2678,6 +2703,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5 opacity-75" />
                         <span>{isZh ? '管理控制台' : 'Admin Console'}</span>
+                      </button>
+                    )}
+                    {agentRuntimeEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHubMenu(false);
+                          setShowAgentWorkspace(true);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#374151] hover:bg-[#f4f4f6] cursor-pointer"
+                      >
+                        <Bot className="h-3.5 w-3.5 opacity-75" />
+                        <span>{isZh ? '自主智能体工作台' : 'Agent Workspace'}</span>
                       </button>
                     )}
                     {onBack && (
@@ -3422,6 +3460,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
       {showAdminConsole && (
         <OneAiAdminConsole isZh={isZh} onClose={() => setShowAdminConsole(false)} />
+      )}
+
+      {showAgentWorkspace && agentRuntimeEnabled && (
+        <AgentWorkspacePanel
+          isZh={isZh}
+          isBoss={Boolean(isBoss || isAdmin)}
+          onClose={() => setShowAgentWorkspace(false)}
+        />
       )}
     </div>
   );
