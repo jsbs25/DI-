@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import { LibraryIntelHome } from './intel/LibraryIntelHome.tsx';
+import { KnowledgePanel } from './intel/KnowledgePanel.tsx';
+import { StudyPanel } from './intel/StudyPanel.tsx';
+import { ResearchRoom } from './intel/ResearchRoom.tsx';
+import { libraryIntelApi } from './intel/api.ts';
 import {
   BookOpen,
   Search,
@@ -307,6 +311,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 }) => {
   // ---- View routing ----
   const [view, setView] = useState<'home' | 'category' | 'exhibition' | 'detail' | 'shelf' | 'vocab' | 'research' | 'admin' | 'intel'>('home');
+  // ONE LIBRARY INTELLIGENCE 子视图：智能首页 / 知识 / 学习 / 研究室
+  const [intelPanel, setIntelPanel] = useState<'home' | 'knowledge' | 'study' | 'research'>('home');
+  const [intelResearchId, setIntelResearchId] = useState<string | undefined>(undefined);
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [activeExhibitionId, setActiveExhibitionId] = useState<DailyExhibitionId>('exhibition_civilizations');
   const [recentHistory, setRecentHistory] = useState<BookProgressRecord[]>(() => listRecentReadingHistory(6));
@@ -1334,6 +1341,33 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       return data.book as Book;
     } catch {
       return null;
+    }
+  };
+
+  // ONE LIBRARY INTELLIGENCE：智能书库点开一本书 → 桥接到现有阅读器。
+  // 智能书库文档在独立的 library.db 里，阅读器只认旧书库的 Book；这里先按 id、再按书名
+  // 在当前已加载的书（书架 + 列表）里找对应书，找到就走现有 openReader（带章节定位），
+  // 找不到就如实提示，不假装打开。
+  const openIntelDoc = async (docId: string, locator?: Record<string, unknown>) => {
+    try {
+      const doc = await libraryIntelApi.getDoc(docId);
+      const pool: Book[] = [...shelf.map((item) => item.book), ...books];
+      const norm = (s: string) => s.trim().toLowerCase();
+      const docTitle = norm(doc.title || '');
+      const match =
+        pool.find((b) => b.id === docId) ||
+        (docTitle ? pool.find((b) => norm(b.title || '') === docTitle) : undefined);
+      if (match) {
+        const chapterIndex =
+          typeof locator?.chapterIndex === 'number' ? (locator.chapterIndex as number) : undefined;
+        await openReader(match, chapterIndex);
+      } else {
+        setReaderNotice(
+          '这本书在智能书库里，还没同步到阅读器，暂时打不开原文；可以在智能书库里提问、做卡片和研究。'
+        );
+      }
+    } catch {
+      setReaderNotice('打开这本书失败了，稍后再试。');
     }
   };
 
@@ -4087,7 +4121,40 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ONE LIBRARY INTELLIGENCE：智能书库（私人书库/知识/学习/研究，服务端 /api/library-intel） */}
       {view === 'intel' && (
         <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
-          <LibraryIntelHome theme={theme === 'dark' ? 'dark' : 'light'} />
+          {intelPanel === 'home' && (
+            <LibraryIntelHome
+              theme={theme === 'dark' ? 'dark' : 'light'}
+              onOpenDoc={(docId, locator) => void openIntelDoc(docId, locator)}
+              onOpenKnowledge={() => setIntelPanel('knowledge')}
+              onOpenStudy={() => setIntelPanel('study')}
+              onOpenResearch={(researchId) => {
+                setIntelResearchId(researchId);
+                setIntelPanel('research');
+              }}
+            />
+          )}
+          {intelPanel === 'knowledge' && (
+            <KnowledgePanel
+              theme={theme === 'dark' ? 'dark' : 'light'}
+              onClose={() => setIntelPanel('home')}
+              onOpenDoc={(docId, locator) => void openIntelDoc(docId, locator)}
+            />
+          )}
+          {intelPanel === 'study' && (
+            <StudyPanel
+              theme={theme === 'dark' ? 'dark' : 'light'}
+              onClose={() => setIntelPanel('home')}
+              onOpenDoc={(docId) => void openIntelDoc(docId)}
+            />
+          )}
+          {intelPanel === 'research' && (
+            <ResearchRoom
+              theme={theme === 'dark' ? 'dark' : 'light'}
+              researchId={intelResearchId}
+              onClose={() => setIntelPanel('home')}
+              onOpenDoc={(docId, locator) => void openIntelDoc(docId, locator)}
+            />
+          )}
         </div>
       )}
 
