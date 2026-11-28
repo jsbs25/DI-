@@ -809,6 +809,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       isAuthenticated,
       userName,
       userCity,
+      memberNumber: props.memberNumber || undefined,
       music: player
         ? {
             isPlaying: player.state.isPlaying,
@@ -819,7 +820,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           }
         : undefined,
     });
-  }, [currentTab, theme, lang, isAuthenticated, userName, userCity, player]);
+  }, [currentTab, theme, lang, isAuthenticated, userName, userCity, player, props.memberNumber]);
 
   const proactiveSuggestions = useMemo(() => {
     return collectLivePageContext({

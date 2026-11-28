@@ -7,6 +7,7 @@ export interface LivePageContextSummary {
   isAuthenticated: boolean;
   userName?: string;
   userCity?: string;
+  memberNumber?: string;
   music?: {
     isPlaying: boolean;
     title?: string;
@@ -69,6 +70,23 @@ export function inferUserGoalAndSuggestions(
   isZh: boolean,
   musicPlaying: boolean
 ): { goal: string; suggestions: Array<{ label: string; prompt: string }> } {
+  // AI 中心本身就是已解锁后才能进的界面，绝不能把目标推断成登录页
+  if (tab === 'aihub') {
+    return {
+      goal: isZh ? '用户正在 AI 中心与 ONE AI 对话' : 'User is chatting with ONE AI in the AI Center',
+      suggestions: isZh
+        ? [
+            { label: '帮我查资料', prompt: '帮我查一下今天安曼的天气' },
+            { label: '画一张图', prompt: '画一张小熊猫看书的图' },
+            { label: '放首歌', prompt: '放一首适合学习的轻音乐' },
+          ]
+        : [
+            { label: 'Research', prompt: 'Look up today\'s weather in Amman' },
+            { label: 'Draw', prompt: 'Draw a baby panda reading a book' },
+            { label: 'Music', prompt: 'Play some study music' },
+          ],
+    };
+  }
   if (!isAuthenticated) {
     return {
       goal: isZh ? '用户正在登录或注册 EARTH ONE 账号' : 'User is signing in or creating an EARTH ONE account',
@@ -254,6 +272,7 @@ export function collectLivePageContext(opts: {
   isAuthenticated: boolean;
   userName?: string;
   userCity?: string;
+  memberNumber?: string;
   music?: {
     isPlaying: boolean;
     title?: string;
@@ -323,6 +342,7 @@ export function collectLivePageContext(opts: {
     isAuthenticated: opts.isAuthenticated,
     userName: opts.userName,
     userCity: opts.userCity,
+    memberNumber: opts.memberNumber,
     music: opts.music,
     headings: headings.slice(0, 8),
     interactiveElements: interactiveElements.slice(0, 26),

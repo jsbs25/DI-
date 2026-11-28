@@ -32,6 +32,7 @@ import {
   buildWorldLanguageVoiceTutorSystemInstruction,
   formatPageContextForModel,
   getVoiceToolDeclarations,
+  withAuthPageContext,
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
 import { executeVoiceServerTool } from './ai/toolExecutor.ts';
@@ -953,7 +954,7 @@ export function attachAiLiveWs(
           });
           return;
         }
-        if (msg.pageContext) latestContext = msg.pageContext;
+        if (msg.pageContext) latestContext = withAuthPageContext(msg.pageContext, authUser as any) as LivePageContextSummary | string;
         await executeOrchestratedTurn({
           prompt,
           turnId: typeof msg.turnId === 'string' && msg.turnId ? msg.turnId : `turn_${Date.now()}`,
@@ -969,7 +970,7 @@ export function attachAiLiveWs(
             typeof msg.maxTokens === 'number' && msg.maxTokens > 0
               ? Math.min(8192, Math.max(64, Math.floor(msg.maxTokens)))
               : undefined,
-          pageContext: msg.pageContext || latestContext,
+          pageContext: (msg.pageContext ? withAuthPageContext(msg.pageContext, authUser as any) : latestContext) as LivePageContextSummary | string | null | undefined,
           emitLiveTranscript: false,
         });
         return;
@@ -999,7 +1000,7 @@ export function attachAiLiveWs(
           msgMemoryToken = msg.memoryToken.trim().slice(0, 512);
         }
         // 不再接受客户端自报 memberNumber：latestMemberNumber 只来自登录会话（见连接初始化）
-        if (msg.pageContext) latestContext = msg.pageContext;
+        if (msg.pageContext) latestContext = withAuthPageContext(msg.pageContext, authUser as any) as LivePageContextSummary | string;
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;
         suppressModelTurn = false;
@@ -1011,7 +1012,7 @@ export function attachAiLiveWs(
 
       if (msg.type === 'context') {
         if (msg.pageContext) {
-          latestContext = msg.pageContext;
+          latestContext = withAuthPageContext(msg.pageContext, authUser as any) as LivePageContextSummary | string;
           if (geminiSession) {
             try {
               geminiSession.sendClientContent({
