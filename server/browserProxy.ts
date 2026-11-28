@@ -18,6 +18,8 @@ import {
   safePublicFetch,
 } from './urlSafety.ts';
 import { fetchAndExtract } from './webFetcher.ts';
+import { recordBrowserOutcome, preferredUaFor } from './browserCompat.ts';
+import { detectHeadless, headlessRenderSnapshot } from './agentBrowser/headless.ts';
 
 // ---------------------------------------------------------------------------
 // 子资源签名 token：沙箱 iframe（无 allow-same-origin）是不透明源，
@@ -689,9 +691,21 @@ function rewriteCssUrls(
       return m;
     }
   });
+  // @import url(...) 形式（带/不带引号）：先于通用 url() 改写处理，并防二次改写已代理的地址
+  out = out.replace(/@import\s+url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, _q, val) => {
+    const v = String(val || '').trim();
+    if (!v || v.startsWith('data:') || v.includes(`${proxyPath}?url=`)) return m;
+    try {
+      const abs = new URL(v, base).toString();
+      if (!/^https?:/i.test(abs)) return m;
+      return `@import url("${proxiedUrl(proxyPath, abs, token, uaMode)}")`;
+    } catch {
+      return m;
+    }
+  });
   out = out.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, _q, val) => {
     const v = String(val || '').trim();
-    if (!v || v.startsWith('data:') || v.startsWith('blob:') || v.startsWith('#')) return m;
+    if (!v || v.startsWith('data:') || v.startsWith('blob:') || v.startsWith('#') || v.includes(`${proxyPath}?url=`)) return m;
     try {
       const abs = new URL(v, base).toString();
       if (!/^https?:/i.test(abs)) return m;
@@ -967,7 +981,7 @@ const INTERCEPTOR_SCRIPT = (
     if (real) {
       e.preventDefault();
       // 下载类链接不往 iframe 里跳（会变空白页）：通知父浏览器走真下载
-      var isDownload = a.hasAttribute('download') || /\.(zip|rar|7z|tar|gz|pdf|docx?|xlsx?|pptx?|mp3|mp4|mkv|avi|mov|apk|exe|dmg|iso|epub)(\?|#|$)/i.test(real);
+      var isDownload = a.hasAttribute('download') || /\\.(zip|rar|7z|tar|gz|pdf|docx?|xlsx?|pptx?|mp3|mp4|mkv|avi|mov|apk|exe|dmg|iso|epub)(\\?|#|$)/i.test(real);
       if (isDownload) {
         try { window.parent.postMessage({ type: 'one-ai-browser-download', url: real, filename: a.getAttribute('download') || '' }, '*'); } catch (err) {}
         return;
@@ -1037,7 +1051,99 @@ const INTERCEPTOR_SCRIPT = (
     }, 600);
   });
 
-  // 9. 父浏览器 / AI 操控命令通道：滚动、页内查找、页面快照、点链接、填表单、提交、取正文、夜间模式。
+  // 9. Service Worker / Web Worker 垫片（强 SPA 在沙箱不透明源里注册 SW 会抛错白屏；垫片只防崩，不提供离线缓存）
+  try {
+    // 沙箱不透明源里连读 navigator.serviceWorker 都会抛 SecurityError，
+    // 故直接 defineProperty 覆盖，不先读原值。
+    var eoSwStub = {
+      register: function () {
+        return Promise.resolve({
+          scope: location.origin + '/',
+          active: null,
+          installing: null,
+          waiting: null,
+          unregister: function () { return Promise.resolve(true); },
+          update: function () { return Promise.resolve(); },
+          addEventListener: function () {},
+          removeEventListener: function () {}
+        });
+      },
+      getRegistration: function () { return Promise.resolve(undefined); },
+      getRegistrations: function () { return Promise.resolve([]); },
+      addEventListener: function () {},
+      removeEventListener: function () {},
+      ready: Promise.resolve({ scope: location.origin + '/', active: null })
+    };
+    try { Object.defineProperty(navigator, 'serviceWorker', { value: eoSwStub, configurable: true }); } catch (e) {}
+  } catch (e) {}
+  try {
+    if (window.Worker) {
+      var OrigWorker = window.Worker;
+      window.Worker = function (url, options) {
+        try {
+          var s = String(url || '');
+          if (s.indexOf('blob:') === 0) return new OrigWorker(url, options);
+          var p = toProxy(s);
+          return new OrigWorker(p || url, options);
+        } catch (e) {
+          // 构造失败返回空壳：页面不崩，只是这个 Worker 的功能不可用
+          return {
+            postMessage: function () {},
+            terminate: function () {},
+            addEventListener: function () {},
+            removeEventListener: function () {},
+            onmessage: null,
+            onerror: null
+          };
+        }
+      };
+      window.Worker.prototype = OrigWorker.prototype;
+    }
+  } catch (e) {}
+
+  // 10. WebSocket 诚实提示：实时连接不经代理（直连多半失败），首次尝试时如实告诉父层，
+  // 父层提示用户「实时功能在小浏览器里用不了」；不拦连接本身，不假装可用。
+  try {
+    if (window.WebSocket) {
+      var OrigWebSocket = window.WebSocket;
+      var eoWsReported = {};
+      window.WebSocket = function (url, protocols) {
+        try {
+          var wsHost = '';
+          try { wsHost = new URL(String(url || '')).hostname; } catch (e2) {}
+          if (wsHost && !eoWsReported[wsHost]) {
+            eoWsReported[wsHost] = 1;
+            try { window.parent.postMessage({ type: 'one-ai-browser-ws', host: wsHost }, '*'); } catch (e3) {}
+          }
+        } catch (e) {}
+        return protocols !== undefined ? new OrigWebSocket(url, protocols) : new OrigWebSocket(url);
+      };
+      window.WebSocket.prototype = OrigWebSocket.prototype;
+      window.WebSocket.CONNECTING = OrigWebSocket.CONNECTING;
+      window.WebSocket.OPEN = OrigWebSocket.OPEN;
+      window.WebSocket.CLOSING = OrigWebSocket.CLOSING;
+      window.WebSocket.CLOSED = OrigWebSocket.CLOSED;
+    }
+  } catch (e) {}
+
+  // 11. 滚动位置上报（节流 500ms）：父层按标签记忆，切回标签时恢复位置
+  var eoScrollReportTimer = 0;
+  window.addEventListener('scroll', function () {
+    if (eoScrollReportTimer) return;
+    eoScrollReportTimer = setTimeout(function () {
+      eoScrollReportTimer = 0;
+      try {
+        window.parent.postMessage({
+          type: 'one-ai-browser-meta',
+          url: currentVirtualUrl,
+          title: document.title || '',
+          scrollY: Math.round(window.scrollY || 0)
+        }, '*');
+      } catch (e) {}
+    }, 500);
+  }, { passive: true });
+
+  // 12. 父浏览器 / AI 操控命令通道：滚动、页内查找、页面快照、点链接、填表单、提交、取正文、夜间模式。
   // 每条命令都回执（one-ai-browser-cmd-result 带 requestId），父层没收到回执只许说「正在」，不许假报完成。
   var eoFindMarks = [];
   var eoFindIdx = -1;
@@ -1059,7 +1165,7 @@ const INTERCEPTOR_SCRIPT = (
     return s.display !== 'none' && s.visibility !== 'hidden';
   }
   function eoText(el) {
-    return String((el && (el.innerText || el.textContent)) || '').replace(/\s+/g, ' ').trim();
+    return String((el && (el.innerText || el.textContent)) || '').replace(/\\s+/g, ' ').trim();
   }
   function eoClearFind() {
     eoFindMarks.forEach(function (m) {
@@ -1125,36 +1231,121 @@ const INTERCEPTOR_SCRIPT = (
       if (t && headings.length < 20) headings.push(t.slice(0, 120));
     });
     var links = [];
+    var linkTotal = 0;
     document.querySelectorAll('a[href]').forEach(function (a) {
-      if (links.length >= 40 || !eoVisible(a)) return;
+      if (!eoVisible(a)) return;
       var href = a.getAttribute('href') || '';
       var real = isAlreadyProxied(href) ? extractOriginalUrl(href) : resolveAbs(href);
       var t = eoText(a);
       if (!real || !t) return;
+      linkTotal += 1;
+      if (links.length >= 40) return;
       eoSnapLinks.push(a);
       links.push({ i: eoSnapLinks.length - 1, text: t.slice(0, 80), href: real });
     });
     var buttons = [];
+    var buttonTotal = 0;
     document.querySelectorAll('button,[role="button"],input[type="submit"],input[type="button"]').forEach(function (b) {
-      if (buttons.length >= 20 || !eoVisible(b)) return;
+      if (!eoVisible(b)) return;
       var t = eoText(b) || b.value || b.getAttribute('aria-label') || '';
       if (!t) return;
+      buttonTotal += 1;
+      if (buttons.length >= 20) return;
       eoSnapButtons.push(b);
       buttons.push({ i: eoSnapButtons.length - 1, text: String(t).slice(0, 60) });
     });
     var inputs = [];
+    var inputTotal = 0;
     document.querySelectorAll('input,textarea,select').forEach(function (el) {
-      if (inputs.length >= 20 || !eoVisible(el)) return;
+      if (!eoVisible(el)) return;
       var type = (el.getAttribute('type') || el.tagName.toLowerCase()).toLowerCase();
       if (type === 'hidden' || type === 'submit' || type === 'button') return;
+      inputTotal += 1;
+      if (inputs.length >= 20) return;
       var label = '';
       if (el.id) { var lab = document.querySelector('label[for="' + el.id + '"]'); if (lab) label = eoText(lab); }
       if (!label) label = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '';
       eoSnapInputs.push(el);
       inputs.push({ i: eoSnapInputs.length - 1, type: type, label: String(label).slice(0, 60), name: el.getAttribute('name') || '' });
     });
-    document.querySelectorAll('form').forEach(function (f) { eoSnapForms.push(f); });
-    return { title: document.title || '', url: currentVirtualUrl, headings: headings, links: links, buttons: buttons, inputs: inputs, formCount: eoSnapForms.length };
+    var forms = [];
+    document.querySelectorAll('form').forEach(function (f, fi) {
+      eoSnapForms.push(f);
+      var fields = f.querySelectorAll('input,textarea,select');
+      var values = {};
+      var vCount = 0;
+      fields.forEach(function (el) {
+        if (vCount >= 8) return;
+        var ft = (el.getAttribute('type') || el.tagName.toLowerCase()).toLowerCase();
+        if (ft === 'password' || ft === 'hidden') return;
+        var key = el.getAttribute('name') || el.id || '';
+        var val = '';
+        try { val = String(el.value == null ? '' : el.value).slice(0, 60); } catch (e) {}
+        if (key && val) { values[key] = val; vCount += 1; }
+      });
+      forms.push({ i: fi, fieldCount: fields.length, values: values });
+    });
+    return {
+      title: document.title || '', url: currentVirtualUrl, headings: headings, links: links, buttons: buttons, inputs: inputs,
+      formCount: eoSnapForms.length, forms: forms, media: eoMediaList(10),
+      truncated: { links: linkTotal > links.length, buttons: buttonTotal > buttons.length, inputs: inputTotal > inputs.length },
+      scrollY: Math.round(window.scrollY || 0),
+      pageHeight: document.body ? document.body.scrollHeight : 0,
+      lang: (document.documentElement && document.documentElement.lang) || ''
+    };
+  }
+  function eoMediaSrc(el) {
+    var s = el.currentSrc || el.getAttribute('src') || '';
+    if (!s) { var srcEl = el.querySelector ? el.querySelector('source[src]') : null; if (srcEl) s = srcEl.getAttribute('src') || ''; }
+    if (!s) return '';
+    return isAlreadyProxied(s) ? (extractOriginalUrl(s) || s) : (resolveAbs(s) || s);
+  }
+  function eoMediaList(cap) {
+    var videos = [], audios = [], images = [];
+    document.querySelectorAll('video').forEach(function (v) {
+      if (videos.length >= cap) return;
+      var src = eoMediaSrc(v);
+      if (!src && !v.poster) return;
+      videos.push({ src: src, poster: v.poster ? (isAlreadyProxied(v.poster) ? (extractOriginalUrl(v.poster) || v.poster) : (resolveAbs(v.poster) || v.poster)) : '', duration: isFinite(v.duration) ? Math.round(v.duration) : 0, w: v.videoWidth || 0, h: v.videoHeight || 0 });
+    });
+    document.querySelectorAll('audio').forEach(function (a) {
+      if (audios.length >= cap) return;
+      var src = eoMediaSrc(a);
+      if (!src) return;
+      audios.push({ src: src, duration: isFinite(a.duration) ? Math.round(a.duration) : 0 });
+    });
+    document.querySelectorAll('img').forEach(function (im) {
+      if (images.length >= cap) return;
+      var src = im.currentSrc || im.getAttribute('src') || '';
+      if (!src || src.indexOf('data:') === 0) return;
+      images.push({ src: isAlreadyProxied(src) ? (extractOriginalUrl(src) || src) : (resolveAbs(src) || src), alt: String(im.getAttribute('alt') || '').slice(0, 60), w: im.naturalWidth || 0, h: im.naturalHeight || 0 });
+    });
+    return { videos: videos, audios: audios, images: images };
+  }
+  function eoFindClickable(want) {
+    var all = Array.prototype.slice.call(document.querySelectorAll('a[href],button,[role="button"],input[type="submit"],input[type="button"]'));
+    return all.filter(function (x) { return eoVisible(x) && eoText(x).indexOf(want) >= 0; })[0] || null;
+  }
+  function eoVisibleButtonLabels() {
+    var out = [];
+    document.querySelectorAll('button,[role="button"],input[type="submit"],input[type="button"]').forEach(function (b) {
+      if (out.length >= 12 || !eoVisible(b)) return;
+      var t = eoText(b) || b.value || b.getAttribute('aria-label') || '';
+      if (t) out.push(String(t).slice(0, 40));
+    });
+    return out;
+  }
+  function eoDoClick(requestId, el) {
+    var clickLabel = eoText(el).slice(0, 40);
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    setTimeout(function () {
+      try {
+        el.click();
+        eoReply(requestId, true, '已点击「' + clickLabel + '」', { text: clickLabel });
+      } catch (err) {
+        eoReply(requestId, false, '点击没成功：' + String((err && err.message) || err).slice(0, 80), null);
+      }
+    }, 120);
   }
   function eoSetValue(el, value) {
     try {
@@ -1173,10 +1364,23 @@ const INTERCEPTOR_SCRIPT = (
     try {
       if (action === 'scroll') {
         var dy = Number(d.dy) || 0;
-        if (d.to === 'top') window.scrollTo({ top: 0, behavior: 'smooth' });
-        else if (d.to === 'bottom') window.scrollTo({ top: document.body ? document.body.scrollHeight : 0, behavior: 'smooth' });
-        else window.scrollBy({ top: dy, behavior: 'smooth' });
+        var behavior = d.instant ? 'auto' : 'smooth';
+        if (d.to === 'top') window.scrollTo({ top: 0, behavior: behavior });
+        else if (d.to === 'bottom') window.scrollTo({ top: document.body ? document.body.scrollHeight : 0, behavior: behavior });
+        else if (d.to === 'y') window.scrollTo({ top: Math.max(0, Number(d.y) || 0), behavior: behavior });
+        else window.scrollBy({ top: dy, behavior: behavior });
         eoReply(requestId, true, '已滚动页面', { scrollY: Math.round(window.scrollY || 0) });
+      } else if (action === 'scrollTo') {
+        var stEl = null;
+        if (d.selector) { try { stEl = document.querySelector(String(d.selector)); } catch (e) {} }
+        if (!stEl && d.text) {
+          var stWant = String(d.text).trim();
+          var stAll = Array.prototype.slice.call(document.querySelectorAll('h1,h2,h3,h4,p,li,a,button,span,div'));
+          stEl = stAll.filter(function (x) { return eoText(x).indexOf(stWant) >= 0 && eoText(x).length <= stWant.length + 80; })[0] || null;
+        }
+        if (!stEl) { eoReply(requestId, false, '页面里没找到要滚到的位置', null); return; }
+        try { stEl.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+        eoReply(requestId, true, '已滚到目标位置', { scrollY: Math.round(window.scrollY || 0) });
       } else if (action === 'find') {
         var count = eoDoFind(d.text);
         eoReply(requestId, count > 0, count > 0 ? '找到 ' + count + ' 处' : '页面里没找到这个词', { count: count });
@@ -1195,15 +1399,29 @@ const INTERCEPTOR_SCRIPT = (
         var el = null;
         if (d.kind === 'button') el = eoSnapButtons[Number(d.index)];
         else if (d.kind === 'link') el = eoSnapLinks[Number(d.index)];
+        if (el && !eoVisible(el)) el = null;
         if (!el && d.text) {
           var want = String(d.text).trim();
-          var all = Array.prototype.slice.call(document.querySelectorAll('a[href],button,[role="button"]'));
-          el = all.filter(function (x) { return eoVisible(x) && eoText(x).indexOf(want) >= 0; })[0] || null;
+          el = eoFindClickable(want);
+          if (!el) {
+            // 自动等待：异步渲染的元素可能还没出现，最多等 3 秒（每 300ms 重试）
+            var waited = 0;
+            var waitTimer = setInterval(function () {
+              waited += 300;
+              var found = eoFindClickable(want);
+              if (found) {
+                clearInterval(waitTimer);
+                eoDoClick(requestId, found);
+              } else if (waited >= 3000) {
+                clearInterval(waitTimer);
+                eoReply(requestId, false, '等了 3 秒还没找到要点的元素，先让我读一下页面结构', { visibleButtons: eoVisibleButtonLabels() });
+              }
+            }, 300);
+            return;
+          }
         }
-        if (!el) { eoReply(requestId, false, '没找到要点的元素，先让我读一下页面结构', null); return; }
-        var clickLabel = eoText(el).slice(0, 40);
-        el.click();
-        eoReply(requestId, true, '已点击「' + clickLabel + '」', { text: clickLabel });
+        if (!el) { eoReply(requestId, false, '没找到要点的元素，先让我读一下页面结构', { visibleButtons: eoVisibleButtonLabels() }); return; }
+        eoDoClick(requestId, el);
       } else if (action === 'fill') {
         var input = null;
         if (d.index !== undefined && d.index !== null && d.index !== '') input = eoSnapInputs[Number(d.index)];
@@ -1218,15 +1436,129 @@ const INTERCEPTOR_SCRIPT = (
           })[0] || null;
         }
         if (!input) { eoReply(requestId, false, '没找到要填的输入框，先让我读一下页面结构', null); return; }
-        eoSetValue(input, String(d.value == null ? '' : d.value));
-        eoReply(requestId, true, '已填好输入框', { value: String(d.value == null ? '' : d.value).slice(0, 40) });
+        var fillValue = String(d.value == null ? '' : d.value);
+        try { input.focus(); } catch (e) {}
+        eoSetValue(input, fillValue);
+        // 回读验证：写完读回页面真正接受的值，一致才算填好（治谎报）；密码框只比长度
+        var inputType = (input.getAttribute('type') || input.tagName.toLowerCase()).toLowerCase();
+        if (inputType === 'password') {
+          var pwLen = String(input.value || '').length;
+          if (pwLen === fillValue.length) eoReply(requestId, true, '已填好输入框（密码已回读核对长度）', { length: pwLen });
+          else eoReply(requestId, false, '填了但页面没接受，可能要先点一下输入框', { length: pwLen });
+        } else if (input.tagName === 'SELECT') {
+          var selText = input.selectedOptions && input.selectedOptions[0] ? eoText(input.selectedOptions[0]) : '';
+          var selVal = String(input.value || '');
+          if (selVal === fillValue || selText === fillValue) eoReply(requestId, true, '已填好输入框', { value: selText.slice(0, 40), readback: selVal.slice(0, 40) });
+          else eoReply(requestId, false, '填了但页面没接受，可能要先点一下输入框', { readback: selText.slice(0, 40) });
+        } else {
+          var readback = String(input.value == null ? '' : input.value);
+          if (readback === fillValue) eoReply(requestId, true, '已填好输入框', { value: fillValue.slice(0, 40), readback: readback.slice(0, 40) });
+          else eoReply(requestId, false, '填了但页面没接受，可能要先点一下输入框', { readback: readback.slice(0, 40) });
+        }
+      } else if (action === 'pressKey') {
+        var key = String(d.key || '');
+        var allowedKeys = { Enter: 1, Tab: 1, Escape: 1, ArrowDown: 1, ArrowUp: 1, Backspace: 1 };
+        if (!allowedKeys[key]) { eoReply(requestId, false, '这个按键不在可模拟范围', null); return; }
+        var target = document.activeElement || document.body;
+        ['keydown', 'keypress', 'keyup'].forEach(function (evType) {
+          try { target.dispatchEvent(new KeyboardEvent(evType, { key: key, bubbles: true, cancelable: true })); } catch (e) {}
+        });
+        var submitted = false;
+        if (key === 'Enter' && target && target.form) {
+          try { if (target.form.requestSubmit) { target.form.requestSubmit(); submitted = true; } } catch (e) {}
+        }
+        eoReply(requestId, true, submitted ? '已按回车并提交表单' : '已按 ' + key, { key: key, submitted: submitted });
+      } else if (action === 'waitFor') {
+        var wfText = d.text ? String(d.text).trim() : '';
+        var wfSelector = d.selector ? String(d.selector) : '';
+        var wfTimeout = Math.min(15000, Math.max(500, Number(d.timeoutMs) || 8000));
+        if (!wfText && !wfSelector) { eoReply(requestId, false, '没说要等什么出现', null); return; }
+        var wfCheck = function () {
+          if (wfSelector) {
+            try { var hit = document.querySelector(wfSelector); if (hit) return eoText(hit).slice(0, 80) || wfSelector; } catch (e) {}
+          }
+          if (wfText) {
+            var bodyText = String((document.body && document.body.innerText) || '');
+            var idx = bodyText.indexOf(wfText);
+            if (idx >= 0) return bodyText.slice(Math.max(0, idx - 20), idx + wfText.length + 40).replace(/\\s+/g, ' ').trim();
+          }
+          return null;
+        };
+        var wfHit0 = wfCheck();
+        if (wfHit0) { eoReply(requestId, true, '已经出现了', { matched: wfHit0 }); return; }
+        var wfWaited = 0;
+        var wfTimer = setInterval(function () {
+          wfWaited += 300;
+          var hitNow = wfCheck();
+          if (hitNow) {
+            clearInterval(wfTimer);
+            eoReply(requestId, true, '等到了', { matched: hitNow });
+          } else if (wfWaited >= wfTimeout) {
+            clearInterval(wfTimer);
+            eoReply(requestId, false, '等了 ' + Math.round(wfTimeout / 1000) + ' 秒还没出现', null);
+          }
+        }, 300);
+      } else if (action === 'selectOption') {
+        var sel = null;
+        if (d.index !== undefined && d.index !== null && d.index !== '') sel = eoSnapInputs[Number(d.index)];
+        if (!sel || sel.tagName !== 'SELECT') { eoReply(requestId, false, '没找到要选的下拉框，先让我读一下页面结构', null); return; }
+        var optWant = String(d.optionText || d.value || '').trim();
+        if (!optWant) { eoReply(requestId, false, '没说要选哪个选项', null); return; }
+        var opt = null;
+        Array.prototype.forEach.call(sel.options, function (o) {
+          if (opt) return;
+          if (eoText(o) === optWant || o.value === optWant) opt = o;
+        });
+        if (!opt) Array.prototype.forEach.call(sel.options, function (o) { if (!opt && eoText(o).indexOf(optWant) >= 0) opt = o; });
+        if (!opt) { eoReply(requestId, false, '下拉框里没有这个选项', { options: Array.prototype.map.call(sel.options, function (o) { return eoText(o).slice(0, 40); }).slice(0, 20) }); return; }
+        eoSetValue(sel, opt.value);
+        var selNow = sel.selectedOptions && sel.selectedOptions[0] ? eoText(sel.selectedOptions[0]) : '';
+        if (sel.value === opt.value) eoReply(requestId, true, '已选「' + selNow.slice(0, 40) + '」', { value: sel.value, text: selNow.slice(0, 40) });
+        else eoReply(requestId, false, '选了但页面没接受', { readback: selNow.slice(0, 40) });
+      } else if (action === 'toggleCheck') {
+        var chk = null;
+        if (d.index !== undefined && d.index !== null && d.index !== '') chk = eoSnapInputs[Number(d.index)];
+        if (!chk && (d.label || d.name || d.text)) {
+          var chkWant = String(d.label || d.name || d.text || '').trim();
+          var chkAll = Array.prototype.slice.call(document.querySelectorAll('input[type="checkbox"],input[type="radio"]'));
+          chk = chkAll.filter(function (x) {
+            var lab = '';
+            if (x.id) { var l3 = document.querySelector('label[for="' + x.id + '"]'); if (l3) lab = eoText(l3); }
+            var wrap = x.closest ? x.closest('label') : null;
+            var hay = lab + ' ' + (wrap ? eoText(wrap) : '') + ' ' + (x.getAttribute('name') || '') + ' ' + (x.getAttribute('value') || '');
+            return hay.indexOf(chkWant) >= 0;
+          })[0] || null;
+        }
+        if (!chk || (chk.type !== 'checkbox' && chk.type !== 'radio')) { eoReply(requestId, false, '没找到要勾选的选项，先让我读一下页面结构', null); return; }
+        chk.click();
+        eoReply(requestId, true, chk.checked ? '已勾选' : '已取消勾选', { checked: !!chk.checked });
+      } else if (action === 'hover') {
+        var hov = null;
+        if (d.kind === 'button') hov = eoSnapButtons[Number(d.index)];
+        else if (d.kind === 'link') hov = eoSnapLinks[Number(d.index)];
+        if (!hov && d.text) hov = eoFindClickable(String(d.text).trim());
+        if (!hov) { eoReply(requestId, false, '没找到要悬停的元素，先让我读一下页面结构', null); return; }
+        try { hov.scrollIntoView({ block: 'center' }); } catch (e) {}
+        ['mouseover', 'mouseenter', 'mousemove'].forEach(function (evType) {
+          try { hov.dispatchEvent(new MouseEvent(evType, { bubbles: true, cancelable: true })); } catch (e) {}
+        });
+        setTimeout(function () { eoReply(requestId, true, '已悬停', { text: eoText(hov).slice(0, 40) }); }, 600);
+      } else if (action === 'getMedia') {
+        var media = eoMediaList(20);
+        var mediaCount = media.videos.length + media.audios.length + media.images.length;
+        eoReply(requestId, true, mediaCount > 0 ? '页面里有 ' + media.videos.length + ' 个视频、' + media.audios.length + ' 个音频、' + media.images.length + ' 张图' : '页面里没找到视频音频图片', media);
+      } else if (action === 'savePage') {
+        var pageText = String((document.body && document.body.innerText) || '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 12000);
+        var pageHtml = '';
+        try { pageHtml = String(document.documentElement.outerHTML || '').slice(0, 200000); } catch (e) {}
+        eoReply(requestId, pageText.length > 0, pageText.length > 0 ? '已读取整页内容' : '页面正文为空', { title: document.title || '', url: currentVirtualUrl, text: pageText, html: pageHtml });
       } else if (action === 'submit') {
         var form = eoSnapForms[Number(d.index) || 0] || document.querySelector('form');
         if (!form) { eoReply(requestId, false, '这个页面没有可提交的表单', null); return; }
         if (form.requestSubmit) form.requestSubmit(); else form.submit();
         eoReply(requestId, true, '已提交表单', null);
       } else if (action === 'getText') {
-        var txt = String((document.body && document.body.innerText) || '').replace(/\n{3,}/g, '\n\n').slice(0, 6000);
+        var txt = String((document.body && document.body.innerText) || '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 6000);
         eoReply(requestId, txt.length > 0, txt.length > 0 ? '已读取页面正文' : '页面正文为空', { text: txt, title: document.title || '', url: currentVirtualUrl });
       } else if (action === 'dark') {
         var styleId = 'eo-dark-style';
@@ -1345,8 +1677,37 @@ export function rewriteProxiedHtml(
     return `style='${escapeHtml(rewriteCssUrls(String(val), base, proxyPath, token, uaMode))}'`;
   });
 
+  // 图片懒加载：无 loading 属性的 <img> 补 loading="lazy"（前 2 张多为首屏大图，不补）
+  let imgSeen = 0;
+  out = out.replace(/<img\b[^>]*>/gi, (tag) => {
+    imgSeen += 1;
+    if (imgSeen <= 2 || /\bloading\s*=/i.test(tag)) return tag;
+    return tag.replace(/^<img\b/i, '<img loading="lazy"');
+  });
+
+  // preconnect 注入：统计改写后 HTML 里代理内层高频 host（前 4 个），提前建连
+  // （子资源经本站代理同源拉取时收益有限，主要帮直连类请求；单条可回滚）
+  const preconnectHosts: string[] = [];
+  try {
+    const freq = new Map<string, number>();
+    const urlParamRe = /[?&]url=([^&"'\s]+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = urlParamRe.exec(out)) !== null) {
+      try {
+        const inner = decodeURIComponent(m[1]);
+        const host = new URL(inner).host;
+        if (host && host !== base.host) freq.set(host, (freq.get(host) || 0) + 1);
+      } catch {}
+    }
+    const sorted = Array.from(freq.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    for (const [host] of sorted) preconnectHosts.push(host);
+  } catch {}
+  const preconnectTags = preconnectHosts
+    .map((h) => `<link rel="preconnect" href="https://${escapeHtml(h)}" crossorigin><link rel="dns-prefetch" href="https://${escapeHtml(h)}">`)
+    .join('');
+
   // 关键：把运行时拦截脚本注入到 <head> 最前面，保证在网站任何脚本运行前完成垫片与钩子安装！
-  const script = INTERCEPTOR_SCRIPT(proxyPath, token, finalUrl, uaMode);
+  const script = INTERCEPTOR_SCRIPT(proxyPath, token, finalUrl, uaMode) + preconnectTags;
   if (/<head(?:\s[^>]*)?>/i.test(out)) {
     out = out.replace(/<head(?:\s[^>]*)?>/i, (m) => `${m}\n${script}`);
   } else if (/<html(?:\s[^>]*)?>/i.test(out)) {
@@ -1382,14 +1743,22 @@ const PROXY_CACHE_TTL_MS = 90 * 1000;
 // 缓存分层（学主流浏览器）：正文页短缓存保新鲜，静态资源长缓存保速度，immutable 资源最长
 const PROXY_CACHE_TTL_ASSET_MS = 10 * 60 * 1000;
 const PROXY_CACHE_TTL_IMMUTABLE_MS = 60 * 60 * 1000;
-const PROXY_CACHE_MAX = 120;
+const PROXY_CACHE_MAX = 240;
 const PROXY_MAX_HTML_BYTES = 8 * 1024 * 1024;
 const PROXY_MAX_ASSET_BYTES = 14 * 1024 * 1024;
+// 条数 + 总字节双限（小机内存保护）：240 条或 64MB 先到为准
+const PROXY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+let proxyCacheBytes = 0;
+
+function cacheEntryBytes(body: Buffer | string): number {
+  return typeof body === 'string' ? Buffer.byteLength(body, 'utf8') : body.length;
+}
 
 function cacheGet(key: string) {
   const hit = proxyPageCache.get(key);
   if (!hit) return undefined;
   if (hit.expiresAt <= Date.now()) {
+    proxyCacheBytes -= cacheEntryBytes(hit.body);
     proxyPageCache.delete(key);
     return undefined;
   }
@@ -1403,10 +1772,23 @@ function cacheSet(
   extra?: { rawHtml?: string; rawCss?: string; finalUrl?: string; uaMode?: BrowserUaMode },
   ttlMs: number = PROXY_CACHE_TTL_MS,
 ) {
-  if (proxyPageCache.size >= PROXY_CACHE_MAX) {
-    const oldest = proxyPageCache.keys().next().value;
-    if (oldest !== undefined) proxyPageCache.delete(oldest);
+  const existing = proxyPageCache.get(key);
+  if (existing) {
+    proxyCacheBytes -= cacheEntryBytes(existing.body);
+    proxyPageCache.delete(key);
   }
+  const bytes = cacheEntryBytes(body);
+  while (
+    proxyPageCache.size > 0 &&
+    (proxyPageCache.size >= PROXY_CACHE_MAX || proxyCacheBytes + bytes > PROXY_CACHE_MAX_BYTES)
+  ) {
+    const oldest = proxyPageCache.keys().next().value;
+    if (oldest === undefined) break;
+    const old = proxyPageCache.get(oldest);
+    if (old) proxyCacheBytes -= cacheEntryBytes(old.body);
+    proxyPageCache.delete(oldest);
+  }
+  proxyCacheBytes += bytes;
   proxyPageCache.set(key, { body, contentType, expiresAt: Date.now() + ttlMs, ...extra });
 }
 
@@ -1432,6 +1814,35 @@ function guessContentType(url: string, upstreamType: string): string {
   if (lower.endsWith('.mp4')) return 'video/mp4';
   if (lower.endsWith('.mp3')) return 'audio/mpeg';
   return 'application/octet-stream';
+}
+
+// 真浏览器层兜底（对接点预埋）：主文档与阅读模式都失败时，若服务端真浏览器可用
+// （detectHeadless 为真，需 Chromium 二进制 + 开关 ONE_AGENT_BROWSER_HEADLESS），
+// 用真渲染快照出页；当前生产环境不可用，默认走不到，不假装可用。
+async function tryHeadlessSnapshotPage(target: string, proxyPath: string, token: string | undefined, uaMode: BrowserUaMode): Promise<string | null> {
+  try {
+    if (!detectHeadless().available) return null;
+    const result = await headlessRenderSnapshot(target, { timeoutMs: 20000 });
+    if (!result.available || !result.snapshot) return null;
+    const snap = result.snapshot;
+    const linkItems = (snap.links || [])
+      .slice(0, 40)
+      .map((l) => {
+        const href = /^https?:/i.test(l.href || '') ? proxiedUrl(proxyPath, l.href, token, uaMode) : '';
+        return href ? `<li><a href="${escapeHtml(href)}">${escapeHtml(String(l.text || l.href).slice(0, 80))}</a></li>` : '';
+      })
+      .join('');
+    const imgItems = (snap.images || [])
+      .slice(0, 12)
+      .map((im) => {
+        const src = /^https?:/i.test(im.src || '') ? proxiedUrl(proxyPath, im.src, token, uaMode) : '';
+        return src ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(String(im.alt || '').slice(0, 60))}" loading="lazy" style="max-width:100%;border-radius:8px;margin:6px 0">` : '';
+      })
+      .join('');
+    return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(snap.title || target)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;line-height:1.7;color:#111827;background:#fff}h1{font-size:20px;line-height:1.4}.note{font-size:12px;color:#6b7280;background:#f3f4f6;border-radius:8px;padding:8px 10px;margin:10px 0}ul{padding-left:18px}a{color:#2563eb}</style></head><body><h1>${escapeHtml(snap.title || '页面快照')}</h1><div class="note">原网页直接打开失败，这是服务端真浏览器渲染出的页面快照（正文与链接可看可点，交互功能不可用）。</div><p>${escapeHtml(String(snap.textSummary || '').slice(0, 4000))}</p>${imgItems}${linkItems ? `<h2 style="font-size:16px">页面链接</h2><ul>${linkItems}</ul>` : ''}</body></html>`;
+  } catch {
+    return null;
+  }
 }
 
 export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
@@ -1479,7 +1890,9 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         );
     }
 
-    const uaMode: BrowserUaMode = req.query.ua === 'mobile' ? 'mobile' : 'desktop';
+    // 站点兼容记忆：调用方显式指定 ua 时以显式为准；没指定时用该站上次成功的 UA（少一轮失败重试）
+    const explicitUa = req.query.ua === 'mobile' || req.query.ua === 'desktop' ? (req.query.ua as BrowserUaMode) : null;
+    const uaMode: BrowserUaMode = explicitUa || preferredUaFor(parsedTarget.hostname, 'desktop');
     const requestedMode = req.query.mode === 'reader' ? 'reader' : 'live';
     const method = (req.method || 'GET').toUpperCase();
     const sessionKey = effectiveSessionKey;
@@ -1604,6 +2017,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
 
       // Tier 2 自动容错：顶层文档遇 403/429/503 或反爬挑战时，自动换移动 UA / 轻量兼容域名重试一次
       if (method === 'GET' && !isLikelySubresource && (upstream.status === 403 || upstream.status === 429 || upstream.status === 503)) {
+        recordBrowserOutcome(parsedTarget.hostname, uaMode, 'live', { ok: false, failureKind: 'blocked' });
         try { await upstream.body?.cancel(); } catch {}
         const altUrl = buildAdaptiveFallbackUrl(parsedTarget) || target;
         const altUa: BrowserUaMode = uaMode === 'desktop' ? 'mobile' : 'desktop';
@@ -1613,6 +2027,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
             upstream = retryRes.response;
             finalUrl = retryRes.finalUrl;
             effectiveUa = altUa;
+            recordBrowserOutcome(parsedTarget.hostname, altUa, 'live', { ok: true });
           } else {
             try { await retryRes.response.body?.cancel(); } catch {}
           }
@@ -1663,6 +2078,13 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           return res.send(rewriteProxiedHtml(bodyText, finalUrl, deps.proxyPath, proxyToken, effectiveUa));
         }
+        recordBrowserOutcome(parsedTarget.hostname, effectiveUa, 'live', { ok: false, failureKind: failure.kind });
+        // 真浏览器兜底（对接点）：阅读模式也失败时，若服务端真浏览器可用则出真渲染快照页
+        const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, effectiveUa);
+        if (headlessPage) {
+          res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
+          return res.status(200).type('text/html; charset=utf-8').send(headlessPage);
+        }
         res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
         return res.status(200).type('text/html; charset=utf-8').send(renderProxyErrorPage(failure, target, deps.proxyPath, effectiveUa));
       }
@@ -1675,6 +2097,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
 
         // 200 但实际返回的是验证码/人机盾页面：先尝试 Tier 3 极速交互阅读模式，确保用户仍能打开看内容！
         if (looksLikeChallengePage(html) && html.length < 70000 && method === 'GET' && !isLikelySubresource) {
+          recordBrowserOutcome(parsedTarget.hostname, effectiveUa, 'live', { ok: false, failureKind: 'blocked' });
           const readerHtml = await tryBuildInteractiveReaderHtml(
             target,
             deps.proxyPath,
@@ -1685,11 +2108,16 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
           if (readerHtml) {
             return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
           }
+          const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, effectiveUa);
+          if (headlessPage) {
+            return res.status(200).type('text/html; charset=utf-8').send(headlessPage);
+          }
           const failure = classifyProxyFailure({ status: 403, bodyText: html, finalUrl });
           res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
           return res.status(200).type('text/html; charset=utf-8').send(renderProxyErrorPage(failure, target, deps.proxyPath, effectiveUa));
         }
 
+        recordBrowserOutcome(parsedTarget.hostname, effectiveUa, 'live', { ok: true });
         const rewritten = rewriteProxiedHtml(html, finalUrl, deps.proxyPath, proxyToken, effectiveUa);
         if (method === 'GET' && !cookieHeader && upstreamSetCookies.length === 0) {
           cacheSet(cacheKey, rewritten, 'text/html; charset=utf-8', { rawHtml: html, finalUrl, uaMode: effectiveUa });
@@ -1775,6 +2203,11 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         if (readerHtml) {
           res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
           return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
+        }
+        const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, uaMode);
+        if (headlessPage) {
+          res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
+          return res.status(200).type('text/html; charset=utf-8').send(headlessPage);
         }
       }
       const failure = classifyProxyFailure({ error: err, finalUrl: target });

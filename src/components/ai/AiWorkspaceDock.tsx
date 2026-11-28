@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   Code2,
   Copy,
   Download,
@@ -243,6 +244,9 @@ interface BrowserTabItem {
   url: string;
   title: string;
   uaMode: 'desktop' | 'mobile';
+  // 用户手动切过 UA 才置 true：置位后请求显式带 ua 参数；否则不带，
+  // 让服务端站点兼容记忆决定（上次成功的 UA 优先）
+  uaPinned?: boolean;
   viewMode: 'live' | 'reader';
   zoom: number;
   readerFallback?: boolean;
@@ -251,11 +255,15 @@ interface BrowserTabItem {
   privId?: string;
   // 网页夜间模式（反色滤镜）
   dark?: boolean;
+  // 标签滚动位置记忆（切回标签时恢复）
+  scrollY?: number;
 }
 
 interface BrowserBookmark {
   url: string;
   title: string;
+  // bookmark=收藏，later=稍后读（缺省 bookmark，兼容旧数据）
+  kind?: 'bookmark' | 'later';
 }
 
 const BOOKMARKS_STORAGE_KEY = 'eo-ai-browser-bookmarks-v1';
@@ -266,10 +274,17 @@ function loadBrowserBookmarks(): BrowserBookmark[] {
     if (!raw) return [];
     const arr = JSON.parse(raw);
     if (!Array.isArray(arr)) return [];
-    return arr
+    const all = arr
       .filter((x) => x && typeof x.url === 'string' && /^https?:\/\//i.test(x.url))
-      .slice(0, 24)
-      .map((x) => ({ url: x.url, title: String(x.title || x.url).slice(0, 48) }));
+      .map((x) => ({
+        url: x.url,
+        title: String(x.title || x.url).slice(0, 48),
+        kind: x.kind === 'later' ? ('later' as const) : ('bookmark' as const),
+      }));
+    return [
+      ...all.filter((x) => x.kind === 'bookmark').slice(0, 24),
+      ...all.filter((x) => x.kind === 'later').slice(0, 24),
+    ];
   } catch {
     return [];
   }
@@ -310,9 +325,11 @@ function loadSavedBrowserTabs(): { tabs: BrowserTabItem[]; activeId: string } | 
         url: typeof t.url === 'string' ? t.url : '',
         title: typeof t.title === 'string' ? t.title.slice(0, 60) : '',
         uaMode: t.uaMode === 'mobile' ? ('mobile' as const) : ('desktop' as const),
+        uaPinned: Boolean(t.uaPinned),
         viewMode: t.viewMode === 'reader' ? ('reader' as const) : ('live' as const),
         zoom: typeof t.zoom === 'number' && t.zoom >= 0.5 && t.zoom <= 2 ? t.zoom : 1,
         dark: Boolean(t.dark),
+        scrollY: typeof t.scrollY === 'number' && t.scrollY > 0 ? Math.floor(t.scrollY) : 0,
       }));
     if (!tabs.length) return null;
     const activeId = typeof data.activeId === 'string' && tabs.some((t: BrowserTabItem) => t.id === data.activeId) ? data.activeId : tabs[0].id;
@@ -467,25 +484,38 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   // 网页 iframe 本体引用 + AI 操控命令通道（回执制，没回执不许假报完成）
   const webIframeRef = useRef<HTMLIFrameElement | null>(null);
   const browserCmdWaitersRef = useRef(new Map<string, (r: { ok: boolean; note: string; data?: unknown }) => void>());
+  // 操作日志（轻量版）：每次操控回执记一条，AI 问「刚才干了什么」可查账；不落库、不记密码值
+  const browserOpLogRef = useRef<Array<{ ts: number; action: string; ok: boolean; note: string }>>([]);
+  const recordBrowserOp = useCallback((action: string, ok: boolean, note: string) => {
+    const log = browserOpLogRef.current;
+    log.push({ ts: Date.now(), action, ok, note: String(note || '').slice(0, 80) });
+    if (log.length > 50) log.splice(0, log.length - 50);
+  }, []);
+  // 标签滚动位置：拦截器节流上报 scrollY，存 ref 避免频繁重渲染；切回标签时恢复
+  const tabScrollRef = useRef(new Map<string, number>());
+  const pendingScrollRestoreRef = useRef<{ tabId: string; y: number } | null>(null);
   const sendBrowserCmd = useCallback((action: string, params: Record<string, unknown> = {}, timeoutMs = 5000) => {
     return new Promise<{ ok: boolean; note: string; data?: unknown }>((resolve) => {
       const iframe = webIframeRef.current;
       if (!iframe || !iframe.contentWindow) {
+        recordBrowserOp(action, false, '网页还没打开');
         resolve({ ok: false, note: '网页还没打开' });
         return;
       }
       const requestId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const timer = window.setTimeout(() => {
         browserCmdWaitersRef.current.delete(requestId);
+        recordBrowserOp(action, false, '页面没回执，可能还在加载');
         resolve({ ok: false, note: '页面没回执，可能还在加载' });
       }, timeoutMs);
       browserCmdWaitersRef.current.set(requestId, (r) => {
         window.clearTimeout(timer);
+        recordBrowserOp(action, r.ok, r.note);
         resolve(r);
       });
       iframe.contentWindow.postMessage({ type: 'one-ai-browser-cmd', requestId, action, ...params }, '*');
     });
-  }, []);
+  }, [recordBrowserOp]);
 
   const summarizeRef = useRef<() => Promise<void>>(async () => {});
   const loadTimeoutRef = useRef(0);
@@ -508,7 +538,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         localStorage.setItem(
           TABS_STORAGE_KEY,
           JSON.stringify({
-            tabs: persistable.map((t) => ({ id: t.id, url: t.url, title: t.title, uaMode: t.uaMode, viewMode: t.viewMode, zoom: t.zoom, dark: Boolean(t.dark) })),
+            tabs: persistable.map((t) => ({ id: t.id, url: t.url, title: t.title, uaMode: t.uaMode, uaPinned: Boolean(t.uaPinned), viewMode: t.viewMode, zoom: t.zoom, dark: Boolean(t.dark), scrollY: t.scrollY || 0 })),
             activeId: persistable.some((t) => t.id === activeBrowserTabId) ? activeBrowserTabId : persistable[0].id,
           })
         );
@@ -580,7 +610,17 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       const d = ((e as CustomEvent).detail || {}) as Record<string, unknown>;
       const ack = (ok: boolean, note: string, state?: unknown) =>
         window.dispatchEvent(
-          new CustomEvent('eo-control-ack', { detail: { requestId: String(d.requestId || ''), ok, note, state } })
+          new CustomEvent('eo-control-ack', {
+            detail: {
+              requestId: String(d.requestId || ''),
+              ok,
+              note,
+              state:
+                state && typeof state === 'object'
+                  ? { ...(state as Record<string, unknown>), lastActions: browserOpLogRef.current.slice(-8) }
+                  : { lastActions: browserOpLogRef.current.slice(-8) },
+            },
+          })
         );
       void (async () => {
         const action = String(d.action || '');
@@ -611,7 +651,15 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           ack(r.ok, r.note);
           return;
         }
-        const r = await sendBrowserCmd(action, d, action === 'snapshot' || action === 'getText' ? 8000 : 5000);
+        const cmdTimeout =
+          action === 'waitFor'
+            ? Math.min(15000, Math.max(500, Number(d.timeoutMs) || 8000)) + 2000
+            : action === 'snapshot' || action === 'getText' || action === 'getMedia' || action === 'savePage'
+              ? 8000
+              : action === 'click' || action === 'hover'
+                ? 6000
+                : 5000;
+        const r = await sendBrowserCmd(action, d, cmdTimeout);
         ack(r.ok, r.note, r.data);
       })();
     };
@@ -643,6 +691,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   const handleSwitchBrowserTab = useCallback(
     (tab: BrowserTabItem) => {
+      // 离开当前标签前把滚动位置写回标签（持久化），切回目标标签时待页面就绪后恢复
+      const curY = tabScrollRef.current.get(activeBrowserTabId);
+      if (typeof curY === 'number') updateActiveTab({ scrollY: curY });
+      const targetY = tabScrollRef.current.get(tab.id) ?? tab.scrollY ?? 0;
+      pendingScrollRestoreRef.current = targetY > 0 ? { tabId: tab.id, y: targetY } : null;
       setActiveBrowserTabId(tab.id);
       if (tab.url) {
         if (tab.url !== browserUrl) onNavigateBrowser(tab.url);
@@ -650,7 +703,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         onBrowserHome();
       }
     },
-    [browserUrl, onNavigateBrowser, onBrowserHome]
+    [browserUrl, onNavigateBrowser, onBrowserHome, activeBrowserTabId, updateActiveTab]
   );
 
   const handleCloseBrowserTab = useCallback(
@@ -675,23 +728,107 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   );
 
   const isCurrentBookmarked = useMemo(
-    () => Boolean(browserUrl && bookmarks.some((b) => b.url === browserUrl)),
+    () => Boolean(browserUrl && bookmarks.some((b) => b.url === browserUrl && b.kind !== 'later')),
     [browserUrl, bookmarks]
   );
 
   const toggleBookmarkCurrent = useCallback(() => {
     if (!browserUrl || !/^https?:\/\//i.test(browserUrl)) return;
     setBookmarks((prev) => {
-      const exists = prev.some((b) => b.url === browserUrl);
+      const exists = prev.some((b) => b.url === browserUrl && b.kind !== 'later');
       const next = exists
-        ? prev.filter((b) => b.url !== browserUrl)
-        : [{ url: browserUrl, title: activeBrowserTab?.title || shortHostLabel(browserUrl) }, ...prev].slice(0, 24);
+        ? prev.filter((b) => !(b.url === browserUrl && b.kind !== 'later'))
+        : [{ url: browserUrl, title: activeBrowserTab?.title || shortHostLabel(browserUrl), kind: 'bookmark' as const }, ...prev.filter((b) => b.kind !== 'bookmark')].concat(prev.filter((b) => b.kind === 'later')).slice(0, 48);
+      const trimmed = [...next.filter((b) => b.kind !== 'later').slice(0, 24), ...next.filter((b) => b.kind === 'later').slice(0, 24)];
       try {
-        localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(trimmed));
       } catch {}
-      return next;
+      return trimmed;
     });
   }, [browserUrl, activeBrowserTab?.title]);
+
+  const isCurrentLater = useMemo(
+    () => Boolean(browserUrl && bookmarks.some((b) => b.url === browserUrl && b.kind === 'later')),
+    [browserUrl, bookmarks]
+  );
+
+  const toggleLaterCurrent = useCallback(() => {
+    if (!browserUrl || !/^https?:\/\//i.test(browserUrl)) return;
+    setBookmarks((prev) => {
+      const exists = prev.some((b) => b.url === browserUrl && b.kind === 'later');
+      const base = exists
+        ? prev.filter((b) => !(b.url === browserUrl && b.kind === 'later'))
+        : [{ url: browserUrl, title: activeBrowserTab?.title || shortHostLabel(browserUrl), kind: 'later' as const }, ...prev];
+      const trimmed = [...base.filter((b) => b.kind !== 'later').slice(0, 24), ...base.filter((b) => b.kind === 'later').slice(0, 24)];
+      try {
+        localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(trimmed));
+      } catch {}
+      return trimmed;
+    });
+    setBrowserNotice(isZh ? (isCurrentLater ? '已从稍后读移除' : '已加入稍后读') : isCurrentLater ? 'Removed from Read Later' : 'Saved to Read Later');
+    window.setTimeout(() => setBrowserNotice(''), 2500);
+  }, [browserUrl, activeBrowserTab?.title, isCurrentLater, isZh]);
+
+  // 保存本页到图书馆：拦截器 savePage 拿正文 → 图书馆入库接口 contentText 直传
+  const [savingToLibrary, setSavingToLibrary] = useState(false);
+  const handleSavePageToLibrary = useCallback(async () => {
+    if (!browserUrl || savingToLibrary) return;
+    setSavingToLibrary(true);
+    try {
+      const r = await sendBrowserCmd('savePage', {}, 9000);
+      const data = (r.data || {}) as { title?: string; text?: string; url?: string };
+      const text = typeof data.text === 'string' ? data.text.trim() : '';
+      if (!r.ok || !text) {
+        setBrowserNotice(isZh ? '没读到这页正文，存不了图书馆' : 'Could not read this page');
+        return;
+      }
+      const title = (typeof data.title === 'string' && data.title.trim()) || activeBrowserTab?.title || shortHostLabel(browserUrl);
+      const res = await fetch(apiUrl('/api/library-intel/documents'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: title.slice(0, 200), contentText: text, format: 'txt', source: 'browser' }),
+      });
+      const payload = (await res.json().catch(() => null)) as { success?: boolean; notice?: string; error?: string } | null;
+      if (res.ok && payload?.success) {
+        setBrowserNotice(isZh ? '已存到图书馆，可以去书库里提问了' : 'Saved to Library');
+      } else {
+        setBrowserNotice(isZh ? `没存成：${payload?.error || '图书馆接口没接住'}` : 'Save failed');
+      }
+    } catch {
+      setBrowserNotice(isZh ? '没存成，网络或接口出问题了' : 'Save failed');
+    } finally {
+      setSavingToLibrary(false);
+      window.setTimeout(() => setBrowserNotice(''), 3500);
+    }
+  }, [browserUrl, savingToLibrary, sendBrowserCmd, activeBrowserTab?.title, isZh]);
+
+  // 移动手势（学手机浏览器）：左边缘右滑=后退、右边缘左滑=前进、顶部下拉=刷新。
+  // 触摸落在 iframe 上不会冒泡到父层，故用 20px 边缘感应条接手势；普通区域滑动不拦截。
+  const gestureStartRef = useRef<{ x: number; y: number; edge: 'left' | 'right' | 'top' } | null>(null);
+  const onGestureTouchStart = useCallback((edge: 'left' | 'right' | 'top') => (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    if (t) gestureStartRef.current = { x: t.clientX, y: t.clientY, edge };
+  }, []);
+  const onGestureTouchEnd = useCallback(
+    (e: React.TouchEvent) => {
+      const start = gestureStartRef.current;
+      gestureStartRef.current = null;
+      const t = e.changedTouches[0];
+      if (!start || !t) return;
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (start.edge === 'left' && dx > 60 && Math.abs(dy) < 80) {
+        onBrowserBack();
+      } else if (start.edge === 'right' && dx < -60 && Math.abs(dy) < 80) {
+        onBrowserForward();
+      } else if (start.edge === 'top' && dy > 80 && Math.abs(dx) < 80) {
+        const curY = tabScrollRef.current.get(activeBrowserTabId) ?? 0;
+        if (curY === 0) setIframeReloadKey((k) => k + 1);
+      }
+    },
+    [onBrowserBack, onBrowserForward, activeBrowserTabId]
+  );
 
   const handleTranslateCurrentPage = useCallback(() => {
     if (!browserUrl) return;
@@ -1622,12 +1759,25 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           setBrowserNotice(isZh ? '已开始下载' : 'Download started');
           window.setTimeout(() => setBrowserNotice(''), 3000);
         }
+      } else if (payload.type === 'one-ai-browser-ws') {
+        // WebSocket 实时站点诚实提示：实时功能在小浏览器里用不了，其余内容照常
+        setBrowserNotice(isZh ? '这个站点的实时功能（聊天/直播）在小浏览器里用不了，其余内容照常' : 'Realtime features of this site do not work in the mini browser');
+        window.setTimeout(() => setBrowserNotice(''), 4500);
       } else if (payload.type === 'one-ai-browser-ready') {
         setIframeLoading(false);
+        // 切回标签的滚动位置恢复：页面就绪后滚回记录位置（瞬间定位，不平滑）
+        const pending = pendingScrollRestoreRef.current;
+        if (pending && pending.tabId === activeBrowserTabId && pending.y > 0) {
+          pendingScrollRestoreRef.current = null;
+          window.setTimeout(() => void sendBrowserCmd('scroll', { to: 'y', y: pending.y, instant: true }), 250);
+        }
       } else if (payload.type === 'one-ai-browser-meta') {
         const title = typeof payload.title === 'string' ? payload.title.trim().slice(0, 80) : '';
         const navUrl = typeof payload.url === 'string' && /^https?:\/\//i.test(payload.url) ? payload.url : '';
         const isReaderFallback = payload.mode === 'reader-fallback';
+        if (typeof payload.scrollY === 'number' && Number.isFinite(payload.scrollY)) {
+          tabScrollRef.current.set(activeBrowserTabId, Math.max(0, Math.floor(payload.scrollY)));
+        }
         setIframeLoading(false);
         setShowBlankHint(false);
         setBrowserTabs((prev) =>
@@ -2162,6 +2312,18 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   <Star className={`h-3.5 w-3.5 ${isCurrentBookmarked ? 'fill-current' : ''}`} />
                 </button>
               )}
+              {browserUrl && (
+                <button
+                  type="button"
+                  onClick={toggleLaterCurrent}
+                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded cursor-pointer ${
+                    isCurrentLater ? 'text-sky-500' : 'text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]'
+                  }`}
+                  title={isCurrentLater ? (isZh ? '从稍后读移除' : 'Remove from Read Later') : (isZh ? '稍后读' : 'Read Later')}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                </button>
+              )}
             </form>
 
             <button
@@ -2220,7 +2382,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => updateActiveTab({ uaMode: activeBrowserTab?.uaMode === 'mobile' ? 'desktop' : 'mobile' })}
+                  onClick={() => updateActiveTab({ uaMode: activeBrowserTab?.uaMode === 'mobile' ? 'desktop' : 'mobile', uaPinned: true })}
                   className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
                     activeBrowserTab?.uaMode === 'mobile'
                       ? 'bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]'
@@ -2252,6 +2414,16 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     <ZoomIn className="h-3 w-3" />
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSavePageToLibrary()}
+                  disabled={savingToLibrary}
+                  className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium text-[var(--color-one-text-muted)] transition-colors hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] disabled:opacity-50 cursor-pointer"
+                  title={isZh ? '把本页正文存到图书馆，之后可检索提问' : 'Save this page to Library'}
+                >
+                  {savingToLibrary ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                  <span>{isZh ? '存到图书馆' : 'Save to Library'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2791,7 +2963,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     key={`${browserUrl}_${activeBrowserTab?.uaMode || 'desktop'}_${activeBrowserTab?.viewMode || 'live'}_${iframeReloadKey}`}
                     title={browserUrl}
                     src={apiUrl(
-                      `/api/browser/page?url=${encodeURIComponent(browserUrl)}&ua=${activeBrowserTab?.uaMode || 'desktop'}${activeBrowserTab?.viewMode === 'reader' ? '&mode=reader' : ''}${activeBrowserTab?.private && activeBrowserTab?.privId ? `&priv=${encodeURIComponent(activeBrowserTab.privId)}` : ''}`
+                      `/api/browser/page?url=${encodeURIComponent(browserUrl)}${activeBrowserTab?.uaPinned || activeBrowserTab?.uaMode === 'mobile' ? `&ua=${activeBrowserTab?.uaMode || 'desktop'}` : ''}${activeBrowserTab?.viewMode === 'reader' ? '&mode=reader' : ''}${activeBrowserTab?.private && activeBrowserTab?.privId ? `&priv=${encodeURIComponent(activeBrowserTab.privId)}` : ''}`
                     )}
                     className="h-full w-full bg-white"
                     style={
@@ -2816,6 +2988,22 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     }}
                   />
                 </div>
+                {/* 移动手势感应条：左边缘右滑后退 / 右边缘左滑前进 / 顶部下拉刷新 */}
+                <div
+                  className="absolute inset-y-0 left-0 z-10 w-5 touch-none"
+                  onTouchStart={onGestureTouchStart('left')}
+                  onTouchEnd={onGestureTouchEnd}
+                />
+                <div
+                  className="absolute inset-y-0 right-0 z-10 w-5 touch-none"
+                  onTouchStart={onGestureTouchStart('right')}
+                  onTouchEnd={onGestureTouchEnd}
+                />
+                <div
+                  className="absolute inset-x-5 top-0 z-10 h-5 touch-none"
+                  onTouchStart={onGestureTouchStart('top')}
+                  onTouchEnd={onGestureTouchEnd}
+                />
                 {iframeLoading && (
                   <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/90 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
                     <WorkingDots className="text-[#0284c7]" />
@@ -2846,7 +3034,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          updateActiveTab({ uaMode: activeBrowserTab?.uaMode === 'mobile' ? 'desktop' : 'mobile' });
+                          updateActiveTab({ uaMode: activeBrowserTab?.uaMode === 'mobile' ? 'desktop' : 'mobile', uaPinned: true });
                           setShowBlankHint(false);
                         }}
                         className="rounded-lg border border-[var(--color-one-border)] px-2.5 py-1 font-medium cursor-pointer"
@@ -2992,14 +3180,14 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 </div>
 
                 {/* Saved Bookmarks */}
-                {bookmarks.length > 0 && (
+                {bookmarks.some((b) => b.kind !== 'later') && (
                   <div>
                     <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-one-text-muted)]">
                       <Star className="h-3.5 w-3.5 text-amber-500" />
                       <span>{isZh ? '我的收藏' : 'Bookmarks'}</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {bookmarks.map((bm) => (
+                      {bookmarks.filter((b) => b.kind !== 'later').map((bm) => (
                         <div
                           key={bm.url}
                           className="inline-flex max-w-[190px] items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1 text-xs"
@@ -3015,7 +3203,46 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                             type="button"
                             onClick={() => {
                               setBookmarks((prev) => {
-                                const next = prev.filter((x) => x.url !== bm.url);
+                                const next = prev.filter((x) => !(x.url === bm.url && x.kind !== 'later'));
+                                try { localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+                                return next;
+                              });
+                            }}
+                            className="text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Read Later */}
+                {bookmarks.some((b) => b.kind === 'later') && (
+                  <div>
+                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-one-text-muted)]">
+                      <Clock className="h-3.5 w-3.5 text-sky-500" />
+                      <span>{isZh ? '稍后读' : 'Read Later'}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {bookmarks.filter((b) => b.kind === 'later').map((bm) => (
+                        <div
+                          key={bm.url}
+                          className="inline-flex max-w-[190px] items-center gap-1 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onNavigateBrowser(bm.url)}
+                            className="truncate text-left font-medium text-[var(--color-one-text)] hover:text-[var(--color-one-accent)] cursor-pointer"
+                          >
+                            {bm.title}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBookmarks((prev) => {
+                                const next = prev.filter((x) => !(x.url === bm.url && x.kind === 'later'));
                                 try { localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(next)); } catch {}
                                 return next;
                               });

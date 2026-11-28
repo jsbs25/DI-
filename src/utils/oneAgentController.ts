@@ -706,6 +706,44 @@ async function executeGeminiToolCallInner(
         case 'submit':
           cmd = { action: 'submit', index };
           break;
+        case 'scroll_to':
+          cmd = { action: 'scrollTo', text, selector: typeof args.selector === 'string' ? args.selector : undefined };
+          break;
+        case 'select_option': {
+          const optionText = typeof args.optionText === 'string' ? args.optionText.trim() : '';
+          if (!optionText) return { ok: false, summary: isZh ? '没说要选哪个选项' : 'No option given', response: { ok: false, action } };
+          cmd = { action: 'selectOption', index, optionText };
+          break;
+        }
+        case 'toggle_check':
+          cmd = { action: 'toggleCheck', label, name: label, text, index };
+          break;
+        case 'press_key': {
+          const key = typeof args.key === 'string' ? args.key.trim() : '';
+          if (!key) return { ok: false, summary: isZh ? '没说要按哪个键' : 'No key given', response: { ok: false, action } };
+          cmd = { action: 'pressKey', key };
+          break;
+        }
+        case 'wait_for': {
+          const selector = typeof args.selector === 'string' ? args.selector : '';
+          if (!text && !selector) return { ok: false, summary: isZh ? '没说要等什么出现' : 'Nothing to wait for', response: { ok: false, action } };
+          const waitMs = typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) ? Math.min(15000, Math.max(500, Math.floor(args.timeoutMs))) : 8000;
+          cmd = { action: 'waitFor', text, selector: selector || undefined, timeoutMs: waitMs };
+          timeoutMs = waitMs + 2000;
+          break;
+        }
+        case 'hover':
+          cmd = { action: 'hover', text, index, kind: index !== undefined ? 'button' : undefined };
+          timeoutMs = 8000;
+          break;
+        case 'get_media':
+          cmd = { action: 'getMedia' };
+          timeoutMs = 9000;
+          break;
+        case 'save_page':
+          cmd = { action: 'savePage' };
+          timeoutMs = 9000;
+          break;
         case 'zoom_in':
         case 'zoom_out':
         case 'reader':
@@ -717,10 +755,16 @@ async function executeGeminiToolCallInner(
           return { ok: false, summary: isZh ? '这个浏览器动作我还不会' : 'Unsupported browser action', response: { ok: false, action } };
       }
       const ack = await dispatchBrowserControl('eo-browser-cmd', cmd, timeoutMs);
+      // save_page 的整页 HTML 只供父层落库，不回给模型全文（避免撑爆上下文）
+      let pageState = ack.state;
+      if (action === 'save_page' && pageState && typeof pageState === 'object') {
+        const { html: _html, ...rest } = pageState as Record<string, unknown>;
+        pageState = { ...rest, textLength: typeof rest.text === 'string' ? rest.text.length : 0 };
+      }
       return {
         ok: ack.ok,
         summary: ack.note || (ack.ok ? (isZh ? '浏览器已操控' : 'Browser controlled') : isZh ? '浏览器没接住' : 'Browser control failed'),
-        response: { ok: ack.ok, action, note: ack.note, page: ack.state },
+        response: { ok: ack.ok, action, note: ack.note, page: pageState },
       };
     }
 
