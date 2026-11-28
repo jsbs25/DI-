@@ -122,6 +122,7 @@ interface TranscriptEntry {
   emotion?: CompanionEmotion;
   interrupted?: boolean;
   movies?: import('../../types/index.ts').MovieCardItem[];
+  images?: string[];
 }
 
 export interface HolographicAICompanionProps {
@@ -1316,7 +1317,10 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             const fb = await executeGeminiToolCall(tc.name, tc.args || {}, controlHandlersRef.current);
             if (fb.summary) {
               actionSummaries.push(fb.summary);
-              appendEntry('action', fb.summary, fb.movies?.length ? { movies: fb.movies } : undefined);
+              appendEntry('action', fb.summary, {
+                ...(fb.movies?.length ? { movies: fb.movies } : {}),
+                ...(fb.imageUrl ? { images: [fb.imageUrl] } : {}),
+              });
             }
           }
         }
@@ -2007,12 +2011,22 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           }
           const fb = await executeGeminiToolCall(call.name, call.args || {}, controlHandlersRef.current);
           if (fb.summary) {
-            appendEntry('action', fb.summary, fb.movies?.length ? { movies: fb.movies } : undefined);
+            appendEntry('action', fb.summary, {
+              ...(fb.movies?.length ? { movies: fb.movies } : {}),
+              ...(fb.imageUrl ? { images: [fb.imageUrl] } : {}),
+            });
           }
+          // 生图：图真渲染进对话记录后才回执 imageDisplayedInChat，没图一律 ok:false
+          const response =
+            call.name === 'generate_image'
+              ? fb.imageUrl
+                ? { ...fb.response, imageDisplayedInChat: true }
+                : { ...fb.response, ok: false, imageDisplayedInChat: false }
+              : fb.response;
           responses.push({
             id: call.id,
             name: call.name,
-            response: fb.response,
+            response,
           });
         }
         if (ws.readyState === WebSocket.OPEN) {
@@ -3585,6 +3599,19 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                         <Zap className="h-3 w-3 shrink-0" />
                         <span>{item.text}</span>
                       </div>
+                      {item.images && item.images.length > 0 && (
+                        <div className="flex gap-2 overflow-x-auto pb-1 pl-1">
+                          {item.images.map((src, i) => (
+                            <img
+                              key={`${item.id}-img-${i}`}
+                              src={src}
+                              alt=""
+                              loading="lazy"
+                              className="max-h-64 w-auto shrink-0 rounded-xl border border-white/15 object-contain"
+                            />
+                          ))}
+                        </div>
+                      )}
                       {item.movies && item.movies.length > 0 && (
                         <div className="flex gap-2 overflow-x-auto pb-1 pl-1">
                           {item.movies.map((m) => (

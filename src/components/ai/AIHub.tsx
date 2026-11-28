@@ -1699,7 +1699,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             // AI 却以为做完了。现在走与悬浮伙伴相同的执行器，没做成回真结果。
             try {
               const fb = await executeGeminiToolCall(call.name, args as Record<string, unknown>, controlHandlersRef.current);
-              responses.push({ id: call.id, name: call.name, response: fb.response });
+              // 语音生图：图必须真渲染进本页聊天消息后才回执 imageDisplayedInChat，
+              // 否则 AI 会在图还没出现时就说「图片已经生成好啦」。
+              let response = fb.response;
+              if (fb.imageUrl) {
+                setMessages((prev) => [
+                  ...prev,
+                  {
+                    id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    role: 'assistant' as const,
+                    content: fb.summary,
+                    timestamp: new Date().toISOString(),
+                    images: [fb.imageUrl as string],
+                  },
+                ]);
+                response = { ...fb.response, imageDisplayedInChat: true };
+              } else if (call.name === 'generate_image') {
+                response = { ...fb.response, ok: false, imageDisplayedInChat: false };
+              }
+              responses.push({ id: call.id, name: call.name, response });
             } catch {
               responses.push({ id: call.id, name: call.name, response: { ok: false, error: 'tool execution failed in AI Hub' } });
             }

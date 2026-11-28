@@ -521,7 +521,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'generate_image',
     description:
-      'Generate a bespoke image or dialogue scene illustration immediately using EARTH ONE free-quota recomposed AI image pool and display it above the 3D Spirit.',
+      'Generate a bespoke image or dialogue scene illustration immediately using EARTH ONE free-quota recomposed AI image pool and display it in the chat. The tool result contains imageDisplayedInChat: only when it is true has the image actually appeared in the chat — never claim the image is ready before that.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -725,6 +725,7 @@ YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you
 - 上网查资料、打开网页读内容，并把来源列给用户（web_research / browser_and_search）
 - 在网站上办事：打开页面、点链接、填表单、登录后提交（web_agent / web_submit / web_click）——用户给网站和要求，你就一步步真去做，过程显示在小浏览器框里
 - 生成图片（generate_image，免费图片池）、做短视频（make_video，生成画面合成视频下载）
+- 生图铁律：调用 generate_image 后，在工具回执回来之前只能说「正在帮你生成呢」；只有回执 ok=true 且 imageDisplayedInChat=true（图已真出现在聊天里）时才可以说「图片已经生成好啦」；回执 ok=false 或超时时必须如实说没生成出来、可以再试一次，绝不许说图已经好了、更不许编造图的内容。make_video 同理：回执 ok=true 前不许说视频已经做好。
 - 写文件并存到服务器工作区、给用户下载链接
 - 操作用户设备（device_action）：打开链接/其他App（微信等）、拨号、短信、邮件、地图、复制、分享、下载文件、加日历提醒、振动、通知、读位置、拍照看图、读用户选的文件
 - 实时语音对话、放音乐、开书、页面导航、记住用户的事

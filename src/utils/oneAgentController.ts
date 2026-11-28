@@ -104,6 +104,8 @@ export interface ExecutedToolFeedback {
   summary: string;
   response: Record<string, unknown>;
   movies?: import('../types/index.ts').MovieCardItem[];
+  /** generate_image 真生成成功时的图片地址，调用方必须把图渲染进当前聊天界面后才可回执 imageDisplayedInChat */
+  imageUrl?: string;
 }
 
 const RANDOM_DOCUMENTARY_TOPICS = [
@@ -888,13 +890,16 @@ export async function executeGeminiToolCall(
       const style = typeof args.style === 'string' ? args.style : undefined;
       try {
         const img = await generateFreePoolImage(prompt, { aspectRatio, style, mode: 'standalone' });
-        if (img) {
+        if (img?.imageUrl) {
           return {
             ok: true,
             summary: isZh
               ? `已为你生成图片：${img.captionZh || '画面'}`
               : `Generated artwork: "${img.captionZh || 'Artwork'}"`,
-            response: { ok: true, captionZh: img.captionZh },
+            // imageDisplayedInChat 由调用方在把图真渲染进当前聊天界面后补上；
+            // 这里只证明图已生成，AI 在拿到 imageDisplayedInChat=true 前不许说「已经生成好啦」。
+            response: { ok: true, captionZh: img.captionZh, imageUrl: img.imageUrl },
+            imageUrl: img.imageUrl,
           };
         }
       } catch {

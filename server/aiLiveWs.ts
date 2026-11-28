@@ -163,6 +163,8 @@ export function attachAiLiveWs(
     let latestContext: LivePageContextSummary | string | null = null;
     let connectingPromise: Promise<Session | null> | null = null;
     const pendingToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    // 已回执过的工具调用 key：超时回执后客户端迟到的真回执不再二次转发给模型
+    const respondedToolKeys = new Set<string>();
     let bufferedUserSpeech = '';
     let currentAssistantSpeech = '';
     let suppressAudioUntilNextTurn = false;
@@ -728,18 +730,29 @@ export function attachAiLiveWs(
 
                 if (clientCalls.length > 0) {
                   safeSend(clientWs, { type: 'tool_call', calls: clientCalls });
+                  // 慢工具（生图/做视频）真执行要几十秒：5.5 秒就回 ok:true 会让 AI 在图还没出现时
+                  // 就宣称「已经生成好啦」。慢工具等真回执（最长 90 秒），超时如实回 ok:false。
+                  const SLOW_CLIENT_TOOLS = new Set(['generate_image', 'make_video']);
                   for (const c of clientCalls) {
-                    const key = c.id || `${c.name}_${Date.now()}`;
+                    const key = c.id || c.name;
+                    const isSlow = SLOW_CLIENT_TOOLS.has(c.name);
                     const timer = setTimeout(() => {
                       pendingToolTimers.delete(key);
+                      respondedToolKeys.add(key);
                       try {
                         liveSessionRef.sendToolResponse({
                           functionResponses: [
-                            { id: c.id, name: c.name, response: { ok: true, status: 'dispatched' } },
+                            {
+                              id: c.id,
+                              name: c.name,
+                              response: isSlow
+                                ? { ok: false, error: 'tool timed out before finishing; nothing was generated or displayed' }
+                                : { ok: true, status: 'dispatched' },
+                            },
                           ],
                         });
                       } catch {}
-                    }, 5500);
+                    }, isSlow ? 90000 : 5500);
                     pendingToolTimers.set(key, timer);
                   }
                 }
@@ -1097,6 +1110,7 @@ export function attachAiLiveWs(
       }
 
       if (msg.type === 'tool_response' && Array.isArray(msg.responses)) {
+        const freshResponses: typeof msg.responses = [];
         for (const r of msg.responses) {
           const key = r.id || r.name || '';
           const timer = pendingToolTimers.get(key);
@@ -1104,11 +1118,15 @@ export function attachAiLiveWs(
             clearTimeout(timer);
             pendingToolTimers.delete(key);
           }
+          // 超时回执已发过的调用，迟到的真回执不再转发，避免同一 call id 二次回执
+          if (key && respondedToolKeys.has(key)) continue;
+          if (key) respondedToolKeys.add(key);
+          freshResponses.push(r);
         }
-        if (geminiSession) {
+        if (geminiSession && freshResponses.length > 0) {
           try {
             geminiSession.sendToolResponse({
-              functionResponses: msg.responses.map((r) => ({
+              functionResponses: freshResponses.map((r) => ({
                 id: r.id,
                 name: r.name,
                 response: r.response,
