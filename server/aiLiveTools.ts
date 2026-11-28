@@ -558,6 +558,7 @@ export interface LivePageContextSummary {
   isAuthenticated?: boolean;
   userName?: string;
   userCity?: string;
+  memberNumber?: string;
   music?: {
     isPlaying: boolean;
     title?: string;
@@ -572,15 +573,55 @@ export interface LivePageContextSummary {
   inferredGoal?: string;
 }
 
+const TAB_LABELS: Record<string, string> = {
+  aihub: 'AI 中心 (AI Center)',
+  globe: '庭院主页 (Home)',
+  venus: '音乐空间 (Music)',
+  library: '燃灯书库 (Library)',
+  'arabic-learning': '语言中心 (Language Center)',
+  chat: '通讯中心 (Messenger)',
+  video: '视频中心 (Video)',
+  saturn: '视频中心 (Video)',
+  login: '登录/解锁页 (Login)',
+  auth: '登录/解锁页 (Login)',
+};
+
+/**
+ * 用服务端登录会话给客户端页面上下文补真值：已登录就强制 isAuthenticated=true
+ * 并带上成员编号，避免客户端漏传字段时模型误判用户还在登录界面。
+ * 只补身份，不改页面本身（页面以客户端上报为准）。
+ */
+export function withAuthPageContext(
+  ctx: LivePageContextSummary | string | null | undefined,
+  authUser?: { displayName?: string; username?: string; name?: string; memberNumber?: string; earthId?: string } | null
+): LivePageContextSummary | string | null | undefined {
+  if (!ctx || typeof ctx === 'string' || !authUser) return ctx;
+  const memberNumber = String((authUser as any).memberNumber || (authUser as any).earthId || '').trim();
+  return {
+    ...ctx,
+    isAuthenticated: true,
+    userName: ctx.userName || authUser.displayName || authUser.username || authUser.name || undefined,
+    memberNumber: ctx.memberNumber || memberNumber || undefined,
+  };
+}
+
 export function formatPageContextForModel(ctx?: LivePageContextSummary | string | null): string {
   if (!ctx) return 'Page context: unknown.';
   if (typeof ctx === 'string') return ctx;
+  const tab = String(ctx.currentTab || 'globe').trim() || 'globe';
+  const tabLabel = TAB_LABELS[tab] || tab;
+  const isLoginTab = tab === 'login' || tab === 'auth';
   const parts: string[] = [
-    `Current Space/Tab: ${ctx.currentTab || 'globe'}`,
+    `Current Space/Tab: ${tabLabel}`,
     `Theme: ${ctx.theme || 'light'}, Language: ${ctx.lang || 'zh'}`,
     ctx.isAuthenticated
-      ? `Signed-in User: ${ctx.userName || 'Member'}${ctx.userCity ? ` (${ctx.userCity})` : ''}`
-      : 'User is currently on the Login / Sign-up screen (not signed in yet).',
+      ? `Signed-in User: ${ctx.userName || 'Member'}${ctx.memberNumber ? ` (member ${ctx.memberNumber})` : ''}${ctx.userCity ? ` (${ctx.userCity})` : ''}`
+      : isLoginTab
+        ? 'User is currently on the Login / Sign-up screen (not signed in yet).'
+        : ctx.isAuthenticated === false
+          ? 'User is browsing without a signed-in account on this page (not on the login screen).'
+          : 'Signed-in status was not reported by the client for this page.',
+    'The user is on the Current Space above right now. If asked which screen/interface they are on, answer with exactly that space — never claim they are on the login screen unless the Current Space is the login page.',
   ];
   if (ctx.music?.title) {
     parts.push(
