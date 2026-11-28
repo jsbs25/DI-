@@ -35,6 +35,8 @@ import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
+import { useCompanionLife } from './companionLife.ts';
+import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
 import { executeGeminiToolCall, type WebsiteControlHandlers } from '../../utils/oneAgentController.ts';
 import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
@@ -303,6 +305,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   };
   const hubCompanionEdition = getCompanionEdition(memberNumber, isBoss)
     ?? getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })());
+  // 十套衣服自动轮换（用户定版 2026-11-26，每天换一套、雨天冷天自动对应）：
+  // 与悬浮伙伴同一套生活系统，AI 中心大头像也要真换，不能只穿基准套。
+  const hubAgentSnap = useAgentUiState();
+  const hubLife = useCompanionLife(hubCompanionEdition, hubAgentSnap.liveWeather ?? null);
   const isZh = lang === 'zh';
 
   const [sessionId, setSessionId] = useState<string>(() => {
@@ -390,6 +396,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [browserSearching, setBrowserSearching] = useState(false);
   const [browserSearchQuery, setBrowserSearchQuery] = useState('');
   const [workPanel, setWorkPanel] = useState<WorkspaceActivityPanel | null>(null);
+  // 伙伴不能一直睡觉：用户在 AI 中心需要它时（开语音/说话/听/加载/干活）必须醒着，
+  // 被叫醒时穿当日轮换套，不用睡觉图（与悬浮伙伴同规则）。
+  const hubCompanionNeeded = liveVoiceActive || isSpeaking || isListening || isLoading || Boolean(workPanel && !workPanel.done);
+  const hubEffectiveActivity = hubLife.activity === 'sleep' && hubCompanionNeeded ? 'study' : hubLife.activity;
+  const hubEffectiveOutfitKey = hubEffectiveActivity !== hubLife.activity
+    ? (hubLife.isBaseOutfit ? 'base' : 'daily')
+    : hubLife.outfitKey;
+  const hubEffectiveAvatarSrc = hubEffectiveActivity !== hubLife.activity
+    ? hubLife.dailyAvatarSrc
+    : hubLife.avatarSrc;
   // 聊天流里的小浏览器小框：AI 干活时在聊天里能看见它在干什么，点一下才展开完整界面
   const [browserActivity, setBrowserActivity] = useState<{
     kind: string;
@@ -2559,6 +2575,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 <CompanionAvatar
                   edition={hubCompanionEdition}
                   size={104}
+                  srcOverride={hubEffectiveAvatarSrc}
+                  outfitKey={hubEffectiveOutfitKey}
+                  activity={hubEffectiveActivity}
                   phase={
                     isSpeaking || livePhase === 'speaking'
                       ? 'speaking'
