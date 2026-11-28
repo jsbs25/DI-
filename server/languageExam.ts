@@ -286,7 +286,8 @@ async function generateWithAi(level: ExamLevel): Promise<ExamQuestion[] | null> 
   try {
     const result = await Promise.race([
       aiGateway.generateContent(aiGateway.getChatModelId(), prompt, '你是 ONE AI 的出题模块，只输出 JSON。', undefined, undefined, undefined, { mode: 'language-exam' }),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 45000)),
+      // AI 出题最多等 20 秒，超时立即降级内置题库，不让用户无限转圈
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 20000)),
     ]);
     if (!result?.success || !result.content) return null;
     const match = String(result.content).match(/\{[\s\S]*\}/);

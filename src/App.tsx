@@ -1055,7 +1055,7 @@ export default function App() {
           onIncomingAlert={handleIncomingAlert}
           onUnreadSummaryChange={setUnreadSummary}
         />
-        {currentTab === 'aihub' && <div className="h-full w-full max-w-full bg-[#ffffff] text-[#111827]"><AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} /></div>}
+        {currentTab === 'aihub' && <div className="h-full w-full max-w-full bg-[#ffffff] text-[#111827]"><AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} /></div>}
         <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}>
           <div className="min-h-[100dvh] w-full max-w-full pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
             <DigitalLibrary

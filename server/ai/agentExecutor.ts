@@ -130,6 +130,8 @@ export interface AgentRunResult {
   researchSources: Array<{ title: string; url: string }>;
   movieResults: Array<Record<string, unknown>>;
   createdFile?: { name: string; downloadUrl: string };
+  /** 生图工具产出的图片（前端在聊天里直接显示；旧客户端忽略） */
+  generatedImages?: Array<{ url: string; fileName?: string }>;
   stoppedReason: AgentStopReason;
   confirmRequest?: { tool: string; summary: string; confirmToken: string };
   plan: TaskPlan | null;
@@ -244,7 +246,6 @@ function composeHonestClose(params: {
   modelText?: string;
 }): string {
   const { steps, reason, plan, modelText } = params;
-  if (modelText && modelText.trim()) return modelText.trim();
   const doneList = steps
     .map((s) => `${toolLabel(s.tool)}${s.ok ? '已完成' : '没成功'}`)
     .join('、');
@@ -263,6 +264,14 @@ function composeHonestClose(params: {
     cancelled: '这个任务已经取消了',
     persona_strike: '我还在罢工闹脾气，这轮先不干了',
   };
+  if (modelText && modelText.trim()) {
+    const t = modelText.trim();
+    // 中断/熔断/额度等非正常收尾：模型文本后必须补诚实收尾，不能没头没尾
+    if (reason === 'completed' || reason === 'cancelled') return t;
+    if (!reasonText[reason]) return t;
+    const tail = remaining.length > 0 ? `还差：${remaining.join('、')}，你说一声我接着做。` : '剩下的还没做完，你说一声我接着做。';
+    return `${t}\n（${reasonText[reason]}。${tail}）`;
+  }
   const parts: string[] = [];
   if (doneList) parts.push(`我先做到这里：${doneList}。`);
   if (reasonText[reason]) parts.push(`${reasonText[reason]}。`);
@@ -422,6 +431,7 @@ async function runAgentTaskInner(
   const researchSources: Array<{ title: string; url: string }> = [];
   const movieResults: Array<Record<string, unknown>> = [];
   let createdFile: { name: string; downloadUrl: string } | undefined;
+  const generatedImages: Array<{ url: string; fileName?: string }> = [];
   let totalTokens = 0;
   let quotaSpent = existingTask ? existingTask.budgetUsed : 0;
   let plan: TaskPlan | null = (existingTask?.plan as TaskPlan | null) || null;
@@ -599,6 +609,20 @@ async function runAgentTaskInner(
     }
     if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
+    }
+    // 生图：图片必须带回聊天界面显示，不能只存文件就当完成
+    if ((toolName === 'generate_image_file' || toolName === 'set_companion_avatar') && ok) {
+      const url =
+        (typeof result.downloadUrl === 'string' && result.downloadUrl) ||
+        (typeof result.avatarUrl === 'string' && result.avatarUrl) ||
+        (typeof result.imageUrl === 'string' && result.imageUrl) ||
+        '';
+      if (url) {
+        generatedImages.push({ url, fileName: typeof result.fileName === 'string' ? result.fileName : undefined });
+        if (typeof result.downloadUrl === 'string') {
+          createdFile = { name: String(result.fileName || 'ONE-AI.png'), downloadUrl: result.downloadUrl };
+        }
+      }
     }
   };
 
@@ -913,6 +937,7 @@ async function runAgentTaskInner(
         researchSources,
         movieResults,
         createdFile,
+        generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'confirm_required',
         confirmRequest: { tool: pending.actionType, summary, confirmToken: pending.confirmToken },
         plan,
@@ -934,6 +959,7 @@ async function runAgentTaskInner(
         researchSources,
         movieResults,
         createdFile,
+        generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'cancelled',
         plan,
         totalTokens,
@@ -997,6 +1023,7 @@ async function runAgentTaskInner(
             researchSources,
             movieResults,
             createdFile,
+            generatedImages: generatedImages.length ? [...generatedImages] : undefined,
             stoppedReason: 'persona_strike',
             plan,
             totalTokens,
@@ -1054,6 +1081,7 @@ async function runAgentTaskInner(
           researchSources,
           movieResults,
           createdFile,
+          generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'aborted',
           plan,
           totalTokens,
@@ -1085,6 +1113,11 @@ async function runAgentTaskInner(
   let lastDecisionEndpointId: string | null = null;
   // 里程碑⑤ 层2：双答裁判结果（深度纯答题任务才有）
   let dualMeta: DualAnswerResult | null = null;
+  // 零工具拦截：明确动作请求（放音乐/画图/查资料/记住/建文件/分步任务）却没调工具就回答时，
+  // 强制再决策一次并把"先调工具"写进步骤摘要，避免模型只动嘴不执行
+  let nudgedNoTool = 0;
+  const ACTION_REQUEST_RE =
+    /((放|播放|来一首|听).{0,8}(歌|音乐))|(画.{0,10}(图|画))|(生成.{0,6}(图|图片))|(查一下|查查|搜一下|帮我查|查.{0,6}天气)|(记住|记下来)|(存.{0,4}(文件|下来)|建.{0,4}文件)|(分.{0,4}步|先.{1,20}再.{1,20}(最后|然后))/;
   const startStepNo = steps.length + 1;
 
   for (let stepNo = startStepNo; stepNo < startStepNo + maxSteps; stepNo += 1) {
@@ -1111,7 +1144,12 @@ async function runAgentTaskInner(
         systemPrompt: input.systemPrompt,
         history: input.history,
         userPrompt: input.prompt,
-        stepSummaries: steps.map(buildStepSummary),
+        stepSummaries: [
+          ...steps.map(buildStepSummary),
+          ...(nudgedNoTool > 0
+            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行，请先调用对应工具（放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、记住用 recall_or_save_memory），拿到真实结果后再回答，绝不能没执行就声称已完成。']
+            : []),
+        ],
         planSummary: plan
           ? summarizePlanForPrompt(
               plan,
@@ -1157,6 +1195,7 @@ async function runAgentTaskInner(
           researchSources,
           movieResults,
           createdFile,
+          generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason,
           plan,
           totalTokens,
@@ -1203,6 +1242,19 @@ async function runAgentTaskInner(
     }
 
     if (decision.toolCalls.length === 0) {
+      // 零工具拦截优先：明确动作请求、尚无成功步骤 → 先强制再决策（最多 2 次），
+      // 提醒用完仍不调工具才走下面的拒绝降级/直接回答
+      if (nudgedNoTool < 2 && !steps.some((s) => s.ok) && ACTION_REQUEST_RE.test(input.prompt)) {
+        nudgedNoTool += 1;
+        emit({
+          type: 'agent_step',
+          step: stepNo,
+          status: 'started',
+          label: '正在真正动手执行…',
+        });
+        persistSession('running');
+        continue;
+      }
       // 里程碑④ model_refusal：任务类请求被模型拒绝且还没动手 → 降级回现有链路
       // （返回失败由 server.ts 走正则预取+直答兜底），不把拒绝话术当完成交付
       if (recoveryOn && steps.length === 0 && detectModelRefusal(decision.text, input.prompt)) {
@@ -1220,6 +1272,7 @@ async function runAgentTaskInner(
           researchSources,
           movieResults,
           createdFile,
+          generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'model_error',
           plan,
           totalTokens,
@@ -1435,6 +1488,34 @@ async function runAgentTaskInner(
     }
   }
 
+  // 确定性兜底：模型提醒两次仍不调工具、且本轮没有任何成功步骤时，
+  // 对放音乐/画图这类明确动作由系统直接下发客户端工具（前端收到真执行），
+  // 并把回复换成诚实的"已为你启动"，不让用户只听到嘴上说完成。
+  if (
+    stoppedReason !== 'confirm_required' &&
+    !steps.some((s) => s.ok) &&
+    clientToolCalls.length === 0 &&
+    !input.signal?.aborted
+  ) {
+    const p = input.prompt;
+    const fallbackStepNo = steps.length + 1;
+    if (/((放|播放|来一首|听).{0,8}(歌|音乐))/.test(p)) {
+      const query = /(学习|专注|工作|看书)/.test(p) ? '轻音乐 专注学习 纯音乐' : p.replace(/^(帮我|请)?(放|播放|来一首|听)/, '').trim().slice(0, 40) || '轻音乐';
+      clientToolCalls.push({ name: 'control_music_player', args: { action: 'play_query', query } });
+      steps.push({ step: fallbackStepNo, tool: 'control_music_player', argsSummary: `play_query ${query}`, ok: true, resultSummary: '系统兜底：已下发到设备执行播放' });
+      checks.push({ step: fallbackStepNo, tool: 'control_music_player', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = `已为你启动播放：正在放「${query}」，音乐马上响起来。`;
+    } else if (/(画.{0,10}(图|画))|(生成.{0,6}(图|图片))/.test(p)) {
+      const imgPrompt = p.replace(/^(帮我|请)?(画一张|画个|画|生成一张|生成)/, '').trim().slice(0, 200) || p.slice(0, 200);
+      clientToolCalls.push({ name: 'generate_image', args: { prompt: imgPrompt, aspectRatio: '1:1' } });
+      steps.push({ step: fallbackStepNo, tool: 'generate_image', argsSummary: imgPrompt.slice(0, 40), ok: true, resultSummary: '系统兜底：已下发到设备生成图片' });
+      checks.push({ step: fallbackStepNo, tool: 'generate_image', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
+      verification = summarizeChecks(checks);
+      finalText = '已为你启动画图，图片生成好会直接显示在下面。';
+    }
+  }
+
   const rawReply =
     stoppedReason === 'confirm_required' && confirmRequest
       ? `这一步需要你确认后我才能继续：${confirmRequest.summary}。我先停在这里，你确认了我就接着办。`
@@ -1536,6 +1617,7 @@ async function runAgentTaskInner(
     researchSources,
     movieResults,
     createdFile,
+    generatedImages: generatedImages.length ? [...generatedImages] : undefined,
     stoppedReason,
     confirmRequest,
     plan,

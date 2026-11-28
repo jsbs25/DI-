@@ -141,6 +141,24 @@ export function verifyToolResult(
       return hasNonEmptyString(result.answer)
         ? { pass: true, evidence: '实时知识有实质答案' }
         : { pass: false, evidence: '实时知识答案为空' };
+    case 'generate_image_file':
+    case 'set_companion_avatar': {
+      // 生图必须有真实文件/地址才算完成（按 create_file 同口径做磁盘核对）
+      const fileName = hasNonEmptyString(result.fileName) ? String(result.fileName) : '';
+      const downloadUrl = hasNonEmptyString(result.downloadUrl) ? String(result.downloadUrl) : '';
+      const avatarUrl = hasNonEmptyString(result.avatarUrl) ? String(result.avatarUrl) : '';
+      if (!fileName && !downloadUrl && !avatarUrl) {
+        return { pass: false, evidence: '工具称生图成功但没有文件/图片地址，图片未确认' };
+      }
+      const disk = fileName ? checkCreatedFileOnDisk(fileName, ctx) : null;
+      if (disk && (!disk.exists || disk.size <= 0)) {
+        return { pass: false, evidence: `图片文件 ${fileName} 在工作区不存在或为空` };
+      }
+      return {
+        pass: true,
+        evidence: disk ? `图片 ${fileName} 已存在（${disk.size} 字节）` : `图片 ${fileName || downloadUrl || avatarUrl} 已生成（未做磁盘核对）`,
+      };
+    }
     case 'search_movies': {
       const movies = Array.isArray(result.movies) ? result.movies : [];
       return movies.length > 0
@@ -305,10 +323,30 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   if (!t.trim()) return null;
   const hasPass = (tools: string[]) => checks.some((c) => c.pass && tools.includes(c.tool));
   if (/(已保存|存好了|保存好了|已创建|创建成功|存进.*(工作区|小电脑)|文件.*(已|已经).*(存|保存|创建))/.test(t)) {
-    if (!hasPass(['create_file'])) return '回复声称文件已保存，但没有建文件步骤通过核对';
+    if (!hasPass(['create_file', 'generate_image_file', 'workspace_files', 'set_companion_avatar'])) return '回复声称文件已保存，但没有建文件步骤通过核对';
   }
   if (/(已发送|发送成功|发过去了|已经发了)/.test(t)) {
     if (!hasPass(['send_to_partner', 'messaging_and_calls'])) return '回复声称消息已发送，但没有发送步骤通过核对';
+  }
+  // 音乐：声称已播放/放上了，必须有 control_music_player 步骤通过核对（下发过才算数）
+  if (/(放起来了|放上了|已经.*(放|播放).*(歌|音乐)|正在播放|歌.*已经.*(响|放)|单曲循环.*(设|开)|循环.*已经.*(设|开))/.test(t)) {
+    if (!hasPass(['control_music_player'])) return '回复声称音乐已播放，但没有播放步骤通过核对';
+  }
+  // 生图：声称已画好/已生成图，必须有生图步骤通过核对
+  if (/(画好了|画了一张|已经画|图.*(已|已经).*(画|生成)|已生成.*(图|图片)|图片.*已生成|生成好了)/.test(t)) {
+    if (!hasPass(['generate_image', 'generate_image_file', 'set_companion_avatar'])) return '回复声称图片已生成，但没有生图步骤通过核对';
+  }
+  // 记忆：声称已记住/已存进记忆，必须有记忆步骤通过核对
+  if (/(记住了|记下了|存进.*记忆|写进.*记忆|保存.*记忆|已经记住|记在.*(心里|脑子里|记忆里))/.test(t)) {
+    if (!hasPass(['recall_or_save_memory', 'memory_search', 'memory_manage'])) return '回复声称已记住，但没有记忆步骤通过核对';
+  }
+  // 查资料：声称查到了/已查，必须有查资料步骤通过核对
+  if (/(查到了|已经查|我查了|查阅了|来源如下|查到的(是|结果))/.test(t)) {
+    if (!hasPass(['web_research', 'lookup_live_knowledge', 'github_read'])) return '回复声称已查到资料，但没有查资料步骤通过核对';
+  }
+  // 笼统完成：声称全办完了但一个通过的步骤都没有
+  if (/(办完了|都做完了|全部完成|都搞定了|三件事.*(都|全).*(完|好)|都办好了)/.test(t)) {
+    if (!checks.some((c) => c.pass)) return '回复声称全部办完，但没有任何步骤通过核对';
   }
   return null;
 }
@@ -336,7 +374,7 @@ export function appendUnconfirmedNoteIfNeeded(reply: string, conclusion: VerifyC
   const modelGaps = conclusion.modelCheck && !conclusion.modelCheck.achieved ? conclusion.modelCheck.gaps : [];
   if (failed.length === 0 && modelGaps.length === 0) return text;
   if (/未确认|还没.{0,4}确认|没能确认|未能确认|没查到|没有查到|未查到|还没查到|未完成|没做完/.test(text)) return text;
-  const claimsDone = /(已保存|已发送|已完成|已创建|查到了|保存好了|发送成功|创建成功)/.test(text);
+  const claimsDone = /(已保存|已发送|已完成|已创建|查到了|保存好了|发送成功|创建成功|办完了|都做完了|放上了|放起来了|画好了|画了一张|记住了|记下了|存进.*记忆|写进.*记忆|已经.*(放|播放).*(歌|音乐)|图.*(已|已经).*(画|生成)|已经画)/.test(text);
   if (!claimsDone && failed.length === 0) return text;
   const parts: string[] = [];
   if (failed.length > 0) {

@@ -34,6 +34,8 @@ export interface AIStreamResult {
   /** 里程碑② 自主执行引擎：已执行步骤摘要与待客户端执行的动作（旧服务端不返回，全部可选） */
   agentSteps?: Array<{ step: number; tool: string; ok: boolean }>;
   clientToolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
+  /** 生图工具产出的图片（服务端生成，前端在聊天里显示） */
+  generatedImages?: Array<{ url: string; fileName?: string }>;
   confirmRequest?: { tool: string; summary: string; confirmToken: string };
   /** 里程碑③ 任务持久化：任务 id 与状态（旧服务端不返回，全部可选） */
   taskId?: string;
@@ -88,6 +90,7 @@ export async function readAIStream(
       movieResults: Array.isArray(data.movieResults) ? data.movieResults : undefined,
       agentSteps: Array.isArray(data.agentSteps) ? data.agentSteps : undefined,
       clientToolCalls: Array.isArray(data.clientToolCalls) ? data.clientToolCalls : undefined,
+      generatedImages: Array.isArray(data.generatedImages) ? data.generatedImages : undefined,
       confirmRequest: data.confirmRequest && typeof data.confirmRequest === 'object' ? data.confirmRequest : undefined,
       taskId: typeof data.taskId === 'string' ? data.taskId : undefined,
       taskStatus: typeof data.taskStatus === 'string' ? data.taskStatus : undefined,
@@ -129,6 +132,7 @@ export async function readAIStream(
         movieResults: Array.isArray(chunk.movieResults) ? chunk.movieResults : undefined,
         agentSteps: Array.isArray(chunk.agentSteps) ? chunk.agentSteps : undefined,
         clientToolCalls: Array.isArray(chunk.clientToolCalls) ? chunk.clientToolCalls : undefined,
+        generatedImages: Array.isArray(chunk.generatedImages) ? chunk.generatedImages : undefined,
         confirmRequest: chunk.confirmRequest && typeof chunk.confirmRequest === 'object' ? chunk.confirmRequest : undefined,
         taskId: typeof chunk.taskId === 'string' ? chunk.taskId : undefined,
         taskStatus: typeof chunk.taskStatus === 'string' ? chunk.taskStatus : undefined,
