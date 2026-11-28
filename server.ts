@@ -72,6 +72,7 @@ import {
   getVoiceToolDeclarations,
   buildCompanionSystemInstruction,
   formatPageContextForModel,
+  withAuthPageContext,
   type LivePageContextSummary,
 } from './server/aiLiveTools.ts';
 import { validateToolCallByName } from './server/ai/toolRegistry.ts';
@@ -5317,7 +5318,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       : undefined;
 
   const formattedPageContext = pageContext
-    ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
+    ? formatPageContextForModel(withAuthPageContext(pageContext as LivePageContextSummary | string, authUser as any) as LivePageContextSummary | string)
     : undefined;
 
   // 文字聊天查资料与内置工作台意图识别（小浏览器 + 小电脑）
@@ -6669,7 +6670,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined, extractMemoryToken(req));
   const histArray = normalizeConversationHistory(history);
   const formattedPageContext = pageContext
-    ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
+    ? formatPageContextForModel(withAuthPageContext(pageContext as LivePageContextSummary | string, authUser as any) as LivePageContextSummary | string)
     : undefined;
 
   const companionResearchContext = (await buildTextResearchContext(cleanPrompt)).context;
@@ -7227,7 +7228,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
   const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined, extractMemoryToken(req));
   const histArray = normalizeConversationHistory(history);
   const formattedPageContext = pageContext
-    ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
+    ? formatPageContextForModel(withAuthPageContext(pageContext as LivePageContextSummary | string, authUser as any) as LivePageContextSummary | string)
     : undefined;
 
   const streamResearchContext = (await buildTextResearchContext(cleanPrompt)).context;
