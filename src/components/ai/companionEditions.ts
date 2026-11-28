@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 // 图片以静态文件 /companions/fixed-*.png 提供（prebuild 从 src/assets/companions/fixed-*.b64.txt 自动解码生成），
 // 并由 LivePortraitCanvas 60fps 实时 3D 网格形变 + 肌色眨眼 + 零延迟 512 点 Web Audio Morph Target 口型驱动，
 // 打造如 Meta Muse 般自然鲜活的实时面对面 AI 伴侣体验。
-const png = (name: string) => `/companions/${name}.png`;
+const png = (name: string) => `/companions/${name}.png?v=20261128c`; // 版本号破 CDN/浏览器长缓存，新形象立即生效
 
 export type CompanionGender = 'girl' | 'boy';
 export type MemberCompanionGender = CompanionGender;
@@ -462,6 +462,7 @@ export function getCompanionEdition(
   if (!normalized) return null;
   return COMPANION_EDITIONS.find((e) => e.memberNumber === normalized) || null;
 }
+
 
 export function getMemberCompanionEdition(gender?: MemberCompanionGender | null): CompanionEdition {
   return gender === 'boy' ? FIXED_BOY_COMPANIONS[0] : FIXED_GIRL_COMPANIONS[0];
