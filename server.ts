@@ -232,6 +232,7 @@ import {
   lookupAuthoritativeDictionary,
   registerAuthoritativeDictionaryRoutes,
 } from './server/dictionaryService.ts';
+import { registerLanguageExamRoutes } from './server/languageExam.ts';
 
 dotenv.config();
 
@@ -9508,6 +9509,9 @@ registerNoorIslamicLibraryRoutes(app, store, getSessionUser);
 
 // Mount Authoritative Cambridge/Oxford Bilingual Dictionary & Autocomplete APIs
 registerAuthoritativeDictionaryRoutes(app);
+
+// Mount Language Center real-exam APIs (random papers, grading, score history, wrong-answer book)
+registerLanguageExamRoutes(app, { getSessionUser, verifyMutationOrigin });
 
 // -------------------------------------------------------------
 // 9. WEB CRAWLER & CONTENT INGESTION (CHAPTER 6)

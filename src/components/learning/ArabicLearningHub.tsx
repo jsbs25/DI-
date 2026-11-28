@@ -34,6 +34,7 @@ import { LiveLanguageStudio } from './LiveLanguageStudio.tsx';
 import { SmartSrsFlashcards, getTodaySrsStats } from './SmartSrsFlashcards.tsx';
 import { ShadowingImmersionLab } from './ShadowingImmersionLab.tsx';
 import { RealtimeArabicVoiceTutor } from './RealtimeArabicVoiceTutor.tsx';
+import { LanguageExamCenter } from './LanguageExamCenter.tsx';
 import type { LearningAgentAction } from '../../agent/agentClient.ts';
 
 const STORAGE_KEY = 'earth_one_arabic_learning_v1';
@@ -320,6 +321,7 @@ interface ArabicLearningHubProps {
 
 type MainTab =
   | 'arabic_live'
+  | 'exam'
   | 'dictionary'
   | 'flashcards'
   | 'shadowing'
@@ -543,6 +545,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 icon: Mic,
               },
               {
+                id: 'exam' as const,
+                label: lang === 'zh' ? '真实考试' : 'Exam',
+                icon: GraduationCap,
+              },
+              {
                 id: 'dictionary' as const,
                 label: lang === 'zh' ? '权威词典' : 'Dictionary',
                 icon: BookMarked,
@@ -604,6 +611,9 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
         {/* TAB 0: REAL-TIME GENTLE ARABIC VOICE CONVERSATION & INSTANT CORRECTION */}
         {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} memberNumber={memberNumber} />}
+
+        {/* 真实考试：随机组卷 + 计时 + 成绩单/错题本 */}
+        {mainTab === 'exam' && <LanguageExamCenter lang={lang} memberNumber={memberNumber} />}
 
         {/* TAB 1: AUTHORITATIVE CAMBRIDGE / OXFORD BILINGUAL DICTIONARY */}
         {mainTab === 'dictionary' && <AuthoritativeDictionaryStudio lang={lang} />}
