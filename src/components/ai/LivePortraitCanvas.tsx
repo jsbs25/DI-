@@ -30,6 +30,8 @@ interface LivePortraitCanvasProps {
   phase: string;
   speaking: boolean;
   deskMode: boolean;
+  /** 打字形态：侧身看电脑图 + 手在键盘上自然打字（干活时用，整脸贴片关闭） */
+  typing?: boolean;
   emotion?: string;
   emotionIntensity?: number;
   mouthLevel?: number;
@@ -526,6 +528,8 @@ interface DeformState {
   mouthUpperUp: number; // 0..1
   cheekPuff: number;    // 0..1
   jawDrop: number;      // 0..1
+  typingAmt: number;    // 0..1 打字形态强度（侧身看电脑图，手在键盘上动）
+  typingPhase: number;  // 打字节奏相位（弧度，渲染循环推进）
 }
 
 /**
@@ -731,8 +735,30 @@ function deformNormalizedPoint(
       const dyJaw = (v - (rig.mouth.cy + jawSpan * 0.42)) / jawSpan;
       const dxJaw = (u - rig.mouth.cx) / Math.max(0.08, rig.headRx * 0.94);
       const jawW = Math.exp(-(dxJaw * dxJaw * 1.12 + dyJaw * dyJaw * 0.92)) * lipSepMask;
-      y += jawAmt * (rig.mouthStyle === 'photo' ? 0.056 : 0.044) * jawW;
+      // 卡通款幅度收敛：此前 0.044 会把原嘴线拖到下巴上露出第二道嘴线（用户实测「下巴上叠着」）
+      y += jawAmt * (rig.mouthStyle === 'photo' ? 0.056 : 0.028) * jawW;
     }
+  }
+
+  // 打字手部（用户 2026-11-28 20:57 定版）：干活形态手要在电脑上自然打字，
+  // 两只手在键盘区交替轻按（反相正弦），幅度小、连贯，不拼贴不出重影。
+  // 键盘区坐标按五张侧身看电脑图统一标定（手在画面下部中间）。
+  if (st.typingAmt > 0.01) {
+    const handSigmaX = 0.052;
+    const handSigmaY = 0.040;
+    const ldx = (u - 0.322) / handSigmaX;
+    const ldy = (v - 0.892) / handSigmaY;
+    const rdx = (u - 0.418) / handSigmaX;
+    const rdy = (v - 0.892) / handSigmaY;
+    const wL = Math.exp(-(ldx * ldx + ldy * ldy) * 1.35);
+    const wR = Math.exp(-(rdx * rdx + rdy * rdy) * 1.35);
+    const pressL = 0.5 + 0.5 * Math.sin(st.typingPhase);
+    const pressR = 0.5 + 0.5 * Math.sin(st.typingPhase + Math.PI);
+    y += st.typingAmt * 0.0042 * (pressL * wL + pressR * wR);
+    x += st.typingAmt * 0.0016 * Math.sin(st.typingPhase * 0.5 + 0.7) * (wL + wR);
+    // 前臂/肩部随打字节奏极轻微起伏，整个人连贯（不只手在动）
+    const armW = Math.exp(-(((u - 0.37) / 0.16) ** 2 + ((v - 0.80) / 0.12) ** 2) * 1.2);
+    y += st.typingAmt * 0.0012 * Math.sin(st.typingPhase * 0.5) * armW;
   }
 
   // 3. Living Head Sway & Micro-Nodding (pivoting naturally at neckY so shoulders stay grounded)
@@ -1027,6 +1053,7 @@ function drawPhotorealisticMouth(
   teethWeight: number,
   smile: number,
   pout: number,
+  jawShiftPx: number = 0,
 ) {
   if (open < 0.02 && pout < 0.15) return;
 
@@ -1088,9 +1115,10 @@ function drawPhotorealisticMouth(
   // 1. Soft skin-feathered veil around moving lips so the photo's static closed mouth seam never ghosts inside the aperture
   ctx.save();
   ctx.globalAlpha = activeAlpha * 0.82;
-  const veilCy = (upperMidY + lowerMidY) * 0.48;
+  // 遮罩跟随下颌位移，避免被拖下去的原嘴缝从羽化边缘露出
+  const veilCy = (upperMidY + lowerMidY) * 0.48 + jawShiftPx * 0.3;
   const veilRx = hw * 1.24;
-  const veilRy = Math.max(refOpenUnit * 0.48, apertureH * 0.78 + lipThickLower * 0.95);
+  const veilRy = Math.max(refOpenUnit * 0.48, apertureH * 0.78 + lipThickLower * 0.95) + jawShiftPx * 0.4;
   ctx.translate(0, veilCy);
   ctx.scale(veilRx, veilRy);
   const veilGrad = ctx.createRadialGradient(0, 0, 0.28, 0, 0, 1);
@@ -1241,6 +1269,7 @@ function drawIllustratedMouth(
   pout: number,
   minPatchYCanvas: number | null,
   teethRigOverride?: TeethMeshRig,
+  jawShiftPx: number = 0,
 ) {
   const open = clamp(morph.jawOpen, 0, 1);
   const funnel = clamp(morph.mouthFunnel, 0, 1);
@@ -1268,9 +1297,11 @@ function drawIllustratedMouth(
   const { skin } = colors;
 
   // 1. Clean opaque skin-matched base erase strictly over the static closed mouth line (zero double-mouth ghosting)
+  // 补丁必须跟随网格下颌形变：原嘴线被下颌拖下 jawShiftPx，补丁中心与半径同步下移/扩大，
+  // 否则被拖下去的原嘴线会从补丁羽化边缘露出，在下巴上形成第二道嘴线（用户实测）。
   const patchRx = baseHalfW * (1.46 + stretch * 0.26 + Math.max(0, widthMul - 1) * 0.34);
-  const patchRy = baseHalfH * (1.28 + open * 0.58);
-  let patchCy = open * baseHalfH * 0.14;
+  const patchRy = baseHalfH * (1.28 + open * 0.58) + jawShiftPx * 0.55;
+  let patchCy = open * baseHalfH * 0.14 + jawShiftPx * 0.5;
   if (minPatchYCanvas !== null) {
     const allowedTopLocal = minPatchYCanvas - anchorY;
     const minCy = allowedTopLocal + patchRy;
@@ -1282,7 +1313,7 @@ function drawIllustratedMouth(
   ctx.scale(patchRx, patchRy);
   const skinGrad = ctx.createRadialGradient(0, 0, 0.56, 0, 0, 1);
   skinGrad.addColorStop(0, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 1)`);
-  skinGrad.addColorStop(0.76, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 1)`);
+  skinGrad.addColorStop(0.84, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 1)`);
   skinGrad.addColorStop(1, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0)`);
   ctx.fillStyle = skinGrad;
   ctx.beginPath();
@@ -1296,7 +1327,8 @@ function drawIllustratedMouth(
   const cornerY =
     -smile * baseHalfH * (0.56 - open * 0.16) -
     stretch * baseHalfH * 0.18 +
-    (pucker + pout * 0.55) * baseHalfH * 0.16;
+    (pucker + pout * 0.55) * baseHalfH * 0.16 +
+    jawShiftPx * 0.12;
 
   // Crisp bilabial M/B/P closure OR closed smile/pout state
   if (open < 0.042 || (lipClose > 0.48 && open < 0.09)) {
@@ -1365,7 +1397,8 @@ function drawIllustratedMouth(
     const safeTop = minPatchYCanvas - anchorY + Math.max(1.2, unitScale * 0.004);
     if (upperMidY < safeTop) upperMidY = safeTop;
   }
-  const lowerMidY = openPx * (0.94 + pucker * 0.10 - stretch * 0.08) + Math.max(0, smile) * baseHalfH * 0.10;
+  // 下唇跟随下颌位移一部分，画出来的嘴与被形变拖动的下巴连贯成一个整体
+  const lowerMidY = openPx * (0.94 + pucker * 0.10 - stretch * 0.08) + Math.max(0, smile) * baseHalfH * 0.10 + jawShiftPx * 0.3;
   const apertureH = Math.max(1.6, lowerMidY - upperMidY);
 
   // Roundness shifts Bezier control handles toward circular 'O' on funnel/pucker vs crisp D-shape on AH/EE
@@ -1597,6 +1630,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
   phase,
   speaking,
   deskMode,
+  typing = false,
   emotion = 'calm',
   emotionIntensity = 0.65,
   mouthLevel,
@@ -1622,6 +1656,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     phase,
     speaking,
     deskMode,
+    typing,
     emotion,
     emotionIntensity,
     mouthLevel,
@@ -1641,6 +1676,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     phase,
     speaking,
     deskMode,
+    typing,
     emotion,
     emotionIntensity,
     mouthLevel,
@@ -1729,6 +1765,11 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     // Independent left/right blink + playful 撒娇 wink state machine
     let blinkL = 0;
     let blinkR = 0;
+    // 打字形态状态：强度平滑进出，相位按 ~2.6Hz 推进（带轻微随机变速，像真人打字）
+    let typingAmt = 0;
+    let typingPhase = seedA;
+    let typingSpeedJitter = 1;
+    let nextTypingJitterAt = t0 + 900;
     let blinkPhase: 'open' | 'closing' | 'hold' | 'opening' = 'open';
     let blinkTimer = 0;
     let nextBlinkAt = t0 + 1600 + Math.random() * 2400;
@@ -1950,6 +1991,17 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       curPitchBias = expLerp(curPitchBias, emoTargets.pitchBias + listenEngage * 0.12, dt, 360);
       curGazeBiasY = expLerp(curGazeBiasY, emoTargets.gazeBiasY, dt, 300);
 
+      // 打字形态推进：强度 300ms 平滑进出；节奏 ~2.6Hz 带随机变速；打字时整脸贴片关闭
+      // （侧身图的眼睛/嘴不在正面 rig 坐标上，眨眼/嘴贴片会贴错位），只保留手+头+呼吸连贯动。
+      typingAmt = expLerp(typingAmt, p.typing && !reducedMotion ? 1 : 0, dt, 300);
+      if (typingAmt > 0.001) {
+        if (ts >= nextTypingJitterAt) {
+          typingSpeedJitter = 0.82 + Math.random() * 0.4;
+          nextTypingJitterAt = ts + 700 + Math.random() * 900;
+        }
+        typingPhase += (dt / 1000) * Math.PI * 2 * 2.6 * typingSpeedJitter * typingAmt;
+      }
+
       // 3. Natural Human-Paced Blinking (fast 58ms close -> brief 26ms hold -> smooth 118ms open)
       const useMeshBlink = !blinkLoaded || effectiveBlinkSrc === effectiveNeutralSrc || rig.mouthStyle === 'photo';
       let blinkWeight = 0;
@@ -2001,13 +2053,22 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       }
       blinkL = winkMode === 'right' ? blinkWeight * 0.10 : blinkWeight;
       blinkR = winkMode === 'left' ? blinkWeight * 0.10 : blinkWeight;
+      if (p.typing) { blinkL = 0; blinkR = 0; }
 
-      // 4. Living Eye Gaze Micro-Saccades
-      if (ts >= nextGazeAt) {
+      // 4. Living Eye Gaze Micro-Saccades（整脸连贯：眼神大幅转移时顺势眨眼，像真人）
+      if (p.typing) {
+        // 打字时眼神稳稳落在电脑屏幕方向，不乱飘
+        gazeTargetX = 0.32;
+        gazeTargetY = 0.38;
+        nextGazeAt = ts + 2000;
+      } else if (ts >= nextGazeAt) {
+        const prevGazeX = gazeTargetX;
+        const prevGazeY = gazeTargetY;
         if (p.speaking || p.phase === 'listening') {
-          gazeTargetX = (Math.random() - 0.5) * 0.55;
-          gazeTargetY = (Math.random() - 0.5) * 0.35;
-          nextGazeAt = ts + 1300 + Math.random() * 2200;
+          // 说话/聆听时眼神以看着用户为主，小幅游移（此前游移偏大，像心不在焉）
+          gazeTargetX = (Math.random() - 0.5) * 0.4;
+          gazeTargetY = (Math.random() - 0.5) * 0.28;
+          nextGazeAt = ts + 1400 + Math.random() * 2400;
         } else if (p.phase === 'thinking') {
           gazeTargetX = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.45);
           gazeTargetY = -0.5 - Math.random() * 0.35;
@@ -2017,6 +2078,11 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           gazeTargetX = returnCenter ? 0 : (Math.random() - 0.5) * 1.15;
           gazeTargetY = returnCenter ? 0 : (Math.random() - 0.5) * 0.6;
           nextGazeAt = ts + 1600 + Math.random() * 3000;
+        }
+        // 真人习惯：视线大幅转移时常顺带眨一下眼——眨眼与眼神有序协调，不各动各的
+        const gazeJump = Math.hypot(gazeTargetX - prevGazeX, gazeTargetY - prevGazeY);
+        if (gazeJump > 0.42 && blinkPhase === 'open' && Math.random() < 0.45) {
+          nextBlinkAt = Math.min(nextBlinkAt, ts + 40 + Math.random() * 70);
         }
       }
       curGazeX = expLerp(curGazeX, gazeTargetX, dt, 180);
@@ -2068,8 +2134,10 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         Math.sin(t * 0.22 + seedA) * 0.24 +
         curPitchBias +
         nodImpulse * 0.78 +
+        // 眼神与头连贯：视线上下移动时头跟着微微俯仰，像真人整张脸一起动
+        curGazeY * 0.05 +
         (p.speaking ? -curMouth.openness * 0.2 : 0)
-      ) * motionAmp;
+      ) * motionAmp + typingAmt * 0.16;
 
       const headTx = (Math.sin(t * 0.37 + seedA) * 0.007 + yaw * 0.004) * motionAmp;
       const headTy = (
@@ -2077,7 +2145,9 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         breath * 0.0032 +
         nodImpulse * 0.0088 -
         Math.max(0, curSmile - 0.35) * 0.0065
-      ) * motionAmp;
+      ) * motionAmp
+        // 打字时头随节奏极轻微点头 + 呼吸起伏，和手连贯成一个整体
+        + typingAmt * (Math.sin(typingPhase * 0.5) * 0.0016 + Math.sin(t * 1.7 + seedC) * 0.0012);
 
       const deformState: DeformState = {
         breath,
@@ -2107,6 +2177,8 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         mouthUpperUp: curMorph.mouthUpperUp,
         cheekPuff: curMorph.cheekPuff,
         jawDrop: curMouth.jawDrop,
+        typingAmt,
+        typingPhase,
       };
 
       // 7. Framing Transform
@@ -2192,7 +2264,8 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       }
 
       // Pass B: Eyelid Blink Overlay (blinkImg for mascots OR true 3D skin-matched eyelids for any uploaded photo!)
-      if (!useMeshBlink && blinkImg && blinkLoaded && blinkWeight > 0.01) {
+      // 打字形态（侧身图）整脸贴片关闭：正面 rig 坐标对不上侧脸
+      if (!p.typing && !useMeshBlink && blinkImg && blinkLoaded && blinkWeight > 0.01) {
         const [leU, leV] = deformNormalizedPoint(rig.leftEye.cx, rig.leftEye.cy, rig, deformState);
         const [reU, reV] = deformNormalizedPoint(rig.rightEye.cx, rig.rightEye.cy, rig, deformState);
         const leX = toCanvasX(leU);
@@ -2215,7 +2288,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           Math.min(1, rig.rightEye.cx + 0.12),
         );
         ctx.restore();
-      } else if (useMeshBlink && (blinkL > 0.015 || blinkR > 0.015 || curSquint > 0.36)) {
+      } else if (!p.typing && useMeshBlink && (blinkL > 0.015 || blinkR > 0.015 || curSquint > 0.36)) {
         const [leU, leV] = deformNormalizedPoint(rig.leftEye.cx, rig.leftEye.cy, rig, deformState);
         const [reU, reV] = deformNormalizedPoint(rig.rightEye.cx, rig.rightEye.cy, rig, deformState);
         drawPhotorealisticEyelid(
@@ -2249,7 +2322,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       }
 
       // Pass C: Warm Micro-Expression Cheek Blush & Eye Sparkle
-      if (curBlush > 0.08) {
+      if (!p.typing && curBlush > 0.08) {
         const [lcU, lcV] = deformNormalizedPoint(rig.leftCheek.cx, rig.leftCheek.cy, rig, deformState);
         const [rcU, rcV] = deformNormalizedPoint(rig.rightCheek.cx, rig.rightCheek.cy, rig, deformState);
         const drawBlush = (cx: number, cy: number, r: number) => {
@@ -2297,7 +2370,12 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       }
 
       // Pass D: 100% Real-Time Procedurally Generated Articulated Mouth
+      // 打字形态（侧身图）不贴嘴：正面 rig 坐标对不上侧脸，贴了必错位。
+      if (!p.typing) {
       const [mU, mV] = deformNormalizedPoint(rig.mouth.cx, rig.mouth.cy, rig, deformState);
+      // 下颌位移量：嘴中心下方一点被网格拖动的超出量（px），嘴部补丁据此跟随盖住原嘴线
+      const jawBelowV = deformNormalizedPoint(rig.mouth.cx, rig.mouth.cy + 0.016, rig, deformState)[1];
+      const jawShiftPx = Math.max(0, (jawBelowV - mV - 0.016) * targetH * fScale);
       if (rig.mouthStyle === 'photo') {
         drawPhotorealisticMouth(
           ctx,
@@ -2313,6 +2391,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           curMouth.teeth,
           curSmile,
           curPout,
+          jawShiftPx,
         );
       } else {
         const minPatchYCanvas = rig.patchMinY !== undefined
@@ -2332,7 +2411,9 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           curPout,
           minPatchYCanvas,
           p.teethRig,
+          jawShiftPx,
         );
+      }
       }
 
       raf = window.requestAnimationFrame(renderFrame);
