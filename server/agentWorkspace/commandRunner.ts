@@ -9,7 +9,9 @@
  *   --show-current 只读子命令）、python3 --version
  * - 环境变量只透传 PATH / HOME（指向工作区）/ LANG，绝不透传任何密钥类 env
  * - 超时默认 60s、上限 300s；输出上限 256KB（截断并注明）；cwd 锁定工作区；
- *   进程组 kill（detached + kill(-pid)）
+ *   进程组 kill（detached + kill(-pid)）；node 进程 V8 老生代内存封顶
+ *   （默认 256MB，ONE_AGENT_WORKSPACE_NODE_MEMORY_MB 可调 64–2048，
+ *   npm/npx 经 NODE_OPTIONS 下传）
  * - 并发上限每用户 2；每次执行写审计（agent_workspace_jobs 表：用户、命令、
  *   退出码、耗时、输出摘要哈希）
  *
@@ -71,6 +73,16 @@ export interface WorkspaceJobRecord {
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
 const MIN_TIMEOUT_MS = 1_000;
+const DEFAULT_NODE_MEMORY_MB = 256;
+const MIN_NODE_MEMORY_MB = 64;
+const MAX_NODE_MEMORY_MB = 2048;
+
+/** 工作区 node 进程的 V8 老生代上限（MB）：环境变量可调，钳制在 64–2048。 */
+export function resolveNodeMemoryMb(): number {
+  const raw = Number(process.env.ONE_AGENT_WORKSPACE_NODE_MEMORY_MB);
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_NODE_MEMORY_MB;
+  return Math.min(MAX_NODE_MEMORY_MB, Math.max(MIN_NODE_MEMORY_MB, Math.floor(raw)));
+}
 const MAX_OUTPUT_BYTES = 256 * 1024;
 const MAX_CONCURRENT_PER_USER = 2;
 const TRUNCATION_NOTE = '\n…（ONE AI 提示：输出已截断，超过 256KB 上限）';
@@ -346,6 +358,8 @@ export async function runCommand(
   const wsDir = ensureWorkspace(userId);
 
   // node：脚本路径必须经围栏校验且为工作区内真实文件，spawn 用绝对路径
+  // 内存上限：V8 老生代封顶，防止工作区脚本吃光宿主内存拖垮服务进程
+  const nodeMemoryMb = resolveNodeMemoryMb();
   let spawnArgs = args;
   if (cmd === 'node') {
     const scriptAbs = confinePath(userId, args[0]);
@@ -358,7 +372,7 @@ export async function runCommand(
     if (!st.isFile()) {
       throw new WorkspaceError('INVALID', 'ONE AI 提示：要运行的不是文件。');
     }
-    spawnArgs = [scriptAbs];
+    spawnArgs = [`--max-old-space-size=${nodeMemoryMb}`, scriptAbs];
   }
 
   const running = runningByUser.get(safeUser) || 0;
@@ -384,6 +398,10 @@ export async function runCommand(
     HOME: wsDir,
     LANG: process.env.LANG || 'C.UTF-8',
   };
+  // npm/npx 会再拉起 node 子进程，用 NODE_OPTIONS 把内存上限传下去（值由服务端生成，非用户输入）
+  if (cmd === 'npm' || cmd === 'npx') {
+    childEnv.NODE_OPTIONS = `--max-old-space-size=${nodeMemoryMb}`;
+  }
 
   try {
     const outcome = await new Promise<{

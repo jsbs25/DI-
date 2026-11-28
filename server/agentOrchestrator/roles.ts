@@ -5,9 +5,10 @@
  * 每个子任务仍由现有 runAgentTask（免费模型池）执行，角色通过 systemPrompt
  * 注入专业视角，并用 toolAllowlist 在提示词里限定可用工具范围。
  *
- * 诚实边界：runAgentTask 当前没有工具硬过滤参数，toolAllowlist 是提示词级
- * 约束（模型被明确告知只能用这些工具），不是代码级拦截；高风险工具的
- * 确认门（requiresConfirm）仍由 agentExecutor 统一把守，角色不放权。
+ * 工具子集已是代码级硬过滤（2026-11-28 接续轮次）：runAgentTask 接受
+ * allowedTools——只向模型声明名单内工具，且 executeToolCall 对名单外调用
+ * 直接拦截；提示词里的名单说明保留作模型侧提示。高风险工具的确认门
+ * （requiresConfirm）仍由 agentExecutor 统一把守，角色不放权。
  *
  * 开关：ONE_AGENT_ORCHESTRATOR === '1' 才启用（见 orchestrator.ts）。
  * 定版不动：只自称 ONE AI、中文文案、不记录任何密钥数值。

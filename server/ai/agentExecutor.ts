@@ -181,6 +181,11 @@ export interface AgentRunInput {
   taskId?: string;
   /** 人格状态机（第二阶段）：伙伴 id（开关 ONE_AI_PERSONA_STATE 开时罢工门用；不传则不查状态） */
   personaId?: string;
+  /**
+   * 工具子集硬过滤（编排器角色用）：为数组时只向模型声明名单内工具，
+   * 且 executeToolCall 对名单外调用直接拦截（双保险）；undefined = 不限制。
+   */
+  allowedTools?: string[];
 }
 
 const TOOL_LABELS_ZH: Record<string, string> = {
@@ -425,7 +430,7 @@ async function runAgentTaskInner(
 ): Promise<AgentRunResult> {
   const { taskId, existingTask, resumed, startedAt, maxSteps, deadlineMs, emit } = env;
 
-  const toolDefs = listTextAgentTools(input.memberNumber);
+  const toolDefs = listTextAgentTools(input.memberNumber, input.allowedTools);
   const toolSpecs = toUnifiedToolSpecs(toolDefs);
   const steps: ExecutedStepRecord[] = existingTask ? restoreStepRecords(existingTask) : [];
   const clientToolCalls: AgentClientToolCall[] = [];
@@ -708,6 +713,21 @@ async function runAgentTaskInner(
         label: `这一步需要你确认：${summary}`,
       });
       return { kind: 'confirm_required', confirmToken, summary };
+    }
+
+    // 工具子集硬过滤（编排器角色）：名单外工具一律不执行（模型即使点名也不跑）
+    if (Array.isArray(input.allowedTools) && !input.allowedTools.includes(call.name)) {
+      steps.push({
+        step: stepNo,
+        tool: call.name,
+        argsSummary,
+        ok: false,
+        resultSummary: `工具 ${call.name} 不在本任务允许的工具范围内，已拦截未执行。`,
+        errorCode: 'tool_not_allowed',
+      });
+      emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}不在允许范围内` });
+      persistSession('running');
+      return { kind: 'blocked', ok: false };
     }
 
     // 夫妻专属边界：非 001/002 账号不执行夫妻工具

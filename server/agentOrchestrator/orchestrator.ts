@@ -11,8 +11,8 @@
 * 失败处理：子任务失败不拖垮全程（记录、继续其他、报告注明）；总时限熔断；
 * 子任务数上限默认 6。开关 ONE_AGENT_ORCHESTRATOR==='1' 才启用。
 *
-* 诚实边界：角色是提示词+工具子集分工，不是独立模型进程；工具子集是
-* 提示词级约束（runAgentTask 无硬过滤参数），确认门仍由 agentExecutor 把守。
+* 诚实边界：角色是提示词+工具子集分工，不是独立模型进程；工具子集已是
+* 代码级硬过滤（allowedTools 声明过滤+执行拦截），确认门仍由 agentExecutor 把守。
 * 测试绝不真调模型：runTask 与 planner 均可经 deps 注入 stub。
 */
 import { randomBytes} from 'node:crypto';
@@ -301,6 +301,7 @@ prompt,
 systemPrompt: buildRoleSystemPrompt(getOrchRole('master')),
 history: [],
 maxSteps: 1,
+allowedTools: getOrchRole('master').toolAllowlist,
 deadlineMs: Math.min(60_000, Math.max(5_000, base.deadlineMs)),
 signal: base.signal,
 });
@@ -497,6 +498,7 @@ prompt,
 systemPrompt: buildRoleSystemPrompt(role),
 history: input.history || [],
 maxSteps: role.maxSteps,
+allowedTools: role.toolAllowlist,
 deadlineMs: budget,
 signal: input.signal,
 }),
@@ -580,6 +582,7 @@ prompt: mergePrompt,
 systemPrompt: buildRoleSystemPrompt(getOrchRole('master')),
 history: [],
 maxSteps: 1,
+allowedTools: getOrchRole('master').toolAllowlist,
 deadlineMs: Math.max(1_000, remainingMs()),
 signal: input.signal,
 }),

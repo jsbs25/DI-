@@ -1,9 +1,11 @@
 /**
  * One Scheduler · 主动任务系统
  *
- * 三种计划：once（指定时刻一次）、interval（固定间隔）、cron（5 段子集：
- * 分 时 日 月 周，支持 *、* /n、a-b、a-b/n、逗号列表；周 0/7 均为周日；
- * 日与周同时受限时按标准 cron 语义取「或」。本地时间。）
+ * 三种计划：once（指定时刻一次）、interval（固定间隔）、cron（5 段：
+ * 分 时 日 月 周，支持 *、* /n、a-b、a-b/n、逗号列表、月份名 JAN-DEC 与
+ * 星期名 SUN-SAT（不分大小写，含 MON-FRI 式范围）、@daily/@hourly/@weekly/
+ * @monthly/@yearly/@midnight 别名；周 0/7 均为周日；
+ * 日与周同时受限时按标准 cron 语义取「或」。本地时间。秒级 6 段不支持。）
  * tick() 扫到期计划 → enqueue 任务 → 推进 next_run_at；once 触发后自动停用。
  * 单个计划失败不影响其他计划（逐条 try/catch）。
  */
@@ -35,7 +37,24 @@ interface CronField {
   restricted: boolean;
 }
 
-function parseCronField(raw: string, min: number, max: number): CronField {
+const MONTH_NAMES: Record<string, number> = {
+  JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
+  JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12,
+};
+const DOW_NAMES: Record<string, number> = {
+  SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6,
+};
+
+function cronTokenValue(token: string, names?: Record<string, number>): number | null {
+  if (/^\d+$/.test(token)) return Number(token);
+  if (names) {
+    const v = names[token.toUpperCase()];
+    if (v !== undefined) return v;
+  }
+  return null;
+}
+
+function parseCronField(raw: string, min: number, max: number, names?: Record<string, number>): CronField {
   const values = new Set<number>();
   const text = raw.trim();
   if (!text) throw new Error('cron 字段为空');
@@ -50,20 +69,38 @@ function parseCronField(raw: string, min: number, max: number): CronField {
     if (rangePart === '*') {
       lo = min;
       hi = max;
-    } else if (/^\d+-\d+$/.test(rangePart)) {
-      const [a, b] = rangePart.split('-').map(Number);
+    } else if (rangePart.includes('-')) {
+      const [aRaw, bRaw, ...rest] = rangePart.split('-');
+      const a = rest.length === 0 ? cronTokenValue(aRaw, names) : null;
+      const b = rest.length === 0 ? cronTokenValue(bRaw, names) : null;
+      if (a === null || b === null) throw new Error(`cron 字段不合法：${seg}`);
       lo = a;
       hi = b;
-    } else if (/^\d+$/.test(rangePart)) {
-      lo = Number(rangePart);
-      hi = stepPart === undefined ? lo : max;
     } else {
-      throw new Error(`cron 字段不合法：${seg}`);
+      const single = cronTokenValue(rangePart, names);
+      if (single === null) throw new Error(`cron 字段不合法：${seg}`);
+      lo = single;
+      hi = stepPart === undefined ? lo : max;
     }
     if (lo < min || hi > max || lo > hi) throw new Error(`cron 取值超出范围：${seg}`);
     for (let v = lo; v <= hi; v += step) values.add(v);
   }
   return { values, restricted: text !== '*' };
+}
+
+/** @别名 → 标准 5 段表达式；非别名原样返回（去空白）。 */
+export function expandCronAlias(expr: string): string {
+  const text = String(expr || '').trim();
+  const aliases: Record<string, string> = {
+    '@yearly': '0 0 1 1 *',
+    '@annually': '0 0 1 1 *',
+    '@monthly': '0 0 1 * *',
+    '@weekly': '0 0 * * 0',
+    '@daily': '0 0 * * *',
+    '@midnight': '0 0 * * *',
+    '@hourly': '0 * * * *',
+  };
+  return aliases[text.toLowerCase()] || text;
 }
 
 export interface ParsedCron {
@@ -75,10 +112,10 @@ export interface ParsedCron {
 }
 
 export function parseCron(expr: string): ParsedCron {
-  const parts = String(expr || '').trim().split(/\s+/);
+  const parts = expandCronAlias(expr).split(/\s+/);
   if (parts.length !== 5) throw new Error('cron 必须是 5 段：分 时 日 月 周');
   const [mi, ho, dom, mo, dow] = parts;
-  const dowField = parseCronField(dow, 0, 7);
+  const dowField = parseCronField(dow, 0, 7, DOW_NAMES);
   // 7 与 0 同为周日，归一到 0
   if (dowField.values.has(7)) {
     dowField.values.delete(7);
@@ -88,7 +125,7 @@ export function parseCron(expr: string): ParsedCron {
     minute: parseCronField(mi, 0, 59),
     hour: parseCronField(ho, 0, 23),
     dom: parseCronField(dom, 1, 31),
-    month: parseCronField(mo, 1, 12),
+    month: parseCronField(mo, 1, 12, MONTH_NAMES),
     dow: dowField,
   };
 }
@@ -157,7 +194,7 @@ export function normalizeSpec(kind: ScheduleKind, rawSpec: unknown): ScheduleSpe
     return { type: 'interval', everyMs: Math.trunc(everyMs) };
   }
   if (kind === 'cron') {
-    const expr = String(spec.expr || '').trim();
+    const expr = expandCronAlias(String(spec.expr || ''));
     parseCron(expr); // 不合法会抛错
     return { type: 'cron', expr };
   }
