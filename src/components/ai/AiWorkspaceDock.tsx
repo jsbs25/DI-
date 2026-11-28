@@ -384,6 +384,34 @@ function buildSandboxRunnerHtml(code: string, runId: string): string {
 </html>`;
 }
 
+// 小框比例适配：量容器尺寸，把播放器按视频真实比例（横屏 16:9 / 竖屏 9:16）
+// 定成能塞进容器的最大矩形并居中——画面铺满播放器本身，不再被 YouTube 在
+// 宽扁 iframe 里缩成中间一小块（2026-11-28 实测扁黑带）。
+function useAspectFitBox(active: boolean, ratio: number) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  useEffect(() => {
+    if (!active || !box) return;
+    const compute = () => {
+      const bw = box.clientWidth;
+      const bh = box.clientHeight;
+      if (!bw || !bh) return;
+      let w = bw;
+      let h = w / ratio;
+      if (h > bh) {
+        h = bh;
+        w = h * ratio;
+      }
+      setSize((prev) => (Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w: Math.round(w), h: Math.round(h) }));
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [active, ratio, box]);
+  return { ref: setBox, size };
+}
+
 export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   isZh,
   activeTab,
@@ -793,6 +821,12 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const ytSearchIframeRef = useRef<HTMLIFrameElement | null>(null);
   const ytEmbedIframeRef = useRef<HTMLIFrameElement | null>(null);
   const ytPlayerBoxRef = useRef<HTMLDivElement | null>(null);
+  // 小框（compact）播放器按视频比例适配：横屏 16:9、竖屏 9:16，画面铺满不缩水
+  const ytFit = useAspectFitBox(compact, playingVertical ? 9 / 16 : 16 / 9);
+  const embedFit = useAspectFitBox(compact, /\/shorts\//.test(browserUrl || '') ? 9 / 16 : 16 / 9);
+  const biliFit = useAspectFitBox(compact, 16 / 9);
+  const fitStyle = (s: { w: number; h: number }): React.CSSProperties =>
+    s.w > 0 ? { width: s.w, height: s.h } : { width: '100%', height: '100%' };
   const ytPlayerStateRef = useRef<{
     currentTime: number;
     duration: number;
@@ -833,8 +867,43 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   // 三段式尽最大努力：①锁画质范围等核验 ②原地 seek 重缓冲再核验
   // ③带建议画质重载视频（loadVideoById）再核验。每段都等播放器回报
   // 实际画质，回报结果只说真实档位。
+  // 2026-11-28 深查修复：①换视频必须清掉上一条的档位/画质回报，否则会拿
+  // 旧视频的最高档冒充新视频的（实测 4K 视频被报「最高1080p」）；②自动锁
+  // 失败要能重试，不能一次失败就永久放弃；③最高档按排名取，不盲信列表顺序；
+  // ④播放中低于目标档时周期性补发锁定命令（网速上来时推它升上去）。
   const ytQualityLockBusyRef = useRef(false);
-  const ytAutoQualityLockedForRef = useRef('');
+  const ytAutoQualityAttemptsRef = useRef<{ vid: string; count: number }>({ vid: '', count: 0 });
+  const ytQualityTargetRef = useRef('');
+  const YT_QUALITY_RANK = ['hd2160', 'hd1440', 'hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
+  const ytTopQuality = useCallback((levels: string[]): string => {
+    for (const q of YT_QUALITY_RANK) if (levels.includes(q)) return q;
+    return levels[0] || '';
+  }, []);
+  // 换视频清画质状态：新视频的档位/实际画质必须等它自己的回报，绝不沿用上一条
+  useEffect(() => {
+    const st = ytPlayerStateRef.current;
+    st.playbackQuality = '';
+    st.availableQualityLevels = [];
+    st.playerState = -1;
+    st.currentTime = 0;
+    st.duration = 0;
+    ytAutoQualityAttemptsRef.current = { vid: '', count: 0 };
+    ytQualityTargetRef.current = '';
+  }, [ytPlayingId, ytEmbedUrl]);
+  // 画质守卫：播着的时候实际档低于目标档，每 12 秒补发一次范围锁（不 seek 不重载，
+  // 只是推播放器往上走；网速/画面条件到了它自己会升，升上去后守卫自动停）
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const target = ytQualityTargetRef.current;
+      const st = ytPlayerStateRef.current;
+      if (!target || ytQualityLockBusyRef.current) return;
+      if (st.playerState !== 1 || st.playbackQuality === target) return;
+      if (!st.availableQualityLevels.includes(target)) return;
+      ytCommandRef.current?.('setPlaybackQualityRange', [target, target]);
+      ytCommandRef.current?.('setPlaybackQuality', [target]);
+    }, 12000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const ytCurrentVideoId = useCallback((): string => {
     if (ytPlayingId) return ytPlayingId;
@@ -860,7 +929,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         await new Promise((r) => window.setTimeout(r, 300));
       }
       const levels = st.availableQualityLevels;
-      const max = levels[0] || '';
+      const max = ytTopQuality(levels);
+      ytQualityTargetRef.current = target;
       let sent = false;
       sent = ytCommand('setPlaybackQualityRange', [target, target]) || sent;
       sent = ytCommand('setPlaybackQuality', [target]) || sent;
@@ -889,11 +959,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       }
       return { ok, actual: st.playbackQuality, max, sent };
     },
-    [ytCommand, ytCurrentVideoId, ytWaitForQuality]
+    [ytCommand, ytCurrentVideoId, ytWaitForQuality, ytTopQuality]
   );
 
   const ytLockQualityRef = useRef<typeof ytLockQuality | null>(null);
   ytLockQualityRef.current = ytLockQuality;
+  const ytTopQualityRef = useRef(ytTopQuality);
+  ytTopQualityRef.current = ytTopQuality;
 
   // 零点击声音解锁：点头像开语音/任意触摸时借那一下手势给视频开声，不用用户再点播放器
   useEffect(() => {
@@ -1108,7 +1180,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         }
       }
       // 新视频默认最高档起播（用户定版：最高是常态，不等他每次说）。
-      // 每个视频只自动锁一次；已经在最高档就不用动。
+      // 换视频时档位状态已清空，这里拿到的一定是当前视频自己的回报；
+      // 锁失败允许重试（最多 3 次），成功或已在最高档就不再动。
       if (
         st.playerState === 1 &&
         st.availableQualityLevels.length > 0 &&
@@ -1116,12 +1189,17 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       ) {
         const embedM = ytEmbedUrlRef.current ? ytEmbedUrlRef.current.match(/\/embed\/([^?]+)/) : null;
         const vid = ytPlayingIdRef.current || (embedM ? embedM[1] : '');
-        const top = st.availableQualityLevels[0];
-        if (vid && top && ytAutoQualityLockedForRef.current !== vid && st.playbackQuality !== top) {
-          ytAutoQualityLockedForRef.current = vid;
+        const top = ytTopQualityRef.current(st.availableQualityLevels);
+        const attempts = ytAutoQualityAttemptsRef.current;
+        if (vid && top && st.playbackQuality !== top && (attempts.vid !== vid || attempts.count < 3)) {
+          ytAutoQualityAttemptsRef.current = { vid, count: attempts.vid === vid ? attempts.count + 1 : 1 };
           ytQualityLockBusyRef.current = true;
           void ytLockQualityRef
             .current?.(top)
+            .then((r) => {
+              // 真锁上了就别再重试；没锁上留着次数，下次回报再试
+              if (r?.ok) ytAutoQualityAttemptsRef.current = { vid, count: 99 };
+            })
             .catch(() => undefined)
             .finally(() => {
               ytQualityLockBusyRef.current = false;
@@ -1235,16 +1313,22 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
             }
           }
           const levels = ytPlayerStateRef.current.availableQualityLevels;
+          const topLevel = ytTopQuality(levels);
           const wantMax = String(d.quality || 'auto') === 'max';
-          let q = wantMax ? levels[0] || 'hd2160' : String(d.quality || 'auto');
+          let q = wantMax ? topLevel || 'hd2160' : String(d.quality || 'auto');
           if (q === 'auto') {
+            ytQualityTargetRef.current = '';
             const sent = ytCommand('setPlaybackQuality', ['auto']);
             ack(requestId, sent, sent ? '已切回自动画质（播放器按网络自己选）' : '播放器没接住画质命令');
             return;
           }
-          // 要的档这个视频没有：直接锁到它真实最高档再回报
-          const overMax = levels.length > 0 && !levels.includes(q);
-          if (overMax) q = levels[0];
+          // 要的档这个视频没有（按排名比，不盲信列表顺序）：直接锁到它真实最高档再回报
+          const rankOf = (x: string) => {
+            const i = YT_QUALITY_RANK.indexOf(x);
+            return i === -1 ? 99 : i;
+          };
+          const overMax = Boolean(topLevel) && rankOf(q) < rankOf(topLevel);
+          if (overMax) q = topLevel;
           ytQualityLockBusyRef.current = true;
           let result: { ok: boolean; actual: string; max: string; sent: boolean };
           try {
@@ -1267,7 +1351,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
               q === result.max ? `现在是 ${actualLabel}，已经是这个视频的最高档` : `现在是 ${actualLabel}`
             );
           } else {
-            ack(requestId, false, `现在实际是 ${actualLabel}，这个视频最高是 ${maxLabel}，当前网络没给到更高档`);
+            // 如实说清机制，不许用「网络限制」一句话打发，也不许谎报已锁定：
+            // 命令真下过、播放器按网速和画面大小定档、点开大画面能到的档更高。
+            ack(
+              requestId,
+              false,
+              `现在实际是 ${actualLabel}，这个视频最高是 ${maxLabel}。最高档的命令已经下过，YouTube 播放器按当前网速和画面大小自己定档，暂时没给到更高档；点开大画面能到的档位更高，网速上来它也会自动升上去`
+            );
           }
         })();
       } else if (action === 'captions_on' || action === 'captions_off') {
@@ -2424,26 +2514,30 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
             {browserUrl ? (
               ytEmbedUrl ? (
                 <>
-                  <iframe
-                    key={`${ytEmbedUrl}_${iframeReloadKey}`}
-                    ref={ytEmbedIframeRef}
-                    title={browserUrl}
-                    src={ytEmbedUrl}
-                    className="h-full w-full bg-black"
-                    sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-                    allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
-                    allowFullScreen
-                    onLoad={() => {
-                      setIframeLoading(false);
-                      ytHandshake(ytEmbedIframeRef.current);
-                      // 先静音播（有声自动播会被系统拦）；播起来后状态回报处自动开声。
-                      // 这一脚没接住还有自动播看门狗周期性补发，不会停在封面。
-                      window.setTimeout(() => {
-                        ytCommand('mute');
-                        ytCommand('playVideo');
-                      }, 600);
-                    }}
-                  />
+                  <div className={compact ? 'flex h-full w-full items-center justify-center bg-black' : 'contents'} ref={embedFit.ref}>
+                    <div className={compact ? 'relative shrink-0' : 'contents'} style={compact ? fitStyle(embedFit.size) : undefined}>
+                      <iframe
+                        key={`${ytEmbedUrl}_${iframeReloadKey}`}
+                        ref={ytEmbedIframeRef}
+                        title={browserUrl}
+                        src={ytEmbedUrl}
+                        className="h-full w-full bg-black"
+                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                        allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                        allowFullScreen
+                        onLoad={() => {
+                          setIframeLoading(false);
+                          ytHandshake(ytEmbedIframeRef.current);
+                          // 先静音播（有声自动播会被系统拦）；播起来后状态回报处自动开声。
+                          // 这一脚没接住还有自动播看门狗周期性补发，不会停在封面。
+                          window.setTimeout(() => {
+                            ytCommand('mute');
+                            ytCommand('playVideo');
+                          }, 600);
+                        }}
+                      />
+                    </div>
+                  </div>
                   {iframeLoading && (
                     <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
                       <WorkingDots className="text-[#0284c7]" />
@@ -2453,19 +2547,23 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 </>
               ) : biliEmbedUrl ? (
                 <>
-                  <iframe
-                    key={`${biliEmbedUrl}_${iframeReloadKey}`}
-                    title={browserUrl}
-                    src={biliEmbedUrl}
-                    className="h-full w-full bg-black"
-                    sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
-                    allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
-                    allowFullScreen
-                    onLoad={() => {
-                      setIframeLoading(false);
-                      setBiliLoadedId(biliEmbedUrl);
-                    }}
-                  />
+                  <div className={compact ? 'flex h-full w-full items-center justify-center bg-black' : 'contents'} ref={biliFit.ref}>
+                    <div className={compact ? 'relative shrink-0' : 'contents'} style={compact ? fitStyle(biliFit.size) : undefined}>
+                      <iframe
+                        key={`${biliEmbedUrl}_${iframeReloadKey}`}
+                        title={browserUrl}
+                        src={biliEmbedUrl}
+                        className="h-full w-full bg-black"
+                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                        allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                        allowFullScreen
+                        onLoad={() => {
+                          setIframeLoading(false);
+                          setBiliLoadedId(biliEmbedUrl);
+                        }}
+                      />
+                    </div>
+                  </div>
                   {iframeLoading && (
                     <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
                       <WorkingDots className="text-[#0284c7]" />
@@ -2496,7 +2594,14 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </button>
                   </div>
                   {ytPlayingId && !ytLoading && (
-                    <div className={compact ? 'h-full bg-black' : 'shrink-0 bg-black'} ref={ytPlayerBoxRef}>
+                    <div
+                      className={compact ? 'flex h-full w-full items-center justify-center bg-black' : 'shrink-0 bg-black'}
+                      ref={(el) => {
+                        ytPlayerBoxRef.current = el;
+                        ytFit.ref(el);
+                      }}
+                    >
+                      <div className={compact ? 'relative shrink-0' : 'contents'} style={compact ? fitStyle(ytFit.size) : undefined}>
                       {playingPlatform === 'bilibili' ? (
                         <iframe
                           key={ytPlayingId}
@@ -2542,6 +2647,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           }}
                         />
                       )}
+                      </div>
                       <div className={`${compact ? 'hidden' : 'flex'} items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]`}>
                         <Play className="h-3 w-3 shrink-0 text-red-500" />
                         <span className="truncate">
