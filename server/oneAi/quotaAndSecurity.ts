@@ -1,7 +1,33 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { User } from '../../src/types/index.ts';
 import type { UserTier } from './types.ts';
 import { oneAiDb } from './db.ts';
+
+// ---- 内部评测通道（2026-11-28 全零事故修复） ----
+// 评测经 loopback 调 /api/ai/chat 时无登录态，被算作 guest:127.0.0.1，
+// 一轮评测约 85 次模型调用很快吃满访客每日 120 次/25 万 token 上限，
+// 同一天再跑就每题瞬间 429，整轮记成 2 分垃圾记录。
+// 解法：进程内随机令牌，只有本进程的 loopback 评测 fetch 知道，外部无法伪造；
+// 带此令牌的请求走独立 subjectKey 且不查访客配额，账本仍如实记录（付费核对不变）。
+let internalEvalToken: string | null = null;
+
+export function getInternalEvalToken(): string {
+  if (!internalEvalToken) internalEvalToken = randomBytes(24).toString('hex');
+  return internalEvalToken;
+}
+
+export function isInternalEvalHeader(value: unknown): boolean {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (!v) return false;
+  const expected = getInternalEvalToken();
+  if (v.length !== expected.length) return false;
+  try {
+    return timingSafeEqual(Buffer.from(v), Buffer.from(expected));
+  } catch {
+    return false;
+  }
+}
 
 export interface QuotaCheckResult {
   allowed: boolean;

@@ -50,6 +50,7 @@ import {
   checkIdempotency,
   checkUserQuota,
   configureFirstRegisteredAdminResolver,
+  isInternalEvalHeader,
   isOneAiAdmin,
   isSelfDevAllowed,
   markIdempotencyFinished,
@@ -5348,7 +5349,20 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   }
   const userPrompt = rawPrompt || '请分析这张图片的内容。';
 
-  const quota = checkUserQuota(sessionUser, req.ip || 'unknown');
+  // 内部评测通道：Boss 后台评测经 loopback 调用，带进程内令牌时不查访客配额
+  // （2026-11-28 全零事故：评测被算作 guest:127.0.0.1 吃满每日上限后整轮 429）。
+  const internalEval = isInternalEvalHeader(req.headers['x-one-internal-eval']);
+  const quota = internalEval
+    ? {
+        allowed: true,
+        userTier: 'admin' as const,
+        subjectKey: 'eval:internal',
+        requestsToday: 0,
+        dailyRequestLimit: 0,
+        tokensToday: 0,
+        dailyTokenLimit: 0,
+      }
+    : checkUserQuota(sessionUser, req.ip || 'unknown');
   if (!quota.allowed) {
     return res.status(429).json({ success: false, error: quota.reason || '配额已达上限，请稍后再试。' });
   }

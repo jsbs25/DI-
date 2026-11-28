@@ -3,7 +3,7 @@ import type { User } from '../../src/types/index.ts';
 import type { AiTaskType, ApprovalStatus } from './types.ts';
 import { oneAiDb } from './db.ts';
 import { validateExternalAiBaseUrl } from './crypto.ts';
-import { isOneAiAdmin, requireAdminMiddleware } from './quotaAndSecurity.ts';
+import { getInternalEvalToken, isOneAiAdmin, requireAdminMiddleware } from './quotaAndSecurity.ts';
 import { autoActivateReadyEndpoints, probeAndVerifyEndpoint, runGlobalModelDiscovery } from './discovery.ts';
 import { runObjectiveBenchmark } from './evaluator.ts';
 import {
@@ -395,7 +395,8 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
       try {
         const res = await fetch(`http://127.0.0.1:${port}/api/ai/chat`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          // 内部评测令牌：让评测不被算作访客配额（2026-11-28 全零事故修复）
+          headers: { 'Content-Type': 'application/json', 'x-one-internal-eval': getInternalEvalToken() },
           body: JSON.stringify({ prompt, sessionId, profileKey, stream: false }),
           signal: AbortSignal.timeout(95_000),
         });
@@ -462,15 +463,34 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
     const runStartedAt = new Date().toISOString();
     try {
       const systemVersion = req.body?.systemVersion ? String(req.body.systemVersion).slice(0, 64) : '';
-      const result: EvalSuiteResult = await runEvalSuite(buildLoopbackChatFn(), {
+      const chatFn = buildLoopbackChatFn();
+      // 预检：管线本身不通时直接报错，不跑 42 题记一轮垃圾分（2026-11-28 全零事故修复）
+      const probe = await chatFn({
+        prompt: '你好',
+        sessionId: `eval_probe_${Date.now().toString(36)}`,
+        profileKey: 'eval-probe',
+      });
+      if (probe.error || !probe.text.trim()) {
+        return res.status(502).json({
+          success: false,
+          error: `评测管线预检失败，本轮未开始：${probe.error || '模型无回复'}。请稍后再点跑评测，或先检查免费模型额度。`,
+        });
+      }
+      const result: EvalSuiteResult = await runEvalSuite(chatFn, {
         systemVersion,
         delayMs: 1500,
       });
       const record = oneAiDb.recordSystemEvaluation(result);
+      // 错误率过半说明管线中途塌了：只留记录供排查，不回写质量分、不沉淀，避免污染端点评分
+      const errorCases = result.results.filter((r) => r.status === 'error').length;
+      const errorRate = result.runCases ? errorCases / result.runCases : 1;
+      const pipelineCollapsed = errorRate > 0.5;
       // 里程碑⑤ 质量分回写：系统总分混入本轮实际用过的端点 quality_score（模型级回写路径不变）
-      const qualityUpdated = oneAiDb.writebackSystemEvalQuality(runStartedAt, result.overallScore);
+      const qualityUpdated = pipelineCollapsed
+        ? 0
+        : oneAiDb.writebackSystemEvalQuality(runStartedAt, result.overallScore);
       // 里程碑⑤ 知识沉淀：评测满分题入选（开关关时 distillFromEvalResult 直接返回 0）
-      const distilled = distillFromEvalResult(result);
+      const distilled = pipelineCollapsed ? 0 : distillFromEvalResult(result);
       // 跑后核对账本：本轮窗口内付费调用必须为 0
       const paidCalls = oneAiDb
         .listRecentLedger(300)
@@ -482,6 +502,8 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
         paidCalls,
         qualityUpdated,
         distilled,
+        errorRate,
+        pipelineCollapsed,
       });
       res.json({
         success: true,
@@ -489,6 +511,8 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
         paidCalls,
         qualityUpdated,
         distilled,
+        errorRate,
+        pipelineCollapsed,
         results: result.results,
       });
     } catch (err: any) {
