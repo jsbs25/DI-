@@ -8100,6 +8100,7 @@ const browserPageProxyHandler = createBrowserProxyHandler({
 });
 app.get('/api/browser/page', browserPageProxyHandler);
 app.post('/api/browser/page', browserPageProxyHandler);
+app.options('/api/browser/page', browserPageProxyHandler);
 
 // AI 的小电脑工作区：严格按用户/会话隔离、路径隔离的文件工作台 API
 app.get('/api/ai/files', (req, res) => {
@@ -9939,6 +9940,7 @@ const browserLegacyProxyHandler = createBrowserProxyHandler({
 });
 app.get('/api/browser/proxy', browserLegacyProxyHandler);
 app.post('/api/browser/proxy', browserLegacyProxyHandler);
+app.options('/api/browser/proxy', browserLegacyProxyHandler);
 
 // Live web search (Bing / DuckDuckGo / Wikipedia)
 app.get('/api/browser/search', async (req, res) => {

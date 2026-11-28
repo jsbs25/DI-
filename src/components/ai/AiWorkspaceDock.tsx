@@ -625,12 +625,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   useEffect(() => {
     if (browserUrl && !ytEmbedUrl && !biliEmbedUrl && ytSearchQuery === null) {
-      dispatchBrowserActivity({ kind: 'page', url: browserUrl });
+      // loading 随 iframe 真实加载状态走：状态行据此显示「正在打开网页…」，加载完才切回
+      dispatchBrowserActivity({ kind: 'page', url: browserUrl, loading: iframeLoading });
     }
     if (!browserUrl && !ytPlayingId) {
       dispatchBrowserActivity({ kind: 'none' });
     }
-  }, [browserUrl, ytEmbedUrl, biliEmbedUrl, ytSearchQuery, ytPlayingId, dispatchBrowserActivity]);
+  }, [browserUrl, ytEmbedUrl, biliEmbedUrl, ytSearchQuery, ytPlayingId, iframeLoading, dispatchBrowserActivity]);
 
   // 关浏览器（browserUrl 清空）时一并清掉播放状态，免得 2 秒回报把聊天小框又顶回来
   useEffect(() => {

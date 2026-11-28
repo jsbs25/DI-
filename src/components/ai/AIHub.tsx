@@ -420,6 +420,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     duration?: number;
     quality?: string;
     muted?: boolean;
+    loading?: boolean;
   } | null>(null);
   // 聊天小框真画面模式（用户定版 2026-11-28）：有视频在播且工作台没展开时，
   // Dock 本体以 compact 形态贴到聊天流小框槽位上，画面直接在小框里动着播；
@@ -745,10 +746,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           ? '正在打开网页…'
           : 'Opening page…';
       emitLiveAction(openLabel);
+      // 不再 2.5 秒无条件清掉：页面加载常要好几秒，清早了状态行就假装没事干。
+      // 真实加载状态由小浏览器上报（browserActivity.loading），这里只留 30 秒防卡死兜底。
       if (activityClearTimerRef.current) window.clearTimeout(activityClearTimerRef.current);
       activityClearTimerRef.current = window.setTimeout(() => {
         if (liveActionLabelRef.current === openLabel) emitLiveAction('');
-      }, 2500);
+      }, 30000);
       setBrowserUrl(nextUrl);
       setBrowserSearchQuery('');
       setBrowserHistory((prev) => {
@@ -921,16 +924,30 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const el = miniBoxRef.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const visible = r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      // 小框本体是 fixed 定位，必须裁剪在聊天滚动区内：占位滚出滚动区上沿时
+      // 不能压到滚动区外面的夫妻聊天面板按钮上（2026-11-28 实测遮挡）
+      const s = chatScrollRef.current?.getBoundingClientRect();
+      let top = r.top;
+      let height = r.height;
+      let visible = r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      if (s) {
+        const iy1 = Math.max(r.top, s.top);
+        const iy2 = Math.min(r.bottom, s.bottom);
+        if (iy2 <= iy1) visible = false;
+        else {
+          top = iy1;
+          height = iy2 - iy1;
+        }
+      }
       setMiniBoxRect((prev) =>
         prev &&
         Math.abs(prev.left - r.left) < 0.5 &&
-        Math.abs(prev.top - r.top) < 0.5 &&
+        Math.abs(prev.top - top) < 0.5 &&
         Math.abs(prev.width - r.width) < 0.5 &&
-        Math.abs(prev.height - r.height) < 0.5 &&
+        Math.abs(prev.height - height) < 0.5 &&
         prev.visible === visible
           ? prev
-          : { left: r.left, top: r.top, width: r.width, height: r.height, visible }
+          : { left: r.left, top, width: r.width, height, visible }
       );
     };
     const schedule = () => {
@@ -2377,7 +2394,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         ? (isZh ? '正在帮你打开视频…' : 'Opening video…')
         : browserActivity?.kind === 'yt-video' && browserActivity.playerState === 1
           ? (isZh ? '正在播放视频…' : 'Playing video…')
-          : '';
+          : browserActivity?.kind === 'page' && browserActivity.loading
+            ? (isZh ? '正在打开网页…' : 'Opening page…')
+            : '';
   const liveActionText = liveActionLabel || browserActionText;
   // 真干活信号（查资料/打开网页/工具执行中）：只认工具执行动作与查资料工作台，
   // 不含视频播放状态——播视频时伙伴面对用户，不看电脑。
@@ -3028,9 +3047,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   : isZh
                                     ? '正在打开…'
                                     : 'Opening…'
-                              : isZh
-                                ? '小浏览器工作中'
-                                : 'Mini browser working'}
+                              : browserActivity.loading
+                                ? isZh
+                                  ? '正在打开…'
+                                  : 'Opening…'
+                                : isZh
+                                  ? '小浏览器工作中'
+                                  : 'Mini browser working'}
                             {' · '}
                             {isZh ? '点开看完整画面' : 'Tap to open'}
                           </span>
