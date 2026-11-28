@@ -1,0 +1,1556 @@
+/**
+ * ONE 自主智能体执行核心 · 自主执行引擎（AgentExecutor）
+ *
+ * 里程碑② 多步循环：决策（reasoningEngine）→ 工具执行（toolExecutor/客户端下发）→ 结果回传 → 再决策，
+ * 直到模型给出最终答复或熔断。四重熔断从第一天就在：
+ * ① 步数上限（默认 4，配置可调，深度任务靠规划放宽到 8 步计划但执行步仍受上限约束）
+ * ② 总时限 90 秒 ③ 配额按工具 quotaCost 扣（叠加路由层账本计数）④ 同工具同参连续 2 次重复检测。
+ *
+ * 里程碑③ 任务持久化、暂停与恢复（taskState.ts）：
+ * - 每步执行前认领幂等键（toolName+argsHash），更新步游标与 budget_used 并落盘；
+ * - 带 taskId 续跑时，已执行的副作用步（sideEffect write/external）跳过并复用上次结果，
+ *   只读步可重跑；重复提交同一 taskId 不重复执行（终态返回缓存结果、执行中返回进度）；
+ * - requiresConfirm 工具停在 waiting_confirm 并生成确认请求（agent_pending_confirmations），
+ *   确认后才执行、拒绝后不发送并收尾说明；断线/超时停在 paused 可续跑。
+ *
+ * 权限边界（用户确认硬要求）：requiresConfirm 工具（发送/拨号/网页提交等）不得自动执行；
+ * 自主执行不得自动获得删除/部署等高风险权限；coupleOnly 工具执行器校验 001/002 身份。
+ *
+ * 进度事件经 onEvent 回调以 agent_step 形态发出，由 server.ts 写入 NDJSON/SSE 通道；
+ * 旧客户端忽略未知事件即可。开关关闭时本模块不被调用，现有链路一行不改。
+ */
+import { randomBytes } from 'node:crypto';
+import type { AIConversationMessage } from '../aiConversation.ts';
+import type { UserTier } from '../oneAi/types.ts';
+import { oneAiDb } from '../oneAi/db.ts';
+import { getTierPolicy } from '../oneAi/quotaAndSecurity.ts';
+import { getToolDef, type ToolDef } from './toolRegistry.ts';
+import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
+import { isFixedMember } from '../partnerPresence.ts';
+import {
+  buildStepSummary,
+  decideNextStep,
+  getAgentDeadlineMs,
+  getAgentMaxSteps,
+  listTextAgentTools,
+  summarizeArgsShort,
+  summarizeToolResultForModel,
+  toUnifiedToolSpecs,
+  type ExecutedStepRecord,
+} from './reasoningEngine.ts';
+import {
+  generateTaskPlan,
+  shouldUseExplicitPlan,
+  summarizePlanForPrompt,
+  type TaskPlan,
+} from './taskPlanner.ts';
+import {
+  claimIdempotencyKey,
+  createAgentTask,
+  getAgentTask,
+  isTerminalTaskStatus,
+  makeIdempotencyKey,
+  normalizeTaskStatus,
+  type AgentTaskStatus,
+  type CachedStepResult,
+} from './taskState.ts';
+import {
+  classifyToolResult,
+  decideRecovery,
+  detectModelRefusal,
+  getFallbackTool,
+  isErrorRecoveryEnabled,
+  recoveryHintForModel,
+  RETRY_BACKOFF_MS,
+  TaskCircuitBreaker,
+  type FailureClass,
+} from './errorRecovery.ts';
+import {
+  appendUnconfirmedNoteIfNeeded,
+  applyClaimCheck,
+  buildEvidencePromptSection,
+  isDeepTaskForVerify,
+  isVerifierEnabled,
+  runModelSelfCheck,
+  summarizeChecks,
+  verifyToolResult,
+  type StepCheck,
+  type VerifyConclusion,
+} from './resultVerifier.ts';
+import {
+  distillKnowledgeEntry,
+  isTeacherDistillEnabled,
+  runDualAnswerJudge,
+  shouldUseDualAnswer,
+  type DualAnswerResult,
+} from './teacherDistill.ts';
+import type { UnifiedMessage } from '../oneAi/types.ts';
+import {
+  classifyPersonaEvent,
+  getPersonaStateStore,
+  isPersonaStateEnabled,
+} from './personaState.ts';
+
+export interface AgentStepEvent {
+  type: 'agent_step';
+  step: number;
+  tool?: string;
+  status: 'started' | 'done' | 'failed' | 'confirm_required' | 'planning' | 'finished';
+  label: string;
+}
+
+export type AgentStopReason =
+  | 'completed'
+  | 'max_steps'
+  | 'deadline'
+  | 'quota'
+  | 'repeat'
+  | 'confirm_required'
+  | 'model_error'
+  | 'aborted'
+  | 'cancelled'
+  /** 人格状态机（第二阶段）：伙伴罢工闹脾气，本轮如实停工（任务停在 paused 可续跑） */
+  | 'persona_strike';
+
+export interface AgentClientToolCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface AgentRunResult {
+  success: boolean;
+  reply: string;
+  taskId: string;
+  /** 里程碑③：任务状态机当前状态（旧客户端忽略） */
+  taskStatus: AgentTaskStatus;
+  /** 里程碑③：本轮是否为带 taskId 的续跑 */
+  resumed: boolean;
+  steps: ExecutedStepRecord[];
+  clientToolCalls: AgentClientToolCall[];
+  researchSources: Array<{ title: string; url: string }>;
+  movieResults: Array<Record<string, unknown>>;
+  createdFile?: { name: string; downloadUrl: string };
+  stoppedReason: AgentStopReason;
+  confirmRequest?: { tool: string; summary: string; confirmToken: string };
+  plan: TaskPlan | null;
+  totalTokens: number;
+  /** 里程碑④：结果验证结论（确定性检查必跑；模型自检仅深度任务+开关开。旧客户端忽略） */
+  verification?: VerifyConclusion;
+  /** 里程碑⑤：双答裁判元信息（仅深度纯答题任务+开关开时有；旧客户端忽略） */
+  dualAnswer?: {
+    winner: DualAnswerResult['winner'];
+    judgeEndpointId: string | null;
+    callsUsed: number;
+    scores: DualAnswerResult['scores'];
+    reason: string;
+  };
+}
+
+export type ExtraServerToolHandler = (
+  args: Record<string, unknown>,
+  ctx: VoiceToolContext
+) => Promise<Record<string, unknown>>;
+
+export interface AgentRunInput {
+  userId: string;
+  subjectKey: string;
+  userTier: UserTier;
+  memberNumber?: string;
+  authUserId?: string;
+  urlProfileKey: string;
+  lang: string;
+  /** 对话会话 id（记忆系统 session），工具审计与任务会话共用 */
+  sessionId: string;
+  prompt: string;
+  systemPrompt: string;
+  history: AIConversationMessage[];
+  mode?: string;
+  intentComplexity?: string;
+  intentKind?: string;
+  maxTokens?: number;
+  hasPrivateMemoryContext?: boolean;
+  signal?: AbortSignal;
+  onEvent?: (event: AgentStepEvent) => void;
+  /** server.ts 注入的文字侧服务端工具（如 search_movies 走 TMDB），优先于注册表 executor 判定 */
+  extraServerHandlers?: Record<string, ExtraServerToolHandler>;
+  maxSteps?: number;
+  deadlineMs?: number;
+  /** 里程碑③：客户端带回的任务 id；存在则查状态续跑，不存在则以此 id 建任务 */
+  taskId?: string;
+  /** 人格状态机（第二阶段）：伙伴 id（开关 ONE_AI_PERSONA_STATE 开时罢工门用；不传则不查状态） */
+  personaId?: string;
+}
+
+const TOOL_LABELS_ZH: Record<string, string> = {
+  web_research: '上网查资料',
+  lookup_live_knowledge: '查实时知识',
+  create_file: '创建文件',
+  recall_or_save_memory: '查/存记忆',
+  check_partner_activity: '看对方动态',
+  send_to_partner: '给对方传话',
+  web_submit: '提交网页表单',
+  web_agent: '操作网站办事',
+  search_movies: '搜影视',
+  navigate_to_space: '切换页面',
+  control_music_player: '控制音乐',
+  watch_cinema_video: '找视频',
+  open_book_action: '打开书',
+  browser_and_search: '小浏览器搜索',
+  open_browser: '打开小浏览器',
+  control_appearance: '调整外观',
+  generate_image: '生成图片',
+  make_video: '做短视频',
+  device_action: '操作设备',
+  messaging_and_calls: '通讯操作',
+  github_read: '查 GitHub 仓库',
+  workspace_files: '管理工作区文件',
+  memory_search: '检索长期记忆',
+  generate_image_file: '生成图片存文件',
+  set_companion_avatar: '给伙伴换新形象',
+  set_reminder: '建日历提醒',
+  download_file: '准备文件下载',
+  respond_to_partner_share: '回应对方分享',
+};
+
+function toolLabel(name: string): string {
+  return TOOL_LABELS_ZH[name] || name;
+}
+
+function stableArgsKey(name: string, args: Record<string, unknown>): string {
+  try {
+    const sorted = Object.keys(args)
+      .sort()
+      .map((k) => `${k}=${JSON.stringify(args[k])}`)
+      .join('&');
+    return `${name}(${sorted})`;
+  } catch {
+    return `${name}(${JSON.stringify(args)})`;
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_resolve, reject) => {
+      setTimeout(() => reject(new Error(`tool_timeout_${ms}ms`)), ms);
+    }),
+  ]);
+}
+
+function composeHonestClose(params: {
+  steps: ExecutedStepRecord[];
+  reason: AgentStopReason;
+  plan: TaskPlan | null;
+  modelText?: string;
+}): string {
+  const { steps, reason, plan, modelText } = params;
+  if (modelText && modelText.trim()) return modelText.trim();
+  const doneList = steps
+    .map((s) => `${toolLabel(s.tool)}${s.ok ? '已完成' : '没成功'}`)
+    .join('、');
+  const remaining = plan
+    ? plan.steps.filter((ps) => !steps.some((s) => s.tool === ps.tool && s.ok)).map((ps) => toolLabel(ps.tool))
+    : [];
+  const reasonText: Record<AgentStopReason, string> = {
+    completed: '',
+    max_steps: '这轮步数用完了',
+    deadline: '这轮时间到了',
+    quota: 'ONE AI 额度不足，这轮先停在这里',
+    repeat: '我发现自己在重复同一步，先停下来避免打转',
+    confirm_required: '有一步需要你确认后才能继续',
+    model_error: '思考引擎刚才没接上',
+    aborted: '这轮被中断了',
+    cancelled: '这个任务已经取消了',
+    persona_strike: '我还在罢工闹脾气，这轮先不干了',
+  };
+  const parts: string[] = [];
+  if (doneList) parts.push(`我先做到这里：${doneList}。`);
+  if (reasonText[reason]) parts.push(`${reasonText[reason]}。`);
+  if (remaining.length > 0) parts.push(`还差：${remaining.join('、')}，你说一声我接着做。`);
+  else if (reason !== 'completed' && reason !== 'cancelled') parts.push('剩下的还没做完，你说一声我接着做。');
+  return parts.join('') || '这一轮没能真正动手，你换个说法我再试试。';
+}
+
+/** 客户端 taskId 格式校验（防注入/超长；不合法则忽略、由服务端生成） */
+export function sanitizeClientTaskId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const id = raw.trim();
+  return /^[A-Za-z0-9_-]{6,64}$/.test(id) ? id : undefined;
+}
+
+/** 本进程正在执行的任务（重复提交同一 taskId 时返回进度，不重复执行） */
+const inFlightTasks = new Set<string>();
+
+interface PendingToolCall {
+  name: string;
+  args: Record<string, unknown>;
+  step: number;
+}
+
+/**
+ * 跑一个多步任务。失败时 success=false 且 steps 为空 → 调用方应回退现有链路；
+ * 已有步骤但中途熔断 → success=true 并诚实收尾（说明做到哪、还差什么）。
+ * 里程碑③：带 taskId 时先查状态——终态返回缓存结果、等确认按确认结果处理、
+ * 其余可续跑状态从步游标继续，副作用步靠幂等键防重复。
+ */
+export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult> {
+  const startedAt = Date.now();
+  const maxSteps = Math.max(1, Math.min(8, input.maxSteps ?? getAgentMaxSteps()));
+  const deadlineMs = input.deadlineMs ?? getAgentDeadlineMs();
+  const emit = (e: AgentStepEvent) => {
+    try {
+      input.onEvent?.(e);
+    } catch {}
+  };
+
+  // ---- 里程碑③：任务身份解析（续跑/新建/重复提交短路）----
+  const requestedTaskId = sanitizeClientTaskId(input.taskId);
+  let existingTask = requestedTaskId ? getAgentTask(requestedTaskId) : null;
+  if (existingTask && existingTask.userId !== input.userId) {
+    // 别人的任务 id：不续跑、不泄露，按新任务处理
+    existingTask = null;
+  }
+  const taskId =
+    existingTask?.taskId || requestedTaskId || `agt_${startedAt.toString(36)}_${randomBytes(4).toString('hex')}`;
+  const resumed = Boolean(existingTask);
+
+  const emptyResult = (partial: Partial<AgentRunResult>): AgentRunResult => ({
+    success: true,
+    reply: '',
+    taskId,
+    taskStatus: 'running',
+    resumed,
+    steps: [],
+    clientToolCalls: [],
+    researchSources: [],
+    movieResults: [],
+    stoppedReason: 'completed',
+    plan: null,
+    totalTokens: 0,
+    ...partial,
+  });
+
+  if (existingTask && isTerminalTaskStatus(existingTask.status)) {
+    // 重复提交已完成的任务：返回缓存结果，绝不重复执行副作用
+    const cachedReply =
+      typeof existingTask.result?.reply === 'string' ? String(existingTask.result.reply) : '';
+    return emptyResult({
+      reply:
+        cachedReply ||
+        (existingTask.status === 'cancelled' ? '这个任务已经取消了，没有再执行。' : '这个任务之前已经做完了。'),
+      taskStatus: existingTask.status,
+      stoppedReason: existingTask.status === 'cancelled' ? 'cancelled' : 'completed',
+      steps: restoreStepRecords(existingTask),
+      plan: (existingTask.plan as TaskPlan | null) || null,
+    });
+  }
+
+  if (existingTask && inFlightTasks.has(taskId)) {
+    // 同一任务正在本进程执行：返回进度快照，不重复执行
+    return emptyResult({
+      reply: '这个任务正在执行中，我先不重复动手，等它跑完你就能看到结果。',
+      taskStatus: 'running',
+      stoppedReason: 'completed',
+      steps: restoreStepRecords(existingTask),
+      plan: (existingTask.plan as TaskPlan | null) || null,
+    });
+  }
+
+  inFlightTasks.add(taskId);
+  try {
+    return await runAgentTaskInner(input, {
+      taskId,
+      existingTask,
+      resumed,
+      startedAt,
+      maxSteps,
+      deadlineMs,
+      emit,
+    });
+  } finally {
+    inFlightTasks.delete(taskId);
+  }
+}
+
+function restoreStepRecords(task: NonNullable<ReturnType<typeof getAgentTask>>): ExecutedStepRecord[] {
+  const fromPayload = (task.payload as any)?.stepRecords;
+  if (Array.isArray(fromPayload)) {
+    return fromPayload
+      .filter((s: any) => s && typeof s.tool === 'string')
+      .map((s: any) => ({
+        step: Number(s.step || 0),
+        tool: String(s.tool),
+        argsSummary: String(s.argsSummary || ''),
+        ok: s.ok === true,
+        resultSummary: String(s.resultSummary || ''),
+        errorCode: s.errorCode ? String(s.errorCode) : undefined,
+      }));
+  }
+  // 旧数据兜底：steps_json 只有摘要字段，结果摘要从缓存里按工具名找最近一条
+  return task.steps.map((s: any) => {
+    const tool = String(s?.tool || '');
+    const cached = Object.values(task.stepResults).filter((c) => c.tool === tool).pop();
+    return {
+      step: Number(s?.step || 0),
+      tool,
+      argsSummary: String(s?.argsSummary || ''),
+      ok: s?.ok === true,
+      resultSummary: cached?.resultSummary || '',
+      errorCode: s?.errorCode ? String(s.errorCode) : undefined,
+    };
+  });
+}
+
+async function runAgentTaskInner(
+  input: AgentRunInput,
+  env: {
+    taskId: string;
+    existingTask: ReturnType<typeof getAgentTask>;
+    resumed: boolean;
+    startedAt: number;
+    maxSteps: number;
+    deadlineMs: number;
+    emit: (e: AgentStepEvent) => void;
+  }
+): Promise<AgentRunResult> {
+  const { taskId, existingTask, resumed, startedAt, maxSteps, deadlineMs, emit } = env;
+
+  const toolDefs = listTextAgentTools(input.memberNumber);
+  const toolSpecs = toUnifiedToolSpecs(toolDefs);
+  const steps: ExecutedStepRecord[] = existingTask ? restoreStepRecords(existingTask) : [];
+  const clientToolCalls: AgentClientToolCall[] = [];
+  const researchSources: Array<{ title: string; url: string }> = [];
+  const movieResults: Array<Record<string, unknown>> = [];
+  let createdFile: { name: string; downloadUrl: string } | undefined;
+  let totalTokens = 0;
+  let quotaSpent = existingTask ? existingTask.budgetUsed : 0;
+  let plan: TaskPlan | null = (existingTask?.plan as TaskPlan | null) || null;
+  const stepCache = new Map<string, CachedStepResult>(
+    existingTask ? Object.entries(existingTask.stepResults) : []
+  );
+  const idemKeys = new Set<string>(existingTask ? existingTask.idempotencyKeys : []);
+  let pendingToolCall: PendingToolCall | null =
+    ((existingTask?.payload as any)?.pendingToolCall as PendingToolCall | null) || null;
+
+  // ---- 里程碑④：纠错与验证状态（开关默认关；关时行为与③一致）----
+  const recoveryOn = isErrorRecoveryEnabled();
+  const verifierOn = isVerifierEnabled();
+  const breaker = new TaskCircuitBreaker();
+  const recoveryAttempts = new Map<string, number>();
+  const verifyCtx = { authUserId: input.authUserId, urlProfileKey: input.urlProfileKey };
+  const checks: StepCheck[] = [];
+  // 续跑时按缓存结果补算已有步骤的确定性检查（尽力而为，缓存缺失则跳过）
+  if (existingTask) {
+    for (const s of steps) {
+      const cached = [...stepCache.values()].filter((c) => c.tool === s.tool).pop();
+      if (cached?.result) {
+        const v = verifyToolResult(getToolDef(s.tool), cached.result, verifyCtx);
+        checks.push({ step: s.step, tool: s.tool, pass: v.pass, evidence: v.evidence });
+      }
+    }
+  }
+  // 本地测试注入（仅环境变量显式设置时生效，生产不设置）：必失败/假完成工具
+  const testFailTools = new Set(
+    String(process.env.ONE_AI_TEST_FAIL_TOOLS || '').split(',').map((s) => s.trim()).filter(Boolean)
+  );
+  const testEmptyTools = new Set(
+    String(process.env.ONE_AI_TEST_EMPTY_TOOLS || '').split(',').map((s) => s.trim()).filter(Boolean)
+  );
+  const nextRecoveryAttempt = (tool: string, failure: FailureClass): number => {
+    const key = `${tool}:${failure}`;
+    const n = recoveryAttempts.get(key) || 0;
+    recoveryAttempts.set(key, n + 1);
+    return n;
+  };
+
+  const buildPayload = (): Record<string, unknown> => ({
+    dialogueSessionId: input.sessionId,
+    quotaSpent,
+    stepRecords: steps,
+    stepResults: Object.fromEntries(stepCache.entries()),
+    pendingToolCall,
+  });
+
+  const persistSession = (
+    status: AgentTaskStatus,
+    extra?: { result?: Record<string, unknown> | null; errorMessage?: string | null; lastError?: string | null }
+  ) => {
+    try {
+      oneAiDb.upsertAgentSession({
+        sessionId: taskId,
+        userId: input.userId,
+        status,
+        intentSummary: existingTask?.intentSummary || input.prompt.slice(0, 200),
+        module: 'agent_core',
+        steps: steps.map((s) => ({
+          step: s.step,
+          tool: s.tool,
+          argsSummary: s.argsSummary,
+          ok: s.ok,
+          errorCode: s.errorCode || null,
+        })),
+        payload: buildPayload(),
+        result: extra?.result ?? null,
+        errorMessage: extra?.errorMessage ?? null,
+        plan: plan ? (plan as unknown as Record<string, unknown>) : null,
+        stepCursor: steps.length,
+        budgetUsed: quotaSpent,
+        lastError: extra?.lastError ?? null,
+        idempotencyKeys: [...idemKeys],
+      });
+    } catch {
+      // 任务落盘失败不影响本轮执行
+    }
+  };
+
+  if (!existingTask) {
+    try {
+      createAgentTask({
+        taskId,
+        userId: input.userId,
+        intentSummary: input.prompt.slice(0, 200),
+        module: 'agent_core',
+        payload: buildPayload(),
+      });
+    } catch {}
+  }
+  persistSession('running');
+
+  const voiceCtx: VoiceToolContext = {
+    memberNumber: input.memberNumber,
+    uid: input.userId,
+    lang: input.lang,
+    authUserId: input.authUserId,
+    urlProfileKey: input.urlProfileKey,
+    sessionId: input.sessionId,
+    taskId,
+    sendToClient: (payload) => {
+      // 工具内部进度（查资料搜/开/读）转发为 agent_step，前端小浏览器可见
+      if (payload?.type === 'tool_activity') {
+        const stepLabel = String(payload.title || payload.query || payload.url || '').slice(0, 60);
+        emit({
+          type: 'agent_step',
+          step: steps.length + 1,
+          tool: String(payload.activity || ''),
+          status: payload.status === 'done' ? 'done' : 'started',
+          label: stepLabel || '正在执行…',
+        });
+      }
+    },
+  };
+
+  const dailyLimit = getTierPolicy(input.userTier).dailyRequests;
+  const checkQuotaExhausted = (): boolean => {
+    try {
+      const usage = oneAiDb.getUserDailyUsageCount(input.subjectKey);
+      return usage.requestsToday + quotaSpent >= dailyLimit;
+    } catch {
+      return false;
+    }
+  };
+
+  const writeStepAudit = (
+    toolName: string,
+    args: Record<string, unknown>,
+    ok: boolean,
+    stepNo: number,
+    startedMs: number,
+    errorCode?: string | null
+  ) => {
+    // 服务端工具的审计由 toolExecutor 写（已带 taskId）；这里只补注入/客户端工具，避免重复计数
+    try {
+      oneAiDb.insertToolAudit({
+        id: `ta_${Date.now().toString(36)}_${randomBytes(5).toString('hex')}`,
+        taskId,
+        sessionId: input.sessionId || null,
+        userId: input.userId || null,
+        toolName,
+        argsSummary: JSON.stringify(args).slice(0, 500),
+        ok,
+        errorCode: errorCode !== undefined ? errorCode : ok ? null : 'tool_failed',
+        durationMs: Date.now() - startedMs,
+        stepIndex: stepNo,
+        createdAt: new Date().toISOString(),
+      });
+    } catch {}
+  };
+
+  /** 里程碑④：纠错动作审计（error_code 记录失败类与策略，审计可还原每步失败与策略） */
+  const writeRecoveryAudit = (
+    toolName: string,
+    args: Record<string, unknown>,
+    failure: FailureClass,
+    action: string,
+    stepNo: number
+  ) => {
+    writeStepAudit(toolName, args, false, stepNo, Date.now(), `recovery:${failure}:${action}`);
+  };
+
+  const collectArtifacts = (toolName: string, result: Record<string, unknown>, ok: boolean) => {
+    if (toolName === 'web_research' && Array.isArray(result.results)) {
+      for (const r of result.results as Array<Record<string, unknown>>) {
+        if (typeof r.url === 'string' && r.url) {
+          researchSources.push({ title: String(r.title || r.url), url: r.url });
+        }
+      }
+    }
+    if (toolName === 'search_movies' && Array.isArray(result.movies)) {
+      for (const m of result.movies as Array<Record<string, unknown>>) movieResults.push(m);
+    }
+    if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
+      createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
+    }
+  };
+
+  type ExecOutcome =
+    | { kind: 'executed'; ok: boolean }
+    | { kind: 'reused'; ok: boolean }
+    | { kind: 'confirm_required'; confirmToken: string; summary: string }
+    | { kind: 'blocked'; ok: false }
+    | { kind: 'quota' };
+
+  /**
+   * 执行单个工具调用（含幂等/确认/夫妻边界/配额/审计/落盘）。
+   * bypassConfirm=true 时跳过确认门（仅用于续跑执行已确认的那一步）。
+   */
+  const executeToolCall = async (
+    call: { name: string; args: Record<string, unknown> },
+    stepNo: number,
+    opts?: { bypassConfirm?: boolean }
+  ): Promise<ExecOutcome> => {
+    const def = getToolDef(call.name) as ToolDef;
+    const argsSummary = summarizeArgsShort(call.args);
+    const idemKey = makeIdempotencyKey(call.name, call.args);
+    const isSideEffect = def.sideEffect !== 'read';
+
+    // 里程碑③ 幂等：副作用步已执行过 → 跳过并复用上次结果（不重复扣配额、不重复发）
+    if (isSideEffect && idemKeys.has(idemKey)) {
+      const cached = stepCache.get(idemKey);
+      const reusedSummary = cached
+        ? cached.resultSummary
+        : '这一步上次已经执行过了，为避免重复执行已跳过（上次结果未留存）。';
+      const reusedOk = cached ? cached.ok : true;
+      if (cached?.result) collectArtifacts(call.name, cached.result, reusedOk);
+      steps.push({
+        step: stepNo,
+        tool: call.name,
+        argsSummary,
+        ok: reusedOk,
+        resultSummary: reusedSummary,
+        errorCode: reusedOk ? undefined : cached?.errorCode,
+      });
+      if (cached?.result) {
+        const v = verifyToolResult(def, cached.result, verifyCtx);
+        checks.push({ step: stepNo, tool: call.name, pass: v.pass, evidence: v.evidence });
+      }
+      emit({
+        type: 'agent_step',
+        step: stepNo,
+        tool: call.name,
+        status: reusedOk ? 'done' : 'failed',
+        label: `${toolLabel(call.name)}已做过，复用上次结果`,
+      });
+      persistSession('running');
+      return { kind: 'reused', ok: reusedOk };
+    }
+
+    // 权限防线：需确认的对外动作绝不自动执行，停住生成确认请求
+    // 里程碑⑤：requiresConfirmFor 按参数判定（如 workspace_files 只有 delete 走确认门）
+    const needsConfirm = Boolean(def.requiresConfirm || def.requiresConfirmFor?.(call.args));
+    if (needsConfirm && !opts?.bypassConfirm) {
+      const confirmToken = `cfm_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}`;
+      const summary = `${toolLabel(call.name)}（${argsSummary.slice(0, 80)}）`;
+      try {
+        oneAiDb.createPendingConfirmation({
+          confirmToken,
+          sessionId: taskId,
+          userId: input.userId,
+          actionType: call.name,
+          targetId: call.name,
+          summary,
+          preview: { tool: call.name, args: call.args },
+        });
+      } catch {}
+      pendingToolCall = { name: call.name, args: call.args, step: stepNo };
+      emit({
+        type: 'agent_step',
+        step: stepNo,
+        tool: call.name,
+        status: 'confirm_required',
+        label: `这一步需要你确认：${summary}`,
+      });
+      return { kind: 'confirm_required', confirmToken, summary };
+    }
+
+    // 夫妻专属边界：非 001/002 账号不执行夫妻工具
+    if (def.coupleOnly && !isFixedMember(input.memberNumber)) {
+      steps.push({
+        step: stepNo,
+        tool: call.name,
+        argsSummary,
+        ok: false,
+        resultSummary: '这个功能只对夫妻定制账号开放，当前账号用不了。',
+        errorCode: 'couple_only',
+      });
+      emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}不可用` });
+      persistSession('running');
+      return { kind: 'blocked', ok: false };
+    }
+
+    // 里程碑④ 熔断：本任务内该工具已失败 ≥3 次被禁用 → 不再执行，记录并诚实收尾
+    if (recoveryOn && breaker.isDisabled(call.name)) {
+      steps.push({
+        step: stepNo,
+        tool: call.name,
+        argsSummary,
+        ok: false,
+        resultSummary: `工具 ${call.name} 在本任务里已经多次失败，系统已停用它。${recoveryHintForModel('tool_error', 'abort')}`,
+        errorCode: 'circuit_open',
+      });
+      checks.push({ step: stepNo, tool: call.name, pass: false, evidence: '工具多次失败已被熔断停用' });
+      writeRecoveryAudit(call.name, call.args, 'tool_error', 'abort', stepNo);
+      emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}多次失败，已停用` });
+      persistSession('running', { lastError: `circuit_open:${call.name}` });
+      return { kind: 'blocked', ok: false };
+    }
+
+    // 配额按步扣
+    quotaSpent += def.quotaCost || 1;
+    if (checkQuotaExhausted()) {
+      quotaSpent -= def.quotaCost || 1;
+      return { kind: 'quota' };
+    }
+
+    // 里程碑③：执行前认领幂等键并落盘（断线/重启后不会重复执行副作用步）
+    claimIdempotencyKey(taskId, idemKey);
+    idemKeys.add(idemKey);
+    persistSession('running');
+
+    emit({
+      type: 'agent_step',
+      step: stepNo,
+      tool: call.name,
+      status: 'started',
+      label: `正在${toolLabel(call.name)}…`,
+    });
+
+    voiceCtx.stepIndex = stepNo;
+
+    // 单次真实执行（里程碑④ 纠错重试/换备用工具复用同一路径；每次尝试各自审计）
+    const runOnce = async (
+      toolName: string,
+      toolArgs: Record<string, unknown>
+    ): Promise<{ result: Record<string, unknown>; auditedByExecutor: boolean; startedMs: number }> => {
+      const toolDef = getToolDef(toolName) as ToolDef;
+      const startedMs = Date.now();
+      // 本地测试注入：必失败 / 假完成（仅环境变量显式设置时生效）
+      if (testFailTools.has(toolName)) {
+        return { result: { ok: false, error: 'injected test failure' }, auditedByExecutor: false, startedMs };
+      }
+      if (testEmptyTools.has(toolName)) {
+        return { result: { ok: true }, auditedByExecutor: false, startedMs };
+      }
+      const extraHandler = input.extraServerHandlers?.[toolName];
+      let auditedByExecutor = false;
+      try {
+        if (extraHandler) {
+          return {
+            result: await withTimeout(extraHandler(toolArgs, voiceCtx), toolDef.timeoutMs || 10000),
+            auditedByExecutor,
+            startedMs,
+          };
+        }
+        if (toolDef.executor === 'server') {
+          const serverResult = await withTimeout(
+            executeVoiceServerTool(toolName, toolArgs, voiceCtx),
+            toolDef.timeoutMs || 10000
+          );
+          auditedByExecutor = serverResult !== null;
+          if (!serverResult) clientToolCalls.push({ name: toolName, args: toolArgs });
+          return {
+            result: serverResult ?? { ok: true, dispatched: true, note: '已下发到你的设备执行。' },
+            auditedByExecutor,
+            startedMs,
+          };
+        }
+        clientToolCalls.push({ name: toolName, args: toolArgs });
+        return {
+          result: { ok: true, dispatched: true, note: '已下发到你的设备执行（页面动作），结果以页面实际状态为准。' },
+          auditedByExecutor,
+          startedMs,
+        };
+      } catch (err: any) {
+        return {
+          result: { ok: false, error: String(err?.message || err).slice(0, 200) },
+          auditedByExecutor,
+          startedMs,
+        };
+      }
+    };
+
+    // 里程碑④ 纠错循环：分类 → 策略（只读重试/换备用/诚实收尾）→ 熔断计数。
+    // 开关关时只跑一次，行为与③一致。确定性验证随引擎走（每步都查，不受纠错开关影响）。
+    let activeName = call.name;
+    let activeArgs = call.args;
+    let result: Record<string, unknown> = { ok: false, error: 'not_executed' };
+    let finalFailure: FailureClass | null = null;
+    let finalCheck: { pass: boolean; evidence: string } = { pass: false, evidence: '未执行' };
+    let recoveryNote = '';
+    let fallbackUsed = false;
+    for (let attemptIdx = 0; attemptIdx <= 3; attemptIdx += 1) {
+      const attempt = await runOnce(activeName, activeArgs);
+      result = attempt.result;
+      const attemptOk = result.ok === true;
+      if (!attempt.auditedByExecutor) {
+        writeStepAudit(activeName, activeArgs, attemptOk, stepNo, attempt.startedMs);
+      }
+      const activeDef = getToolDef(activeName) as ToolDef;
+      finalCheck = verifyToolResult(activeDef, result, verifyCtx);
+      finalFailure = classifyToolResult(activeName, result);
+      if (!finalFailure && !finalCheck.pass) finalFailure = 'verify_failed';
+      if (!finalFailure) break; // 成功且验证通过
+      if (!recoveryOn) break; // 开关关：失败即按现状收尾，不重试不换路
+
+      const { count, tripped } = breaker.recordFailure(activeName, finalFailure);
+      const attemptNo = nextRecoveryAttempt(activeName, finalFailure);
+      const action = decideRecovery({ failure: finalFailure, def: activeDef, attempt: attemptNo, failureCount: count });
+      writeRecoveryAudit(activeName, activeArgs, finalFailure, action, stepNo);
+      persistSession('running', { lastError: `${finalFailure}:${activeName}` });
+
+      if (action === 'retry' && !input.signal?.aborted) {
+        const backoff = RETRY_BACKOFF_MS[Math.min(attemptNo, RETRY_BACKOFF_MS.length - 1)] || 500;
+        emit({ type: 'agent_step', step: stepNo, tool: activeName, status: 'started', label: `${toolLabel(activeName)}没成功，正在重试…` });
+        await new Promise((r) => setTimeout(r, backoff));
+        if (input.signal?.aborted) break;
+        // 重试按步扣配额（真实消耗）；配额不足则停
+        quotaSpent += activeDef.quotaCost || 1;
+        if (checkQuotaExhausted()) {
+          quotaSpent -= activeDef.quotaCost || 1;
+          recoveryNote = recoveryHintForModel('quota', 'honest_close');
+          break;
+        }
+        continue;
+      }
+      if (action === 'fallback_tool' && !fallbackUsed) {
+        const fb = getFallbackTool(activeName);
+        if (fb && !breaker.isDisabled(fb)) {
+          fallbackUsed = true;
+          emit({ type: 'agent_step', step: stepNo, tool: fb, status: 'started', label: `${toolLabel(activeName)}没成功，换${toolLabel(fb)}试试…` });
+          activeArgs = { query: String(activeArgs.query || activeArgs.url || '') };
+          activeName = fb;
+          continue;
+        }
+      }
+      // reword_retry / repair_args / rework / degrade / honest_close / abort：
+      // 本步到此为止，把纠错提示写进结果摘要喂回模型（换词/修参/返工由下一轮决策执行）
+      recoveryNote = recoveryHintForModel(finalFailure, tripped ? 'abort' : action);
+      break;
+    }
+
+    // 纠错开关关时保持③口径（ok 只看工具返回）；开时空结果/验证未过也算这步没成功
+    const ok = recoveryOn ? result.ok === true && !finalFailure : result.ok === true;
+    collectArtifacts(activeName, result, result.ok === true);
+    checks.push({ step: stepNo, tool: call.name, pass: finalCheck.pass && !finalFailure, evidence: finalCheck.evidence });
+
+    const baseSummary = summarizeToolResultForModel(activeName, result);
+    const resultSummary = recoveryNote ? `${baseSummary}\n${recoveryNote}` : baseSummary;
+    const stepErrorCode = ok ? undefined : recoveryOn ? finalFailure || 'tool_failed' : 'tool_failed';
+    steps.push({
+      step: stepNo,
+      tool: call.name,
+      argsSummary,
+      ok,
+      resultSummary,
+      errorCode: stepErrorCode,
+    });
+    stepCache.set(idemKey, {
+      tool: call.name,
+      argsSummary,
+      ok,
+      resultSummary,
+      errorCode: stepErrorCode,
+      result,
+      step: stepNo,
+      executedAt: new Date().toISOString(),
+    });
+    if (pendingToolCall && pendingToolCall.name === call.name && opts?.bypassConfirm) {
+      pendingToolCall = null;
+    }
+    emit({
+      type: 'agent_step',
+      step: stepNo,
+      tool: call.name,
+      status: ok ? 'done' : 'failed',
+      label: ok ? `${toolLabel(call.name)}完成` : `${toolLabel(call.name)}没成功`,
+    });
+    persistSession('running', {
+      lastError: ok ? null : recoveryOn && finalFailure ? `${finalFailure}:${call.name}` : `tool_failed:${call.name}`,
+    });
+    return { kind: 'executed', ok };
+  };
+
+  // ---- 里程碑③：等确认任务的续跑处理（确认后才执行 / 拒绝不发送 / 仍待确认原样返回）----
+  // 注意：确认接口裁决后会把任务置为 running（表示已确认待续跑执行），所以这里不能只看
+  // 任务状态，必须结合确认记录与 pendingToolCall 判断：已确认就先执行被确认的那一步。
+  const loadedStatus = existingTask ? normalizeTaskStatus(existingTask.status) : null;
+  if (existingTask && (loadedStatus === 'waiting_confirm' || pendingToolCall)) {
+    const pending = oneAiDb.getPendingConfirmationForSession(taskId);
+    const pendingExpired = pending ? Date.now() > new Date(pending.expiresAt).getTime() : false;
+    if (pending && pending.status === 'pending' && !pendingExpired && loadedStatus === 'waiting_confirm') {
+      // 还没确认：不执行、不调模型，原样返回等待状态（重复提交不重复发起）
+      const summary = pending.summary;
+      persistSession('waiting_confirm', {
+        result: { reply: `这一步需要你确认后我才能继续：${summary}。我先停在这里，你确认了我就接着办。`, stoppedReason: 'confirm_required', quotaSpent },
+      });
+      return {
+        success: true,
+        reply: `这一步需要你确认后我才能继续：${summary}。我先停在这里，你确认了我就接着办。`,
+        taskId,
+        taskStatus: 'waiting_confirm',
+        resumed,
+        steps,
+        clientToolCalls,
+        researchSources,
+        movieResults,
+        createdFile,
+        stoppedReason: 'confirm_required',
+        confirmRequest: { tool: pending.actionType, summary, confirmToken: pending.confirmToken },
+        plan,
+        totalTokens,
+      };
+    }
+    if (pending && pending.status === 'cancelled') {
+      // 已拒绝：不发送，收尾说明并终结任务
+      const reply = '好的，这一步已经按你的决定取消了，没有向外发送任何内容。';
+      persistSession('cancelled', { result: { reply, stoppedReason: 'cancelled', quotaSpent } });
+      return {
+        success: true,
+        reply,
+        taskId,
+        taskStatus: 'cancelled',
+        resumed,
+        steps,
+        clientToolCalls,
+        researchSources,
+        movieResults,
+        createdFile,
+        stoppedReason: 'cancelled',
+        plan,
+        totalTokens,
+      };
+    }
+    if (pending && pending.status === 'confirmed') {
+      // 已确认：先执行被确认的那一步（绕过确认门一次），再进决策循环继续剩余步骤
+      const toRun: PendingToolCall | null =
+        pendingToolCall ||
+        (pending.preview && typeof (pending.preview as any).tool === 'string'
+          ? {
+              name: String((pending.preview as any).tool),
+              args: ((pending.preview as any).args || {}) as Record<string, unknown>,
+              step: steps.length + 1,
+            }
+          : null);
+      if (toRun) {
+        emit({ type: 'agent_step', step: toRun.step, tool: toRun.name, status: 'started', label: `已确认，正在${toolLabel(toRun.name)}…` });
+        await executeToolCall({ name: toRun.name, args: toRun.args }, toRun.step, { bypassConfirm: true });
+      }
+      pendingToolCall = null;
+      persistSession('running');
+    } else if (pendingExpired || (pending && pending.status === 'expired')) {
+      // 确认已过期：不执行旧动作，清掉待确认步，交给决策循环按本轮输入重新判断
+      try {
+        if (pending && pending.status === 'pending') oneAiDb.resolvePendingConfirmation(pending.confirmToken, 'expired');
+      } catch {}
+      pendingToolCall = null;
+      persistSession('running', { lastError: 'confirm_expired' });
+    }
+  }
+
+  // ---- 人格状态机（第二阶段）罢工门：开关开且伙伴处于罢工状态时如实停工 ----
+  // 位置在确认门处理之后：等确认任务的裁决优先，罢工门不与确认门/任务状态冲突。
+  // 恢复口径（定版边界）：用户哄/认错/说软话、用户情绪低落、或正常下达任务 → 罢工结束照常执行；
+  // 其余输入（继续激将/骂/闲聊）→ 本轮停工，任务停在 paused 可续跑，绝不假装执行。
+  // 注：prepareDialogueContext 已按本轮输入更新过状态时，这里读到的多半已是恢复后状态；
+  // 本门主要兜底直调 runAgentTask 的路径与激将当轮。状态机故障不阻断执行。
+  if (isPersonaStateEnabled() && input.personaId) {
+    try {
+      const personaStore = getPersonaStateStore();
+      const personaRecord = personaStore.getState(input.userId, input.personaId);
+      if (personaRecord?.state === 'striking') {
+        const event = classifyPersonaEvent(input.prompt);
+        if (event === 'coax' || event === 'task_request' || event === 'user_sad') {
+          personaStore.updateFromUserText(input.userId, input.personaId, input.prompt);
+        } else {
+          const strikeReply = '哼，我还在罢工呢，不干了。你哄哄我、说句软话，或者正经给我派活，我就回来接着干。';
+          persistSession('paused', {
+            result: { reply: strikeReply, stoppedReason: 'persona_strike', quotaSpent },
+            lastError: 'persona_striking',
+          });
+          return {
+            success: true,
+            reply: strikeReply,
+            taskId,
+            taskStatus: 'paused',
+            resumed,
+            steps,
+            clientToolCalls,
+            researchSources,
+            movieResults,
+            createdFile,
+            stoppedReason: 'persona_strike',
+            plan,
+            totalTokens,
+          };
+        }
+      }
+    } catch {
+      // 状态机故障绝不阻断任务执行
+    }
+  }
+
+  // 显式规划（仅深度任务触发；失败自动降级隐式；续跑已有计划不重规划）
+  if (
+    !plan &&
+    shouldUseExplicitPlan({
+      prompt: input.prompt,
+      intentComplexity: input.intentComplexity,
+      intentKind: input.intentKind,
+      mode: input.mode,
+    })
+  ) {
+    emit({ type: 'agent_step', step: 0, status: 'planning', label: '正在拆解任务步骤…' });
+    try {
+      plan = await generateTaskPlan({
+        prompt: input.prompt,
+        toolNames: toolDefs.map((d) => d.name),
+        subjectKey: input.subjectKey,
+        userId: input.authUserId || null,
+        userTier: input.userTier,
+        signal: input.signal,
+      });
+      if (plan) {
+        try {
+          oneAiDb.updateAgentPlan(taskId, plan as unknown as Record<string, unknown>);
+        } catch {}
+        emit({
+          type: 'agent_step',
+          step: 0,
+          status: 'planning',
+          label: `计划已定：${plan.steps.map((s) => toolLabel(s.tool)).join(' → ')}`,
+        });
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || input.signal?.aborted) {
+        // 里程碑③：断线/中断绝不抛穿请求层（会打挂进程），停在 paused 等续跑
+        persistSession('paused', { lastError: 'aborted' });
+        return {
+          success: true,
+          reply: composeHonestClose({ steps, reason: 'aborted', plan }),
+          taskId,
+          taskStatus: 'paused',
+          resumed,
+          steps,
+          clientToolCalls,
+          researchSources,
+          movieResults,
+          createdFile,
+          stoppedReason: 'aborted',
+          plan,
+          totalTokens,
+        };
+      }
+      plan = null;
+    }
+  }
+
+  // 总时限硬顶：单次决策最长约 35 秒，只靠步间检查会超支；
+  // 任务级信号在 deadline+20s 兜底中断决策/收尾调用，避免请求无限挂起。
+  const taskController = new AbortController();
+  const taskTimer = setTimeout(() => taskController.abort(), deadlineMs + 20_000);
+  const onOuterAbort = () => taskController.abort();
+  if (input.signal) {
+    if (input.signal.aborted) taskController.abort();
+    else input.signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  const taskSignal = taskController.signal;
+  const cleanupTaskTimer = () => {
+    clearTimeout(taskTimer);
+    if (input.signal) input.signal.removeEventListener('abort', onOuterAbort);
+  };
+  let lastCallKey = '';
+  let stoppedReason: AgentStopReason = 'completed';
+  let finalText = '';
+  let confirmRequest: AgentRunResult['confirmRequest'];
+  // 里程碑⑤ 层1：记住最近一次决策所用端点，验证时排除其供应商实现异家验证
+  let lastDecisionEndpointId: string | null = null;
+  // 里程碑⑤ 层2：双答裁判结果（深度纯答题任务才有）
+  let dualMeta: DualAnswerResult | null = null;
+  const startStepNo = steps.length + 1;
+
+  for (let stepNo = startStepNo; stepNo < startStepNo + maxSteps; stepNo += 1) {
+    if (taskSignal.aborted) {
+      stoppedReason = input.signal?.aborted ? 'aborted' : 'deadline';
+      break;
+    }
+    if (Date.now() - startedAt > deadlineMs) {
+      stoppedReason = 'deadline';
+      break;
+    }
+    if (checkQuotaExhausted()) {
+      stoppedReason = 'quota';
+      break;
+    }
+
+    // 里程碑④：熔断禁用的工具从本轮可用清单里拿掉（开关关时清单不变）
+    const activeToolDefs = recoveryOn ? toolDefs.filter((d) => !breaker.isDisabled(d.name)) : toolDefs;
+    const activeToolSpecs = recoveryOn ? toUnifiedToolSpecs(activeToolDefs) : toolSpecs;
+
+    let decision;
+    try {
+      decision = await decideNextStep({
+        systemPrompt: input.systemPrompt,
+        history: input.history,
+        userPrompt: input.prompt,
+        stepSummaries: steps.map(buildStepSummary),
+        planSummary: plan
+          ? summarizePlanForPrompt(
+              plan,
+              steps.filter((s) => s.ok).map((s) => s.tool)
+            )
+          : undefined,
+        tools: activeToolSpecs,
+        toolDefs: activeToolDefs,
+        subjectKey: input.subjectKey,
+        userId: input.authUserId || null,
+        userTier: input.userTier,
+        mode: input.mode,
+        maxTokens: input.maxTokens,
+        hasPrivateMemoryContext: input.hasPrivateMemoryContext,
+        signal: taskSignal,
+      });
+    } catch (err: any) {
+      if (input.signal?.aborted) {
+        // 里程碑③：客户端断线 → 停在 paused 可续跑，绝不把 AbortError 抛穿请求层
+        stoppedReason = 'aborted';
+        break;
+      }
+      // 任务级超时中断：按 deadline 熔断诚实收尾，不把 AbortError 抛给请求层
+      stoppedReason = 'deadline';
+      break;
+    }
+    totalTokens += decision.totalTokens;
+    if (decision.endpointId) lastDecisionEndpointId = decision.endpointId;
+
+    if (!decision.success) {
+      stoppedReason = 'model_error';
+      if (steps.length === 0) {
+        persistSession('failed', { errorMessage: decision.errorMessage || 'model_error', lastError: decision.errorMessage || 'model_error' });
+        cleanupTaskTimer();
+        return {
+          success: false,
+          reply: '',
+          taskId,
+          taskStatus: 'failed',
+          resumed,
+          steps,
+          clientToolCalls,
+          researchSources,
+          movieResults,
+          createdFile,
+          stoppedReason,
+          plan,
+          totalTokens,
+        };
+      }
+      break;
+    }
+
+    // 参数不合 schema：把错误记为失败步喂回模型修参（不执行）
+    // 里程碑④：修参只给 1 次机会，再错跳步记录；纠错动作写审计+last_error（开关关时与③一致）
+    for (const inv of decision.invalidCalls) {
+      let hint = '请修正参数后重试或换一种做法。';
+      if (recoveryOn) {
+        const attemptNo = nextRecoveryAttempt(inv.name, 'schema_error');
+        const action = decideRecovery({
+          failure: 'schema_error',
+          def: getToolDef(inv.name),
+          attempt: attemptNo,
+          failureCount: breaker.failureCount(inv.name),
+        });
+        breaker.recordFailure(inv.name, 'schema_error');
+        writeRecoveryAudit(inv.name, {}, 'schema_error', action, stepNo);
+        hint = recoveryHintForModel('schema_error', action);
+      }
+      steps.push({
+        step: stepNo,
+        tool: inv.name,
+        argsSummary: '',
+        ok: false,
+        resultSummary: `参数校验未通过（${inv.errors.join('、')}），这一步没有执行，${hint}`,
+        errorCode: 'schema_error',
+      });
+      checks.push({ step: stepNo, tool: inv.name, pass: false, evidence: '参数校验未通过，未执行' });
+      emit({
+        type: 'agent_step',
+        step: stepNo,
+        tool: inv.name,
+        status: 'failed',
+        label: `${toolLabel(inv.name)}参数不对，正在修正…`,
+      });
+    }
+    if (decision.invalidCalls.length > 0) {
+      persistSession('running', recoveryOn ? { lastError: 'schema_error' } : undefined);
+    }
+
+    if (decision.toolCalls.length === 0) {
+      // 里程碑④ model_refusal：任务类请求被模型拒绝且还没动手 → 降级回现有链路
+      // （返回失败由 server.ts 走正则预取+直答兜底），不把拒绝话术当完成交付
+      if (recoveryOn && steps.length === 0 && detectModelRefusal(decision.text, input.prompt)) {
+        writeRecoveryAudit('(model)', {}, 'model_refusal', 'degrade', stepNo);
+        persistSession('failed', { errorMessage: 'model_refusal', lastError: 'model_refusal' });
+        cleanupTaskTimer();
+        return {
+          success: false,
+          reply: '',
+          taskId,
+          taskStatus: 'failed',
+          resumed,
+          steps,
+          clientToolCalls,
+          researchSources,
+          movieResults,
+          createdFile,
+          stoppedReason: 'model_error',
+          plan,
+          totalTokens,
+          verification: summarizeChecks(checks),
+        };
+      }
+      finalText = decision.text;
+      stoppedReason = 'completed';
+      break;
+    }
+
+    let stopLoop = false;
+    for (const call of decision.toolCalls) {
+      const callKey = stableArgsKey(call.name, call.args);
+
+      // 重复检测：同工具同参连续出现第 2 次 → 判定打转，执行前停住
+      if (callKey === lastCallKey) {
+        stoppedReason = 'repeat';
+        stopLoop = true;
+        break;
+      }
+      lastCallKey = callKey;
+
+      const outcome = await executeToolCall(call, stepNo);
+      if (outcome.kind === 'confirm_required') {
+        confirmRequest = { tool: call.name, summary: outcome.summary, confirmToken: outcome.confirmToken };
+        stoppedReason = 'confirm_required';
+        stopLoop = true;
+        break;
+      }
+      if (outcome.kind === 'quota') {
+        stoppedReason = 'quota';
+        stopLoop = true;
+        break;
+      }
+
+      if (Date.now() - startedAt > deadlineMs) {
+        stoppedReason = 'deadline';
+        stopLoop = true;
+        break;
+      }
+    }
+
+    if (stopLoop) break;
+    if (stepNo === startStepNo + maxSteps - 1) stoppedReason = 'max_steps';
+  }
+
+  // ---- 里程碑④ 结果验证：确定性结论汇总 + 深度任务模型自检 + 返工 1 轮 ----
+  let verification: VerifyConclusion = summarizeChecks(checks);
+  const canVerifyFurther =
+    steps.length > 0 &&
+    stoppedReason !== 'confirm_required' &&
+    stoppedReason !== 'quota' &&
+    stoppedReason !== 'aborted' &&
+    !input.signal?.aborted &&
+    Date.now() - startedAt < deadlineMs + 15_000;
+  if (verifierOn && canVerifyFurther && isDeepTaskForVerify({ prompt: input.prompt, hasPlan: Boolean(plan), stepCount: steps.length })) {
+    try {
+      // 里程碑⑤ 层1 验证异家：排除最近执行端点的供应商（查不到则不排除，行为与改动前一致）
+      const execProviderId = lastDecisionEndpointId
+        ? oneAiDb.getEndpoint(lastDecisionEndpointId)?.providerId
+        : undefined;
+      const selfCheck = await runModelSelfCheck({
+        goal: plan?.goal || input.prompt,
+        stepSummaries: steps.map(buildStepSummary),
+        subjectKey: input.subjectKey,
+        userId: input.authUserId || null,
+        userTier: input.userTier,
+        signal: taskSignal,
+        excludeProviders: execProviderId ? [execProviderId] : undefined,
+      });
+      if (selfCheck) {
+        totalTokens += selfCheck.totalTokens;
+        verification = {
+          ...verification,
+          verified: verification.verified && selfCheck.achieved,
+          gaps: [...verification.gaps, ...(selfCheck.achieved ? [] : selfCheck.gaps)],
+          modelCheck: { achieved: selfCheck.achieved, gaps: selfCheck.gaps, endpointId: selfCheck.endpointId },
+        };
+        // verify_failed 返工 1 轮：带差距再决策+执行一次（纠错开关开才返工）
+        if (!selfCheck.achieved && recoveryOn && !checkQuotaExhausted()) {
+          writeRecoveryAudit('(task)', {}, 'verify_failed', 'rework', steps.length + 1);
+          emit({ type: 'agent_step', step: steps.length + 1, status: 'started', label: '核对发现还差一点，正在补做…' });
+          const reworkStepNo = steps.length + 1;
+          const activeDefs = toolDefs.filter((d) => !breaker.isDisabled(d.name));
+          const reworkDecision = await decideNextStep({
+            systemPrompt: input.systemPrompt,
+            history: input.history,
+            userPrompt: `${input.prompt}\n\n（系统核对提示：目标还没完全达成，还差：${selfCheck.gaps.join('、') || '见已执行步骤'}。请调工具把差的部分补上；补不上就直接给最终答复并如实说明还差什么，不要谎报完成。）`,
+            stepSummaries: steps.map(buildStepSummary),
+            planSummary: plan
+              ? summarizePlanForPrompt(plan, steps.filter((s) => s.ok).map((s) => s.tool))
+              : undefined,
+            tools: toUnifiedToolSpecs(activeDefs),
+            toolDefs: activeDefs,
+            subjectKey: input.subjectKey,
+            userId: input.authUserId || null,
+            userTier: input.userTier,
+            mode: input.mode,
+            maxTokens: input.maxTokens,
+            hasPrivateMemoryContext: input.hasPrivateMemoryContext,
+            signal: taskSignal,
+          });
+          totalTokens += reworkDecision.totalTokens;
+          if (reworkDecision.success) {
+            for (const call of reworkDecision.toolCalls) {
+              if (breaker.isDisabled(call.name)) continue;
+              await executeToolCall(call, reworkStepNo);
+            }
+            if (!finalText && reworkDecision.text.trim()) finalText = reworkDecision.text.trim();
+            // 返工后按最新 checks 重算确定性结论（模型自检结论保留首轮，不重复花额度）
+            const after = summarizeChecks(checks);
+            verification = { ...after, modelCheck: verification.modelCheck, gaps: after.gaps };
+          }
+        }
+      }
+    } catch (err: any) {
+      if (input.signal?.aborted) stoppedReason = 'aborted';
+      // 自检失败不阻断收尾，确定性结论照常落盘
+    }
+  }
+
+  // 收尾生成：步数/时限/重复熔断时若已有工具结果，补一次无工具决策把答案说出来，
+  // 而不是只报进度。失败则走诚实收尾。确认门与配额熔断不补（避免绕过确认/超额）。
+  if (
+    !finalText &&
+    steps.length > 0 &&
+    (stoppedReason === 'max_steps' || stoppedReason === 'deadline' || stoppedReason === 'repeat') &&
+    !input.signal?.aborted &&
+    Date.now() - startedAt < deadlineMs + 15_000
+  ) {
+    try {
+      const closing = await decideNextStep({
+        systemPrompt: input.systemPrompt,
+        history: input.history,
+        userPrompt: `${input.prompt}\n\n（系统提示：工具调用次数已用完，不要再调用任何工具。直接基于上面已执行步骤的结果给最终答复：能回答的就回答并引用来源/文件名，没查到的如实说没查到，还差什么就说明还差什么。）\n\n${buildEvidencePromptSection(verification)}`,
+        stepSummaries: steps.map(buildStepSummary),
+        planSummary: plan
+          ? summarizePlanForPrompt(
+              plan,
+              steps.filter((s) => s.ok).map((s) => s.tool)
+            )
+          : undefined,
+        tools: [],
+        toolDefs: [],
+        subjectKey: input.subjectKey,
+        userId: input.authUserId || null,
+        userTier: input.userTier,
+        mode: input.mode,
+        maxTokens: input.maxTokens,
+        hasPrivateMemoryContext: input.hasPrivateMemoryContext,
+        signal: taskSignal,
+      });
+      totalTokens += closing.totalTokens;
+      if (closing.success && closing.text.trim()) {
+        finalText = closing.text.trim();
+      }
+    } catch (err: any) {
+      if (input.signal?.aborted) {
+        // 里程碑③：断线 → paused 可续跑，不抛穿请求层
+        stoppedReason = 'aborted';
+      }
+      // 收尾生成失败（含任务级超时中断）不影响诚实收尾
+    }
+  }
+
+  // ---- 里程碑⑤ 层2 双答+裁判（仅深度纯答题任务；普通聊天/工具任务不触发）----
+  // 纯答题 = 本轮没调任何工具就直接给答复的深度题（如 A12 深度分析）。
+  // 3 次调用逐次过配额把关（账本实时计数），失败/预算不足保留原单答，绝不阻断交付。
+  if (
+    isTeacherDistillEnabled() &&
+    stoppedReason === 'completed' &&
+    finalText.trim() &&
+    steps.length === 0 &&
+    shouldUseDualAnswer({
+      prompt: input.prompt,
+      intentComplexity: input.intentComplexity,
+      mode: input.mode,
+      hasPlan: Boolean(plan),
+      stepCount: steps.length,
+    }) &&
+    !input.signal?.aborted &&
+    Date.now() - startedAt < deadlineMs + 15_000 &&
+    !checkQuotaExhausted()
+  ) {
+    try {
+      emit({ type: 'agent_step', step: steps.length, status: 'started', label: '深度题双答核对中…' });
+      const dualMessages: UnifiedMessage[] = [{ role: 'system', content: input.systemPrompt }];
+      for (const h of input.history.slice(-10)) {
+        if (h?.content) dualMessages.push({ role: h.role, content: h.content });
+      }
+      dualMessages.push({ role: 'user', content: input.prompt });
+      dualMeta = await runDualAnswerJudge({
+        prompt: input.prompt,
+        messages: dualMessages,
+        subjectKey: input.subjectKey,
+        userId: input.authUserId || null,
+        userTier: input.userTier,
+        mode: input.mode,
+        maxTokens: input.maxTokens,
+        hasPrivateMemoryContext: input.hasPrivateMemoryContext,
+        signal: taskSignal,
+        budgetCheck: () => !checkQuotaExhausted(),
+      });
+      if (dualMeta) {
+        totalTokens += dualMeta.totalTokens;
+        if (dualMeta.text.trim()) finalText = dualMeta.text.trim();
+      }
+    } catch (err: any) {
+      if (input.signal?.aborted) stoppedReason = 'aborted';
+      dualMeta = null;
+      // 双答失败保留原单答收尾
+    }
+  }
+
+  const rawReply =
+    stoppedReason === 'confirm_required' && confirmRequest
+      ? `这一步需要你确认后我才能继续：${confirmRequest.summary}。我先停在这里，你确认了我就接着办。`
+      : composeHonestClose({ steps, reason: stoppedReason, plan, modelText: finalText });
+  // 里程碑④：声称核对（没调工具就声称存好了/发了也算假完成）+ 无证据宣称降级为"未确认"
+  if (stoppedReason !== 'confirm_required') {
+    verification = applyClaimCheck(verification, rawReply);
+  }
+  const reply =
+    stoppedReason === 'confirm_required' ? rawReply : appendUnconfirmedNoteIfNeeded(rawReply, verification);
+
+  // 里程碑③ 终态映射：有最终答复 → completed；等确认 → waiting_confirm；
+  // 中断/熔断未说完 → paused（带 taskId 可续跑）；模型错误且有步骤 → paused 可重试
+  const finalStatus: AgentTaskStatus =
+    stoppedReason === 'confirm_required'
+      ? 'waiting_confirm'
+      : finalText
+        ? 'completed'
+        : stoppedReason === 'completed'
+          ? 'completed'
+          : 'paused';
+
+  // ---- 里程碑⑤ 层3 知识沉淀（开关关/未过入选门时 distillKnowledgeEntry 内部直接跳过）----
+  // 1) 裁判选优且验证通过的深度答题；2) 有失败步但最终验证通过的纠错成功轨迹。
+  // 普通聊天（无裁判/无验证背书）永不入选。沉淀失败绝不影响本轮交付。
+  try {
+    if (isTeacherDistillEnabled() && finalStatus === 'completed' && reply.trim()) {
+      if (dualMeta && dualMeta.winner !== 'single') {
+        const winScores =
+          dualMeta.winner === 'B' ? dualMeta.scores?.B : dualMeta.scores?.A;
+        const judgeScore = winScores
+          ? Math.round(
+              winScores.correctness * 0.4 + winScores.completeness * 0.3 + winScores.source * 0.15 + winScores.format * 0.15
+            )
+          : 80;
+        distillKnowledgeEntry({
+          source: 'task',
+          score: judgeScore,
+          verified: verification.verified,
+          judgeSelected: true,
+          topic: plan?.goal || undefined,
+          question: input.prompt,
+          bestAnswer: reply,
+          modelEndpoint:
+            dualMeta.winner === 'merge'
+              ? dualMeta.judgeEndpointId || ''
+              : (dualMeta.winner === 'B' ? dualMeta.answerB?.endpointId : dualMeta.answerA.endpointId) || '',
+        });
+      } else if (steps.length > 0 && steps.some((s) => !s.ok) && verification.verified) {
+        distillKnowledgeEntry({
+          source: 'correction',
+          score: 80,
+          verified: true,
+          correctionSuccess: true,
+          topic: plan?.goal || undefined,
+          question: input.prompt,
+          bestAnswer: reply,
+          modelEndpoint: lastDecisionEndpointId || '',
+        });
+      }
+    }
+  } catch {
+    // 沉淀是旁路，失败不阻断交付
+  }
+
+  emit({ type: 'agent_step', step: steps.length, status: 'finished', label: '干完了' });
+  persistSession(finalStatus, {
+    // 里程碑④：验证结论存 result_json（旧字段 reply/stoppedReason/quotaSpent 保持不变）
+    // 里程碑⑤：双答元信息一并落盘（无双答时不写该字段，旧数据形状不变）
+    result: {
+      reply: reply.slice(0, 500),
+      stoppedReason,
+      quotaSpent,
+      verification,
+      ...(dualMeta
+        ? {
+            dualAnswer: {
+              winner: dualMeta.winner,
+              judgeEndpointId: dualMeta.judgeEndpointId,
+              callsUsed: dualMeta.callsUsed,
+              scores: dualMeta.scores,
+              reason: dualMeta.reason,
+            },
+          }
+        : {}),
+    },
+    lastError: finalStatus === 'paused' ? stoppedReason : null,
+  });
+  cleanupTaskTimer();
+
+  return {
+    success: true,
+    reply,
+    taskId,
+    taskStatus: finalStatus,
+    resumed,
+    steps,
+    clientToolCalls,
+    researchSources,
+    movieResults,
+    createdFile,
+    stoppedReason,
+    confirmRequest,
+    plan,
+    totalTokens,
+    verification,
+    ...(dualMeta
+      ? {
+          dualAnswer: {
+            winner: dualMeta.winner,
+            judgeEndpointId: dualMeta.judgeEndpointId,
+            callsUsed: dualMeta.callsUsed,
+            scores: dualMeta.scores,
+            reason: dualMeta.reason,
+          },
+        }
+      : {}),
+  };
+}

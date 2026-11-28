@@ -560,7 +560,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "make_video",
-    "description": "Make a short video for the user: generate scene images from the free image pool and compose them into a downloadable video with slow zoom motion. Use when the user asks to make/generate a video.",
+    "description": "Make a short video for the user: generate scene images from the free image pool and compose them into a downloadable video with slow zoom motion. This composes generated still images into a short zoom video on the device; it is not true text-to-video generation — say so honestly if asked. Use when the user asks to make/generate a video.",
     "paramsSchema": {
       "type": "object",
       "properties": {

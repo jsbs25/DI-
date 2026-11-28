@@ -26,6 +26,12 @@ export interface ToolJsonSchema {
 export type ToolChannel = 'text' | 'voice';
 export type ToolSideEffect = 'read' | 'write' | 'external';
 
+/** 里程碑④ 结果验证的确定性检查出参（resultVerifier.ts 用；无规则工具默认 ok 即过） */
+export interface ToolVerifyOutcome {
+  pass: boolean;
+  evidence?: string;
+}
+
 export interface ToolDef {
   name: string;
   description: string;
@@ -33,12 +39,23 @@ export interface ToolDef {
   executor: 'server' | 'client';
   channels: ToolChannel[];
   requiresConfirm?: boolean;
+  /**
+   * 里程碑⑤：按参数判定是否需要确认（可选，只加字段）。
+   * workspace_files 用它实现「只有 delete 走确认门，list/read/write 直接执行」；
+   * agentExecutor 的确认检查 = requiresConfirm || requiresConfirmFor(args)。
+   */
+  requiresConfirmFor?: (args: Record<string, unknown>) => boolean;
   sideEffect: ToolSideEffect;
   coupleOnly?: boolean;
   timeoutMs: number;
   quotaCost: number;
   enabled: boolean;
   source: 'voice' | 'deterministic' | 'agent-orchestrator';
+  /**
+   * 里程碑④：结果验证的确定性检查（可选，只加字段不改既有登记）。
+   * 未登记的工具由 resultVerifier 按工具名内置规则检查，再无规则默认 ok 即过。
+   */
+  verify?: (result: Record<string, unknown>) => boolean | ToolVerifyOutcome;
 }
 
 export interface ToolValidationResult {
@@ -193,8 +210,173 @@ export const CLIENT_ACTION_DEFS: ToolDef[] = [
 
 const clientActionMap = new Map(CLIENT_ACTION_DEFS.map((d) => [d.name, d]));
 
+/**
+ * 里程碑⑤ 新增工具（文字侧专用，不进语音声明）：
+ * - github_read：只读查 GitHub 仓库/提交/PR/文件，token 走 Boss 后台表单（store.githubSettings），无 token 走公开 API 低限额并在结果注明。
+ * - workspace_files：站内工作区文件增删改查，补齐 /api/ai/files + create_file 的缺口；delete 走确认门。
+ * - memory_search：长期记忆检索（先接关键词/FTS5 召回，mode=semantic 预留接口、当前回退关键词并注明）。
+ * 三者均由 ONE_AI_TEACHER_DISTILL 开关控制是否出现在文字侧工具清单（reasoningEngine.listTextAgentTools），默认关。
+ *
+ * 工具中心补齐（同表后四项）：generate_image_file（服务端直连生图存文件）、
+ * set_companion_avatar（伙伴自换形象存档）、set_reminder（.ics 日历提醒文件）、
+ * download_file（工作区文件下载链接）。四者由 ONE_AI_TOOLBOX 开关控制，默认关；
+ * 语音侧 generate_image/make_video 仍是客户端执行（页面图片池/浏览器合成），本轮不改语音链路。
+ */
+export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
+  {
+    name: 'github_read',
+    description:
+      '只读查询 GitHub 仓库信息：仓库概览、最近提交、开放 PR 列表、或读取仓库内某个文件内容。参数 repo 形如 "owner/name"；action 取 repo/commits/prs/file；file 时需 path。只能读，不能写 GitHub。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        repo: { type: 'string', description: '仓库全名，形如 owner/name，例如 jsbs25/DI-' },
+        action: { type: 'string', description: 'repo（概览）/ commits（最近提交）/ prs（开放 PR）/ file（读文件）' },
+        path: { type: 'string', description: 'action=file 时的文件路径' },
+        limit: { type: 'number', description: 'commits/prs 返回条数，默认 5，最多 10' },
+      },
+      required: ['repo'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'read',
+    timeoutMs: 15000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'workspace_files',
+    description:
+      '管理 ONE AI 小电脑工作区里的文件：list 列出文件、read 读文件内容、write 写/改文件、delete 删文件（删除会先请用户确认）。只能操作当前用户自己的工作区文件。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: 'list / read / write / delete' },
+        name: { type: 'string', description: '文件名（read/write/delete 时必填）' },
+        content: { type: 'string', description: 'write 时的文件内容' },
+      },
+      required: ['action'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'write',
+    requiresConfirmFor: (args) => String(args?.action || '') === 'delete',
+    timeoutMs: 10000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'memory_search',
+    description:
+      '在用户的长期记忆里检索（记得说过什么、偏好、决定、项目等）。只读不写；mode=semantic 走语义混合召回（同义词扩展+加权，过渡实现，需 ONE_AI_SEMANTIC_MEMORY 开启），否则关键词召回。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '检索关键词或一句话问题' },
+        limit: { type: 'number', description: '返回条数，默认 6，最多 12' },
+        mode: { type: 'string', description: 'keyword（默认）/ semantic（语义混合召回，需语义开关开启）' },
+      },
+      required: ['query'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'read',
+    timeoutMs: 8000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  // ---- 工具中心补齐（按 Pip 大类；由 ONE_AI_TOOLBOX 开关控制是否出现在文字侧清单，默认关）----
+  {
+    name: 'generate_image_file',
+    description:
+      '在服务器上真生成一张图片并存成用户工作区里的图片文件，给出下载链接。走免费节点：Cloudflare（Boss 后台配了才启用）→ Pollinations 免密钥直连（约数十秒一张）。生成失败会如实报错，不会拿占位图冒充。想在页面上直接看图用 generate_image；想把图存成文件/做素材/多步任务里用，用这个。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: '画面描述（中文或英文都可以，越具体越好）' },
+        aspectRatio: { type: 'string', description: '可选：1:1 / 4:3 / 16:9 / 3:4，默认 1:1' },
+        fileName: { type: 'string', description: '可选：存到工作区的文件名（不带扩展名也可以，系统按图片格式补）' },
+      },
+      required: ['prompt'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'write',
+    timeoutMs: 60000,
+    quotaCost: 2,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'set_companion_avatar',
+    description:
+      '给 ONE AI 伙伴换新形象：按描述生成一张新形象图（或用工作区里已有的图片文件），存档为伙伴的新形象。注意：新形象图会先生成并存档，页面显示接入前伙伴仍用原来的动画帧图——要如实告诉用户这一点，不能说已经换上了。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: '新形象的画面描述（与 fileName 二选一）' },
+        fileName: { type: 'string', description: '工作区里已有的图片文件名（与 prompt 二选一，用现成的图当新形象）' },
+      },
+      required: [],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'write',
+    timeoutMs: 60000,
+    quotaCost: 2,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'set_reminder',
+    description:
+      '给用户建一个日历提醒：生成 .ics 日历文件存到工作区并给出下载链接，用户点开就能加进手机日历。站内没有服务器定时推送，所以提醒靠手机日历响，不要说成站内会到点提醒。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '提醒标题，例如「交作业」' },
+        startISO: { type: 'string', description: '开始时间 ISO 格式，例如 2026-11-29T09:00:00+03:00' },
+        endISO: { type: 'string', description: '可选：结束时间 ISO 格式，不填默认开始后 1 小时' },
+        note: { type: 'string', description: '可选：备注' },
+      },
+      required: ['title', 'startISO'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'write',
+    timeoutMs: 10000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'download_file',
+    description:
+      '把工作区里已有的某个文件变成可下载链接给用户（先确认文件真的存在）。只读，不改文件。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: '工作区里的文件名' },
+      },
+      required: ['name'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'read',
+    timeoutMs: 8000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+];
+
+const textOnlyToolMap = new Map(TEXT_ONLY_TOOL_DEFS.map((d) => [d.name, d]));
+
 export function getToolDef(name: string): ToolDef | undefined {
-  return voiceToolMap.get(name) || clientActionMap.get(name);
+  return voiceToolMap.get(name) || textOnlyToolMap.get(name) || clientActionMap.get(name);
 }
 
 export function isServerVoiceTool(name: string): boolean {
@@ -203,7 +385,7 @@ export function isServerVoiceTool(name: string): boolean {
 }
 
 export function listTools(channel?: ToolChannel): ToolDef[] {
-  const all = [...VOICE_TOOL_DEFS, ...CLIENT_ACTION_DEFS];
+  const all = [...VOICE_TOOL_DEFS, ...TEXT_ONLY_TOOL_DEFS, ...CLIENT_ACTION_DEFS];
   return channel ? all.filter((d) => d.channels.includes(channel)) : all;
 }
 

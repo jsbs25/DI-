@@ -7,7 +7,10 @@
  * 客户端工具仍由 aiLiveWs 下发 tool_call 事件，本执行器不接管。
  */
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { aiMemoryStore } from './memoryStore.ts';
+import { store } from '../store.ts';
 import {
   getPartnerPresence,
   isFixedMember,
@@ -26,6 +29,13 @@ import {
 } from '../urlSafety.ts';
 import { oneAiDb } from '../oneAi/db.ts';
 import { getToolDef, validateToolArgs } from './toolRegistry.ts';
+import { generateImageDirect, type ImageAspectRatio } from '../aiImageGenerator.ts';
+import { resolveCompanionPersonaId } from './companionPersona.ts';
+import {
+  getPersonaStateStore,
+  isPersonaStateEnabled,
+  personaStateToVoiceEmotion,
+} from './personaState.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -34,6 +44,13 @@ export interface VoiceToolContext {
   authUserId?: string;
   urlProfileKey: string;
   sessionId?: string;
+  /** 里程碑③：自主执行任务 id（审计按任务核对用；语音链路不传，行为不变） */
+  taskId?: string;
+  /** 里程碑③：当前步序号（审计 step_index） */
+  stepIndex?: number;
+  /** 人格状态机（第二阶段）：伙伴名字/id（set_companion_emotion 对齐状态机用；不传则按编号解析） */
+  aiName?: string;
+  personaId?: string;
   sendToClient: (payload: Record<string, unknown>) => void;
 }
 
@@ -41,6 +58,20 @@ type VoiceToolHandler = (
   args: Record<string, unknown>,
   ctx: VoiceToolContext
 ) => Promise<Record<string, unknown>>;
+
+/** 与 create_file 相同的工作区作用域推导（里程碑⑤ workspace_files 复用，口径一致） */
+function resolveWorkspaceScopeId(ctx: VoiceToolContext): string {
+  if (ctx.authUserId) {
+    return `user_${ctx.authUserId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)}`;
+  }
+  const ck = String(ctx.urlProfileKey || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 56);
+  return ck.length >= 8 ? (ck.startsWith('anon_') ? ck : `anon_${ck}`) : '';
+}
+
+function workspaceDownloadUrl(ctx: VoiceToolContext, safeName: string): string {
+  const qs = !ctx.authUserId && ctx.urlProfileKey ? `?profileKey=${encodeURIComponent(ctx.urlProfileKey)}` : '';
+  return `/api/ai/files/${encodeURIComponent(safeName)}${qs}`;
+}
 
 const handlers: Record<string, VoiceToolHandler> = {
   check_partner_activity: async (_args, ctx) => {
@@ -81,13 +112,36 @@ const handlers: Record<string, VoiceToolHandler> = {
   },
 
   set_companion_emotion: async (args, ctx) => {
+    let emotion = typeof args.emotion === 'string' ? args.emotion : 'calm';
+    let intensity = typeof args.intensity === 'number' ? args.intensity : 0.75;
+    let source = 'model';
+    let personaStateName: string | undefined;
+    // 人格状态机（第二阶段）：开关开时以状态机为准生成情绪指令，
+    // 模型自报的情绪只作兜底（无状态记录/解析不到伙伴时）。关时行为与改动前一致。
+    if (isPersonaStateEnabled()) {
+      try {
+        const personaId =
+          ctx.personaId ||
+          resolveCompanionPersonaId({ memberNumber: ctx.memberNumber, aiName: ctx.aiName });
+        const record = personaId ? getPersonaStateStore().getState(ctx.uid, personaId) : null;
+        if (record) {
+          emotion = personaStateToVoiceEmotion(record.state);
+          intensity = record.intensity;
+          source = 'persona_state';
+          personaStateName = record.state;
+        }
+      } catch {
+        // 状态机故障不阻断情绪下发
+      }
+    }
     ctx.sendToClient({
       type: 'emotion',
-      emotion: typeof args.emotion === 'string' ? args.emotion : 'calm',
-      intensity: typeof args.intensity === 'number' ? args.intensity : 0.75,
+      emotion,
+      intensity,
       reason: typeof args.reason === 'string' ? args.reason : '',
+      ...(personaStateName ? { personaState: personaStateName } : {}),
     });
-    return { ok: true, applied: true };
+    return { ok: true, applied: true, emotion, source };
   },
 
   recall_or_save_memory: async (args, ctx) => {
@@ -361,6 +415,389 @@ const handlers: Record<string, VoiceToolHandler> = {
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
     }
   },
+
+  // ---- 里程碑⑤ 新增工具（文字侧；审计/校验由 executeVoiceServerTool 统一处理）----
+
+  github_read: async (args, _ctx) => {
+    const repo = String(args.repo || '').trim();
+    const actionRaw = String(args.action || 'repo').trim().toLowerCase();
+    const action = ['repo', 'commits', 'prs', 'file'].includes(actionRaw) ? actionRaw : 'repo';
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+      return { ok: false, error: '仓库名格式不对，要形如 owner/name（例如 jsbs25/DI-）。' };
+    }
+    const limit = Math.max(1, Math.min(10, Math.floor(Number(args.limit) || 5)));
+    const filePath = String(args.path || '').trim();
+    if (action === 'file' && !filePath) {
+      return { ok: false, error: '读文件需要给出 path（仓库内文件路径）。' };
+    }
+    // token 只从 Boss 后台表单（store.githubSettings）或环境变量读取，绝不出现在代码/回包/审计里
+    const token = store.githubToken();
+    const authNote = token
+      ? '已用 Boss 后台配置的 GitHub token 查询（只读）。'
+      : '未配置 GitHub token，走公开 API 低限额（每小时 60 次）；在 Boss 后台填 token 后限额更高。';
+    const encodedRepo = repo.split('/').map((s) => encodeURIComponent(s)).join('/');
+    const apiPath =
+      action === 'commits'
+        ? `/repos/${encodedRepo}/commits?per_page=${limit}`
+        : action === 'prs'
+          ? `/repos/${encodedRepo}/pulls?state=open&per_page=${limit}`
+          : action === 'file'
+            ? `/repos/${encodedRepo}/contents/${filePath.split('/').map((s) => encodeURIComponent(s)).join('/')}`
+            : `/repos/${encodedRepo}`;
+    try {
+      const res = await fetch(`https://api.github.com${apiPath}`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'ONE-AI-github-read',
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: AbortSignal.timeout(12_000),
+      });
+      const rateRemaining = res.headers.get('x-ratelimit-remaining');
+      if (res.status === 404) {
+        return { ok: false, error: `GitHub 上没找到 ${repo}${action === 'file' ? ` 的文件 ${filePath}` : ''}（404），可能仓库不存在或是私密仓库。`, note: authNote };
+      }
+      if (res.status === 403 || res.status === 429) {
+        return { ok: false, error: `GitHub 接口限流了（HTTP ${res.status}，剩余配额 ${rateRemaining ?? '未知'}），稍后再试。`, note: authNote };
+      }
+      if (!res.ok) {
+        return { ok: false, error: `GitHub 接口返回 HTTP ${res.status}，没能查到。`, note: authNote };
+      }
+      const data: any = await res.json().catch(() => null);
+      if (action === 'commits') {
+        const commits = (Array.isArray(data) ? data : []).map((c: any) => ({
+          sha: String(c?.sha || '').slice(0, 10),
+          message: String(c?.commit?.message || '').split('\n')[0].slice(0, 160),
+          author: String(c?.commit?.author?.name || c?.author?.login || ''),
+          date: String(c?.commit?.author?.date || ''),
+          url: String(c?.html_url || ''),
+        }));
+        return { ok: true, action, repo, commits, note: authNote, summary: commits.map((c: any, i: number) => `${i + 1}. ${c.sha} ${c.message}（${c.author}，${c.date.slice(0, 10)}）`).join('\n') || '没有提交记录。' };
+      }
+      if (action === 'prs') {
+        const prs = (Array.isArray(data) ? data : []).map((p: any) => ({
+          number: Number(p?.number || 0),
+          title: String(p?.title || '').slice(0, 160),
+          author: String(p?.user?.login || ''),
+          url: String(p?.html_url || ''),
+        }));
+        return { ok: true, action, repo, prs, note: authNote, summary: prs.length ? prs.map((p: any) => `#${p.number} ${p.title}（${p.author}）`).join('\n') : '当前没有开放的 PR。' };
+      }
+      if (action === 'file') {
+        let content = '';
+        if (data && data.encoding === 'base64' && typeof data.content === 'string') {
+          content = Buffer.from(data.content, 'base64').toString('utf8');
+        } else if (data && typeof data.content === 'string') {
+          content = data.content;
+        }
+        if (!content && data?.type !== 'file') {
+          return { ok: false, error: `${filePath} 不是普通文件（可能是目录），请换具体文件路径。`, note: authNote };
+        }
+        return {
+          ok: true,
+          action,
+          repo,
+          path: filePath,
+          size: Number(data?.size || content.length),
+          content: content.slice(0, 6000),
+          truncated: content.length > 6000,
+          note: authNote,
+          summary: `文件 ${filePath}（${Number(data?.size || content.length)} 字节）内容已读到。`,
+        };
+      }
+      return {
+        ok: true,
+        action,
+        repo,
+        fullName: String(data?.full_name || repo),
+        description: String(data?.description || ''),
+        defaultBranch: String(data?.default_branch || ''),
+        stars: Number(data?.stargazers_count || 0),
+        forks: Number(data?.forks_count || 0),
+        openIssues: Number(data?.open_issues_count || 0),
+        updatedAt: String(data?.updated_at || ''),
+        url: String(data?.html_url || `https://github.com/${repo}`),
+        note: authNote,
+        summary: `仓库 ${data?.full_name || repo}：${data?.description || '无简介'}（默认分支 ${data?.default_branch || ''}，星标 ${data?.stargazers_count ?? 0}，最近更新 ${String(data?.updated_at || '').slice(0, 10)}）`,
+      };
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      return {
+        ok: false,
+        error: /abort|timeout/i.test(msg) ? '查 GitHub 超时了，稍后再试。' : '查 GitHub 没成功（网络不可达或接口异常）。',
+        note: authNote,
+      };
+    }
+  },
+
+  workspace_files: async (args, ctx) => {
+    const action = String(args.action || '').trim().toLowerCase();
+    if (!['list', 'read', 'write', 'delete'].includes(action)) {
+      return { ok: false, error: 'action 只能是 list / read / write / delete。' };
+    }
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    if (!scopeId) return { ok: false, error: '当前会话暂无法访问工作区。' };
+    const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+    try {
+      if (action === 'list') {
+        if (!fs.existsSync(dir)) return { ok: true, action, files: [], summary: '工作区还是空的，没有文件。' };
+        const files = fs
+          .readdirSync(dir, { withFileTypes: true })
+          .filter((d) => d.isFile())
+          .map((d) => {
+            const resolved = resolveConfinedFilePath(dir, d.name);
+            if (!resolved) return null;
+            const stat = fs.statSync(resolved.resolvedPath);
+            return { name: resolved.safeName, size: stat.size, updatedAt: stat.mtimeMs, downloadUrl: workspaceDownloadUrl(ctx, resolved.safeName) };
+          })
+          .filter((f): f is NonNullable<typeof f> => Boolean(f))
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .slice(0, 100);
+        return { ok: true, action, files, summary: files.length ? files.map((f) => `${f.name}（${f.size} 字节）`).join('、') : '工作区还是空的，没有文件。' };
+      }
+      const rawName = String(args.name || '').trim();
+      if (!rawName) return { ok: false, error: `${action} 需要给出文件名 name。` };
+      const target = resolveConfinedFilePath(dir, rawName);
+      if (!target) return { ok: false, error: '非法文件名。' };
+      if (action === 'read') {
+        if (!fs.existsSync(target.resolvedPath) || !fs.statSync(target.resolvedPath).isFile()) {
+          return { ok: false, error: `工作区里没有 ${target.safeName} 这个文件。` };
+        }
+        const stat = fs.statSync(target.resolvedPath);
+        if (stat.size > 512 * 1024) return { ok: false, error: '文件太大，没法直接读全文。' };
+        const content = fs.readFileSync(target.resolvedPath, 'utf8');
+        return { ok: true, action, fileName: target.safeName, size: stat.size, content: content.slice(0, 8000), truncated: content.length > 8000, summary: `已读到 ${target.safeName}（${stat.size} 字节）。` };
+      }
+      if (action === 'write') {
+        const contentStr = String(args.content ?? '');
+        if (contentStr.length > 1024 * 1024) return { ok: false, error: '文件内容超过 1 MB 上限。' };
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(target.resolvedPath, contentStr, 'utf8');
+        const stat = fs.statSync(target.resolvedPath);
+        const downloadUrl = workspaceDownloadUrl(ctx, target.safeName);
+        ctx.sendToClient({ type: 'tool_activity', activity: 'create_file', status: 'done', fileName: target.safeName, downloadUrl });
+        return { ok: true, action, fileName: target.safeName, size: stat.size, downloadUrl, summary: `文件 ${target.safeName} 已写好（${stat.size} 字节）。` };
+      }
+      // delete：确认门由 agentExecutor 按 requiresConfirmFor 拦截，走到这里即已确认（或语音直调路径，仍只删自己工作区）
+      if (!fs.existsSync(target.resolvedPath) || !fs.statSync(target.resolvedPath).isFile()) {
+        return { ok: false, error: `工作区里没有 ${target.safeName} 这个文件，没什么可删的。` };
+      }
+      fs.unlinkSync(target.resolvedPath);
+      return { ok: true, action, deleted: target.safeName, summary: `文件 ${target.safeName} 已删除。` };
+    } catch {
+      return { ok: false, error: '工作区文件操作没成功。' };
+    }
+  },
+
+  memory_search: async (args, ctx) => {
+    const query = String(args.query || '').trim();
+    if (!query) return { ok: false, error: '检索需要给出 query。' };
+    const limit = Math.max(1, Math.min(12, Math.floor(Number(args.limit) || 6)));
+    const modeRaw = String(args.mode || 'keyword').trim().toLowerCase();
+    // 语义记忆（第二阶段）：mode=semantic 且开关开时走语义混合召回；开关关时回退关键词并注明
+    const wantSemantic = modeRaw === 'semantic';
+    const memories = aiMemoryStore.recallMemories(ctx.uid, query, {
+      limit,
+      includeCorePreferences: true,
+      semantic: wantSemantic,
+    });
+    const semanticApplied = wantSemantic && process.env.ONE_AI_SEMANTIC_MEMORY === '1';
+    return {
+      ok: true,
+      memories: memories.map((m) => ({ category: m.category, summary: m.summary })),
+      count: memories.length,
+      ...(wantSemantic
+        ? {
+            note: semanticApplied
+              ? '已按语义混合召回（同义词扩展+重要度/时间加权，过渡实现；真向量接口已预留）。'
+              : '语义开关未开启，当前按关键词/FTS5 召回。',
+          }
+        : {}),
+      summary: memories.length
+        ? memories.map((m) => `${m.category}: ${m.summary}`).join('\n')
+        : '长期记忆里没有匹配的内容。',
+    };
+  },
+
+  // ---- 工具中心补齐（ONE_AI_TOOLBOX 门控的文字侧工具；审计/校验由 executeVoiceServerTool 统一处理）----
+
+  generate_image_file: async (args, ctx) => {
+    const prompt = String(args.prompt || '').trim();
+    if (!prompt) return { ok: false, error: '生图需要给出画面描述 prompt。' };
+    const aspectRatio: ImageAspectRatio =
+      args.aspectRatio === '16:9' || args.aspectRatio === '4:3' || args.aspectRatio === '3:4' || args.aspectRatio === '1:1'
+        ? (args.aspectRatio as ImageAspectRatio)
+        : '1:1';
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    if (!scopeId) return { ok: false, error: '当前会话暂无法写入工作区。' };
+    let img;
+    try {
+      img = await generateImageDirect({ prompt, aspectRatio });
+    } catch (err: any) {
+      return { ok: false, error: String(err?.message || '图片没生成出来。') };
+    }
+    try {
+      const ext = img.mimeType.includes('png') ? 'png' : img.mimeType.includes('webp') ? 'webp' : 'jpg';
+      const rawName = String(args.fileName || '').trim();
+      const base = rawName ? rawName.replace(/\.[a-zA-Z0-9]+$/, '') : `ONE-AI-image-${Date.now().toString(36)}`;
+      const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+      const target = resolveConfinedFilePath(dir, `${base}.${ext}`);
+      if (!target) return { ok: false, error: '非法文件名。' };
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(target.resolvedPath, img.buffer);
+      const downloadUrl = workspaceDownloadUrl(ctx, target.safeName);
+      ctx.sendToClient({ type: 'tool_activity', activity: 'create_file', status: 'done', fileName: target.safeName, downloadUrl });
+      return {
+        ok: true,
+        fileName: target.safeName,
+        downloadUrl,
+        size: img.buffer.length,
+        engine: img.engine,
+        engineLabelZh: img.engineLabelZh,
+        latencyMs: img.latencyMs,
+        summary: `图片已生成并存到工作区：${target.safeName}（${img.engineLabelZh}，${Math.round(img.latencyMs / 100) / 10} 秒）。`,
+      };
+    } catch {
+      return { ok: false, error: '图片生成了但没能存进工作区。' };
+    }
+  },
+
+  set_companion_avatar: async (args, ctx) => {
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    if (!scopeId) return { ok: false, error: '当前会话暂无法访问工作区。' };
+    const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+    const prompt = String(args.prompt || '').trim();
+    const srcName = String(args.fileName || '').trim();
+    if (!prompt && !srcName) {
+      return { ok: false, error: '换形象需要给出画面描述 prompt，或工作区里已有图片的 fileName。' };
+    }
+    try {
+      let savedName = '';
+      if (srcName) {
+        const src = resolveConfinedFilePath(dir, srcName);
+        if (!src || !fs.existsSync(src.resolvedPath) || !fs.statSync(src.resolvedPath).isFile()) {
+          return { ok: false, error: `工作区里没有 ${srcName} 这个图片文件。` };
+        }
+        const extMatch = /\.([a-zA-Z0-9]+)$/.exec(src.safeName);
+        const ext = extMatch ? extMatch[1].toLowerCase() : 'png';
+        if (!['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+          return { ok: false, error: '新形象得是图片文件（png/jpg/webp）。' };
+        }
+        const target = resolveConfinedFilePath(dir, `companion-avatar.${ext === 'jpeg' ? 'jpg' : ext}`);
+        if (!target) return { ok: false, error: '非法文件名。' };
+        fs.mkdirSync(dir, { recursive: true });
+        fs.copyFileSync(src.resolvedPath, target.resolvedPath);
+        savedName = target.safeName;
+      } else {
+        const img = await generateImageDirect({ prompt, aspectRatio: '1:1' });
+        const ext = img.mimeType.includes('png') ? 'png' : img.mimeType.includes('webp') ? 'webp' : 'jpg';
+        const target = resolveConfinedFilePath(dir, `companion-avatar.${ext}`);
+        if (!target) return { ok: false, error: '非法文件名。' };
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(target.resolvedPath, img.buffer);
+        savedName = target.safeName;
+      }
+      const entry = store.setCompanionAvatar(ctx.uid, savedName);
+      const downloadUrl = workspaceDownloadUrl(ctx, savedName);
+      ctx.sendToClient({ type: 'tool_activity', activity: 'create_file', status: 'done', fileName: savedName, downloadUrl });
+      return {
+        ok: true,
+        fileName: savedName,
+        downloadUrl,
+        savedAt: entry?.updatedAt || '',
+        note: '新形象图已生成并存档。页面显示还没接入新形象存档，伙伴暂时仍用原来的动画帧图；接入后会换上这张图。',
+        summary: `伙伴新形象已生成并存档：${savedName}（页面显示接入后换上，暂时仍用原形象）。`,
+      };
+    } catch (err: any) {
+      return { ok: false, error: String(err?.message || '新形象没能生成。') };
+    }
+  },
+
+  set_reminder: async (args, ctx) => {
+    const title = String(args.title || '').trim();
+    const startISO = String(args.startISO || '').trim();
+    if (!title) return { ok: false, error: '提醒需要给出标题 title。' };
+    const start = new Date(startISO);
+    if (!startISO || Number.isNaN(start.getTime())) {
+      return { ok: false, error: '开始时间 startISO 格式不对，要 ISO 格式（例如 2026-11-29T09:00:00+03:00）。' };
+    }
+    let end = new Date(start.getTime() + 60 * 60 * 1000);
+    const endISO = String(args.endISO || '').trim();
+    if (endISO) {
+      const parsedEnd = new Date(endISO);
+      if (Number.isNaN(parsedEnd.getTime())) return { ok: false, error: '结束时间 endISO 格式不对，要 ISO 格式。' };
+      end = parsedEnd;
+    }
+    if (end.getTime() <= start.getTime()) end = new Date(start.getTime() + 60 * 60 * 1000);
+    const note = String(args.note || '').trim().slice(0, 500);
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    if (!scopeId) return { ok: false, error: '当前会话暂无法写入工作区。' };
+    const fmtUtc = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    const uid = `one-ai-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}@one-ai`;
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//ONE AI//Reminder//ZH',
+      'BEGIN:VEVENT',
+      `UID:${uid}`,
+      `DTSTAMP:${fmtUtc(new Date())}`,
+      `DTSTART:${fmtUtc(start)}`,
+      `DTEND:${fmtUtc(end)}`,
+      `SUMMARY:${esc(title.slice(0, 120))}`,
+      note ? `DESCRIPTION:${esc(note)}` : '',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].filter(Boolean).join('\r\n');
+    try {
+      const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+      const target = resolveConfinedFilePath(dir, `reminder-${Date.now().toString(36)}.ics`);
+      if (!target) return { ok: false, error: '非法文件名。' };
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(target.resolvedPath, ics, 'utf8');
+      const downloadUrl = workspaceDownloadUrl(ctx, target.safeName);
+      ctx.sendToClient({ type: 'tool_activity', activity: 'create_file', status: 'done', fileName: target.safeName, downloadUrl });
+      return {
+        ok: true,
+        fileName: target.safeName,
+        downloadUrl,
+        title,
+        startISO: start.toISOString(),
+        endISO: end.toISOString(),
+        note: '日历文件已生成，点下载链接打开就能加进手机日历；提醒靠手机日历响，站内不做定时推送。',
+        summary: `提醒「${title}」的日历文件已生成（${start.toISOString()}），点开下载链接加进手机日历即可。`,
+      };
+    } catch {
+      return { ok: false, error: '提醒文件没能生成。' };
+    }
+  },
+
+  download_file: async (args, ctx) => {
+    const rawName = String(args.name || '').trim();
+    if (!rawName) return { ok: false, error: '下载需要给出文件名 name。' };
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    if (!scopeId) return { ok: false, error: '当前会话暂无法访问工作区。' };
+    const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+    const target = resolveConfinedFilePath(dir, rawName);
+    if (!target) return { ok: false, error: '非法文件名。' };
+    try {
+      if (!fs.existsSync(target.resolvedPath) || !fs.statSync(target.resolvedPath).isFile()) {
+        return { ok: false, error: `工作区里没有 ${target.safeName} 这个文件。` };
+      }
+      const stat = fs.statSync(target.resolvedPath);
+      const downloadUrl = workspaceDownloadUrl(ctx, target.safeName);
+      return {
+        ok: true,
+        fileName: target.safeName,
+        size: stat.size,
+        downloadUrl,
+        summary: `文件 ${target.safeName}（${stat.size} 字节）可以下载了。`,
+      };
+    } catch {
+      return { ok: false, error: '文件下载链接没能生成。' };
+    }
+  },
 };
 
 function summarizeArgsForAudit(args: Record<string, unknown>): string {
@@ -388,6 +825,7 @@ function writeAudit(entry: {
   try {
     oneAiDb.insertToolAudit({
       id: `ta_${Date.now().toString(36)}_${randomBytes(5).toString('hex')}`,
+      taskId: entry.ctx.taskId || null,
       sessionId: entry.ctx.sessionId || null,
       userId: entry.ctx.uid || null,
       toolName: entry.toolName,
@@ -395,6 +833,7 @@ function writeAudit(entry: {
       ok: entry.ok,
       errorCode: entry.errorCode ?? null,
       durationMs: entry.durationMs,
+      stepIndex: typeof entry.ctx.stepIndex === 'number' ? entry.ctx.stepIndex : null,
       createdAt: new Date().toISOString(),
     });
   } catch {
