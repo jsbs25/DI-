@@ -590,17 +590,46 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setStreamingMessageId(null);
   };
 
+  // 发图前先压缩：手机原图动不动好几 MB，原样 base64 发过去会超服务端上限被静默丢弃
+  // （AI 还会说「你没发图」）。统一缩到最长边 1600px、JPEG 0.82，单张控制在 ~1MB 内再发。
+  const compressImageFile = async (file: File): Promise<string | null> => {
+    const rawDataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+    if (!rawDataUrl) return null;
+    // 小图（<700KB）原样发，不折腾画质
+    if (file.size <= 700_000 && file.type !== 'image/heic' && file.type !== 'image/heif') return rawDataUrl;
+    try {
+      const img = await new Promise<HTMLImageElement | null>((resolve) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => resolve(null);
+        el.src = rawDataUrl;
+      });
+      if (!img || !img.naturalWidth) return rawDataUrl.length <= 5_500_000 ? rawDataUrl : null;
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx2d = canvas.getContext('2d');
+      if (!ctx2d) return rawDataUrl.length <= 5_500_000 ? rawDataUrl : null;
+      ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const out = canvas.toDataURL('image/jpeg', 0.82);
+      return out.length <= 5_500_000 ? out : null;
+    } catch {
+      return rawDataUrl.length <= 5_500_000 ? rawDataUrl : null;
+    }
+  };
+
   const handleImageFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const picked = Array.from(files).slice(0, Math.max(0, 4 - attachedImages.length));
     for (const file of picked) {
-      if (!file.type.startsWith('image/') || file.size > 4_000_000) continue;
-      const dataUrl = await new Promise<string | null>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-        reader.onerror = () => resolve(null);
-        reader.readAsDataURL(file);
-      });
+      if (!file.type.startsWith('image/') || file.size > 15_000_000) continue;
+      const dataUrl = await compressImageFile(file);
       if (dataUrl) setAttachedImages((prev) => (prev.length < 4 ? [...prev, dataUrl] : prev));
     }
   };
@@ -912,12 +941,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         attachments: imagesToSend.map((img) => ({ type: 'image_url', imageUrl: img })),
         stream: true,
       };
-      const res = await fetch('/api/one-ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: abortCtrl.signal,
-      });
       activeStreamId = `ai_${Date.now()}`;
       setMessages((prev) => [
         ...prev,
@@ -978,12 +1001,37 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           done: event.status === 'finished' ? true : prev?.done || false,
         }));
       };
-      const streamResult = await readAIStream(res, (delta) => {
-        setStreamingMessageId(activeStreamId);
-        replyContent += delta;
-        const display = stripAiTags(replyContent, true);
-        setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: display } : m)));
-      }, handleResearchProgress, handleAgentStep);
+      // 瞬时故障（部署重启 520/502、网络抖动）自动重试：同一 idempotencyKey 重发，
+      // 服务端已处理过的会直接回缓存结果，不会重复执行；已有部分回复时不重试，避免重复内容。
+      let streamResult: Awaited<ReturnType<typeof readAIStream>> | null = null;
+      let lastSendError: any = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await fetch('/api/one-ai/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: abortCtrl.signal,
+          });
+          streamResult = await readAIStream(res, (delta) => {
+            setStreamingMessageId(activeStreamId);
+            replyContent += delta;
+            const display = stripAiTags(replyContent, true);
+            setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: display } : m)));
+          }, handleResearchProgress, handleAgentStep);
+          lastSendError = null;
+          break;
+        } catch (err: any) {
+          if (err?.name === 'AbortError' || abortCtrl.signal.aborted) throw err;
+          lastSendError = err;
+          const retryable = err?.retryable === true || err instanceof TypeError;
+          if (!retryable || replyContent.trim() || attempt >= 2) throw err;
+          setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: isZh ? '网络有点不稳，正在自动重试…' : 'Connection hiccup, retrying…' } : m)));
+          await new Promise((r) => setTimeout(r, attempt === 0 ? 2500 : 5000));
+          if (abortCtrl.signal.aborted) throw err;
+        }
+      }
+      if (!streamResult) throw lastSendError || new Error(isZh ? '没发成功，再试一次。' : 'Failed to send. Please try again.');
       replyContent = stripAiTags(streamResult.reply || replyContent, true).trim();
       if (streamResult.sessionId && streamResult.sessionId !== sessionId) setSessionId(streamResult.sessionId);
       // 里程碑③：同步任务状态——等确认弹确认卡，暂停/失败保留 taskId 下轮续跑，完成/取消清掉
@@ -1093,7 +1141,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     } catch (error: any) {
       if (error?.name === 'AbortError') return '';
       if (looksLikeWebTask) setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
-      const errorContent = error instanceof Error ? error.message : (isZh ? '请求失败，请稍后重试。' : 'Request failed. Please try again.');
+      // 错误文案只许中文人话：英文原始报错（如 "AI request failed (520)"）一律换成可重试提示
+      const rawErrorText = error instanceof Error ? error.message : '';
+      const errorContent = /[一-鿿]/.test(rawErrorText)
+        ? rawErrorText.replace(/正在自动重试…$/, '再试一次。')
+        : imagesToSend.length > 0
+          ? (isZh ? '图片没发成功，再试一次。' : 'Image failed to send. Please try again.')
+          : (isZh ? '没发成功，再试一次。' : 'Failed to send. Please try again.');
       if (activeStreamId) {
         setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: errorContent } : m)));
       } else {

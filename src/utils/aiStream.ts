@@ -60,6 +60,43 @@ export interface AIResearchProgress {
   results?: Array<{ title: string; url: string; snippet?: string }>;
 }
 
+/** 带 HTTP 状态与可重试标记的 AI 请求错误（调用方可据此自动重试瞬时故障，如部署重启的 520/502） */
+export interface AIRequestError extends Error {
+  status?: number;
+  retryable?: boolean;
+}
+
+function makeAiError(message: string, status?: number, retryable = false): AIRequestError {
+  const err = new Error(message) as AIRequestError;
+  err.status = status;
+  err.retryable = retryable;
+  return err;
+}
+
+/** 把 HTTP 状态码翻成用户能看懂的中文人话，绝不把英文原始报错甩给用户 */
+export function friendlyAiHttpError(status: number, serverError?: unknown): AIRequestError {
+  const serverText = typeof serverError === 'string' ? serverError.trim() : '';
+  const serverIsChinese = /[一-鿿]/.test(serverText);
+  if (status === 413) {
+    return makeAiError('图片太大了，没发出去。换一张小一点的图再发一次。', status, false);
+  }
+  if (status === 429) {
+    return makeAiError(serverIsChinese ? serverText : '请求太频繁了，稍等一下再试。', status, true);
+  }
+  if (status === 409) {
+    return makeAiError(serverIsChinese ? serverText : '上一条还在处理中，稍等几秒再试。', status, true);
+  }
+  if ([502, 503, 504, 520, 522, 524].includes(status)) {
+    // 部署重启/源站瞬时不可用：可重试，调用方会自动再试
+    return makeAiError('服务器正在重启或网络不稳，正在自动重试…', status, true);
+  }
+  if (status >= 500) {
+    return makeAiError('服务器开小差了，正在自动重试…', status, true);
+  }
+  if (serverIsChinese && serverText) return makeAiError(serverText, status, false);
+  return makeAiError('没发成功，再试一次。', status, false);
+}
+
 export async function readAIStream(
   response: Response,
   onDelta: (delta: string) => void,
@@ -68,13 +105,14 @@ export async function readAIStream(
 ): Promise<AIStreamResult> {
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new Error(data?.error || `AI request failed (${response.status}).`);
+    throw friendlyAiHttpError(response.status, data?.error);
   }
 
   if (response.headers.get('content-type')?.includes('application/json')) {
     const data = await response.json();
     if (!data.success || typeof data.reply !== 'string') {
-      throw new Error(data.error || 'AI returned an invalid response.');
+      const serverText = typeof data.error === 'string' ? data.error.trim() : '';
+      throw makeAiError(/[一-鿿]/.test(serverText) && serverText ? serverText : '回复没收到，再试一次。', response.status, true);
     }
     onDelta(data.reply);
     return {
@@ -98,7 +136,7 @@ export async function readAIStream(
     };
   }
 
-  if (!response.body) throw new Error('AI stream response body is unavailable.');
+  if (!response.body) throw makeAiError('回复没收到，再试一次。', response.status, true);
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -109,7 +147,10 @@ export async function readAIStream(
   const processLine = (line: string) => {
     if (!line.trim()) return;
     const chunk = JSON.parse(line);
-    if (chunk.error) throw new Error(String(chunk.error));
+    if (chunk.error) {
+      const raw = String(chunk.error);
+      throw makeAiError(/[一-鿿]/.test(raw) ? raw : '回复中断了，再试一次。', undefined, true);
+    }
     if (chunk.progress && typeof chunk.progress === 'object' && typeof chunk.progress.stage === 'string') {
       onProgress?.(chunk.progress as AIResearchProgress);
     }
@@ -150,6 +191,6 @@ export async function readAIStream(
     if (done) break;
   }
   if (buffer.trim()) processLine(buffer);
-  if (!completed) throw new Error('AI stream ended before completion.');
+  if (!completed) throw makeAiError('回复中断了，正在自动重试…', undefined, true);
   return result;
 }
