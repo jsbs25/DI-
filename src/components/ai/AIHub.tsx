@@ -463,6 +463,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const livePhaseRef = useRef<'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'error'>('idle');
   const liveMutedRef = useRef(false);
   const liveWsRef = useRef<WebSocket | null>(null);
+  // 安静形态（用户 2026-11-28 20:14 定版三形态之③）：小框视频真正在播时上报服务端，
+  // 暂停主动问候/续说，用户开口叫它才回应；视频停了恢复正常。
+  const watchingVideoNow = browserActivity?.kind === 'yt-video' && browserActivity.playerState === 1;
+  const watchingVideoRef = useRef(false);
+  watchingVideoRef.current = watchingVideoNow;
+  useEffect(() => {
+    const ws = liveWsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify({ type: 'context', watchingVideo: watchingVideoNow }));
+      } catch {}
+    }
+  }, [watchingVideoNow]);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
   // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
   const hubVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
@@ -1852,6 +1865,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           aiName: hubCompanionEdition.name,
           sessionId,
           voiceName: hubCompanionEdition.voiceName || 'Kore',
+          watchingVideo: watchingVideoRef.current,
           profileKey,
           pageContext: collectLivePageContext({
             currentTab: 'aihub',

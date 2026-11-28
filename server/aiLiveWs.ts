@@ -97,6 +97,8 @@ interface WsIncomingMessage {
   /** 语义记忆（第二阶段）：服务端签发的记忆身份令牌（开关开时匿名记忆读写以此为准） */
   memoryToken?: string;
   pageContext?: LivePageContextSummary | string;
+  /** 安静形态：客户端上报用户是否正在看视频（小框播放中），true 时服务端暂停主动问候 */
+  watchingVideo?: boolean;
   data?: string;
   text?: string;
   responses?: Array<{ id?: string; name?: string; response: Record<string, unknown> }>;
@@ -188,6 +190,10 @@ export function attachAiLiveWs(
     // 回声防护（isSelfEcho/客户端回声抑制）不变——主动说话是服务端触发，不是把回声当用户。
     let proactiveTimer: ReturnType<typeof setTimeout> | null = null;
     let proactiveNudges = 0;
+    // 安静形态（用户 2026-11-28 20:14 定版三形态之③）：用户正在看视频（小框播放中）时，
+    // AI 不主动废话、不主动续说/问候，除非用户开口叫它才回应；视频结束恢复正常。
+    // 客户端通过 init/context 消息的 watchingVideo 字段上报（AIHub 小框 playerState===1）。
+    let userWatchingVideo = false;
     // 用户最近一次真出声的时刻（服务端对入站 PCM 算 RMS 判定，2026-11-28 插话审查新增）：
     // 主动问候触发前先查这个——用户正在说话/刚说完喘气时绝不插话。转写有延迟，
     // 只靠 bufferedUserSpeech 会漏掉「已经开口但转写还没到」的情况。
@@ -204,6 +210,8 @@ export function attachAiLiveWs(
     };
     const scheduleProactiveNudge = (finishedSpeech: string) => {
       clearProactiveTimer();
+      // 安静形态：用户看视频期间不排主动问候（视频结束、用户开口后自然恢复）
+      if (userWatchingVideo) return;
       const isCompanion = latestSessionMode === 'companion';
       // 语言中心陪练也允许沉默兜底（学员卡住时一句鼓励+给选项），但只在学员已开口过之后，
       // 且间隔更长（18~26 秒），不打扰思考；伙伴模式保持原定版（14~26 秒主动问）。
@@ -229,6 +237,8 @@ export function attachAiLiveWs(
       const fireNudge = () => {
         proactiveTimer = null;
         if (isClosing || !geminiSession) return;
+        // 安静形态：触发前复查，用户在看视频就不出声（不计数，视频结束后重新排）
+        if (userWatchingVideo) return;
         // 用户已经开口（或正在说）就让路，绝不抢话
         if (bufferedUserSpeech.trim()) return;
         if (userSpeechStartedAt > lastAssistantTurnEndedAt) return;
@@ -1166,6 +1176,7 @@ export function attachAiLiveWs(
       }
 
       if (msg.type === 'init') {
+        if (typeof msg.watchingVideo === 'boolean') userWatchingVideo = msg.watchingVideo;
         if (msg.lang) latestLang = msg.lang;
         if (typeof msg.aiName === 'string' && msg.aiName.trim()) latestAiName = msg.aiName.trim().slice(0, 20);
         if (msg.voiceName) latestVoice = msg.voiceName;
@@ -1207,6 +1218,30 @@ export function attachAiLiveWs(
       }
 
       if (msg.type === 'context') {
+        // 安静形态开关：客户端上报小框视频播放状态（可单独发，不带 pageContext）
+        if (typeof msg.watchingVideo === 'boolean') {
+          userWatchingVideo = msg.watchingVideo;
+          if (userWatchingVideo) clearProactiveTimer();
+          if (geminiSession) {
+            try {
+              geminiSession.sendClientContent({
+                turns: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        text: userWatchingVideo
+                          ? '[SILENT SYSTEM TELEMETRY UPDATE — Do NOT reply out loud. The user is now watching a video. Stay quiet: do not start talking, do not continue previous topics, do not ask questions. Only respond if the user speaks to you first.]'
+                          : '[SILENT SYSTEM TELEMETRY UPDATE — Do NOT reply out loud. The user has stopped watching the video. Normal conversation may resume.]',
+                      },
+                    ],
+                  },
+                ],
+                turnComplete: false,
+              });
+            } catch {}
+          }
+        }
         if (msg.pageContext) {
           latestContext = withAuthPageContext(msg.pageContext, authUser as any) as LivePageContextSummary | string;
           if (geminiSession) {
