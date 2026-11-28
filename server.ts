@@ -8098,8 +8098,14 @@ const browserPageProxyHandler = createBrowserProxyHandler({
   },
   proxyPath: '/api/browser/page',
 });
+// 小浏览器表单转发：urlencoded / multipart（含文件上传）原样透传给上游，
+// 全局只有 JSON 解析器会把表单体丢掉，必须在代理路由上单独 raw 解析。
+const browserRawBodyParser = express.raw({
+  type: ['multipart/form-data', 'application/x-www-form-urlencoded'],
+  limit: '25mb',
+});
 app.get('/api/browser/page', browserPageProxyHandler);
-app.post('/api/browser/page', browserPageProxyHandler);
+app.post('/api/browser/page', browserRawBodyParser, browserPageProxyHandler);
 app.options('/api/browser/page', browserPageProxyHandler);
 
 // AI 的小电脑工作区：严格按用户/会话隔离、路径隔离的文件工作台 API
@@ -10006,7 +10012,7 @@ const browserLegacyProxyHandler = createBrowserProxyHandler({
   proxyPath: '/api/browser/proxy',
 });
 app.get('/api/browser/proxy', browserLegacyProxyHandler);
-app.post('/api/browser/proxy', browserLegacyProxyHandler);
+app.post('/api/browser/proxy', browserRawBodyParser, browserLegacyProxyHandler);
 app.options('/api/browser/proxy', browserLegacyProxyHandler);
 
 // Live web search (Bing / DuckDuckGo / Wikipedia)

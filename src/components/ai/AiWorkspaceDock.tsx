@@ -7,11 +7,14 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Copy,
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileCode2,
   FilePlus2,
   FileText,
@@ -27,6 +30,7 @@ import {
   Maximize2,
   Minimize2,
   Monitor,
+  Moon,
   Play,
   Plus,
   RefreshCw,
@@ -242,6 +246,11 @@ interface BrowserTabItem {
   viewMode: 'live' | 'reader';
   zoom: number;
   readerFallback?: boolean;
+  // 无痕标签：Cookie 会话隔离 + 不记历史 + 不持久化标签
+  private?: boolean;
+  privId?: string;
+  // 网页夜间模式（反色滤镜）
+  dark?: boolean;
 }
 
 interface BrowserBookmark {
@@ -271,6 +280,45 @@ function shortHostLabel(rawUrl: string): string {
     return new URL(rawUrl).hostname.replace(/^www\./, '');
   } catch {
     return rawUrl.slice(0, 24);
+  }
+}
+
+// 标签页站点图标：经小浏览器代理取目标站 /favicon.ico（同源请求带登录 Cookie）
+function faviconProxyUrl(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    if (!/^https?:$/i.test(u.protocol)) return '';
+    return apiUrl(`/api/browser/page?url=${encodeURIComponent(`${u.origin}/favicon.ico`)}`);
+  } catch {
+    return '';
+  }
+}
+
+const TABS_STORAGE_KEY = 'eo-ai-browser-tabs-v1';
+
+function loadSavedBrowserTabs(): { tabs: BrowserTabItem[]; activeId: string } | null {
+  try {
+    const raw = localStorage.getItem(TABS_STORAGE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.tabs) || data.tabs.length === 0) return null;
+    const tabs = data.tabs
+      .filter((t: any) => t && typeof t.id === 'string')
+      .slice(0, 8)
+      .map((t: any) => ({
+        id: String(t.id),
+        url: typeof t.url === 'string' ? t.url : '',
+        title: typeof t.title === 'string' ? t.title.slice(0, 60) : '',
+        uaMode: t.uaMode === 'mobile' ? ('mobile' as const) : ('desktop' as const),
+        viewMode: t.viewMode === 'reader' ? ('reader' as const) : ('live' as const),
+        zoom: typeof t.zoom === 'number' && t.zoom >= 0.5 && t.zoom <= 2 ? t.zoom : 1,
+        dark: Boolean(t.dark),
+      }));
+    if (!tabs.length) return null;
+    const activeId = typeof data.activeId === 'string' && tabs.some((t: BrowserTabItem) => t.id === data.activeId) ? data.activeId : tabs[0].id;
+    return { tabs, activeId };
+  } catch {
+    return null;
   }
 }
 
@@ -381,16 +429,64 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const readViewForRef = useRef('');
   const [showBlankHint, setShowBlankHint] = useState(false);
   const blankHintTimerRef = useRef(0);
+  // 页内查找（学 Chrome Ctrl+F）：走拦截器命令通道，命中高亮 + 上下跳转
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [findCount, setFindCount] = useState(0);
+  const [findIdx, setFindIdx] = useState(0);
+  const [browserNotice, setBrowserNotice] = useState('');
+  const [addrFocused, setAddrFocused] = useState(false);
+  // 网页 iframe 本体引用 + AI 操控命令通道（回执制，没回执不许假报完成）
+  const webIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const browserCmdWaitersRef = useRef(new Map<string, (r: { ok: boolean; note: string; data?: unknown }) => void>());
+  const sendBrowserCmd = useCallback((action: string, params: Record<string, unknown> = {}, timeoutMs = 5000) => {
+    return new Promise<{ ok: boolean; note: string; data?: unknown }>((resolve) => {
+      const iframe = webIframeRef.current;
+      if (!iframe || !iframe.contentWindow) {
+        resolve({ ok: false, note: '网页还没打开' });
+        return;
+      }
+      const requestId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const timer = window.setTimeout(() => {
+        browserCmdWaitersRef.current.delete(requestId);
+        resolve({ ok: false, note: '页面没回执，可能还在加载' });
+      }, timeoutMs);
+      browserCmdWaitersRef.current.set(requestId, (r) => {
+        window.clearTimeout(timer);
+        resolve(r);
+      });
+      iframe.contentWindow.postMessage({ type: 'one-ai-browser-cmd', requestId, action, ...params }, '*');
+    });
+  }, []);
 
   const summarizeRef = useRef<() => Promise<void>>(async () => {});
   const loadTimeoutRef = useRef(0);
   const autoReadRef = useRef('');
 
   // Flagship multi-tab, view mode, UA mode, zoom, bookmarks, and Homework Submitter state
-  const [browserTabs, setBrowserTabs] = useState<BrowserTabItem[]>([
-    { id: 'tab-1', url: browserUrl || '', title: browserUrl ? shortHostLabel(browserUrl) : '', uaMode: 'desktop', viewMode: 'live', zoom: 1 },
-  ]);
-  const [activeBrowserTabId, setActiveBrowserTabId] = useState<string>('tab-1');
+  // 标签页会话恢复（学 Chrome）：普通标签持久化，无痕标签不落盘
+  const [browserTabs, setBrowserTabs] = useState<BrowserTabItem[]>(() => {
+    const saved = loadSavedBrowserTabs();
+    if (saved) return saved.tabs;
+    return [
+      { id: 'tab-1', url: browserUrl || '', title: browserUrl ? shortHostLabel(browserUrl) : '', uaMode: 'desktop', viewMode: 'live', zoom: 1 },
+    ];
+  });
+  const [activeBrowserTabId, setActiveBrowserTabId] = useState<string>(() => loadSavedBrowserTabs()?.activeId || 'tab-1');
+  useEffect(() => {
+    try {
+      const persistable = browserTabs.filter((t) => !t.private);
+      if (persistable.length) {
+        localStorage.setItem(
+          TABS_STORAGE_KEY,
+          JSON.stringify({
+            tabs: persistable.map((t) => ({ id: t.id, url: t.url, title: t.title, uaMode: t.uaMode, viewMode: t.viewMode, zoom: t.zoom, dark: Boolean(t.dark) })),
+            activeId: persistable.some((t) => t.id === activeBrowserTabId) ? activeBrowserTabId : persistable[0].id,
+          })
+        );
+      }
+    } catch {}
+  }, [browserTabs, activeBrowserTabId]);
   const activeBrowserTab = useMemo(
     () => browserTabs.find((t) => t.id === activeBrowserTabId) || browserTabs[0],
     [browserTabs, activeBrowserTabId]
@@ -444,11 +540,74 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     [activeBrowserTabId]
   );
 
+  // 无痕标签标记：AIHub 据此不记历史（隐私不留痕）
+  useEffect(() => {
+    (window as unknown as { __eoBrowserPrivateTab?: boolean }).__eoBrowserPrivateTab = Boolean(activeBrowserTab?.private);
+  }, [activeBrowserTab?.private]);
+
+  // AI 操控命令入口（oneAgentController 的 control_browser 新动作）：转发给页面拦截器，
+  // 回执经 eo-control-ack 回到工具层——工具真执行、真回执，AI 不许假报完成。
+  useEffect(() => {
+    const onCmd = (e: Event) => {
+      const d = ((e as CustomEvent).detail || {}) as Record<string, unknown>;
+      const ack = (ok: boolean, note: string, state?: unknown) =>
+        window.dispatchEvent(
+          new CustomEvent('eo-control-ack', { detail: { requestId: String(d.requestId || ''), ok, note, state } })
+        );
+      void (async () => {
+        const action = String(d.action || '');
+        if (action === 'zoom_in') {
+          updateActiveTab({ zoom: Math.min(2, Number(((activeBrowserTab?.zoom || 1) + 0.1).toFixed(2))) });
+          ack(true, '已放大');
+          return;
+        }
+        if (action === 'zoom_out') {
+          updateActiveTab({ zoom: Math.max(0.5, Number(((activeBrowserTab?.zoom || 1) - 0.1).toFixed(2))) });
+          ack(true, '已缩小');
+          return;
+        }
+        if (action === 'reader') {
+          updateActiveTab({ viewMode: 'reader' });
+          ack(true, '已切换阅读模式');
+          return;
+        }
+        if (action === 'live') {
+          updateActiveTab({ viewMode: 'live' });
+          ack(true, '已切换原网页');
+          return;
+        }
+        if (action === 'dark') {
+          const on = d.on !== false;
+          updateActiveTab({ dark: on });
+          const r = await sendBrowserCmd('dark', { on });
+          ack(r.ok, r.note);
+          return;
+        }
+        const r = await sendBrowserCmd(action, d, action === 'snapshot' || action === 'getText' ? 8000 : 5000);
+        ack(r.ok, r.note, r.data);
+      })();
+    };
+    window.addEventListener('eo-browser-cmd', onCmd as EventListener);
+    return () => window.removeEventListener('eo-browser-cmd', onCmd as EventListener);
+  }, [sendBrowserCmd, updateActiveTab, activeBrowserTab?.zoom]);
+
   const handleOpenNewBrowserTab = useCallback(() => {
     const id = `tab-${Date.now().toString(36)}`;
     setBrowserTabs((prev) => [
       ...prev.slice(-7),
       { id, url: '', title: '', uaMode: 'desktop', viewMode: 'live', zoom: 1 },
+    ]);
+    setActiveBrowserTabId(id);
+    onBrowserHome();
+  }, [onBrowserHome]);
+
+  // 无痕标签：Cookie 会话与普通标签完全隔离、不记历史、不持久化（学 Chrome 无痕窗口）
+  const handleOpenPrivateTab = useCallback(() => {
+    const id = `tab-${Date.now().toString(36)}`;
+    const privId = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    setBrowserTabs((prev) => [
+      ...prev.slice(-7),
+      { id, url: '', title: '', uaMode: 'desktop', viewMode: 'live', zoom: 1, private: true, privId },
     ]);
     setActiveBrowserTabId(id);
     onBrowserHome();
@@ -1349,6 +1508,32 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         void summarizeRef.current();
       } else if (payload.type === 'one-ai-browser-home') {
         onBrowserHome();
+      } else if (payload.type === 'one-ai-browser-cmd-result') {
+        const rid = typeof payload.requestId === 'string' ? payload.requestId : '';
+        const waiter = rid ? browserCmdWaitersRef.current.get(rid) : undefined;
+        if (waiter) {
+          browserCmdWaitersRef.current.delete(rid);
+          waiter({
+            ok: Boolean(payload.ok),
+            note: typeof payload.note === 'string' ? payload.note : '',
+            data: payload.data,
+          });
+        }
+      } else if (payload.type === 'one-ai-browser-download' && typeof payload.url === 'string') {
+        // 页内下载链接：经代理带登录态真下载，不让 iframe 跳空白
+        if (/^https?:\/\//i.test(payload.url)) {
+          const a = document.createElement('a');
+          a.href = apiUrl(`/api/browser/page?url=${encodeURIComponent(payload.url)}`);
+          a.download = typeof payload.filename === 'string' && payload.filename ? payload.filename : '';
+          a.rel = 'noopener';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setBrowserNotice(isZh ? '已开始下载' : 'Download started');
+          window.setTimeout(() => setBrowserNotice(''), 3000);
+        }
+      } else if (payload.type === 'one-ai-browser-ready') {
+        setIframeLoading(false);
       } else if (payload.type === 'one-ai-browser-meta') {
         const title = typeof payload.title === 'string' ? payload.title.trim().slice(0, 80) : '';
         const navUrl = typeof payload.url === 'string' && /^https?:\/\//i.test(payload.url) ? payload.url : '';
@@ -1715,8 +1900,20 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
                       title={tab.url || tabTitle}
                     >
-                      <Globe className="h-3 w-3 shrink-0 opacity-65" />
-                      <span className="truncate">{tabTitle}</span>
+                      <span className="relative inline-flex h-3 w-3 shrink-0">
+                        <Globe className="h-3 w-3 opacity-65" />
+                        {faviconProxyUrl(tab.url) && (
+                          <img
+                            src={faviconProxyUrl(tab.url)}
+                            alt=""
+                            className="absolute inset-0 h-3 w-3 rounded-[2px] bg-white object-contain"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                          />
+                        )}
+                      </span>
+                      <span className="truncate">{tab.private ? `${isZh ? '无痕 · ' : 'Private · '}${tabTitle}` : tabTitle}</span>
                     </button>
                     <button
                       type="button"
@@ -1739,6 +1936,14 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 title={isZh ? '新建标签页' : 'New tab'}
               >
                 <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenPrivateTab}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                title={isZh ? '新建无痕标签页（不记历史、Cookie 独立）' : 'New private tab'}
+              >
+                <EyeOff className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
@@ -1785,7 +1990,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 e.preventDefault();
                 if (addressInput.trim()) onNavigateBrowser(addressInput.trim());
               }}
-              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2.5 py-1 focus-within:border-[var(--color-one-accent)] focus-within:bg-[var(--color-one-surface)]"
+              className="relative flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)] px-2.5 py-1 focus-within:border-[var(--color-one-accent)] focus-within:bg-[var(--color-one-surface)]"
             >
               {browserUrl && /^https:\/\//i.test(browserUrl) ? (
                 <Lock className="h-3 w-3 shrink-0 text-emerald-600" />
@@ -1796,10 +2001,55 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 type="text"
                 value={addressInput}
                 onChange={(e) => setAddressInput(e.target.value)}
-                onFocus={(e) => e.currentTarget.select()}
+                onFocus={(e) => {
+                  e.currentTarget.select();
+                  setAddrFocused(true);
+                }}
+                onBlur={() => window.setTimeout(() => setAddrFocused(false), 120)}
                 placeholder={isZh ? '输入任意网址、搜网页或搜视频…' : 'Enter any URL or search…'}
                 className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
               />
+              {/* 地址栏建议：历史 + 书签里匹配的条目，点选直达（学 Chrome 全能框） */}
+              {addrFocused && addressInput.trim() && (() => {
+                const q = addressInput.trim().toLowerCase();
+                const seen = new Set<string>();
+                const items: { url: string; title: string }[] = [];
+                for (const b of bookmarks) {
+                  if ((b.url.toLowerCase().includes(q) || b.title.toLowerCase().includes(q)) && !seen.has(b.url)) {
+                    seen.add(b.url);
+                    items.push(b);
+                  }
+                }
+                for (const h of browserHistory || []) {
+                  if (typeof h === 'string' && h.toLowerCase().includes(q) && !seen.has(h)) {
+                    seen.add(h);
+                    items.push({ url: h, title: shortHostLabel(h) });
+                  }
+                }
+                const top = items.slice(0, 6);
+                if (!top.length) return null;
+                return (
+                  <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] shadow-lg">
+                    {top.map((it) => (
+                      <button
+                        key={it.url}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setAddressInput(it.url);
+                          setAddrFocused(false);
+                          onNavigateBrowser(it.url);
+                        }}
+                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11px] text-[var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
+                      >
+                        <Globe className="h-3 w-3 shrink-0 opacity-60" />
+                        <span className="min-w-0 flex-1 truncate">{it.title}</span>
+                        <span className="max-w-[45%] truncate text-[10px] text-[var(--color-one-text-dim)]">{it.url}</span>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
               {addressInput && (
                 <button
                   type="button"
@@ -1894,9 +2144,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 <div className="mx-0.5 flex items-center rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface)]">
                   <button
                     type="button"
-                    onClick={() => updateActiveTab({ zoom: Math.max(0.85, Number(((activeBrowserTab?.zoom || 1) - 0.1).toFixed(2))) })}
+                    onClick={() => updateActiveTab({ zoom: Math.max(0.5, Number(((activeBrowserTab?.zoom || 1) - 0.1).toFixed(2))) })}
                     className="inline-flex h-5 w-5 items-center justify-center text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
-                    title={isZh ? '缩小' : 'Zoom out'}
+                    title={isZh ? '缩小（最低 50%）' : 'Zoom out (min 50%)'}
                   >
                     <ZoomOut className="h-3 w-3" />
                   </button>
@@ -1905,13 +2155,50 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => updateActiveTab({ zoom: Math.min(1.25, Number(((activeBrowserTab?.zoom || 1) + 0.1).toFixed(2))) })}
+                    onClick={() => updateActiveTab({ zoom: Math.min(2, Number(((activeBrowserTab?.zoom || 1) + 0.1).toFixed(2))) })}
                     className="inline-flex h-5 w-5 items-center justify-center text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer"
-                    title={isZh ? '放大' : 'Zoom in'}
+                    title={isZh ? '放大（最高 200%）' : 'Zoom in (max 200%)'}
                   >
                     <ZoomIn className="h-3 w-3" />
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (findOpen) {
+                      setFindOpen(false);
+                      void sendBrowserCmd('clearFind');
+                    } else {
+                      setFindOpen(true);
+                    }
+                  }}
+                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
+                    findOpen
+                      ? 'bg-[var(--color-one-accent)] text-white'
+                      : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'
+                  }`}
+                  title={isZh ? '在当前页面内查找文字' : 'Find in page'}
+                >
+                  <Search className="h-3 w-3" />
+                  <span>{isZh ? '页内查找' : 'Find'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const on = !activeBrowserTab?.dark;
+                    updateActiveTab({ dark: on });
+                    void sendBrowserCmd('dark', { on });
+                  }}
+                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
+                    activeBrowserTab?.dark
+                      ? 'bg-[var(--color-one-accent)] text-white'
+                      : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'
+                  }`}
+                  title={isZh ? '网页夜间模式（整页变深色，护眼）' : 'Dark mode for this page'}
+                >
+                  <Moon className="h-3 w-3" />
+                  <span>{isZh ? '夜间' : 'Dark'}</span>
+                </button>
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
@@ -1949,6 +2236,76 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   {copiedBrowserUrl ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Find-in-page bar（页内查找：命中高亮 + 上下跳转，计数真实回执） */}
+          {!compact && findOpen && browserUrl && !ytEmbedUrl && !biliEmbedUrl && (
+            <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2.5 py-1.5">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[var(--color-one-text-dim)]" />
+              <input
+                type="text"
+                value={findText}
+                autoFocus
+                onChange={(e) => setFindText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void (async () => {
+                      const r = await sendBrowserCmd('find', { text: findText });
+                      const data = (r.data || {}) as { count?: number; index?: number };
+                      setFindCount(Number(data.count || 0));
+                      setFindIdx(Number(data.index || 0));
+                    })();
+                  }
+                }}
+                placeholder={isZh ? '在页面里找…' : 'Find in page…'}
+                className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none"
+              />
+              <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--color-one-text-muted)]">
+                {findCount > 0 ? `${findIdx}/${findCount}` : findText ? '0' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  void (async () => {
+                    const r = await sendBrowserCmd('findPrev');
+                    const data = (r.data || {}) as { count?: number; index?: number };
+                    setFindCount(Number(data.count || 0));
+                    setFindIdx(Number(data.index || 0));
+                  })()
+                }
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                title={isZh ? '上一个' : 'Previous'}
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void (async () => {
+                    const r = await sendBrowserCmd('findNext');
+                    const data = (r.data || {}) as { count?: number; index?: number };
+                    setFindCount(Number(data.count || 0));
+                    setFindIdx(Number(data.index || 0));
+                  })()
+                }
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                title={isZh ? '下一个' : 'Next'}
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFindOpen(false);
+                  void sendBrowserCmd('clearFind');
+                }}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] cursor-pointer"
+                title={isZh ? '关闭查找' : 'Close find'}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 
@@ -2324,10 +2681,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
               <>
                 <div className="h-full w-full overflow-hidden bg-white">
                   <iframe
+                    ref={webIframeRef}
                     key={`${browserUrl}_${activeBrowserTab?.uaMode || 'desktop'}_${activeBrowserTab?.viewMode || 'live'}_${iframeReloadKey}`}
                     title={browserUrl}
                     src={apiUrl(
-                      `/api/browser/page?url=${encodeURIComponent(browserUrl)}&ua=${activeBrowserTab?.uaMode || 'desktop'}${activeBrowserTab?.viewMode === 'reader' ? '&mode=reader' : ''}`
+                      `/api/browser/page?url=${encodeURIComponent(browserUrl)}&ua=${activeBrowserTab?.uaMode || 'desktop'}${activeBrowserTab?.viewMode === 'reader' ? '&mode=reader' : ''}${activeBrowserTab?.private && activeBrowserTab?.privId ? `&priv=${encodeURIComponent(activeBrowserTab.privId)}` : ''}`
                     )}
                     className="h-full w-full bg-white"
                     style={
@@ -2345,6 +2703,10 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       setIframeLoading(false);
                       window.clearTimeout(blankHintTimerRef.current);
                       blankHintTimerRef.current = window.setTimeout(() => setShowBlankHint(true), 8000);
+                      // 夜间模式跨页保持：新页加载完自动重新套用
+                      if (activeBrowserTab?.dark) {
+                        window.setTimeout(() => void sendBrowserCmd('dark', { on: true }), 350);
+                      }
                     }}
                   />
                 </div>
@@ -2352,6 +2714,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/90 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
                     <WorkingDots className="text-[#0284c7]" />
                     <span className="truncate">{isZh ? `正在打开 ${shortHostLabel(browserUrl)} …` : `Opening ${shortHostLabel(browserUrl)}…`}</span>
+                  </div>
+                )}
+                {browserNotice && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center px-3">
+                    <span className="rounded-full bg-black/75 px-3 py-1.5 text-[11.5px] font-medium text-white shadow-lg">{browserNotice}</span>
                   </div>
                 )}
                 {showBlankHint && !iframeLoading && !compact && (

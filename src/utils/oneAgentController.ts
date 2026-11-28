@@ -645,14 +645,82 @@ async function executeGeminiToolCallInner(
 
     case 'control_browser': {
       const action = String(args.action || '').trim();
-      if (!['back', 'forward', 'refresh', 'home'].includes(action)) {
-        return { ok: false, summary: isZh ? '这个浏览器动作我还不会' : 'Unsupported browser action', response: { ok: false, action } };
+      // 导航类动作走原通道（回执含真实网址/加载状态）
+      if (['back', 'forward', 'refresh', 'home'].includes(action)) {
+        const ack = await dispatchBrowserControl('eo-browser-control', { action });
+        return {
+          ok: ack.ok,
+          summary: ack.note || (ack.ok ? (isZh ? '浏览器已操控' : 'Browser controlled') : isZh ? '浏览器没接住' : 'Browser control failed'),
+          response: { ok: ack.ok, action, note: ack.note },
+        };
       }
-      const ack = await dispatchBrowserControl('eo-browser-control', { action });
+      // 页面内操控（滚动/查找/点链接/快照/填表/提交/缩放/阅读/夜间）：走 eo-browser-cmd，
+      // Dock 转发给页面拦截器执行并回真实回执——没回执如实说没接住，不许假报完成。
+      const text = typeof args.text === 'string' ? args.text.trim() : '';
+      const value = typeof args.value === 'string' ? args.value : '';
+      const label = typeof args.label === 'string' ? args.label.trim() : '';
+      const index = typeof args.index === 'number' && Number.isFinite(args.index) ? Math.floor(args.index) : undefined;
+      let cmd: Record<string, unknown> | null = null;
+      let timeoutMs = 6000;
+      switch (action) {
+        case 'scroll_down':
+          cmd = { action: 'scroll', dy: 600 };
+          break;
+        case 'scroll_up':
+          cmd = { action: 'scroll', dy: -600 };
+          break;
+        case 'scroll_top':
+          cmd = { action: 'scroll', to: 'top' };
+          break;
+        case 'scroll_bottom':
+          cmd = { action: 'scroll', to: 'bottom' };
+          break;
+        case 'find':
+          if (!text) return { ok: false, summary: isZh ? '没说要找什么字' : 'Nothing to find', response: { ok: false, action } };
+          cmd = { action: 'find', text };
+          break;
+        case 'find_next':
+          cmd = { action: 'findNext' };
+          break;
+        case 'find_prev':
+          cmd = { action: 'findPrev' };
+          break;
+        case 'snapshot':
+          cmd = { action: 'snapshot' };
+          timeoutMs = 9000;
+          break;
+        case 'get_text':
+          cmd = { action: 'getText' };
+          timeoutMs = 9000;
+          break;
+        case 'click_link':
+          cmd = { action: 'click', kind: 'link', text, index };
+          break;
+        case 'click_button':
+          cmd = { action: 'click', kind: 'button', text, index };
+          break;
+        case 'fill':
+          if (!value && value !== '') return { ok: false, summary: isZh ? '没说要填什么' : 'No value to fill', response: { ok: false, action } };
+          cmd = { action: 'fill', label, name: label, index, value };
+          break;
+        case 'submit':
+          cmd = { action: 'submit', index };
+          break;
+        case 'zoom_in':
+        case 'zoom_out':
+        case 'reader':
+        case 'live':
+        case 'dark':
+          cmd = { action, on: args.on !== false };
+          break;
+        default:
+          return { ok: false, summary: isZh ? '这个浏览器动作我还不会' : 'Unsupported browser action', response: { ok: false, action } };
+      }
+      const ack = await dispatchBrowserControl('eo-browser-cmd', cmd, timeoutMs);
       return {
         ok: ack.ok,
         summary: ack.note || (ack.ok ? (isZh ? '浏览器已操控' : 'Browser controlled') : isZh ? '浏览器没接住' : 'Browser control failed'),
-        response: { ok: ack.ok, action, note: ack.note },
+        response: { ok: ack.ok, action, note: ack.note, page: ack.state },
       };
     }
 

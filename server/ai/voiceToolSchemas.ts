@@ -510,13 +510,33 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "control_browser",
-    "description": "Operate the built-in mini browser navigation for the user: go back （后退）, go forward （前进）, refresh （刷新）, or go to the mini browser home （回主页）. Only say it is done when the tool result ok is true.",
+    "description": "Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, reader （阅读模式）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).",
     "paramsSchema": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "description": "One of: back, forward, refresh, home."
+          "description": "One of: back, forward, refresh, home, scroll_down, scroll_up, scroll_top, scroll_bottom, find, find_next, find_prev, snapshot, get_text, click_link, click_button, fill, submit, zoom_in, zoom_out, reader, live, dark."
+        },
+        "text": {
+          "type": "string",
+          "description": "For find: the word to find. For click_link/click_button: the visible text of the link/button. Optional."
+        },
+        "value": {
+          "type": "string",
+          "description": "For fill: the content to type into the field. Optional."
+        },
+        "label": {
+          "type": "string",
+          "description": "For fill: the field label/name to target (e.g. 姓名 / username). Optional."
+        },
+        "index": {
+          "type": "number",
+          "description": "Optional snapshot index of the link/button/input/form to act on (from a previous snapshot result)."
+        },
+        "on": {
+          "type": "boolean",
+          "description": "For dark: true = dark mode on, false = off. Optional, defaults to true."
         }
       },
       "required": [
@@ -661,60 +681,6 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
       "required": [
         "prompt"
       ]
-    }
-  },
-  {
-    "name": "submit_homework",
-    "description": "Help the user draft, inspect, attach a workspace file, and submit homework to an online homework/course portal or form. Supports three modes: 'draft' (save homework cleanly in the AI Center Mini Computer workspace and return download link), 'inspect' (open the portal URL, detect all forms/input fields/file upload slots without submitting), and 'submit' (optionally log in if loginUrl+username+password are provided, auto-preserve hidden CSRF tokens, match form fields and attach workspaceFile if present, submit the homework, and save a submission receipt). Always ask for explicit confirmation before real external submission; if the portal requires CAPTCHA, OAuth, or JS-only login, honestly say so and open the portal in the built-in browser for the user to finish.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "url": {
-          "type": "string",
-          "description": "Homework submission page or form URL (https://...)."
-        },
-        "title": {
-          "type": "string",
-          "description": "Homework title or assignment name."
-        },
-        "content": {
-          "type": "string",
-          "description": "Full homework text, essay, or answer content."
-        },
-        "workspaceFile": {
-          "type": "string",
-          "description": "Optional existing file name in the Mini Computer workspace (data/ai-files) to attach/upload with the submission."
-        },
-        "studentName": {
-          "type": "string",
-          "description": "Optional student name."
-        },
-        "studentId": {
-          "type": "string",
-          "description": "Optional student ID / number."
-        },
-        "loginUrl": {
-          "type": "string",
-          "description": "Optional login page URL if the homework portal requires signing in first."
-        },
-        "username": {
-          "type": "string",
-          "description": "Optional account/email/student ID for portal login."
-        },
-        "password": {
-          "type": "string",
-          "description": "Optional password for portal login (never stored or logged)."
-        },
-        "extraFields": {
-          "type": "string",
-          "description": "Optional JSON object string of additional form field name-value pairs."
-        },
-        "mode": {
-          "type": "string",
-          "description": "Operation mode: 'draft' (save to workspace only), 'inspect' (check portal forms/fields without submitting), or 'submit' (submit homework to url). Defaults to 'submit' when url is provided, otherwise 'draft'."
-        }
-      },
-      "required": []
     }
   }
 ];
