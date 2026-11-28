@@ -19,6 +19,9 @@ interface CompanionAvatarProps {
   frameless?: boolean;
   // 像真人一样的行为：真走路（迈步帧）、坐着用笔记本电脑学习、听歌跳舞
   behavior?: CompanionBehavior;
+  // 真在干活（查资料/打开网页/工具执行中）：只有这时才允许切到看电脑帧；
+  // 空闲/聆听/说话一律面对用户，不许因为 loading/thinking 误切电脑帧。
+  working?: boolean;
   // 实时语音输出能量 0~1：说话时口型跟着声音走——有声张嘴、无声闭嘴，一个字一个字对
   mouthLevel?: number;
   // 实时电平读取函数（优先于 mouthLevel）：每帧直读真实播放音频电平，
@@ -30,9 +33,9 @@ interface CompanionAvatarProps {
 type FaceFrame = 'neutral' | 'blink' | 'talk' | 'talkSmall' | 'talkWide' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
 
 // 真活体伴侣：角色本身在动，不是整张图片晃。
-// 基础装扮时用分层表情帧动画：常态脸、定时眨眼、说话时嘴巴开合、
-// 偶尔挥手、偶尔调皮眨眼吐舌；身体有呼吸/摇摆/走路摇晃。
-// 换装（雨天/冷天/吃饭/睡觉）时用对应形象图 + 身体动画。
+// 基础装扮时用分层表情帧动画：常态脸、定时眨眼、说话时嘴巴开合。
+// 有框头像整体静止（不弹跳/不摇晃/不闪），无框庭院漫游才保留身体动画。
+// 换装（雨天/冷天/吃饭/睡觉）时用对应形象图。
 export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   edition,
   size = 40,
@@ -43,6 +46,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   srcOverride,
   frameless = false,
   behavior = 'normal',
+  working = false,
   mouthLevel,
   mouthLevelSource,
 }) => {
@@ -55,37 +59,27 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
-  const [hopping, setHopping] = useState(false);
-  const [tilt, setTilt] = useState(0);
   const speaking = phase === 'speaking';
   const thinking = phase === 'thinking';
+  const connecting = phase === 'connecting';
   const sleeping = activity === 'sleep' && !speaking;
   const eating = (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
   const baseOutfit = outfitKey === undefined || outfitKey === 'base';
   // 说话时无论穿哪套衣服都要有口型帧（嘴必须动）；平时基础装才走表情帧，换装时显示衣服图
   const layered = !sleeping && !eating && (baseOutfit || speaking);
 
-  // 像真人一样：每隔一会儿自己蹦一下、转个身，永远不会死气沉沉
-  useEffect(() => {
-    if (sleeping || eating || speaking) return;
-    let alive = true;
-    let t1 = 0;
-    let t2 = 0;
-    const loop = () => {
-      t1 = window.setTimeout(() => {
-        if (!alive) return;
-        setHopping(true);
-        t2 = window.setTimeout(() => { if (alive) setHopping(false); }, 920);
-        loop();
-      }, 8000 + Math.random() * 8000);
-    };
-    loop();
-    return () => { alive = false; window.clearTimeout(t1); window.clearTimeout(t2); };
-  }, [sleeping, eating, speaking]);
-  // 真人行为帧：走路/跳舞双帧交替，学习单帧；睡觉吃饭说话时不触发
-  const behaviorActive = behavior !== 'normal' && !sleeping && !eating && !speaking;
-  // 工作时才坐桌前用笔记本电脑（study 图）；不工作时面对用户聊天，不一直拿着电脑
-  const deskMode = !frameless && !speaking && !sleeping && !eating && behavior === 'studying' && !walking;
+  // 头像整体安静定版（2026-11-28）：圆框/容器不弹跳、不晃动、不闪烁；
+  // 角色本身只保留眨眼、说话口型等小动作。无框庭院漫游才保留走路/跳舞帧。
+  // 朝向定版：空闲/聆听/说话一律面对用户；只有真在干活（working，
+  // 或旧调用方 studying 且处于 thinking/connecting）才切看电脑帧，
+  // 干完（working 变 false）立刻切回面对用户。
+  const deskPhase = thinking || connecting;
+  const workingNow = working || (behavior === 'studying' && deskPhase);
+  const deskMode = !frameless && workingNow && deskPhase && !sleeping && !eating && !walking;
+  // 真人行为帧：无框时走路/跳舞双帧交替、学习单帧；有框时只允许干活看电脑，
+  // 聆听/说话/空闲不切活动帧，睡觉吃饭说话时不触发。
+  const behaviorActive = !sleeping && !eating && !speaking && phase !== 'listening'
+    && (frameless ? behavior !== 'normal' && (behavior !== 'studying' || workingNow) : deskMode);
 
   useEffect(() => {
     if (!behaviorActive || behavior === 'studying') return;
@@ -96,32 +90,6 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     return () => window.clearInterval(t);
   }, [behaviorActive, behavior]);
 
-  // 空闲小动作：偶尔歪一下头，像活人一样有小动作（CSS transition 平滑，不每帧 setState）
-  useEffect(() => {
-    if (sleeping || eating || speaking || behaviorActive) {
-      setTilt(0);
-      return;
-    }
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    let alive = true;
-    let t1 = 0;
-    let t2 = 0;
-    const loop = () => {
-      t1 = window.setTimeout(() => {
-        if (!alive) return;
-        setTilt((Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 2));
-        t2 = window.setTimeout(() => { if (alive) setTilt(0); }, 1400 + Math.random() * 1000);
-        loop();
-      }, 9000 + Math.random() * 9000);
-    };
-    loop();
-    return () => {
-      alive = false;
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      setTilt(0);
-    };
-  }, [sleeping, eating, speaking, behaviorActive]);
   const faceRef = useRef<FaceFrame>('neutral');
   faceRef.current = face;
 
@@ -208,7 +176,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       // 用户定版（2026-11-27）：不说话时一律闭嘴——闲置随机小动作只用闭嘴帧
       // （眨眼、目光游走），不再切到吐舌（playful）/张嘴挥手（wave）帧，
       // 嘴只在真正说话、由声音能量驱动时才开。
-      // 目光自由游走：他是自由自在的人，不用一直盯着屏幕；偶尔连着看两个方向
+      // 目光游走只许无框庭院漫游时出现；有框头像（AI 中心/悬浮/陪练）
+      // 空闲/聆听/说话都面对用户，不许眼睛飘开。偶尔连着看两个方向。
       const gazeLoop = () => {
         later(() => {
           if (faceRef.current === 'neutral') {
@@ -230,16 +199,20 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           gazeLoop();
         }, rand(3500, 8000));
       };
-      gazeLoop();
+      if (frameless) gazeLoop();
     }
     return () => {
       alive = false;
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [layered, speaking, edition.id, mouthLevel !== undefined, mouthLevelSource !== undefined]);
+  }, [layered, speaking, edition.id, frameless, mouthLevel !== undefined, mouthLevelSource !== undefined]);
 
-  const animClass = behaviorActive
-    ? behavior === 'dancing'
+  // 有框头像整体静止：不套任何整图弹跳/摇晃动画（角色只动眨眼与口型）；
+  // 无框庭院漫游才保留走路/跳舞等身体动画。
+  const animClass = !frameless
+    ? ''
+    : behaviorActive
+      ? behavior === 'dancing'
       ? 'eo-alive-dance'
       : behavior === 'studying'
         ? 'eo-alive-study'
@@ -287,8 +260,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         ...(frameless
           ? {}
           : {
-              // 单层红白圆圈（纯白底，用户定版 2026-11-27：不要彩色/渐变背景），只有一层柔和投影
-              boxShadow: '0 4px 14px rgba(0,0,0,0.22), inset 0 0 0 2px rgba(214,69,69,0.28)',
+              // 单层圆圈纯白底（用户定版 2026-11-28）：不要彩色状态圈、不要渐变，
+              // 只留一层极淡中性描边和柔和投影，安静稳定。
+              boxShadow: '0 4px 14px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(15,23,42,0.08)',
               background: '#ffffff',
             }),
       }}
@@ -370,7 +344,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         .eo-alive-ring { animation: eo-alive-ring-kf 1.6s ease-in-out infinite; }
         .eo-alive-zzz { animation: eo-alive-zzz-kf 2.8s ease-out infinite; }
         .eo-alive-note { animation: eo-note-float-kf 2.2s ease-in-out infinite; }
-        .eo-alive-face { transition: opacity 0.07s linear; }
+        .eo-alive-face { transition: opacity 0.18s ease; }
         @media (prefers-reduced-motion: reduce) {
           .eo-alive-idle, .eo-alive-talk, .eo-alive-walk, .eo-alive-sleep, .eo-alive-eat, .eo-alive-dance, .eo-alive-study, .eo-alive-ring, .eo-alive-zzz, .eo-alive-note, .eo-alive-breath { animation: none; }
           .eo-alive-tilt { transition: none; }
@@ -380,13 +354,13 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       {sleeping && (
         <span
           aria-hidden="true"
-          className="eo-alive-zzz pointer-events-none absolute right-[10%] top-[8%] z-10 font-bold leading-none"
+          className={`${frameless ? 'eo-alive-zzz ' : ''}pointer-events-none absolute right-[10%] top-[8%] z-10 font-bold leading-none`}
           style={{ color: edition.theme.text, fontSize: Math.round(size * 0.3), textShadow: '0 1px 4px rgba(255,255,255,0.75)' }}
         >
           Z
         </span>
       )}
-      {behavior === 'dancing' && !sleeping && !eating && (
+      {frameless && behavior === 'dancing' && !sleeping && !eating && (
         <>
           {[
             { note: '♪', left: '10%', bottom: '18%', delay: '0s', scale: 0.3 },
@@ -412,11 +386,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           ))}
         </>
       )}
-      <span className="eo-alive-tilt block h-full w-full" style={{ transform: `rotate(${tilt}deg)` }}>
-      <span className="eo-alive-breath relative block h-full w-full">
+      <span className="block h-full w-full">
+      <span className={`${frameless ? 'eo-alive-breath ' : ''}relative block h-full w-full`}>
       {!imgFailed ? (
-        deskMode ? (
-          <span className="eo-alive-study relative block h-full w-full">
+        deskMode && !layered ? (
+          <span className="relative block h-full w-full">
             <img
               src={edition.activitySrcs.study}
               alt={edition.name}
@@ -426,7 +400,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               style={{ transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
             />
           </span>
-        ) : behaviorActive ? (
+        ) : behaviorActive && !(deskMode && layered) ? (
           <span className={`${animClass} relative block h-full w-full`}>
             {activityFrames.map((src, i) => (
               <img
@@ -459,6 +433,18 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 style={{ opacity: face === key ? 1 : 0, ...(speaking ? { transition: 'none' } : {}), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
+            {/* 干活看电脑帧：与面对用户帧交叉淡化切换，不闪、不跳 */}
+            {!frameless && (
+              <img
+                src={edition.activitySrcs.study}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                onError={() => setImgFailed(true)}
+                className="eo-alive-face absolute inset-0 h-full w-full object-cover"
+                style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
+              />
+            )}
           </span>
         ) : (
           <img

@@ -105,6 +105,7 @@ export const ReadingCompanion: React.FC<{
             activity={life.activity}
             frameless
             behavior={busy ? 'studying' : 'normal'}
+            working={busy}
           />
         </button>
         {bubble && !busy && !menuOpen && (

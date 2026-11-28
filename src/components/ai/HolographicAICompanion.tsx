@@ -628,14 +628,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isMusicPlaying = Boolean(player?.state.isPlaying);
   isMusicPlayingRef.current = isMusicPlaying;
   const isOnVenus = currentTab === 'venus';
-  // 像真人一样：需要他聊天时坐下拿笔记本电脑、听歌时跳舞、学习时坐着用笔记本电脑陪学
+  // 朝向定版：只有真查资料（isResearching）才看电脑；听歌时跳舞；
+  // 其余时候（包括在书库/语言页陪学）都面对用户，不许一直盯着电脑。
   const companionBehavior: 'normal' | 'studying' | 'dancing' = isResearching
     ? 'studying'
     : isMusicPlaying && currentTrack
       ? 'dancing'
-      : currentTab === 'library' || currentTab === 'arabic-learning'
-        ? 'studying'
-        : 'normal';
+      : 'normal';
   // 伙伴不能一直睡觉：没事时可以睡，但用户需要它时（面板打开/聊天说话/学习/放歌）必须醒着
   const companionNeeded = hudOpen || phase !== 'idle' || companionBehavior !== 'normal';
   const effectiveActivity = companionLife.activity === 'sleep' && companionNeeded
@@ -2965,7 +2964,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   type="button"
                   onClick={() => wakeCompanionRef.current()}
                   aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
-                  className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer transition hover:scale-105 active:scale-95"
+                  className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer"
                 >
                   <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
                 </button>
@@ -2988,7 +2987,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       type="button"
                       onClick={() => wakeCompanionRef.current()}
                       aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
-                      className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
+                      className="pointer-events-auto block cursor-pointer"
                     >
                       <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
                     </button>
@@ -3144,14 +3143,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               className={`relative inline-flex items-center gap-1 rounded-full border p-1 transition-all duration-300 backdrop-blur-2xl ${activeBorderClass}`}
               style={{ WebkitBackdropFilter: 'blur(20px)' }}
             >
-              <span
-                aria-hidden="true"
-                className={`eo-orb-breathe pointer-events-none absolute -inset-1 rounded-full border ${
-                  isDarkSurface
-                    ? 'border-sky-300/35 bg-sky-400/[0.08]'
-                    : 'border-sky-500/25 bg-sky-500/[0.06]'
-                }`}
-              />
               <button
                 type="button"
                 onPointerDown={handleOrbPointerDown}
@@ -3167,15 +3158,13 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 aria-label={isZh ? '唤醒 ONE AI 伴侣' : 'Wake ONE AI Companion'}
                 aria-pressed={voiceActive}
                 title={activePillLabel}
-                className={`group relative flex h-14 w-14 items-center justify-center rounded-full transition-transform ${
-                  isDragging
-                    ? 'scale-110 cursor-grabbing ring-2 ring-sky-300/60'
-                    : 'cursor-pointer hover:scale-105 active:scale-95'
+                className={`group relative flex h-14 w-14 items-center justify-center rounded-full ${
+                  isDragging ? 'cursor-grabbing' : 'cursor-pointer'
                 }`}
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} />
+                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -3362,11 +3351,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                         void startLiveVoiceSession();
                       }
                     }}
-                    className="cursor-pointer transition active:scale-[0.97]"
+                    className="cursor-pointer"
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} />
                   </button>
                 ) : (
                   <button
@@ -3378,11 +3367,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                         void startLiveVoiceSession();
                       }
                     }}
-                    className="cursor-pointer transition active:scale-[0.97]"
+                    className="cursor-pointer"
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} />
                   </button>
                 )
               ) : (
