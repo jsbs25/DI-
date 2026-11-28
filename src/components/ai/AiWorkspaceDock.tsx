@@ -47,7 +47,7 @@ const getYouTubeEmbedUrl = (raw: string): string | null => {
       else if (u.pathname.startsWith('/shorts/') || u.pathname.startsWith('/embed/') || u.pathname.startsWith('/live/'))
         id = u.pathname.split('/')[2] || '';
     }
-    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&playsinline=1&rel=0&enablejsapi=1` : null;
+    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1` : null;
   } catch {
     return null;
   }
@@ -303,7 +303,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     playbackQuality: string;
     availableQualityLevels: string[];
     playerState: number;
-  }>({ currentTime: 0, duration: 0, playbackQuality: '', availableQualityLevels: [], playerState: -1 });
+    muted: boolean;
+    volume: number;
+  }>({ currentTime: 0, duration: 0, playbackQuality: '', availableQualityLevels: [], playerState: -1, muted: true, volume: 100 });
 
   const ytActiveIframe = useCallback((): HTMLIFrameElement | null => {
     if (ytPlayingId && ytSearchIframeRef.current) return ytSearchIframeRef.current;
@@ -323,6 +325,24 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     },
     [ytActiveIframe]
   );
+
+  const ytCommandRef = useRef<typeof ytCommand | null>(null);
+  ytCommandRef.current = ytCommand;
+
+  // 零点击声音解锁：点头像开语音/任意触摸时借那一下手势给视频开声，不用用户再点播放器
+  useEffect(() => {
+    const onUnlock = () => {
+      if (ytPlayerStateRef.current.muted) {
+        ytCommandRef.current?.('unMute');
+        ytCommandRef.current?.('setVolume', [100]);
+      }
+      if (ytPlayerStateRef.current.playerState !== 1) {
+        ytCommandRef.current?.('playVideo');
+      }
+    };
+    window.addEventListener('eo-audio-unlock', onUnlock);
+    return () => window.removeEventListener('eo-audio-unlock', onUnlock);
+  }, []);
 
   const ytHandshake = useCallback((frame: HTMLIFrameElement | null) => {
     try {
@@ -360,6 +380,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         currentTime: Math.floor(st.currentTime || 0),
         duration: Math.floor(st.duration || 0),
         quality: st.playbackQuality || '',
+        muted: st.muted,
       });
     };
     report();
@@ -405,7 +426,17 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       if (typeof info.duration === 'number') st.duration = info.duration;
       if (typeof info.playbackQuality === 'string') st.playbackQuality = info.playbackQuality;
       if (Array.isArray(info.availableQualityLevels)) st.availableQualityLevels = info.availableQualityLevels;
-      if (typeof info.playerState === 'number') st.playerState = info.playerState;
+      if (typeof info.muted === 'boolean') st.muted = info.muted;
+      if (typeof info.volume === 'number') st.volume = info.volume;
+      if (typeof info.playerState === 'number') {
+        const wasPlaying = st.playerState === 1;
+        st.playerState = info.playerState;
+        // 零点击：视频一播起来就尝试开声（iOS 允许静音自动播，开声借点头像那一下手势）
+        if (info.playerState === 1 && !wasPlaying && st.muted) {
+          ytCommandRef.current?.('unMute');
+          ytCommandRef.current?.('setVolume', [100]);
+        }
+      }
     };
     window.addEventListener('message', onYtMessage);
     return () => window.removeEventListener('message', onYtMessage);
@@ -1122,6 +1153,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     onLoad={() => {
                       setIframeLoading(false);
                       ytHandshake(ytEmbedIframeRef.current);
+                      window.setTimeout(() => {
+                        ytCommand('playVideo');
+                        ytCommand('unMute');
+                        ytCommand('setVolume', [100]);
+                      }, 600);
                     }}
                   />
                   {iframeLoading && (
@@ -1159,7 +1195,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                         key={ytPlayingId}
                         ref={ytSearchIframeRef}
                         title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
-                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&playsinline=1&rel=0&enablejsapi=1`}
+                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`}
                         className="aspect-video w-full bg-black"
                         sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                         allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
@@ -1168,7 +1204,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           ytHandshake(ytSearchIframeRef.current);
                           // 自动播被系统拦时再补一脚 playVideo；真播没播由播放器状态回报，
                           // 聊天小框按真实状态显示（暂停就显示暂停，不谎报已播放）
-                          window.setTimeout(() => ytCommand('playVideo'), 600);
+                          window.setTimeout(() => {
+                            ytCommand('playVideo');
+                            ytCommand('unMute');
+                            ytCommand('setVolume', [100]);
+                          }, 600);
                         }}
                       />
                       <div className="flex items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]">
