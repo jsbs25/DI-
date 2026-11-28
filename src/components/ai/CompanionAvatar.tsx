@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CompanionEdition } from './companionEditions.ts';
 import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
+import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
@@ -20,6 +21,10 @@ interface CompanionAvatarProps {
   behavior?: CompanionBehavior;
   // 实时语音输出能量 0~1：说话时口型跟着声音走——有声张嘴、无声闭嘴，一个字一个字对
   mouthLevel?: number;
+  // 实时电平读取函数（优先于 mouthLevel）：每帧直读真实播放音频电平，
+  // 口型像真人一样随每个音节连续开合，不经 React 状态中转、不跳变。
+  // 返回 NaN 表示这条路径没有真实电平，头像内部用音节感合成电平兜底。
+  mouthLevelSource?: () => number;
 }
 
 type FaceFrame = 'neutral' | 'blink' | 'talk' | 'talkSmall' | 'talkWide' | 'wave' | 'playful' | 'lookLeft' | 'lookRight' | 'lookUp';
@@ -39,9 +44,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   frameless = false,
   behavior = 'normal',
   mouthLevel,
+  mouthLevelSource,
 }) => {
   const mouthLevelRef = useRef(0);
   mouthLevelRef.current = mouthLevel ?? 0;
+  const mouthLevelSourceRef = useRef(mouthLevelSource);
+  mouthLevelSourceRef.current = mouthLevelSource;
+  // 说话口型帧的 DOM 直控（每帧改 opacity，不走 React 状态，避免跳变与重渲染）
+  const faceImgRefs = useRef(new Map<FaceFrame, HTMLImageElement>());
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
@@ -127,42 +137,51 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
     if (speaking) {
-      // 说话口型（像 Pip 头像那样）：嘴跟着声音大小平滑开合，四档——闭嘴/微张/张嘴/大张，
-      // 声音大张大一点、声音小张小一点、没声闭嘴，一个字一个字对。
-      // 没有能量数据时（朗读等）用自然节奏在四档间走动兜底。眨眼放慢，像真人。
-      let band = 0; // 0 闭嘴 1 微张 2 张嘴 3 大张
+      // 说话口型（用户定版 2026-11-28）：像真人说话一样，嘴随每个音节连续开合——
+      // 真实播放电平 → 连续开合度（起音快、收音稍慢）→ 四张嘴型帧按比例交叉淡化，
+      // 不是开/关两档、不是机械一开一闭；停顿自然闭合，无声绝不残留张嘴。
+      // 每帧直读电平、直写 opacity，不经 React 状态中转，帧间平滑无跳变。
+      // 没有真实电平的路径（朗读等）用音节感合成电平兜底，同样连续插值。
+      const MOUTH_FRAMES: FaceFrame[] = ['neutral', 'talkSmall', 'talk', 'talkWide'];
+      const synthetic = createSyntheticLevelSource();
+      let openness = 0;
       let blinking = false;
-      let smoothLvl = 0;
-      const BAND_FRAMES: FaceFrame[] = ['neutral', 'talkSmall', 'talk', 'talkWide'];
-      const tick = () => {
-        if (blinking) {
-          setFace('blink');
-        } else if (mouthLevel !== undefined) {
-          // 声音能量先平滑（起音快、收音稍慢），再按大小落到四档；档位带迟滞，不乱跳
-          const raw = mouthLevelRef.current;
-          smoothLvl = raw > smoothLvl ? smoothLvl * 0.35 + raw * 0.65 : smoothLvl * 0.55 + raw * 0.45;
-          const target = smoothLvl < 0.03 ? 0 : smoothLvl < 0.1 ? 1 : smoothLvl < 0.22 ? 2 : 3;
-          if (target > band) band = target;
-          else if (target < band && smoothLvl < [0, 0.022, 0.08, 0.17][band]) band = target;
-          setFace(BAND_FRAMES[band]);
-        } else {
-          // 无能量兜底：闭→微→张→微→闭…自然走动，偶尔大张
-          band = band === 0 ? 1 : band === 1 ? (Math.random() < 0.7 ? 2 : 0) : band === 2 ? (Math.random() < 0.25 ? 3 : 1) : 2;
-          setFace(BAND_FRAMES[band]);
-        }
-        const pause = mouthLevel === undefined && band === 0 && Math.random() < 0.14;
-        later(tick, mouthLevel !== undefined ? 60 : pause ? rand(320, 560) : rand(95, 240));
+      let raf = 0;
+      let lastTs = 0;
+      const applyMouth = (weights: [number, number, number, number]) => {
+        MOUTH_FRAMES.forEach((key, i) => {
+          const el = faceImgRefs.current.get(key);
+          if (el) el.style.opacity = String(blinking ? 0 : weights[i]);
+        });
+        const blinkEl = faceImgRefs.current.get('blink');
+        if (blinkEl) blinkEl.style.opacity = blinking ? '1' : '0';
       };
-      tick();
+      const frame = (ts: number) => {
+        if (!alive) return;
+        const dt = lastTs ? ts - lastTs : 16;
+        lastTs = ts;
+        const src = mouthLevelSourceRef.current;
+        const rawLevel = src ? src() : mouthLevel !== undefined ? mouthLevelRef.current : NaN;
+        // NaN = 这条路径没有真实电平（如陪练兜底朗读）：用音节感合成电平，照样连续动
+        const level = Number.isNaN(rawLevel) ? synthetic(ts) : rawLevel;
+        openness = smoothOpenness(openness, levelToOpenness(level), dt);
+        applyMouth(mouthFrameWeights(openness));
+        raf = window.requestAnimationFrame(frame);
+      };
+      raf = window.requestAnimationFrame(frame);
       const speakBlink = () => {
         later(() => {
           blinking = true;
-          setFace('blink');
           later(() => { blinking = false; }, 150);
           speakBlink();
         }, rand(3600, 7200));
       };
       speakBlink();
+      return () => {
+        alive = false;
+        window.cancelAnimationFrame(raf);
+        timers.forEach((id) => window.clearTimeout(id));
+      };
     } else {
       setFace('neutral');
       // 眨眼（偶尔连眨两次，更像真人）
@@ -217,7 +236,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       alive = false;
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [layered, speaking, edition.id, mouthLevel !== undefined]);
+  }, [layered, speaking, edition.id, mouthLevel !== undefined, mouthLevelSource !== undefined]);
 
   const animClass = behaviorActive
     ? behavior === 'dancing'
@@ -427,13 +446,17 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             {(Object.keys(faceSrc) as FaceFrame[]).map((key) => (
               <img
                 key={key}
+                ref={(el) => {
+                  if (el) faceImgRefs.current.set(key, el);
+                  else faceImgRefs.current.delete(key);
+                }}
                 src={faceSrc[key]}
                 alt={key === 'neutral' ? edition.name : ''}
                 aria-hidden={key !== 'neutral'}
                 draggable={false}
                 onError={() => setImgFailed(true)}
                 className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                style={{ opacity: face === key ? 1 : 0, ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
+                style={{ opacity: face === key ? 1 : 0, ...(speaking ? { transition: 'none' } : {}), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
           </span>

@@ -16,6 +16,7 @@ let sharedCtx: AudioContext | null = null;
 let sharedHighPass: BiquadFilterNode | null = null;
 let sharedCompressor: DynamicsCompressorNode | null = null;
 let sharedMasterGain: GainNode | null = null;
+let sharedAnalyser: AnalyserNode | null = null;
 
 let activeSource: AudioBufferSourceNode | null = null;
 let activeEnvelope: GainNode | null = null;
@@ -52,12 +53,42 @@ function ensureVoiceBus(): AudioContext | null {
     sharedMasterGain = sharedCtx.createGain();
     sharedMasterGain.gain.value = FIXED_VOICE_GAIN;
 
+    // 口型电平分析：挂在主增益之后，读到的就是真正播出去的声音电平
+    sharedAnalyser = sharedCtx.createAnalyser();
+    sharedAnalyser.fftSize = 256;
+    sharedAnalyser.smoothingTimeConstant = 0.35;
+
     sharedHighPass.connect(sharedCompressor);
     sharedCompressor.connect(sharedMasterGain);
-    sharedMasterGain.connect(sharedCtx.destination);
+    sharedMasterGain.connect(sharedAnalyser);
+    sharedAnalyser.connect(sharedCtx.destination);
   }
 
   return sharedCtx;
+}
+
+/**
+ * 当前真正在播的语音电平 0~1（时域 RMS）：供伙伴口型连续驱动。
+ * 没在播时分析器读到的是静音，返回 0——嘴自然闭合。
+ */
+export function getSteadyVoiceLevel(): number {
+  if (sharedAnalyser && sharedCtx && sharedCtx.state === 'running') {
+    const td = new Float32Array(sharedAnalyser.fftSize);
+    sharedAnalyser.getFloatTimeDomainData(td);
+    let sumSq = 0;
+    for (let i = 0; i < td.length; i++) sumSq += td[i] * td[i];
+    const rms = Math.sqrt(sumSq / Math.max(1, td.length));
+    const level = Math.min(1, rms * 3.2);
+    if (level > 0.01) return level;
+  }
+  // 解码失败走 HTMLAudio 兜底时声音不经过分析器：用音节感合成电平，
+  // 保证口型照样连续动，不会闭着嘴出声
+  if (activeHtmlAudio && !activeHtmlAudio.paused && !activeHtmlAudio.ended) {
+    const t = activeHtmlAudio.currentTime;
+    const syllable = 0.5 + 0.5 * Math.sin(t * 21.0) * Math.sin(t * 7.3 + 1.7);
+    return 0.15 + 0.55 * Math.max(0, syllable);
+  }
+  return 0;
 }
 
 export function unlockSteadyVoiceAudio(): void {

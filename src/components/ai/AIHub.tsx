@@ -12,6 +12,7 @@ import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile
 import { loadAIConversationHistory, saveAIConversationHistory } from '../../utils/aiSessionHistory.ts';
 import { analyzeDialogueEmotion, buildExpressivePhrases } from '../../utils/emotionEngine.ts';
 import {
+  getSteadyVoiceLevel,
   playNormalizedArrayBuffer,
   playNormalizedBase64Audio,
   stopSteadyVoice,
@@ -2320,6 +2321,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   }
                   behavior={isLoading || livePhase === 'thinking' || (workPanel && !workPanel.done) ? 'studying' : 'normal'}
                   mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
+                  mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                 />
               </div>
 

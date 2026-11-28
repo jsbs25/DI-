@@ -2097,6 +2097,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   phase={status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : status === 'listening' ? 'listening' : 'idle'}
                   behavior={status === 'thinking' || status === 'connecting' ? 'studying' : 'normal'}
                   mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
+                  mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
                 />
                 <div className="absolute bottom-2 flex h-5 items-center gap-1">
                   {waveBars.map((val, idx) => (
