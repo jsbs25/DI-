@@ -35,8 +35,6 @@ import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { resolveConsistentCompanionEdition } from './companionEditions.ts';
-import { LiveAvatarSwitcher } from './LiveAvatarSwitcher.tsx';
-import { useLiveAvatarConfig } from './customAvatarStore.ts';
 import { useCompanionLife } from './companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { useOptionalPlayerContext } from '../../music/PlayerContext.tsx';
@@ -2380,11 +2378,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [showHubMenu]);
 
-  const liveAvatarConfig = useLiveAvatarConfig();
-  const hasCustomAvatar = liveAvatarConfig.mode === 'custom-photo' && Boolean(liveAvatarConfig.imageUrl);
-  const companionDisplayName = hasCustomAvatar
-    ? (liveAvatarConfig.label || 'ONE')
-    : (isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn);
+  const companionDisplayName = isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn;
 
   // 状态条实时动作：工具执行中的动作文字优先；小浏览器找视频/打开视频中也算真实动作。
   // 播放器未开始（-1）/已载入未播（5）/缓冲（3）都算「正在打开」，此前只认缓冲，
@@ -2690,10 +2684,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   <span>{companionDisplayName}</span>
                 </span>
               </button>
-
-              <div className="absolute -right-1 top-[72px] z-20">
-                <LiveAvatarSwitcher isZh={isZh} companionName={companionDisplayName} />
-              </div>
             </div>
 
             {/* 实时状态行（非语音时）：文字聊天执行工具/打开页面时在这里显示真在干什么 */}

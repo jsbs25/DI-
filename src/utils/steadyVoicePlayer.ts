@@ -130,15 +130,14 @@ function ensureVoiceBus(): AudioContext | null {
     // 口型电平分析：挂在主增益之后，读到的就是真正播出去的声音电平
     sharedAnalyser = sharedCtx.createAnalyser();
     sharedAnalyser.fftSize = 256;
-    sharedAnalyser.smoothingTimeConstant = 0.35;
+    sharedAnalyser.smoothingTimeConstant = 0.12;
 
-    // 逐音口型频谱分析：1024 点 FFT 才分得清共振峰（F1/F2），串在电平
-    // 分析器之后（AnalyserNode 原样透传音频，不影响声音）
+    // 逐音口型频谱分析：低延迟 512 点 FFT 兼顾共振峰与零延迟口型响应
     sharedFreqAnalyser = sharedCtx.createAnalyser();
-    sharedFreqAnalyser.fftSize = 1024;
-    sharedFreqAnalyser.smoothingTimeConstant = 0.5;
+    sharedFreqAnalyser.fftSize = 512;
+    sharedFreqAnalyser.smoothingTimeConstant = 0.15;
 
-    sharedLipSyncAnalyzer = new WebAudioLipSyncAnalyzer(sharedCtx, 2048);
+    sharedLipSyncAnalyzer = new WebAudioLipSyncAnalyzer(sharedCtx, 512);
 
     sharedHighPass.connect(sharedCompressor);
     sharedCompressor.connect(sharedMasterGain);

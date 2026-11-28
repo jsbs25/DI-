@@ -1,15 +1,51 @@
 /**
- * Real-Time Web Audio API Lip-Sync & Formant Viseme Analyzer
+ * Zero-Latency Web Audio API Lip-Sync & Lightweight 3D Morph Target Viseme Mapper
  *
  * Samples live AI audio output streams directly via Web Audio `AnalyserNode`
- * (2048-pt FFT + time-domain RMS + Zero-Crossing Rate + 6-band speech formant ratios)
- * with Adaptive Automatic Gain Control (AGC) and zero per-frame heap allocations.
+ * using a low-latency 512-pt FFT (~10.6ms @ 48kHz / ~21ms @ 24kHz, 4x faster than 2048-pt)
+ * with `smoothingTimeConstant = 0.08`, trailing 256-sample (~5-10ms) short-window RMS +
+ * Zero-Crossing Rate + transient onset detector, Adaptive AGC, and zero heap allocations.
  *
- * Drives continuous facial mouth shapes (visemes: closed / small / open / wide / round / flat),
- * jaw drop, lip width, lip rounding/pucker, and upper-teeth exposure at 60fps.
+ * Maps extracted acoustic formant features directly to continuous ARKit-style 3D Morph Target
+ * coefficients (`jawOpen`, `mouthFunnel`, `mouthPucker`, `mouthStretch`, `mouthClose`,
+ * `mouthUpperUp`, `tongueOut`, `cheekPuff`, `onset`) with zero debounce for imperceptible
+ * lip-sync lock with live speech output.
  */
 
 import type { Viseme } from './visemeMotion.ts';
+
+export interface LipMorphTargets {
+  /** Primary lower-jaw & chin drop 0..1 */
+  jawOpen: number;
+  /** Rounded open vowel funnel (O / AW) 0..1 */
+  mouthFunnel: number;
+  /** Tight lip protrusion / rounding (OO / U / W) 0..1 */
+  mouthPucker: number;
+  /** Horizontal mouth-corner stretch (EE / IH / EH / S) 0..1 */
+  mouthStretch: number;
+  /** Crisp bilabial lip-press (M / B / P stop closures) 0..1 */
+  mouthClose: number;
+  /** Upper-lip lift exposing upper teeth arch (A / E / I / F / S) 0..1 */
+  mouthUpperUp: number;
+  /** Sculpted tongue visibility inside open aperture 0..1 */
+  tongueOut: number;
+  /** Subtle vocal-breath cheek / muzzle fullness 0..1 */
+  cheekPuff: number;
+  /** Instantaneous syllable-attack pulse 0..1 for micro brow & head emphasis */
+  onset: number;
+}
+
+export const CLOSED_MORPH_TARGETS: LipMorphTargets = {
+  jawOpen: 0,
+  mouthFunnel: 0,
+  mouthPucker: 0,
+  mouthStretch: 0,
+  mouthClose: 0,
+  mouthUpperUp: 0,
+  tongueOut: 0,
+  cheekPuff: 0,
+  onset: 0,
+};
 
 export interface LiveLipSyncFrame {
   /** True whenever real Web Audio output currently contains active speech energy */
@@ -20,7 +56,7 @@ export interface LiveLipSyncFrame {
   viseme: Viseme;
   /** Continuous jaw/mouth openness 0..1 */
   openness: number;
-  /** Continuous horizontal lip width multiplier (0.56 round .. 1.34 wide/flat) */
+  /** Continuous horizontal lip width multiplier (0.52 round .. 1.38 wide/flat) */
   width: number;
   /** Continuous lip rounding / protrusion 0..1 (strong on o/u/w) */
   pucker: number;
@@ -28,6 +64,8 @@ export interface LiveLipSyncFrame {
   teeth: number;
   /** Anatomical lower jaw drop factor 0..1 */
   jawDrop: number;
+  /** Continuous 3D Morph Target coefficients mapped directly from live audio features */
+  morph: LipMorphTargets;
   /** Timestamp (ms) of sample */
   ts: number;
 }
@@ -41,6 +79,7 @@ export const CLOSED_LIP_SYNC_FRAME: LiveLipSyncFrame = {
   pucker: 0,
   teeth: 0,
   jawDrop: 0,
+  morph: { ...CLOSED_MORPH_TARGETS },
   ts: 0,
 };
 
@@ -49,7 +88,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function expLerp(cur: number, target: number, dtMs: number, tauMs: number): number {
-  const k = 1 - Math.exp(-clamp(dtMs, 1, 80) / Math.max(6, tauMs));
+  const k = 1 - Math.exp(-clamp(dtMs, 1, 80) / Math.max(3, tauMs));
   return cur + (target - cur) * k;
 }
 
@@ -60,60 +99,115 @@ export class WebAudioLipSyncAnalyzer {
   private readonly freqDbBuf: Float32Array<ArrayBuffer>;
   private readonly binHz: number;
 
-  // Adaptive AGC & envelope state
-  private agcPeak = 0.08;
-  private noiseFloor = 0.004;
+  // Precomputed FFT bin indices for zero-overhead per-frame formant extraction
+  private readonly bVoiceLo: number;
+  private readonly bVoiceHi: number;
+  private readonly bF1LowLo: number;
+  private readonly bF1LowHi: number;
+  private readonly bF1HighLo: number;
+  private readonly bF1HighHi: number;
+  private readonly bF2BackLo: number;
+  private readonly bF2BackHi: number;
+  private readonly bF2FrontLo: number;
+  private readonly bF2FrontHi: number;
+  private readonly bFricLo: number;
+  private readonly bFricHi: number;
+
+  // Adaptive AGC & transient envelope state
+  private agcPeak = 0.075;
+  private noiseFloor = 0.0038;
   private envLevel = 0;
   private prevRms = 0;
   private lastActiveTs = 0;
   private lastSampleTs = 0;
 
-  // Smoothed acoustic ratios for stable coarticulated visemes
-  private smoothOpen = 0;
+  // Ultra-fast single-stage smoothed Morph Target coefficients (zero debounce!)
+  private mJawOpen = 0;
+  private mFunnel = 0;
+  private mPucker = 0;
+  private mStretch = 0;
+  private mClose = 0;
+  private mUpperUp = 0;
+  private mTongue = 0;
+  private mCheekPuff = 0;
+  private mOnset = 0;
   private smoothWidth = 1;
-  private smoothPucker = 0;
-  private smoothTeeth = 0;
-  private smoothJaw = 0;
   private curViseme: Viseme = 'closed';
-  private pendingViseme: Viseme = 'closed';
-  private pendingFrames = 0;
 
-  // Reusable output object (zero GC pressure at 60fps)
-  private readonly frame: LiveLipSyncFrame = { ...CLOSED_LIP_SYNC_FRAME };
+  // Reusable output objects (zero GC pressure at 60-120fps)
+  private readonly morphOut: LipMorphTargets = { ...CLOSED_MORPH_TARGETS };
+  private readonly frame: LiveLipSyncFrame;
 
-  constructor(ctx: AudioContext, fftSize = 2048) {
+  constructor(ctx: AudioContext, fftSize = 512) {
     this.ctx = ctx;
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = fftSize;
-    this.analyser.smoothingTimeConstant = 0.32;
-    this.analyser.minDecibels = -92;
-    this.analyser.maxDecibels = -12;
+    this.analyser.smoothingTimeConstant = 0.08;
+    this.analyser.minDecibels = -90;
+    this.analyser.maxDecibels = -10;
 
     this.timeBuf = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
     this.freqDbBuf = new Float32Array(new ArrayBuffer(this.analyser.frequencyBinCount * 4));
     this.binHz = ctx.sampleRate / this.analyser.fftSize;
+
+    const maxBin = this.analyser.frequencyBinCount - 1;
+    const binFor = (hz: number) => clamp(Math.round(hz / this.binHz), 1, maxBin);
+    this.bVoiceLo = binFor(85);
+    this.bVoiceHi = Math.max(this.bVoiceLo, binFor(310));
+    this.bF1LowLo = binFor(310);
+    this.bF1LowHi = Math.max(this.bF1LowLo, binFor(560));
+    this.bF1HighLo = binFor(560);
+    this.bF1HighHi = Math.max(this.bF1HighLo, binFor(1120));
+    this.bF2BackLo = binFor(1120);
+    this.bF2BackHi = Math.max(this.bF2BackLo, binFor(1800));
+    this.bF2FrontLo = binFor(1800);
+    this.bF2FrontHi = Math.max(this.bF2FrontLo, binFor(3350));
+    this.bFricLo = binFor(3350);
+    this.bFricHi = Math.max(this.bFricLo, binFor(7200));
+
+    this.frame = {
+      ...CLOSED_LIP_SYNC_FRAME,
+      morph: this.morphOut,
+    };
   }
 
-  /** Resets envelope immediately (e.g., on barge-in / stop playback) */
+  /** Resets envelope & morph targets immediately (e.g., on barge-in / stop playback) */
   public reset(): void {
     this.envLevel = 0;
     this.prevRms = 0;
-    this.smoothOpen = 0;
+    this.mJawOpen = 0;
+    this.mFunnel = 0;
+    this.mPucker = 0;
+    this.mStretch = 0;
+    this.mClose = 0;
+    this.mUpperUp = 0;
+    this.mTongue = 0;
+    this.mCheekPuff = 0;
+    this.mOnset = 0;
     this.smoothWidth = 1;
-    this.smoothPucker = 0;
-    this.smoothTeeth = 0;
-    this.smoothJaw = 0;
     this.curViseme = 'closed';
-    this.pendingViseme = 'closed';
-    this.pendingFrames = 0;
     this.lastActiveTs = 0;
   }
 
+  private bandEnergy(lo: number, hi: number): number {
+    let sum = 0;
+    for (let i = lo; i <= hi; i++) {
+      const db = this.freqDbBuf[i];
+      if (db > -84) {
+        sum += Math.pow(10, db * 0.05);
+      }
+    }
+    return sum / (hi - lo + 1);
+  }
+
   /**
-   * Samples the live Web Audio output stream and computes real-time viseme & articulation parameters.
-   * Call once per animation frame (60fps).
+   * Samples the live Web Audio output stream and maps acoustic features directly to
+   * continuous 3D Morph Target coefficients with minimal latency (~10ms).
    */
-  public sample(isPlaybackExpected = true, nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()): LiveLipSyncFrame {
+  public sample(
+    isPlaybackExpected = true,
+    nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now(),
+  ): LiveLipSyncFrame {
     const dt = this.lastSampleTs ? clamp(nowMs - this.lastSampleTs, 1, 80) : 16;
     this.lastSampleTs = nowMs;
 
@@ -121,13 +215,15 @@ export class WebAudioLipSyncAnalyzer {
       return this.decayToClosed(dt, nowMs);
     }
 
-    // 1. Time-domain RMS + Zero-Crossing Rate (ZCR)
+    // 1. Short-window (trailing 256 samples ≈ 5-10ms) RMS + Zero-Crossing Rate for zero-latency attack
     this.analyser.getFloatTimeDomainData(this.timeBuf);
     const n = this.timeBuf.length;
+    const start = n > 256 ? n - 256 : 0;
+    const count = n - start;
     let sumSq = 0;
     let zeroCrossings = 0;
-    let prev = this.timeBuf[0];
-    for (let i = 0; i < n; i++) {
+    let prev = this.timeBuf[start];
+    for (let i = start; i < n; i++) {
       const s = this.timeBuf[i];
       sumSq += s * s;
       if ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) {
@@ -135,186 +231,202 @@ export class WebAudioLipSyncAnalyzer {
       }
       prev = s;
     }
-    const rms = Math.sqrt(sumSq / Math.max(1, n));
-    const zcr = zeroCrossings / Math.max(1, n);
+    const rms = Math.sqrt(sumSq / Math.max(1, count));
+    const zcr = zeroCrossings / Math.max(1, count);
 
-    // 2. Adaptive noise floor & AGC sliding peak
-    if (rms < 0.006 && !isPlaybackExpected) {
+    // 2. Adaptive noise floor, AGC sliding peak & instantaneous syllable-onset transient
+    if (rms < 0.0055 && !isPlaybackExpected) {
       this.noiseFloor = this.noiseFloor * 0.96 + rms * 0.04;
     }
-    const speechGate = Math.max(0.0055, this.noiseFloor * 2.4);
+    const speechGate = Math.max(0.0048, this.noiseFloor * 2.2);
     const hasAudio = rms > speechGate;
+    const sinceActiveMs = nowMs - this.lastActiveTs;
 
     if (hasAudio) {
       this.lastActiveTs = nowMs;
-      // Fast upward peak capture, slow 2.4s release so speech dynamics stay vibrant
-      this.agcPeak = Math.max(this.agcPeak * Math.exp(-dt / 2400), rms, 0.048);
+      this.agcPeak = Math.max(this.agcPeak * Math.exp(-dt / 2200), rms, 0.044);
     } else {
-      this.agcPeak = Math.max(this.agcPeak * Math.exp(-dt / 3200), 0.055);
+      this.agcPeak = Math.max(this.agcPeak * Math.exp(-dt / 3000), 0.052);
     }
 
-    // Hold active briefly (65ms) across stop-consonant closures so transitions stay fluid
-    const active = hasAudio || (isPlaybackExpected && nowMs - this.lastActiveTs < 65 && this.envLevel > 0.04);
+    const active = hasAudio || (isPlaybackExpected && sinceActiveMs < 75 && this.envLevel > 0.03);
 
-    // Instantaneous AGC-normalized speech loudness with onset transient punch
-    const normRaw = hasAudio ? clamp((rms - speechGate * 0.65) / Math.max(0.035, this.agcPeak * 0.82), 0, 1.15) : 0;
-    const onsetBoost = hasAudio && rms > this.prevRms ? clamp((rms - this.prevRms) / Math.max(0.04, this.agcPeak) * 0.45, 0, 0.25) : 0;
+    const normRaw = hasAudio
+      ? clamp((rms - speechGate * 0.6) / Math.max(0.032, this.agcPeak * 0.78), 0, 1.2)
+      : 0;
+    const deltaRms = rms - this.prevRms;
+    const rawOnset = hasAudio && deltaRms > 0
+      ? clamp((deltaRms / Math.max(0.032, this.agcPeak)) * 2.4, 0, 1)
+      : 0;
     this.prevRms = rms;
 
-    const targetEnv = clamp(Math.pow(clamp(normRaw, 0, 1), 0.72) + onsetBoost, 0, 1);
-    this.envLevel = expLerp(this.envLevel, targetEnv, dt, targetEnv > this.envLevel ? 14 : 46);
-    if (!hasAudio && this.envLevel < 0.015) this.envLevel = 0;
+    // Ultra-crisp attack (7ms) so syllable peaks lock immediately; natural release (28ms)
+    const targetEnv = clamp(Math.pow(clamp(normRaw, 0, 1), 0.66) + rawOnset * 0.24, 0, 1);
+    this.envLevel = expLerp(this.envLevel, targetEnv, dt, targetEnv > this.envLevel ? 7 : 28);
+    if (!hasAudio && this.envLevel < 0.012) this.envLevel = 0;
 
-    if (!active && this.envLevel <= 0.015) {
+    if (!active && this.envLevel <= 0.012) {
       return this.decayToClosed(dt, nowMs);
     }
 
-    // 3. 6-Band Speech Formant FFT Energy Extraction
+    // 3. Fast 6-Band Formant Energy Extraction (precomputed bin indices, O(1))
     this.analyser.getFloatFrequencyData(this.freqDbBuf);
-    const bins = this.freqDbBuf.length;
-    const binFor = (hz: number) => clamp(Math.round(hz / this.binHz), 1, bins - 1);
-
-    const bandEnergy = (loHz: number, hiHz: number): number => {
-      const a = binFor(loHz);
-      const b = Math.max(a, binFor(hiHz));
-      let sum = 0;
-      for (let i = a; i <= b; i++) {
-        const db = this.freqDbBuf[i];
-        if (db > -86) {
-          sum += Math.pow(10, db / 20);
-        }
-      }
-      return sum / Math.max(1, b - a + 1);
-    };
-
-    const eVoice = bandEnergy(85, 310);      // Fundamental pitch / voicing
-    const eF1Low = bandEnergy(310, 540);     // Close vowels (i/u) & nasals
-    const eF1High = bandEnergy(540, 1080);   // Open vowels (a/æ) -> strong jaw drop
-    const eF2Back = bandEnergy(1080, 1750);  // Back / rounded vowels (o/u)
-    const eF2Front = bandEnergy(1750, 3250); // Front / spread vowels (e/i)
-    const eFric = bandEnergy(3250, 7200);    // Sibilants & fricatives (s/sh/f)
+    const eVoice = this.bandEnergy(this.bVoiceLo, this.bVoiceHi);
+    const eF1Low = this.bandEnergy(this.bF1LowLo, this.bF1LowHi);
+    const eF1High = this.bandEnergy(this.bF1HighLo, this.bF1HighHi);
+    const eF2Back = this.bandEnergy(this.bF2BackLo, this.bF2BackHi);
+    const eF2Front = this.bandEnergy(this.bF2FrontLo, this.bF2FrontHi);
+    const eFric = this.bandEnergy(this.bFricLo, this.bFricHi);
 
     const totalSpeech = Math.max(1e-7, eVoice + eF1Low + eF1High + eF2Back + eF2Front + eFric);
+    const rVoice = eVoice / totalSpeech;
     const rF1Low = eF1Low / totalSpeech;
     const rF1High = eF1High / totalSpeech;
     const rF2Back = eF2Back / totalSpeech;
     const rF2Front = eF2Front / totalSpeech;
     const rFric = eFric / totalSpeech;
 
-    // 4. Formant-Driven Viseme Classification + Continuous Articulation Targets
-    let rawViseme: Viseme = 'open';
-    let targetOpen = this.envLevel;
-    let targetWidth = 1.0;
-    let targetPucker = 0;
-    let targetTeeth = 0.45;
+    // 4. Lightweight Direct Audio-Feature -> 3D Morph Target Coefficient Mapping
+    const env = this.envLevel;
 
-    if (this.envLevel < 0.045) {
-      rawViseme = 'closed';
-      targetOpen = 0;
-      targetWidth = 1.0;
-      targetPucker = 0;
-      targetTeeth = 0;
-    } else if (zcr > 0.19 || (rFric > 0.24 && rF1High < 0.16)) {
-      // Sibilants / fricatives (s, sh, z, f, v, th): narrow aperture, visible teeth
-      rawViseme = 'small';
-      targetOpen = clamp(this.envLevel * 0.42, 0.14, 0.42);
-      targetWidth = 1.12;
-      targetPucker = 0.05;
-      targetTeeth = 0.82;
-    } else if (rF1High > 0.24 && rF1High >= rF1Low * 0.92) {
-      // Open vowels (a, aa, ah, æ): widest jaw drop!
-      rawViseme = 'wide';
-      targetOpen = clamp(0.42 + this.envLevel * 0.62, 0.42, 1.0);
-      targetWidth = 1.12;
-      targetPucker = 0.04;
-      targetTeeth = 0.68;
-    } else if ((rF1Low + rF2Back) > (rF2Front + rFric) * 1.45 && rF2Front < 0.17) {
-      // Rounded vowels (o, oh, oo, u): rounded narrow lips, strong pucker, hidden teeth
-      rawViseme = 'round';
-      targetOpen = clamp(0.32 + this.envLevel * 0.56, 0.30, 0.88);
-      targetWidth = 0.62;
-      targetPucker = clamp(0.55 + this.envLevel * 0.42, 0.45, 0.96);
-      targetTeeth = 0.12;
-    } else if (rF2Front > 0.22 && rF2Front > rF2Back * 1.1) {
-      // Front spread vowels (ee, ih, eh): stretched wide smile-like aperture, bright upper teeth
-      rawViseme = 'flat';
-      targetOpen = clamp(0.24 + this.envLevel * 0.46, 0.24, 0.68);
-      targetWidth = 1.28;
-      targetPucker = 0;
-      targetTeeth = 0.88;
-    } else if (this.envLevel > 0.22) {
-      // Mid central vowels (e, er, schwa)
-      rawViseme = 'open';
-      targetOpen = clamp(0.28 + this.envLevel * 0.62, 0.28, 0.90);
-      targetWidth = 1.04;
-      targetPucker = 0.12;
-      targetTeeth = 0.52;
+    // Detect crisp bilabial stop/nasal closure (M / B / P): brief energy dip during active phrase
+    // with voiced hum or low high-frequency energy
+    const isBilabialDip =
+      (!hasAudio && sinceActiveMs < 110 && isPlaybackExpected) ||
+      (env > 0.02 && env < 0.14 && rVoice > 0.42 && rF1High < 0.15 && zcr < 0.09);
+
+    const isSibilant = zcr > 0.18 || (rFric > 0.22 && rF1High < 0.18);
+    const openVowelScore = clamp((rF1High - 0.12) * 3.1, 0, 1);
+    const roundVowelScore = clamp(((rF1Low + rF2Back) - (rF2Front + rFric) * 1.15) * 2.1, 0, 1);
+    const spreadVowelScore = clamp(((rF2Front + rFric * 0.55) - rF2Back * 0.72 - 0.05) * 2.6, 0, 1);
+
+    let tJawOpen = 0;
+    let tFunnel = 0;
+    let tPucker = 0;
+    let tStretch = 0;
+    let tClose = 0;
+    let tUpperUp = 0;
+    let tTongue = 0;
+    let tCheekPuff = 0;
+    let tWidth = 1.0;
+
+    if (isBilabialDip) {
+      this.curViseme = 'closed';
+      tJawOpen = 0;
+      tClose = clamp(0.68 + (0.14 - env) * 2.2, 0.55, 0.96);
+      tPucker = 0.08;
+      tCheekPuff = 0.16;
+      tWidth = 0.94;
+    } else if (isSibilant) {
+      this.curViseme = 'small';
+      tJawOpen = clamp(0.16 + env * 0.34, 0.14, 0.46);
+      tStretch = clamp(0.45 + rFric * 1.2 + spreadVowelScore * 0.3, 0.38, 0.92);
+      tUpperUp = clamp(0.65 + env * 0.3, 0.55, 0.95);
+      tTongue = 0.15;
+      tWidth = 1.16;
     } else {
-      rawViseme = 'small';
-      targetOpen = clamp(this.envLevel * 0.72, 0.12, 0.44);
-      targetWidth = 0.98;
-      targetPucker = 0.08;
-      targetTeeth = 0.35;
-    }
+      // Continuous soft-blended vowel articulation (zero hard jumps between mouth shapes!)
+      const vowelJawBoost = 0.62 + openVowelScore * 0.48 - roundVowelScore * 0.10;
+      tJawOpen = clamp(Math.pow(env, 0.74) * vowelJawBoost + rawOnset * 0.16, 0.08, 1.0);
+      tFunnel = clamp(roundVowelScore * (0.45 + env * 0.55), 0, 1);
+      tPucker = clamp(roundVowelScore * (rF1Low > rF1High ? 0.92 : 0.62) * (0.4 + env * 0.6), 0, 0.96);
+      tStretch = clamp(spreadVowelScore * (0.48 + env * 0.52) * (1 - tPucker * 0.75), 0, 1);
+      tUpperUp = clamp(
+        (0.28 + openVowelScore * 0.42 + spreadVowelScore * 0.56) * (1 - tPucker * 0.85) * clamp(env * 1.35, 0.25, 1),
+        0,
+        1,
+      );
+      tTongue = clamp((tJawOpen - 0.16) * 1.15 * (0.75 + openVowelScore * 0.35) * (1 - tPucker * 0.35), 0, 1);
+      tCheekPuff = clamp(env * (0.28 + roundVowelScore * 0.35 + rawOnset * 0.25), 0, 0.85);
+      tWidth = clamp(1.0 + tStretch * 0.34 + openVowelScore * 0.10 - tFunnel * 0.28 - tPucker * 0.26, 0.54, 1.36);
 
-    // 2-frame debounce between non-closed visemes for silky coarticulation; instant open/close
-    if (rawViseme === this.curViseme) {
-      this.pendingFrames = 0;
-    } else if (rawViseme === 'closed' || this.curViseme === 'closed') {
-      this.curViseme = rawViseme;
-      this.pendingFrames = 0;
-    } else if (rawViseme === this.pendingViseme) {
-      this.pendingFrames += 1;
-      if (this.pendingFrames >= 2) {
-        this.curViseme = rawViseme;
-        this.pendingFrames = 0;
+      if (openVowelScore >= 0.46 && openVowelScore >= roundVowelScore) {
+        this.curViseme = 'wide';
+      } else if (roundVowelScore >= 0.38) {
+        this.curViseme = 'round';
+      } else if (spreadVowelScore >= 0.36) {
+        this.curViseme = 'flat';
+      } else if (tJawOpen > 0.28) {
+        this.curViseme = 'open';
+      } else {
+        this.curViseme = 'small';
       }
-    } else {
-      this.pendingViseme = rawViseme;
-      this.pendingFrames = 1;
     }
 
-    // Smooth continuous articulation curves (fast opening 20ms, natural closing 48ms)
-    this.smoothOpen = expLerp(this.smoothOpen, targetOpen, dt, targetOpen > this.smoothOpen ? 18 : 44);
-    this.smoothWidth = expLerp(this.smoothWidth, targetWidth, dt, 38);
-    this.smoothPucker = expLerp(this.smoothPucker, targetPucker, dt, 40);
-    this.smoothTeeth = expLerp(this.smoothTeeth, targetTeeth, dt, 42);
-    const targetJaw = clamp(this.smoothOpen * (1 - this.smoothPucker * 0.18), 0, 1);
-    this.smoothJaw = expLerp(this.smoothJaw, targetJaw, dt, 26);
+    // Ultra-fast asymmetric morph tracking (7ms attack / 24ms release = zero perceptible lag)
+    this.mJawOpen = expLerp(this.mJawOpen, tJawOpen, dt, tJawOpen > this.mJawOpen ? 7 : 24);
+    this.mFunnel = expLerp(this.mFunnel, tFunnel, dt, 14);
+    this.mPucker = expLerp(this.mPucker, tPucker, dt, 14);
+    this.mStretch = expLerp(this.mStretch, tStretch, dt, 14);
+    this.mClose = expLerp(this.mClose, tClose, dt, tClose > this.mClose ? 8 : 16);
+    this.mUpperUp = expLerp(this.mUpperUp, tUpperUp, dt, 14);
+    this.mTongue = expLerp(this.mTongue, tTongue, dt, 16);
+    this.mCheekPuff = expLerp(this.mCheekPuff, tCheekPuff, dt, 22);
+    this.mOnset = expLerp(this.mOnset, rawOnset, dt, rawOnset > this.mOnset ? 5 : 42);
+    this.smoothWidth = expLerp(this.smoothWidth, tWidth, dt, 14);
 
-    this.frame.active = active || this.smoothOpen > 0.03;
+    this.morphOut.jawOpen = this.mJawOpen;
+    this.morphOut.mouthFunnel = this.mFunnel;
+    this.morphOut.mouthPucker = this.mPucker;
+    this.morphOut.mouthStretch = this.mStretch;
+    this.morphOut.mouthClose = this.mClose;
+    this.morphOut.mouthUpperUp = this.mUpperUp;
+    this.morphOut.tongueOut = this.mTongue;
+    this.morphOut.cheekPuff = this.mCheekPuff;
+    this.morphOut.onset = this.mOnset;
+
+    this.frame.active = active || this.mJawOpen > 0.025 || this.mClose > 0.15;
     this.frame.level = this.envLevel;
     this.frame.viseme = this.curViseme;
-    this.frame.openness = this.smoothOpen;
+    this.frame.openness = this.mJawOpen;
     this.frame.width = this.smoothWidth;
-    this.frame.pucker = this.smoothPucker;
-    this.frame.teeth = this.smoothTeeth;
-    this.frame.jawDrop = this.smoothJaw;
+    this.frame.pucker = Math.max(this.mPucker, this.mFunnel * 0.72);
+    this.frame.teeth = this.mUpperUp;
+    this.frame.jawDrop = clamp(this.mJawOpen * (1 - this.mPucker * 0.16), 0, 1);
+    this.frame.morph = this.morphOut;
     this.frame.ts = nowMs;
     return this.frame;
   }
 
   private decayToClosed(dt: number, nowMs: number): LiveLipSyncFrame {
-    this.envLevel = expLerp(this.envLevel, 0, dt, 42);
-    this.smoothOpen = expLerp(this.smoothOpen, 0, dt, 42);
-    this.smoothWidth = expLerp(this.smoothWidth, 1, dt, 55);
-    this.smoothPucker = expLerp(this.smoothPucker, 0, dt, 50);
-    this.smoothTeeth = expLerp(this.smoothTeeth, 0, dt, 42);
-    this.smoothJaw = expLerp(this.smoothJaw, 0, dt, 45);
-    if (this.smoothOpen < 0.012) {
-      this.smoothOpen = 0;
-      this.smoothJaw = 0;
+    this.envLevel = expLerp(this.envLevel, 0, dt, 26);
+    this.mJawOpen = expLerp(this.mJawOpen, 0, dt, 24);
+    this.mFunnel = expLerp(this.mFunnel, 0, dt, 28);
+    this.mPucker = expLerp(this.mPucker, 0, dt, 28);
+    this.mStretch = expLerp(this.mStretch, 0, dt, 28);
+    this.mClose = expLerp(this.mClose, 0, dt, 24);
+    this.mUpperUp = expLerp(this.mUpperUp, 0, dt, 24);
+    this.mTongue = expLerp(this.mTongue, 0, dt, 24);
+    this.mCheekPuff = expLerp(this.mCheekPuff, 0, dt, 32);
+    this.mOnset = expLerp(this.mOnset, 0, dt, 30);
+    this.smoothWidth = expLerp(this.smoothWidth, 1, dt, 30);
+
+    if (this.mJawOpen < 0.01 && this.mClose < 0.02) {
+      this.mJawOpen = 0;
+      this.mClose = 0;
       this.envLevel = 0;
       this.curViseme = 'closed';
     }
-    this.frame.active = this.smoothOpen > 0.025;
+
+    this.morphOut.jawOpen = this.mJawOpen;
+    this.morphOut.mouthFunnel = this.mFunnel;
+    this.morphOut.mouthPucker = this.mPucker;
+    this.morphOut.mouthStretch = this.mStretch;
+    this.morphOut.mouthClose = this.mClose;
+    this.morphOut.mouthUpperUp = this.mUpperUp;
+    this.morphOut.tongueOut = this.mTongue;
+    this.morphOut.cheekPuff = this.mCheekPuff;
+    this.morphOut.onset = this.mOnset;
+
+    this.frame.active = this.mJawOpen > 0.02 || this.mClose > 0.08;
     this.frame.level = this.envLevel;
-    this.frame.viseme = this.smoothOpen > 0.025 ? this.curViseme : 'closed';
-    this.frame.openness = this.smoothOpen;
+    this.frame.viseme = this.mJawOpen > 0.02 ? this.curViseme : 'closed';
+    this.frame.openness = this.mJawOpen;
     this.frame.width = this.smoothWidth;
-    this.frame.pucker = this.smoothPucker;
-    this.frame.teeth = this.smoothTeeth;
-    this.frame.jawDrop = this.smoothJaw;
+    this.frame.pucker = Math.max(this.mPucker, this.mFunnel * 0.72);
+    this.frame.teeth = this.mUpperUp;
+    this.frame.jawDrop = this.mJawOpen;
+    this.frame.morph = this.morphOut;
     this.frame.ts = nowMs;
     return this.frame;
   }
@@ -325,7 +437,7 @@ const mediaElementAnalyzers = new WeakMap<HTMLAudioElement, WebAudioLipSyncAnaly
 let sharedMediaCtx: AudioContext | null = null;
 
 /**
- * Attaches a real-time Web Audio Lip-Sync Analyzer to an HTMLAudioElement (e.g. blob WAV/MP3 TTS)
+ * Attaches a low-latency 512-pt Web Audio Lip-Sync Analyzer to an HTMLAudioElement
  * while routing audio cleanly to `ctx.destination` so playback is uninterrupted.
  */
 export function attachLipSyncToMediaElement(audioEl: HTMLAudioElement): WebAudioLipSyncAnalyzer | null {
@@ -343,7 +455,7 @@ export function attachLipSyncToMediaElement(audioEl: HTMLAudioElement): WebAudio
       void sharedMediaCtx.resume().catch(() => {});
     }
     const source = sharedMediaCtx.createMediaElementSource(audioEl);
-    const analyzer = new WebAudioLipSyncAnalyzer(sharedMediaCtx, 2048);
+    const analyzer = new WebAudioLipSyncAnalyzer(sharedMediaCtx, 512);
     source.connect(analyzer.analyser);
     analyzer.analyser.connect(sharedMediaCtx.destination);
     mediaElementAnalyzers.set(audioEl, analyzer);

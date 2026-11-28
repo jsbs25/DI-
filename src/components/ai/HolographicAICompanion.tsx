@@ -40,8 +40,6 @@ import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import { getCompanionEdition, getMemberCompanionEdition, resolveConsistentCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
-import { LiveAvatarSwitcher } from './LiveAvatarSwitcher.tsx';
-import { useLiveAvatarConfig } from './customAvatarStore.ts';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
@@ -486,22 +484,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   // 伴侣生活系统：作息（吃饭/睡觉）+ 按天气与日期换装
   const companionLife = useCompanionLife(companionEdition, agentSnap.liveWeather ?? null);
   const prevActivityRef = useRef(companionLife.activity);
-  const liveAvatarConfig = useLiveAvatarConfig();
-  const hasCustomAvatar = liveAvatarConfig.mode === 'custom-photo' && Boolean(liveAvatarConfig.imageUrl);
-  // 悬浮 AI 不是牢笼：伴侣会顺着绳子滑下来到处转，喊名字或点它就回来（放入自定义形象后自动取消卡通熊漫游）
+  // 悬浮 AI 不是牢笼：伴侣会顺着绳子滑下来到处转，喊名字或点它就回来
   const [roamPhase, setRoamPhase] = useState<'in' | 'sliding-down' | 'roaming' | 'sliding-up'>('in');
   const roamPhaseRef = useRef(roamPhase);
   roamPhaseRef.current = roamPhase;
-  useEffect(() => {
-    if (hasCustomAvatar && roamPhase !== 'in') {
-      setRoamPhase('in');
-    }
-  }, [hasCustomAvatar, roamPhase]);
-  const aiName = hasCustomAvatar
-    ? (liveAvatarConfig.label || (agentSnap.aiName || 'ONE'))
-    : companionEdition
-      ? companionEdition.name
-      : (agentSnap.aiName || 'ONE');
+  const aiName = companionEdition ? companionEdition.name : (agentSnap.aiName || 'ONE');
   const isGardenHome = currentTab === 'globe';
   const isGardenDay = isGardenHome && agentSnap.gardenDaylight > 0.44;
 
@@ -3049,7 +3036,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         </div>
       )}
 
-          {companionEdition && !hasCustomAvatar && roamPhase !== 'in' && (
+          {companionEdition && roamPhase !== 'in' && (
             <div className="pointer-events-none fixed inset-0 z-40">
               <style>{`
                 @keyframes eo-rope-down-kf {
@@ -3282,7 +3269,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 }`}
               >
                 {companionEdition ? (
-                  roamPhase === 'in' || hasCustomAvatar ? (
+                  roamPhase === 'in' ? (
                     <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
@@ -3461,7 +3448,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             <div className={`flex ${fullscreenChat ? 'flex-col items-center gap-2' : 'items-center gap-2.5'} min-w-0`}>
               {companionEdition ? (
                 fullscreenChat ? (
-                  <div className="relative inline-flex items-center justify-center">
                     <button
                       type="button"
                       onClick={() => {
@@ -3477,10 +3463,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     >
                       <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
                     </button>
-                    <div className="absolute -right-1 bottom-1 z-20">
-                      <LiveAvatarSwitcher isZh={isZh} companionName={companionEdition.name} />
-                    </div>
-                  </div>
                 ) : (
                   <button
                     type="button"
@@ -3530,14 +3512,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   {(liveActionLabel || isResearching) && phase !== 'error' && <WorkingDots className="shrink-0 text-sky-500" />}
                   <span className="truncate">
                     {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
-                    {!hasCustomAvatar && companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
+                    {companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              {!hasCustomAvatar && !exclusiveEdition && companionEdition && (
+              {!exclusiveEdition && companionEdition && (
                 <button
                   type="button"
                   onClick={toggleMemberGender}

@@ -1,6 +1,7 @@
-// 逐音口型 + Web Audio API 实时音频流口型分析源：
+// 逐音口型 + Web Audio API 实时音频流 3D Morph Target 口型分析源：
 // 融合实时音频输出流（AudioLiveClient / steadyVoicePlayer / expressiveSpeech）的
-// Web Audio API 频谱共振峰 + AGC 电平分析与文字音素时间轴，确保嘴型严格贴合真实人声。
+// 低延迟 512 点 FFT 共振峰 + AGC 电平与文字音素时间轴，直接输出 3D Morph Target 系数，
+// 保证零延迟、有声必张嘴、停顿必闭嘴、元音与闭唇音精准匹配。
 
 import {
   buildVisemeTimeline,
@@ -23,16 +24,22 @@ import {
 } from '../../utils/expressiveSpeech.ts';
 import {
   CLOSED_LIP_SYNC_FRAME,
+  CLOSED_MORPH_TARGETS,
+  type LipMorphTargets,
   type LiveLipSyncFrame,
 } from './webAudioLipSyncAnalyzer.ts';
 
 type FreqData = { freqDb: Float32Array; sampleRate: number; level: number } | null;
 
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
 /**
  * 统一 Web Audio API 实时口型采样器：
  * 优先直接采样正在播放的 Web Audio 输出流（Gemini Live 24kHz PCM / Steady Voice Bus / Expressive Audio），
- * 并在已知朗读文字时融合音素唇形（圆唇/扁嘴/闭唇），以真实音频能量与共振峰门控开合，
- * 保证有声必张嘴、停顿必闭嘴、元音口型精准匹配。
+ * 并在已知朗读文字时将音素唇形（圆唇/扁嘴/闭唇）平滑融合进 3D Morph Target 系数，
+ * 以真实音频能量与起音瞬态主控开合与下颌，确保零延迟吻合。
  */
 export function createCompanionLipSyncSource(
   getLiveLipSync?: () => LiveLipSyncFrame | null,
@@ -47,7 +54,34 @@ export function createCompanionLipSyncSource(
     return cachedTimeline;
   };
 
-  const out: LiveLipSyncFrame = { ...CLOSED_LIP_SYNC_FRAME };
+  const outMorph: LipMorphTargets = { ...CLOSED_MORPH_TARGETS };
+  const out: LiveLipSyncFrame = { ...CLOSED_LIP_SYNC_FRAME, morph: outMorph };
+
+  const fillFallbackMorph = (
+    viseme: VisemeState['viseme'],
+    openness: number,
+    width: number,
+    level: number,
+  ) => {
+    const isRound = viseme === 'round';
+    const isFlat = viseme === 'flat';
+    const isWide = viseme === 'wide';
+    const isClosed = viseme === 'closed';
+    outMorph.jawOpen = openness;
+    outMorph.mouthFunnel = isRound ? clamp(0.55 + openness * 0.42, 0, 1) : 0;
+    outMorph.mouthPucker = isRound ? clamp(0.45 + openness * 0.45, 0, 0.95) : 0;
+    outMorph.mouthStretch = isFlat ? clamp(0.65 + openness * 0.3, 0, 1) : isWide ? 0.28 : 0;
+    outMorph.mouthClose = isClosed ? 0.65 : 0;
+    outMorph.mouthUpperUp = isRound ? 0.08 : isFlat ? 0.88 : isWide ? 0.72 : clamp(openness * 0.65, 0, 0.75);
+    outMorph.tongueOut = clamp((openness - 0.16) * 1.15 * (isRound ? 0.65 : 1), 0, 1);
+    outMorph.cheekPuff = clamp(level * 0.4, 0, 0.7);
+    outMorph.onset = clamp(Math.max(0, level - 0.35) * 0.6, 0, 0.5);
+    out.width = width;
+    out.pucker = Math.max(outMorph.mouthPucker, outMorph.mouthFunnel * 0.72);
+    out.teeth = outMorph.mouthUpperUp;
+    out.jawDrop = clamp(openness * (1 - outMorph.mouthPucker * 0.16), 0, 1);
+    out.morph = outMorph;
+  };
 
   const fuseWithTimeline = (audioFrame: LiveLipSyncFrame, text: string, progress: number): LiveLipSyncFrame => {
     if (!audioFrame.active || !text || progress < 0 || progress >= 1) {
@@ -55,18 +89,38 @@ export function createCompanionLipSyncSource(
     }
     const phon = visemeAtProgress(timelineFor(text), progress);
     const mp = visemeMouthParams(phon);
-    const phonPucker = phon.viseme === 'round' ? 0.82 : 0;
-    const phonTeeth = phon.viseme === 'flat' ? 0.85 : phon.viseme === 'round' ? 0.12 : 0.55;
+    const am = audioFrame.morph;
 
-    // 真实 Web Audio 能量主控开合度（杜绝声音响但嘴不动），音素时间轴精细修正宽窄与圆唇
+    const phonFunnel = phon.viseme === 'round' ? 0.86 : 0;
+    const phonPucker = phon.viseme === 'round' ? 0.76 : 0;
+    const phonStretch = phon.viseme === 'flat' ? 0.85 : phon.viseme === 'wide' ? 0.25 : 0;
+    const phonUpperUp = phon.viseme === 'flat' ? 0.88 : phon.viseme === 'round' ? 0.10 : phon.viseme === 'wide' ? 0.74 : 0.52;
+    const phonClosed = phon.viseme === 'closed' && audioFrame.level < 0.28 ? 0.72 : 0;
+
+    // 真实 Web Audio 能量主控 jawOpen / onset（零延迟杜绝嘴慢半拍），音素时间轴精细校准圆唇与扁嘴
+    const jawOpen = phonClosed > 0.5
+      ? am.jawOpen * 0.22
+      : Math.max(am.jawOpen * 0.78, clamp(am.jawOpen * 0.62 + mp.openness * audioFrame.level * 0.58, 0, 1));
+
+    outMorph.jawOpen = jawOpen;
+    outMorph.mouthFunnel = am.mouthFunnel * 0.42 + phonFunnel * 0.58;
+    outMorph.mouthPucker = am.mouthPucker * 0.42 + phonPucker * 0.58;
+    outMorph.mouthStretch = am.mouthStretch * 0.42 + phonStretch * 0.58;
+    outMorph.mouthClose = Math.max(am.mouthClose, phonClosed);
+    outMorph.mouthUpperUp = (am.mouthUpperUp * 0.48 + phonUpperUp * 0.52) * clamp(jawOpen * 2.2, 0, 1);
+    outMorph.tongueOut = clamp((jawOpen - 0.14) * 1.12 * (1 - outMorph.mouthPucker * 0.3), 0, 1);
+    outMorph.cheekPuff = am.cheekPuff;
+    outMorph.onset = am.onset;
+
     out.active = audioFrame.active;
     out.level = audioFrame.level;
     out.viseme = phon.viseme === 'closed' && audioFrame.level > 0.22 ? audioFrame.viseme : phon.viseme;
-    out.openness = Math.max(audioFrame.openness * 0.72, Math.min(1, audioFrame.openness * 0.58 + mp.openness * audioFrame.level * 0.62));
-    out.width = audioFrame.width * 0.45 + mp.width * 0.55;
-    out.pucker = audioFrame.pucker * 0.45 + phonPucker * 0.55;
-    out.teeth = audioFrame.teeth * 0.5 + phonTeeth * 0.5;
-    out.jawDrop = Math.min(1, out.openness * (1 - out.pucker * 0.16));
+    out.openness = jawOpen;
+    out.width = audioFrame.width * 0.44 + mp.width * 0.56;
+    out.pucker = Math.max(outMorph.mouthPucker, outMorph.mouthFunnel * 0.72);
+    out.teeth = outMorph.mouthUpperUp;
+    out.jawDrop = clamp(jawOpen * (1 - outMorph.mouthPucker * 0.16), 0, 1);
+    out.morph = outMorph;
     out.ts = audioFrame.ts;
     return out;
   };
@@ -110,10 +164,7 @@ export function createCompanionLipSyncSource(
         out.level = lvl;
         out.viseme = st.viseme;
         out.openness = o;
-        out.width = mp.width;
-        out.pucker = st.viseme === 'round' ? 0.78 : 0;
-        out.teeth = st.viseme === 'flat' ? 0.85 : st.viseme === 'round' ? 0.1 : 0.55;
-        out.jawDrop = o;
+        fillFallbackMorph(st.viseme, o, mp.width, lvl);
         out.ts = typeof performance !== 'undefined' ? performance.now() : Date.now();
         return out;
       }
@@ -127,10 +178,7 @@ export function createCompanionLipSyncSource(
       out.level = mp.openness;
       out.viseme = st.viseme;
       out.openness = mp.openness;
-      out.width = mp.width;
-      out.pucker = st.viseme === 'round' ? 0.78 : 0;
-      out.teeth = st.viseme === 'flat' ? 0.85 : st.viseme === 'round' ? 0.1 : 0.55;
-      out.jawDrop = mp.openness;
+      fillFallbackMorph(st.viseme, mp.openness, mp.width, mp.openness);
       out.ts = typeof performance !== 'undefined' ? performance.now() : Date.now();
       return out;
     }

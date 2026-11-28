@@ -34,7 +34,6 @@ import {
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { resolveConsistentCompanionEdition } from '../ai/companionEditions.ts';
-import { LiveAvatarSwitcher } from '../ai/LiveAvatarSwitcher.tsx';
 import { useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { analyzeDialogueEmotion } from '../../utils/emotionEngine.ts';
@@ -2216,9 +2215,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     ))}
                   </div>
                 </button>
-                <div className="absolute -right-1 bottom-1 z-20">
-                  <LiveAvatarSwitcher isZh={isZh} companionName={tutorCompanionEdition.name} />
-                </div>
               </div>
 
               <div className="mt-4 text-center">

@@ -172,13 +172,12 @@ export class AudioLiveClient {
 
       this.outputAnalyser = this.outputCtx.createAnalyser();
       this.outputAnalyser.fftSize = 256;
-      this.outputAnalyser.smoothingTimeConstant = 0.35;
-      // 逐音口型频谱分析：1024 点 FFT 才分得清共振峰（F1/F2），串在电平
-      // 分析器之后（AnalyserNode 原样透传音频，不影响声音）
+      this.outputAnalyser.smoothingTimeConstant = 0.12;
+      // 逐音口型频谱分析：低延迟 512 点 FFT 兼顾共振峰与零延迟口型响应
       this.outputFreqAnalyser = this.outputCtx.createAnalyser();
-      this.outputFreqAnalyser.fftSize = 1024;
-      this.outputFreqAnalyser.smoothingTimeConstant = 0.5;
-      this.lipSyncAnalyzer = new WebAudioLipSyncAnalyzer(this.outputCtx, 2048);
+      this.outputFreqAnalyser.fftSize = 512;
+      this.outputFreqAnalyser.smoothingTimeConstant = 0.15;
+      this.lipSyncAnalyzer = new WebAudioLipSyncAnalyzer(this.outputCtx, 512);
       this.outputGain.connect(compressor);
       compressor.connect(this.outputAnalyser);
       this.outputAnalyser.connect(this.outputFreqAnalyser);
