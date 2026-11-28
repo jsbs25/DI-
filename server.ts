@@ -247,6 +247,10 @@ import { registerAgentBrowserRoutes } from './server/agentBrowser/index.ts';
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
+// ONE LIBRARY INTELLIGENCE（2026-11-29 批次）：智能图书馆，开关 ONE_LIBRARY_INTEL 控制
+import { mountLibraryIntel } from './server/libraryIntel/index.ts';
+import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
+import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
 
 dotenv.config();
 
@@ -11094,6 +11098,16 @@ app.get('/api/search/global', (req, res) => {
 // -------------------------------------------------------------
 async function startServer() {
   const httpServer = http.createServer(app);
+
+  // ONE LIBRARY INTELLIGENCE：智能图书馆挂载（ONE_LIBRARY_INTEL 开关控制；
+  // 关时只挂 404 兜底零行为变化，开时组装服务+注册 /api/library-intel/* 路由）。
+  // 必须在 vite 中间件/SPA fallback 之前注册，否则会被开发中间件先拦截。
+  let libraryIntelHandles: Awaited<ReturnType<typeof mountLibraryIntel>> | undefined;
+  try {
+    libraryIntelHandles = await mountLibraryIntel(app, { getSessionUser, verifyMutationOrigin });
+  } catch (err) {
+    console.warn('[ONE Library Intelligence] 挂载失败（不影响主服务）:', err);
+  }
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);
   const aiLiveWss = new WebSocketServer({ noServer: true });
@@ -11281,8 +11295,17 @@ export class ErrorOverlay extends BaseHTMLElement {}
   callSweepInterval.unref?.();
 
   // ONE AUTONOMOUS INTELLIGENCE：后台任务引擎（ONE_AGENT_RUNTIME 开关关时为空转）
+  // 图书馆研究任务（payload.libraryIntel==='research'）分发到研究管线，其余走默认执行器
   try {
-    startAgentRuntime();
+    startAgentRuntime({
+      executor: async (task, ctx) => {
+        const payload = parseJsonSafe<Record<string, unknown>>(task.payload_json) ?? {};
+        if (libraryIntelHandles?.researchExecutor && payload.libraryIntel === 'research') {
+          return libraryIntelHandles.researchExecutor(task as any, ctx as any);
+        }
+        return defaultRuntimeExecutor(task, ctx);
+      },
+    });
   } catch (err) {
     console.warn('[ONE Agent Runtime] 启动失败（不影响主服务）:', err);
   }

@@ -23,6 +23,8 @@ type ToolDef,
 } from './toolRegistry.ts';
 import { isFixedMember} from '../partnerPresence.ts';
 import { isOneAiSwitchOn} from './oneAiSwitches.ts';
+import { isLibraryIntelEnabled} from '../libraryIntel/db.ts';
+import { LIBRARY_INTEL_TOOL_NAMES} from '../libraryIntel/tools.ts';
 
 /** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → /api/ai/chat 与 companion-turn 走执行引擎；关 → 现有链路一行不改。 */
 export function isTextToolsEnabled(): boolean {
@@ -79,6 +81,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'set_companion_avatar',
 'set_reminder',
 'download_file',
+// ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制，listTextAgentTools 按开关过滤）
+...LIBRARY_INTEL_TOOL_NAMES,
 // 客户端动作（下发前端执行；search_movies 在 server.ts 有服务端实现注入）
 'search_movies',
 'navigate_to_space',
@@ -102,6 +106,8 @@ const fixed = isFixedMember(memberNumber || undefined);
 const distillOn = isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
 // 工具中心补齐：随 ONE_AI_TOOLBOX 开关出现（默认关，清单与改动前一致）
 const toolboxOn = isToolboxEnabled();
+// ONE LIBRARY INTELLIGENCE：图书馆工具随 ONE_LIBRARY_INTEL 开关出现（关时清单与改动前一致）
+const libraryIntelOn = isLibraryIntelEnabled();
 // 编排器角色工具子集（代码级硬过滤）：allowedTools 为数组时只保留名单内工具
 // （空数组 = 不给任何工具）；undefined/null = 不限制（与改动前一致）。
 const allowSet = Array.isArray(allowedTools) ? new Set(allowedTools) : null;
@@ -110,6 +116,7 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) =>!d.coupleOnly || fixed)
 .filter((d) => distillOn || !TEACHER_DISTILL_TOOL_NAMES.includes(d.name))
 .filter((d) => toolboxOn || !TOOLBOX_TOOL_NAMES.includes(d.name))
+.filter((d) => libraryIntelOn || !(LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
 .filter((d) => !allowSet || allowSet.has(d.name));
 }
 

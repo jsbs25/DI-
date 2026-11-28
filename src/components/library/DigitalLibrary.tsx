@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
+import { LibraryIntelHome } from './intel/LibraryIntelHome.tsx';
 import {
   BookOpen,
   Search,
@@ -305,7 +306,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   headerCommSlot,
 }) => {
   // ---- View routing ----
-  const [view, setView] = useState<'home' | 'category' | 'exhibition' | 'detail' | 'shelf' | 'vocab' | 'research' | 'admin'>('home');
+  const [view, setView] = useState<'home' | 'category' | 'exhibition' | 'detail' | 'shelf' | 'vocab' | 'research' | 'admin' | 'intel'>('home');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [activeExhibitionId, setActiveExhibitionId] = useState<DailyExhibitionId>('exhibition_civilizations');
   const [recentHistory, setRecentHistory] = useState<BookProgressRecord[]>(() => listRecentReadingHistory(6));
@@ -2734,6 +2735,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               { id: 'home', label: '搜索' },
               { id: 'shelf', label: '书架' },
               { id: 'vocab', label: '生词本' },
+              { id: 'intel', label: '智能书库' },
             ].map((n) => {
               const active = view === n.id || (n.id === 'home' && (view === 'category' || view === 'detail'));
               return (
@@ -4079,6 +4081,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ONE LIBRARY INTELLIGENCE：智能书库（私人书库/知识/学习/研究，服务端 /api/library-intel） */}
+      {view === 'intel' && (
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
+          <LibraryIntelHome theme={theme === 'dark' ? 'dark' : 'light'} />
         </div>
       )}
 
