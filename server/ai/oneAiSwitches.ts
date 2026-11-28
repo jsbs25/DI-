@@ -36,6 +36,19 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_AI_TOOLBOX: true,
   ONE_AI_PERSONA_STATE: true,
   ONE_AI_SEMANTIC_MEMORY: false,
+  // ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：新模块开关全部默认关，
+  // 环境变量设 '1' 才开。各模块内部同样按 env === '1' 判定，与此表一致；
+  // 此表登记供统一查询/回滚。架构见 docs/one-agent/autonomous-intelligence-architecture.md
+  ONE_AGENT_RUNTIME: false,
+  ONE_AGENT_ORCHESTRATOR: false,
+  ONE_AGENT_WORKSPACE: false,
+  ONE_AGENT_WORKSPACE_EXEC: false,
+  ONE_AGENT_BROWSER: false,
+  ONE_AGENT_BROWSER_HEADLESS: false,
+  ONE_AGENT_SENTINEL: false,
+  ONE_AGENT_MEMORY_ADMIN: false,
+  ONE_AGENT_DEVELOPER_GITHUB_WRITE: false,
+  ONE_AGENT_EMERGENCY_STOP: false,
 };
 
 export function isOneAiSwitchOn(name: string): boolean {

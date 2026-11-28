@@ -1,0 +1,506 @@
+/**
+ * One Workspace · 受控命令执行层
+ *
+ * ONE AUTONOMOUS INTELLIGENCE 子任务 C：构建/测试环境所需的命令执行。
+ * 安全约束（规格铁律）：
+ * - 只允许白名单命令，spawn 数组参数，绝不走 shell 字符串（shell: false）
+ * - 白名单：node（仅运行工作区内 .js/.mjs 文件）、npm（仅 run test|build|lint
+ *   与 --version）、npx tsc --noEmit、git（仅 status|log|diff|branch
+ *   --show-current 只读子命令）、python3 --version
+ * - 环境变量只透传 PATH / HOME（指向工作区）/ LANG，绝不透传任何密钥类 env
+ * - 超时默认 60s、上限 300s；输出上限 256KB（截断并注明）；cwd 锁定工作区；
+ *   进程组 kill（detached + kill(-pid)）
+ * - 并发上限每用户 2；每次执行写审计（agent_workspace_jobs 表：用户、命令、
+ *   退出码、耗时、输出摘要哈希）
+ *
+ * 开关：执行要求 ONE_AGENT_WORKSPACE_EXEC === '1'（本层强制校验，路由层与
+ * 工具层另有门控）。DB：node:sqlite 自开连接，路径与其它模块一致
+ * （EARTH_ONE_AI_DB_FILE || server_data/one_ai.db），只建 agent_workspace_jobs
+ * 表；测试可用 ONE_AGENT_WORKSPACE_DB_FILE 指向临时 DB。
+ *
+ * 诚实边界：这是「进程 + 目录围栏」，不是容器隔离。被允许运行的工作区脚本
+ * 本身是用户自己的代码，能以服务进程的操作系统身份访问本机文件系统——围栏
+ * 约束的是 ONE AI 经本层发起的命令入口与环境变量，不是操作系统沙箱。生产
+ * 服务器资源有限（小规格 VPS），并发与超时上限即为资源保护。
+ */
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  WorkspaceError,
+  confinePath,
+  ensureWorkspace,
+  sanitizeUserId,
+} from './workspaceService.ts';
+
+export interface RunCommandInput {
+  cmd: string;
+  args: string[];
+  timeoutMs?: number;
+}
+
+export interface RunCommandResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  durationMs: number;
+  jobId: string;
+  timedOut?: boolean;
+  signal?: string | null;
+}
+
+export interface WorkspaceJobRecord {
+  id: string;
+  userId: string;
+  cmd: string;
+  args: string[];
+  exitCode: number | null;
+  durationMs: number;
+  outputHash: string;
+  stdoutBytes: number;
+  stderrBytes: number;
+  truncated: boolean;
+  timedOut: boolean;
+  createdAt: string;
+}
+
+const DEFAULT_TIMEOUT_MS = 60_000;
+const MAX_TIMEOUT_MS = 300_000;
+const MIN_TIMEOUT_MS = 1_000;
+const MAX_OUTPUT_BYTES = 256 * 1024;
+const MAX_CONCURRENT_PER_USER = 2;
+const TRUNCATION_NOTE = '\n…（ONE AI 提示：输出已截断，超过 256KB 上限）';
+
+const NPM_RUN_SCRIPTS = new Set(['test', 'build', 'lint']);
+const GIT_STATUS_FLAGS = new Set(['--short', '-s', '--porcelain', '--branch', '-b']);
+const GIT_DIFF_FLAGS = new Set([
+  '--stat',
+  '--shortstat',
+  '--name-only',
+  '--name-status',
+  '--cached',
+  '--staged',
+]);
+
+function isSafeGitLogArgs(rest: string[]): boolean {
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === '--oneline' || a === '--stat' || a === '--name-only' || a === '--decorate') continue;
+    if (/^--max-count=\d+$/.test(a)) continue;
+    if (/^-\d+$/.test(a)) continue;
+    if (a === '-n') {
+      const next = rest[i + 1];
+      if (next === undefined || !/^\d+$/.test(next)) return false;
+      i += 1;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 白名单校验（纯函数，导出供测试）：只判断命令形态，不碰文件系统。
+ * node 的脚本路径是否真在工作区内，由 runCommand 经 confinePath 再校验。
+ */
+export function isAllowedCommand(cmd: string, args: string[]): boolean {
+  if (typeof cmd !== 'string' || !cmd) return false;
+  if (cmd.includes('/') || cmd.includes('\\') || cmd.includes('\0')) return false;
+  if (!Array.isArray(args) || args.some((a) => typeof a !== 'string' || a.includes('\0'))) {
+    return false;
+  }
+  switch (cmd) {
+    case 'node': {
+      // 仅运行工作区内 .js/.mjs 文件：恰好一个相对路径参数，禁止 -e/--eval 等开关
+      if (args.length !== 1) return false;
+      const target = args[0];
+      if (!target || target.startsWith('-')) return false;
+      if (path.isAbsolute(target) || /^[a-zA-Z]:[\\/]/.test(target)) return false;
+      return /\.(js|mjs)$/.test(target);
+    }
+    case 'npm': {
+      if (args.length === 1 && args[0] === '--version') return true;
+      if (args.length === 2 && args[0] === 'run' && NPM_RUN_SCRIPTS.has(args[1])) return true;
+      return false;
+    }
+    case 'npx': {
+      return args.length === 2 && args[0] === 'tsc' && args[1] === '--noEmit';
+    }
+    case 'git': {
+      if (args.length === 0) return false;
+      // 任何参数出现 .. 一律拒（防路径穿越式 pathspec）
+      if (args.some((a) => a.includes('..'))) return false;
+      const [sub, ...rest] = args;
+      if (sub === 'status') return rest.every((a) => GIT_STATUS_FLAGS.has(a));
+      if (sub === 'log') return isSafeGitLogArgs(rest);
+      if (sub === 'diff') return rest.every((a) => GIT_DIFF_FLAGS.has(a));
+      if (sub === 'branch') return rest.length === 1 && rest[0] === '--show-current';
+      return false;
+    }
+    case 'python3': {
+      return args.length === 1 && args[0] === '--version';
+    }
+    default:
+      return false;
+  }
+}
+
+/** 白名单清单（供汇报/工具说明引用） */
+export const ALLOWED_COMMANDS_SUMMARY: string[] = [
+  'node <工作区内相对路径 .js/.mjs 文件>（恰好一个参数，禁止 -e 等开关）',
+  'npm --version',
+  'npm run test | npm run build | npm run lint',
+  'npx tsc --noEmit',
+  'git status [--short|-s|--porcelain|--branch|-b]',
+  'git log [--oneline|--stat|--name-only|--decorate|-n <数字>|--max-count=<数字>|-<数字>]',
+  'git diff [--stat|--shortstat|--name-only|--name-status|--cached|--staged]',
+  'git branch --show-current',
+  'python3 --version',
+];
+
+/* ---------------- 审计 DB（node:sqlite 自开连接，只建一张表） ---------------- */
+
+let cachedDb: DatabaseSync | null = null;
+let cachedDbPath = '';
+
+function resolveDbPath(): string {
+  const override = String(process.env.ONE_AGENT_WORKSPACE_DB_FILE || '').trim();
+  if (override) return path.resolve(override);
+  const fromAi = String(process.env.EARTH_ONE_AI_DB_FILE || '').trim();
+  if (fromAi) return path.resolve(fromAi);
+  const dataDir = process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data');
+  return path.join(dataDir, 'one_ai.db');
+}
+
+function getDb(): DatabaseSync {
+  const dbPath = resolveDbPath();
+  if (cachedDb && cachedDbPath === dbPath) return cachedDb;
+  if (cachedDb) {
+    try {
+      cachedDb.close();
+    } catch {
+      // 忽略关闭失败
+    }
+    cachedDb = null;
+  }
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS agent_workspace_jobs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      cmd TEXT NOT NULL,
+      args_json TEXT NOT NULL DEFAULT '[]',
+      exit_code INTEGER,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      output_hash TEXT NOT NULL DEFAULT '',
+      stdout_bytes INTEGER NOT NULL DEFAULT 0,
+      stderr_bytes INTEGER NOT NULL DEFAULT 0,
+      truncated INTEGER NOT NULL DEFAULT 0,
+      timed_out INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_ws_jobs_user_time
+      ON agent_workspace_jobs(user_id, created_at);
+  `);
+  cachedDb = db;
+  cachedDbPath = dbPath;
+  return db;
+}
+
+/** 关闭审计 DB 连接（测试清理用；生产可不调用） */
+export function closeWorkspaceDb(): void {
+  if (cachedDb) {
+    try {
+      cachedDb.close();
+    } catch {
+      // 忽略关闭失败
+    }
+    cachedDb = null;
+    cachedDbPath = '';
+  }
+}
+
+function recordJob(rec: WorkspaceJobRecord): void {
+  try {
+    const db = getDb();
+    db.prepare(
+      `INSERT INTO agent_workspace_jobs
+        (id, user_id, cmd, args_json, exit_code, duration_ms, output_hash,
+         stdout_bytes, stderr_bytes, truncated, timed_out, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      rec.id,
+      rec.userId,
+      rec.cmd,
+      JSON.stringify(rec.args),
+      rec.exitCode,
+      rec.durationMs,
+      rec.outputHash,
+      rec.stdoutBytes,
+      rec.stderrBytes,
+      rec.truncated ? 1 : 0,
+      rec.timedOut ? 1 : 0,
+      rec.createdAt
+    );
+  } catch {
+    // 审计写入失败不阻断命令结果返回（但正常情况下不应发生）
+  }
+}
+
+/** 查询某用户的执行记录（新到旧） */
+export function listWorkspaceJobs(userId: string, limit = 20): WorkspaceJobRecord[] {
+  const safeLimit = Math.min(Math.max(Math.floor(Number(limit) || 20), 1), 100);
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT * FROM agent_workspace_jobs WHERE user_id = ?
+       ORDER BY created_at DESC, rowid DESC LIMIT ?`
+    )
+    .all(sanitizeUserId(userId), safeLimit) as Array<Record<string, unknown>>;
+  return rows.map((r) => {
+    let args: string[] = [];
+    try {
+      const parsed = JSON.parse(String(r.args_json || '[]'));
+      if (Array.isArray(parsed)) args = parsed.map((x) => String(x));
+    } catch {
+      args = [];
+    }
+    return {
+      id: String(r.id),
+      userId: String(r.user_id),
+      cmd: String(r.cmd),
+      args,
+      exitCode: r.exit_code === null || r.exit_code === undefined ? null : Number(r.exit_code),
+      durationMs: Number(r.duration_ms || 0),
+      outputHash: String(r.output_hash || ''),
+      stdoutBytes: Number(r.stdout_bytes || 0),
+      stderrBytes: Number(r.stderr_bytes || 0),
+      truncated: Number(r.truncated || 0) === 1,
+      timedOut: Number(r.timed_out || 0) === 1,
+      createdAt: String(r.created_at),
+    };
+  });
+}
+
+/* ---------------- 命令执行 ---------------- */
+
+const runningByUser = new Map<string, number>();
+
+function killProcessGroup(child: ChildProcess): void {
+  if (!child.pid) {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // 已退出
+    }
+    return;
+  }
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch {
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      // 已退出
+    }
+  }
+  setTimeout(() => {
+    try {
+      process.kill(-child.pid!, 'SIGKILL');
+    } catch {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // 已退出
+      }
+    }
+  }, 2_000).unref?.();
+}
+
+/**
+ * 执行白名单命令。要求 ONE_AGENT_WORKSPACE_EXEC === '1'（本层强制）。
+ * cwd 锁定用户工作区；环境只透传 PATH/HOME(工作区)/LANG。
+ */
+export async function runCommand(
+  userId: string,
+  input: RunCommandInput
+): Promise<RunCommandResult> {
+  if (process.env.ONE_AGENT_WORKSPACE_EXEC !== '1') {
+    throw new WorkspaceError('EXEC_DISABLED', 'ONE AI 提示：命令执行未启用。');
+  }
+  const cmd = String(input?.cmd ?? '');
+  const args = Array.isArray(input?.args) ? input.args.map((a) => String(a)) : [];
+  if (!isAllowedCommand(cmd, args)) {
+    throw new WorkspaceError(
+      'COMMAND_FORBIDDEN',
+      'ONE AI 拒绝执行：该命令不在允许清单内。'
+    );
+  }
+  const safeUser = sanitizeUserId(userId);
+  const wsDir = ensureWorkspace(userId);
+
+  // node：脚本路径必须经围栏校验且为工作区内真实文件，spawn 用绝对路径
+  let spawnArgs = args;
+  if (cmd === 'node') {
+    const scriptAbs = confinePath(userId, args[0]);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(scriptAbs);
+    } catch {
+      throw new WorkspaceError('NOT_FOUND', 'ONE AI 没找到要运行的脚本文件。');
+    }
+    if (!st.isFile()) {
+      throw new WorkspaceError('INVALID', 'ONE AI 提示：要运行的不是文件。');
+    }
+    spawnArgs = [scriptAbs];
+  }
+
+  const running = runningByUser.get(safeUser) || 0;
+  if (running >= MAX_CONCURRENT_PER_USER) {
+    throw new WorkspaceError(
+      'CONCURRENCY',
+      'ONE AI 提示：同时运行的命令已达上限，请等当前命令结束后再试。'
+    );
+  }
+
+  const requestedTimeout = Number(input?.timeoutMs);
+  const timeoutMs = Number.isFinite(requestedTimeout) && requestedTimeout > 0
+    ? Math.min(Math.max(Math.floor(requestedTimeout), MIN_TIMEOUT_MS), MAX_TIMEOUT_MS)
+    : DEFAULT_TIMEOUT_MS;
+
+  const jobId = randomUUID();
+  const startedAt = Date.now();
+  runningByUser.set(safeUser, running + 1);
+
+  // 环境只透传 PATH / HOME(工作区) / LANG，绝不透传任何密钥类 env
+  const childEnv: Record<string, string> = {
+    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+    HOME: wsDir,
+    LANG: process.env.LANG || 'C.UTF-8',
+  };
+
+  try {
+    const outcome = await new Promise<{
+      exitCode: number | null;
+      signal: string | null;
+      stdout: string;
+      stderr: string;
+      truncated: boolean;
+      timedOut: boolean;
+      stdoutBytes: number;
+      stderrBytes: number;
+    }>((resolve) => {
+      let stdoutBuf = Buffer.alloc(0);
+      let stderrBuf = Buffer.alloc(0);
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
+      let truncated = false;
+      let timedOut = false;
+      let settled = false;
+
+      const child = spawn(cmd, spawnArgs, {
+        cwd: wsDir,
+        env: childEnv,
+        shell: false,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+
+      const finish = (exitCode: number | null, signal: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        let stdout = stdoutBuf.toString('utf8');
+        let stderr = stderrBuf.toString('utf8');
+        if (truncated) {
+          if (stdoutBytes > MAX_OUTPUT_BYTES) stdout += TRUNCATION_NOTE;
+          if (stderrBytes > MAX_OUTPUT_BYTES) stderr += TRUNCATION_NOTE;
+        }
+        resolve({
+          exitCode,
+          signal,
+          stdout,
+          stderr,
+          truncated,
+          timedOut,
+          stdoutBytes,
+          stderrBytes,
+        });
+      };
+
+      const timer = setTimeout(() => {
+        timedOut = true;
+        killProcessGroup(child);
+      }, timeoutMs);
+      timer.unref?.();
+
+      child.stdout?.on('data', (chunk: Buffer) => {
+        stdoutBytes += chunk.length;
+        if (stdoutBuf.length < MAX_OUTPUT_BYTES) {
+          const room = MAX_OUTPUT_BYTES - stdoutBuf.length;
+          stdoutBuf = Buffer.concat([stdoutBuf, chunk.subarray(0, room)]);
+        }
+        if (stdoutBytes > MAX_OUTPUT_BYTES) truncated = true;
+      });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        stderrBytes += chunk.length;
+        if (stderrBuf.length < MAX_OUTPUT_BYTES) {
+          const room = MAX_OUTPUT_BYTES - stderrBuf.length;
+          stderrBuf = Buffer.concat([stderrBuf, chunk.subarray(0, room)]);
+        }
+        if (stderrBytes > MAX_OUTPUT_BYTES) truncated = true;
+      });
+      child.on('error', (err) => {
+        stderrBuf = Buffer.concat([
+          stderrBuf,
+          Buffer.from(`ONE AI 无法启动命令：${err.message}`, 'utf8'),
+        ]);
+        finish(null, null);
+      });
+      child.on('close', (code, signal) => {
+        finish(code, signal);
+      });
+    });
+
+    const durationMs = Date.now() - startedAt;
+    const outputHash = createHash('sha256')
+      .update(outcome.stdout)
+      .update('\0')
+      .update(outcome.stderr)
+      .digest('hex');
+    recordJob({
+      id: jobId,
+      userId: safeUser,
+      cmd,
+      args,
+      exitCode: outcome.exitCode,
+      durationMs,
+      outputHash,
+      stdoutBytes: outcome.stdoutBytes,
+      stderrBytes: outcome.stderrBytes,
+      truncated: outcome.truncated,
+      timedOut: outcome.timedOut,
+      createdAt: new Date().toISOString(),
+    });
+    return {
+      exitCode: outcome.exitCode,
+      stdout: outcome.stdout,
+      stderr: outcome.stderr,
+      truncated: outcome.truncated,
+      durationMs,
+      jobId,
+      timedOut: outcome.timedOut,
+      signal: outcome.signal,
+    };
+  } finally {
+    const left = (runningByUser.get(safeUser) || 1) - 1;
+    if (left <= 0) runningByUser.delete(safeUser);
+    else runningByUser.set(safeUser, left);
+  }
+}

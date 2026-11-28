@@ -20,6 +20,8 @@ import {
   unlockSteadyVoiceAudio,
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
+import { AgentWorkspacePanel } from './AgentWorkspacePanel.tsx';
+import { getRuntimeHealth } from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { CoupleChatPanel } from './CoupleChatPanel.tsx';
@@ -45,6 +47,7 @@ import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
+  Bot,
   Brain,
   Check,
   ChevronDown,
@@ -384,6 +387,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [showAdminConsole, setShowAdminConsole] = useState(false);
+  const [showAgentWorkspace, setShowAgentWorkspace] = useState(false);
+  const [agentRuntimeEnabled, setAgentRuntimeEnabled] = useState(false);
 
   const [showMemoryDrawer, setShowMemoryDrawer] = useState(false);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -571,6 +576,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (d?.success) setIsAdmin(Boolean(d.isAdmin));
       })
       .catch(() => {});
+  }, []);
+
+  // 自主智能体工作台入口：后台未启用（404/失败）时整个入口不显示，零变化
+  useEffect(() => {
+    let cancelled = false;
+    void getRuntimeHealth().then((res) => {
+      if (!cancelled && res.ok) setAgentRuntimeEnabled(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -2680,6 +2696,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         <span>{isZh ? '管理控制台' : 'Admin Console'}</span>
                       </button>
                     )}
+                    {agentRuntimeEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHubMenu(false);
+                          setShowAgentWorkspace(true);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#374151] hover:bg-[#f4f4f6] cursor-pointer"
+                      >
+                        <Bot className="h-3.5 w-3.5 opacity-75" />
+                        <span>{isZh ? '自主智能体工作台' : 'Agent Workspace'}</span>
+                      </button>
+                    )}
                     {onBack && (
                       <button
                         type="button"
@@ -3422,6 +3451,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
       {showAdminConsole && (
         <OneAiAdminConsole isZh={isZh} onClose={() => setShowAdminConsole(false)} />
+      )}
+
+      {showAgentWorkspace && agentRuntimeEnabled && (
+        <AgentWorkspacePanel
+          isZh={isZh}
+          isBoss={Boolean(isBoss || isAdmin)}
+          onClose={() => setShowAgentWorkspace(false)}
+        />
       )}
     </div>
   );

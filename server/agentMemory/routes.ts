@@ -1,0 +1,158 @@
+/**
+ * ONE AUTONOMOUS INTELLIGENCE · One Memory 管理接口（子任务 F）
+ *
+ * 开关：ONE_AGENT_MEMORY_ADMIN（默认关，环境变量 =1 开）。关时数据接口回 503，
+ * /status 仍可读（只回开关状态与前端接线结论，不回记忆数据）。
+ * 身份：deps.resolveMemoryUserId(req) 由接线方注入，须复用 server.ts 的
+ * resolveAiMemoryOwnerId 逻辑（登录 userId 优先；语义开关开时匿名只认签名
+ * memoryToken；关时走旧 profileKey 逻辑）。未注入时兜底为登录 userId 或 guest。
+ * 语义记忆开关 ONE_AI_SEMANTIC_MEMORY 本文件不改默认值（待 Boss 拍板）。
+ */
+import type { Express, Request } from 'express';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import { isSemanticMemoryEnabled } from '../ai/semanticMemory.ts';
+import type { MemoryCategory, MemoryStatus } from '../ai/memoryStore.ts';
+import { memoryAdmin, type MemoryAdmin } from './memoryAdmin.ts';
+
+export interface AgentMemoryRouteDeps {
+  getSessionUser: (req: Request) => { id: string } | null | undefined;
+  /** 复用 server.ts resolveAiMemoryOwnerId 的请求级解析；未注入时兜底登录 id / guest */
+  resolveMemoryUserId?: (req: Request) => string;
+  isBoss?: (req: Request) => boolean;
+  /** 测试注入用；缺省走默认单例 */
+  admin?: MemoryAdmin;
+}
+
+export function isAgentMemoryAdminEnabled(): boolean {
+  return isOneAiSwitchOn('ONE_AGENT_MEMORY_ADMIN');
+}
+
+/**
+ * 前端身份令牌接线核实结论（2026-11-28 子任务 F 以代码 grep 实证）：
+ * - 已接线（语音 WS 路径）：src/utils/aiProfile.ts 的 ensureAiMemoryToken()
+ *   向 POST /api/ai/memory-identity 领取服务端签名令牌并存 localStorage；
+ *   appendAiMemoryTokenParam() 给 WS 地址带 memoryToken；AIHub.tsx 与
+ *   HolographicAICompanion.tsx 均已调用。服务端 aiLiveWs 解析 url/msg 令牌。
+ * - 未覆盖：HTTP 文字聊天请求未带 memoryToken / x-memory-token（src 内除
+ *   aiProfile 外无其他引用），HTTP 路径靠登录会话 userId（登录用户不受影响），
+ *   匿名文字聊天在语义开关关时走旧 profileKey 逻辑。
+ * - oneAiSwitches.ts 中「前端从不调用签发接口」的注释已过时；语义开关仍
+ *   默认关，是否开启待 Boss 拍板，本任务不改默认值。
+ */
+export const FRONTEND_MEMORY_TOKEN_WIRING = {
+  verifiedAt: '2026-11-28',
+  wsVoicePathWired: true,
+  httpChatPathWired: false,
+  evidence: [
+    'src/utils/aiProfile.ts: ensureAiMemoryToken() POST /api/ai/memory-identity + localStorage 缓存',
+    'src/utils/aiProfile.ts: appendAiMemoryTokenParam() 给 WS URL 追加 memoryToken',
+    'src/components/ai/AIHub.tsx 与 HolographicAICompanion.tsx 均已调用 appendAiMemoryTokenParam',
+    'src 内除 aiProfile.ts 外无 memoryToken / x-memory-token 引用（HTTP 路径未带令牌）',
+  ],
+  conclusion:
+    '前端身份令牌已接线（语音 WS 路径）；HTTP 文字路径未带令牌，登录用户靠会话 userId 不受影响。语义记忆开关仍默认关，待 Boss 拍板。',
+} as const;
+
+const CATEGORIES: MemoryCategory[] = ['goal', 'project', 'habit', 'preference', 'decision', 'fact', 'relationship'];
+const STATUSES: Array<MemoryStatus | 'all'> = ['active', 'superseded', 'archived', 'all'];
+
+export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDeps): void {
+  const admin = deps.admin || memoryAdmin;
+
+  function resolveUserId(req: Request): string {
+    if (deps.resolveMemoryUserId) {
+      const resolved = String(deps.resolveMemoryUserId(req) || '').trim();
+      if (resolved) return resolved.slice(0, 96);
+    }
+    const user = deps.getSessionUser(req);
+    return user?.id ? String(user.id).slice(0, 96) : 'guest';
+  }
+
+  function gate(req: Request, res: any): boolean {
+    if (isAgentMemoryAdminEnabled()) return true;
+    res.status(503).json({
+      success: false,
+      error: '记忆管理接口未开启（开关 ONE_AGENT_MEMORY_ADMIN 关闭）。ONE AI 已记录该请求，开启后可重试。',
+    });
+    return false;
+  }
+
+  app.get('/api/agent-memory/status', (req, res) => {
+    const enabled = isAgentMemoryAdminEnabled();
+    const base: Record<string, unknown> = {
+      success: true,
+      memoryAdminEnabled: enabled,
+      semanticMemoryEnabled: isSemanticMemoryEnabled(),
+      frontendWiring: FRONTEND_MEMORY_TOKEN_WIRING,
+    };
+    if (!enabled) {
+      return res.json(base);
+    }
+    const userId = resolveUserId(req);
+    return res.json({ ...base, userId, stats: admin.getStats(userId) });
+  });
+
+  app.get('/api/agent-memory/list', (req, res) => {
+    if (!gate(req, res)) return;
+    const userId = resolveUserId(req);
+    const categoryRaw = typeof req.query.category === 'string' ? req.query.category : '';
+    const statusRaw = typeof req.query.status === 'string' ? req.query.status : '';
+    const result = admin.listMemories(userId, {
+      q: typeof req.query.q === 'string' ? req.query.q : undefined,
+      category: CATEGORIES.includes(categoryRaw as MemoryCategory) ? (categoryRaw as MemoryCategory) : undefined,
+      status: STATUSES.includes(statusRaw as MemoryStatus | 'all') ? (statusRaw as MemoryStatus | 'all') : undefined,
+      page: Number(req.query.page || 1),
+      pageSize: Number(req.query.pageSize || 50),
+    });
+    return res.json({ success: true, userId, ...result });
+  });
+
+  app.patch('/api/agent-memory/:id', (req, res) => {
+    if (!gate(req, res)) return;
+    const userId = resolveUserId(req);
+    const body = (req.body || {}) as Record<string, unknown>;
+    const patch: Record<string, unknown> = {};
+    if (typeof body.summary === 'string') patch.summary = body.summary;
+    if (typeof body.category === 'string' && CATEGORIES.includes(body.category as MemoryCategory)) {
+      patch.category = body.category;
+    }
+    if (typeof body.importance === 'number') patch.importance = body.importance;
+    if (typeof body.confidence === 'number') patch.confidence = body.confidence;
+    if (typeof body.status === 'string' && ['active', 'superseded', 'archived'].includes(body.status)) {
+      patch.status = body.status;
+    }
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ success: false, error: '没有可更新的字段（summary/category/importance/confidence/status）。' });
+    }
+    const updated = admin.updateMemory(userId, req.params.id, patch as any);
+    if (!updated) {
+      return res.status(404).json({ success: false, error: '未找到该记忆，或新内容不合规（过短/闲聊类会被记忆卫生规则拒绝）。' });
+    }
+    return res.json({ success: true, memory: updated });
+  });
+
+  app.delete('/api/agent-memory/:id', (req, res) => {
+    if (!gate(req, res)) return;
+    const userId = resolveUserId(req);
+    const ok = admin.deleteMemory(userId, req.params.id);
+    if (!ok) {
+      return res.status(404).json({ success: false, error: '未找到该记忆。' });
+    }
+    return res.json({ success: true, softDeleted: true, status: 'archived' });
+  });
+
+  app.get('/api/agent-memory/export', (req, res) => {
+    if (!gate(req, res)) return;
+    const userId = resolveUserId(req);
+    return res.json({ success: true, export: admin.exportMemories(userId) });
+  });
+
+  app.post('/api/agent-memory/dedup', (req, res) => {
+    if (!gate(req, res)) return;
+    const userId = resolveUserId(req);
+    const dryRun = req.body?.dryRun !== false;
+    const threshold = typeof req.body?.threshold === 'number' ? req.body.threshold : undefined;
+    const report = admin.dedupMemories(userId, { dryRun, threshold });
+    return res.json({ success: true, report });
+  });
+}

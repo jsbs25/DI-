@@ -234,6 +234,18 @@ import {
   registerAuthoritativeDictionaryRoutes,
 } from './server/dictionaryService.ts';
 import { registerLanguageExamRoutes } from './server/languageExam.ts';
+// ONE AUTONOMOUS INTELLIGENCE（2026-11-28 批次）：新模块全部开关默认关，关时零行为变化
+import {
+  registerAgentRuntimeRoutes,
+  startAgentRuntime,
+  getActiveRuntimeHandles,
+} from './server/agentRuntime/index.ts';
+import { registerAgentOrchestratorRoutes } from './server/agentOrchestrator/index.ts';
+import { registerAgentWorkspaceRoutes } from './server/agentWorkspace/index.ts';
+import { registerAgentBrowserRoutes } from './server/agentBrowser/index.ts';
+import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
+import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
+import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
 
 dotenv.config();
 
@@ -9854,6 +9866,55 @@ registerAuthoritativeDictionaryRoutes(app);
 registerLanguageExamRoutes(app, { getSessionUser, verifyMutationOrigin });
 
 // -------------------------------------------------------------
+// ONE AUTONOMOUS INTELLIGENCE（2026-11-28）：Runtime/Scheduler/Orchestrator/
+// Workspace/Browser/Sentinel/Memory/Developer。全部开关默认关（见
+// docs/one-agent/autonomous-intelligence-architecture.md），关时路由 404/503、
+// worker 不启动，现有行为不变。
+// -------------------------------------------------------------
+const agentIsBoss = (req: express.Request): boolean => {
+  const u = getSessionUser(req) as any;
+  return !!u && isBossUser(u);
+};
+registerAgentRuntimeRoutes(app, {
+  getSessionUser,
+  isBoss: agentIsBoss,
+  verifyMutationOrigin,
+  getWorkerStatus: () =>
+    getActiveRuntimeHandles()?.worker.getStatus() ?? {
+      running: false,
+      workerId: '',
+      activeCount: 0,
+      concurrency: 0,
+    },
+});
+// 编排器/工作空间的 isBoss 收的是 user 对象（非 req），按各自签名适配
+registerAgentOrchestratorRoutes(app, {
+  getSessionUser,
+  isBoss: (user: any) => !!user && isBossUser(user),
+});
+registerAgentWorkspaceRoutes(app, {
+  getSessionUser,
+  isBoss: (user: any) => !!user && isBossUser(user),
+});
+registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss });
+registerAgentSecurityRoutes(app, { getSessionUser });
+registerAgentMemoryRoutes(app, {
+  getSessionUser,
+  isBoss: agentIsBoss,
+  resolveMemoryUserId: (req: express.Request) => {
+    const profileKeyRaw =
+      (typeof (req as any).query?.profileKey === 'string' ? (req as any).query.profileKey : '') ||
+      (typeof (req as any).body?.profileKey === 'string' ? (req as any).body.profileKey : '');
+    return resolveAiMemoryOwnerId(
+      (getSessionUser(req) as any)?.id,
+      profileKeyRaw || undefined,
+      extractMemoryToken(req)
+    );
+  },
+});
+registerAgentDeveloperRoutes(app, { getSessionUser, isBoss: agentIsBoss });
+
+// -------------------------------------------------------------
 // 9. WEB CRAWLER & CONTENT INGESTION (CHAPTER 6)
 // -------------------------------------------------------------
 app.get('/api/crawler/tasks', (req, res) => {
@@ -11193,6 +11254,13 @@ export class ErrorOverlay extends BaseHTMLElement {}
     try { runCallSweep(); } catch {}
   }, 30_000);
   callSweepInterval.unref?.();
+
+  // ONE AUTONOMOUS INTELLIGENCE：后台任务引擎（ONE_AGENT_RUNTIME 开关关时为空转）
+  try {
+    startAgentRuntime();
+  } catch (err) {
+    console.warn('[ONE Agent Runtime] 启动失败（不影响主服务）:', err);
+  }
 }
 
 startServer().catch(err => {
