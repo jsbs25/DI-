@@ -40,6 +40,7 @@ import {
 import { isSemanticMemoryEnabled } from './semanticMemory.ts';
 import { fetchRealEnvironmentWeather } from '../environmentWeather.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
+import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -118,6 +119,43 @@ function libraryIntelHandler(name: string): VoiceToolHandler {
   };
 }
 
+/** ONE LANGUAGE INTELLIGENCE：语言工具服务懒单例（开关开时才组装；DB 走 getLanguageDb 单例，与路由层共享同一连接） */
+let languageToolsPromise: Promise<{
+  executeLanguageIntelTool: (
+    name: string,
+    args: Record<string, unknown>,
+    ctx: { userId?: string; lang?: string },
+  ) => Promise<Record<string, unknown> | null>;
+}> | null = null;
+
+function getLanguageIntelTools() {
+  if (!languageToolsPromise) {
+    languageToolsPromise = (async () => {
+      const mod = await import('../languageIntel/index.ts');
+      const services = await mod.createLanguageIntelServices({});
+      return services.tools;
+    })();
+  }
+  return languageToolsPromise;
+}
+
+function languageIntelHandler(name: string): VoiceToolHandler {
+  return async (args, ctx) => {
+    if (!isLanguageIntelEnabled()) {
+      return { ok: false, error: '语言智能功能还没开启（ONE_LANGUAGE_INTEL 开关未打开）。' };
+    }
+    if (!ctx.authUserId) {
+      return { ok: false, error: '需要先登录才能用语言学习工具。' };
+    }
+    const tools = await getLanguageIntelTools();
+    const r = await tools.executeLanguageIntelTool(name, args, {
+      userId: ctx.authUserId,
+      lang: ctx.lang,
+    });
+    return r ?? { ok: false, error: '语言工具不存在。' };
+  };
+}
+
 const handlers: Record<string, VoiceToolHandler> = {
   // ONE LIBRARY INTELLIGENCE 图书馆工具（6 个，统一转发 libraryIntel/tools.ts；
   // ctx.userId 取 ctx.authUserId，无登录用户一律拒绝，不走 guest 共享）
@@ -127,6 +165,15 @@ const handlers: Record<string, VoiceToolHandler> = {
   make_study_cards: libraryIntelHandler('make_study_cards'),
   start_research: libraryIntelHandler('start_research'),
   library_progress: libraryIntelHandler('library_progress'),
+  // ONE LANGUAGE INTELLIGENCE 语言工具（7 个，统一转发 languageIntel/tools.ts；
+  // ctx.userId 取 ctx.authUserId，无登录用户一律拒绝，不走 guest 共享）
+  language_learning_status: languageIntelHandler('language_learning_status'),
+  language_arrange_review: languageIntelHandler('language_arrange_review'),
+  language_analyze_writing: languageIntelHandler('language_analyze_writing'),
+  language_explain_grammar: languageIntelHandler('language_explain_grammar'),
+  language_create_study_task: languageIntelHandler('language_create_study_task'),
+  language_progress_report: languageIntelHandler('language_progress_report'),
+  language_from_book: languageIntelHandler('language_from_book'),
   // 天气（2026-11-28 Boss 验收未过修复）：复用站内免费天气服务 Open-Meteo，
   // 问天气先调本工具拿真实数据，不再走通用抓网页（weather.com.cn 抓取不稳）。
   get_weather: async (args, ctx) => {
