@@ -77,24 +77,13 @@ export const ReadingCompanion: React.FC<{
 
   return (
     <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+58px)] z-30 flex -translate-x-1/2 flex-col items-center select-none">
-      <style>{`
-        @keyframes eo-sit-on-book-kf {
-          0%, 100% { transform: translateY(0) rotate(0deg); }
-          18% { transform: translateY(-2px) rotate(-2deg); }
-          38% { transform: translateY(0) rotate(0deg); }
-          55% { transform: translateY(-2px) rotate(2deg); }
-          74% { transform: translateY(0) rotate(0deg); }
-          88% { transform: translateY(-1px) rotate(-1deg); }
-        }
-        .eo-sit-on-book { animation: eo-sit-on-book-kf 5.2s ease-in-out infinite; transform-origin: 50% 85%; }
-        @media (prefers-reduced-motion: reduce) { .eo-sit-on-book { animation: none; } }
-      `}</style>
+      {/* 用户定版（2026-11-28）：头像整体不晃不跳，坐书上也安静坐着 */}
       <div className="relative flex items-start">
         <button
           type="button"
           onClick={tap}
           aria-label={isZh ? `让${edition.name}分析这一页` : `Ask ${edition.nameEn} to explain this page`}
-          className="eo-sit-on-book pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
+          className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
         >
           <CompanionAvatar
             edition={edition}
