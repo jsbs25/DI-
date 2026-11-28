@@ -2363,6 +2363,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           ? (isZh ? '正在播放视频…' : 'Playing video…')
           : '';
   const liveActionText = liveActionLabel || browserActionText;
+  // 真干活信号（查资料/打开网页/工具执行中）：只认工具执行动作与查资料工作台，
+  // 不含视频播放状态——播视频时伙伴面对用户，不看电脑。
+  const hubWorking = Boolean(workPanel && !workPanel.done) || Boolean(liveActionLabel);
 
   return (
     <div
@@ -2581,11 +2584,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   phase={
                     isSpeaking || livePhase === 'speaking'
                       ? 'speaking'
-                      : livePhase === 'listening' || isListening
-                        ? 'listening'
-                        : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
-                          ? 'thinking'
-                          : 'idle'
+                      : hubWorking
+                        ? // 真干活时看电脑（用户定版：只有查资料/打开网页/工具执行才看电脑）：
+                          // 语音工具执行期间 livePhase 停在 listening，旧版阶段被聆听盖住，
+                          // 头像的看电脑门槛（thinking/connecting）永远过不去，所以查资料也不看电脑。
+                          'thinking'
+                        : livePhase === 'listening' || isListening
+                          ? 'listening'
+                          : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
+                            ? 'thinking'
+                            : 'idle'
                   }
                   behavior={workPanel && !workPanel.done ? 'studying' : 'normal'}
                   working={Boolean(workPanel && !workPanel.done) || Boolean(liveActionText)}
