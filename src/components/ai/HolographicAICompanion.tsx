@@ -3233,7 +3233,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} />
+                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -3327,7 +3327,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className="flex items-start gap-2.5">
               <span className="mt-0.5 shrink-0 overflow-hidden rounded-full bg-white/70">
-                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : 'idle'} visemeSource={visemeSourceRef.current} />
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : 'idle'} visemeSource={visemeSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
               </span>
               <div className="min-w-0 flex-1 text-left text-[13px] font-medium leading-snug">
                 {partnerNotice || cheerBubble}
@@ -3440,7 +3440,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} />
+                    <CompanionAvatar edition={companionEdition ?? getMemberCompanionEdition('boy')} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
                   </button>
                 )
               ) : (

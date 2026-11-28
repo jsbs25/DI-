@@ -4,6 +4,7 @@ import type { CompanionActivity, CompanionOutfitKey } from './companionLife.ts';
 import { createSyntheticLevelSource, levelToOpenness, mouthFrameWeights, smoothOpenness } from './mouthMotion.ts';
 import { levelMouthParams, visemeFrameWeights, visemeMouthParams, type MouthParams, type VisemeFrameWeights, type VisemeState } from './visemeMotion.ts';
 import { LivePortraitCanvas } from './LivePortraitCanvas.tsx';
+import { faceEmotionParams, mapAnyEmotionToFace, NEUTRAL_FACE_PARAMS, type FaceEmotionParams } from './companionEmotions.ts';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
@@ -73,6 +74,28 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   mouthLevelSourceRef.current = mouthLevelSource;
   const visemeSourceRef = useRef(visemeSource);
   visemeSourceRef.current = visemeSource;
+  // 分层回退路径的面部情绪参数（用户定版 2026-11-28）：画布路径有自己的
+  // 情绪解析，小头像分层回退用同一份 emotion 输入驱动头部/眨眼/嘴宽微调，
+  // 参数逐帧平滑跟上（~350ms），整脸一起自然过渡，不跳变、不闪。
+  const emotionRef = useRef(emotion);
+  emotionRef.current = emotion;
+  const emotionIntensityRef = useRef(emotionIntensity);
+  emotionIntensityRef.current = emotionIntensity;
+  const emoParamsRef = useRef<FaceEmotionParams>({ ...NEUTRAL_FACE_PARAMS });
+  const emoStepTsRef = useRef(0);
+  const stepEmoParams = useCallback((ts: number) => {
+    const last = emoStepTsRef.current;
+    if (last === ts) return emoParamsRef.current;
+    emoStepTsRef.current = ts;
+    const dt = last ? Math.max(1, Math.min(100, ts - last)) : 16;
+    const target = faceEmotionParams(mapAnyEmotionToFace(emotionRef.current), emotionIntensityRef.current ?? 0.8);
+    const k = 1 - Math.exp(-dt / 350);
+    const cur = emoParamsRef.current;
+    (Object.keys(cur) as Array<keyof FaceEmotionParams>).forEach((key) => {
+      cur[key] += (target[key] - cur[key]) * k;
+    });
+    return cur;
+  }, []);
   // 说话口型帧的 DOM 直控（每帧改 opacity，不走 React 状态，避免跳变与重渲染）
   const faceImgRefs = useRef(new Map<FaceFrame, HTMLImageElement>());
   // 稳定 ref 回调（用户定版 2026-11-28：不许闪）：旧版内联 ref 每次渲染都
@@ -238,23 +261,32 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       const mouthCur: MouthParams = { openness: 0, width: 1 };
       let lastMouthTransform = '';
       let lastMouthOpacity = -1;
-      const applyMouthParams = (target: MouthParams, dt: number) => {
+      const applyMouthParams = (target: MouthParams, dt: number, ts: number) => {
+        // 情绪修正（用户定版 2026-11-28）：开心嘴角更宽、生气收窄、难过开合收一点，
+        // 嘴型逐帧对音不变，情绪只做连续微调
+        const emo = stepEmoParams(ts);
+        const tOpen = Math.max(0, Math.min(1, target.openness * emo.opennessMul));
+        const tWidth = Math.max(0.5, Math.min(1.5, target.width + emo.mouthWidthAdd));
         const step = Math.max(1, Math.min(100, dt));
         const kUp = 1 - Math.exp(-step / 30);
         const kDown = 1 - Math.exp(-step / 60);
         const kW = 1 - Math.exp(-step / 45);
-        mouthCur.openness += (target.openness - mouthCur.openness) * (target.openness > mouthCur.openness ? kUp : kDown);
-        if (target.openness === 0 && mouthCur.openness < 0.01) mouthCur.openness = 0;
-        mouthCur.width += (target.width - mouthCur.width) * kW;
+        mouthCur.openness += (tOpen - mouthCur.openness) * (tOpen > mouthCur.openness ? kUp : kDown);
+        if (tOpen === 0 && mouthCur.openness < 0.01) mouthCur.openness = 0;
+        mouthCur.width += (tWidth - mouthCur.width) * kW;
         writeOpacity('neutral', 1);
         writeOpacity('blink', blinkWeight);
         const el = mouthLayerRef.current;
         if (!el) return;
         const o = mouthCur.openness;
-        const sy = 0.1 + 0.9 * o;
+        // 可见度（2026-11-28 深查）：旧版 sy=0.1+0.9o 在小开合时把嘴贴图压到
+        // 两成高、透明度又慢爬，小头像上几乎看不出动。抬高下限并放大开合，
+        // 小音节也看得出张嘴，大音节张满；无声仍归零只露常态闭嘴。
+        const oVis = Math.min(1, o * 1.2);
+        const sy = 0.32 + 0.68 * oVis;
         const tr = `scale(${mouthCur.width.toFixed(3)}, ${sy.toFixed(3)})`;
         if (tr !== lastMouthTransform) { lastMouthTransform = tr; el.style.transform = tr; }
-        const op = Math.round(Math.max(0, Math.min(1, (o - 0.03) / 0.12)) * (1 - blinkWeight) * 1000) / 1000;
+        const op = Math.round(Math.max(0, Math.min(1, (o - 0.02) / 0.08)) * (1 - blinkWeight) * 1000) / 1000;
         if (Math.abs(op - lastMouthOpacity) >= 0.003) { lastMouthOpacity = op; el.style.opacity = String(op); }
       };
       const frame = (ts: number) => {
@@ -267,8 +299,15 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           const bTauV = blinkTarget > blinkWeight ? 70 : 90;
           blinkWeight += (blinkTarget - blinkWeight) * (1 - Math.exp(-Math.max(1, Math.min(100, dt)) / bTauV));
           if (blinkTarget === 0 && blinkWeight < 0.01) blinkWeight = 0;
-          if (continuousMouth) applyMouthParams(visemeMouthParams(vs), dt);
-          else applyViseme(visemeFrameWeights(vs), dt);
+          if (continuousMouth) applyMouthParams(visemeMouthParams(vs), dt, ts);
+          else {
+            const weights = visemeFrameWeights(vs);
+            const emoMul = stepEmoParams(ts).opennessMul;
+            if (emoMul !== 1) {
+              (['talkSmall', 'talk', 'talkWide', 'talkRound', 'talkFlat'] as const).forEach((f) => { weights[f] *= emoMul; });
+            }
+            applyViseme(weights, dt);
+          }
           raf = window.requestAnimationFrame(frame);
           return;
         }
@@ -280,17 +319,19 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         const bTau = blinkTarget > blinkWeight ? 70 : 90;
         blinkWeight += (blinkTarget - blinkWeight) * (1 - Math.exp(-Math.max(1, Math.min(100, dt)) / bTau));
         if (blinkTarget === 0 && blinkWeight < 0.01) blinkWeight = 0;
-        if (continuousMouth) applyMouthParams(levelMouthParams(levelToOpenness(level)), dt);
-        else applyMouth(mouthFrameWeights(openness));
+        if (continuousMouth) applyMouthParams(levelMouthParams(levelToOpenness(level)), dt, ts);
+        else applyMouth(mouthFrameWeights(Math.min(1, openness * stepEmoParams(ts).opennessMul)));
         raf = window.requestAnimationFrame(frame);
       };
       raf = window.requestAnimationFrame(frame);
       const speakBlink = () => {
+        // 眨眼频率随情绪：开心/生气眨得勤，难过/专注眨得慢
+        const mul = Math.max(0.4, Math.min(2, emoParamsRef.current.blinkMul));
         later(() => {
           blinkTarget = 1;
           later(() => { blinkTarget = 0; }, 160);
           speakBlink();
-        }, rand(3600, 7200));
+        }, Math.max(1800, rand(3600, 7200) / mul));
       };
       speakBlink();
       return () => {
@@ -321,6 +362,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         }, 140);
       };
       const blinkLoop = () => {
+        const mul = Math.max(0.4, Math.min(2, emoParamsRef.current.blinkMul));
         later(() => {
           if (faceRef.current === 'neutral') {
             blinkOnce(() => {
@@ -330,7 +372,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             });
           }
           blinkLoop();
-        }, rand(3600, 7200));
+        }, Math.max(1800, rand(3600, 7200) / mul));
       };
       blinkLoop();
       // 用户定版（2026-11-27）：不说话时一律闭嘴——闲置随机小动作只用闭嘴帧
@@ -385,9 +427,23 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         const t = (ts - t0) / 1000;
         // 前 1.5 秒渐入，避免挂载瞬间头跳一下
         const ramp = Math.min(1, t / 1.5);
-        const amp = (deskMode ? 0 : speaking ? 0.45 : 1) * ramp;
-        const rot = (Math.sin(t * 0.55 + phaseA) * 1.5 + Math.sin(t * 0.23 + phaseB) * 0.6) * amp;
-        const ty = Math.sin(t * 0.42 + phaseB) * 0.7 * amp;
+        // 面部情绪驱动头部（用户定版 2026-11-28）：说话时头也要自然地动、
+        // 跟嘴协调，不能只有嘴在动；高兴点头、撒娇/好奇歪头、生气间歇摇头、
+        // 难过垂头。说话幅度从 0.45 抬到 0.8 再叠说话点头，明显看得出在动。
+        const emo = stepEmoParams(ts);
+        const amp = (deskMode ? 0 : speaking ? 0.8 : 1) * emo.headAmp * ramp;
+        let rot = (Math.sin(t * 0.55 + phaseA) * 1.5 + Math.sin(t * 0.23 + phaseB) * 0.6) * amp;
+        let ty = Math.sin(t * 0.42 + phaseB) * 0.7 * amp;
+        if (!deskMode) {
+          if (speaking) ty += Math.sin(t * 2.1 + phaseA) * 0.35 * (0.5 + emo.nod) * ramp;
+          else ty += Math.sin(t * 0.8 + phaseA) * 0.2 * emo.nod * ramp;
+          rot += Math.sin(t * 0.5 + phaseB) * 1.8 * emo.tilt * ramp;
+          const burst = Math.sin(t * 0.7 + phaseA * 1.3);
+          if (emo.shake > 0.02 && burst > 0.55) {
+            rot += Math.sin(t * 13) * 0.6 * emo.shake * ((burst - 0.55) / 0.45) * ramp;
+          }
+          ty += emo.droop * 0.9 * ramp;
+        }
         // 量化写入：变化太小时不重写 transform，避免缩放图每帧重采样发虚/闪
         if (Math.abs(rot - lastRot) > 0.02 || Math.abs(ty - lastTy) > 0.02) {
           lastRot = rot;
@@ -404,6 +460,45 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       if (headRef.current) headRef.current.style.transform = '';
     };
   }, [layered, useLivePortraitCanvas, sleeping, speaking, deskMode, edition.id]);
+
+  // 不说话时的微笑（用户定版 2026-11-28，分层回退路径）：高兴/撒娇/俏皮时
+  // 脸上要有微笑——嘴部贴图压扁加宽成微笑弧度、平滑淡入，情绪退了淡出；
+  // 说话时由口型循环接管，画布路径由 LivePortraitCanvas 自己处理。
+  useEffect(() => {
+    if (!layered || !continuousMouth || speaking || sleeping || useLivePortraitCanvas) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    let alive = true;
+    let lastTs = 0;
+    let cur = 0;
+    let lastTr = '';
+    let lastOp = -1;
+    const frame = (ts: number) => {
+      if (!alive) return;
+      const dt = lastTs ? Math.max(1, Math.min(100, ts - lastTs)) : 16;
+      lastTs = ts;
+      const emo = stepEmoParams(ts);
+      cur += (emo.smile - cur) * (1 - Math.exp(-dt / 300));
+      const el = mouthLayerRef.current;
+      if (el) {
+        const blinkDim = faceRef.current === 'blink' ? 0.3 : 1;
+        const op = Math.round(0.9 * cur * blinkDim * 1000) / 1000;
+        const tr = `scale(${(1 + 0.14 * cur).toFixed(3)}, 0.300)`;
+        if (tr !== lastTr) { lastTr = tr; el.style.transform = tr; }
+        if (Math.abs(op - lastOp) >= 0.003) { lastOp = op; el.style.opacity = String(op); }
+      }
+      raf = window.requestAnimationFrame(frame);
+    };
+    raf = window.requestAnimationFrame(frame);
+    return () => {
+      alive = false;
+      window.cancelAnimationFrame(raf);
+      if (mouthLayerRef.current) {
+        mouthLayerRef.current.style.opacity = '0';
+        mouthLayerRef.current.style.transform = '';
+      }
+    };
+  }, [layered, continuousMouth, speaking, sleeping, useLivePortraitCanvas, edition.id]);
 
   // 整图动画一律去掉（用户定版 2026-11-28）：有框无框都安静稳定，
   // 走路/跳舞只靠人物帧交替，眨眼/口型/目光照常，不再叠加晃动/弹跳/呼吸缩放。
