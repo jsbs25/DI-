@@ -47,7 +47,7 @@ const getYouTubeEmbedUrl = (raw: string): string | null => {
       else if (u.pathname.startsWith('/shorts/') || u.pathname.startsWith('/embed/') || u.pathname.startsWith('/live/'))
         id = u.pathname.split('/')[2] || '';
     }
-    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}` : null;
+    return id ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0` : null;
   } catch {
     return null;
   }
@@ -268,6 +268,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const [ytLoading, setYtLoading] = useState(false);
   const [ytError, setYtError] = useState('');
   const ytSearchedRef = useRef('');
+  // 搜到就自动播最匹配的一个（用户定版：不要只出列表让他再点选）；列表保留在下面可换
+  const [ytPlayingId, setYtPlayingId] = useState('');
 
   const runYtSearch = useCallback(async (query: string) => {
     const q = query.trim();
@@ -280,7 +282,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       const data = await res.json();
       if (ytSearchedRef.current !== q) return;
       if (data?.success && Array.isArray(data.videos) && data.videos.length > 0) {
-        setYtVideos(data.videos as YtVideoItem[]);
+        const vids = data.videos as YtVideoItem[];
+        setYtVideos(vids);
+        setYtPlayingId(vids[0].id);
       } else {
         setYtVideos([]);
         setYtError(data?.error || '没搜到，换个词试试');
@@ -765,11 +769,31 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       {isZh ? '搜索' : 'Search'}
                     </button>
                   </div>
+                  {ytPlayingId && !ytLoading && (
+                    <div className="shrink-0 bg-black">
+                      <iframe
+                        key={ytPlayingId}
+                        title={ytVideos.find((v) => v.id === ytPlayingId)?.title || 'YouTube'}
+                        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytPlayingId)}?autoplay=1&rel=0`}
+                        className="aspect-video w-full bg-black"
+                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                        allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                        allowFullScreen
+                      />
+                      <div className="flex items-center gap-2 bg-[var(--color-one-surface)] px-3 py-1.5 text-[11px] text-[var(--color-one-text-muted)]">
+                        <Play className="h-3 w-3 shrink-0 text-red-500" />
+                        <span className="truncate">
+                          {isZh ? '正在播放：' : 'Now playing: '}
+                          {ytVideos.find((v) => v.id === ytPlayingId)?.title || ''}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   <div className="min-h-0 flex-1 overflow-y-auto p-3">
                     {ytLoading ? (
                       <div className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--color-one-text-muted)]">
                         <WorkingDots className="text-red-500" />
-                        <span>{isZh ? '正在 YouTube 里找…' : 'Searching YouTube…'}</span>
+                        <span>{isZh ? '正在 YouTube 里找，找到了马上播…' : 'Searching YouTube…'}</span>
                       </div>
                     ) : ytVideos.length > 0 ? (
                       <div className="grid grid-cols-2 gap-3">
@@ -777,8 +801,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           <button
                             key={v.id}
                             type="button"
-                            onClick={() => onNavigateBrowser(`https://www.youtube.com/watch?v=${v.id}`)}
-                            className="group text-left cursor-pointer"
+                            onClick={() => setYtPlayingId(v.id)}
+                            className={`group text-left cursor-pointer ${v.id === ytPlayingId ? 'opacity-60' : ''}`}
                           >
                             <span className="relative block overflow-hidden rounded-xl bg-black">
                               <img src={v.thumb} alt="" className="aspect-video w-full object-cover transition group-hover:scale-105" loading="lazy" />

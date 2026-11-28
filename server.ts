@@ -5081,6 +5081,22 @@ function detectWorkspaceBrowserIntent(promptText: string): WorkspaceBrowserInten
     }
   }
 
+  // 看视频意图：直接打开 YouTube 搜索页，小浏览器会自动播最匹配的一个（不用用户再点选）
+  if (/(视频|youtube|油管)/i.test(text) && /(看|找|搜|放|播|打开|想)/.test(text)) {
+    const videoQuery = text
+      .replace(/(帮我|请|麻烦|我想|我要|想|要|在|去)?(youtube|油管)?(上|里面|里)?/gi, '')
+      .replace(/(里面|里|上)/g, '')
+      .replace(/(找个|找一下|搜一下|搜索|打开|播放|放一下|放|看一下|看看|看|的视频|视频)/g, '')
+      .replace(/[，。！？、\s]+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const q = videoQuery.length >= 1 ? videoQuery : text.slice(0, 80);
+    return {
+      openUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+      openLabel: 'YouTube',
+    };
+  }
+
   if (/(打开浏览器|小浏览器|上网搜|帮我搜|搜一下|查一下|查一查|最新新闻|帮我查)/.test(text)) {
     const cleanedQuery = text
       .replace(/(帮我|请|麻烦|用|在|打开)?(小浏览器|浏览器)?(上网|在线)?(搜一下|查一下|查一查|搜索|打开)/g, '')
