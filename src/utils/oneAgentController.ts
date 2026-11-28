@@ -13,6 +13,7 @@ import {
   requestInstantSpokenRescue,
   speakSpiritReply,
 } from '../agent/agentClient.ts';
+import { emitLiveAction, liveActionLabelForTool } from '../components/ai/liveAction.ts';
 
 export interface VenusAgentAction {
   seq: number;
@@ -293,7 +294,21 @@ export function dispatchBrowserControl(
   });
 }
 
+// 实时动作状态：工具一开始执行就把「正在干什么」发给状态条，结束切回聆听/说话
 export async function executeGeminiToolCall(
+  name: string,
+  args: Record<string, unknown>,
+  h: WebsiteControlHandlers
+): Promise<ExecutedToolFeedback> {
+  emitLiveAction(liveActionLabelForTool(name, h.lang === 'zh'));
+  try {
+    return await executeGeminiToolCallInner(name, args, h);
+  } finally {
+    emitLiveAction('');
+  }
+}
+
+async function executeGeminiToolCallInner(
   name: string,
   args: Record<string, unknown>,
   h: WebsiteControlHandlers
