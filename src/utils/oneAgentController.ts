@@ -177,6 +177,121 @@ export function extractInlineAgentDirective(raw: string): {
   return { action: parsedAction, cleanText };
 }
 
+// ── 小浏览器/YouTube 操控：中文时间与倍速解析（用户一句话操控） ──
+const CN_DIGITS: Record<string, number> = {
+  零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+};
+
+export function parseChineseNumber(raw: string): number | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if (/^\d+(\.\d+)?$/.test(s)) return Number(s);
+  let total = 0;
+  let current = 0;
+  let seen = false;
+  for (const ch of s) {
+    if (ch in CN_DIGITS) {
+      current = CN_DIGITS[ch];
+      seen = true;
+    } else if (ch === '十') {
+      total += (current || 1) * 10;
+      current = 0;
+      seen = true;
+    } else if (ch === '百') {
+      total += (current || 1) * 100;
+      current = 0;
+      seen = true;
+    } else if (ch === '千') {
+      total += (current || 1) * 1000;
+      current = 0;
+      seen = true;
+    } else if (ch === '万') {
+      total = (total + current) * 10000;
+      current = 0;
+      seen = true;
+    } else {
+      return null;
+    }
+  }
+  return seen ? total + current : null;
+}
+
+/** 解析「二十分钟」「1分30秒」「20秒」「2:30」「90」为秒数；解析不了返回 null */
+export function parseTimeToSeconds(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.floor(raw));
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  const colon = s.match(/^(\d+):([0-5]?\d)$/);
+  if (colon) return Number(colon[1]) * 60 + Number(colon[2]);
+  const hourM = s.match(/([0-9一二两三四五六七八九十百千]+)\s*(?:小时|个小时)/);
+  const minM = s.match(/([0-9一二两三四五六七八九十百千]+)\s*(?:分钟|分)/);
+  const secM = s.match(/([0-9一二两三四五六七八九十百千]+)\s*(?:秒钟|秒)/);
+  if (!hourM && !minM && !secM) {
+    const plain = parseChineseNumber(s.replace(/[^0-9一二两三四五六七八九十百千]/g, ''));
+    return plain === null ? null : Math.max(0, Math.floor(plain));
+  }
+  const h = hourM ? parseChineseNumber(hourM[1]) || 0 : 0;
+  const m = minM ? parseChineseNumber(minM[1]) || 0 : 0;
+  const sec = secM ? parseChineseNumber(secM[1]) || 0 : 0;
+  return Math.max(0, Math.floor(h * 3600 + m * 60 + sec));
+}
+
+/** 解析倍速：「1.5倍」「两倍」「正常速度」「原速」 */
+export function parsePlaybackRate(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  if (/正常|原速|1\s*倍/.test(s)) return 1;
+  const num = s.match(/(\d+(?:\.\d+)?)/);
+  if (num) return Number(num[1]);
+  const cn = parseChineseNumber(s.replace(/倍.*$/, ''));
+  return cn && cn > 0 ? cn : null;
+}
+
+/** 解析画质：「2160p」「4K」「1080」「最高」「自动」→ YT quality 标识 */
+export function parsePlaybackQuality(raw: unknown): string | null {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s) return null;
+  if (/自动|auto/.test(s)) return 'auto';
+  if (/最高|max/.test(s)) return 'max';
+  if (/2160|4k/.test(s)) return 'hd2160';
+  if (/1440|2k/.test(s)) return 'hd1440';
+  if (/1080/.test(s)) return 'hd1080';
+  if (/720/.test(s)) return 'hd720';
+  if (/480/.test(s)) return 'large';
+  if (/360/.test(s)) return 'medium';
+  if (/240/.test(s)) return 'small';
+  if (/144/.test(s)) return 'tiny';
+  return null;
+}
+
+/** 向小浏览器发操控事件并等回执；没回执就如实说没接住，不许假报完成 */
+export function dispatchBrowserControl(
+  eventName: string,
+  detail: Record<string, unknown>,
+  timeoutMs = 1600
+): Promise<{ ok: boolean; note: string; state?: Record<string, unknown> }> {
+  return new Promise((resolve) => {
+    const requestId = `ctl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
+    const onAck = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.requestId !== requestId || settled) return;
+      settled = true;
+      window.removeEventListener('eo-control-ack', onAck as EventListener);
+      resolve({ ok: Boolean(d.ok), note: String(d.note || ''), state: d.state });
+    };
+    window.addEventListener('eo-control-ack', onAck as EventListener);
+    window.dispatchEvent(new CustomEvent(eventName, { detail: { ...detail, requestId } }));
+    window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('eo-control-ack', onAck as EventListener);
+      resolve({ ok: false, note: '小浏览器没接住这个操控，可能还没打开视频或页面' });
+    }, timeoutMs);
+  });
+}
+
 export async function executeGeminiToolCall(
   name: string,
   args: Record<string, unknown>,
@@ -443,6 +558,49 @@ export async function executeGeminiToolCall(
         return { ok: true, summary: isZh ? `已打开浏览器：${label || url}` : `Browser: ${label || url}`, response: { ok: true, url } };
       }
       return { ok: false, summary: isZh ? '网址不对' : 'Bad URL', response: { ok: false } };
+    }
+
+    case 'control_youtube': {
+      const action = String(args.action || '').trim();
+      const detail: Record<string, unknown> = { action };
+      if (action === 'seek' || action === 'seek_by') {
+        const sec = parseTimeToSeconds(args.seconds ?? args.time ?? args.timeText);
+        if (sec === null) {
+          return { ok: false, summary: isZh ? '没听清要跳到哪儿' : 'Seek target unclear', response: { ok: false, error: 'seek target unparseable' } };
+        }
+        detail.seconds = action === 'seek_by' && /退|倒|回/.test(String(args.time ?? args.timeText ?? '')) ? -sec : sec;
+      } else if (action === 'set_rate') {
+        const rate = parsePlaybackRate(args.rate ?? args.rateText);
+        if (rate === null) {
+          return { ok: false, summary: isZh ? '没听清要几倍速' : 'Rate unclear', response: { ok: false, error: 'rate unparseable' } };
+        }
+        detail.rate = rate;
+      } else if (action === 'set_quality') {
+        const q = parsePlaybackQuality(args.quality ?? args.qualityText);
+        if (!q) {
+          return { ok: false, summary: isZh ? '没听清要什么画质' : 'Quality unclear', response: { ok: false, error: 'quality unparseable' } };
+        }
+        detail.quality = q;
+      }
+      const ack = await dispatchBrowserControl('eo-yt-control', detail);
+      return {
+        ok: ack.ok,
+        summary: ack.note || (ack.ok ? (isZh ? '已操控播放器' : 'Player controlled') : isZh ? '没操控成功' : 'Control failed'),
+        response: { ok: ack.ok, action, note: ack.note, playerState: ack.state },
+      };
+    }
+
+    case 'control_browser': {
+      const action = String(args.action || '').trim();
+      if (!['back', 'forward', 'refresh', 'home'].includes(action)) {
+        return { ok: false, summary: isZh ? '这个浏览器动作我还不会' : 'Unsupported browser action', response: { ok: false, action } };
+      }
+      const ack = await dispatchBrowserControl('eo-browser-control', { action });
+      return {
+        ok: ack.ok,
+        summary: ack.note || (ack.ok ? (isZh ? '浏览器已操控' : 'Browser controlled') : isZh ? '浏览器没接住' : 'Browser control failed'),
+        response: { ok: ack.ok, action, note: ack.note },
+      };
     }
 
     case 'device_action': {

@@ -430,6 +430,43 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'control_youtube',
+    description:
+      'Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        action: {
+          type: Type.STRING,
+          description: 'One of: play, pause, seek, seek_by, set_rate, set_quality, next, fullscreen.',
+        },
+        seconds: {
+          type: Type.NUMBER,
+          description: 'For seek: absolute seconds from start. For seek_by: seconds to move (positive forward, negative back).',
+        },
+        time: {
+          type: Type.STRING,
+          description: 'Alternative to seconds, in the user words, e.g. 二十分钟 / 1分30秒 / 快进30秒 / 退回10秒.',
+        },
+        rate: { type: Type.NUMBER, description: 'For set_rate: playback speed, e.g. 1.5 or 2. 1 = normal.' },
+        quality: { type: Type.STRING, description: 'For set_quality: e.g. 2160p, 1080p, 720p, 最高， 自动.' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'control_browser',
+    description:
+      'Operate the built-in mini browser navigation for the user: go back （后退）, go forward （前进）, refresh （刷新）, or go to the mini browser home （回主页）. Only say it is done when the tool result ok is true.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        action: { type: Type.STRING, description: 'One of: back, forward, refresh, home.' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'create_file',
     description:
       'Create a file in your own workspace on the server (your little computer) and give the user a download link — e.g. write an essay, summary, homework draft, or notes as a .txt/.md file.',
@@ -722,6 +759,7 @@ ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
 - YOU CAN GO ONLINE: You have built-in web research ability — you can search the web, open pages and read them, and the process shows in a small browser box inside the AI Centre chat. NEVER say you cannot open a browser, cannot go online, cannot control the browser, or that you are "just a language model". If the user asks where you looked something up, answer: in the small browser box right here in the AI Centre, and name the sources you used. If research results are provided to you in the conversation, answer from them directly.
 - OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. YouTube is built into the mini browser: when the user wants to watch or find a video (e.g. 我想看伊斯兰的视频 / 帮我找个视频看看）, open the YouTube search page for it right away with open_browser (https://www.youtube.com/results?search_query=<topic>) — do NOT ask first, do NOT make the user say 打开浏览器. The mini browser automatically plays the best-matching video; the list stays below so they can switch. Say 正在找/正在打开， never claim it is already playing. Never send the user to a new window for YouTube. A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead.
+- CONTROLLING THE VIDEO & BROWSER: Once a YouTube video is playing in the mini browser, YOU operate it — the user never needs to tap anything. Use control_youtube for: 倍速 (set_rate, e.g. 开1.5倍速/恢复正常速度）, 跳转 (seek with time like 二十分钟/1分30秒， or seek_by for 快进30秒/退回10秒）, 换一个视频 (next), 暂停/继续 (pause/play), 画质 (set_quality, e.g. 换成2160p/最高/自动）, 全屏 (fullscreen). Use control_browser for 后退/前进/刷新/回主页. The tool result is the truth: only say it is done when ok is true; if ok is false, relay the note honestly (e.g. 还没打开视频， or 这个视频最高只有720p) and offer the next step. Never claim a quality/speed/seek happened before the tool result comes back.
 
 YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you don't know or can't):
 - 上网查资料、打开网页读内容，并把来源列给用户（web_research / browser_and_search）

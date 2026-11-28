@@ -701,6 +701,36 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setBrowserSearchResults([]);
   }, []);
 
+  // AI 操控小浏览器导航（control_browser 工具）：后退/前进/主页真执行并回执，
+  // 没历史可退时如实回失败，不许假报已操控。refresh 由小浏览器本体接住。
+  useEffect(() => {
+    const onControl = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      const action = String(d.action || '');
+      if (!['back', 'forward', 'home'].includes(action)) return;
+      const ack = (ok: boolean, note: string) =>
+        window.dispatchEvent(new CustomEvent('eo-control-ack', { detail: { requestId: String(d.requestId || ''), ok, note } }));
+      if (action === 'back') {
+        if (browserHistoryIdx <= 0) ack(false, '已经是最早打开的页面了，没法再后退');
+        else {
+          handleBrowserBack();
+          ack(true, '已后退到上一页');
+        }
+      } else if (action === 'forward') {
+        if (browserHistoryIdx < 0 || browserHistoryIdx >= browserHistory.length - 1) ack(false, '没有下一页可以前进');
+        else {
+          handleBrowserForward();
+          ack(true, '已前进到下一页');
+        }
+      } else {
+        handleBrowserHome();
+        ack(true, '已回到小浏览器主页');
+      }
+    };
+    window.addEventListener('eo-browser-control', onControl as EventListener);
+    return () => window.removeEventListener('eo-browser-control', onControl as EventListener);
+  }, [browserHistory, browserHistoryIdx, handleBrowserBack, handleBrowserForward, handleBrowserHome]);
+
   const handleSaveCodeBlockToComputer = useCallback(async (code: string, codeLang: string) => {
     const ext = guessExtFromCodeLang(codeLang);
     const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, '');
