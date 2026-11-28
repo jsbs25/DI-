@@ -1,0 +1,354 @@
+// ONE LIBRARY INTELLIGENCE —— 阅读选区 AI 工具条 + AI 侧边抽屉（按需出现）
+// 接入说明：将来实现方式（二选一）：
+//   A) 在 AppleBookReader.tsx / EpubReader.tsx 的选区事件（selectionchange / epubjs selected）中，
+//      把选中文本与定位传给本组件，渲染在阅读器顶层（position: fixed）；
+//   B) 由阅读器通过 props.selection 注入，本组件只负责工具条与抽屉 UI。
+// 本组件不常驻占屏：无选区时不渲染工具条；点「解释/提问」才打开抽屉，关闭即消失，不打扰阅读。
+// 引用纪律：只展示服务端返回的 Citation（书名/章节/页码/原文摘录）；无依据时原样显示服务端诚实提示。
+// 声音：朗读走现有谷歌声音链路（expressiveSpeech.speakExpressively），由上层经 onSpeak 注入，本组件不自带 TTS。
+// RTL：选中文本与引用摘录若为阿拉伯语，自动 dir=rtl + Naskh 字体行高 1.9。
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Bookmark, HelpCircle, Layers, Loader2, MessageCircleQuestion, NotebookPen, Send, Sparkles, Volume2, X } from 'lucide-react';
+import {
+  ARABIC_TEXT_CLASS,
+  errorMessage,
+  formatCitationLine,
+  isRtlText,
+  libraryIntelApi,
+  type AskAnswer,
+  type Citation,
+} from './api.ts';
+
+export interface SelectionInfo {
+  text: string;
+  docId: string;
+  chapterId?: string;
+  /** 阅读器定位（CFI / 章节索引 / 字符偏移等），原样回传服务端保存批注 */
+  locator?: Record<string, unknown>;
+}
+
+export interface SelectionAiBarProps {
+  selection: SelectionInfo | null;
+  /** 选区在视口中的坐标（用于浮动工具条定位）；缺省时工具条固定在底部居中 */
+  anchor?: { x: number; y: number } | null;
+  onClose?: () => void;
+  /** 朗读回调：上层注入现有谷歌声音链路 speakExpressively */
+  onSpeak?: (text: string) => void;
+  /** 高亮回调：阅读器侧已有高亮体系时可注入；不注入则走 library-intel 批注接口 */
+  onHighlight?: (selection: SelectionInfo, color: string) => void;
+  theme?: 'light' | 'dark';
+}
+
+const HIGHLIGHT_COLORS = [
+  { id: 'yellow', label: '琥珀黄', dot: '#F7C948' },
+  { id: 'green', label: '青苔绿', dot: '#6FCF97' },
+  { id: 'blue', label: '湖蓝', dot: '#56CCF2' },
+  { id: 'pink', label: '蔷薇粉', dot: '#F48FB1' },
+  { id: 'purple', label: '鸢尾紫', dot: '#B39DDB' },
+];
+
+function CitationCard({ citation }: { citation: Citation }) {
+  const rtl = isRtlText(citation.quote);
+  return (
+    <figure className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-white/10 dark:bg-white/[0.04]">
+      <figcaption className="text-[11px] font-medium text-sky-600 dark:text-sky-300">{formatCitationLine(citation)}</figcaption>
+      <blockquote
+        dir={rtl ? 'rtl' : 'ltr'}
+        className={`mt-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 ${rtl ? ARABIC_TEXT_CLASS : ''}`}
+      >
+        「{citation.quote}」
+      </blockquote>
+    </figure>
+  );
+}
+
+export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, anchor, onClose, onSpeak, onHighlight, theme = 'light' }) => {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mode, setMode] = useState<'explain' | 'ask'>('explain');
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState<AskAnswer | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const [colorOpen, setColorOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number>(0);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  // 选区消失时收起工具条与子面板（抽屉保持打开，方便读完回答）
+  useEffect(() => {
+    if (!selection) {
+      setNoteOpen(false);
+      setColorOpen(false);
+    }
+  }, [selection]);
+
+  const runExplain = useCallback(async () => {
+    if (!selection) return;
+    setMode('explain');
+    setDrawerOpen(true);
+    setBusy(true);
+    setError(null);
+    setAnswer(null);
+    try {
+      const res = await libraryIntelApi.explainSelection(selection.docId, selection.text, {
+        chapterId: selection.chapterId,
+        locator: selection.locator,
+      });
+      setAnswer(res);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [selection]);
+
+  const runAsk = useCallback(async () => {
+    if (!selection || !question.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await libraryIntelApi.askBook(selection.docId, question.trim(), {
+        selection: selection.text,
+        chapterId: selection.chapterId,
+      });
+      setAnswer(res);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [selection, question]);
+
+  const saveHighlight = useCallback(
+    async (color: string) => {
+      if (!selection) return;
+      setColorOpen(false);
+      if (onHighlight) {
+        onHighlight(selection, color);
+        showToast('已高亮。');
+        return;
+      }
+      try {
+        await libraryIntelApi.createAnnotation(selection.docId, {
+          quote: selection.text,
+          color,
+          chapterId: selection.chapterId,
+          locator: selection.locator,
+        });
+        showToast('已高亮并保存。');
+      } catch (err) {
+        showToast(errorMessage(err));
+      }
+    },
+    [selection, onHighlight, showToast],
+  );
+
+  const saveNote = useCallback(async () => {
+    if (!selection) return;
+    try {
+      await libraryIntelApi.createAnnotation(selection.docId, {
+        quote: selection.text,
+        note: note.trim(),
+        color: 'yellow',
+        chapterId: selection.chapterId,
+        locator: selection.locator,
+      });
+      setNote('');
+      setNoteOpen(false);
+      showToast('笔记已保存。');
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }, [selection, note, showToast]);
+
+  const makeCard = useCallback(async () => {
+    if (!selection) return;
+    try {
+      await libraryIntelApi.makeCards(selection.docId, { selection: selection.text, count: 1 });
+      showToast('已做成复习卡片，可在学习页复习。');
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }, [selection, showToast]);
+
+  const barStyle: React.CSSProperties = anchor
+    ? {
+        position: 'fixed',
+        left: Math.max(8, Math.min(window.innerWidth - 320, anchor.x - 150)),
+        top: Math.max(8, anchor.y - 56),
+        zIndex: 60,
+      }
+    : { position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(env(safe-area-inset-bottom) + 84px)', zIndex: 60 };
+
+  const chrome =
+    theme === 'dark'
+      ? 'border-white/10 bg-[#101A2E]/95 text-slate-100'
+      : 'border-slate-200/80 bg-white/95 text-slate-800';
+
+  const selRtl = selection ? isRtlText(selection.text) : false;
+
+  return (
+    <>
+      {/* 选区工具条：仅在有选区时出现 */}
+      {selection && (
+        <div style={barStyle} className={`flex items-center gap-0.5 rounded-full border p-1 shadow-[0_8px_28px_rgba(15,23,42,0.18)] backdrop-blur-md ${chrome}`} role="toolbar" aria-label="选区工具">
+          <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10">
+            <Sparkles className="h-3.5 w-3.5" /> 解释
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('ask');
+              setDrawerOpen(true);
+            }}
+            className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10"
+          >
+            <MessageCircleQuestion className="h-3.5 w-3.5" /> 提问
+          </button>
+          <div className="relative">
+            <button type="button" onClick={() => setColorOpen((v) => !v)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10" aria-expanded={colorOpen}>
+              <Bookmark className="h-3.5 w-3.5" /> 高亮
+            </button>
+            {colorOpen && (
+              <div className={`absolute bottom-full left-1/2 mb-2 flex -translate-x-1/2 gap-1.5 rounded-full border p-1.5 shadow-lg ${chrome}`}>
+                {HIGHLIGHT_COLORS.map((c) => (
+                  <button key={c.id} type="button" aria-label={c.label} onClick={() => void saveHighlight(c.id)} className="h-6 w-6 rounded-full border border-black/10 transition hover:scale-110" style={{ background: c.dot }} />
+                ))}
+              </div>
+            )}
+          </div>
+          <button type="button" onClick={() => setNoteOpen((v) => !v)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10" aria-expanded={noteOpen}>
+            <NotebookPen className="h-3.5 w-3.5" /> 笔记
+          </button>
+          <button type="button" onClick={() => void makeCard()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10">
+            <Layers className="h-3.5 w-3.5" /> 卡片
+          </button>
+          <button type="button" onClick={onClose} aria-label="关闭工具条" className="rounded-full p-1.5 text-slate-400 transition hover:text-slate-600">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* 笔记输入：紧贴工具条上方的小卡片 */}
+      {selection && noteOpen && (
+        <div className={`fixed bottom-[calc(env(safe-area-inset-bottom)+140px)] left-1/2 z-[61] w-[min(92vw,420px)] -translate-x-1/2 rounded-2xl border p-3 shadow-xl backdrop-blur-md ${chrome}`}>
+          <p dir={selRtl ? 'rtl' : 'ltr'} className={`line-clamp-2 text-[12px] text-slate-500 dark:text-slate-400 ${selRtl ? ARABIC_TEXT_CLASS : ''}`}>
+            「{selection.text}」
+          </p>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="写下你的笔记…"
+            rows={3}
+            className="mt-2 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-sky-300 dark:border-white/10 dark:bg-white/5"
+          />
+          <div className="mt-2 flex justify-end gap-2">
+            <button type="button" onClick={() => setNoteOpen(false)} className="rounded-full px-3 py-1.5 text-[13px] text-slate-500">
+              取消
+            </button>
+            <button type="button" onClick={() => void saveNote()} className="rounded-full bg-sky-500 px-4 py-1.5 text-[13px] font-medium text-white">
+              保存笔记
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* AI 侧边抽屉：按需出现，移动端为底部抽屉 */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-[70]" role="dialog" aria-label="AI 伴读">
+          <button type="button" aria-label="关闭" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
+          <aside
+            className={`absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl sm:left-auto sm:top-0 sm:h-full sm:max-h-none sm:w-[400px] sm:rounded-none sm:border-l sm:border-t-0 ${chrome}`}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-[15px] font-semibold">
+                <HelpCircle className="h-4 w-4 text-sky-500" /> {mode === 'explain' ? '解释这段' : '向这本书提问'}
+              </h3>
+              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="关闭抽屉" className="rounded-full p-1.5 text-slate-400 hover:text-slate-600">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {selection && (
+              <blockquote
+                dir={selRtl ? 'rtl' : 'ltr'}
+                className={`mb-3 line-clamp-4 rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-600 dark:bg-white/[0.04] dark:text-slate-300 ${selRtl ? ARABIC_TEXT_CLASS : ''}`}
+              >
+                「{selection.text}」
+              </blockquote>
+            )}
+
+            {mode === 'ask' && (
+              <div className="mb-3 flex gap-2">
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && void runAsk()}
+                  placeholder="针对这段或这本书提问…"
+                  className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2 text-[14px] outline-none focus:border-sky-300 dark:border-white/10 dark:bg-white/5"
+                />
+                <button type="button" onClick={() => void runAsk()} disabled={busy || !question.trim()} className="flex items-center gap-1 rounded-full bg-sky-500 px-4 py-2 text-[13px] font-medium text-white disabled:opacity-40">
+                  <Send className="h-3.5 w-3.5" /> 问
+                </button>
+              </div>
+            )}
+
+            {busy && (
+              <p className="flex items-center gap-2 py-6 text-[13px] text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> 正在查书中原文…
+              </p>
+            )}
+            {error && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">{error}</p>}
+
+            {answer && !busy && (
+              <div>
+                {answer.noEvidence || !answer.grounded ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-[13px] leading-relaxed text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+                    {answer.answer || '书中未找到相关依据，无法基于原文回答。'}
+                  </div>
+                ) : (
+                  <>
+                    <p dir={isRtlText(answer.answer) ? 'rtl' : 'ltr'} className={`whitespace-pre-wrap text-[14px] leading-relaxed ${isRtlText(answer.answer) ? ARABIC_TEXT_CLASS : ''}`}>
+                      {answer.answer}
+                    </p>
+                    {onSpeak && (
+                      <button type="button" onClick={() => onSpeak(answer.answer)} className="mt-2 flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 text-[12px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-200">
+                        <Volume2 className="h-3.5 w-3.5" /> 朗读
+                      </button>
+                    )}
+                  </>
+                )}
+                {answer.citations.length > 0 && (
+                  <div className="mt-4">
+                    <h4 className="mb-2 text-[12px] font-medium text-slate-500 dark:text-slate-400">依据原文</h4>
+                    <div className="space-y-2">
+                      {answer.citations.map((c, i) => (
+                        <CitationCard key={`${c.chunkId ?? c.docId}-${i}`} citation={c} />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+24px)] left-1/2 z-[80] -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-2 text-[13px] text-white shadow-lg dark:bg-white/90 dark:text-slate-900" role="status">
+          {toast}
+        </div>
+      )}
+    </>
+  );
+};
+
+export default SelectionAiBar;

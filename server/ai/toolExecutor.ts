@@ -39,6 +39,7 @@ import {
 } from './personaState.ts';
 import { isSemanticMemoryEnabled } from './semanticMemory.ts';
 import { fetchRealEnvironmentWeather } from '../environmentWeather.ts';
+import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -80,7 +81,52 @@ function workspaceDownloadUrl(ctx: VoiceToolContext, safeName: string): string {
   return `/api/ai/files/${encodeURIComponent(safeName)}${qs}`;
 }
 
+/** ONE LIBRARY INTELLIGENCE：图书馆工具服务懒单例（开关开时才组装；DB 走 getLibraryDb 单例，与路由层共享同一连接） */
+let libraryToolsPromise: Promise<{
+  executeLibraryIntelTool: (
+    name: string,
+    args: Record<string, unknown>,
+    ctx: { userId?: string; lang?: string },
+  ) => Promise<Record<string, unknown> | null>;
+}> | null = null;
+
+function getLibraryIntelTools() {
+  if (!libraryToolsPromise) {
+    libraryToolsPromise = (async () => {
+      const mod = await import('../libraryIntel/index.ts');
+      const services = await mod.createLibraryIntelServices({});
+      return services.tools;
+    })();
+  }
+  return libraryToolsPromise;
+}
+
+function libraryIntelHandler(name: string): VoiceToolHandler {
+  return async (args, ctx) => {
+    if (!isLibraryIntelEnabled()) {
+      return { ok: false, error: '图书馆智能功能还没开启（ONE_LIBRARY_INTEL 开关未打开）。' };
+    }
+    if (!ctx.authUserId) {
+      return { ok: false, error: '需要先登录才能用图书馆工具。' };
+    }
+    const tools = await getLibraryIntelTools();
+    const r = await tools.executeLibraryIntelTool(name, args, {
+      userId: ctx.authUserId,
+      lang: ctx.lang,
+    });
+    return r ?? { ok: false, error: '图书馆工具不存在。' };
+  };
+}
+
 const handlers: Record<string, VoiceToolHandler> = {
+  // ONE LIBRARY INTELLIGENCE 图书馆工具（6 个，统一转发 libraryIntel/tools.ts；
+  // ctx.userId 取 ctx.authUserId，无登录用户一律拒绝，不走 guest 共享）
+  search_library: libraryIntelHandler('search_library'),
+  ask_book: libraryIntelHandler('ask_book'),
+  read_section: libraryIntelHandler('read_section'),
+  make_study_cards: libraryIntelHandler('make_study_cards'),
+  start_research: libraryIntelHandler('start_research'),
+  library_progress: libraryIntelHandler('library_progress'),
   // 天气（2026-11-28 Boss 验收未过修复）：复用站内免费天气服务 Open-Meteo，
   // 问天气先调本工具拿真实数据，不再走通用抓网页（weather.com.cn 抓取不稳）。
   get_weather: async (args, ctx) => {
