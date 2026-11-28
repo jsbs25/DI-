@@ -1744,6 +1744,41 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         return;
       }
 
+      // 轮次收尾兜底全文（用户定版 2026-11-28）：语音对话的文字必须进聊天框——
+      // 服务端每轮结束会把用户与 AI 的完整文字再发一遍，这里据此把气泡补全，
+      // 流式分片就算被过滤/丢失，聊天框里也一定有完整对话记录。
+      if (msg.type === 'input_transcript_final' && typeof msg.text === 'string') {
+        const full = msg.text;
+        if (!full.trim()) return;
+        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setMessages((prev) => {
+          const existingId = liveInputMsgIdRef.current;
+          if (existingId && prev.some((m) => m.id === existingId)) {
+            return prev.map((m) => (m.id === existingId ? { ...m, content: full } : m));
+          }
+          const newId = `user_live_${Date.now()}`;
+          liveInputMsgIdRef.current = newId;
+          return [...prev, { id: newId, role: 'user', content: full, timestamp: nowTime }];
+        });
+        return;
+      }
+
+      if (msg.type === 'output_transcript_final' && typeof msg.text === 'string') {
+        const full = stripAiTags(msg.text, false);
+        if (!full.trim()) return;
+        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setMessages((prev) => {
+          const existingId = liveOutputMsgIdRef.current;
+          if (existingId && prev.some((m) => m.id === existingId)) {
+            return prev.map((m) => (m.id === existingId ? { ...m, content: full } : m));
+          }
+          const newId = `ai_live_${Date.now()}`;
+          liveOutputMsgIdRef.current = newId;
+          return [...prev, { id: newId, role: 'assistant', content: full, model: 'ONE AI Live', timestamp: nowTime }];
+        });
+        return;
+      }
+
       if (msg.type === 'tool_activity') {
         if (msg.activity === 'create_file' && typeof msg.fileName === 'string') {
           // 不自动弹面板：进度在聊天小框/工作条显示，用户点开才展开
