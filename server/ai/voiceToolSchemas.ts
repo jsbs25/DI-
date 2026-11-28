@@ -474,13 +474,13 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "control_youtube",
-    "description": "Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note.",
+    "description": "Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), turn captions on/off （打开字幕/关掉字幕）, switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note. For set_quality the note carries the ACTUAL playback quality verified from the player: only claim the quality changed when ok is true; if ok is false, tell the user the actual current quality — YouTube only accepts quality as a suggestion and may keep a lower quality based on network/device, never say it is locked or forced. For captions_on, if the result says the video has no caption track, honestly say this video has no captions — never tell the user to operate the player themselves.",
     "paramsSchema": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "description": "One of: play, pause, seek, seek_by, set_rate, set_quality, next, fullscreen."
+          "description": "One of: play, pause, seek, seek_by, set_rate, set_quality, captions_on, captions_off, next, fullscreen."
         },
         "seconds": {
           "type": "number",
@@ -497,6 +497,10 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
         "quality": {
           "type": "string",
           "description": "For set_quality: e.g. 2160p, 1080p, 720p, 最高， 自动."
+        },
+        "language": {
+          "type": "string",
+          "description": "For captions_on: preferred caption language, e.g. 中文 / 英文 / zh / en. Optional."
         }
       },
       "required": [

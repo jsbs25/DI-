@@ -330,6 +330,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     } catch {}
   }, []);
 
+  // 字幕模块加载确认（onApiChange）时间戳，供字幕开关回执核对
+  const ytCaptionsApiReadyAtRef = useRef(0);
+
   // 接收播放器回传状态（进度/时长/画质/可用清晰度），供操控回执核对
   useEffect(() => {
     const onYtMessage = (ev: MessageEvent) => {
@@ -340,7 +343,16 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       } catch {
         return;
       }
-      if (!payload || (payload.event !== 'infoDelivery' && payload.event !== 'initialDelivery')) return;
+      if (!payload) return;
+      if (payload.event === 'onPlaybackQualityChange' && typeof payload.info === 'string') {
+        ytPlayerStateRef.current.playbackQuality = payload.info;
+        return;
+      }
+      if (payload.event === 'onApiChange') {
+        ytCaptionsApiReadyAtRef.current = Date.now();
+        return;
+      }
+      if (payload.event !== 'infoDelivery' && payload.event !== 'initialDelivery') return;
       const info = payload.info || {};
       const st = ytPlayerStateRef.current;
       if (typeof info.currentTime === 'number') st.currentTime = info.currentTime;
@@ -413,21 +425,119 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
         const rate = Number(d.rate) || 1;
         ack(requestId, ytCommand('setPlaybackRate', [rate]), `已设为 ${rate} 倍速`);
       } else if (action === 'set_quality') {
-        const levels = ytPlayerStateRef.current.availableQualityLevels;
-        const q = String(d.quality || 'auto') === 'max' ? levels[0] || 'hd2160' : String(d.quality || 'auto');
-        if (q !== 'auto' && levels.length > 0 && !levels.includes(q)) {
-          const max = YT_QUALITY_LABELS[levels[0]] || levels[0];
-          ack(requestId, false, `这个视频没有 ${YT_QUALITY_LABELS[q] || q}，最高只有 ${max}`);
-        } else {
-          const sent = ytCommand('setPlaybackQuality', [q]);
-          ack(
-            requestId,
-            sent,
-            sent
-              ? `已请求 ${YT_QUALITY_LABELS[q] || q}（播放器会按网络自动调，实际以画面为准）`
-              : '播放器没接住画质命令'
-          );
-        }
+        // YouTube 官方接口对画质只能「建议」不能强制（setPlaybackQuality 已过时、常被忽略）。
+        // 尽最大努力真切换：锁定画质范围 + 必要时原地 seek 触发重新缓冲，然后等播放器
+        // 回报实际画质核验；没真变就如实回报实际是几 P，绝不谎报已换/已锁定。
+        void (async () => {
+          const levels = ytPlayerStateRef.current.availableQualityLevels;
+          const q = String(d.quality || 'auto') === 'max' ? levels[0] || 'hd2160' : String(d.quality || 'auto');
+          const qLabel = YT_QUALITY_LABELS[q] || q;
+          if (q !== 'auto' && levels.length > 0 && !levels.includes(q)) {
+            const max = YT_QUALITY_LABELS[levels[0]] || levels[0];
+            ack(requestId, false, `这个视频没有 ${qLabel}，最高只有 ${max}`);
+            return;
+          }
+          const waitForQuality = async (target: string, timeoutMs: number): Promise<boolean> => {
+            const deadline = Date.now() + timeoutMs;
+            while (Date.now() < deadline) {
+              if (ytPlayerStateRef.current.playbackQuality === target) return true;
+              await new Promise((r) => window.setTimeout(r, 300));
+            }
+            return ytPlayerStateRef.current.playbackQuality === target;
+          };
+          let sent = false;
+          if (q === 'auto') {
+            sent = ytCommand('setPlaybackQuality', ['auto']);
+            ack(requestId, sent, sent ? '已切回自动画质（播放器按网络自己选）' : '播放器没接住画质命令');
+            return;
+          }
+          sent = ytCommand('setPlaybackQualityRange', [q, q]) || sent;
+          sent = ytCommand('setPlaybackQuality', [q]) || sent;
+          if (!sent) {
+            ack(requestId, false, '播放器没接住画质命令');
+            return;
+          }
+          let ok = await waitForQuality(q, 5000);
+          if (!ok) {
+            // 原地 seek 一次，逼播放器按新画质重新缓冲
+            ytCommand('seekTo', [Math.max(0, Math.floor(ytPlayerStateRef.current.currentTime)), true]);
+            ok = await waitForQuality(q, 5000);
+          }
+          const actual = ytPlayerStateRef.current.playbackQuality;
+          const actualLabel = YT_QUALITY_LABELS[actual] || actual || '未知';
+          if (ok) {
+            ack(requestId, true, `已换到 ${qLabel}（播放器回报当前画质 ${actualLabel}）`);
+          } else {
+            ack(
+              requestId,
+              false,
+              `已向播放器请求 ${qLabel}，但播放器当前实际画质还是 ${actualLabel}。YouTube 官方接口对画质只能建议、不能强制，播放器会按网络和设备自动选，网络够快时它会自己升上去；如实告诉用户现在实际是 ${actualLabel}，不许说已锁定或已换好。`
+            );
+          }
+        })();
+      } else if (action === 'captions_on' || action === 'captions_off') {
+        // 字幕开关：官方 captions 模块。开之前先查这个视频有没有字幕轨、有哪些语言，
+        // 没有就如实说没有字幕，不让用户自己去播放器里点。
+        void (async () => {
+          if (action === 'captions_off') {
+            const sentOff = ytCommand('unloadModule', ['captions']);
+            ack(requestId, sentOff, sentOff ? '字幕已关掉' : '播放器没接住关字幕命令');
+            return;
+          }
+          const embedId = ytEmbedUrl ? (ytEmbedUrl.match(/\/embed\/([^?]+)/) || [])[1] || '' : '';
+          const videoId = ytPlayingId || embedId;
+          const wantLang = String(d.language || '').trim().toLowerCase();
+          let tracks: Array<{ languageCode: string; name: string; kind?: string }> = [];
+          let trackLookupOk = false;
+          if (videoId) {
+            try {
+              const res = await fetch(apiUrl(`/api/browser/youtube-captions?v=${encodeURIComponent(videoId)}`));
+              const data = await res.json();
+              if (data?.success && Array.isArray(data.tracks)) {
+                tracks = data.tracks;
+                trackLookupOk = true;
+              }
+            } catch {}
+          }
+          if (trackLookupOk && tracks.length === 0) {
+            ack(requestId, false, '这个视频没有字幕轨，没法开字幕');
+            return;
+          }
+          const pick =
+            tracks.find((t) => wantLang && t.languageCode.toLowerCase().startsWith(wantLang)) ||
+            tracks.find((t) => t.languageCode.toLowerCase().startsWith('zh')) ||
+            tracks.find((t) => t.languageCode.toLowerCase().startsWith('en')) ||
+            tracks.find((t) => t.kind !== 'asr') ||
+            tracks[0];
+          const langCode = pick?.languageCode || (wantLang || 'en');
+          const langName = pick?.name || langCode;
+          const readyBefore = ytCaptionsApiReadyAtRef.current;
+          const sentLoad = ytCommand('loadModule', ['captions']);
+          if (!sentLoad) {
+            ack(requestId, false, '播放器没接住开字幕命令');
+            return;
+          }
+          await new Promise((r) => window.setTimeout(r, 500));
+          ytCommand('setOption', ['captions', 'track', { languageCode: langCode }]);
+          const deadline = Date.now() + 3000;
+          let confirmed = false;
+          while (Date.now() < deadline) {
+            if (ytCaptionsApiReadyAtRef.current > readyBefore) {
+              confirmed = true;
+              break;
+            }
+            await new Promise((r) => window.setTimeout(r, 250));
+          }
+          if (confirmed) {
+            ack(requestId, true, `字幕已打开（${langName}）`);
+          } else {
+            ack(
+              requestId,
+              false,
+              `已请求打开${langName}字幕，但播放器没回确认信号，没法保证字幕真显示了；如实告诉用户字幕可能没开成，不要说已经打开了。`
+            );
+          }
+        })();
       } else if (action === 'fullscreen') {
         const el: any = ytPlayerBoxRef.current || ytActiveIframe();
         try {
@@ -461,7 +571,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
       window.removeEventListener('eo-browser-control', onBrowserControl as EventListener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ytVideos, ytPlayingId, ytActiveIframe, ytCommand]);
+  }, [ytVideos, ytPlayingId, ytActiveIframe, ytCommand, ytEmbedUrl]);
 
   const runYtSearch = useCallback(async (query: string) => {
     const q = query.trim();

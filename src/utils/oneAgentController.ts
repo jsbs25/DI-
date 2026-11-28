@@ -604,8 +604,22 @@ export async function executeGeminiToolCall(
           return { ok: false, summary: isZh ? '没听清要什么画质' : 'Quality unclear', response: { ok: false, error: 'quality unparseable' } };
         }
         detail.quality = q;
+      } else if (action === 'captions_on') {
+        const lang = String(args.language ?? args.languageText ?? '').trim();
+        detail.language = /中|汉|zh|chinese/i.test(lang)
+          ? 'zh'
+          : /英|en|english/i.test(lang)
+            ? 'en'
+            : /阿|ar|arabic/i.test(lang)
+              ? 'ar'
+              : lang.toLowerCase();
       }
-      const ack = await dispatchBrowserControl('eo-yt-control', detail);
+      // 画质/字幕要等播放器真切换并回报实际状态，给足核验时间，别 1.6 秒就假报完成
+      const ack = await dispatchBrowserControl(
+        'eo-yt-control',
+        detail,
+        action === 'set_quality' || action === 'captions_on' ? 15000 : 1600
+      );
       return {
         ok: ack.ok,
         summary: ack.note || (ack.ok ? (isZh ? '已操控播放器' : 'Player controlled') : isZh ? '没操控成功' : 'Control failed'),
