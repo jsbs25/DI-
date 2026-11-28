@@ -32,6 +32,7 @@ interface LivePortraitCanvasProps {
   visemeSource?: () => VisemeState | null;
   lipSyncSource?: () => LiveLipSyncFrame | null;
   inputLevelSource?: () => number;
+  prosodyEmotionSource?: () => { emotion: string; intensity: number } | null;
   imageSrcOverride?: string;
   blinkSrcOverride?: string | null;
   frameScaleOverride?: number;
@@ -284,26 +285,29 @@ interface SampledColors {
   skin: { r: number; g: number; b: number };
   lip: { r: number; g: number; b: number };
   lash: { r: number; g: number; b: number };
+  lidL: { r: number; g: number; b: number };
+  lidR: { r: number; g: number; b: number };
 }
 
 function samplePortraitColors(img: HTMLImageElement, rig: CompanionFaceRig): SampledColors {
-  const fallback: SampledColors = rig.mouthStyle === 'mascot'
-    ? {
-        skin: { r: 252, g: 247, b: 238 },
-        lip: { r: 105, g: 58, b: 56 },
-        lash: { r: 48, g: 38, b: 36 },
-      }
+  const baseSkin = rig.mouthStyle === 'mascot'
+    ? { r: 252, g: 247, b: 238 }
     : rig.mouthStyle === 'photo'
-      ? {
-          skin: { r: 236, g: 204, b: 186 },
-          lip: { r: 196, g: 112, b: 106 },
-          lash: { r: 52, g: 38, b: 34 },
-        }
-      : {
-          skin: { r: 251, g: 224, b: 211 },
-          lip: { r: 216, g: 126, b: 122 },
-          lash: { r: 62, g: 44, b: 40 },
-        };
+      ? { r: 236, g: 204, b: 186 }
+      : { r: 251, g: 224, b: 211 };
+  const fallback: SampledColors = {
+    skin: baseSkin,
+    lip: rig.mouthStyle === 'mascot'
+      ? { r: 105, g: 58, b: 56 }
+      : rig.mouthStyle === 'photo'
+        ? { r: 196, g: 112, b: 106 }
+        : { r: 216, g: 126, b: 122 },
+    lash: rig.mouthStyle === 'mascot'
+      ? { r: 48, g: 38, b: 36 }
+      : { r: 46, g: 32, b: 28 },
+    lidL: baseSkin,
+    lidR: baseSkin,
+  };
 
   try {
     const dim = 256;
@@ -346,7 +350,7 @@ function samplePortraitColors(img: HTMLImageElement, rig: CompanionFaceRig): Sam
         [rig.mouth.cx + rig.mouth.rx * 0.85, rig.mouth.cy + rig.mouth.ry * 1.35],
         [rig.mouth.cx, Math.min(rig.chinY - 0.015, rig.mouth.cy + rig.mouth.ry * 1.4)],
       ],
-      (r, g, b, a) => a > 200 && r > 125 && g > 95 && b > 80,
+      (r, g, b, a) => a > 200 && r > 110 && g > 85 && b > 70,
       fallback.skin,
     );
 
@@ -357,14 +361,69 @@ function samplePortraitColors(img: HTMLImageElement, rig: CompanionFaceRig): Sam
         [rig.mouth.cx - rig.mouth.rx * 0.35, rig.mouth.cy],
         [rig.mouth.cx + rig.mouth.rx * 0.35, rig.mouth.cy],
       ],
-      (r, g, b, a) => a > 200 && r > 90,
+      (r, g, b, a) => a > 200 && r > 80,
       fallback.lip,
     );
 
-    return { skin, lip, lash: fallback.lash };
+    // Sample actual upper-eyelid skin right above each eye for seamless 3D blinking on ANY photo
+    const sampleLid = (eye: { cx: number; cy: number; rx: number; ry: number }) =>
+      avgPoints(
+        [
+          [eye.cx, eye.cy - eye.ry * 1.45],
+          [eye.cx - eye.rx * 0.45, eye.cy - eye.ry * 1.35],
+          [eye.cx + eye.rx * 0.45, eye.cy - eye.ry * 1.35],
+          [eye.cx, eye.cy - eye.ry * 1.85],
+        ],
+        (r, g, b, a) => a > 200 && r > 95 && g > 72 && b > 60,
+        skin,
+      );
+
+    const lidL = sampleLid(rig.leftEye);
+    const lidR = sampleLid(rig.rightEye);
+
+    return { skin, lip, lash: fallback.lash, lidL, lidR };
   } catch {
     return fallback;
   }
+}
+
+/**
+ * Builds an adaptive landmark-locked normalized coordinate array (0..1) so mesh vertices sit
+ * directly on eyes, brows, split-lip seam, lower lip, and chin instead of coarse uniform cells.
+ */
+function buildAdaptiveAxis(baseCount: number, anchors: number[], minGap = 0.016): number[] {
+  const pts: number[] = [];
+  for (let i = 0; i <= baseCount; i++) {
+    pts.push(i / baseCount);
+  }
+  for (const raw of anchors) {
+    const a = clamp(raw, 0.02, 0.98);
+    // Replace nearest interior point if very close, otherwise insert
+    let nearestIdx = -1;
+    let nearestDist = Infinity;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = Math.abs(pts[i] - a);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestIdx = i;
+      }
+    }
+    if (nearestIdx !== -1 && nearestDist < minGap) {
+      pts[nearestIdx] = a;
+    } else {
+      pts.push(a);
+    }
+  }
+  pts.sort((a, b) => a - b);
+  // Deduplicate ultra-close lines to keep triangle aspect ratios healthy
+  const clean: number[] = [0];
+  for (let i = 1; i < pts.length - 1; i++) {
+    if (pts[i] - clean[clean.length - 1] >= 0.008 && 1 - pts[i] >= 0.008) {
+      clean.push(pts[i]);
+    }
+  }
+  clean.push(1);
+  return clean;
 }
 
 interface DeformState {
@@ -418,10 +477,16 @@ function deformNormalizedPoint(
   const faceDist2 = dxFace * dxFace + dyFace * dyFace;
 
   if (faceDist2 < 2.4) {
-    // 2a. Pseudo-3D yaw & pitch parallax: inner face shifts smoothly relative to outer hair/shoulders
-    const parallaxMask = Math.exp(-faceDist2 * 1.4);
-    x += st.yaw * 0.017 * parallaxMask;
-    y += st.pitch * 0.016 * parallaxMask;
+    // 2a. True 3D spherical head-dome yaw & pitch projection (nose/cheeks/lips protrude in Z for authentic 3D turn)
+    const domeZ = Math.sqrt(Math.max(0, 1 - Math.min(1, faceDist2 * 0.62)));
+    const parallaxMask = Math.exp(-faceDist2 * 1.15);
+    const zBoost = rig.mouthStyle === 'photo' ? (0.55 + domeZ * 0.72) : (0.5 + domeZ * 0.5);
+    x += st.yaw * 0.022 * parallaxMask * zBoost;
+    y += st.pitch * 0.019 * parallaxMask * zBoost;
+    // Subtle 3D perspective foreshortening on the turned-away cheek/temple
+    if (rig.mouthStyle === 'photo' && Math.abs(st.yaw) > 0.02) {
+      x -= dxFace * Math.abs(st.yaw) * 0.0085 * parallaxMask;
+    }
 
     // 2b. Living eye gaze micro-saccades + mesh-driven photorealistic eyelid closing & winking
     const applyEye = (
@@ -597,6 +662,150 @@ function drawTexturedTriangle(
   ctx.clip();
   ctx.transform(a, b, c, d, e, f);
   ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+
+/**
+ * True photorealistic 3D skin-matched upper eyelid closure & lash sweep for ANY uploaded photo.
+ * Draws a curved, 3D-shaded eyelid curtain matched to the photo's own upper-eyelid skin color
+ * plus a soft crease fold and curved dark eyelashes that cleanly cover the iris on every blink/wink.
+ */
+function drawPhotorealisticEyelid(
+  ctx: CanvasRenderingContext2D,
+  eye: { cx: number; cy: number; rx: number; ry: number },
+  lidColor: { r: number; g: number; b: number },
+  lashColor: { r: number; g: number; b: number },
+  cx: number,
+  cy: number,
+  unitScale: number,
+  rollRad: number,
+  blinkAmt: number,
+  smile: number,
+) {
+  if (blinkAmt <= 0.03) return;
+
+  const rx = eye.rx * unitScale * 1.16;
+  const ry = Math.max(eye.ry * unitScale * 1.24, rx * 0.56);
+  const b = clamp(blinkAmt, 0, 1);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rollRad);
+
+  // Almond eye aperture clip so eyelid sweeps cleanly over the eyeball without bleeding onto nose/brows
+  const traceEyeContour = () => {
+    ctx.beginPath();
+    ctx.moveTo(-rx, ry * 0.08);
+    ctx.quadraticCurveTo(0, -ry * 1.12, rx, ry * 0.08);
+    ctx.quadraticCurveTo(0, ry * 1.02, -rx, ry * 0.08);
+    ctx.closePath();
+  };
+
+  // Sweep position of descending upper eyelid margin from top (-ry) down to lower lid (+ry * 0.58)
+  const lidY = -ry * 1.06 + b * ry * 1.62;
+  const smileArch = Math.max(0, smile) * ry * 0.34 * b;
+  const midLidY = lidY - smileArch;
+
+  // 1. Skin-shaded 3D upper eyelid curtain clipped smoothly to the eye socket
+  ctx.save();
+  traceEyeContour();
+  ctx.clip();
+
+  const { r, g, b: bl } = lidColor;
+  const lidLight = `rgb(${Math.min(255, r + 10)}, ${Math.min(255, g + 8)}, ${Math.min(255, bl + 7)})`;
+  const lidMid = `rgb(${r}, ${g}, ${bl})`;
+  const lidShade = `rgb(${Math.max(30, r - 26)}, ${Math.max(22, g - 24)}, ${Math.max(20, bl - 22)})`;
+
+  const lidGrad = ctx.createLinearGradient(0, -ry * 1.25, 0, lidY + ry * 0.25);
+  lidGrad.addColorStop(0, lidLight);
+  lidGrad.addColorStop(0.58, lidMid);
+  lidGrad.addColorStop(0.92, lidShade);
+  lidGrad.addColorStop(1, `rgba(${Math.max(20, r - 44)}, ${Math.max(15, g - 38)}, ${Math.max(15, bl - 35)}, 0.96)`);
+
+  ctx.globalAlpha = clamp(b * 1.28, 0, 0.98);
+  ctx.fillStyle = lidGrad;
+  ctx.beginPath();
+  ctx.moveTo(-rx * 1.15, -ry * 1.35);
+  ctx.lineTo(rx * 1.15, -ry * 1.35);
+  ctx.lineTo(rx * 1.15, lidY + ry * 0.16);
+  ctx.quadraticCurveTo(0, midLidY + ry * 0.28, -rx * 1.15, lidY + ry * 0.16);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle natural upper-eyelid fold crease above the lashes
+  if (b > 0.25) {
+    ctx.globalAlpha = clamp((b - 0.2) * 0.38, 0, 0.32);
+    ctx.strokeStyle = lidShade;
+    ctx.lineWidth = Math.max(0.9, unitScale * 0.0028);
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.78, lidY - ry * 0.34);
+    ctx.quadraticCurveTo(0, midLidY - ry * 0.56, rx * 0.78, lidY - ry * 0.34);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2. Curved dark natural eyelashes riding cleanly along the descending eyelid rim
+  if (b > 0.14) {
+    ctx.save();
+    ctx.globalAlpha = clamp((b - 0.12) * 0.96, 0, 0.88);
+    ctx.strokeStyle = `rgb(${lashColor.r}, ${lashColor.g}, ${lashColor.b})`;
+    ctx.lineWidth = Math.max(1.35, unitScale * 0.0056);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.92, lidY * 0.65 + ry * 0.08);
+    ctx.quadraticCurveTo(0, midLidY + ry * (smile > 0.45 ? -0.14 : 0.22), rx * 0.94, lidY * 0.65 + ry * 0.06);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Dynamic 3D studio key-light & opposite-side contour rim shading that responds smoothly
+ * to live head yaw & pitch, giving uploaded 2D portraits unmistakable 3D volume.
+ */
+function draw3DStudioShading(
+  ctx: CanvasRenderingContext2D,
+  rig: CompanionFaceRig,
+  headX: number,
+  headY: number,
+  unitScale: number,
+  rollRad: number,
+  yaw: number,
+  pitch: number,
+) {
+  const rx = rig.headRx * unitScale * 1.06;
+  const ry = rig.headRy * unitScale * 1.06;
+
+  ctx.save();
+  ctx.translate(headX, headY);
+  ctx.rotate(rollRad);
+
+  // Subtle moving studio key-light across forehead/cheekbone opposite head turn
+  const lightX = -yaw * rx * 0.36 - rx * 0.16;
+  const lightY = -pitch * ry * 0.28 - ry * 0.24;
+  const keyGrad = ctx.createRadialGradient(lightX, lightY, rx * 0.06, lightX, lightY, rx * 1.18);
+  keyGrad.addColorStop(0, 'rgba(255, 252, 245, 0.11)');
+  keyGrad.addColorStop(0.55, 'rgba(255, 250, 242, 0.03)');
+  keyGrad.addColorStop(1, 'rgba(255, 250, 242, 0)');
+  ctx.fillStyle = keyGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx * 1.15, ry * 1.12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft opposite-side 3D contour shadow that deepens subtly when head turns
+  const shadowStrength = clamp(0.055 + Math.abs(yaw) * 0.065, 0.055, 0.14);
+  const sideDir = yaw >= 0 ? -1 : 1;
+  const shGrad = ctx.createLinearGradient(sideDir * rx * 1.05, 0, -sideDir * rx * 0.25, 0);
+  shGrad.addColorStop(0, `rgba(22, 18, 28, ${shadowStrength.toFixed(3)})`);
+  shGrad.addColorStop(0.5, `rgba(22, 18, 28, ${(shadowStrength * 0.32).toFixed(3)})`);
+  shGrad.addColorStop(1, 'rgba(22, 18, 28, 0)');
+  ctx.fillStyle = shGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.restore();
 }
 
@@ -1013,6 +1222,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
   visemeSource,
   lipSyncSource,
   inputLevelSource,
+  prosodyEmotionSource,
   imageSrcOverride,
   blinkSrcOverride,
   frameScaleOverride,
@@ -1036,6 +1246,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     visemeSource,
     lipSyncSource,
     inputLevelSource,
+    prosodyEmotionSource,
     edition,
     faceRig,
     size,
@@ -1053,6 +1264,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     visemeSource,
     lipSyncSource,
     inputLevelSource,
+    prosodyEmotionSource,
     edition,
     faceRig,
     size,
@@ -1148,11 +1360,46 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     let lastNodAt = 0;
     let prevOpen = 0;
 
-    // 18x18 dense smooth mesh (648 micro-triangles, <0.65ms per frame)
-    const GRID = 18;
-    const cols = GRID + 1;
-    const meshX = new Float32Array(cols * cols);
-    const meshY = new Float32Array(cols * cols);
+    // Adaptive landmark-locked 3D face mesh (exact vertices on eyes, brows, split-lips, and chin)
+    let cachedGridRig: CompanionFaceRig | null = null;
+    let gridU: number[] = [];
+    let gridV: number[] = [];
+    let meshX = new Float32Array(0);
+    let meshY = new Float32Array(0);
+
+    const ensureAdaptiveMesh = (rig: CompanionFaceRig) => {
+      if (cachedGridRig === rig && gridU.length > 0) return;
+      cachedGridRig = rig;
+      const eyeMidY = (rig.leftEye.cy + rig.rightEye.cy) * 0.5;
+      const eyeRy = Math.max(rig.leftEye.ry, rig.rightEye.ry);
+      gridU = buildAdaptiveAxis(16, [
+        rig.leftEye.cx - rig.leftEye.rx,
+        rig.leftEye.cx,
+        rig.leftEye.cx + rig.leftEye.rx,
+        rig.mouth.cx - rig.mouth.rx,
+        rig.mouth.cx,
+        rig.mouth.cx + rig.mouth.rx,
+        rig.rightEye.cx - rig.rightEye.rx,
+        rig.rightEye.cx,
+        rig.rightEye.cx + rig.rightEye.rx,
+      ]);
+      gridV = buildAdaptiveAxis(16, [
+        rig.browY,
+        eyeMidY - eyeRy,
+        eyeMidY,
+        eyeMidY + eyeRy,
+        rig.mouth.cy - 0.015,
+        rig.mouth.cy,
+        rig.mouth.cy + 0.017,
+        rig.mouth.cy + 0.042,
+        rig.chinY,
+      ]);
+      const needed = gridU.length * gridV.length;
+      if (meshX.length < needed) {
+        meshX = new Float32Array(needed);
+        meshY = new Float32Array(needed);
+      }
+    };
 
     let raf = 0;
     let lastTs = 0;
@@ -1241,8 +1488,19 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       curMouth.teeth = expLerp(curMouth.teeth, targetTeeth, dt, 40);
       curMouth.jawDrop = expLerp(curMouth.jawDrop, targetJaw, dt, targetJaw > curMouth.jawDrop ? 20 : 48);
 
-      // 2. Real-time Cinema-Grade Emotion & 撒娇 Micro-Expressions
-      const emoTargets = resolveEmotionTargets(p.emotion, p.emotionIntensity ?? 0.72, p.phase);
+      // 2. Real-time Automatic Emotion & Vocal Prosody Micro-Expressions (zero manual selection!)
+      // Automatically blends live microphone vocal prosody with conversation sentiment
+      const liveProsody = p.prosodyEmotionSource?.() ?? null;
+      const baseEmoKey = (p.emotion || 'calm').toLowerCase();
+      const useProsody =
+        Boolean(liveProsody) &&
+        (baseEmoKey === 'calm' || (p.phase === 'listening' && !effectivelySpeaking));
+      const activeEmoName = useProsody && liveProsody ? liveProsody.emotion : p.emotion;
+      const activeEmoIntensity = useProsody && liveProsody
+        ? Math.max(liveProsody.intensity, p.emotionIntensity ?? 0.65)
+        : (p.emotionIntensity ?? 0.72);
+
+      const emoTargets = resolveEmotionTargets(activeEmoName, activeEmoIntensity, p.phase);
       const speechAccent = effectivelySpeaking ? clamp((curMouth.openness - 0.28) * 0.72, 0, 0.44) : 0;
       // Dynamic breathing rhythm modulation on 撒娇 tilt so she sways gently like a living person!
       const coySwayBoost = emoTargets.pout > 0.35 ? Math.sin(t * 1.25 + seedA) * 2.2 * emoTargets.pout : 0;
@@ -1418,12 +1676,16 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
 
-      for (let row = 0; row <= GRID; row++) {
-        const v = row / GRID;
-        for (let col = 0; col <= GRID; col++) {
-          const u = col / GRID;
+      ensureAdaptiveMesh(rig);
+      const numCols = gridU.length;
+      const numRows = gridV.length;
+
+      for (let row = 0; row < numRows; row++) {
+        const v = gridV[row];
+        for (let col = 0; col < numCols; col++) {
+          const u = gridU[col];
           const [du, dv] = deformNormalizedPoint(u, v, rig, deformState);
-          const idx = row * cols + col;
+          const idx = row * numCols + col;
           meshX[idx] = toCanvasX(du);
           meshY[idx] = toCanvasY(dv);
         }
@@ -1432,18 +1694,30 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       const imgW = neutralImg.naturalWidth || 512;
       const imgH = neutralImg.naturalHeight || 512;
 
-      const renderMesh = (img: HTMLImageElement, minRow = 0, maxRow = GRID, minCol = 0, maxCol = GRID) => {
+      const renderMesh = (
+        img: HTMLImageElement,
+        minV = 0,
+        maxV = 1,
+        minU = 0,
+        maxU = 1,
+      ) => {
         const iw = img.naturalWidth || imgW;
         const ih = img.naturalHeight || imgH;
-        for (let row = minRow; row < maxRow; row++) {
-          const sy0 = (row / GRID) * ih;
-          const sy1 = ((row + 1) / GRID) * ih;
-          for (let col = minCol; col < maxCol; col++) {
-            const sx0 = (col / GRID) * iw;
-            const sx1 = ((col + 1) / GRID) * iw;
-            const i00 = row * cols + col;
+        for (let row = 0; row < numRows - 1; row++) {
+          const v0 = gridV[row];
+          const v1 = gridV[row + 1];
+          if (v1 < minV || v0 > maxV) continue;
+          const sy0 = v0 * ih;
+          const sy1 = v1 * ih;
+          for (let col = 0; col < numCols - 1; col++) {
+            const u0 = gridU[col];
+            const u1 = gridU[col + 1];
+            if (u1 < minU || u0 > maxU) continue;
+            const sx0 = u0 * iw;
+            const sx1 = u1 * iw;
+            const i00 = row * numCols + col;
             const i10 = i00 + 1;
-            const i01 = i00 + cols;
+            const i01 = i00 + numCols;
             const i11 = i01 + 1;
 
             drawTexturedTriangle(
@@ -1460,12 +1734,18 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         }
       };
 
-      // Pass A: Full live deformed portrait base
+      // Pass A: Full live 3D deformed portrait base
       renderMesh(neutralImg);
 
       const unitScale = targetW * fScale;
 
-      // Pass B: Eyelid Blink Overlay (either blinkImg for companions OR delicate natural lash crease for photos)
+      // Pass A2: Dynamic 3D studio key-light & contour rim shading for photorealistic 3D presence
+      if (rig.mouthStyle === 'photo') {
+        const [hU, hV] = deformNormalizedPoint(rig.headCx, rig.headCy, rig, deformState);
+        draw3DStudioShading(ctx, rig, toCanvasX(hU), toCanvasY(hV), unitScale, headRollRad, yaw, pitch);
+      }
+
+      // Pass B: Eyelid Blink Overlay (blinkImg for mascots OR true 3D skin-matched eyelids for any uploaded photo!)
       if (!useMeshBlink && blinkImg && blinkLoaded && blinkWeight > 0.01) {
         const [leU, leV] = deformNormalizedPoint(rig.leftEye.cx, rig.leftEye.cy, rig, deformState);
         const [reU, reV] = deformNormalizedPoint(rig.rightEye.cx, rig.rightEye.cy, rig, deformState);
@@ -1481,36 +1761,41 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         ctx.ellipse(reX, reY, rig.rightEye.rx * unitScale * 1.18, rig.rightEye.ry * unitScale * 1.18, headRollRad, 0, Math.PI * 2);
         ctx.clip();
 
-        const eyeTopRow = Math.max(0, Math.floor((Math.min(rig.leftEye.cy, rig.rightEye.cy) - 0.1) * GRID));
-        const eyeBotRow = Math.min(GRID, Math.ceil((Math.max(rig.leftEye.cy, rig.rightEye.cy) + 0.1) * GRID));
-        const eyeLeftCol = Math.max(0, Math.floor((rig.leftEye.cx - 0.12) * GRID));
-        const eyeRightCol = Math.min(GRID, Math.ceil((rig.rightEye.cx + 0.12) * GRID));
-        renderMesh(blinkImg, eyeTopRow, eyeBotRow, eyeLeftCol, eyeRightCol);
+        renderMesh(
+          blinkImg,
+          Math.max(0, Math.min(rig.leftEye.cy, rig.rightEye.cy) - 0.1),
+          Math.min(1, Math.max(rig.leftEye.cy, rig.rightEye.cy) + 0.1),
+          Math.max(0, rig.leftEye.cx - 0.12),
+          Math.min(1, rig.rightEye.cx + 0.12),
+        );
         ctx.restore();
-      } else if (useMeshBlink && (blinkL > 0.12 || blinkR > 0.12)) {
-        // Photorealistic delicate natural lash crease curve along closed eyelid
-        const drawLashCrease = (eye: { cx: number; cy: number; rx: number; ry: number }, amt: number) => {
-          if (amt <= 0.12) return;
-          const [eu, ev] = deformNormalizedPoint(eye.cx, eye.cy + eye.ry * 0.32, rig, deformState);
-          const cx = toCanvasX(eu);
-          const cy = toCanvasY(ev);
-          const rx = eye.rx * unitScale * 0.96;
-          const curveDip = eye.ry * unitScale * (0.28 + curSmile * 0.25);
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(headRollRad);
-          ctx.globalAlpha = clamp((amt - 0.12) * 0.72, 0, 0.62);
-          ctx.strokeStyle = `rgb(${sampledColors.lash.r}, ${sampledColors.lash.g}, ${sampledColors.lash.b})`;
-          ctx.lineWidth = Math.max(1.2, unitScale * 0.0052);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(-rx, -curveDip * 0.25);
-          ctx.quadraticCurveTo(0, curSmile > 0.45 ? -curveDip * 0.65 : curveDip * 0.72, rx, -curveDip * 0.25);
-          ctx.stroke();
-          ctx.restore();
-        };
-        drawLashCrease(rig.leftEye, blinkL);
-        drawLashCrease(rig.rightEye, blinkR);
+      } else if (useMeshBlink && (blinkL > 0.03 || blinkR > 0.03)) {
+        const [leU, leV] = deformNormalizedPoint(rig.leftEye.cx, rig.leftEye.cy, rig, deformState);
+        const [reU, reV] = deformNormalizedPoint(rig.rightEye.cx, rig.rightEye.cy, rig, deformState);
+        drawPhotorealisticEyelid(
+          ctx,
+          rig.leftEye,
+          sampledColors.lidL,
+          sampledColors.lash,
+          toCanvasX(leU),
+          toCanvasY(leV),
+          unitScale,
+          headRollRad,
+          blinkL,
+          curSmile,
+        );
+        drawPhotorealisticEyelid(
+          ctx,
+          rig.rightEye,
+          sampledColors.lidR,
+          sampledColors.lash,
+          toCanvasX(reU),
+          toCanvasY(reV),
+          unitScale,
+          headRollRad,
+          blinkR,
+          curSmile,
+        );
       }
 
       // Pass C: Warm Micro-Expression Cheek Blush & Eye Sparkle

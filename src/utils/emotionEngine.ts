@@ -1,6 +1,7 @@
 export type VoiceEmotion =
   | 'cheerful'
   | 'affectionate'
+  | 'coquettish'
   | 'empathetic'
   | 'playful'
   | 'excited'
@@ -32,6 +33,7 @@ export interface ProsodyPhrase {
 const VALID_EMOTIONS: ReadonlySet<string> = new Set([
   'cheerful',
   'affectionate',
+  'coquettish',
   'empathetic',
   'playful',
   'excited',
@@ -71,6 +73,15 @@ const EMOTION_PROFILES: Record<
     labelZh: '愉悦开心',
     labelEn: 'Cheerful',
     auraHex: 0xf5c451,
+    basePitch: 1.0,
+    baseRate: 1.0,
+    baiduSpd: 5,
+    audioPlaybackRate: 1.0,
+  },
+  coquettish: {
+    labelZh: '撒娇俏皮',
+    labelEn: 'Coy & Sweet',
+    auraHex: 0xf472b6,
     basePitch: 1.0,
     baseRate: 1.0,
     baiduSpd: 5,
@@ -125,8 +136,8 @@ const EMOTION_PROFILES: Record<
 
 /**
  * Genuine context-sensitive Emotional Engine:
- * Analyzes explicit emotion tags, user sentiment, and assistant reply warmth/energy
- * to drive orb aura colors, UI status, and vocal prosody subtly and naturally.
+ * Automatically analyzes explicit emotion tags, user sentiment, and assistant reply warmth/energy
+ * to drive live 3D facial micro-expressions and vocal prosody without any manual selection.
  */
 export function analyzeDialogueEmotion(
   userText: string,
@@ -148,24 +159,27 @@ export function analyzeDialogueEmotion(
   let emotion: VoiceEmotion = 'calm';
   let intensity = 0.68;
 
-  if (/好累|累死了|疲惫|心累|难过|伤心|委屈|压力|焦虑|孤单|辛苦了|抱抱|想哭|崩溃|撑不住|害怕|恐惧|不安|烦死|绝望|受不了|好痛|痛苦|难受|没人懂|help me|i'm scared|anxious|panic|depressed|hurt|crying|can't take|overwhelmed|exhausted|heartbroken|afraid|terrified|i feel alone/i.test(combined)) {
+  if (/好累|累死了|疲惫|心累|难过|伤心|委屈|压力|焦虑|孤单|辛苦了|想哭|崩溃|撑不住|害怕|恐惧|不安|烦死|绝望|受不了|好痛|痛苦|难受|没人懂|help me|i'm scared|anxious|panic|depressed|hurt|crying|can't take|overwhelmed|exhausted|heartbroken|afraid|terrified|i feel alone/i.test(combined)) {
     emotion = 'empathetic';
     intensity = 0.95;
-  } else if (/哈哈|笑死|逗我|幽默|开玩笑|俏皮|haha|lol|joke|playful/i.test(combined)) {
+  } else if (/撒娇|卖萌|人家|讨厌啦|哼[！!~～]|嘛[！!~～?？]|好不好嘛|不要嘛|哄我|抱抱|亲亲|么么|理理我|想你啦|笨蛋|坏蛋|拜托拜托|求求你|害羞|羞死了|aww|pretty please|spoiled|cuddle/i.test(combined)) {
+    emotion = 'coquettish';
+    intensity = 0.92;
+  } else if (/哈哈|笑死|嘻嘻|逗我|幽默|开玩笑|俏皮|调皮|haha|hehe|lol|joke|playful/i.test(combined)) {
     emotion = 'playful';
-    intensity = 0.84;
-  } else if (/太棒|太牛|厉害|兴奋|哇塞|惊喜|冲|amazing|awesome|excited|woohoo|!{2,}|！{2,}/i.test(combined)) {
+    intensity = 0.86;
+  } else if (/太棒|太牛|厉害|兴奋|哇塞|哇|惊喜|冲鸭|好耶|耶|amazing|awesome|excited|woohoo|!{2,}|！{2,}/i.test(combined)) {
     emotion = 'excited';
-    intensity = 0.9;
-  } else if (/喜欢你|爱你|贴心|温柔|陪着你|暖心|thank you|love you|appreciate/i.test(combined)) {
+    intensity = 0.92;
+  } else if (/喜欢你|爱你|贴心|温柔|陪着你|暖心|想你|真好|谢谢你|thank you|love you|appreciate|miss you/i.test(combined)) {
     emotion = 'affectionate';
-    intensity = 0.85;
-  } else if (/为什么|怎么|好奇|探索|原理|是什么|查一下|看看|curious|wonder|explore|how does|why/i.test(u)) {
+    intensity = 0.86;
+  } else if (/为什么|怎么|好奇|探索|原理|是什么|查一下|看看|啥意思|curious|wonder|explore|how does|why/i.test(u)) {
     emotion = 'curious';
-    intensity = 0.78;
-  } else if (/开心|高兴|快乐|好呀|没问题|搞定|顺利|happy|glad|great|enjoy/i.test(combined)) {
+    intensity = 0.80;
+  } else if (/开心|高兴|快乐|好呀|好哒|没问题|搞定|顺利|太好了|真棒|恭喜|不错|漂亮|可爱|happy|glad|great|enjoy|nice/i.test(combined)) {
     emotion = 'cheerful';
-    intensity = 0.8;
+    intensity = 0.84;
   }
 
   return {

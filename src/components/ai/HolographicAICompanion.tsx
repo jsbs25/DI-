@@ -41,6 +41,7 @@ import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import { getCompanionEdition, getMemberCompanionEdition, resolveConsistentCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { LiveAvatarSwitcher } from './LiveAvatarSwitcher.tsx';
+import { useLiveAvatarConfig } from './customAvatarStore.ts';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
@@ -117,6 +118,7 @@ export type CompanionEmotion =
   | 'concerned'
   | 'empathetic'
   | 'playful'
+  | 'coquettish'
   | 'focused'
   | 'thinking';
 
@@ -248,6 +250,13 @@ const EMOTION_META: Record<
     cssAccent: '#2DD4BF',
     ringClass: 'border-teal-400/70 shadow-[0_0_26px_rgba(45,212,191,0.34)]',
   },
+  coquettish: {
+    zh: '撒娇俏皮',
+    en: 'Coy & Sweet',
+    hex: 0xf472b6,
+    cssAccent: '#F472B6',
+    ringClass: 'border-pink-400/70 shadow-[0_0_26px_rgba(244,114,182,0.34)]',
+  },
   focused: {
     zh: '专注执行',
     en: 'Focused',
@@ -266,6 +275,7 @@ const EMOTION_META: Record<
 
 function mapVoiceEmotionToCompanion(v: VoiceEmotion): CompanionEmotion {
   if (v === 'cheerful' || v === 'affectionate') return 'happy';
+  if (v === 'coquettish') return 'coquettish';
   if (v === 'excited') return 'excited';
   if (v === 'curious') return 'curious';
   if (v === 'empathetic') return 'empathetic';
@@ -275,6 +285,7 @@ function mapVoiceEmotionToCompanion(v: VoiceEmotion): CompanionEmotion {
 
 function mapCompanionToVoiceEmotion(c: CompanionEmotion): VoiceEmotion {
   if (c === 'happy') return 'cheerful';
+  if (c === 'coquettish') return 'coquettish';
   if (c === 'excited') return 'excited';
   if (c === 'curious') return 'curious';
   if (c === 'empathetic' || c === 'concerned') return 'empathetic';
@@ -298,6 +309,7 @@ function EmotionIcon({ emotion }: { emotion: CompanionEmotion }) {
     case 'concerned':
       return <AlertCircle className={`${cls} text-rose-400`} />;
     case 'empathetic':
+    case 'coquettish':
       return <Heart className={`${cls} text-pink-400`} />;
     case 'playful':
       return <Zap className={`${cls} text-teal-400`} />;
@@ -474,11 +486,22 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   // 伴侣生活系统：作息（吃饭/睡觉）+ 按天气与日期换装
   const companionLife = useCompanionLife(companionEdition, agentSnap.liveWeather ?? null);
   const prevActivityRef = useRef(companionLife.activity);
-  // 悬浮 AI 不是牢笼：伴侣会顺着绳子滑下来到处转，喊名字或点它就回来
+  const liveAvatarConfig = useLiveAvatarConfig();
+  const hasCustomAvatar = liveAvatarConfig.mode === 'custom-photo' && Boolean(liveAvatarConfig.imageUrl);
+  // 悬浮 AI 不是牢笼：伴侣会顺着绳子滑下来到处转，喊名字或点它就回来（放入自定义形象后自动取消卡通熊漫游）
   const [roamPhase, setRoamPhase] = useState<'in' | 'sliding-down' | 'roaming' | 'sliding-up'>('in');
   const roamPhaseRef = useRef(roamPhase);
   roamPhaseRef.current = roamPhase;
-  const aiName = companionEdition ? companionEdition.name : (agentSnap.aiName || 'ONE');
+  useEffect(() => {
+    if (hasCustomAvatar && roamPhase !== 'in') {
+      setRoamPhase('in');
+    }
+  }, [hasCustomAvatar, roamPhase]);
+  const aiName = hasCustomAvatar
+    ? (liveAvatarConfig.label || (agentSnap.aiName || 'ONE'))
+    : companionEdition
+      ? companionEdition.name
+      : (agentSnap.aiName || 'ONE');
   const isGardenHome = currentTab === 'globe';
   const isGardenDay = isGardenHome && agentSnap.gardenDaylight > 0.44;
 
@@ -1929,7 +1952,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
         const heardPiece = piece.trim();
         if (heardPiece) {
-          // 只做情绪感知（界面表情），绝不在用户说话途中出声打断
+          // 自动实时感知用户说话内容与语气的情绪，直接驱动面部微表情（无需任何手动点击）
           const distress = detectUserDistress(heardPiece);
           if (distress.distressed) {
             distressHoldRef.current += 1;
@@ -1938,6 +1961,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             setEmotionReason(isZh ? '听到你情绪不太好，我在这里' : 'I hear you — I’m here with you');
           } else {
             distressHoldRef.current = Math.max(0, distressHoldRef.current - 1);
+            const analyzed = analyzeDialogueEmotion(heardPiece, '');
+            if (analyzed.emotion !== 'calm') {
+              setEmotion(mapVoiceEmotionToCompanion(analyzed.emotion));
+              setEmotionIntensity(analyzed.intensity);
+            }
           }
         }
 
@@ -1959,6 +1987,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       if (msg.type === 'output_transcript' && typeof msg.text === 'string') {
         const piece = stripCompanionMarkup(msg.text);
         if (!piece.trim()) return;
+        // 自动跟随 AI 自己说话的情绪微调微表情
+        const outAnalyzed = analyzeDialogueEmotion('', piece);
+        if (outAnalyzed.emotion !== 'calm') {
+          setEmotion(mapVoiceEmotionToCompanion(outAnalyzed.emotion));
+          setEmotionIntensity(outAnalyzed.intensity);
+        }
         currentInputTurnIdRef.current = null;
         setTranscript((prev) => {
           const existingId = currentOutputTurnIdRef.current;
@@ -1985,6 +2019,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       if (msg.type === 'input_transcript_final' && typeof msg.text === 'string') {
         const full = msg.text;
         if (!full.trim()) return;
+        const fullAnalyzed = analyzeDialogueEmotion(full, '');
+        if (fullAnalyzed.emotion !== 'calm') {
+          setEmotion(mapVoiceEmotionToCompanion(fullAnalyzed.emotion));
+          setEmotionIntensity(fullAnalyzed.intensity);
+        }
         setTranscript((prev) => {
           const existingId = currentInputTurnIdRef.current;
           if (existingId && prev.some((item) => item.id === existingId)) {
@@ -2000,6 +2039,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       if (msg.type === 'output_transcript_final' && typeof msg.text === 'string') {
         const full = stripCompanionMarkup(msg.text);
         if (!full.trim()) return;
+        const outFullAnalyzed = analyzeDialogueEmotion('', full);
+        if (outFullAnalyzed.emotion !== 'calm') {
+          setEmotion(mapVoiceEmotionToCompanion(outFullAnalyzed.emotion));
+          setEmotionIntensity(outFullAnalyzed.intensity);
+        }
         setTranscript((prev) => {
           const existingId = currentOutputTurnIdRef.current;
           if (existingId && prev.some((item) => item.id === existingId)) {
@@ -3005,7 +3049,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         </div>
       )}
 
-          {companionEdition && roamPhase !== 'in' && (
+          {companionEdition && !hasCustomAvatar && roamPhase !== 'in' && (
             <div className="pointer-events-none fixed inset-0 z-40">
               <style>{`
                 @keyframes eo-rope-down-kf {
@@ -3238,8 +3282,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 }`}
               >
                 {companionEdition ? (
-                  roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
+                  roamPhase === 'in' || hasCustomAvatar ? (
+                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -3431,7 +3475,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                       title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     >
-                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
+                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
                     </button>
                     <div className="absolute -right-1 bottom-1 z-20">
                       <LiveAvatarSwitcher isZh={isZh} companionName={companionEdition.name} />
@@ -3451,7 +3495,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
+                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} />
                   </button>
                 )
               ) : (
@@ -3486,14 +3530,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   {(liveActionLabel || isResearching) && phase !== 'error' && <WorkingDots className="shrink-0 text-sky-500" />}
                   <span className="truncate">
                     {emotionReason ? `${emotionReason} · ${phaseLabel}` : phaseLabel}
-                    {companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
+                    {!hasCustomAvatar && companionEdition ? ` · ${activityLabel(effectiveActivity, isZh)}` : ''}
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              {!exclusiveEdition && companionEdition && (
+              {!hasCustomAvatar && !exclusiveEdition && companionEdition && (
                 <button
                   type="button"
                   onClick={toggleMemberGender}

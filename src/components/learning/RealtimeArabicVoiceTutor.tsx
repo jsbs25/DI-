@@ -2193,6 +2193,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     visemeSource={tutorVisemeSourceRef.current}
                     lipSyncSource={tutorLipSyncSourceRef.current}
                     inputLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().input : 0)}
+                    prosodyEmotionSource={() => (audioClientRef.current ? audioClientRef.current.getDetectedUserProsody() : null)}
                     emotion={tutorLiveEmotion.emotion}
                     emotionIntensity={tutorLiveEmotion.intensity}
                     livePortrait

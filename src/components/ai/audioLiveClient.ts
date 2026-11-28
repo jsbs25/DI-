@@ -74,6 +74,15 @@ export class AudioLiveClient {
   private analyserData = new Uint8Array(32);
   private onOutputIdleCallback: (() => void) | null = null;
 
+  // Real-time acoustic vocal prosody emotion sensing from user's live microphone stream
+  private prosodyEnergyAvg = 0;
+  private prosodyEnergyVar = 0;
+  private prosodyPitchHz = 0;
+  private prosodyPitchVar = 0;
+  private prosodyVoicedFrames = 0;
+  private prosodyLastActiveAt = 0;
+  private detectedProsody: { emotion: string; intensity: number } | null = null;
+
   public setOnOutputIdle(cb: (() => void) | null) {
     this.onOutputIdleCallback = cb;
   }
@@ -108,6 +117,21 @@ export class AudioLiveClient {
   public getLipSyncFrame(): LiveLipSyncFrame {
     if (!this.lipSyncAnalyzer) return CLOSED_LIP_SYNC_FRAME;
     return this.lipSyncAnalyzer.sample(this.isPlayingOutput() || this.isAssistantOutputting);
+  }
+
+  /**
+   * Real-time acoustic vocal emotion inferred directly from the user's live speaking prosody
+   * (pitch, intonation variance, energy cadence). Holds smoothly for 4.5s after user stops talking.
+   */
+  public getDetectedUserProsody(): { emotion: string; intensity: number } | null {
+    if (!this.detectedProsody) return null;
+    const age = Date.now() - this.prosodyLastActiveAt;
+    if (age > 4500) return null;
+    const fade = age > 2800 ? Math.max(0.35, 1 - (age - 2800) / 1700) : 1;
+    return {
+      emotion: this.detectedProsody.emotion,
+      intensity: this.detectedProsody.intensity * fade,
+    };
   }
 
   public getEnergies(): { input: number; output: number } {
@@ -231,6 +255,14 @@ export class AudioLiveClient {
       // Adaptive ambient noise floor when AI isn't speaking
       if (!this.isPlayingOutput() && rms < 0.05) {
         this.noiseFloor = this.noiseFloor * 0.96 + rms * 0.04;
+      }
+
+      // Real-time acoustic vocal prosody emotion sensing while user speaks (zero allocations)
+      const userSpeakingClean = !this.isPlayingOutput() && !this.isAssistantOutputting && rms > Math.max(0.022, this.noiseFloor * 2.6);
+      if (userSpeakingClean) {
+        this.analyzeUserProsodyFrame(samples, rms, Date.now());
+      } else if (Date.now() - this.prosodyLastActiveAt > 900) {
+        this.prosodyVoicedFrames = Math.max(0, this.prosodyVoicedFrames - 1);
       }
 
       const b64 = float32ToPcm16Base64(samples);
@@ -390,8 +422,84 @@ export class AudioLiveClient {
     this.lipSyncAnalyzer?.reset();
   }
 
+  /**
+   * Lightweight 16kHz autocorrelation pitch + energy-cadence prosody estimator.
+   * Runs per 64ms mic frame with zero heap allocations to automatically sense the user's live tone:
+   * - bright high energy + bouncy pitch -> excited / playful / cheerful
+   * - melodic rising intonation + soft-medium voice -> coquettish / affectionate
+   * - gentle low energy + steady low pitch -> empathetic / calm
+   */
+  private analyzeUserProsodyFrame(samples: Float32Array, rms: number, nowTs: number): void {
+    const len = samples.length;
+    if (len < 256) return;
+
+    // Autocorrelation lag search across human vocal pitch range: 95Hz..380Hz @ 16kHz -> lag 42..168
+    let bestLag = 0;
+    let bestCorr = 0;
+    let norm0 = 0;
+    for (let i = 0; i < 320 && i < len; i++) norm0 += samples[i] * samples[i];
+    if (norm0 > 1e-6) {
+      for (let lag = 42; lag <= 168; lag += 2) {
+        let corr = 0;
+        const limit = Math.min(320, len - lag);
+        for (let i = 0; i < limit; i += 2) {
+          corr += samples[i] * samples[i + lag];
+        }
+        if (corr > bestCorr) {
+          bestCorr = corr;
+          bestLag = lag;
+        }
+      }
+    }
+
+    const pitchRatio = bestLag > 0 && norm0 > 0 ? bestCorr / (norm0 * 0.5) : 0;
+    const isVoiced = pitchRatio > 0.34;
+    const pitchHz = isVoiced && bestLag > 0 ? 16000 / bestLag : this.prosodyPitchHz;
+
+    this.prosodyVoicedFrames = Math.min(40, this.prosodyVoicedFrames + (isVoiced ? 2 : 1));
+    this.prosodyLastActiveAt = nowTs;
+
+    const eDelta = Math.abs(rms - this.prosodyEnergyAvg);
+    this.prosodyEnergyAvg = this.prosodyEnergyAvg === 0 ? rms : this.prosodyEnergyAvg * 0.82 + rms * 0.18;
+    this.prosodyEnergyVar = this.prosodyEnergyVar * 0.84 + eDelta * 0.16;
+
+    if (isVoiced && pitchHz >= 90 && pitchHz <= 400) {
+      const pDelta = this.prosodyPitchHz > 0 ? Math.abs(pitchHz - this.prosodyPitchHz) : 0;
+      this.prosodyPitchHz = this.prosodyPitchHz === 0 ? pitchHz : this.prosodyPitchHz * 0.80 + pitchHz * 0.20;
+      this.prosodyPitchVar = this.prosodyPitchVar * 0.82 + pDelta * 0.18;
+    }
+
+    if (this.prosodyVoicedFrames < 5) return;
+
+    const e = this.prosodyEnergyAvg;
+    const ev = this.prosodyEnergyVar;
+    const p = this.prosodyPitchHz;
+    const pv = this.prosodyPitchVar;
+
+    if (e > 0.115 && (ev > 0.024 || pv > 22)) {
+      this.detectedProsody = { emotion: 'excited', intensity: Math.min(0.95, 0.72 + e * 1.4) };
+    } else if (ev > 0.020 && pv > 18 && p > 180) {
+      this.detectedProsody = { emotion: 'playful', intensity: 0.84 };
+    } else if (p > 235 && pv > 15 && e >= 0.035 && e <= 0.12) {
+      // Soft-bright sing-song / melodic intonation -> warm sweet 撒娇/affectionate micro-expression
+      this.detectedProsody = { emotion: 'coquettish', intensity: 0.82 };
+    } else if (e > 0.068 && pv > 11) {
+      this.detectedProsody = { emotion: 'cheerful', intensity: 0.80 };
+    } else if (e < 0.042 && pv < 9 && p > 0 && p < 165) {
+      this.detectedProsody = { emotion: 'empathetic', intensity: 0.72 };
+    } else if (e > 0.045) {
+      this.detectedProsody = { emotion: 'cheerful', intensity: 0.62 };
+    }
+  }
+
   public stopMic() {
     this.micEnergy = 0;
+    this.prosodyVoicedFrames = 0;
+    this.prosodyEnergyAvg = 0;
+    this.prosodyEnergyVar = 0;
+    this.prosodyPitchHz = 0;
+    this.prosodyPitchVar = 0;
+    this.detectedProsody = null;
     if (this.processor) {
       try {
         this.processor.onaudioprocess = null;

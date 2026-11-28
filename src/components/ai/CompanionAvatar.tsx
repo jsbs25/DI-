@@ -44,6 +44,8 @@ interface CompanionAvatarProps {
   emotionIntensity?: number;
   // 用户实时说话能量（0~1）：聆听时随用户说话轻轻点头互动
   inputLevelSource?: () => number;
+  // 用户实时语调情绪源（自动听出说话语气，驱动实时微表情，无需手动选择）
+  prosodyEmotionSource?: () => { emotion: string; intensity: number } | null;
   // 强制启用实时活体人像引擎（AI 中心与语言中心实时对话始终保持活体微表情与实时口型，不退回静态贴纸）
   livePortrait?: boolean;
 }
@@ -72,6 +74,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   emotion,
   emotionIntensity,
   inputLevelSource,
+  prosodyEmotionSource,
   livePortrait = false,
 }) => {
   const mouthLevelRef = useRef(0);
@@ -132,20 +135,13 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     setImgFailed(false);
   }, [liveAvatarConfig.mode, liveAvatarConfig.imageUrl, edition.id]);
   const useCustomPhotoPortrait =
-    !frameless &&
-    (liveAvatarConfig.mode === 'human-preset' || liveAvatarConfig.mode === 'custom-photo') &&
+    liveAvatarConfig.mode === 'custom-photo' &&
     Boolean(liveAvatarConfig.imageUrl);
   const activeFaceRig = useCustomPhotoPortrait
     ? liveAvatarConfig.faceRig || edition.faceRig
     : edition.faceRig;
-  const activeEmotion =
-    liveAvatarConfig.expressionOverride && liveAvatarConfig.expressionOverride !== 'auto'
-      ? liveAvatarConfig.expressionOverride
-      : emotion;
-  const activeEmotionIntensity =
-    liveAvatarConfig.expressionOverride && liveAvatarConfig.expressionOverride !== 'auto'
-      ? 0.94
-      : emotionIntensity;
+  const activeEmotion = emotion;
+  const activeEmotionIntensity = emotionIntensity;
 
   const speaking = phase === 'speaking';
   const speakingRef = useRef(speaking);
@@ -155,19 +151,18 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const sleeping = !useCustomPhotoPortrait && !livePortrait && activity === 'sleep' && !speaking;
   const eating = !useCustomPhotoPortrait && !livePortrait && (activity === 'breakfast' || activity === 'lunch' || activity === 'dinner') && !speaking;
   const baseOutfit = outfitKey === undefined || outfitKey === 'base';
-  // 有框头像统一保持同一个角色的实时活体形象：杜绝「点进去是一个人/一套装，说话变成另一只熊」的割裂
-  const layered = !sleeping && !eating && (!frameless || livePortrait || baseOutfit || speaking);
-  // 实时活体人像引擎（60fps 2.5D 网格形变 + 微表情 + 实时生成口型）：
-  // 有框头像且尺寸 >= 52px（AI 中心、语言中心实时对话、悬浮大头像等）全部启用
-  const useLivePortraitCanvas = !frameless && layered && !!activeFaceRig && (useCustomPhotoPortrait || livePortrait || size >= 52);
+  // 有框头像统一保持同一个角色的实时活体形象；上传自定义形象后彻底替换原伙伴，不再出现胖达
+  const layered = useCustomPhotoPortrait || (!sleeping && !eating && (!frameless || livePortrait || baseOutfit || speaking));
+  // 实时活体人像引擎（60fps 3D 网格形变 + 自动微表情 + 实时音频口型）：
+  // 自定义照片在任何位置和尺寸都强制启用，确保彻底替换原伙伴并拥有完整眨眼/口型/微表情
+  const useLivePortraitCanvas = useCustomPhotoPortrait || (!frameless && layered && !!activeFaceRig && (livePortrait || size >= 52));
   // 连续形变口型只走兜底路径
   const continuousMouth = !frameless && !useLivePortraitCanvas && !!edition.mouthBox;
 
-  // 自定义照片/真人形象在思考干活时保持同一个真人的思考表情，绝不切回卡通熊看电脑图
+  // 自定义照片在任何时候都彻底替换原伙伴，绝不切回卡通熊看电脑/睡觉/走路/跳舞帧
   const deskPhase = thinking || connecting;
   const workingNow = working || (behavior === 'studying' && deskPhase);
   const deskMode = !useCustomPhotoPortrait && !frameless && workingNow && deskPhase && !sleeping && !eating && !walking;
-  // 真人行为帧：无框时走路/跳舞双帧交替、学习单帧；有框时只允许非自定义照片干活看电脑
   const behaviorActive = !useCustomPhotoPortrait && !sleeping && !eating && !speaking && phase !== 'listening'
     && (frameless ? behavior !== 'normal' && (behavior !== 'studying' || workingNow) : deskMode);
 
@@ -549,22 +544,24 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     lookUp: edition.faceSrcs.lookUp,
   };
 
+  const showCircularFrame = !frameless || useCustomPhotoPortrait;
+
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center ${frameless ? '' : 'overflow-hidden rounded-full'}`}
+      className={`relative inline-flex shrink-0 items-center justify-center ${showCircularFrame ? 'overflow-hidden rounded-full' : ''}`}
       style={{
         width: size,
         height: size,
-        ...(frameless
-          ? {}
-          : {
+        ...(showCircularFrame
+          ? {
               // 单层圆圈纯白底（用户定版 2026-11-28）：不要彩色状态圈、不要渐变，
               // 只留一层极淡中性描边和柔和投影，安静稳定。
               boxShadow: '0 4px 14px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(15,23,42,0.08)',
               background: '#ffffff',
-            }),
+            }
+          : {}),
       }}
-      aria-label={edition.name}
+      aria-label={useCustomPhotoPortrait ? (liveAvatarConfig.label || 'AI') : edition.name}
       role="img"
     >
       {/* 用户定版（2026-11-28）：整图不晃不跳不闪，只保留人物帧之间的透明度交叉淡化（眨眼/口型/目光） */}
@@ -651,10 +648,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               visemeSource={visemeSource}
               lipSyncSource={effectiveLipSyncSource}
               inputLevelSource={inputLevelSource}
+              prosodyEmotionSource={prosodyEmotionSource}
               imageSrcOverride={useCustomPhotoPortrait ? liveAvatarConfig.imageUrl : undefined}
               blinkSrcOverride={useCustomPhotoPortrait ? null : undefined}
-              frameScaleOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameScale ?? 1.24) : undefined}
-              frameOriginYOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameOriginY ?? '42%') : undefined}
+              frameScaleOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameScale ?? 1.18) : undefined}
+              frameOriginYOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameOriginY ?? '44%') : undefined}
               onError={() => setImgFailed(true)}
             />
             {/* 干活看电脑帧：仅原伙伴启用；真人/自定义照片始终保持同一张脸的思考表情 */}
