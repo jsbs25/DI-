@@ -4,7 +4,7 @@
 // 活体动画（呼吸/蹦跳/走路摇晃/说话弹跳）在 CompanionAvatar 里，换装图在 companionLife 里懒加载。
 // 伙伴图片走静态文件（public/companions/*.png，prebuild 从 src/assets/companions/*.b64.txt 解码生成），
 // 不再以 base64 内嵌进主 JS 包（主包 17.5MB 的主要来源）；浏览器按需加载，PWA 运行时缓存。
-const png = (name: string) => `/companions/${name}.png?v=20261128c`; // 版本号破 CDN/浏览器长缓存，换形象时递增
+const png = (name: string) => `/companions/${name}.png?v=20261128d`; // 版本号破 CDN/浏览器长缓存，换形象时递增
 
 export interface CompanionEdition {
   id: 'xiaoxiao' | 'chengcheng' | 'member-girl' | 'member-panda';
