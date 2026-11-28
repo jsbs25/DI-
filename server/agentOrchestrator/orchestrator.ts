@@ -17,6 +17,7 @@
 */
 import { randomBytes} from 'node:crypto';
 import { runAgentTask, type AgentRunInput, type AgentRunResult} from '../ai/agentExecutor.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { extractJsonObjectFromText} from '../ai/unifiedAiCore.ts';
 import {
 applyClaimCheck,
@@ -35,9 +36,9 @@ listOrchRoles,
 type OrchRoleId,
 } from './roles.ts';
 
-/** 开关：环境变量 ONE_AGENT_ORCHESTRATOR==='1' 才启用（默认关） */
+/** 开关：走集中开关表（默认开，env '0' 可关回滚） */
 export function isAgentOrchestratorEnabled(): boolean {
-return process.env.ONE_AGENT_ORCHESTRATOR === '1';
+return isOneAiSwitchOn('ONE_AGENT_ORCHESTRATOR');
 }
 
 export const ORCH_DEFAULT_MAX_SUBTASKS = 6;

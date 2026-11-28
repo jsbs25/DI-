@@ -90,7 +90,7 @@ async function main(): Promise<void> {
 
     console.log('— 后端探测诚实降级（沙箱无 Docker）—');
     delete process.env.ONE_AGENT_WORKSPACE_BACKEND;
-    check(workspaceBackend() === 'process', '未设后端开关 → process');
+    check(workspaceBackend() === 'process', '未设后端开关 → 默认优先容器、无 Docker 回退 process');
     process.env.ONE_AGENT_WORKSPACE_BACKEND = 'container';
     const status = detectContainerBackend(true);
     check(status.available === false, '无 Docker/镜像 → available:false（如实）');
@@ -131,7 +131,8 @@ async function main(): Promise<void> {
       'seccomp 白名单不含 mount/内核模块/bpf 等危险调用');
 
     console.log('— Playwright 真浏览器诚实降级 —');
-    delete process.env.ONE_AGENT_BROWSER_PLAYWRIGHT;
+    // 开关默认已开，关状态用显式 env=0 模拟
+    process.env.ONE_AGENT_BROWSER_PLAYWRIGHT = '0';
     const capOff = await detectPlaywright();
     check(capOff.available === false, '开关关 → available:false');
     process.env.ONE_AGENT_BROWSER_PLAYWRIGHT = '1';
@@ -140,7 +141,7 @@ async function main(): Promise<void> {
     check(capOn.reason.length > 0, '不可用原因有中文说明');
     const act = await runPlaywrightActions('00001', [{ type: 'goto', url: 'https://example.com' }]);
     check(act.ok === false && Boolean(act.reason), '不可用时动作诚实失败（不谎报完成）');
-    delete process.env.ONE_AGENT_BROWSER_PLAYWRIGHT;
+    process.env.ONE_AGENT_BROWSER_PLAYWRIGHT = '0';
 
     console.log('— 安全边界：路径逃逸被拒 —');
     ensureWorkspace('00001');

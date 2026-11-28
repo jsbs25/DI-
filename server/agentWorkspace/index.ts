@@ -26,6 +26,7 @@ import {
   type WorkspaceEntry,
 } from './workspaceService.ts';
 import { runCommand, type RunCommandResult } from './commandRunner.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 export {
   WorkspaceError,
@@ -69,14 +70,14 @@ export type { ContainerBackendStatus, ContainerRunOutcome } from './containerRun
 export { registerAgentWorkspaceRoutes } from './routes.ts';
 export type { AgentWorkspaceRouteDeps } from './routes.ts';
 
-/** 工作区文件服务开关 */
+/** 工作区文件服务开关（走集中开关表，默认开） */
 export function isWorkspaceEnabled(): boolean {
-  return process.env.ONE_AGENT_WORKSPACE === '1';
+  return isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
 }
 
 /** 命令执行开关（需与工作区开关同时打开） */
 export function isWorkspaceExecEnabled(): boolean {
-  return isWorkspaceEnabled() && process.env.ONE_AGENT_WORKSPACE_EXEC === '1';
+  return isWorkspaceEnabled() && isOneAiSwitchOn('ONE_AGENT_WORKSPACE_EXEC');
 }
 
 export type WorkspaceToolResult<T> =

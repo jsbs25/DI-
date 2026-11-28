@@ -7,10 +7,11 @@
  * - sanitizeToolResultForModel：提示注入防护纯函数，把工具/网页返回内容
  *   标记为不可信数据、剥离指令注入句式、截断超长。
  *
- * 开关 ONE_AGENT_SENTINEL==='1' 启用路由与守卫接入；守卫函数本身是纯函数可测，
- * 开关关时协调人侧不调用即可（本模块不自行拦截现有链路）。
+ * 开关 ONE_AGENT_SENTINEL（集中开关表，默认开）启用路由与守卫接入；
+ * 守卫函数本身是纯函数可测，开关关时协调人侧不调用即可（本模块不自行拦截现有链路）。
  */
 import type { ToolDef } from '../ai/toolRegistry.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { getSecurityFlag, setSecurityFlag } from './db.ts';
 import { recordAudit } from './audit.ts';
 import { checkPermission, type PermissionTier } from './permissions.ts';
@@ -18,7 +19,7 @@ import { checkPermission, type PermissionTier } from './permissions.ts';
 export const EMERGENCY_STOP_FLAG_KEY = 'emergency_stop';
 
 export function isSentinelEnabled(): boolean {
-  return process.env.ONE_AGENT_SENTINEL === '1';
+  return isOneAiSwitchOn('ONE_AGENT_SENTINEL');
 }
 
 /** 紧急停止是否开启：环境变量或 DB flag 任一为开即停 */

@@ -16,6 +16,7 @@
  */
 
 import express, { type Express, type Request, type Response } from 'express';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import {
   WorkspaceError,
   deleteFile,
@@ -34,11 +35,11 @@ export interface AgentWorkspaceRouteDeps {
 }
 
 function isWorkspaceEnabled(): boolean {
-  return process.env.ONE_AGENT_WORKSPACE === '1';
+  return isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
 }
 
 function isExecEnabled(): boolean {
-  return process.env.ONE_AGENT_WORKSPACE_EXEC === '1';
+  return isOneAiSwitchOn('ONE_AGENT_WORKSPACE_EXEC');
 }
 
 function statusForError(err: WorkspaceError): number {

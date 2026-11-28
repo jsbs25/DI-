@@ -10,10 +10,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
-/** 运行时开关：只有环境变量 ONE_AGENT_RUNTIME === '1' 才启用。每次调用实时读，便于测试切换。 */
+/** 运行时开关：走集中开关表（默认开，env '0' 可关回滚）。每次调用实时读，便于测试切换。 */
 export function isRuntimeEnabled(): boolean {
-  return process.env.ONE_AGENT_RUNTIME === '1';
+  return isOneAiSwitchOn('ONE_AGENT_RUNTIME');
 }
 
 export type RuntimeTaskKind = 'chat_task' | 'orchestrated' | 'browser' | 'dev' | 'maintenance' | 'custom';

@@ -89,7 +89,8 @@ sentinel.setEmergencyStop(false, 'wiring-test');
 }
 
 // 5) 哨兵关 + 紧急停止开 → 照常执行（零行为变化）
-delete process.env.ONE_AGENT_SENTINEL;
+// 开关默认已开，关状态用显式 env=0 模拟
+process.env.ONE_AGENT_SENTINEL = '0';
 sentinel.setEmergencyStop(true, 'wiring-test');
 {
   const r = await executeVoiceServerTool('check_partner_activity', {}, { ...baseCtx });
@@ -107,7 +108,7 @@ process.env.ONE_AGENT_SENTINEL = '1';
   const r = await executeVoiceServerTool('control_music_player', {}, { ...baseCtx });
   check('哨兵开：客户端工具仍返回 null 走下发', r === null);
 }
-delete process.env.ONE_AGENT_SENTINEL;
+process.env.ONE_AGENT_SENTINEL = '0';
 
 console.log(`\n结果：${total - failures}/${total} 通过`);
 if (failures > 0) process.exit(1);
