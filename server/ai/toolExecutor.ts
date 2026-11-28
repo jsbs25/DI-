@@ -753,14 +753,14 @@ const handlers: Record<string, VoiceToolHandler> = {
       }
       const entry = store.setCompanionAvatar(ctx.uid, savedName);
       const downloadUrl = workspaceDownloadUrl(ctx, savedName);
-      ctx.sendToClient({ type: 'tool_activity', activity: 'create_file', status: 'done', fileName: savedName, downloadUrl });
+      ctx.sendToClient({ type: 'tool_activity', activity: 'set_companion_avatar', status: 'done', fileName: savedName, downloadUrl });
       return {
         ok: true,
         fileName: savedName,
         downloadUrl,
         savedAt: entry?.updatedAt || '',
-        note: '新形象图已生成并存档。页面显示还没接入新形象存档，伙伴暂时仍用原来的动画帧图；接入后会换上这张图。',
-        summary: `伙伴新形象已生成并存档：${savedName}（页面显示接入后换上，暂时仍用原形象）。`,
+        note: '新形象图已生成并下发到页面，页面会校准五官后立即换上。告诉用户新形象正在换上即可，不要描述你没看到的样子。',
+        summary: `伙伴新形象已生成并下发页面换上：${savedName}。`,
       };
     } catch (err: any) {
       return { ok: false, error: String(err?.message || '新形象没能生成。') };

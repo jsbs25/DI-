@@ -8202,7 +8202,8 @@ app.get('/api/browser/youtube-search', async (req, res) => {
 
 // 小浏览器多平台视频搜索（用户定版 2026-11-28：AI 中心聊天小框不只 YouTube，
 // 看视频可弹 B站，刷短视频走 Shorts/B站）：统一返回官方嵌入可播的条目，
-// platform=auto 时中文查询 B站优先、其余 YouTube 优先；只走官方嵌入，不接聚合源。
+// platform=auto 时按实时情况选（用户定版 2026-11-28）：两边结果按相关性统一
+// 打分排序，不再按中文占比一律 B站优先；只走官方嵌入，不接聚合源。
 const parseVideoDurationSeconds = (text: string): number => {
   const parts = String(text || '').trim().split(':').map((p) => Number(p));
   if (!parts.length || parts.some((n) => !Number.isFinite(n))) return Number.MAX_SAFE_INTEGER;
@@ -8273,9 +8274,9 @@ app.get('/api/browser/video-search', async (req, res) => {
   if (!q) return res.json({ success: true, videos: [] });
   const platformRaw = typeof req.query.platform === 'string' ? req.query.platform.toLowerCase() : 'auto';
   const shorts = req.query.shorts === '1';
-  const cjkCount = (q.match(/[\u4e00-\u9fff]/g) || []).length;
-  const preferBilibili =
-    platformRaw === 'bilibili' || (platformRaw !== 'youtube' && cjkCount >= Math.max(2, q.length / 3));
+  // 用户明说平台就按说的来；没说（auto）按实时情况选，不再按中文占比一律 B站优先。
+  const explicitPlatform: 'youtube' | 'bilibili' | null =
+    platformRaw === 'youtube' || platformRaw === 'bilibili' ? platformRaw : null;
   type BrowserVideoItem = {
     platform: 'youtube' | 'bilibili';
     id: string;
@@ -8284,62 +8285,128 @@ app.get('/api/browser/video-search', async (req, res) => {
     duration: string;
     channel: string;
     embedUrl: string;
+    // 竖屏提示（标题带 shorts 等信号时标 true；客户端还会量封面比例兜底）
+    vertical?: boolean;
   };
-  const ytItems: BrowserVideoItem[] = [];
-  const biliItems: BrowserVideoItem[] = [];
-  const jobs: Array<Promise<void>> = [];
-  if (platformRaw !== 'bilibili') {
-    jobs.push(
-      (async () => {
-        try {
-          const found = await searchYouTubeVideosForBrowser(shorts ? `${q} shorts` : q);
-          for (const v of found) {
-            ytItems.push({
-              platform: 'youtube',
-              id: v.id,
-              title: v.title,
-              thumb: v.thumb,
-              duration: v.duration,
-              channel: v.channel,
-              embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`,
-            });
-          }
-        } catch {}
-      })()
-    );
+  const titleLooksVertical = (title: string): boolean => /#shorts|#ytshort|竖屏/i.test(title);
+  const fetchYouTubeItems = async (): Promise<BrowserVideoItem[]> => {
+    try {
+      const found = await searchYouTubeVideosForBrowser(shorts ? `${q} shorts` : q);
+      return found.map((v) => ({
+        platform: 'youtube' as const,
+        id: v.id,
+        title: v.title,
+        thumb: v.thumb,
+        duration: v.duration,
+        channel: v.channel,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1`,
+        ...(titleLooksVertical(v.title) ? { vertical: true } : {}),
+      }));
+    } catch {
+      return [];
+    }
+  };
+  const fetchBilibiliItems = async (): Promise<BrowserVideoItem[]> => {
+    try {
+      const found = await searchBilibiliVideos(q, 16);
+      const items: BrowserVideoItem[] = [];
+      for (const b of found) {
+        if (!b.bvid) continue;
+        items.push({
+          platform: 'bilibili',
+          id: b.bvid,
+          title: b.title || '视频',
+          thumb: b.pic || '',
+          duration: b.duration || '',
+          channel: b.author || '',
+          embedUrl: buildBilibiliEmbedUrl(b.bvid, true),
+          ...(titleLooksVertical(b.title || '') ? { vertical: true } : {}),
+        });
+      }
+      return items;
+    } catch {
+      return [];
+    }
+  };
+  let ytItems: BrowserVideoItem[] = [];
+  let biliItems: BrowserVideoItem[] = [];
+  if (explicitPlatform === 'youtube') {
+    ytItems = await fetchYouTubeItems();
+    if (ytItems.length === 0) biliItems = await fetchBilibiliItems();
+  } else if (explicitPlatform === 'bilibili') {
+    biliItems = await fetchBilibiliItems();
+    if (biliItems.length === 0) ytItems = await fetchYouTubeItems();
+  } else {
+    [ytItems, biliItems] = await Promise.all([fetchYouTubeItems(), fetchBilibiliItems()]);
   }
-  if (platformRaw !== 'youtube') {
-    jobs.push(
-      (async () => {
-        try {
-          const found = await searchBilibiliVideos(q, 16);
-          for (const b of found) {
-            if (!b.bvid) continue;
-            biliItems.push({
-              platform: 'bilibili',
-              id: b.bvid,
-              title: b.title || '视频',
-              thumb: b.pic || '',
-              duration: b.duration || '',
-              channel: b.author || '',
-              embedUrl: buildBilibiliEmbedUrl(b.bvid, true),
-            });
-          }
-        } catch {}
-      })()
-    );
-  }
-  await Promise.all(jobs);
-  let videos = preferBilibili ? [...biliItems, ...ytItems] : [...ytItems, ...biliItems];
+  // 按实时情况选（用户定版 2026-11-28）：两边结果统一按相关性打分，
+  // 第一个播的就是最对题的；平台先验只做小幅 tie-break（中文影视 B站、
+  // 外文查询 YouTube），不再按中文占比一律 B站优先。
+  const tokenizeForVideoRank = (s: string): string[] => {
+    const lower = String(s || '').toLowerCase();
+    const tokens = new Set<string>();
+    for (const m of lower.matchAll(/[a-z0-9]{2,}|[\u0600-\u06FF]{2,}/g)) tokens.add(m[0]);
+    for (const m of lower.matchAll(/[\u4e00-\u9fff]+/g)) {
+      const run = m[0];
+      if (run.length === 1) tokens.add(run);
+      for (let i = 0; i < run.length - 1; i += 1) tokens.add(run.slice(i, i + 2));
+    }
+    return [...tokens];
+  };
+  const queryTokens = tokenizeForVideoRank(q);
+  const queryCompact = q.toLowerCase().replace(/\s+/g, '');
+  const chineseDramaLike = /(电影|电视剧|剧集|综艺|国漫|国产|华语|古装剧|偶像剧)/.test(q);
+  const foreignScriptLike =
+    /[a-zA-Z\u0600-\u06FF]/.test(q) && (q.match(/[\u4e00-\u9fff]/g) || []).length === 0;
+  const scoreVideoItem = (item: BrowserVideoItem, rank: number): number => {
+    let score = Math.max(0, 12 - rank);
+    const titleCompact = item.title.toLowerCase().replace(/\s+/g, '');
+    if (queryCompact && titleCompact.includes(queryCompact)) score += 50;
+    if (queryTokens.length > 0) {
+      const titleTokens = new Set(tokenizeForVideoRank(item.title));
+      const channelTokens = new Set(tokenizeForVideoRank(item.channel));
+      const titleHits = queryTokens.filter((t) => titleTokens.has(t)).length;
+      const channelHits = queryTokens.filter((t) => channelTokens.has(t)).length;
+      score += (titleHits / queryTokens.length) * 40;
+      score += (channelHits / queryTokens.length) * 10;
+    }
+    if (/4k|2160|1080|高清|\bhd\b/i.test(item.title)) score += 4;
+    if (/官方|official/i.test(`${item.channel} ${item.title}`)) score += 5;
+    const dur = parseVideoDurationSeconds(item.duration);
+    if (shorts) {
+      if (dur <= 70) score += 14;
+      else if (dur <= 180) score += 8;
+      else if (dur > 600 && dur !== Number.MAX_SAFE_INTEGER) score -= 8;
+    } else if (dur > 0 && dur < 25) {
+      score -= 6;
+    }
+    if (
+      !/(解说|剪辑|预告|片段|reaction)/i.test(q) &&
+      /(解说|剪辑|预告|片段|reaction)/i.test(item.title)
+    ) {
+      score -= 5;
+    }
+    if (chineseDramaLike && item.platform === 'bilibili') score += 6;
+    if (foreignScriptLike && item.platform === 'youtube') score += 6;
+    return score;
+  };
+  const ranked = [
+    ...ytItems.map((v, i) => ({ v, rank: i, score: scoreVideoItem(v, i) })),
+    ...biliItems.map((v, i) => ({ v, rank: i, score: scoreVideoItem(v, i) })),
+  ].sort((a, b) => b.score - a.score || a.rank - b.rank);
   if (shorts) {
-    // 刷短视频：短的排前面（能解析出时长的按时长升序，无时长的保持原序靠后）
-    videos = [...videos].sort(
-      (a, b) => parseVideoDurationSeconds(a.duration) - parseVideoDurationSeconds(b.duration)
+    // 刷短视频：短的排前面，同为短视频时相关性高的在前
+    ranked.sort(
+      (a, b) =>
+        parseVideoDurationSeconds(a.v.duration) - parseVideoDurationSeconds(b.v.duration) ||
+        b.score - a.score
     );
   }
+  const videos = ranked.map((r) => r.v);
   return res.json({
     success: videos.length > 0,
     videos: videos.slice(0, 24),
+    pickedPlatform: videos[0]?.platform || null,
     ...(videos.length === 0 ? { error: '没搜到，换个词试试' } : {}),
   });
 });

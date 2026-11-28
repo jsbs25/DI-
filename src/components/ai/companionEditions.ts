@@ -7,7 +7,10 @@ import { useEffect, useState } from 'react';
 // 三形态（用户 2026-11-28 20:14 定版）：①日常形态=去电脑版正面图（fixed-*-nolaptop），没电脑、萌萌地面对用户；
 // ②干活形态=侧身看电脑图（fixed-*-laptop），只在真查资料/打开网页/工具执行时出现，干完立刻切回日常；
 // ③安静形态=用户看视频时 AI 不主动说话（服务端 aiLiveWs 的 watchingVideo 逻辑，不在此文件）。
-const png = (name: string) => `/companions/${name}.png?v=20261128e`; // 版本号破 CDN/浏览器长缓存，新形象立即生效
+// 三形态（用户 2026-11-28 20:14 定版）：①日常形态=去电脑版正面图（fixed-*-nolaptop），没电脑、萌萌地面对用户；
+// ②干活形态=侧身看电脑图（fixed-*-laptop），只在真查资料/打开网页/工具执行时出现，干完立刻切回日常；
+// ③安静形态=用户看视频时 AI 不主动说话（服务端 aiLiveWs 的 watchingVideo 逻辑，不在此文件）。
+const png = (name: string) => `/companions/${name}.png?v=20261128f`; // 版本号破 CDN/浏览器长缓存，新形象立即生效
 
 export type CompanionGender = 'girl' | 'boy';
 export type MemberCompanionGender = CompanionGender;
