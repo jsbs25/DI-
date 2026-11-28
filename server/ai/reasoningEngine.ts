@@ -54,6 +54,8 @@ return 90_000;
 
 /** 里程碑⑤ 新增工具名（仅 ONE_AI_TEACHER_DISTILL 开启时出现在文字侧清单，默认关） */
 export const TEACHER_DISTILL_TOOL_NAMES: string[] = ['github_read', 'workspace_files', 'memory_search'];
+// VPS 远程容器工具（随 ONE_AGENT_WORKSPACE 开关出现，默认开）
+export const VPS_TOOL_NAMES: string[] = ['vps_net_diag', 'vps_browser_act'];
 
 /** 工具中心补齐工具名（仅 ONE_AI_TOOLBOX 开启时出现在文字侧清单，默认关） */
 export const TOOLBOX_TOOL_NAMES: string[] = ['generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file'];
@@ -83,6 +85,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'set_companion_avatar',
 'set_reminder',
 'download_file',
+// VPS 远程容器工具（ONE_AGENT_WORKSPACE 开关控制，listTextAgentTools 按开关过滤）
+...VPS_TOOL_NAMES,
 // ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制，listTextAgentTools 按开关过滤）
 ...LIBRARY_INTEL_TOOL_NAMES,
 // ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制，listTextAgentTools 按开关过滤）
@@ -114,6 +118,8 @@ const toolboxOn = isToolboxEnabled();
 const libraryIntelOn = isLibraryIntelEnabled();
 // ONE LANGUAGE INTELLIGENCE：语言工具随 ONE_LANGUAGE_INTEL 开关出现（关时清单与改动前一致）
 const languageIntelOn = isLanguageIntelEnabled();
+// VPS 远程容器工具：随 ONE_AGENT_WORKSPACE 开关出现（默认开）
+const vpsOn = isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
 // 编排器角色工具子集（代码级硬过滤）：allowedTools 为数组时只保留名单内工具
 // （空数组 = 不给任何工具）；undefined/null = 不限制（与改动前一致）。
 const allowSet = Array.isArray(allowedTools) ? new Set(allowedTools) : null;
@@ -124,6 +130,7 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => toolboxOn || !TOOLBOX_TOOL_NAMES.includes(d.name))
 .filter((d) => libraryIntelOn || !(LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
 .filter((d) => languageIntelOn || !(LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
+.filter((d) => vpsOn || !VPS_TOOL_NAMES.includes(d.name))
 .filter((d) => !allowSet || allowSet.has(d.name));
 }
 

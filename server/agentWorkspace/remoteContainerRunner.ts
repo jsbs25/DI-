@@ -232,3 +232,79 @@ export async function remoteBrowserScreenshot(url: string, timeoutMs = 30_000): 
 export async function remoteBrowserRenderHtml(url: string, timeoutMs = 30_000): Promise<RemoteBrowserResult> {
   return remoteBrowserCall('/browser/snapshot', url, timeoutMs);
 }
+
+/* ---------------- 远程网络诊断 + 真浏览器自主操作（六条验收标准补齐） ---------------- */
+
+export type RemoteNetDiagResult =
+  | { ok: true; diag: Record<string, unknown> }
+  | { ok: false; reason: string };
+
+/** 容器内网络诊断：DNS 解析/TLS 证书与握手/TCP 连通/HTTP/出口 IP（固定脚本） */
+export async function remoteNetDiag(host: string, url?: string, timeoutMs = 45_000): Promise<RemoteNetDiagResult> {
+  const cfg = remoteContainerConfig();
+  if (!cfg.configured) return { ok: false, reason: 'VPS 容器服务未配置，网络诊断不可用。' };
+  try {
+    const { status, json } = await vpsFetch('/netdiag', { method: 'POST', body: { host, url: url || '', timeoutMs } }, timeoutMs + 20_000);
+    if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），网络诊断不可用。' };
+    if (status !== 200 || !json?.ok) {
+      return { ok: false, reason: typeof json?.error === 'string' && json.error ? json.error : `VPS 网络诊断失败（HTTP ${status}）。` };
+    }
+    return { ok: true, diag: (json.diag && typeof json.diag === 'object' ? json.diag : {}) as Record<string, unknown> };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, reason: `VPS 未连通（连接失败：${msg.slice(0, 120)}），网络诊断不可用。` };
+  }
+}
+
+export interface RemoteBrowserAction {
+  type: 'click' | 'fill' | 'type' | 'press' | 'waitFor' | 'waitMs' | 'extractText' | 'screenshot' | 'download';
+  selector?: string;
+  value?: string;
+  text?: string;
+  key?: string;
+  ms?: number;
+}
+
+export type RemoteBrowserActResult =
+  | {
+      ok: true;
+      title?: string;
+      finalUrl?: string;
+      results: Array<Record<string, unknown>>;
+      imageBase64?: string;
+      screenshotNote?: string;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * 远程真浏览器自主操作：点击/填写/按键/提取文本/下载/截图。
+ * 每用户独立持久 profile（存在该用户自己的工作区卷里），互不可见。
+ * 下载文件落在该用户卷的 downloads/ 目录，后续容器命令可读。
+ */
+export async function remoteBrowserAct(
+  userId: string,
+  url: string,
+  actions: RemoteBrowserAction[],
+  timeoutMs = 60_000,
+): Promise<RemoteBrowserActResult> {
+  const cfg = remoteContainerConfig();
+  if (!cfg.configured) return { ok: false, reason: 'VPS 容器服务未配置，真浏览器操作不可用。' };
+  try {
+    const { status, json } = await vpsFetch('/browser/act', { method: 'POST', body: { userId, url, actions, timeoutMs } }, timeoutMs + 20_000);
+    if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），真浏览器操作不可用。' };
+    if (status !== 200 || !json?.ok) {
+      return { ok: false, reason: typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器操作失败（HTTP ${status}）。` };
+    }
+    return {
+      ok: true,
+      title: typeof json.title === 'string' ? json.title : undefined,
+      finalUrl: typeof json.finalUrl === 'string' ? json.finalUrl : undefined,
+      results: Array.isArray(json.results) ? json.results : [],
+      imageBase64: typeof json.imageBase64 === 'string' ? json.imageBase64 : undefined,
+      screenshotNote: typeof json.screenshotNote === 'string' ? json.screenshotNote : undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, reason: `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器操作不可用。` };
+  }
+}
