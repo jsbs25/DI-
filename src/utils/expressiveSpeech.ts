@@ -7,6 +7,12 @@
  */
 
 import { getTutorSpeechPrefs } from '../components/learning/tutorPrefs.ts';
+import {
+  attachLipSyncToMediaElement,
+  CLOSED_LIP_SYNC_FRAME,
+  type LiveLipSyncFrame,
+  type WebAudioLipSyncAnalyzer,
+} from '../components/ai/webAudioLipSyncAnalyzer.ts';
 
 export type SpeechModule = 'language' | 'library' | 'floating' | 'general';
 export type SpeechEmotion =
@@ -36,10 +42,21 @@ const MAX_AUDIO_CACHE = 72;
 const audioUrlCache = new Map<string, string>();
 const inFlightTtsFetches = new Map<string, Promise<string | null>>();
 let activeAudioEl: HTMLAudioElement | null = null;
+let activeAudioLipSync: WebAudioLipSyncAnalyzer | null = null;
 let activeAbortController: AbortController | null = null;
 let activePlaySeq = 0;
 // 逐音口型（用户定版 2026-11-28）：记录正在读的文字与进度，头像按进度逐字对口型
 let activeSpeechText = '';
+
+/** Real-time Web Audio API lip-sync frame sampled directly from expressiveSpeech audio output */
+export function getExpressiveSpeechLipSyncFrame(): LiveLipSyncFrame {
+  const audio = activeAudioEl;
+  const playing = Boolean(audio && !audio.paused && !audio.ended);
+  if (activeAudioLipSync && playing) {
+    return activeAudioLipSync.sample(true);
+  }
+  return CLOSED_LIP_SYNC_FRAME;
+}
 
 /**
  * 当前 expressive 朗读的文字与进度；没在播返回 null。
@@ -279,6 +296,10 @@ export function stopExpressiveSpeech(): void {
     } catch {}
     activeAudioEl = null;
   }
+  if (activeAudioLipSync) {
+    activeAudioLipSync.reset();
+    activeAudioLipSync = null;
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -320,6 +341,7 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
       const audio = new Audio(url);
       audio.playbackRate = rate;
       activeAudioEl = audio;
+      activeAudioLipSync = attachLipSyncToMediaElement(audio);
       activeSpeechText = cleanText;
       let started = false;
       audio.onplay = () => {
@@ -329,16 +351,28 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
         }
       };
       audio.onended = () => {
-        if (activeAudioEl === audio) activeAudioEl = null;
+        if (activeAudioEl === audio) {
+          activeAudioEl = null;
+          activeAudioLipSync?.reset();
+          activeAudioLipSync = null;
+        }
         if (seq === activePlaySeq) opts.onEnd?.();
         resolve(true);
       };
       audio.onerror = () => {
-        if (activeAudioEl === audio) activeAudioEl = null;
+        if (activeAudioEl === audio) {
+          activeAudioEl = null;
+          activeAudioLipSync?.reset();
+          activeAudioLipSync = null;
+        }
         resolve(false);
       };
       audio.play().catch(() => {
-        if (activeAudioEl === audio) activeAudioEl = null;
+        if (activeAudioEl === audio) {
+          activeAudioEl = null;
+          activeAudioLipSync?.reset();
+          activeAudioLipSync = null;
+        }
         resolve(false);
       });
     });

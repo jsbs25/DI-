@@ -41,7 +41,7 @@ import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import { getCompanionEdition, getMemberCompanionEdition, resolveConsistentCompanionEdition, type MemberCompanionGender } from './companionEditions.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { LiveAvatarSwitcher } from './LiveAvatarSwitcher.tsx';
-import { createCompanionVisemeSource } from './visemeSource.ts';
+import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { activityLabel, getActivityPhrase, useCompanionLife } from './companionLife.ts';
 import {
   collectLivePageContext,
@@ -624,7 +624,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioClientRef = useRef<AudioLiveClient | null>(null);
-  // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
+  // Web Audio API 实时音频流口型分析器（直接采样 24kHz PCM 实时语音与 TTS 音频总线）
+  const lipSyncSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionLipSyncSource>>) | null>(null);
+  if (!lipSyncSourceRef.current) {
+    lipSyncSourceRef.current = createCompanionLipSyncSource(() => audioClientRef.current?.getLipSyncFrame() ?? null);
+  }
+  // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判（供小头像回退层使用）
   const visemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
   if (!visemeSourceRef.current) {
     visemeSourceRef.current = createCompanionVisemeSource(() => audioClientRef.current?.getOutputFreqData() ?? null);
@@ -3234,7 +3239,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               >
                 {companionEdition ? (
                   roamPhase === 'in' ? (
-                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
+                    <CompanionAvatar edition={companionEdition} size={54} phase={cheerSpeaking ? 'speaking' : phase} srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
                   ) : (
                     <span aria-hidden="true" className="relative flex h-10 w-10 items-center justify-center">
                       <span className="h-2 w-2 rounded-full" style={{ background: companionEdition.theme.from }} />
@@ -3328,7 +3333,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           >
             <div className="flex items-start gap-2.5">
               <span className="mt-0.5 shrink-0 overflow-hidden rounded-full bg-white/70">
-                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : 'idle'} visemeSource={visemeSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
+                <CompanionAvatar edition={companionEdition} size={34} phase={cheerSpeaking ? 'speaking' : 'idle'} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
               </span>
               <div className="min-w-0 flex-1 text-left text-[13px] font-medium leading-snug">
                 {partnerNotice || cheerBubble}
@@ -3426,7 +3431,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                       title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     >
-                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
+                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} emotion={emotion} emotionIntensity={emotionIntensity} livePortrait />
                     </button>
                     <div className="absolute -right-1 bottom-1 z-20">
                       <LiveAvatarSwitcher isZh={isZh} companionName={companionEdition.name} />
@@ -3446,7 +3451,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                   >
-                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} visemeSource={visemeSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
+                    <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={46} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} emotion={emotion} emotionIntensity={emotionIntensity} />
                   </button>
                 )
               ) : (

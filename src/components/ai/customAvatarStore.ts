@@ -25,27 +25,27 @@ export interface LiveAvatarConfig {
 const STORAGE_KEY = 'eo-live-avatar-config:v1';
 const CHANGE_EVENT = 'eo-live-avatar-change';
 
-export const HUMAN_PRESET_IMAGE = '/human-live-preset.jpg';
+export const HUMAN_PRESET_IMAGE = '/human-live-preset.jpg?v=2';
 
 export const HUMAN_PRESET_FACE_RIG: CompanionFaceRig = {
-  headCx: 0.5,
-  headCy: 0.44,
-  headRx: 0.36,
-  headRy: 0.42,
-  neckY: 0.81,
-  leftEye: { cx: 0.395, cy: 0.403, rx: 0.045, ry: 0.022 },
-  rightEye: { cx: 0.608, cy: 0.403, rx: 0.045, ry: 0.022 },
-  browY: 0.355,
-  leftCheek: { cx: 0.35, cy: 0.52, r: 0.11 },
-  rightCheek: { cx: 0.65, cy: 0.52, r: 0.11 },
-  mouth: { cx: 0.5, cy: 0.606, rx: 0.075, ry: 0.022 },
-  chinY: 0.725,
+  headCx: 0.503,
+  headCy: 0.425,
+  headRx: 0.258,
+  headRy: 0.34,
+  neckY: 0.695,
+  leftEye: { cx: 0.404, cy: 0.384, rx: 0.046, ry: 0.024 },
+  rightEye: { cx: 0.598, cy: 0.384, rx: 0.046, ry: 0.024 },
+  browY: 0.323,
+  leftCheek: { cx: 0.376, cy: 0.478, r: 0.082 },
+  rightCheek: { cx: 0.628, cy: 0.478, r: 0.082 },
+  mouth: { cx: 0.501, cy: 0.532, rx: 0.078, ry: 0.024 },
+  chinY: 0.635,
   mouthStyle: 'photo',
   lipLineColor: '#8d4c4c',
   upperLipColor: '#cf7d7a',
   cavityColor: '#5c232b',
   tongueColor: '#cc6e78',
-  blushColor: 'rgba(236, 114, 126, 0.28)',
+  blushColor: 'rgba(236, 114, 126, 0.26)',
 };
 
 export const DEFAULT_CUSTOM_PHOTO_FACE_RIG: CompanionFaceRig = {
@@ -57,8 +57,8 @@ const DEFAULT_CONFIG: LiveAvatarConfig = {
   imageUrl: HUMAN_PRESET_IMAGE,
   label: '真人伴侣',
   faceRig: HUMAN_PRESET_FACE_RIG,
-  frameScale: 1.07,
-  frameOriginY: '44%',
+  frameScale: 1.24,
+  frameOriginY: '42%',
   expressionOverride: 'auto',
 };
 

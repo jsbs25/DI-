@@ -21,7 +21,7 @@ import {
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
-import { createCompanionVisemeSource } from './visemeSource.ts';
+import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { CoupleChatPanel } from './CoupleChatPanel.tsx';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
@@ -451,6 +451,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const liveMutedRef = useRef(false);
   const liveWsRef = useRef<WebSocket | null>(null);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
+  // Web Audio API 实时音频流口型分析器
+  const hubLipSyncSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionLipSyncSource>>) | null>(null);
+  if (!hubLipSyncSourceRef.current) {
+    hubLipSyncSourceRef.current = createCompanionLipSyncSource(() => liveAudioRef.current?.getLipSyncFrame() ?? null);
+  }
   // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
   const hubVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
   if (!hubVisemeSourceRef.current) {
@@ -2628,6 +2633,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
                     mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
                     visemeSource={hubVisemeSourceRef.current}
+                    lipSyncSource={hubLipSyncSourceRef.current}
                     inputLevelSource={() => liveAudioRef.current?.getEnergies().input ?? 0}
                     emotion={hubLiveEmotion.emotion}
                     emotionIntensity={hubLiveEmotion.intensity}

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { CompanionEdition, CompanionFaceRig } from './companionEditions.ts';
 import { createSyntheticLevelSource, levelToOpenness, smoothOpenness } from './mouthMotion.ts';
 import { levelMouthParams, visemeMouthParams, type MouthParams, type VisemeState } from './visemeMotion.ts';
+import type { LiveLipSyncFrame } from './webAudioLipSyncAnalyzer.ts';
 
 export type PortraitEmotion =
   | 'calm'
@@ -29,6 +30,7 @@ interface LivePortraitCanvasProps {
   mouthLevel?: number;
   mouthLevelSource?: () => number;
   visemeSource?: () => VisemeState | null;
+  lipSyncSource?: () => LiveLipSyncFrame | null;
   inputLevelSource?: () => number;
   imageSrcOverride?: string;
   blinkSrcOverride?: string | null;
@@ -386,6 +388,7 @@ interface DeformState {
   mouthOpen: number;   // 0..1
   mouthWidth: number;  // 0.55..1.35
   mouthPucker: number; // 0..1
+  jawDrop: number;     // 0..1
 }
 
 /**
@@ -513,18 +516,30 @@ function deformNormalizedPoint(
         }
       }
 
-      // Phoneme width modulation (round o/u pinches inward, flat i/e stretches wide)
+      // Phoneme width & lip-rounding deformation on real mouth corners
       const widthDelta = st.mouthWidth - 1.0;
       if (Math.abs(widthDelta) > 0.015) {
-        x += (u - rig.mouth.cx) * widthDelta * 0.14 * mouthAreaW;
+        x += (u - rig.mouth.cx) * widthDelta * (rig.mouthStyle === 'photo' ? 0.22 : 0.16) * mouthAreaW;
+      }
+      if (st.mouthPucker > 0.02) {
+        x -= (u - rig.mouth.cx) * st.mouthPucker * 0.20 * mouthAreaW;
+      }
+      // Subtle upper-lip lift on wide vowels so speech looks truly articulated
+      if (st.mouthOpen > 0.02 && v <= rig.mouth.cy + 0.004 && v >= rig.mouth.cy - 0.045) {
+        const upW = Math.exp(-(dxM * dxM * 1.4 + ((v - (rig.mouth.cy - 0.012)) / 0.026) ** 2));
+        y -= st.mouthOpen * (rig.mouthStyle === 'photo' ? 0.009 : 0.006) * upW;
       }
     }
 
-    // Real-time Jaw & Chin Drop coupled smoothly to speech openness
-    if (st.mouthOpen > 0.01 && v > rig.mouth.cy - 0.006) {
-      const dyJaw = (v - (rig.mouth.cy + 0.035)) / Math.max(0.04, (rig.chinY - rig.mouth.cy) * 1.2);
-      const jawW = Math.exp(-(dxM * dxM * 1.05 + dyJaw * dyJaw * 1.25));
-      y += st.mouthOpen * (rig.mouthStyle === 'photo' ? 0.024 : 0.017) * jawW;
+    // Real-time Split-Lip Lower Jaw & Chin Drop coupled strongly to Web Audio speech envelope
+    const jawAmt = Math.max(st.jawDrop, st.mouthOpen);
+    if (jawAmt > 0.01 && v > rig.mouth.cy - 0.004) {
+      const lipSepMask = smoothstep(rig.mouth.cy - 0.003, rig.mouth.cy + 0.018, v);
+      const jawSpan = Math.max(0.055, (rig.chinY - rig.mouth.cy) * 1.35);
+      const dyJaw = (v - (rig.mouth.cy + jawSpan * 0.42)) / jawSpan;
+      const dxJaw = (u - rig.mouth.cx) / Math.max(0.08, rig.headRx * 0.92);
+      const jawW = Math.exp(-(dxJaw * dxJaw * 1.15 + dyJaw * dyJaw * 0.95)) * lipSepMask;
+      y += jawAmt * (rig.mouthStyle === 'photo' ? 0.056 : 0.030) * jawW;
     }
   }
 
@@ -587,8 +602,8 @@ function drawTexturedTriangle(
 
 /**
  * Photorealistic real-time articulated mouth synthesis for real human photographs (`mouthStyle === 'photo'`).
- * Zero cartoon outlines — uses soft feathered natural inner cavity, subtle shaded upper teeth,
- * and photo-sampled natural lip shading + delicate lower-lip sheen so speech looks genuinely lifelike!
+ * Scales opening anatomically off lip width (`mouth.rx`), hides the static closed-lip seam smoothly,
+ * renders deep realistic oral cavity + upper teeth (formant-driven) + warm tongue + moving photo-sampled lips.
  */
 function drawPhotorealisticMouth(
   ctx: CanvasRenderingContext2D,
@@ -601,6 +616,7 @@ function drawPhotorealisticMouth(
   open: number,
   widthMul: number,
   pucker: number,
+  teethWeight: number,
   smile: number,
   pout: number,
 ) {
@@ -611,21 +627,21 @@ function drawPhotorealisticMouth(
   ctx.rotate(rollRad);
 
   const baseHalfW = rig.mouth.rx * unitScale;
-  const baseHalfH = rig.mouth.ry * unitScale;
-  const { lip } = colors;
+  // Anatomical vertical reference scaled from mouth width so mouth opening is unmistakably visible at EVERY avatar size!
+  const refOpenUnit = Math.max(rig.mouth.ry * unitScale * 1.45, baseHalfW * 0.52);
+  const { skin, lip } = colors;
 
-  // Subtle cute pout sheen & gentle lower-lip shadow when 撒娇 even with closed lips
-  if (pout > 0.15 && open < 0.08) {
-    const poutAlpha = clamp((pout - 0.15) * 0.65, 0, 0.5) * (1 - open * 8);
+  // Subtle cute pout sheen & gentle lower-lip plump when 撒娇 with closed lips
+  if (pout > 0.15 && open < 0.06) {
+    const poutAlpha = clamp((pout - 0.15) * 0.65, 0, 0.5) * (1 - open * 12);
     ctx.save();
     ctx.globalAlpha = poutAlpha;
-    // Soft glossy highlight on plumped lower lip
-    const sheenGrad = ctx.createRadialGradient(0, baseHalfH * 0.35, 0.5, 0, baseHalfH * 0.35, baseHalfW * 0.52);
+    const sheenGrad = ctx.createRadialGradient(0, refOpenUnit * 0.18, 0.5, 0, refOpenUnit * 0.18, baseHalfW * 0.52);
     sheenGrad.addColorStop(0, 'rgba(255, 240, 238, 0.55)');
     sheenGrad.addColorStop(1, 'rgba(255, 240, 238, 0)');
     ctx.fillStyle = sheenGrad;
     ctx.beginPath();
-    ctx.ellipse(0, baseHalfH * 0.35, baseHalfW * 0.45, baseHalfH * 0.36, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, refOpenUnit * 0.18, baseHalfW * 0.45, refOpenUnit * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -635,85 +651,138 @@ function drawPhotorealisticMouth(
     return;
   }
 
-  const activeAlpha = clamp((open - 0.015) / 0.08, 0, 1);
-  const smileWide = 1 + Math.max(0, smile) * 0.12;
-  const puckerNarrow = 1 - clamp(pucker * 0.34 + pout * 0.16, 0, 0.46);
-  const hw = baseHalfW * clamp(widthMul * smileWide * puckerNarrow * 0.88, 0.42, 1.15);
+  const activeAlpha = clamp((open - 0.015) / 0.065, 0, 1);
+  const smileWide = 1 + Math.max(0, smile) * 0.11;
+  const puckerNarrow = 1 - clamp(pucker * 0.36 + pout * 0.14, 0, 0.46);
+  const hw = baseHalfW * clamp(widthMul * smileWide * puckerNarrow * 0.94, 0.46, 1.22);
 
-  const cornerY = -smile * baseHalfH * 0.44 + (pucker + pout * 0.5) * baseHalfH * 0.12;
-  const openPx = Math.pow(clamp(open, 0, 1), 0.86) * baseHalfH * 1.48;
-  const upperMidY = -openPx * (0.20 + pucker * 0.12);
-  const lowerMidY = openPx * (0.86 + pucker * 0.10);
-  const ctrlX = hw * (0.56 + pucker * 0.24);
+  // Vivid, unmistakable anatomical mouth opening height (reaches ~0.72 * baseHalfW on wide 'ah')
+  const openCurve = Math.pow(clamp(open, 0, 1), 0.78);
+  const openPx = openCurve * refOpenUnit * 1.42;
+  const cornerY = -smile * refOpenUnit * 0.16 + (pucker + pout * 0.4) * refOpenUnit * 0.08;
+  const upperMidY = -openPx * (0.24 + pucker * 0.10);
+  const lowerMidY = openPx * (0.88 + pucker * 0.08);
+  const apertureH = Math.max(1.5, lowerMidY - upperMidY);
+  const lipThickUpper = Math.max(1.4, baseHalfW * 0.16);
+  const lipThickLower = Math.max(1.8, baseHalfW * 0.22);
 
+  // Cupid's-bow upper lip contour & smooth natural lower lip contour
+  const ctrlX = hw * (0.52 + pucker * 0.24);
   const traceInnerAperture = () => {
     ctx.beginPath();
     ctx.moveTo(-hw, cornerY);
-    ctx.bezierCurveTo(-ctrlX, upperMidY, ctrlX, upperMidY, hw, cornerY);
+    ctx.bezierCurveTo(-ctrlX * 0.88, upperMidY - lipThickUpper * 0.08, -hw * 0.22, upperMidY, 0, upperMidY + openPx * 0.04);
+    ctx.bezierCurveTo(hw * 0.22, upperMidY, ctrlX * 0.88, upperMidY - lipThickUpper * 0.08, hw, cornerY);
     ctx.bezierCurveTo(ctrlX * 0.94, lowerMidY, -ctrlX * 0.94, lowerMidY, -hw, cornerY);
     ctx.closePath();
   };
 
-  // 1. Soft feathered outer lip contour halo (blends seamlessly into photo's real lips)
+  // 1. Soft skin-feathered veil around moving lips so the photo's static closed mouth seam never ghosts inside the aperture
   ctx.save();
-  ctx.globalAlpha = activeAlpha * 0.62;
-  const outerLipGrad = ctx.createRadialGradient(
-    0,
-    (upperMidY + lowerMidY) * 0.55,
-    Math.max(1, openPx * 0.25),
-    0,
-    (upperMidY + lowerMidY) * 0.55,
-    Math.max(hw * 1.12, lowerMidY + baseHalfH * 0.95),
-  );
-  outerLipGrad.addColorStop(0, `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0.85)`);
-  outerLipGrad.addColorStop(0.65, `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0.48)`);
-  outerLipGrad.addColorStop(1, `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0)`);
-  ctx.fillStyle = outerLipGrad;
+  ctx.globalAlpha = activeAlpha * 0.82;
+  const veilCy = (upperMidY + lowerMidY) * 0.48;
+  const veilRx = hw * 1.24;
+  const veilRy = Math.max(refOpenUnit * 0.48, apertureH * 0.78 + lipThickLower * 0.95);
+  ctx.translate(0, veilCy);
+  ctx.scale(veilRx, veilRy);
+  const veilGrad = ctx.createRadialGradient(0, 0, 0.28, 0, 0, 1);
+  veilGrad.addColorStop(0, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0.92)`);
+  veilGrad.addColorStop(0.62, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0.65)`);
+  veilGrad.addColorStop(1, `rgba(${skin.r}, ${skin.g}, ${skin.b}, 0)`);
+  ctx.fillStyle = veilGrad;
   ctx.beginPath();
-  ctx.ellipse(0, (upperMidY + lowerMidY) * 0.55, hw * 1.12, Math.max(baseHalfH * 0.65, (lowerMidY - upperMidY) * 0.72 + baseHalfH * 0.52), 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, 1, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // 2. Clipped realistic oral cavity (warm depth gradient + soft teeth + subtle tongue)
+  // 2. Natural photo-sampled Upper Lip & Moving Lower Lip Cushion (moves down dynamically with jaw!)
   ctx.save();
-  ctx.globalAlpha = activeAlpha * 0.94;
+  ctx.globalAlpha = activeAlpha * 0.92;
+  const upperLipDark = `rgba(${Math.max(45, lip.r - 22)}, ${Math.max(24, lip.g - 18)}, ${Math.max(24, lip.b - 16)}, 0.90)`;
+  const lipMid = `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0.88)`;
+  const lipSoft = `rgba(${Math.min(255, lip.r + 18)}, ${Math.min(255, lip.g + 12)}, ${Math.min(255, lip.b + 12)}, 0.82)`;
+
+  // Upper lip with subtle Cupid's bow
+  const upGrad = ctx.createLinearGradient(0, upperMidY - lipThickUpper * 1.2, 0, upperMidY + 1);
+  upGrad.addColorStop(0, lipSoft);
+  upGrad.addColorStop(1, upperLipDark);
+  ctx.fillStyle = upGrad;
+  ctx.beginPath();
+  ctx.moveTo(-hw * 1.03, cornerY);
+  ctx.quadraticCurveTo(-hw * 0.42, upperMidY - lipThickUpper * 1.15, -hw * 0.16, upperMidY - lipThickUpper * 1.1);
+  ctx.quadraticCurveTo(0, upperMidY - lipThickUpper * 0.72, hw * 0.16, upperMidY - lipThickUpper * 1.1);
+  ctx.quadraticCurveTo(hw * 0.42, upperMidY - lipThickUpper * 1.15, hw * 1.03, cornerY);
+  ctx.quadraticCurveTo(0, upperMidY + 1.5, -hw * 1.03, cornerY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lower lip cushion that genuinely drops down with the jaw
+  const lowGrad = ctx.createLinearGradient(0, lowerMidY - 1, 0, lowerMidY + lipThickLower * 1.35);
+  lowGrad.addColorStop(0, lipMid);
+  lowGrad.addColorStop(0.65, lipSoft);
+  lowGrad.addColorStop(1, `rgba(${lip.r}, ${lip.g}, ${lip.b}, 0)`);
+  ctx.fillStyle = lowGrad;
+  ctx.beginPath();
+  ctx.moveTo(-hw * 1.02, cornerY);
+  ctx.bezierCurveTo(-ctrlX * 0.94, lowerMidY, ctrlX * 0.94, lowerMidY, hw * 1.02, cornerY);
+  ctx.bezierCurveTo(ctrlX * 0.86, lowerMidY + lipThickLower * 1.35, -ctrlX * 0.86, lowerMidY + lipThickLower * 1.35, -hw * 1.02, cornerY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Clipped Realistic Deep Oral Cavity + Formant-Driven Upper Teeth + Warm Tongue
+  ctx.save();
+  ctx.globalAlpha = activeAlpha * 0.98;
   traceInnerAperture();
   ctx.clip();
 
-  const cavGrad = ctx.createLinearGradient(0, upperMidY - 2, 0, lowerMidY + 2);
-  cavGrad.addColorStop(0, '#321118');
-  cavGrad.addColorStop(0.45, '#541f27');
-  cavGrad.addColorStop(1, '#7c3540');
+  const cavGrad = ctx.createLinearGradient(0, upperMidY - 1, 0, lowerMidY + 2);
+  cavGrad.addColorStop(0, '#22090e');
+  cavGrad.addColorStop(0.42, '#47161f');
+  cavGrad.addColorStop(1, '#6e2732');
   ctx.fillStyle = cavGrad;
-  ctx.fillRect(-hw - 4, upperMidY - baseHalfH, hw * 2 + 8, lowerMidY - upperMidY + baseHalfH * 2);
+  ctx.fillRect(-hw - 4, upperMidY - lipThickUpper, hw * 2 + 8, apertureH + lipThickUpper + lipThickLower + 4);
 
-  // Subtle natural upper teeth (softly shaded ivory — never cartoon neon white)
-  if (open > 0.14 && pucker < 0.68) {
-    const teethVis = clamp((open - 0.12) * 2.1, 0, 1) * (1 - pucker * 0.82) * (0.76 + Math.max(0, smile) * 0.3);
-    const teethH = Math.min((lowerMidY - upperMidY) * 0.32, baseHalfH * 0.45) * teethVis;
-    if (teethH > 0.6) {
-      const teethGrad = ctx.createLinearGradient(0, upperMidY, 0, upperMidY + teethH * 1.3);
-      teethGrad.addColorStop(0, 'rgba(218, 206, 200, 0.90)');
-      teethGrad.addColorStop(0.4, 'rgba(247, 242, 238, 0.94)');
-      teethGrad.addColorStop(1, 'rgba(232, 224, 220, 0.86)');
-      ctx.fillStyle = teethGrad;
+  // Natural upper teeth row (driven by acoustic formant teethWeight + openness)
+  const teethVis = clamp((open - 0.08) * 2.4, 0, 1) * clamp(teethWeight * 1.15, 0.15, 1) * (1 - pucker * 0.78) * (0.82 + Math.max(0, smile) * 0.25);
+  const teethH = Math.min(apertureH * 0.38, lipThickUpper * 1.25) * teethVis;
+  if (teethH > 0.7) {
+    const teethGrad = ctx.createLinearGradient(0, upperMidY, 0, upperMidY + teethH * 1.25);
+    teethGrad.addColorStop(0, 'rgba(205, 194, 188, 0.92)');
+    teethGrad.addColorStop(0.32, 'rgba(250, 246, 242, 0.97)');
+    teethGrad.addColorStop(1, 'rgba(232, 224, 218, 0.90)');
+    ctx.fillStyle = teethGrad;
+    ctx.beginPath();
+    ctx.moveTo(-hw * 0.78, upperMidY - 1);
+    ctx.lineTo(hw * 0.78, upperMidY - 1);
+    ctx.quadraticCurveTo(0, upperMidY + teethH * 1.42, -hw * 0.78, upperMidY - 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Subtle lower teeth glint on wide 'ee' / 's' sounds
+  if (open > 0.34 && teethWeight > 0.55 && pucker < 0.35) {
+    const lowTeethH = Math.min(apertureH * 0.18, lipThickLower * 0.55);
+    if (lowTeethH > 0.6) {
+      ctx.fillStyle = 'rgba(234, 226, 220, 0.58)';
       ctx.beginPath();
-      ctx.moveTo(-hw * 0.74, upperMidY - 1);
-      ctx.lineTo(hw * 0.74, upperMidY - 1);
-      ctx.quadraticCurveTo(0, upperMidY + teethH * 1.5, -hw * 0.74, upperMidY - 1);
+      ctx.moveTo(-hw * 0.54, lowerMidY + 1);
+      ctx.lineTo(hw * 0.54, lowerMidY + 1);
+      ctx.quadraticCurveTo(0, lowerMidY - lowTeethH, -hw * 0.54, lowerMidY + 1);
       ctx.closePath();
       ctx.fill();
     }
   }
 
-  // Soft natural tongue depth in lower oral cavity on wide vowels
-  if (open > 0.24) {
-    const tW = hw * 0.64;
-    const tH = Math.max(1.2, (lowerMidY - upperMidY) * 0.42);
-    const tY = lowerMidY - tH * 0.08;
-    const tGrad = ctx.createRadialGradient(0, tY - tH * 0.2, 0.5, 0, tY, tW);
-    tGrad.addColorStop(0, 'rgba(204, 108, 118, 0.85)');
-    tGrad.addColorStop(1, 'rgba(116, 44, 54, 0)');
+  // Warm organic tongue depth on open vowels
+  if (open > 0.22) {
+    const tW = hw * (0.68 - pucker * 0.14);
+    const tH = Math.max(1.5, apertureH * 0.44);
+    const tY = lowerMidY - tH * 0.04;
+    const tGrad = ctx.createRadialGradient(0, tY - tH * 0.22, 0.5, 0, tY, tW);
+    tGrad.addColorStop(0, 'rgba(218, 118, 128, 0.88)');
+    tGrad.addColorStop(0.65, 'rgba(168, 72, 84, 0.72)');
+    tGrad.addColorStop(1, 'rgba(92, 32, 42, 0)');
     ctx.fillStyle = tGrad;
     ctx.beginPath();
     ctx.ellipse(0, tY, tW, tH, 0, Math.PI, Math.PI * 2);
@@ -721,23 +790,22 @@ function drawPhotorealisticMouth(
   }
   ctx.restore();
 
-  // 3. Soft photorealistic inner lip border shadow + natural lower-lip highlight
+  // 4. Soft natural inner lip rim shadow + delicate moving lower-lip sheen
   ctx.save();
-  ctx.globalAlpha = activeAlpha * 0.52;
-  ctx.strokeStyle = `rgb(${Math.max(40, lip.r - 45)}, ${Math.max(22, lip.g - 35)}, ${Math.max(24, lip.b - 32)})`;
-  ctx.lineWidth = Math.max(1.0, unitScale * 0.0032);
+  ctx.globalAlpha = activeAlpha * 0.45;
+  ctx.strokeStyle = `rgb(${Math.max(35, lip.r - 58)}, ${Math.max(18, lip.g - 42)}, ${Math.max(20, lip.b - 38)})`;
+  ctx.lineWidth = Math.max(0.9, unitScale * 0.0028);
   traceInnerAperture();
   ctx.stroke();
 
-  // Delicate lower-lip glossy sheen following the moving lower lip
-  ctx.globalAlpha = activeAlpha * 0.34;
-  const glossY = lowerMidY + baseHalfH * 0.34;
-  const glossGrad = ctx.createRadialGradient(0, glossY, 0.5, 0, glossY, hw * 0.55);
-  glossGrad.addColorStop(0, 'rgba(255, 240, 238, 0.65)');
-  glossGrad.addColorStop(1, 'rgba(255, 240, 238, 0)');
+  ctx.globalAlpha = activeAlpha * 0.42;
+  const glossY = lowerMidY + lipThickLower * 0.46;
+  const glossGrad = ctx.createRadialGradient(0, glossY, 0.4, 0, glossY, hw * 0.52);
+  glossGrad.addColorStop(0, 'rgba(255, 244, 242, 0.72)');
+  glossGrad.addColorStop(1, 'rgba(255, 244, 242, 0)');
   ctx.fillStyle = glossGrad;
   ctx.beginPath();
-  ctx.ellipse(0, glossY, hw * 0.5, baseHalfH * 0.24, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, glossY, hw * 0.46, lipThickLower * 0.34, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
@@ -943,6 +1011,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
   mouthLevel,
   mouthLevelSource,
   visemeSource,
+  lipSyncSource,
   inputLevelSource,
   imageSrcOverride,
   blinkSrcOverride,
@@ -965,6 +1034,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     mouthLevel,
     mouthLevelSource,
     visemeSource,
+    lipSyncSource,
     inputLevelSource,
     edition,
     faceRig,
@@ -981,6 +1051,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     mouthLevel,
     mouthLevelSource,
     visemeSource,
+    lipSyncSource,
     inputLevelSource,
     edition,
     faceRig,
@@ -1034,7 +1105,13 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
     const seedB = Math.random() * Math.PI * 2;
     const seedC = Math.random() * Math.PI * 2;
 
-    const curMouth: MouthParams & { pucker: number } = { openness: 0, width: 1, pucker: 0 };
+    const curMouth: MouthParams & { pucker: number; teeth: number; jawDrop: number } = {
+      openness: 0,
+      width: 1,
+      pucker: 0,
+      teeth: 0.45,
+      jawDrop: 0,
+    };
     let levelOpenness = 0;
 
     let curSmile = 0.24;
@@ -1110,15 +1187,29 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       const t = (ts - t0) / 1000;
       const ramp = Math.min(1, t / 0.75);
 
-      // 1. Real-time Mouth Parameters
+      // 1. Real-Time Web Audio API Lip-Sync Stream + Viseme Synthesis
+      // Always sample the live Web Audio output stream first so mouth opens immediately
+      // whenever real AI speech audio is playing (even if React `speaking` phase lags!).
       let targetMouth: MouthParams = { openness: 0, width: 1 };
       let targetPucker = 0;
+      let targetTeeth = 0.45;
+      let targetJaw = 0;
 
-      if (p.speaking) {
+      const lipFrame = p.lipSyncSource?.() ?? null;
+      const effectivelySpeaking = p.speaking || Boolean(lipFrame?.active);
+
+      if (lipFrame && lipFrame.active) {
+        targetMouth = { openness: lipFrame.openness, width: lipFrame.width };
+        targetPucker = lipFrame.pucker;
+        targetTeeth = lipFrame.teeth;
+        targetJaw = lipFrame.jawDrop;
+      } else if (p.speaking) {
         const vs = p.visemeSource?.() ?? null;
-        if (vs) {
+        if (vs && vs.openness > 0.01) {
           targetMouth = visemeMouthParams(vs);
           targetPucker = vs.viseme === 'round' ? clamp(vs.openness * 1.15, 0.35, 1) : 0;
+          targetTeeth = vs.viseme === 'flat' ? 0.85 : vs.viseme === 'round' ? 0.12 : 0.55;
+          targetJaw = targetMouth.openness;
         } else {
           const rawLvl = p.mouthLevelSource
             ? p.mouthLevelSource()
@@ -1131,6 +1222,8 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           const vowelMod = Math.sin(t * 7.8 + seedA) * 0.14 * levelOpenness;
           targetMouth.width = clamp(targetMouth.width + vowelMod, 0.72, 1.24);
           targetPucker = vowelMod < -0.05 ? clamp(-vowelMod * 4.5, 0, 0.65) : 0;
+          targetTeeth = 0.55;
+          targetJaw = targetMouth.openness;
         }
       } else {
         levelOpenness = 0;
@@ -1140,15 +1233,17 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         curMouth.openness,
         targetMouth.openness,
         dt,
-        targetMouth.openness > curMouth.openness ? 24 : 50,
+        targetMouth.openness > curMouth.openness ? 18 : 44,
       );
       if (targetMouth.openness === 0 && curMouth.openness < 0.01) curMouth.openness = 0;
-      curMouth.width = expLerp(curMouth.width, targetMouth.width, dt, 40);
-      curMouth.pucker = expLerp(curMouth.pucker, targetPucker, dt, 44);
+      curMouth.width = expLerp(curMouth.width, targetMouth.width, dt, 34);
+      curMouth.pucker = expLerp(curMouth.pucker, targetPucker, dt, 38);
+      curMouth.teeth = expLerp(curMouth.teeth, targetTeeth, dt, 40);
+      curMouth.jawDrop = expLerp(curMouth.jawDrop, targetJaw, dt, targetJaw > curMouth.jawDrop ? 20 : 48);
 
       // 2. Real-time Cinema-Grade Emotion & 撒娇 Micro-Expressions
       const emoTargets = resolveEmotionTargets(p.emotion, p.emotionIntensity ?? 0.72, p.phase);
-      const speechAccent = p.speaking ? clamp((curMouth.openness - 0.32) * 0.72, 0, 0.44) : 0;
+      const speechAccent = effectivelySpeaking ? clamp((curMouth.openness - 0.28) * 0.72, 0, 0.44) : 0;
       // Dynamic breathing rhythm modulation on 撒娇 tilt so she sways gently like a living person!
       const coySwayBoost = emoTargets.pout > 0.35 ? Math.sin(t * 1.25 + seedA) * 2.2 * emoTargets.pout : 0;
 
@@ -1307,6 +1402,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
         mouthOpen: curMouth.openness,
         mouthWidth: curMouth.width,
         mouthPucker: curMouth.pucker,
+        jawDrop: curMouth.jawDrop,
       };
 
       // 7. Framing Transform
@@ -1479,6 +1575,7 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
           curMouth.openness,
           curMouth.width,
           curMouth.pucker,
+          curMouth.teeth,
           curSmile,
           curPout,
         );

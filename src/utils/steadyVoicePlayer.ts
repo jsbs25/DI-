@@ -12,6 +12,13 @@
  * - Reliable decoding on Desktop Safari, Chrome, Edge, iOS, and Android
  */
 
+import {
+  attachLipSyncToMediaElement,
+  CLOSED_LIP_SYNC_FRAME,
+  WebAudioLipSyncAnalyzer,
+  type LiveLipSyncFrame,
+} from '../components/ai/webAudioLipSyncAnalyzer.ts';
+
 let sharedCtx: AudioContext | null = null;
 let sharedHighPass: BiquadFilterNode | null = null;
 let sharedCompressor: DynamicsCompressorNode | null = null;
@@ -20,6 +27,8 @@ let sharedAnalyser: AnalyserNode | null = null;
 // 高分辨率频谱分析器（逐音口型用）：256 点 FFT 分辨率太粗，分不清共振峰，
 // 口型判定要用 1024 点；时域电平仍走 256 点的 sharedAnalyser（响应快）。
 let sharedFreqAnalyser: AnalyserNode | null = null;
+let sharedLipSyncAnalyzer: WebAudioLipSyncAnalyzer | null = null;
+let activeHtmlLipSync: WebAudioLipSyncAnalyzer | null = null;
 
 let activeSource: AudioBufferSourceNode | null = null;
 let activeEnvelope: GainNode | null = null;
@@ -74,6 +83,20 @@ export function getSteadyVoiceFreqData(): { freqDb: Float32Array; sampleRate: nu
   return { freqDb, sampleRate: sharedCtx.sampleRate, level: getSteadyVoiceLevel() };
 }
 
+/** Real-time Web Audio API lip-sync frame sampled from the steady master voice bus (or HTMLAudio fallback) */
+export function getSteadyVoiceLipSyncFrame(): LiveLipSyncFrame {
+  const webAudioPlaying = Boolean(activeSource);
+  if (sharedLipSyncAnalyzer && sharedCtx && sharedCtx.state === 'running') {
+    const f = sharedLipSyncAnalyzer.sample(webAudioPlaying);
+    if (f.active || webAudioPlaying) return f;
+  }
+  const htmlPlaying = Boolean(activeHtmlAudio && !activeHtmlAudio.paused && !activeHtmlAudio.ended);
+  if (activeHtmlLipSync && htmlPlaying) {
+    return activeHtmlLipSync.sample(true);
+  }
+  return CLOSED_LIP_SYNC_FRAME;
+}
+
 const FIXED_VOICE_GAIN = 0.88;
 
 function ensureVoiceBus(): AudioContext | null {
@@ -115,11 +138,14 @@ function ensureVoiceBus(): AudioContext | null {
     sharedFreqAnalyser.fftSize = 1024;
     sharedFreqAnalyser.smoothingTimeConstant = 0.5;
 
+    sharedLipSyncAnalyzer = new WebAudioLipSyncAnalyzer(sharedCtx, 2048);
+
     sharedHighPass.connect(sharedCompressor);
     sharedCompressor.connect(sharedMasterGain);
     sharedMasterGain.connect(sharedAnalyser);
     sharedAnalyser.connect(sharedFreqAnalyser);
-    sharedFreqAnalyser.connect(sharedCtx.destination);
+    sharedFreqAnalyser.connect(sharedLipSyncAnalyzer.analyser);
+    sharedLipSyncAnalyzer.analyser.connect(sharedCtx.destination);
   }
 
   return sharedCtx;
@@ -162,6 +188,9 @@ export function stopSteadyVoice(): void {
   activeDurationSec = 0;
   activeSpeechStartSec = 0;
   activeSpeechEndSec = 0;
+  sharedLipSyncAnalyzer?.reset();
+  activeHtmlLipSync?.reset();
+  activeHtmlLipSync = null;
 
   if (activeEnvelope && sharedCtx && sharedCtx.state === 'running') {
     try {
@@ -371,6 +400,7 @@ export async function playNormalizedArrayBuffer(
     audio.volume = 0.85;
     audio.playbackRate = 1.0;
     activeHtmlAudio = audio;
+    activeHtmlLipSync = attachLipSyncToMediaElement(audio);
     activeSpeechText = pendingSpeechText;
     pendingSpeechText = '';
 
@@ -379,7 +409,12 @@ export async function playNormalizedArrayBuffer(
       const done = (ok: boolean) => {
         if (settled) return;
         settled = true;
-        if (activeHtmlAudio === audio) { activeHtmlAudio = null; activeSpeechText = ''; }
+        if (activeHtmlAudio === audio) {
+          activeHtmlAudio = null;
+          activeHtmlLipSync?.reset();
+          activeHtmlLipSync = null;
+          activeSpeechText = '';
+        }
         try {
           URL.revokeObjectURL(objectUrl);
         } catch {

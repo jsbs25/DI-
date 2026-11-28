@@ -32,7 +32,7 @@ import {
   type TutorSpeed,
 } from './tutorPrefs.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
-import { createCompanionVisemeSource } from '../ai/visemeSource.ts';
+import { createCompanionLipSyncSource, createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { resolveConsistentCompanionEdition } from '../ai/companionEditions.ts';
 import { LiveAvatarSwitcher } from '../ai/LiveAvatarSwitcher.tsx';
 import { useCompanionLife } from '../ai/companionLife.ts';
@@ -413,6 +413,11 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioClientRef = useRef<AudioLiveClient | null>(null);
+  // Web Audio API 实时音频流口型分析器
+  const tutorLipSyncSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionLipSyncSource>>) | null>(null);
+  if (!tutorLipSyncSourceRef.current) {
+    tutorLipSyncSourceRef.current = createCompanionLipSyncSource(() => audioClientRef.current?.getLipSyncFrame() ?? null);
+  }
   // 逐音口型（用户定版 2026-11-28）：实时语音按频谱逐音判口型
   const tutorVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
   if (!tutorVisemeSourceRef.current) {
@@ -2186,6 +2191,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     mouthLevel={status === 'speaking' ? tutorOutputLevel : undefined}
                     mouthLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().output : NaN)}
                     visemeSource={tutorVisemeSourceRef.current}
+                    lipSyncSource={tutorLipSyncSourceRef.current}
                     inputLevelSource={() => (audioClientRef.current ? audioClientRef.current.getEnergies().input : 0)}
                     emotion={tutorLiveEmotion.emotion}
                     emotionIntensity={tutorLiveEmotion.intensity}

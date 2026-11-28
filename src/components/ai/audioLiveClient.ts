@@ -7,6 +7,12 @@
  * - Exposes real-time mic & speaker energy meters for the 3D Living Orb
  */
 
+import {
+  CLOSED_LIP_SYNC_FRAME,
+  WebAudioLipSyncAnalyzer,
+  type LiveLipSyncFrame,
+} from './webAudioLipSyncAnalyzer.ts';
+
 export interface AudioLiveCallbacks {
   onMicPcmBase64: (base64Pcm: string) => void;
   onLocalBargeIn?: () => void;
@@ -54,6 +60,7 @@ export class AudioLiveClient {
   private outputAnalyser: AnalyserNode | null = null;
   // 高分辨率频谱分析器（逐音口型用）：256 点 FFT 分不清共振峰，口型判定要用 1024 点
   private outputFreqAnalyser: AnalyserNode | null = null;
+  private lipSyncAnalyzer: WebAudioLipSyncAnalyzer | null = null;
   private activeSources = new Set<AudioBufferSourceNode>();
   private nextStartTime = 0;
 
@@ -95,6 +102,12 @@ export class AudioLiveClient {
     const freqDb = new Float32Array(analyser.frequencyBinCount);
     analyser.getFloatFrequencyData(freqDb);
     return { freqDb, sampleRate: this.outputCtx.sampleRate, level: this.getEnergies().output };
+  }
+
+  /** Real-time Web Audio API lip-sync frame sampled directly from the 24kHz PCM output stream */
+  public getLipSyncFrame(): LiveLipSyncFrame {
+    if (!this.lipSyncAnalyzer) return CLOSED_LIP_SYNC_FRAME;
+    return this.lipSyncAnalyzer.sample(this.isPlayingOutput() || this.isAssistantOutputting);
   }
 
   public getEnergies(): { input: number; output: number } {
@@ -141,10 +154,12 @@ export class AudioLiveClient {
       this.outputFreqAnalyser = this.outputCtx.createAnalyser();
       this.outputFreqAnalyser.fftSize = 1024;
       this.outputFreqAnalyser.smoothingTimeConstant = 0.5;
+      this.lipSyncAnalyzer = new WebAudioLipSyncAnalyzer(this.outputCtx, 2048);
       this.outputGain.connect(compressor);
       compressor.connect(this.outputAnalyser);
       this.outputAnalyser.connect(this.outputFreqAnalyser);
-      this.outputFreqAnalyser.connect(this.outputCtx.destination);
+      this.outputFreqAnalyser.connect(this.lipSyncAnalyzer.analyser);
+      this.lipSyncAnalyzer.analyser.connect(this.outputCtx.destination);
       this.analyserData = new Uint8Array(this.outputAnalyser.frequencyBinCount);
       this.nextStartTime = this.outputCtx.currentTime;
     }
@@ -372,6 +387,7 @@ export class AudioLiveClient {
       this.nextStartTime = this.outputCtx.currentTime;
     }
     this.isAssistantOutputting = false;
+    this.lipSyncAnalyzer?.reset();
   }
 
   public stopMic() {
@@ -423,5 +439,6 @@ export class AudioLiveClient {
     this.outputGain = null;
     this.outputAnalyser = null;
     this.outputFreqAnalyser = null;
+    this.lipSyncAnalyzer = null;
   }
 }

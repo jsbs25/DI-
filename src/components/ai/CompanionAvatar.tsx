@@ -6,6 +6,8 @@ import { levelMouthParams, visemeFrameWeights, visemeMouthParams, type MouthPara
 import { LivePortraitCanvas } from './LivePortraitCanvas.tsx';
 import { useLiveAvatarConfig } from './customAvatarStore.ts';
 import { faceEmotionParams, mapAnyEmotionToFace, NEUTRAL_FACE_PARAMS, type FaceEmotionParams } from './companionEmotions.ts';
+import { createCompanionLipSyncSource } from './visemeSource.ts';
+import type { LiveLipSyncFrame } from './webAudioLipSyncAnalyzer.ts';
 
 export type CompanionAvatarPhase = 'idle' | 'listening' | 'thinking' | 'speaking' | string;
 
@@ -35,6 +37,8 @@ interface CompanionAvatarProps {
   // 逐音口型读取函数（用户定版 2026-11-28）：实时系统一帧一帧算，念什么音/字
   // 就是什么口型。返回 null 表示当前没有逐音信息，退回电平开合驱动。
   visemeSource?: () => VisemeState | null;
+  // Web Audio API 实时音频流口型分析源（2048点 FFT 共振峰 + AGC 电平）
+  lipSyncSource?: () => LiveLipSyncFrame | null;
   // 实时情绪与强度：驱动面部微表情（笑眼、眉形、苹果肌、腮红、嘴角上扬、点头活力）
   emotion?: string;
   emotionIntensity?: number;
@@ -64,6 +68,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   mouthLevel,
   mouthLevelSource,
   visemeSource,
+  lipSyncSource,
   emotion,
   emotionIntensity,
   inputLevelSource,
@@ -75,6 +80,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   mouthLevelSourceRef.current = mouthLevelSource;
   const visemeSourceRef = useRef(visemeSource);
   visemeSourceRef.current = visemeSource;
+  const defaultLipSyncRef = useRef<(() => LiveLipSyncFrame) | null>(null);
+  if (!defaultLipSyncRef.current) {
+    defaultLipSyncRef.current = createCompanionLipSyncSource();
+  }
+  const effectiveLipSyncSource = lipSyncSource ?? defaultLipSyncRef.current;
   // 分层回退路径的面部情绪参数（用户定版 2026-11-28）：画布路径有自己的
   // 情绪解析，小头像分层回退用同一份 emotion 输入驱动头部/眨眼/嘴宽微调，
   // 参数逐帧平滑跟上（~350ms），整脸一起自然过渡，不跳变、不闪。
@@ -639,11 +649,12 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               mouthLevel={mouthLevel}
               mouthLevelSource={mouthLevelSource}
               visemeSource={visemeSource}
+              lipSyncSource={effectiveLipSyncSource}
               inputLevelSource={inputLevelSource}
               imageSrcOverride={useCustomPhotoPortrait ? liveAvatarConfig.imageUrl : undefined}
               blinkSrcOverride={useCustomPhotoPortrait ? null : undefined}
-              frameScaleOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameScale ?? 1.07) : undefined}
-              frameOriginYOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameOriginY ?? '48%') : undefined}
+              frameScaleOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameScale ?? 1.24) : undefined}
+              frameOriginYOverride={useCustomPhotoPortrait ? (liveAvatarConfig.frameOriginY ?? '42%') : undefined}
               onError={() => setImgFailed(true)}
             />
             {/* 干活看电脑帧：仅原伙伴启用；真人/自定义照片始终保持同一张脸的思考表情 */}
