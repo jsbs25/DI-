@@ -754,6 +754,14 @@ class DataStore {
   tmdbSettings: { apiKey: string } = { apiKey: '' };
   // OMDb 评分配置（Boss 后台填写免费 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 OMDB_API_KEY；密钥绝不进代码仓库）
   omdbSettings: { apiKey: string } = { apiKey: '' };
+  // GitHub 只读查询配置（里程碑⑤ github_read 工具；Boss 后台填写 token，存服务器数据文件；后台表单优先，表单为空时用环境变量 GITHUB_TOKEN；token 绝不进代码仓库、不下发前端）
+  githubSettings: { token: string } = { token: '' };
+  // Cloudflare 生图配置（工具中心 generate_image_file 用；Boss 后台填写 API Token + Account ID，存服务器数据文件；
+  // 后台表单优先，表单为空时用环境变量 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID；未配置时该节点不启用，走 Pollinations 免密钥节点；密钥绝不进代码仓库、不下发前端）
+  cloudflareImageSettings: { apiToken: string; accountId: string } = { apiToken: '', accountId: '' };
+  // AI 伙伴自换形象存档（工具中心 set_companion_avatar 用；按用户 uid 记录生成图在工作区里的文件名；
+  // 页面显示接入前伙伴仍用原帧图动画，此处只存档不假装已换上）
+  companionAvatarSettings: Record<string, { fileName: string; updatedAt: string }> = {};
   // 微信收款码图片（Boss 后台上传，存服务器数据文件，不进公开仓库；首页点价格才弹出）
   paySettings: { qrDataUrl: string } = { qrDataUrl: '' };
 
@@ -904,6 +912,9 @@ class DataStore {
       livekitSettings: this.livekitSettings,
       tmdbSettings: this.tmdbSettings,
       omdbSettings: this.omdbSettings,
+      githubSettings: this.githubSettings,
+      cloudflareImageSettings: this.cloudflareImageSettings,
+      companionAvatarSettings: this.companionAvatarSettings,
       paySettings: this.paySettings,
       lastSavedAt: new Date().toISOString()
     };
@@ -1096,6 +1107,24 @@ class DataStore {
       const oks = (data as any).omdbSettings;
       if (oks && typeof oks === 'object') {
         this.omdbSettings = { apiKey: String(oks.apiKey || '') };
+      }
+      const ghs = (data as any).githubSettings;
+      if (ghs && typeof ghs === 'object') {
+        this.githubSettings = { token: String(ghs.token || '') };
+      }
+      const cfs = (data as any).cloudflareImageSettings;
+      if (cfs && typeof cfs === 'object') {
+        this.cloudflareImageSettings = { apiToken: String(cfs.apiToken || ''), accountId: String(cfs.accountId || '') };
+      }
+      const cas = (data as any).companionAvatarSettings;
+      if (cas && typeof cas === 'object' && !Array.isArray(cas)) {
+        const clean: Record<string, { fileName: string; updatedAt: string }> = {};
+        for (const [k, v] of Object.entries(cas as Record<string, any>)) {
+          if (v && typeof v === 'object' && typeof v.fileName === 'string' && v.fileName) {
+            clean[String(k).slice(0, 128)] = { fileName: String(v.fileName).slice(0, 256), updatedAt: String(v.updatedAt || '') };
+          }
+        }
+        this.companionAvatarSettings = clean;
       }
       const ps = (data as any).paySettings;
       if (ps && typeof ps === 'object') {
@@ -2003,6 +2032,69 @@ class DataStore {
     this.omdbSettings = next;
     this.persist();
     return this.getOmdbSettingsMasked();
+  }
+
+  // GitHub 只读 token（里程碑⑤）：后台表单优先，表单为空时用环境变量 GITHUB_TOKEN；无 token 时 github_read 走公开 API 低限额
+  githubToken(): string {
+    return this.githubSettings.token.trim() || (process.env.GITHUB_TOKEN || '').trim();
+  }
+
+  // 接口返回一律打码：只回「是否已保存」，token 绝不下发前端
+  getGithubSettingsMasked() {
+    const token = this.githubToken();
+    return {
+      hasToken: Boolean(token),
+      configured: Boolean(token),
+    };
+  }
+
+  setGithubSettings(partial: Partial<{ token: string }>) {
+    const next = { ...this.githubSettings };
+    if (typeof partial.token === 'string' && partial.token.trim()) next.token = partial.token.trim().slice(0, 512);
+    this.githubSettings = next;
+    this.persist();
+    return this.getGithubSettingsMasked();
+  }
+
+  // Cloudflare 生图凭据：Boss 后台表单优先，表单为空时用环境变量；两者都空 = 未配置，该节点不启用
+  cloudflareImageCreds(): { apiToken: string; accountId: string } {
+    return {
+      apiToken: this.cloudflareImageSettings.apiToken.trim() || (process.env.CLOUDFLARE_API_TOKEN || '').trim(),
+      accountId: this.cloudflareImageSettings.accountId.trim() || (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim(),
+    };
+  }
+
+  // 接口返回一律打码：只回「是否已保存」，token 绝不下发前端
+  getCloudflareImageSettingsMasked() {
+    const creds = this.cloudflareImageCreds();
+    return {
+      hasApiToken: Boolean(creds.apiToken),
+      accountId: creds.accountId,
+      configured: Boolean(creds.apiToken && creds.accountId),
+    };
+  }
+
+  setCloudflareImageSettings(partial: Partial<{ apiToken: string; accountId: string }>) {
+    const next = { ...this.cloudflareImageSettings };
+    if (typeof partial.apiToken === 'string' && partial.apiToken.trim()) next.apiToken = partial.apiToken.trim().slice(0, 512);
+    if (typeof partial.accountId === 'string') next.accountId = partial.accountId.trim().slice(0, 128);
+    this.cloudflareImageSettings = next;
+    this.persist();
+    return this.getCloudflareImageSettingsMasked();
+  }
+
+  // AI 伙伴自换形象：只记录生成图文件名（页面显示接入前不生效，工具回包会如实说明）
+  setCompanionAvatar(uid: string, fileName: string) {
+    const key = String(uid || '').slice(0, 128);
+    if (!key || !fileName) return null;
+    const entry = { fileName: String(fileName).slice(0, 256), updatedAt: new Date().toISOString() };
+    this.companionAvatarSettings = { ...this.companionAvatarSettings, [key]: entry };
+    this.persist();
+    return entry;
+  }
+
+  getCompanionAvatar(uid: string) {
+    return this.companionAvatarSettings[String(uid || '').slice(0, 128)] || null;
   }
 
   // 影视收藏：按登录用户隔离，夫妻固定账号与普通会员各自独立、互不可见

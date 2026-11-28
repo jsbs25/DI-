@@ -39,8 +39,14 @@ import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
-import { resolveCompanionPersona } from './ai/companionPersona.ts';
+import { resolveCompanionPersona, resolveCompanionPersonaId } from './ai/companionPersona.ts';
 import { isSelfEcho } from './ai/selfEchoFilter.ts';
+import { isSemanticMemoryEnabled, resolveSemanticMemoryOwnerId } from './ai/semanticMemory.ts';
+import {
+  buildPersonaStatePromptSection,
+  getPersonaStateStore,
+  isPersonaStateEnabled,
+} from './ai/personaState.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -84,6 +90,8 @@ interface WsIncomingMessage {
   level?: 'beginner' | 'intermediate' | 'advanced';
   previousSuggestions?: string[];
   profileKey?: string;
+  /** 语义记忆（第二阶段）：服务端签发的记忆身份令牌（开关开时匿名记忆读写以此为准） */
+  memoryToken?: string;
   pageContext?: LivePageContextSummary | string;
   data?: string;
   text?: string;
@@ -109,9 +117,11 @@ export function attachAiLiveWs(
   wss.on('connection', (clientWs: WebSocket, req?: http.IncomingMessage) => {
     const authUser = req && resolveUser ? resolveUser(req) : undefined;
     let urlProfileKey = '';
+    let urlMemoryToken = '';
     try {
       const reqUrl = new URL(req?.url || '/ws/ai-live', 'http://localhost');
       urlProfileKey = (reqUrl.searchParams.get('profileKey') || '').trim().slice(0, 64);
+      urlMemoryToken = (reqUrl.searchParams.get('memoryToken') || '').trim().slice(0, 512);
     } catch {}
 
     const normalizeAnonProfileKey = (raw: string): string => {
@@ -119,8 +129,18 @@ export function attachAiLiveWs(
       if (!cleaned || cleaned === 'default' || cleaned === 'guest') return 'guest';
       return cleaned.startsWith('anon_') ? cleaned : `anon_${cleaned}`;
     };
-    const resolveMemoryUserId = () =>
-      authUser?.id || (urlProfileKey ? normalizeAnonProfileKey(urlProfileKey) : 'guest');
+    // 语义记忆（第二阶段）：开关开时匿名只认服务端签名令牌（url memoryToken 或消息内 memoryToken）；
+    // 开关关时走旧逻辑（自报 profileKey），行为与改动前一致。
+    let msgMemoryToken = '';
+    const resolveMemoryUserId = () => {
+      if (isSemanticMemoryEnabled()) {
+        return resolveSemanticMemoryOwnerId({
+          authUserId: authUser?.id,
+          memoryToken: msgMemoryToken || urlMemoryToken,
+        });
+      }
+      return authUser?.id || (urlProfileKey ? normalizeAnonProfileKey(urlProfileKey) : 'guest');
+    };
 
     // Shared stateful orchestrator state
     let activeTurnController: AbortController | null = null;
@@ -225,6 +245,21 @@ export function attachAiLiveWs(
           }
           if (saved.length > 0) {
             safeSend(clientWs, { type: 'memory_saved', count: saved.length, items: saved });
+            // 语义记忆（第二阶段）：语音抽取与文字侧共用 extractMemoryCandidates 管线（已对齐）；
+            // 开关开时顺手刷新画像蒸馏，保持画像与记忆一致（失败不影响本轮）
+            if (isSemanticMemoryEnabled()) {
+              try {
+                aiMemoryStore.distillUserProfile(uid);
+              } catch {}
+            }
+          }
+          // 人格状态机（第二阶段）：实时语音的用户转写同样驱动情绪状态（与文字侧同一转移规则）；
+          // 本会话系统指令已固定，中途变化经 set_companion_emotion 对齐与下次会话注入体现。
+          if (isPersonaStateEnabled()) {
+            try {
+              const personaId = resolveCompanionPersonaId({ memberNumber: latestMemberNumber, aiName: latestAiName });
+              if (personaId) getPersonaStateStore().updateFromUserText(uid, personaId, uText);
+            } catch {}
           }
         }
         if (uText || aText) {
@@ -286,6 +321,9 @@ export function attachAiLiveWs(
         clientHistory: normalizeConversationHistory(params.history),
         requestedMaxTokens: params.maxTokens,
         pageContext: pageContextText,
+        // 人格状态机（第二阶段）：伙伴身份（编号来自登录会话，名字为客户端伙伴名）
+        memberNumber: latestMemberNumber,
+        aiName: latestAiName,
       });
       currentSessionId = ctx.session.id;
 
@@ -465,8 +503,21 @@ export function attachAiLiveWs(
               limit: 8,
               includeCorePreferences: true,
               bumpRecallStats: false,
+              // 语义记忆（第二阶段）：语音侧召回与文字侧同一混合召回（开关开时）
+              semantic: isSemanticMemoryEnabled(),
             });
       const isTutorMode = latestSessionMode === 'arabic-tutor' || latestSessionMode === 'world-tutor';
+      // 人格状态机（第二阶段）：开关开时把当前情绪状态段带进语音系统指令（只读+衰减，不在此更新事件）
+      let personaStateSection: string | undefined;
+      if (!isTutorMode && isPersonaStateEnabled()) {
+        try {
+          const personaId = resolveCompanionPersonaId({ memberNumber: latestMemberNumber, aiName: latestAiName });
+          const record = personaId ? getPersonaStateStore().getState(uid, personaId) : null;
+          if (record) personaStateSection = buildPersonaStatePromptSection(record);
+        } catch {
+          personaStateSection = undefined;
+        }
+      }
       const systemInstruction = isTutorMode
         ? buildWorldLanguageVoiceTutorSystemInstruction(latestTutorLang, latestTutorLevel, latestTutorScenario)
         : buildCompanionSystemInstruction(
@@ -475,7 +526,8 @@ export function attachAiLiveWs(
             recalledMemories,
             latestAiName,
             // 伙伴人设：固定账号按编号（防冒充），大众款按客户端传来的伙伴名字
-            resolveCompanionPersona({ memberNumber: latestMemberNumber, aiName: latestAiName })
+            resolveCompanionPersona({ memberNumber: latestMemberNumber, aiName: latestAiName }),
+            personaStateSection
           );
 
       connectingPromise = (async () => {
@@ -656,6 +708,8 @@ export function attachAiLiveWs(
                     authUserId: authUser?.id,
                     urlProfileKey,
                     sessionId: currentSessionId || undefined,
+                    // 人格状态机（第二阶段）：set_companion_emotion 对齐状态机用
+                    aiName: latestAiName,
                     sendToClient: (payload) => safeSend(clientWs, payload),
                   });
                   if (serverResponse) {
@@ -881,6 +935,9 @@ export function attachAiLiveWs(
         if (msg.profileKey && !authUser?.id) {
           urlProfileKey = msg.profileKey.trim().slice(0, 64);
         }
+        if (typeof msg.memoryToken === 'string' && msg.memoryToken.trim()) {
+          msgMemoryToken = msg.memoryToken.trim().slice(0, 512);
+        }
         // 自回声过滤：这段输入若是 AI 刚说的话被拾回去的回声，直接丢弃不回复
         if (
           lastAssistantTurnEndedAt > 0 &&
@@ -938,6 +995,9 @@ export function attachAiLiveWs(
           latestTutorLevel = msg.tutorLevel;
         }
         if (msg.profileKey && !authUser?.id) urlProfileKey = msg.profileKey.trim().slice(0, 64);
+        if (typeof msg.memoryToken === 'string' && msg.memoryToken.trim()) {
+          msgMemoryToken = msg.memoryToken.trim().slice(0, 512);
+        }
         // 不再接受客户端自报 memberNumber：latestMemberNumber 只来自登录会话（见连接初始化）
         if (msg.pageContext) latestContext = msg.pageContext;
         suppressAudioUntilNextTurn = false;

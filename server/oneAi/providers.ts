@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
   DecryptedCredentials,
   DiscoveredRawModel,
@@ -72,6 +72,37 @@ function resolveOpenAiCompletionsUrl(baseUrl: string): string {
   if (clean.endsWith('/chat/completions')) return clean;
   if (/\/v\d+$/.test(clean)) return `${clean}/chat/completions`;
   return `${clean}/v1/chat/completions`;
+}
+
+const JSON_TYPE_TO_GEMINI_TYPE: Record<string, Type> = {
+  object: Type.OBJECT,
+  string: Type.STRING,
+  number: Type.NUMBER,
+  integer: Type.INTEGER,
+  boolean: Type.BOOLEAN,
+  array: Type.ARRAY,
+  null: Type.NULL,
+};
+
+/** 里程碑②：JSON Schema → Gemini Schema（与 toolRegistry 的转换同口径，此处独立实现避免循环依赖） */
+function jsonSchemaToGeminiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema || {})) {
+    if (key === 'type') {
+      out.type = JSON_TYPE_TO_GEMINI_TYPE[String(value).toLowerCase()] || Type.STRING;
+    } else if (key === 'properties' && value && typeof value === 'object') {
+      const props: Record<string, unknown> = {};
+      for (const [pk, pv] of Object.entries(value as Record<string, Record<string, unknown>>)) {
+        props[pk] = jsonSchemaToGeminiSchema(pv);
+      }
+      out.properties = props;
+    } else if (key === 'items' && value && typeof value === 'object') {
+      out.items = jsonSchemaToGeminiSchema(value as Record<string, unknown>);
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 function serializeOpenAiMessages(messages: UnifiedMessage[]) {
@@ -447,6 +478,19 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
       config.responseMimeType = 'application/json';
     }
 
+    // 里程碑②：工具声明透传（无 tools 时不设置，行为与改动前一致）
+    if (req.tools && req.tools.length > 0) {
+      config.tools = [
+        {
+          functionDeclarations: req.tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            parameters: jsonSchemaToGeminiSchema(t.parameters || { type: 'object', properties: {} }),
+          })),
+        },
+      ];
+    }
+
     const timeoutAbort = new AbortController();
     const timer = setTimeout(() => timeoutAbort.abort(), Math.max(8000, req.timeoutMs));
     const onOuterAbort = () => timeoutAbort.abort();
@@ -488,6 +532,20 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
             emitted = true;
             yield { type: 'delta', textDelta: txt };
           }
+          // 里程碑②：Gemini 流式工具调用透传
+          const fns = Array.isArray(chunk?.functionCalls) ? chunk.functionCalls : [];
+          for (const fc of fns) {
+            if (!fc?.name) continue;
+            emitted = true;
+            yield {
+              type: 'tool_call',
+              toolCall: {
+                id: fc.id || `tc_${fc.name}`,
+                name: String(fc.name),
+                argumentsJson: JSON.stringify(fc.args || {}),
+              },
+            };
+          }
           if (chunk?.usageMetadata) {
             totalIn = Number(chunk.usageMetadata.promptTokenCount || totalIn);
             totalOut = Number(chunk.usageMetadata.candidatesTokenCount || totalOut);
@@ -518,14 +576,29 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
       ]);
 
       const txt = String(resp?.text || '').trim();
-      if (!txt) {
+      // 里程碑②：非流式工具调用透传（纯工具调用、无文本时不算空响应）
+      const respFns = Array.isArray(resp?.functionCalls) ? resp.functionCalls : [];
+      if (!txt && respFns.length === 0) {
         yield {
           type: 'error',
           error: { category: 'upstream_5xx', retryableBeforeFirstByte: true, rawMessage: 'Gemini returned empty response' },
         };
         return;
       }
-      yield { type: 'delta', textDelta: txt };
+      for (const fc of respFns) {
+        if (!fc?.name) continue;
+        yield {
+          type: 'tool_call',
+          toolCall: {
+            id: fc.id || `tc_${fc.name}`,
+            name: String(fc.name),
+            argumentsJson: JSON.stringify(fc.args || {}),
+          },
+        };
+      }
+      if (txt) {
+        yield { type: 'delta', textDelta: txt };
+      }
       yield {
         type: 'usage',
         usage: {

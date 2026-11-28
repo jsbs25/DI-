@@ -14,6 +14,10 @@ import {
 } from './evalSuite.ts';
 import { oneAiRouter } from './router.ts';
 import { createSelfDevRouter } from './selfDevRoutes.ts';
+import { distillFromEvalResult, isTeacherDistillEnabled } from '../ai/teacherDistill.ts';
+import { aiMemoryStore } from '../ai/memoryStore.ts';
+import { isSemanticMemoryEnabled } from '../ai/semanticMemory.ts';
+import { getPersonaStateStore, isPersonaStateEnabled } from '../ai/personaState.ts';
 
 export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request) => User | undefined) {
   const router = express.Router();
@@ -463,6 +467,10 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
         delayMs: 1500,
       });
       const record = oneAiDb.recordSystemEvaluation(result);
+      // 里程碑⑤ 质量分回写：系统总分混入本轮实际用过的端点 quality_score（模型级回写路径不变）
+      const qualityUpdated = oneAiDb.writebackSystemEvalQuality(runStartedAt, result.overallScore);
+      // 里程碑⑤ 知识沉淀：评测满分题入选（开关关时 distillFromEvalResult 直接返回 0）
+      const distilled = distillFromEvalResult(result);
       // 跑后核对账本：本轮窗口内付费调用必须为 0
       const paidCalls = oneAiDb
         .listRecentLedger(300)
@@ -472,11 +480,15 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
         passedCases: result.passedCases,
         runCases: result.runCases,
         paidCalls,
+        qualityUpdated,
+        distilled,
       });
       res.json({
         success: true,
         run: summarizeSystemRun(record),
         paidCalls,
+        qualityUpdated,
+        distilled,
         results: result.results,
       });
     } catch (err: any) {
@@ -484,6 +496,97 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
     } finally {
       evalSuiteRunning = false;
     }
+  });
+
+  // ---- 里程碑⑤ 知识沉淀条目（Boss 可查可删，带来源与分数；开关关时仍可管理已有条目） ----
+  router.get('/knowledge-entries', (req, res) => {
+    const statusRaw = String(req.query.status || 'active');
+    const status = statusRaw === 'retired' || statusRaw === 'all' ? statusRaw : 'active';
+    const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : undefined;
+    const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+    const entries = oneAiDb.listKnowledgeEntries({ status: status as any, query, limit });
+    res.json({
+      success: true,
+      teacherDistillEnabled: isTeacherDistillEnabled(),
+      entries,
+      total: entries.length,
+    });
+  });
+
+  router.delete('/knowledge-entries/:id', (req, res) => {
+    const admin: User = (req as any).__oneAiAdmin;
+    const existing = oneAiDb.getKnowledgeEntry(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, error: '知识条目不存在' });
+    const deleted = oneAiDb.deleteKnowledgeEntry(req.params.id);
+    oneAiDb.recordAdminAudit(admin.id, 'delete_knowledge_entry', req.params.id, {
+      topic: existing.topic,
+      source: existing.source,
+      score: existing.score,
+    });
+    res.json({ success: deleted, deletedId: req.params.id });
+  });
+
+  router.post('/knowledge-entries/:id/retire', (req, res) => {
+    const admin: User = (req as any).__oneAiAdmin;
+    const existing = oneAiDb.getKnowledgeEntry(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, error: '知识条目不存在' });
+    const retired = oneAiDb.retireKnowledgeEntry(req.params.id);
+    oneAiDb.recordAdminAudit(admin.id, 'retire_knowledge_entry', req.params.id, {
+      topic: existing.topic,
+      source: existing.source,
+      score: existing.score,
+    });
+    res.json({ success: retired, entry: oneAiDb.getKnowledgeEntry(req.params.id) });
+  });
+
+  // ---- 语义记忆（第二阶段）用户画像（Boss 可查可删可重蒸馏；开关关时仍可管理已有画像） ----
+  router.get('/user-profiles', (req, res) => {
+    const userId = typeof req.query.userId === 'string' ? req.query.userId.trim().slice(0, 96) : '';
+    if (userId) {
+      const profile = aiMemoryStore.getUserProfile(userId);
+      return res.json({ success: true, semanticMemoryEnabled: isSemanticMemoryEnabled(), profile });
+    }
+    const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+    const profiles = aiMemoryStore.listUserProfiles(limit);
+    res.json({ success: true, semanticMemoryEnabled: isSemanticMemoryEnabled(), profiles, total: profiles.length });
+  });
+
+  router.post('/user-profiles/:userId/rebuild', (req, res) => {
+    const admin: User = (req as any).__oneAiAdmin;
+    const profile = aiMemoryStore.distillUserProfile(req.params.userId);
+    oneAiDb.recordAdminAudit(admin.id, 'rebuild_user_profile', req.params.userId, {
+      built: Boolean(profile),
+      sourceMemoryCount: profile?.sourceMemoryCount || 0,
+    });
+    res.json({ success: true, profile });
+  });
+
+  router.delete('/user-profiles/:userId', (req, res) => {
+    const admin: User = (req as any).__oneAiAdmin;
+    const deleted = aiMemoryStore.deleteUserProfile(req.params.userId);
+    oneAiDb.recordAdminAudit(admin.id, 'delete_user_profile', req.params.userId, { deleted });
+    res.json({ success: deleted, deletedUserId: req.params.userId });
+  });
+
+  // ---- 人格状态机（第二阶段）伙伴情绪状态（Boss 可查可重置；开关关时仍可管理已有状态） ----
+  router.get('/persona-states', (req, res) => {
+    const userId = typeof req.query.userId === 'string' ? req.query.userId.trim().slice(0, 96) : '';
+    const personaId = typeof req.query.personaId === 'string' ? req.query.personaId.trim().slice(0, 32) : '';
+    const store = getPersonaStateStore();
+    if (userId && personaId) {
+      const state = store.getState(userId, personaId);
+      return res.json({ success: true, personaStateEnabled: isPersonaStateEnabled(), state });
+    }
+    const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+    const states = store.listStates(limit, userId || undefined);
+    res.json({ success: true, personaStateEnabled: isPersonaStateEnabled(), states, total: states.length });
+  });
+
+  router.post('/persona-states/:userId/:personaId/reset', (req, res) => {
+    const admin: User = (req as any).__oneAiAdmin;
+    const reset = getPersonaStateStore().resetState(req.params.userId, req.params.personaId);
+    oneAiDb.recordAdminAudit(admin.id, 'reset_persona_state', `${req.params.userId}/${req.params.personaId}`, { reset });
+    res.json({ success: reset, resetUserId: req.params.userId, resetPersonaId: req.params.personaId });
   });
 
   router.use('/self-dev', createSelfDevRouter());

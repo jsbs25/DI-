@@ -75,6 +75,15 @@ import {
   type LivePageContextSummary,
 } from './server/aiLiveTools.ts';
 import { validateToolCallByName } from './server/ai/toolRegistry.ts';
+import { runAgentTask, sanitizeClientTaskId, type AgentStepEvent } from './server/ai/agentExecutor.ts';
+import { isTextToolsEnabled } from './server/ai/reasoningEngine.ts';
+import {
+  buildTaskStateSummary,
+  getAgentTask,
+  isResumableTaskStatus,
+  toTaskProgressView,
+  transitionAgentTask,
+} from './server/ai/taskState.ts';
 import { buildConversationPrompt, normalizeConversationHistory } from './server/aiConversation.ts';
 import {
   aiMemoryStore,
@@ -90,8 +99,14 @@ import {
   persistTurnAndExtractMemories,
   prepareDialogueContext,
   companionPersonaForMemberNumber,
+  resolveCompanionPersonaId,
   stripAiControlTags,
 } from './server/ai/contextOrchestrator.ts';
+import {
+  isSemanticMemoryEnabled,
+  issueMemoryIdentityToken,
+  resolveSemanticMemoryOwnerId,
+} from './server/ai/semanticMemory.ts';
 import { solvePrecisionQuery } from './src/utils/precisionSolver.ts';
 import { matchPureSocialBanter, parseInstantAgentAction } from './src/utils/oneAgentController.ts';
 import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mergeAndRankJupiterResults, searchEarthAudio, searchEarthImages, searchEarthIndex, type JupiterResult } from './server/jupiterSearch.ts';
@@ -1346,6 +1361,52 @@ app.post('/api/boss/omdb-settings', async (req, res) => {
     await store.mutate(async () => {
       settings = store.setOmdbSettings(req.body || {});
       store.addAudit(boss.id, 'omdb_settings_update', 'OMDb settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+// 里程碑⑤ GitHub 只读 token（github_read 工具用；Boss 后台表单存服务器数据文件，接口只回打码状态）
+app.get('/api/boss/github-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getGithubSettingsMasked() });
+});
+
+app.post('/api/boss/github-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setGithubSettings(req.body || {});
+      store.addAudit(boss.id, 'github_settings_update', 'GitHub settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+// 工具中心 Cloudflare 生图（generate_image_file 工具用；Boss 后台表单存服务器数据文件，接口只回打码状态；未配置时走 Pollinations 免密钥节点）
+app.get('/api/boss/cloudflare-image-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getCloudflareImageSettingsMasked() });
+});
+
+app.post('/api/boss/cloudflare-image-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setCloudflareImageSettings(req.body || {});
+      store.addAudit(boss.id, 'cloudflare_image_settings_update', 'Cloudflare image settings updated', req.ip);
     });
     return res.json({ success: true, settings });
   } catch (err: any) {
@@ -4758,6 +4819,85 @@ app.use(
   })
 );
 
+// 里程碑③ 任务持久化：任务进度查询 / 确认门裁决 / 取消（随 ONE_AI_TEXT_TOOLS 走，
+// 任务数据只由自主执行引擎产生；归属校验与记忆 owner 口径一致，不匹配一律 404 不泄露）
+function resolveAgentTaskForRequest(req: express.Request, taskIdRaw: unknown) {
+  const taskId = sanitizeClientTaskId(taskIdRaw);
+  if (!taskId) return null;
+  const task = getAgentTask(taskId);
+  if (!task || task.module !== 'agent_core') return null;
+  const authUser = getAuthUser(req);
+  const profileKeyRaw =
+    (typeof req.query?.profileKey === 'string' ? req.query.profileKey : '') ||
+    (typeof (req.body as any)?.profileKey === 'string' ? (req.body as any).profileKey : '');
+  const requesterId = resolveAiMemoryOwnerId(authUser?.id, profileKeyRaw || undefined, extractMemoryToken(req));
+  if (task.userId !== requesterId) return null;
+  return task;
+}
+
+app.get(['/api/ai/agent/task/:id', '/api/one-ai/agent/task/:id'], (req, res) => {
+  const task = resolveAgentTaskForRequest(req, req.params.id);
+  if (!task) return res.status(404).json({ success: false, error: '任务不存在。' });
+  return res.json({ success: true, task: toTaskProgressView(task) });
+});
+
+app.post(['/api/ai/agent/task/:id/confirm', '/api/one-ai/agent/task/:id/confirm'], (req, res) => {
+  const task = resolveAgentTaskForRequest(req, req.params.id);
+  if (!task) return res.status(404).json({ success: false, error: '任务不存在。' });
+  const confirmToken = typeof req.body?.confirmToken === 'string' ? req.body.confirmToken.trim() : '';
+  const decision = req.body?.decision === 'cancel' ? 'cancel' : 'confirm';
+  if (!confirmToken) return res.status(400).json({ success: false, error: 'confirmToken is required' });
+  if (task.status !== 'waiting_confirm') {
+    return res.status(409).json({ success: false, error: '该任务当前不在等待确认状态。', taskStatus: task.status });
+  }
+  const pending = oneAiDb.getPendingConfirmationForSession(task.taskId);
+  if (!pending || pending.confirmToken !== confirmToken || pending.userId !== task.userId) {
+    return res.status(404).json({ success: false, error: '确认请求不存在或无权限。' });
+  }
+  if (pending.status !== 'pending') {
+    return res.status(409).json({ success: false, error: '该确认请求已处理。' });
+  }
+  if (Date.now() > new Date(pending.expiresAt).getTime()) {
+    oneAiDb.resolvePendingConfirmation(confirmToken, 'expired');
+    transitionAgentTask(task.taskId, 'paused', { lastError: 'confirm_expired' });
+    return res.status(410).json({ success: false, error: '确认请求已过期，请重新发起指令。', taskStatus: 'paused' });
+  }
+  if (decision === 'cancel') {
+    oneAiDb.resolvePendingConfirmation(confirmToken, 'cancelled');
+    const reply = '好的，这一步已经按你的决定取消了，没有向外发送任何内容。';
+    transitionAgentTask(task.taskId, 'cancelled', {
+      result: { reply, stoppedReason: 'cancelled' },
+    });
+    return res.json({ success: true, cancelled: true, taskId: task.taskId, taskStatus: 'cancelled', reply });
+  }
+  oneAiDb.resolvePendingConfirmation(confirmToken, 'confirmed');
+  transitionAgentTask(task.taskId, 'running');
+  return res.json({
+    success: true,
+    confirmed: true,
+    taskId: task.taskId,
+    taskStatus: 'running',
+    resume: true,
+    reply: '已确认，正在接着执行。',
+  });
+});
+
+app.post(['/api/ai/agent/task/:id/cancel', '/api/one-ai/agent/task/:id/cancel'], (req, res) => {
+  const task = resolveAgentTaskForRequest(req, req.params.id);
+  if (!task) return res.status(404).json({ success: false, error: '任务不存在。' });
+  if (task.status === 'completed' || task.status === 'cancelled') {
+    return res.json({ success: true, taskId: task.taskId, taskStatus: task.status });
+  }
+  const pending = oneAiDb.getPendingConfirmationForSession(task.taskId);
+  if (pending && pending.status === 'pending') {
+    oneAiDb.resolvePendingConfirmation(pending.confirmToken, 'cancelled');
+  }
+  transitionAgentTask(task.taskId, 'cancelled', {
+    result: { reply: '这个任务已经取消了，没有再执行。', stoppedReason: 'cancelled' },
+  });
+  return res.json({ success: true, taskId: task.taskId, taskStatus: 'cancelled' });
+});
+
 app.get(['/api/ai/quota', '/api/one-ai/quota', '/api/one-ai/status'], (req, res) => {
   const sessionUser = getSessionUser(req);
   const quota = checkUserQuota(sessionUser, req.ip || 'unknown');
@@ -4832,7 +4972,12 @@ app.get('/api/ai/stats', (req, res) => {
   res.json({ success: true, totalCalls, totalTokens, overview: oneAiDb.getOverviewMetrics(), models });
 });
 
-function resolveAiMemoryOwnerId(authUserId?: string, rawProfileKey?: string): string {
+function resolveAiMemoryOwnerId(authUserId?: string, rawProfileKey?: string, memoryToken?: unknown): string {
+  // 语义记忆（第二阶段）身份签发：开关开时匿名只认服务端签名令牌，自报 profileKey 不再能冒充；
+  // 开关关时走旧逻辑（下方），行为与改动前一致。
+  if (isSemanticMemoryEnabled()) {
+    return resolveSemanticMemoryOwnerId({ authUserId, memoryToken });
+  }
   if (authUserId && authUserId.trim()) return authUserId.trim();
   const cleanKey = typeof rawProfileKey === 'string'
     ? rawProfileKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
@@ -4840,6 +4985,27 @@ function resolveAiMemoryOwnerId(authUserId?: string, rawProfileKey?: string): st
   if (!cleanKey || cleanKey === 'default' || cleanKey === 'guest') return 'guest';
   return cleanKey.startsWith('anon_') ? cleanKey : `anon_${cleanKey}`;
 }
+
+/** 从请求提取记忆身份令牌（header 优先，其次 query/body 的 memoryToken） */
+function extractMemoryToken(req: express.Request): string {
+  const header = String(req.headers['x-memory-token'] || '').trim();
+  if (header) return header.slice(0, 512);
+  const q = typeof req.query?.memoryToken === 'string' ? req.query.memoryToken.trim() : '';
+  if (q) return q.slice(0, 512);
+  const b = typeof (req.body as any)?.memoryToken === 'string' ? String((req.body as any).memoryToken).trim() : '';
+  return b.slice(0, 512);
+}
+
+// 语义记忆（第二阶段）身份签发：登录用户按会话 userId 签发；匿名用户由服务端分配新 anon id 后签发。
+// 开关关时仍可签发（无害），但旧链路不校验；开关开后记忆读写只认此令牌（或登录会话）。
+app.post('/api/ai/memory-identity', (req, res) => {
+  const authUser = getAuthUser(req);
+  const uid = authUser?.id?.trim()
+    ? authUser.id.trim()
+    : `anon_${randomBytes(9).toString('base64url').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)}`;
+  const memoryToken = issueMemoryIdentityToken(uid);
+  res.json({ success: true, userId: uid, memoryToken, semanticMemoryEnabled: isSemanticMemoryEnabled() });
+});
 
 function resolveAiWorkspaceDir(authUserId?: string, rawProfileKey?: string): { dir: string; scope: string } | null {
   if (authUserId && authUserId.trim()) {
@@ -5061,6 +5227,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     customModel,
     stream,
     maxTokens,
+    taskId: rawTaskId,
   } = req.body || {};
 
   const sessionUser = getSessionUser(req);
@@ -5134,7 +5301,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       : undefined;
 
   const authUser = getAuthUser(req);
-  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined, extractMemoryToken(req));
   const channel: 'hub' | 'voice' | 'api' =
     requestedChannel === 'voice' || requestedChannel === 'api'
       ? requestedChannel
@@ -5174,13 +5341,18 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     };
   }
 
+  // 里程碑②：ONE_AI_TEXT_TOOLS 开启时走自主执行引擎（模型自己调 web_research/search_movies 工具），
+  // 正则预取与搜剧直查降级为兜底不再预跑；开关关时与改动前完全一致。
+  const agentTextEnabled = isTextToolsEnabled();
+
   const { context: researchContext, sources: researchSources } =
-    cleanAttachments.length === 0
+    cleanAttachments.length === 0 && !agentTextEnabled
       ? await buildTextResearchContext(userPrompt, mode === 'research', emitProgress)
       : { context: '', sources: [] as Array<{ title: string; url: string }> };
 
   // 搜剧意图：服务端先真搜一遍，把结果卡片随回复下发，并让模型基于真实结果回答
-  const movieInstantAction = cleanAttachments.length === 0 ? parseInstantAgentAction(userPrompt, true) : null;
+  const movieInstantAction =
+    cleanAttachments.length === 0 && !agentTextEnabled ? parseInstantAgentAction(userPrompt, true) : null;
   let movieResults: Array<{ id: number; mediaType: string; title: string; year: string; posterUrl: string | null; rating: number }> = [];
   let movieContext = '';
   if (movieInstantAction?.type === 'search_movies') {
@@ -5205,6 +5377,14 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       ? '【ONE AI 旗舰工作台能力：你身旁内置了「小浏览器」和「小电脑」工作区。1) 用户要求上网查资料、打开网站、看链接时，系统已自动在小浏览器中打开并为你抓取实时内容，请直接给出高密度、有来源的分析结论，切勿说自己不能上网或打不开浏览器。2) 用户要求创建/保存文件、写报告、做交互 HTML 小工具、写脚本时，请在回复末尾附带 [[CREATE_FILE:合适的文件名.扩展名]]\n完整文件内容\n[[/CREATE_FILE]]，系统会自动把文件存进用户的「小电脑」工作区并立即打开预览/运行。3) 涉及代码或完整文档时请使用规范代码块（```html / ```ts / ```python / ```markdown 等）方便用户一键运行或保存。】'
       : '【ONE AI 的真实能力（你确实具备，被问到就如实介绍、被要求就直接做，不要说不知道或做不到）：上网查资料并列来源；在网站上打开页面、点链接、填表单、登录提交办事；生成图片、做短视频；写文件存服务器给下载链接；操作用户设备（打开App/链接、拨号、短信、邮件、地图、复制分享、下载、日历提醒、拍照看图、读文件）；实时语音对话；放音乐、开书、页面导航、记住用户的事。】';
 
+  // 里程碑③：带 taskId 的任务类请求先查状态续跑；续跑轮次把任务状态摘要喂进上下文
+  const requestedTaskId = agentTextEnabled ? sanitizeClientTaskId(rawTaskId) : undefined;
+  const resumableTask = requestedTaskId ? getAgentTask(requestedTaskId) : null;
+  const taskStateSummary =
+    resumableTask && resumableTask.userId === userId && isResumableTaskStatus(resumableTask.status)
+      ? buildTaskStateSummary(resumableTask)
+      : undefined;
+
   const ctx = prepareDialogueContext({
     userId,
     userDisplayName: authUser?.displayName || authUser?.username,
@@ -5216,6 +5396,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     requestedMaxTokens,
     pageContext: [formattedPageContext, researchContext, movieContext, hubCapabilityHint].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
+    // 人格状态机（第二阶段）：伙伴身份（开关关时不读不写状态）
+    memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+    taskStateSummary,
   });
 
   const shouldStream = stream === true;
@@ -5459,6 +5642,142 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     return emitDirectAnswer(ctxReply.text, 'ONE AI');
   }
 
+  // 4. 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：多步调工具做完任务；
+  // 引擎第一步就失败（无可用端点等）时回退到下方现有链路，开关关时整段跳过。
+  if (agentTextEnabled && cleanAttachments.length === 0) {
+    const agentResult = await runAgentTask({
+      userId,
+      subjectKey: quota.subjectKey,
+      userTier: quota.userTier,
+      memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+      // 人格状态机（第二阶段）：罢工门伙伴 id（开关关时不查状态）
+      personaId: resolveCompanionPersonaId({ memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId }),
+      authUserId: authUser?.id,
+      urlProfileKey: typeof rawProfileKey === 'string' ? rawProfileKey : '',
+      lang: ctx.intent.isZh ? 'zh' : 'en',
+      sessionId: ctx.session.id,
+      prompt: userPrompt,
+      systemPrompt: ctx.systemPrompt,
+      history: ctx.mergedHistory,
+      mode,
+      intentComplexity: ctx.intent.complexity,
+      intentKind: ctx.intent.kind,
+      maxTokens: ctx.resolvedMaxTokens,
+      hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
+      taskId: requestedTaskId,
+      signal: abortController.signal,
+      onEvent: (event: AgentStepEvent) => {
+        if (shouldStream && !res.writableEnded) {
+          res.write(`${JSON.stringify({ agent_step: event })}\n`);
+        }
+      },
+      extraServerHandlers: {
+        // 搜剧走服务端 TMDB 真目录（与现有搜剧直查同源），结果卡片随回复下发
+        search_movies: async (args) => {
+          const tmdbKey = store.tmdbApiKey();
+          const q = String(args.query || '').trim();
+          if (!tmdbKey) return { ok: false, error: '视频中心目录还没配置好，暂时搜不了。' };
+          if (!q) return { ok: false, error: '没说要搜什么片。' };
+          try {
+            const found = await searchTmdbForAi(tmdbKey, q, 'zh');
+            const movies = found.map((r) => ({
+              id: r.id,
+              mediaType: r.mediaType,
+              title: r.title,
+              year: r.year,
+              posterUrl: r.posterUrl,
+              rating: r.rating,
+            }));
+            return {
+              ok: true,
+              movies,
+              summary:
+                movies.length > 0
+                  ? movies.map((m, i) => `${i + 1}.《${m.title}》(${m.year || '年份未知'}，评分 ${m.rating || '暂无'})`).join('；')
+                  : '目录里没有搜到匹配的作品。',
+            };
+          } catch {
+            return { ok: false, error: '搜剧没成功，稍后再试。' };
+          }
+        },
+      },
+    }).catch((err: any) => {
+      // 里程碑③：客户端断线不抛穿（任务已停在 paused 可续跑），回退旧链路时其写出均有 writableEnded 守卫
+      if (err?.name === 'AbortError' || abortController.signal.aborted) return null;
+      console.warn('[agent-executor] chat branch failed, falling back:', err?.message || err);
+      return null;
+    });
+
+    if (agentResult && agentResult.success && agentResult.reply.trim()) {
+      const cleanReply =
+        stripAiControlTags(agentResult.reply, { preserveCodeBlocks }).reply || agentResult.reply.trim();
+      const agentWorkspaceAction = (() => {
+        const openCall = agentResult.clientToolCalls.find((c) => c.name === 'open_browser');
+        const searchCall = agentResult.clientToolCalls.find((c) => c.name === 'browser_and_search');
+        const openUrl =
+          (typeof openCall?.args?.url === 'string' && openCall.args.url) ||
+          (typeof searchCall?.args?.query === 'string' && /^https?:\/\//i.test(searchCall.args.query)
+            ? searchCall.args.query
+            : undefined) ||
+          browserIntent.openUrl;
+        const searchQuery =
+          !openUrl && typeof searchCall?.args?.query === 'string' ? searchCall.args.query : browserIntent.searchQuery;
+        const created = agentResult.createdFile
+          ? { name: agentResult.createdFile.name, downloadUrl: agentResult.createdFile.downloadUrl, size: 0 }
+          : undefined;
+        if (!openUrl && !searchQuery && !created) return undefined;
+        return { openUrl, openLabel: browserIntent.openLabel, searchQuery, createdFile: created };
+      })();
+      const savedMemories = persistTurnAndExtractMemories({
+        ctx,
+        rawUserInput: userPrompt,
+        assistantReply: cleanReply,
+        modelLabel: 'ONE AI',
+      });
+      markIdempotencyFinished(quota.subjectKey, cleanIdem, {
+        reply: cleanReply,
+        tokens: agentResult.totalTokens || Math.ceil(cleanReply.length / 2),
+        intent: ctx.intent.kind,
+      });
+      const agentPayload = {
+        reply: cleanReply,
+        tokens: agentResult.totalTokens || Math.ceil(cleanReply.length / 2),
+        model: 'ONE AI',
+        sessionId: ctx.session.id,
+        intent: ctx.intent.kind,
+        recalledMemories: ctx.recalledMemories.map((m) => ({ id: m.id, category: m.category, summary: m.summary })),
+        researchSources: agentResult.researchSources,
+        movieResults: agentResult.movieResults,
+        workspaceAction: agentWorkspaceAction,
+        savedMemories,
+        agentSteps: agentResult.steps.map((s) => ({ step: s.step, tool: s.tool, ok: s.ok })),
+        clientToolCalls: agentResult.clientToolCalls,
+        // 里程碑③：任务 id 与状态（旧客户端忽略；waiting_confirm 时前端展示确认卡）
+        taskId: agentResult.taskId,
+        taskStatus: agentResult.taskStatus,
+        ...(agentResult.taskStatus === 'waiting_confirm' ? { waitingConfirm: true } : {}),
+        ...(agentResult.confirmRequest ? { confirmRequest: agentResult.confirmRequest } : {}),
+        // 里程碑⑤：双答裁判元信息（仅深度题+开关开时有，旧客户端忽略）
+        ...(agentResult.dualAnswer ? { dualAnswer: agentResult.dualAnswer } : {}),
+      };
+      if (shouldStream) {
+        if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
+        if (!res.headersSent) res.flushHeaders();
+        if (!res.writableEnded) {
+          res.write(`${JSON.stringify({ delta: cleanReply })}\n`);
+          res.write(`${JSON.stringify({ done: true, ...agentPayload })}\n`);
+        }
+        return res.end();
+      }
+      return res.json({
+        success: true,
+        ...agentPayload,
+        message: { role: 'assistant', content: cleanReply, timestamp: new Date().toISOString() },
+      });
+    }
+  }
+
   if (shouldStream) {
     if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -5659,7 +5978,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
 app.get('/api/ai/sessions', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   const channelParam = typeof req.query.channel === 'string' ? req.query.channel : undefined;
   const channel =
     channelParam === 'hub' || channelParam === 'voice' || channelParam === 'api'
@@ -5672,7 +5991,7 @@ app.get('/api/ai/sessions', (req, res) => {
 app.get('/api/ai/sessions/:id/messages', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   const session = aiMemoryStore.getSession(userId, req.params.id);
   if (!session) return res.status(404).json({ success: false, error: 'Session not found' });
   const messages = aiMemoryStore.getSessionMessages(userId, session.id, 100);
@@ -5682,7 +6001,7 @@ app.get('/api/ai/sessions/:id/messages', (req, res) => {
 app.delete('/api/ai/sessions/:id', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   const deleted = aiMemoryStore.deleteSession(userId, req.params.id);
   if (!deleted) return res.status(404).json({ success: false, error: 'Session not found' });
   res.json({ success: true });
@@ -5709,7 +6028,7 @@ function normalizeMemoryCategory(raw?: unknown): MemoryCategory {
 app.get('/api/ai/memories', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const statusParam = typeof req.query.status === 'string' ? req.query.status : 'active';
   const status: MemoryStatus | 'all' =
@@ -5742,7 +6061,7 @@ app.post('/api/ai/memories', (req, res) => {
     normalizedKey = '',
     profileKey,
   } = req.body || {};
-  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined, extractMemoryToken(req));
   const text = typeof summary === 'string' && summary.trim() ? summary.trim() : typeof content === 'string' ? content.trim() : '';
   if (!text) {
     return res.status(400).json({ success: false, error: 'Memory summary is required' });
@@ -5780,7 +6099,7 @@ app.post('/api/ai/memories', (req, res) => {
 app.patch('/api/ai/memories/:id', (req, res) => {
   const authUser = getAuthUser(req);
   const { summary, content, category, kind, importance, salience, status, profileKey } = req.body || {};
-  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined, extractMemoryToken(req));
   const text = typeof summary === 'string' && summary.trim() ? summary.trim() : typeof content === 'string' && content.trim() ? content.trim() : undefined;
   const catInput = category ?? kind;
   const impInput =
@@ -5802,7 +6121,7 @@ app.patch('/api/ai/memories/:id', (req, res) => {
 app.delete('/api/ai/memories/:id', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   const deleted = aiMemoryStore.deleteMemory(userId, req.params.id);
   if (!deleted) return res.status(404).json({ success: false, error: 'Memory not found' });
   res.json({ success: true });
@@ -5813,7 +6132,7 @@ app.get('/api/ai/memory', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
   const includeInactive = req.query.includeInactive === 'true';
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   const memories = aiMemoryStore.listMemories(userId, {
     status: includeInactive ? 'all' : 'active',
     limit: 120,
@@ -5847,7 +6166,7 @@ app.post('/api/ai/memory', (req, res) => {
   if (!text || text.length < 2) {
     return res.status(400).json({ success: false, error: 'Memory content is required' });
   }
-  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined, extractMemoryToken(req));
   const safeCat = normalizeMemoryCategory(category ?? kind);
   const cKey =
     typeof canonicalKey === 'string' && canonicalKey.trim()
@@ -5884,7 +6203,7 @@ app.post('/api/ai/memory', (req, res) => {
 app.patch('/api/ai/memory/:id', (req, res) => {
   const authUser = getAuthUser(req);
   const { content, summary, kind, category, status, salience, importance, profileKey } = req.body || {};
-  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof profileKey === 'string' ? profileKey : undefined, extractMemoryToken(req));
   const text = typeof content === 'string' && content.trim() ? content.trim() : typeof summary === 'string' && summary.trim() ? summary.trim() : undefined;
   const catInput = category ?? kind;
   const imp =
@@ -5910,7 +6229,7 @@ app.delete('/api/ai/memory/:id', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
   const clearAll = req.query.clearAll === 'true';
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   if (clearAll) {
     const all = aiMemoryStore.listMemories(userId, { status: 'all', limit: 500 });
     let removed = 0;
@@ -5926,7 +6245,7 @@ app.delete('/api/ai/memory/:id', (req, res) => {
 app.delete('/api/ai/memory', (req, res) => {
   const authUser = getAuthUser(req);
   const rawKey = typeof req.query.profileKey === 'string' ? req.query.profileKey : undefined;
-  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, rawKey, extractMemoryToken(req));
   const all = aiMemoryStore.listMemories(userId, { status: 'all', limit: 500 });
   let removed = 0;
   for (const item of all) {
@@ -6335,6 +6654,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     history,
     sessionId: requestedSessionId,
     profileKey: rawProfileKey,
+    taskId: rawTaskId,
   } = req.body || {};
 
   const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : '';
@@ -6343,13 +6663,20 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   }
 
   const authUser = getAuthUser(req);
-  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined, extractMemoryToken(req));
   const histArray = normalizeConversationHistory(history);
   const formattedPageContext = pageContext
     ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
     : undefined;
 
   const companionResearchContext = (await buildTextResearchContext(cleanPrompt)).context;
+  // 里程碑③：带 taskId 续跑时把任务状态摘要喂进上下文
+  const requestedTaskId = isTextToolsEnabled() ? sanitizeClientTaskId(rawTaskId) : undefined;
+  const resumableTask = requestedTaskId ? getAgentTask(requestedTaskId) : null;
+  const taskStateSummary =
+    resumableTask && resumableTask.userId === userId && isResumableTaskStatus(resumableTask.status)
+      ? buildTaskStateSummary(resumableTask)
+      : undefined;
   const ctx = prepareDialogueContext({
     userId,
     userDisplayName: authUser?.displayName || authUser?.username,
@@ -6360,6 +6687,9 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     clientHistory: histArray,
     pageContext: [formattedPageContext, companionResearchContext].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
+    // 人格状态机（第二阶段）：伙伴身份（开关关时不读不写状态）
+    memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+    taskStateSummary,
   });
 
   const isZh = lang === 'zh' || ctx.intent.isZh;
@@ -6377,6 +6707,9 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     emotionIntensity: number;
     emotionReason: string;
     toolCalls: Array<{ name: string; args: Record<string, unknown> }>;
+    taskId?: string;
+    taskStatus?: string;
+    confirmRequest?: { tool: string; summary: string; confirmToken: string };
   }) => {
     const cleanReply = sanitizeCompanionReply(payload.reply).cleanReply || payload.reply.trim();
     const savedMemories = persistTurnAndExtractMemories({
@@ -6397,6 +6730,10 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
       intent: ctx.intent.kind,
       recalledMemories: recalledPayload,
       savedMemories,
+      // 里程碑③：任务 id/状态/确认请求（旧客户端忽略）
+      ...(payload.taskId ? { taskId: payload.taskId, taskStatus: payload.taskStatus } : {}),
+      ...(payload.taskStatus === 'waiting_confirm' ? { waitingConfirm: true } : {}),
+      ...(payload.confirmRequest ? { confirmRequest: payload.confirmRequest } : {}),
     });
   };
 
@@ -6436,6 +6773,80 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     isZh,
     isHypotheticalOrDiscussion
   );
+
+  // 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：多步调工具；失败回退下方现有链路。
+  // 确定性单动作即时回复仍优先（规则命中省一次模型调用），与架构「规则先验」一致。
+  if (isTextToolsEnabled() && !isHypotheticalOrDiscussion && !(detTools.length === 1 && instantReply)) {
+    const agentResult = await runAgentTask({
+      userId,
+      subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
+      userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
+      memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+      // 人格状态机（第二阶段）：罢工门伙伴 id（开关关时不查状态）
+      personaId: resolveCompanionPersonaId({ memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId }),
+      authUserId: authUser?.id,
+      urlProfileKey: typeof rawProfileKey === 'string' ? rawProfileKey : '',
+      lang: isZh ? 'zh' : 'en',
+      sessionId: ctx.session.id,
+      prompt: cleanPrompt,
+      systemPrompt: ctx.systemPrompt,
+      history: ctx.mergedHistory,
+      mode: 'voice-agent',
+      intentComplexity: ctx.intent.complexity,
+      intentKind: ctx.intent.kind,
+      maxTokens: ctx.resolvedMaxTokens,
+      hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
+      taskId: requestedTaskId,
+      extraServerHandlers: {
+        search_movies: async (args) => {
+          const tmdbKey = store.tmdbApiKey();
+          const q = String(args.query || '').trim();
+          if (!tmdbKey) return { ok: false, error: '视频中心目录还没配置好，暂时搜不了。' };
+          if (!q) return { ok: false, error: '没说要搜什么片。' };
+          try {
+            const found = await searchTmdbForAi(tmdbKey, q, 'zh');
+            const movies = found.map((r) => ({
+              id: r.id,
+              mediaType: r.mediaType,
+              title: r.title,
+              year: r.year,
+              posterUrl: r.posterUrl,
+              rating: r.rating,
+            }));
+            return {
+              ok: true,
+              movies,
+              summary:
+                movies.length > 0
+                  ? movies.map((m, i) => `${i + 1}.《${m.title}》(${m.year || '年份未知'}，评分 ${m.rating || '暂无'})`).join('；')
+                  : '目录里没有搜到匹配的作品。',
+            };
+          } catch {
+            return { ok: false, error: '搜剧没成功，稍后再试。' };
+          }
+        },
+      },
+    }).catch((err: any) => {
+      console.warn('[agent-executor] companion branch failed, falling back:', err?.message || err);
+      return null;
+    });
+
+    if (agentResult && agentResult.success && agentResult.reply.trim()) {
+      const mergedTools = mergeCompanionToolCalls(agentResult.clientToolCalls, detTools);
+      const emotion = mergedTools.length > 0 || agentResult.steps.length > 0 ? 'focused' : 'calm';
+      return emitCompanionResponse({
+        model: 'ONE AI',
+        reply: agentResult.reply,
+        emotion,
+        emotionIntensity: 0.78,
+        emotionReason: getCompanionEmotionReason(emotion, isZh),
+        toolCalls: mergedTools,
+        taskId: agentResult.taskId,
+        taskStatus: agentResult.taskStatus,
+        confirmRequest: agentResult.confirmRequest,
+      });
+    }
+  }
 
   // Only attach heavy UI action tool schemas when the prompt actually hints at app control/memory/navigation;
   // pure Q&A runs ~2-3x faster and avoids empty tool-only responses.
@@ -6775,6 +7186,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     history,
     sessionId: requestedSessionId,
     profileKey: rawProfileKey,
+    taskId: rawTaskId,
   } = req.body || {};
 
   const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : '';
@@ -6809,13 +7221,20 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
   };
 
   const authUser = getAuthUser(req);
-  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined);
+  const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined, extractMemoryToken(req));
   const histArray = normalizeConversationHistory(history);
   const formattedPageContext = pageContext
     ? formatPageContextForModel(pageContext as LivePageContextSummary | string)
     : undefined;
 
   const streamResearchContext = (await buildTextResearchContext(cleanPrompt)).context;
+  // 里程碑③：带 taskId 续跑时把任务状态摘要喂进上下文
+  const requestedTaskId = isTextToolsEnabled() ? sanitizeClientTaskId(rawTaskId) : undefined;
+  const resumableTask = requestedTaskId ? getAgentTask(requestedTaskId) : null;
+  const taskStateSummary =
+    resumableTask && resumableTask.userId === userId && isResumableTaskStatus(resumableTask.status)
+      ? buildTaskStateSummary(resumableTask)
+      : undefined;
   const ctx = prepareDialogueContext({
     userId,
     userDisplayName: authUser?.displayName || authUser?.username,
@@ -6826,6 +7245,9 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     clientHistory: histArray,
     pageContext: [formattedPageContext, streamResearchContext].filter(Boolean).join('\n\n') || undefined,
     companionPersona: companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
+    // 人格状态机（第二阶段）：伙伴身份（开关关时不读不写状态）
+    memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+    taskStateSummary,
   });
 
   const isZh = lang === 'zh' || ctx.intent.isZh;
@@ -6839,6 +7261,9 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     emotionReason: string;
     toolCalls: Array<{ name: string; args: Record<string, unknown> }>;
     alreadyStreamed?: boolean;
+    taskId?: string;
+    taskStatus?: string;
+    confirmRequest?: { tool: string; summary: string; confirmToken: string };
   }) => {
     const cleanReply = sanitizeCompanionReply(payload.reply).cleanReply || payload.reply.trim();
     if (!payload.alreadyStreamed && cleanReply) {
@@ -6861,6 +7286,10 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       toolCalls: payload.toolCalls,
       sessionId: ctx.session.id,
       savedMemories,
+      // 里程碑③：任务 id/状态/确认请求（旧客户端忽略）
+      ...(payload.taskId ? { taskId: payload.taskId, taskStatus: payload.taskStatus } : {}),
+      ...(payload.taskStatus === 'waiting_confirm' ? { waitingConfirm: true } : {}),
+      ...(payload.confirmRequest ? { confirmRequest: payload.confirmRequest } : {}),
     });
     if (!res.writableEnded) res.end();
   };
@@ -6913,6 +7342,84 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
         emotionReason: getCompanionEmotionReason('focused', isZh),
         toolCalls: detTools,
       });
+    }
+
+    // 3b. 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：agent_step 进度经 SSE 推送，
+    // 失败回退下方现有链路；开关关时整段跳过。
+    if (isTextToolsEnabled() && !isHypotheticalOrDiscussion) {
+      const agentResult = await runAgentTask({
+        userId,
+        subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
+        userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
+        memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
+      // 人格状态机（第二阶段）：罢工门伙伴 id（开关关时不查状态）
+      personaId: resolveCompanionPersonaId({ memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId }),
+        authUserId: authUser?.id,
+        urlProfileKey: typeof rawProfileKey === 'string' ? rawProfileKey : '',
+        lang: isZh ? 'zh' : 'en',
+        sessionId: ctx.session.id,
+        prompt: cleanPrompt,
+        systemPrompt: ctx.systemPrompt,
+        history: ctx.mergedHistory,
+        mode: 'voice-agent',
+        intentComplexity: ctx.intent.complexity,
+        intentKind: ctx.intent.kind,
+        maxTokens: ctx.resolvedMaxTokens,
+        hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
+        taskId: requestedTaskId,
+        signal: reqAbortController.signal,
+        onEvent: (event: AgentStepEvent) => sendEvent({ ...event }),
+        extraServerHandlers: {
+          search_movies: async (args) => {
+            const tmdbKey = store.tmdbApiKey();
+            const q = String(args.query || '').trim();
+            if (!tmdbKey) return { ok: false, error: '视频中心目录还没配置好，暂时搜不了。' };
+            if (!q) return { ok: false, error: '没说要搜什么片。' };
+            try {
+              const found = await searchTmdbForAi(tmdbKey, q, 'zh');
+              const movies = found.map((r) => ({
+                id: r.id,
+                mediaType: r.mediaType,
+                title: r.title,
+                year: r.year,
+                posterUrl: r.posterUrl,
+                rating: r.rating,
+              }));
+              return {
+                ok: true,
+                movies,
+                summary:
+                  movies.length > 0
+                    ? movies.map((m, i) => `${i + 1}.《${m.title}》(${m.year || '年份未知'}，评分 ${m.rating || '暂无'})`).join('；')
+                    : '目录里没有搜到匹配的作品。',
+              };
+            } catch {
+              return { ok: false, error: '搜剧没成功，稍后再试。' };
+            }
+          },
+        },
+      }).catch((err: any) => {
+        // 里程碑③：客户端断线不抛穿（任务已停在 paused 可续跑）
+        if (err?.name === 'AbortError' || reqAbortController.signal.aborted) return null;
+        console.warn('[agent-executor] companion-stream branch failed, falling back:', err?.message || err);
+        return null;
+      });
+
+      if (agentResult && agentResult.success && agentResult.reply.trim()) {
+        const mergedTools = mergeCompanionToolCalls(agentResult.clientToolCalls, detTools);
+        const emotion = mergedTools.length > 0 || agentResult.steps.length > 0 ? 'focused' : 'calm';
+        return finalizeStream({
+          model: 'ONE AI',
+          reply: agentResult.reply,
+          emotion,
+          emotionIntensity: 0.78,
+          emotionReason: getCompanionEmotionReason(emotion, isZh),
+          toolCalls: mergedTools,
+          taskId: agentResult.taskId,
+          taskStatus: agentResult.taskStatus,
+          confirmRequest: agentResult.confirmRequest,
+        });
+      }
     }
 
     const ai = getGeminiClient();
