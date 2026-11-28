@@ -452,7 +452,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // 小框画面定位：工作台本体常驻挂载，收起时把本体贴到聊天流小框占位的位置真播画面，
   // 展开/收起只改定位样式、不换节点，视频不重载不断播
   const miniBoxRef = useRef<HTMLDivElement>(null);
-  const [miniBoxRect, setMiniBoxRect] = useState<{ left: number; top: number; width: number; height: number; visible: boolean } | null>(null);
+  const [miniBoxRect, setMiniBoxRect] = useState<{ left: number; top: number; width: number; height: number; visible: boolean; clipPath: string } | null>(null);
   const browserActivityRef = useRef<typeof browserActivity>(null);
   browserActivityRef.current = browserActivity;
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
@@ -963,31 +963,42 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const measure = () => {
       const el = miniBoxRef.current;
       if (!el) return;
+      // 占位框高度强制按比例定死：只靠 CSS aspect-ratio 在 Safari 的 flex 列里会塌陷
+      // 成一条扁带（2026-11-28 实测）。每次量之前先按宽度×比例把高度写死，
+      // 横屏 16:9、竖屏 9:16（竖屏高度封顶 72vh），任何浏览器都不塌。
+      const portrait = Boolean(browserActivity?.shorts);
+      const w = el.clientWidth;
+      if (w > 0) {
+        let h = portrait ? (w * 16) / 9 : (w * 9) / 16;
+        if (portrait) h = Math.min(h, window.innerHeight * 0.72);
+        const targetH = `${Math.round(h)}px`;
+        if (el.style.height !== targetH) el.style.height = targetH;
+      }
       const r = el.getBoundingClientRect();
       // 小框本体是 fixed 定位，必须裁剪在聊天滚动区内：占位滚出滚动区上沿时
-      // 不能压到滚动区外面的夫妻聊天面板按钮上（2026-11-28 实测遮挡）
+      // 不能压到滚动区外面的夫妻聊天面板按钮上（2026-11-28 实测遮挡）。
+      // 用 clip-path 裁剪、绝不缩高——缩高会把播放器压成扁带（同日实测）。
       const s = chatScrollRef.current?.getBoundingClientRect();
-      let top = r.top;
-      let height = r.height;
-      let visible = r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      let visible = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+      let clipPath = 'inset(0 round 16px)';
       if (s) {
+        const ix1 = Math.max(r.left, s.left);
         const iy1 = Math.max(r.top, s.top);
+        const ix2 = Math.min(r.right, s.right);
         const iy2 = Math.min(r.bottom, s.bottom);
-        if (iy2 <= iy1) visible = false;
-        else {
-          top = iy1;
-          height = iy2 - iy1;
-        }
+        if (ix2 <= ix1 || iy2 <= iy1) visible = false;
+        else clipPath = `inset(${Math.max(0, iy1 - r.top)}px ${Math.max(0, r.right - ix2)}px ${Math.max(0, r.bottom - iy2)}px ${Math.max(0, ix1 - r.left)}px round 16px)`;
       }
       setMiniBoxRect((prev) =>
         prev &&
         Math.abs(prev.left - r.left) < 0.5 &&
-        Math.abs(prev.top - top) < 0.5 &&
+        Math.abs(prev.top - r.top) < 0.5 &&
         Math.abs(prev.width - r.width) < 0.5 &&
-        Math.abs(prev.height - height) < 0.5 &&
-        prev.visible === visible
+        Math.abs(prev.height - r.height) < 0.5 &&
+        prev.visible === visible &&
+        prev.clipPath === clipPath
           ? prev
-          : { left: r.left, top, width: r.width, height, visible }
+          : { left: r.left, top: r.top, width: r.width, height: r.height, visible, clipPath }
       );
     };
     const schedule = () => {
@@ -3137,10 +3148,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   )}
                   {/* 聊天流小框：工作台本体贴到占位上真播画面（miniBoxRect 定位），点一下展开完整界面 */}
                   {browserActivity && !workspaceOpen && (
-                    <div className={miniPortrait ? 'w-[min(300px,62vw)]' : 'w-full max-w-[560px]'}>
+                    <div className={`${miniPortrait ? 'w-[min(300px,62vw)]' : 'w-full max-w-[560px]'} shrink-0`}>
                       <div
                         ref={miniBoxRef}
-                        className={`${miniPortrait ? 'aspect-[9/16]' : 'aspect-video'} w-full overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_6px_22px_rgba(15,23,42,0.08)]`}
+                        className={`${miniPortrait ? 'aspect-[9/16]' : 'aspect-video'} w-full shrink-0 overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_6px_22px_rgba(15,23,42,0.08)]`}
                       />
                       <div className="mt-1.5 flex items-start gap-2 px-0.5">
                         <span className="min-w-0 flex-1">
@@ -3333,7 +3344,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }
           style={
             !workspaceOpen && browserActivity && miniBoxRect
-              ? { left: miniBoxRect.left, top: miniBoxRect.top, width: miniBoxRect.width, height: miniBoxRect.height }
+              ? { left: miniBoxRect.left, top: miniBoxRect.top, width: miniBoxRect.width, height: miniBoxRect.height, clipPath: miniBoxRect.clipPath }
               : undefined
           }
           aria-hidden={!workspaceOpen && !browserActivity}
