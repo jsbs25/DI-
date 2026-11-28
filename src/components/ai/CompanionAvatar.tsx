@@ -56,10 +56,15 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   mouthLevelSourceRef.current = mouthLevelSource;
   // 说话口型帧的 DOM 直控（每帧改 opacity，不走 React 状态，避免跳变与重渲染）
   const faceImgRefs = useRef(new Map<FaceFrame, HTMLImageElement>());
+  // 头部小动作层（用户定版 2026-11-28）：空闲时头像可以像 Pip 一样稍微动一动——
+  // 只动角色的头（小幅歪头/轻摆），框与容器本身不动、不跳、不闪。
+  const headRef = useRef<HTMLSpanElement | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
   const speaking = phase === 'speaking';
+  const speakingRef = useRef(speaking);
+  speakingRef.current = speaking;
   const thinking = phase === 'thinking';
   const connecting = phase === 'connecting';
   const sleeping = activity === 'sleep' && !speaking;
@@ -113,16 +118,32 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       const MOUTH_FRAMES: FaceFrame[] = ['neutral', 'talkSmall', 'talk', 'talkWide'];
       const synthetic = createSyntheticLevelSource();
       let openness = 0;
-      let blinking = false;
+      // 眨眼也走平滑权重（用户定版 2026-11-28：说话时只有嘴动、不许闪）：
+      // 旧版眨眼是整脸硬切（四帧全 0、眨眼帧 1），说话中每几秒闪一下整脸；
+      // 现在眨眼权重 ~70ms 淡入、~90ms 淡出，嘴帧按 (1-眨眼权重) 同步让位。
+      let blinkTarget = 0;
+      let blinkWeight = 0;
       let raf = 0;
       let lastTs = 0;
+      const lastWritten = new Map<FaceFrame, number>();
+      const writeOpacity = (key: FaceFrame, value: number) => {
+        const el = faceImgRefs.current.get(key);
+        if (!el) return;
+        const v = Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000;
+        if (Math.abs((lastWritten.get(key) ?? -1) - v) < 0.003) return;
+        lastWritten.set(key, v);
+        el.style.opacity = String(v);
+      };
       const applyMouth = (weights: [number, number, number, number]) => {
-        MOUTH_FRAMES.forEach((key, i) => {
-          const el = faceImgRefs.current.get(key);
-          if (el) el.style.opacity = String(blinking ? 0 : weights[i]);
-        });
-        const blinkEl = faceImgRefs.current.get('blink');
-        if (blinkEl) blinkEl.style.opacity = blinking ? '1' : '0';
+        // 闭嘴帧恒为不透明底图，张嘴帧只在它上面淡入淡出：旧版四帧权重和为 1、
+        // 全是半透明整脸图叠在白底上，权重一晃边缘就透白闪烁；锚定底图后
+        // 只有嘴部区域在变，其余像素完全静止。
+        const mouth = 1 - blinkWeight;
+        writeOpacity('neutral', 1);
+        writeOpacity('talkSmall', weights[1] * mouth);
+        writeOpacity('talk', weights[2] * mouth);
+        writeOpacity('talkWide', weights[3] * mouth);
+        writeOpacity('blink', blinkWeight);
       };
       const frame = (ts: number) => {
         if (!alive) return;
@@ -133,14 +154,17 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         // NaN = 这条路径没有真实电平（如陪练兜底朗读）：用音节感合成电平，照样连续动
         const level = Number.isNaN(rawLevel) ? synthetic(ts) : rawLevel;
         openness = smoothOpenness(openness, levelToOpenness(level), dt);
+        const bTau = blinkTarget > blinkWeight ? 70 : 90;
+        blinkWeight += (blinkTarget - blinkWeight) * (1 - Math.exp(-Math.max(1, Math.min(100, dt)) / bTau));
+        if (blinkTarget === 0 && blinkWeight < 0.01) blinkWeight = 0;
         applyMouth(mouthFrameWeights(openness));
         raf = window.requestAnimationFrame(frame);
       };
       raf = window.requestAnimationFrame(frame);
       const speakBlink = () => {
         later(() => {
-          blinking = true;
-          later(() => { blinking = false; }, 150);
+          blinkTarget = 1;
+          later(() => { blinkTarget = 0; }, 160);
           speakBlink();
         }, rand(3600, 7200));
       };
@@ -149,6 +173,12 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         alive = false;
         window.cancelAnimationFrame(raf);
         timers.forEach((id) => window.clearTimeout(id));
+        // 退出说话：把直写的 opacity 复位成闭嘴常态，避免残留半透明帧
+        writeOpacity('neutral', 1);
+        writeOpacity('talkSmall', 0);
+        writeOpacity('talk', 0);
+        writeOpacity('talkWide', 0);
+        writeOpacity('blink', 0);
       };
     } else {
       setFace('neutral');
@@ -206,6 +236,40 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       timers.forEach((id) => window.clearTimeout(id));
     };
   }, [layered, speaking, edition.id, frameless, mouthLevel !== undefined, mouthLevelSource !== undefined]);
+
+  // 头部小动作（用户定版 2026-11-28）：没聊天时头可以像 Pip 头像一样稍微动一动，
+  // 可爱待机——小幅歪头/轻摆，慢速平滑；说话时幅度减半、自然带一点；
+  // 干活看电脑（deskMode）时停住不晃。框与容器不动、不跳、不闪，只动角色的头。
+  // 每帧直写 transform，不经 React 状态，避免重渲染打架。
+  useEffect(() => {
+    if (!layered || sleeping) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    let alive = true;
+    const t0 = performance.now();
+    const phaseA = Math.random() * Math.PI * 2;
+    const phaseB = Math.random() * Math.PI * 2;
+    const frame = (ts: number) => {
+      if (!alive) return;
+      const el = headRef.current;
+      if (el) {
+        const t = (ts - t0) / 1000;
+        // 前 1.5 秒渐入，避免挂载瞬间头跳一下
+        const ramp = Math.min(1, t / 1.5);
+        const amp = (deskMode ? 0 : speaking ? 0.45 : 1) * ramp;
+        const rot = (Math.sin(t * 0.55 + phaseA) * 1.5 + Math.sin(t * 0.23 + phaseB) * 0.6) * amp;
+        const ty = Math.sin(t * 0.42 + phaseB) * 0.7 * amp;
+        el.style.transform = `rotate(${rot.toFixed(3)}deg) translateY(${ty.toFixed(3)}%)`;
+      }
+      raf = window.requestAnimationFrame(frame);
+    };
+    raf = window.requestAnimationFrame(frame);
+    return () => {
+      alive = false;
+      window.cancelAnimationFrame(raf);
+      if (headRef.current) headRef.current.style.transform = '';
+    };
+  }, [layered, sleeping, speaking, deskMode, edition.id]);
 
   // 整图动画一律去掉（用户定版 2026-11-28）：有框无框都安静稳定，
   // 走路/跳舞只靠人物帧交替，眨眼/口型/目光照常，不再叠加晃动/弹跳/呼吸缩放。
@@ -318,12 +382,16 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           </span>
         ) : layered ? (
           <span className="relative block h-full w-full">
+            <span ref={headRef} className="relative block h-full w-full" style={{ transformOrigin: '50% 72%', willChange: 'transform' }}>
             {(Object.keys(faceSrc) as FaceFrame[]).map((key) => (
               <img
                 key={key}
                 ref={(el) => {
-                  if (el) faceImgRefs.current.set(key, el);
-                  else faceImgRefs.current.delete(key);
+                  if (el) {
+                    faceImgRefs.current.set(key, el);
+                    // 说话中挂载时先摆好初始透明度，避免四帧全不透明叠一帧闪烁
+                    if (speakingRef.current) el.style.opacity = key === 'neutral' ? '1' : '0';
+                  } else faceImgRefs.current.delete(key);
                 }}
                 src={faceSrc[key]}
                 alt={key === 'neutral' ? edition.name : ''}
@@ -331,7 +399,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 draggable={false}
                 onError={() => setImgFailed(true)}
                 className={`eo-alive-face absolute inset-0 h-full w-full ${frameless ? 'object-contain' : 'object-cover'}`}
-                style={{ opacity: face === key ? 1 : 0, ...(speaking ? { transition: 'none' } : {}), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
+                // 说话时 opacity 只归每帧直写管（用户定版 2026-11-28：不许闪）：
+                // 旧版 React 每次重渲染都把 opacity 刷回 face 值、与直写打架，
+                // 语音界面频繁重渲染 → 帧被打回一帧再恢复，整脸闪烁。
+                style={{ ...(speaking ? { transition: 'none' } : { opacity: face === key ? 1 : 0 }), ...(frameless ? {} : { transform: `scale(${edition.frameScale ?? 1.5})`, transformOrigin: `50% ${edition.frameOriginY ?? '6%'}` }) }}
               />
             ))}
             {/* 干活看电脑帧：与面对用户帧交叉淡化切换，不闪、不跳 */}
@@ -346,6 +417,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
                 style={{ opacity: deskMode ? 1 : 0, transition: 'opacity 0.3s ease', transform: 'scale(1.28)', transformOrigin: '50% 8%' }}
               />
             )}
+            </span>
           </span>
         ) : (
           <img
