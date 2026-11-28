@@ -385,6 +385,51 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  // ---- VPS 远程容器工具（ONE_AGENT_WORKSPACE 开关控制是否出现在文字侧清单）----
+  {
+    name: 'vps_net_diag',
+    description:
+      '在 VPS 远程容器里做网络诊断：DNS 解析、TCP 连通、TLS 证书与握手、HTTP 状态、容器出口 IP。给 host（域名或 IP），可选 url 做 HTTP 检查。VPS 未连通时如实报错，不编造结果。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        host: { type: 'string', description: '要诊断的域名或 IP，如 example.com' },
+        url: { type: 'string', description: '可选：完整 http/https 网址，做 HTTP 状态与耗时检查' },
+      },
+      required: ['host'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'read',
+    timeoutMs: 90000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'vps_browser_act',
+    description:
+      '用 VPS 上的真浏览器（Chromium）打开网页并自主操作：actions 里依次写 click/fill/type/press/waitFor/waitMs/extractText/screenshot/download（1–20 个）。每用户独立浏览器 profile（在自己工作区卷里），下载文件存到自己卷的 downloads/ 目录。VPS 未连通时如实报错。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: '要打开的 http/https 网址' },
+        actions: {
+          type: 'array',
+          description: '动作清单，如 [{"type":"click","selector":"#btn"},{"type":"extractText"}]',
+          items: { type: 'object' },
+        },
+      },
+      required: ['url', 'actions'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'write',
+    timeoutMs: 120000,
+    quotaCost: 2,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制是否出现在文字侧清单）----
   ...LIBRARY_INTEL_TOOL_DEFS,
   // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----

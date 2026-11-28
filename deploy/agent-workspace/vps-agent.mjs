@@ -9,6 +9,9 @@
  *                          每用户命名卷 one-ws-<用户编号>）
  * - POST /browser/screenshot  真浏览器截图（镜像内 Playwright + Chromium）
  * - POST /browser/snapshot    真渲染后返回页面 HTML（网站侧再提取快照）
+ * - POST /browser/act         真浏览器自主操作（点击/填写/按键/提取文本/下载，
+ *                             每用户独立持久 profile 存在各自工作区卷里）
+ * - POST /netdiag             容器内网络诊断（DNS/TLS/连通性/出口 IP，固定脚本）
  * - GET  /health           健康检查（Docker / 镜像是否就绪）
  * - GET  /                 无鉴权存活探针（只回一句固定文字，不泄任何信息）
  *
@@ -41,7 +44,7 @@ const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
 const REPO = String(process.env.ONE_VPS_AGENT_REPO || '/root/DI-').trim() || '/root/DI-';
 const IMAGE = String(process.env.ONE_VPS_AGENT_IMAGE || 'one-agent-workspace:latest').trim() || 'one-agent-workspace:latest';
 const DOCKER_BIN = String(process.env.ONE_VPS_AGENT_DOCKER_BIN || 'docker').trim() || 'docker';
-const AGENT_VERSION = '1';
+const AGENT_VERSION = '2';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -292,6 +295,232 @@ async function runBrowserShot(url, mode, timeoutMs) {
   }
 }
 
+/* ---------------- 网络诊断（固定脚本，桥接网络容器内执行） ---------------- */
+
+const NETDIAG_SCRIPT = `
+import dns from 'node:dns';
+import net from 'node:net';
+import tls from 'node:tls';
+import fs from 'node:fs';
+const host = process.env.ONE_DIAG_HOST || '';
+const targetUrl = process.env.ONE_DIAG_URL || '';
+const out = { host, url: targetUrl || null };
+try { out.dnsServers = fs.readFileSync('/etc/resolv.conf', 'utf8').split('\\n').filter((l) => l.startsWith('nameserver')).map((l) => l.split(/\\s+/)[1]).filter(Boolean); } catch { out.dnsServers = []; }
+const t0 = Date.now();
+try { out.lookup = await dns.promises.lookup(host, { all: true }); out.lookupMs = Date.now() - t0; }
+catch (e) { out.lookupError = String(e && e.message || e); }
+try { out.resolve4 = await dns.promises.resolve4(host); } catch (e) { out.resolve4Error = String(e && e.code || e && e.message || e); }
+try { out.resolve6 = await dns.promises.resolve6(host); } catch (e) { out.resolve6Error = String(e && e.code || e && e.message || e); }
+const ip = (out.lookup && out.lookup[0] && out.lookup[0].address) || (out.resolve4 && out.resolve4[0]) || host;
+await new Promise((resolve) => {
+  const t = Date.now();
+  const s = net.connect({ host: ip, port: 443, timeout: 8000 });
+  s.on('connect', () => { out.tcp443Ms = Date.now() - t; s.destroy(); resolve(); });
+  s.on('timeout', () => { out.tcp443Error = 'timeout'; s.destroy(); resolve(); });
+  s.on('error', (e) => { out.tcp443Error = String(e && e.code || e && e.message || e); resolve(); });
+});
+await new Promise((resolve) => {
+  const t = Date.now();
+  const s = tls.connect({ host: ip, port: 443, servername: host, timeout: 10000 }, () => {
+    const cert = s.getPeerCertificate();
+    out.tls = {
+      ms: Date.now() - t,
+      protocol: s.getProtocol(),
+      authorized: s.authorized,
+      authorizationError: s.authorizationError ? String(s.authorizationError) : null,
+      subject: cert && cert.subject ? cert.subject.CN || null : null,
+      issuer: cert && cert.issuer ? cert.issuer.O || cert.issuer.CN || null : null,
+      validFrom: cert ? cert.valid_from || null : null,
+      validTo: cert ? cert.valid_to || null : null,
+    };
+    s.destroy(); resolve();
+  });
+  s.on('timeout', () => { out.tlsError = 'timeout'; s.destroy(); resolve(); });
+  s.on('error', (e) => { out.tlsError = String(e && e.code || e && e.message || e); resolve(); });
+});
+if (targetUrl) {
+  const t = Date.now();
+  try {
+    const r = await fetch(targetUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    const buf = await r.arrayBuffer().catch(() => null);
+    out.http = { status: r.status, ms: Date.now() - t, finalUrl: r.url, bytes: buf ? buf.byteLength : 0 };
+  } catch (e) { out.httpError = String(e && e.cause && e.cause.code || e && e.message || e); }
+}
+for (const u of ['https://api.ipify.org', 'https://icanhazip.com']) {
+  try {
+    const r = await fetch(u, { signal: AbortSignal.timeout(6000) });
+    const text = (await r.text()).trim();
+    if (r.ok && text) { out.egressIp = text.slice(0, 64); out.egressVia = u; break; }
+  } catch { /* 换下一个 */ }
+}
+if (!out.egressIp) out.egressError = '出口 IP 查询失败（两个查询服务都不可达）';
+fs.writeFileSync('/one-shot/diag.json', JSON.stringify(out), 'utf8');
+console.log(JSON.stringify(out));
+`;
+
+async function runNetDiag(host, url, timeoutMs) {
+  const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-diag-'));
+  const containerName = `one-vps-diag-${randomUUID().slice(0, 8)}`;
+  try {
+    fs.writeFileSync(path.join(shotDir, 'diag.mjs'), NETDIAG_SCRIPT, 'utf8');
+    const dockerArgs = [
+      'run', '--rm',
+      '--read-only',
+      '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m',
+      '--cap-drop', 'ALL',
+      '--security-opt', 'no-new-privileges:true',
+      '--user', '10001:10001',
+      '--memory', '256m',
+      '--memory-swap', '256m',
+      '--cpus', '0.5',
+      '--pids-limit', '128',
+      '--network', 'bridge',
+      '-v', `${shotDir}:/one-shot`,
+      '-e', `ONE_DIAG_HOST=${host}`,
+      '-e', `ONE_DIAG_URL=${url || ''}`,
+      '-e', 'HOME=/tmp',
+      '-e', 'LANG=C.UTF-8',
+      '--name', containerName,
+      IMAGE, 'node', '/one-shot/diag.mjs',
+    ];
+    const outcome = await runDocker(dockerArgs, timeoutMs + 15_000, containerName);
+    const diagPath = path.join(shotDir, 'diag.json');
+    if (fs.existsSync(diagPath)) {
+      try { return { ok: true, diag: JSON.parse(fs.readFileSync(diagPath, 'utf8')) }; } catch { /* 落到下面 */ }
+    }
+    const detail = (outcome.stderr || outcome.stdout || '').slice(0, 300);
+    return { ok: false, error: `网络诊断执行失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}` };
+  } finally {
+    try { fs.rmSync(shotDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+/* ---------------- 真浏览器自主操作（每用户独立持久 profile） ---------------- */
+
+const ACT_SCRIPT = `
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); }
+catch { ({ chromium } = require('/usr/local/lib/node_modules/playwright')); }
+const spec = JSON.parse(fs.readFileSync('/one-shot/actions.json', 'utf8'));
+const timeoutMs = Number(process.env.ONE_ACT_TIMEOUT_MS || 60000);
+const profileDir = '/workspace/.browser-profile';
+fs.mkdirSync(profileDir, { recursive: true });
+fs.mkdirSync('/workspace/downloads', { recursive: true });
+const ctx = await chromium.launchPersistentContext(profileDir, {
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  viewport: { width: 1280, height: 900 },
+  acceptDownloads: true,
+});
+const results = [];
+try {
+  const page = ctx.pages()[0] || await ctx.newPage();
+  page.setDefaultTimeout(Math.min(timeoutMs, 30000));
+  await page.goto(spec.url, { waitUntil: 'load', timeout: timeoutMs });
+  for (const a of spec.actions) {
+    const t0 = Date.now();
+    try {
+      if (a.type === 'click') { await page.click(a.selector); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'fill') { await page.fill(a.selector, a.value); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'type') { await page.type(a.selector, a.text); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'waitFor') { await page.waitForSelector(a.selector); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'waitMs') { await page.waitForTimeout(Math.min(Number(a.ms) || 1000, 10000)); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'extractText') {
+        const text = a.selector ? await page.textContent(a.selector) : await page.evaluate(() => document.body ? document.body.innerText : '');
+        results.push({ type: a.type, ok: true, ms: Date.now() - t0, text: String(text || '').slice(0, 8000) });
+      }
+      else if (a.type === 'screenshot') {
+        await page.screenshot({ path: '/one-shot/act.png' });
+        results.push({ type: a.type, ok: true, ms: Date.now() - t0, screenshot: true });
+      }
+      else if (a.type === 'download') {
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: Math.min(timeoutMs, 30000) }), page.click(a.selector)]);
+        const name = path.basename(dl.suggestedFilename() || 'download.bin').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'download.bin';
+        const dest = '/workspace/downloads/' + name;
+        await dl.saveAs(dest);
+        const size = fs.statSync(dest).size;
+        results.push({ type: a.type, ok: true, ms: Date.now() - t0, file: 'downloads/' + name, size });
+      }
+      else { results.push({ type: a.type, ok: false, error: '未知动作类型' }); }
+    } catch (e) {
+      results.push({ type: a.type, ok: false, ms: Date.now() - t0, error: String(e && e.message || e).slice(0, 300) });
+    }
+  }
+  fs.writeFileSync('/one-shot/result.json', JSON.stringify({ title: await page.title().catch(() => ''), finalUrl: page.url(), results }), 'utf8');
+} finally {
+  await ctx.close().catch(() => {});
+}
+`;
+
+const ACT_TYPES = new Set(['click', 'fill', 'type', 'press', 'waitFor', 'waitMs', 'extractText', 'screenshot', 'download']);
+
+function validateActions(actions) {
+  if (!Array.isArray(actions) || actions.length === 0 || actions.length > 20) return '动作清单不合法（1–20 个动作）。';
+  for (const a of actions) {
+    if (!a || typeof a !== 'object' || !ACT_TYPES.has(String(a.type || ''))) return `动作类型不合法：${String(a && a.type || '')}`;
+    for (const k of ['selector', 'value', 'text', 'key']) {
+      if (a[k] !== undefined && (typeof a[k] !== 'string' || a[k].length > 2000)) return `动作字段 ${k} 不合法。`;
+    }
+    if (['click', 'fill', 'type', 'waitFor', 'download'].includes(a.type) && !String(a.selector || '').trim()) return `${a.type} 动作缺少 selector。`;
+    if (a.type === 'press' && !String(a.key || '').trim()) return 'press 动作缺少 key。';
+  }
+  return null;
+}
+
+async function runBrowserAct(userId, url, actions, timeoutMs) {
+  const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-act-'));
+  const containerName = `one-vps-act-${randomUUID().slice(0, 8)}`;
+  try {
+    fs.writeFileSync(path.join(shotDir, 'act.mjs'), ACT_SCRIPT, 'utf8');
+    fs.writeFileSync(path.join(shotDir, 'actions.json'), JSON.stringify({ url, actions }), 'utf8');
+    const dockerArgs = [
+      'run', '--rm',
+      '--read-only',
+      '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
+      '--cap-drop', 'ALL',
+      '--security-opt', 'no-new-privileges:true',
+      '--user', '10001:10001',
+      '--memory', `${BROWSER_MEMORY_MB}m`,
+      '--memory-swap', `${BROWSER_MEMORY_MB}m`,
+      '--cpus', '1',
+      '--pids-limit', '256',
+      '--shm-size', '256m',
+      '--network', 'bridge',
+      '-v', `${shotDir}:/one-shot`,
+      '-v', `${userVolumeName(userId)}:/workspace`,
+      '-w', '/workspace',
+      '-e', `ONE_ACT_TIMEOUT_MS=${timeoutMs}`,
+      '-e', 'HOME=/workspace',
+      '-e', 'LANG=C.UTF-8',
+      '-e', 'PLAYWRIGHT_BROWSERS_PATH=/ms-playwright',
+      '--name', containerName,
+      IMAGE, 'node', '/one-shot/act.mjs',
+    ];
+    const outcome = await runDocker(dockerArgs, timeoutMs + 20_000, containerName);
+    const resultPath = path.join(shotDir, 'result.json');
+    if (!fs.existsSync(resultPath)) {
+      const detail = (outcome.stderr || outcome.stdout || '').slice(0, 300);
+      return { ok: false, error: `真浏览器操作失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}` };
+    }
+    let parsed;
+    try { parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8')); } catch { return { ok: false, error: '真浏览器操作结果解析失败。' }; }
+    const out = { ok: true, title: parsed.title || '', finalUrl: parsed.finalUrl || url, results: Array.isArray(parsed.results) ? parsed.results : [] };
+    const pngPath = path.join(shotDir, 'act.png');
+    if (fs.existsSync(pngPath)) {
+      const buf = fs.readFileSync(pngPath);
+      if (buf.length <= 4 * 1024 * 1024) out.imageBase64 = buf.toString('base64');
+      else out.screenshotNote = '截图过大，未回传。';
+    }
+    return out;
+  } finally {
+    try { fs.rmSync(shotDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
 /* ---------------- HTTP 层 ---------------- */
 
 function sendJson(res, status, obj) {
@@ -400,6 +629,70 @@ const server = http.createServer(async (req, res) => {
       runningBrowser += 1;
       try {
         const result = await runBrowserShot(targetUrl, mode, timeoutMs);
+        sendJson(res, result.ok ? 200 : 502, result);
+        done(result.ok ? 200 : 502);
+      } finally {
+        runningBrowser -= 1;
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/netdiag') {
+      let body;
+      try { body = JSON.parse(rawBody || '{}'); } catch { sendJson(res, 400, { ok: false, error: '请求体不是合法 JSON。' }); done(400); return; }
+      const host = String(body.host || '').trim().toLowerCase();
+      const diagUrl = String(body.url || '').trim();
+      if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+        sendJson(res, 400, { ok: false, error: '主机名不合法，已拒绝。' }); done(400); return;
+      }
+      if (diagUrl && !/^https?:\/\//i.test(diagUrl)) {
+        sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
+      }
+      const d = detectDocker();
+      if (!d.docker || !d.image) {
+        sendJson(res, 503, { ok: false, error: d.docker ? '工作空间镜像未构建，诊断不可用。' : 'VPS 上 Docker 不可用。' });
+        done(503);
+        return;
+      }
+      if (runningExec >= MAX_EXEC_CONCURRENT) {
+        sendJson(res, 429, { ok: false, error: 'VPS 容器正忙（并发已满），稍后再试。' }); done(429); return;
+      }
+      const timeoutMs = clampInt(body.timeoutMs, 45_000, 10_000, 120_000);
+      runningExec += 1;
+      try {
+        const result = await runNetDiag(host, diagUrl, timeoutMs);
+        sendJson(res, result.ok ? 200 : 502, result);
+        done(result.ok ? 200 : 502);
+      } finally {
+        runningExec -= 1;
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/browser/act') {
+      let body;
+      try { body = JSON.parse(rawBody || '{}'); } catch { sendJson(res, 400, { ok: false, error: '请求体不是合法 JSON。' }); done(400); return; }
+      const userId = sanitizeUserId(body.userId);
+      const targetUrl = String(body.url || '').trim();
+      if (!userId) { sendJson(res, 400, { ok: false, error: '用户编号不合法，已拒绝。' }); done(400); return; }
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
+      }
+      const actErr = validateActions(body.actions);
+      if (actErr) { sendJson(res, 400, { ok: false, error: actErr }); done(400); return; }
+      const d = detectDocker();
+      if (!d.docker || !d.image) {
+        sendJson(res, 503, { ok: false, error: d.docker ? '工作空间镜像未构建，真浏览器不可用。' : 'VPS 上 Docker 不可用。' });
+        done(503);
+        return;
+      }
+      if (runningBrowser >= MAX_BROWSER_CONCURRENT) {
+        sendJson(res, 429, { ok: false, error: '真浏览器正忙（并发已满），稍后再试。' }); done(429); return;
+      }
+      const timeoutMs = clampInt(body.timeoutMs, 60_000, 10_000, 180_000);
+      runningBrowser += 1;
+      try {
+        const result = await runBrowserAct(userId, targetUrl, body.actions, timeoutMs);
         sendJson(res, result.ok ? 200 : 502, result);
         done(result.ok ? 200 : 502);
       } finally {

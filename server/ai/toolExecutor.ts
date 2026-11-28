@@ -20,6 +20,7 @@ import {
   sendPartnerDelivery,
 } from '../partnerPresence.ts';
 import { answerWithLiveKnowledge } from '../liveKnowledge.ts';
+import { remoteBrowserAct, remoteNetDiag, type RemoteBrowserAction } from '../agentWorkspace/remoteContainerRunner.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
@@ -956,6 +957,44 @@ const handlers: Record<string, VoiceToolHandler> = {
     } catch {
       return { ok: false, error: '文件下载链接没能生成。' };
     }
+  },
+
+  vps_net_diag: async (args) => {
+    const host = String(args.host || '').trim().toLowerCase();
+    const url = String(args.url || '').trim();
+    if (!host) return { ok: false, error: '网络诊断需要给出 host（域名或 IP）。' };
+    const r = await remoteNetDiag(host, url || undefined);
+    if (!r.ok) return { ok: false, error: r.reason };
+    const d = r.diag as Record<string, any>;
+    const parts: string[] = [];
+    if (Array.isArray(d.lookup) && d.lookup.length) parts.push(`DNS 解析到 ${d.lookup.map((x: any) => x.address).join('、')}（${d.lookupMs ?? '?'}ms）`);
+    else if (d.lookupError) parts.push(`DNS 解析失败：${d.lookupError}`);
+    if (d.tls) parts.push(`TLS ${d.tls.protocol}，证书 ${d.tls.subject || '?'}（${d.tls.issuer || '?'} 签发，有效期至 ${d.tls.validTo || '?'}，校验${d.tls.authorized ? '通过' : '未通过'}）`);
+    else if (d.tlsError) parts.push(`TLS 握手失败：${d.tlsError}`);
+    if (d.http) parts.push(`HTTP ${d.http.status}（${d.http.ms}ms，${d.http.bytes} 字节）`);
+    else if (d.httpError) parts.push(`HTTP 请求失败：${d.httpError}`);
+    if (d.egressIp) parts.push(`容器出口 IP ${d.egressIp}`);
+    return { ok: true, diag: d, summary: `网络诊断 ${host}：${parts.join('；') || '无结果'}` };
+  },
+
+  vps_browser_act: async (args, ctx) => {
+    const url = String(args.url || '').trim();
+    if (!/^https?:\/\//i.test(url)) return { ok: false, error: '需要给出 http/https 网址 url。' };
+    if (!ctx.authUserId) return { ok: false, error: '真浏览器操作需要登录后使用（每用户独立浏览器数据，互不可见）。' };
+    const actions = Array.isArray(args.actions) ? (args.actions as RemoteBrowserAction[]) : [];
+    if (!actions.length) return { ok: false, error: '需要给出 actions 动作清单。' };
+    const r = await remoteBrowserAct(String(ctx.authUserId), url, actions);
+    if (!r.ok) return { ok: false, error: r.reason };
+    const okCount = r.results.filter((x) => x.ok).length;
+    const failCount = r.results.length - okCount;
+    const downloads = r.results.filter((x) => x.type === 'download' && x.ok).map((x) => `${x.file}（${x.size} 字节）`);
+    return {
+      ok: true,
+      title: r.title,
+      finalUrl: r.finalUrl,
+      results: r.results,
+      summary: `真浏览器已打开 ${r.finalUrl || url}，${okCount} 个动作成功${failCount ? `、${failCount} 个失败` : ''}${downloads.length ? `；已下载 ${downloads.join('、')} 到你的工作区 downloads/` : ''}。`,
+    };
   },
 };
 
