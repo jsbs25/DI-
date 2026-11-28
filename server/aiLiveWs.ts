@@ -188,6 +188,10 @@ export function attachAiLiveWs(
     // 回声防护（isSelfEcho/客户端回声抑制）不变——主动说话是服务端触发，不是把回声当用户。
     let proactiveTimer: ReturnType<typeof setTimeout> | null = null;
     let proactiveNudges = 0;
+    // 用户最近一次真出声的时刻（服务端对入站 PCM 算 RMS 判定，2026-11-28 插话审查新增）：
+    // 主动问候触发前先查这个——用户正在说话/刚说完喘气时绝不插话。转写有延迟，
+    // 只靠 bufferedUserSpeech 会漏掉「已经开口但转写还没到」的情况。
+    let lastUserVoiceAt = 0;
     const clearProactiveTimer = () => {
       if (proactiveTimer) {
         clearTimeout(proactiveTimer);
@@ -212,12 +216,17 @@ export function attachAiLiveWs(
       // 间隔在 14~26 秒之间随机，像真人随口搭话，不要机械定时器感。
       const neverSpoke = userSpeechStartedAt === 0;
       const looksUnfinished = isCompanion && !neverSpoke && trimmed.length > 0 && trimmed.length < 24;
+      // 2026-11-28 插话审查修复：原 looksUnfinished 只等 4.5 秒就续说——快速来回对话里
+      // AI 回复常很短，用户还在想下一句/刚开口转写没到，主动续说就抢在用户前面，
+      // 体感就是「动一动就发个消息」。续说间隔拉长到 12 秒，且触发前用 lastUserVoiceAt
+      // 复查：最近 3.5 秒内用户出过声就顺延复查（最多顺延 3 次），绝不插话。
       const delayMs = looksUnfinished
-        ? 4500
+        ? 12000
         : isCompanion
           ? 14000 + Math.floor(Math.random() * 12000)
           : 18000 + Math.floor(Math.random() * 8000);
-      proactiveTimer = setTimeout(() => {
+      let nudgeRetries = 0;
+      const fireNudge = () => {
         proactiveTimer = null;
         if (isClosing || !geminiSession) return;
         // 用户已经开口（或正在说）就让路，绝不抢话
@@ -225,6 +234,14 @@ export function attachAiLiveWs(
         if (userSpeechStartedAt > lastAssistantTurnEndedAt) return;
         if (pendingToolTimers.size > 0) return;
         if (proactiveNudges >= 2) return;
+        // 用户最近 3.5 秒内出过声（正在说/刚停下喘气想词）：顺延 5 秒再查，不计数
+        if (Date.now() - lastUserVoiceAt < 3500) {
+          if (nudgeRetries < 3) {
+            nudgeRetries += 1;
+            proactiveTimer = setTimeout(fireNudge, 5000);
+          }
+          return;
+        }
         proactiveNudges += 1;
         const nudgeText = !isCompanion
           ? '[系统提示（不要念出来）：学员已经十几二十秒没开口了，可能卡住了。现在请你用目标语言温和地鼓励一句，并给一个二选一的小问题帮他开口（比如问他想选 A 还是 B），一两句就好，别讲课，别念这条提示。]'
@@ -237,7 +254,8 @@ export function attachAiLiveWs(
             turnComplete: true,
           });
         } catch {}
-      }, delayMs);
+      };
+      proactiveTimer = setTimeout(fireNudge, delayMs);
     };
     let lastTutorAudioEndAt = 0;
     const rememberAssistantSpeech = (text: string) => {
@@ -633,10 +651,12 @@ export function attachAiLiveWs(
                     disabled: false,
                     // 低灵敏度起音：扬声器回声/环境声不容易被误判成用户说话，避免自问自答
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
-                    // 等用户把话说完：静默满 1.1 秒才判定说完，避免抢话/自问自答
+                    // 等用户把话说完（2026-11-28 插话审查修复）：原 1.1 秒太短，用户说到一半
+                    // 停顿想词超过 1.1 秒就被判定说完、AI 抢话插嘴。拉长到 2.2 秒，给足思考停顿；
+                    // 前缀留 500ms 不削首音节。代价是回复稍晚一点，换来不抢话（用户定版优先）。
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
-                    prefixPaddingMs: 300,
-                    silenceDurationMs: 1100,
+                    prefixPaddingMs: 500,
+                    silenceDurationMs: 2200,
                   },
               activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
             },
@@ -821,10 +841,17 @@ export function attachAiLiveWs(
                   const SLOW_CLIENT_TOOLS = new Set(['generate_image', 'make_video']);
                   for (const c of clientCalls) {
                     const key = c.id || c.name;
+                    // 新调用覆盖旧记录：同名工具（无 id 时 key=工具名）此前会被 respondedToolKeys
+                    // 永久挡住，后续同名工具的真回执全被丢弃——新调用先清掉旧标记。
+                    respondedToolKeys.delete(key);
                     const ytAction = c.name === 'control_youtube' ? String(c.args?.action || '') : '';
                     const isSlow =
                       SLOW_CLIENT_TOOLS.has(c.name) || ytAction === 'set_quality' || ytAction === 'captions_on';
                     const slowTimeoutMs = SLOW_CLIENT_TOOLS.has(c.name) ? 90000 : 45000;
+                    // 2026-11-28 回执审查修复：原普通客户端工具 5.5 秒就回假 ok:true/dispatched，
+                    // 真回执迟到后又被 respondedToolKeys 丢弃——AI 以为做完了、真结果它永远不知道
+                    // （「查到了它自己却不知道」根源之一）。改为：普通工具也等真回执（最长 30 秒），
+                    // 超时如实回 ok:false；迟到的真回执在 tool_response 处理里以系统提示转发给模型。
                     const timer = setTimeout(() => {
                       pendingToolTimers.delete(key);
                       respondedToolKeys.add(key);
@@ -834,20 +861,20 @@ export function attachAiLiveWs(
                             {
                               id: c.id,
                               name: c.name,
-                              response: isSlow
-                                ? {
-                                    ok: false,
-                                    error:
-                                      c.name === 'control_youtube'
-                                        ? 'player control timed out before the player confirmed; do not claim it is done'
-                                        : 'tool timed out before finishing; nothing was generated or displayed',
-                                  }
-                                : { ok: true, status: 'dispatched' },
+                              response: {
+                                ok: false,
+                                error:
+                                  c.name === 'control_youtube'
+                                    ? 'player control timed out before the player confirmed; do not claim it is done'
+                                    : isSlow
+                                      ? 'tool timed out before finishing; nothing was generated or displayed'
+                                      : 'tool did not report back in time; do not claim it is done, tell the user honestly it may not have worked',
+                              },
                             },
                           ],
                         });
                       } catch {}
-                    }, isSlow ? slowTimeoutMs : 5500);
+                    }, isSlow ? slowTimeoutMs : 30000);
                     pendingToolTimers.set(key, timer);
                   }
                 }
@@ -1204,6 +1231,20 @@ export function attachAiLiveWs(
       }
 
       if (msg.type === 'audio' && typeof msg.data === 'string' && msg.data.length > 0) {
+        // 服务端粗 VAD：对入站 PCM16 算 RMS，用户真出声就记时刻，供主动问候防插话复查。
+        // 阈值取 0.02（安静环境噪声远低于此；AI 扬声器回漏在客户端已抑制且幅度低）。
+        try {
+          const pcm = Buffer.from(msg.data, 'base64');
+          let sumSq = 0;
+          const n = Math.floor(pcm.length / 2);
+          for (let i = 0; i < n; i += 4) {
+            const v = pcm.readInt16LE(i * 2) / 32768;
+            sumSq += v * v;
+          }
+          if (n > 0 && Math.sqrt(sumSq / Math.ceil(n / 4)) > 0.02) {
+            lastUserVoiceAt = Date.now();
+          }
+        } catch {}
         const activeSession =
           geminiSession || (await connectGeminiLive(latestLang, latestVoice, latestContext));
         if (!activeSession) return;
@@ -1276,8 +1317,30 @@ export function attachAiLiveWs(
             clearTimeout(timer);
             pendingToolTimers.delete(key);
           }
-          // 超时回执已发过的调用，迟到的真回执不再转发，避免同一 call id 二次回执
-          if (key && respondedToolKeys.has(key)) continue;
+          // 超时回执已发过的调用，迟到的真回执不能再走 functionResponse（同一 call id 二次回执
+          // 会被拒），但也不能直接丢弃——那正是「查到了 AI 自己却不知道」。改为以系统提示
+          // 把真结果注入会话（turnComplete:false，不打断当前回合），模型下一句就能用上。
+          if (key && respondedToolKeys.has(key)) {
+            if (geminiSession) {
+              try {
+                const payload = JSON.stringify(r.response ?? {}).slice(0, 1500);
+                geminiSession.sendClientContent({
+                  turns: [
+                    {
+                      role: 'user',
+                      parts: [
+                        {
+                          text: `[系统提示（不要念出来）：你刚才调用的工具 ${r.name || ''} 真实结果刚刚回来了：${payload}。这是真结果；如果和你刚才说的不一致，下一句自然地按这个真实结果说，不要说没查到/不知道。]`,
+                        },
+                      ],
+                    },
+                  ],
+                  turnComplete: false,
+                });
+              } catch {}
+            }
+            continue;
+          }
           if (key) respondedToolKeys.add(key);
           freshResponses.push(r);
         }

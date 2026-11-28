@@ -445,7 +445,9 @@ const handlers: Record<string, VoiceToolHandler> = {
             pageTitle,
           };
         })(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
+        // 2026-11-28 回执审查：9 秒竞速常在正文抓取完成前超时，模型只能凭常识答还以为查过。
+        // 拉长到 14 秒，宁可多等几秒也要把真结果+来源回给模型。
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 14000)),
       ]);
       if (research) {
         ctx.sendToClient({
@@ -454,7 +456,11 @@ const handlers: Record<string, VoiceToolHandler> = {
         });
       }
       return research
-        ? { ok: true, ...research }
+        ? {
+            ok: true,
+            ...research,
+            note: 'These are the real results you just looked up. Answer from pageText/results in your own words and mention the source (page title or site) naturally. Do not say you could not find it.',
+          }
         : { ok: false, error: 'Web research timed out; answer from general knowledge and say you could not verify online.' };
     } catch {
       return { ok: false, error: 'Web research failed; answer from general knowledge and say you could not verify online.' };

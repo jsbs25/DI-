@@ -1590,7 +1590,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             for (let i = 0; i < buf.length; i++) sum += Math.abs(buf[i] - 128);
             const level = sum / buf.length;
             if (level > 6) { spoke = true; silentMs = 0; } else if (spoke) silentMs += 120;
-            if ((spoke && silentMs >= 1100) || elapsed >= 30000 || stopped || !voiceActiveRef.current) {
+            // 2026-11-28 插话审查：兜底录音路径原 1.1 秒静默就截断发送，用户停顿想词会被抢话；拉长到 2 秒
+            if ((spoke && silentMs >= 2000) || elapsed >= 30000 || stopped || !voiceActiveRef.current) {
               window.clearInterval(timer);
               try { rec.stop(); } catch { resolve(null); }
             }
