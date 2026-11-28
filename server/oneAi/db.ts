@@ -1250,6 +1250,12 @@ export class OneAiDatabase {
         now
       );
     }
+    // 费用防线（2026-11-28）：旧种子曾默认放行付费端点，INSERT OR IGNORE 不会改写存量行。
+    // 除非 Boss 显式设置环境变量 ONE_AI_ALLOW_PAID=1，启动时把存量路由策略的
+    // allow_paid_endpoints 归零（与 quotaAndSecurity 的层级硬过滤双重保险，付费调用必须为 0）。
+    if (process.env.ONE_AI_ALLOW_PAID !== '1') {
+      this.db.exec(`UPDATE ai_routing_policies SET allow_paid_endpoints = 0 WHERE allow_paid_endpoints <> 0`);
+    }
     // Retire deprecated Gemini 2.5 / 3-preview / 3.8-flash text endpoints automatically and keep active Gemini 3.1 Flash Lite & 4 Hydrogen endpoints healthy
     this.db.exec(`
       DELETE FROM model_endpoints WHERE endpoint_id IN ('ep_gemini_2_5_flash', 'ep_gemini_2_5_pro', 'ep_gemini_3_flash_preview', 'ep_gemini_3_8_flash');

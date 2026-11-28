@@ -22,15 +22,16 @@ validateToolArgs,
 type ToolDef,
 } from './toolRegistry.ts';
 import { isFixedMember} from '../partnerPresence.ts';
+import { isOneAiSwitchOn} from './oneAiSwitches.ts';
 
-/** 开关：默认关。开 → /api/ai/chat 与 companion-turn 走执行引擎；关 → 现有链路一行不改。 */
+/** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → /api/ai/chat 与 companion-turn 走执行引擎；关 → 现有链路一行不改。 */
 export function isTextToolsEnabled(): boolean {
-return process.env.ONE_AI_TEXT_TOOLS === '1';
+return isOneAiSwitchOn('ONE_AI_TEXT_TOOLS');
 }
 
-/** 开关：默认关。开 → 深度任务先显式规划；关 → 全部隐式规划（边想边做）。 */
+/** 开关：2026-11-28 起默认开，环境变量 =0 可关。开 → 深度任务先显式规划；关 → 全部隐式规划（边想边做）。 */
 export function isPlannerEnabled(): boolean {
-return process.env.ONE_AI_PLANNER === '1';
+return isOneAiSwitchOn('ONE_AI_PLANNER');
 }
 
 /** 多步循环步数上限：默认 4，环境变量可调（1..8）。 */
@@ -53,9 +54,9 @@ export const TEACHER_DISTILL_TOOL_NAMES: string[] = ['github_read', 'workspace_f
 /** 工具中心补齐工具名（仅 ONE_AI_TOOLBOX 开启时出现在文字侧清单，默认关） */
 export const TOOLBOX_TOOL_NAMES: string[] = ['generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file'];
 
-/** 开关：默认关。开 → 工具中心补齐的四个工具进文字侧清单；关 → 清单与改动前一致。 */
+/** 开关：2026-11-28 起默认开，环境变量 =0 可关。开 → 工具中心补齐的四个工具进文字侧清单；关 → 清单与改动前一致。 */
 export function isToolboxEnabled(): boolean {
-return process.env.ONE_AI_TOOLBOX === '1';
+return isOneAiSwitchOn('ONE_AI_TOOLBOX');
 }
 
 /** 文字侧智能体可用工具（名字以 toolRegistry 登记为准；语音专属的情绪/语言陪练工具不进文字侧） */
@@ -97,7 +98,7 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 export function listTextAgentTools(memberNumber?: string | null): ToolDef[] {
 const fixed = isFixedMember(memberNumber || undefined);
 // 里程碑⑤：新工具随 ONE_AI_TEACHER_DISTILL 开关出现（默认关，清单与改动前一致）
-const distillOn = process.env.ONE_AI_TEACHER_DISTILL === '1';
+const distillOn = isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
 // 工具中心补齐：随 ONE_AI_TOOLBOX 开关出现（默认关，清单与改动前一致）
 const toolboxOn = isToolboxEnabled();
 return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))

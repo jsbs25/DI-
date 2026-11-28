@@ -21,6 +21,7 @@
  * 熔断只禁用工具、不扩大权限。定版不动：ONE AI 自称、免费额度、诚实不编造。
  */
 import type { ToolDef } from './toolRegistry.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
 export type FailureClass =
   | 'tool_error'
@@ -41,9 +42,9 @@ export type RecoveryAction =
   | 'honest_close' // 诚实收尾（没查到/未确认，不编造）
   | 'abort'; // 熔断停住
 
-/** 开关：默认关。开 → 纠错策略生效；关 → 失败即按现状行为收尾（不重试、不换路）。 */
+/** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → 纠错策略生效；关 → 失败即按现状行为收尾（不重试、不换路）。 */
 export function isErrorRecoveryEnabled(): boolean {
-  return process.env.ONE_AI_ERROR_RECOVERY === '1';
+  return isOneAiSwitchOn('ONE_AI_ERROR_RECOVERY');
 }
 
 /** 只读重试退避（第 1 次 500ms、第 2 次 1500ms） */

@@ -13,6 +13,7 @@
  */
 import { Type, type FunctionDeclaration } from '@google/genai';
 import { VOICE_TOOL_SCHEMAS } from './voiceToolSchemas.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
 export interface ToolJsonSchema {
   type?: string;
@@ -389,9 +390,9 @@ export function listTools(channel?: ToolChannel): ToolDef[] {
   return channel ? all.filter((d) => d.channels.includes(channel)) : all;
 }
 
-/** 开关：默认关。开 → 语音声明由注册表生成；关 → aiLiveTools 手写数组。 */
+/** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → 语音声明由注册表生成；关 → aiLiveTools 手写数组。 */
 export function isToolRegistryEnabled(): boolean {
-  return process.env.ONE_AI_TOOL_REGISTRY === '1';
+  return isOneAiSwitchOn('ONE_AI_TOOL_REGISTRY');
 }
 
 const JSON_TYPE_TO_GEMINI: Record<string, Type> = {

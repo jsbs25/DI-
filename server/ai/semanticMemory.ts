@@ -17,9 +17,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
+/** 开关：2026-11-28 仍默认关（前端身份令牌未接线，见 oneAiSwitches.ts），环境变量 =1 可开。 */
 export function isSemanticMemoryEnabled(): boolean {
-return process.env.ONE_AI_SEMANTIC_MEMORY === '1';
+return isOneAiSwitchOn('ONE_AI_SEMANTIC_MEMORY');
 }
 
 // ---------- 同义词扩展（中文为主，含英/阿常用词；只做召回扩展，不改存储） ----------

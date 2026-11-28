@@ -23,11 +23,12 @@ import { oneAiDb, type KnowledgeEntryRecord, type KnowledgeEntrySource} from '..
 import type { UnifiedMessage, UserTier} from '../oneAi/types.ts';
 import { EVAL_CATEGORY_LABELS, type EvalSuiteResult} from '../oneAi/evalSuite.ts';
 import { extractJsonObjectFromText} from './unifiedAiCore.ts';
+import { isOneAiSwitchOn} from './oneAiSwitches.ts';
 import { isDeepTaskForVerify} from './resultVerifier.ts';
 
-/** 开关：默认关。开 → 双答裁判 + 知识沉淀写入 + 知识注入；关 → 全部停用（知识表只读）。 */
+/** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → 双答裁判 + 知识沉淀写入 + 知识注入；关 → 全部停用（知识表只读）。 */
 export function isTeacherDistillEnabled(): boolean {
-return process.env.ONE_AI_TEACHER_DISTILL === '1';
+return isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
 }
 
 // ---------- 层 1：角色分工（随路由走，零额外成本） ----------
