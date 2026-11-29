@@ -1839,6 +1839,11 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           audioClientRef.current = client;
           setStatus('listening');
 
+          // 阶段 5 性能：赋值前先清旧定时器，避免 startWaveLoopForOutput 已启动时双开泄漏
+          if (waveTimerRef.current) {
+            window.clearInterval(waveTimerRef.current);
+            waveTimerRef.current = null;
+          }
           waveTimerRef.current = window.setInterval(() => {
             const c = audioClientRef.current;
             if (!c) return;
