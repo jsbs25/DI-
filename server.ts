@@ -228,6 +228,7 @@ import {
   getVodLatest,
   getVodSourcesWithHealth,
   matchVodSourcesForTmdb,
+  quickSearchVodSources,
   queryLiveChannels,
   rewriteM3u8Manifest,
   streamSearchVodSources,
@@ -9383,6 +9384,119 @@ app.get('/api/vod/match-tmdb', async (req, res) => {
     return res.json({ success: true, matches });
   } catch (err: any) {
     return res.json({ success: true, matches: [], error: err?.message || 'vod match failed' });
+  }
+});
+
+// Unified quick typeahead for debounced search (>3 chars): returns top 3 merged hits from TMDB + 6 VOD sources
+app.get('/api/media/quick-suggest', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'zh';
+  const limit = Math.max(1, Math.min(5, Number(req.query.limit || 3) || 3));
+  const apiKey = store.tmdbApiKey();
+  if (!q) {
+    return res.json({ success: true, query: '', tmdbConfigured: Boolean(apiKey), items: [] });
+  }
+
+  const abortCtrl = new AbortController();
+  res.on('close', () => abortCtrl.abort());
+
+  try {
+    const [tmdbResults, vodResults] = await Promise.all([
+      apiKey
+        ? searchTmdbTitles(apiKey, q, lang).catch(() => [])
+        : Promise.resolve([]),
+      quickSearchVodSources(q, 6, abortCtrl.signal).catch(() => []),
+    ]);
+    if (abortCtrl.signal.aborted || res.writableEnded) return;
+
+    type QuickItem = {
+      key: string;
+      kind: 'tmdb' | 'vod';
+      title: string;
+      subtitle: string;
+      year: string;
+      posterUrl: string | null;
+      mediaType?: 'movie' | 'tv';
+      tmdbId?: number;
+      rating?: number;
+      sourceId?: string;
+      sourceName: string;
+      remarks?: string;
+      vodItem?: any;
+    };
+
+    const toTmdbQuick = (t: (typeof tmdbResults)[number]): QuickItem => ({
+      key: `tmdb:${t.mediaType}:${t.id}`,
+      kind: 'tmdb',
+      title: t.title,
+      subtitle: t.originalTitle && t.originalTitle !== t.title ? t.originalTitle : t.mediaType === 'tv' ? (lang === 'zh' ? '剧集' : 'TV') : (lang === 'zh' ? '电影' : 'Movie'),
+      year: t.year || '',
+      posterUrl: t.posterUrl,
+      mediaType: t.mediaType,
+      tmdbId: t.id,
+      rating: t.rating,
+      sourceName: 'TMDB',
+      remarks: t.rating > 0 ? `★ ${t.rating.toFixed(1)}` : undefined,
+    });
+
+    const toVodQuick = (v: (typeof vodResults)[number]): QuickItem => ({
+      key: `vod:${v.sourceId}:${v.vodId}`,
+      kind: 'vod',
+      title: v.title,
+      subtitle: v.typeName || v.area || v.sourceName,
+      year: v.year || '',
+      posterUrl: v.pic || null,
+      sourceId: v.sourceId,
+      sourceName: v.sourceName,
+      remarks: v.remarks || undefined,
+      vodItem: v,
+    });
+
+    const merged: QuickItem[] = [];
+    const tmdbCap = vodResults.length > 0 && limit >= 2 ? Math.max(1, limit - 1) : limit;
+    for (const t of tmdbResults.slice(0, tmdbCap)) {
+      merged.push(toTmdbQuick(t));
+    }
+
+    const usedNormTitles = new Set(
+      merged.map((m) => m.title.toLowerCase().replace(/[\s·\-_:：()（）《》]+/g, ''))
+    );
+
+    // First pass: prefer distinct titles from integrated VOD sources
+    for (const v of vodResults) {
+      if (merged.length >= limit) break;
+      const norm = v.title.toLowerCase().replace(/[\s·\-_:：()（）《》]+/g, '');
+      if (usedNormTitles.has(norm)) continue;
+      usedNormTitles.add(norm);
+      merged.push(toVodQuick(v));
+    }
+    // Second pass: fill remaining slots with best VOD matches even if same title (direct playable source card)
+    for (const v of vodResults) {
+      if (merged.length >= limit) break;
+      const key = `vod:${v.sourceId}:${v.vodId}`;
+      if (merged.some((m) => m.key === key)) continue;
+      merged.push(toVodQuick(v));
+    }
+    // Third pass: fill remaining slots from extra TMDB results if VOD yielded fewer
+    for (const t of tmdbResults.slice(tmdbCap)) {
+      if (merged.length >= limit) break;
+      merged.push(toTmdbQuick(t));
+    }
+
+    return res.json({
+      success: true,
+      query: q,
+      tmdbConfigured: Boolean(apiKey),
+      items: merged.slice(0, limit),
+    });
+  } catch (err: any) {
+    return res.json({
+      success: true,
+      query: q,
+      tmdbConfigured: Boolean(apiKey),
+      items: [],
+      error: err?.message || 'quick suggest failed',
+    });
   }
 });
 

@@ -19,6 +19,12 @@ import {
   X,
 } from 'lucide-react';
 import { HlsVideoPlayer } from './HlsVideoPlayer.tsx';
+import {
+  MediaQuickSuggestItem,
+  MediaQuickSuggestPopover,
+  MovieQuickAction,
+  useMediaQuickSuggest,
+} from '../search/MediaQuickSuggest.tsx';
 
 // TMDB 影视中心（已融入 6 大直连片源：非凡/无尽/量子/闪电/优酷/电影天堂）：
 // 页面只保留单一的 TMDB 搜索框与干净的 TMDB 影视海报网格；
@@ -137,7 +143,7 @@ interface TmdbDramaSearchProps {
   region: ResolvedRegion;
   tmdbConfigured: boolean;
   onPlayVideo: (video: VideoItem) => void;
-  openDetailRequest?: { seq: number; mediaType: 'movie' | 'tv'; id: number; title: string } | null;
+  openDetailRequest?: MovieQuickAction | null;
 }
 
 const TMDB_LOGO_URL =
@@ -184,10 +190,23 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
 
   // Single TMDB search box state
   const [query, setQuery] = useState('');
+  const [quickOpen, setQuickOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<TmdbSummary[]>([]);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { items: quickItems, loading: quickLoading, active: quickActive } = useMediaQuickSuggest(query, lang, quickOpen);
+
+  useEffect(() => {
+    const onDocDown = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setQuickOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, []);
 
   // Fallback direct VOD list ONLY used when TMDB API key is not configured yet
   const [fallbackVodItems, setFallbackVodItems] = useState<VodItem[]>([]);
@@ -479,6 +498,31 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
     [lang, isZh, lookupTmdbVodMatches, lookupPlayable]
   );
 
+  // Direct VOD detail & player modal opener (used when clicking a VOD hit or when TMDB API key isn't configured)
+  const openFallbackVod = useCallback(
+    async (item: VodItem) => {
+      setSelectedFallbackVod(item);
+      setFallbackVodError(null);
+      setFallbackGroupIdx(0);
+      setFallbackEpIdx(0);
+      if (item.playGroups && item.playGroups.length > 0) return;
+      setLoadingFallbackDetail(true);
+      try {
+        const res = await fetch(
+          `/api/vod/detail?sourceId=${encodeURIComponent(item.sourceId)}&vodId=${encodeURIComponent(item.vodId)}`
+        );
+        const data = await res.json();
+        if (data?.success && data.item) setSelectedFallbackVod(data.item);
+        else setFallbackVodError(data?.error || (isZh ? '详情加载失败。' : 'Failed to load detail.'));
+      } catch {
+        setFallbackVodError(isZh ? '无法连接该片源详情接口。' : 'Unable to reach source API.');
+      } finally {
+        setLoadingFallbackDetail(false);
+      }
+    },
+    [isZh]
+  );
+
   useEffect(() => {
     if (!detail || detail.mediaType !== 'tv') return;
     let cancelled = false;
@@ -550,11 +594,15 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
     };
   }, []);
 
-  // AI quick action opens TMDB detail directly
+  // AI / quick-suggest action opens TMDB or VOD detail directly
   const openDetailRequestSeqRef = useRef(0);
   useEffect(() => {
     if (!openDetailRequest || openDetailRequest.seq === openDetailRequestSeqRef.current) return;
     openDetailRequestSeqRef.current = openDetailRequest.seq;
+    if ('vodItem' in openDetailRequest) {
+      void openFallbackVod(openDetailRequest.vodItem as VodItem);
+      return;
+    }
     void openDetail({
       id: openDetailRequest.id,
       mediaType: openDetailRequest.mediaType,
@@ -567,7 +615,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
       overview: '',
       popularity: 0,
     });
-  }, [openDetailRequest, openDetail]);
+  }, [openDetailRequest, openDetail, openFallbackVod]);
 
   const isFavorite = (mediaType: 'movie' | 'tv', id: number) =>
     favorites.some((f) => f.mediaType === mediaType && f.tmdbId === id);
@@ -690,25 +738,25 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
     }
   };
 
-  // Fallback direct VOD modal opener (only when TMDB API key isn't configured yet)
-  const openFallbackVod = async (item: VodItem) => {
-    setSelectedFallbackVod(item);
-    setFallbackVodError(null);
-    setFallbackGroupIdx(0);
-    setFallbackEpIdx(0);
-    if (item.playGroups && item.playGroups.length > 0) return;
-    setLoadingFallbackDetail(true);
-    try {
-      const res = await fetch(
-        `/api/vod/detail?sourceId=${encodeURIComponent(item.sourceId)}&vodId=${encodeURIComponent(item.vodId)}`
-      );
-      const data = await res.json();
-      if (data?.success && data.item) setSelectedFallbackVod(data.item);
-      else setFallbackVodError(data?.error || (isZh ? '详情加载失败。' : 'Failed to load detail.'));
-    } catch {
-      setFallbackVodError(isZh ? '无法连接该片源详情接口。' : 'Unable to reach source API.');
-    } finally {
-      setLoadingFallbackDetail(false);
+  const handleSelectQuickSuggest = (item: MediaQuickSuggestItem) => {
+    setQuickOpen(false);
+    if (item.kind === 'tmdb' && item.tmdbId) {
+      void openDetail({
+        id: item.tmdbId,
+        mediaType: item.mediaType === 'tv' ? 'tv' : 'movie',
+        title: item.title,
+        originalTitle: '',
+        year: item.year || '',
+        posterUrl: item.posterUrl,
+        backdropUrl: null,
+        rating: item.rating || 0,
+        overview: '',
+        popularity: 0,
+      });
+      return;
+    }
+    if (item.vodItem) {
+      void openFallbackVod(item.vodItem as VodItem);
     }
   };
 
@@ -759,13 +807,22 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
     <div className="space-y-5">
       {/* Single TMDB Search Box */}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="relative flex-1">
+        <div ref={searchBoxRef} className="relative flex-1">
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => setQuickOpen(true)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setQuickOpen(true);
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void handleSearch();
+              if (e.key === 'Escape') {
+                setQuickOpen(false);
+              } else if (e.key === 'Enter') {
+                setQuickOpen(false);
+                void handleSearch();
+              }
             }}
             placeholder={isZh ? '搜电视剧、电影片名，如：繁花、流浪地球…' : 'Search TV shows & movies…'}
             className="i2-input h-10 w-full rounded-full pl-10 pr-9 text-base sm:text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
@@ -773,12 +830,22 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
           {query && (
             <button
               type="button"
-              onClick={() => void handleSearch('')}
+              onClick={() => {
+                setQuickOpen(false);
+                void handleSearch('');
+              }}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text-secondary)]"
             >
               <X className="h-4 w-4" />
             </button>
           )}
+          <MediaQuickSuggestPopover
+            visible={quickActive}
+            items={quickItems}
+            loading={quickLoading}
+            lang={lang}
+            onSelect={handleSelectQuickSuggest}
+          />
         </div>
         <button
           type="button"

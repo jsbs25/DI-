@@ -21,6 +21,7 @@ import { PlayerProvider } from './music/PlayerContext.tsx';
 import { GlobalMiniPlayer } from './music/GlobalMiniPlayer.tsx';
 import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifications.ts';
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
+import type { MovieQuickAction, MovieQuickActionInput } from './components/search/MediaQuickSuggest.tsx';
 import { uiStateManager, useAgentUiState } from './agent/uiStateManager.ts';
 import { initWebVitalsMonitor } from './utils/webVitalsMonitor.ts';
 import { isNativeApp, setNativeBackButtonHandler } from './utils/nativeRuntime.ts';
@@ -287,7 +288,7 @@ export default function App() {
   const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [venusQuickAction, setVenusQuickAction] = useState<VenusAgentAction | null>(null);
   const [saturnQuickAction, setSaturnQuickAction] = useState<SaturnAgentAction | null>(null);
-  const [movieQuickAction, setMovieQuickAction] = useState<{ seq: number; mediaType: 'movie' | 'tv'; id: number; title: string } | null>(null);
+  const [movieQuickAction, setMovieQuickAction] = useState<MovieQuickAction | null>(null);
   const [libraryQuickAction, setLibraryQuickAction] = useState<LibraryAgentAction | null>(null);
   const [learningQuickAction, setLearningQuickAction] = useState<LearningAgentAction | null>(null);
   const [aiHubSelfDevGoal, setAiHubSelfDevGoal] = useState<string>('');
@@ -1142,7 +1143,7 @@ export default function App() {
         </div>
       )}
 
-      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} wifeNames={currentUser?.memberNumber === '00002'} />
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} wifeNames={currentUser?.memberNumber === '00002'} />
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
@@ -1186,7 +1187,7 @@ export default function App() {
 
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
         {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
-        {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
+        {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div

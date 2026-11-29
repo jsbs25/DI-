@@ -1075,3 +1075,119 @@ export async function matchVodSourcesForTmdb(opts: {
   }
   return matches;
 }
+
+const quickSuggestCache = new Map<string, { expiresAt: number; items: VodSearchItem[] }>();
+const QUICK_SUGGEST_CACHE_TTL_MS = 2 * 60 * 1000;
+
+export async function quickSearchVodSources(
+  keyword: string,
+  limit = 6,
+  signal?: AbortSignal
+): Promise<VodSearchItem[]> {
+  const cleanKw = String(keyword || '').trim().slice(0, 80);
+  if (!cleanKw) return [];
+
+  const cap = Math.max(1, Math.min(12, limit));
+  const cacheKey = `${cleanKw.toLowerCase()}|${cap}`;
+  const cached = quickSuggestCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.items;
+  }
+
+  const targets = rankSourcesForFanout(VOD_SOURCES);
+  const perSourceResults = await Promise.all(
+    targets.map((src) => searchSingleVodSource(src, cleanKw, 1, 3200, signal))
+  );
+  if (signal?.aborted) return [];
+
+  const normKw = normalizeVodTitleForMatch(cleanKw);
+  const scored: Array<{ item: VodSearchItem; score: number }> = [];
+
+  for (const res of perSourceResults) {
+    for (const item of res.items) {
+      const candNorm = normalizeVodTitleForMatch(item.title);
+      if (!candNorm) continue;
+      let score = 0;
+      if (candNorm === normKw) score += 70;
+      else if (candNorm.startsWith(normKw)) score += candNorm.length <= normKw.length + 3 ? 54 : 38;
+      else if (candNorm.includes(normKw)) score += 32;
+      else if (normKw.includes(candNorm) && candNorm.length >= 2) score += 26;
+      else {
+        const overlap = vodTitleOverlapRatio(candNorm, normKw);
+        if (overlap >= 0.55) score += Math.round(overlap * 30);
+        else score += 5;
+      }
+      if (/解说|预告|花絮|彩蛋|先导/.test(item.title)) score -= 18;
+      if (candNorm.length > normKw.length * 2 + 2) score -= 10;
+      if (item.pic) score += 6;
+      if (item.playGroups && item.playGroups.length > 0) score += 8;
+      if (item.year) score += 2;
+      const srcDef = VOD_SOURCE_BY_ID.get(item.sourceId);
+      if (srcDef?.url.startsWith('https://')) score += 2;
+      scored.push({ item, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  const picked: VodSearchItem[] = [];
+  const seenKey = new Set<string>();
+  const seenTitle = new Set<string>();
+  const seenSource = new Set<string>();
+
+  // Pass 1: distinct titles AND distinct sources (highest relevance across different VOD sources)
+  for (const { item, score } of scored) {
+    if (score < 28) continue;
+    const idKey = `${item.sourceId}:${item.vodId}`;
+    const titleKey = `${normalizeVodTitleForMatch(item.title)}|${item.year || ''}`;
+    if (seenKey.has(idKey) || seenTitle.has(titleKey) || seenSource.has(item.sourceId)) continue;
+    seenKey.add(idKey);
+    seenTitle.add(titleKey);
+    seenSource.add(item.sourceId);
+    picked.push(item);
+    if (picked.length >= cap) break;
+  }
+
+  // Pass 2: high-relevance exact/close matches from additional sources (e.g. 非凡 + 无尽 + 量子)
+  if (picked.length < cap) {
+    for (const { item, score } of scored) {
+      if (score < 40) continue;
+      const idKey = `${item.sourceId}:${item.vodId}`;
+      if (seenKey.has(idKey) || seenSource.has(item.sourceId)) continue;
+      seenKey.add(idKey);
+      seenSource.add(item.sourceId);
+      picked.push(item);
+      if (picked.length >= cap) break;
+    }
+  }
+
+  // Pass 3: distinct titles from any source
+  if (picked.length < cap) {
+    for (const { item } of scored) {
+      const idKey = `${item.sourceId}:${item.vodId}`;
+      const titleKey = `${normalizeVodTitleForMatch(item.title)}|${item.year || ''}`;
+      if (seenKey.has(idKey) || seenTitle.has(titleKey)) continue;
+      seenKey.add(idKey);
+      seenTitle.add(titleKey);
+      picked.push(item);
+      if (picked.length >= cap) break;
+    }
+  }
+
+  // Pass 4: remaining scored fallback
+  if (picked.length < cap) {
+    for (const { item } of scored) {
+      const idKey = `${item.sourceId}:${item.vodId}`;
+      if (seenKey.has(idKey)) continue;
+      seenKey.add(idKey);
+      picked.push(item);
+      if (picked.length >= cap) break;
+    }
+  }
+
+  if (picked.length > 0) {
+    setBounded(quickSuggestCache, cacheKey, { expiresAt: Date.now() + QUICK_SUGGEST_CACHE_TTL_MS, items: picked }, 300);
+  }
+  return picked;
+}
+

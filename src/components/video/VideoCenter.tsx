@@ -31,11 +31,12 @@ import {
 } from '../../services/media/scheduler.ts';
 import { TmdbDramaSearch } from './TmdbDramaSearch.tsx';
 import { VodSourceSearch } from './VodSourceSearch.tsx';
+import type { MovieQuickAction } from '../search/MediaQuickSuggest.tsx';
 
 interface VideoCenterProps {
   videos: VideoItem[];
   lang: Language;
-  movieQuickAction?: { seq: number; mediaType: 'movie' | 'tv'; id: number; title: string } | null;
+  movieQuickAction?: MovieQuickAction | null;
 }
 
 export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos, lang, movieQuickAction }) => {
