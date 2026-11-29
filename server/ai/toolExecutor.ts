@@ -1005,14 +1005,16 @@ const handlers: Record<string, VoiceToolHandler> = {
       }
       const entry = store.setCompanionAvatar(ctx.uid, savedName);
       const downloadUrl = workspaceDownloadUrl(ctx, savedName);
-      ctx.sendToClient({ type: 'tool_activity', activity: 'create_file', status: 'done', fileName: savedName, downloadUrl });
+      // 事件名与前端监听对齐（第2批⑤）：前端听 'set_companion_avatar' 拉图校准上身，
+      // 此前发 'create_file' 导致新形象永远换不上。
+      ctx.sendToClient({ type: 'tool_activity', activity: 'set_companion_avatar', status: 'done', fileName: savedName, downloadUrl });
       return {
         ok: true,
         fileName: savedName,
         downloadUrl,
         savedAt: entry?.updatedAt || '',
-        note: '新形象图已生成并存档。页面显示还没接入新形象存档，伙伴暂时仍用原来的动画帧图；接入后会换上这张图。',
-        summary: `伙伴新形象已生成并存档：${savedName}（页面显示接入后换上，暂时仍用原形象）。`,
+        note: '新形象图已生成并存档，已推送到页面走五官校准流程换上。',
+        summary: `伙伴新形象已生成并存档：${savedName}，页面收到后校准换上。`,
       };
     } catch (err: any) {
       return { ok: false, error: String(err?.message || '新形象没能生成。') };

@@ -14,11 +14,13 @@
 import { listTools, type ToolDef } from './toolRegistry.ts';
 
 /**
- * toolExecutor.ts handlers 表的键名镜像（2026-11-28 快照）：
- * 语音服务端 9 个 + 文字侧 7 个。executeVoiceServerTool 查不到 handler 时
- * 返回 null 走客户端下发，所以 server 工具不在此表 = 健康问题。
+ * toolExecutor.ts handlers 表的键名镜像（2026-11-29 更新，第2批⑥）：
+ * 共 34 个 = 语音服务端 10 个 + 文字侧 8 个 + 图书馆 6 个 + 语言 7 个 + VPS 3 个。
+ * executeVoiceServerTool 查不到 handler 时返回 null 走客户端下发，
+ * 所以 server 工具不在此表 = 健康问题。新增服务端工具时两处一起加。
  */
 export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
+  // 语音服务端（SERVER_VOICE_TOOLS）
   'check_partner_activity',
   'send_to_partner',
   'set_companion_emotion',
@@ -29,13 +31,34 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'web_submit',
   'web_research',
   'get_weather',
+  // 文字侧（里程碑⑤ + GitHub 写入 + 工具中心补齐）
   'github_read',
+  'github_write',
   'workspace_files',
   'memory_search',
   'generate_image_file',
   'set_companion_avatar',
   'set_reminder',
   'download_file',
+  // ONE LIBRARY INTELLIGENCE（转发 libraryIntel/tools.ts）
+  'search_library',
+  'ask_book',
+  'read_section',
+  'make_study_cards',
+  'start_research',
+  'library_progress',
+  // ONE LANGUAGE INTELLIGENCE（转发 languageIntel/tools.ts）
+  'language_learning_status',
+  'language_arrange_review',
+  'language_analyze_writing',
+  'language_explain_grammar',
+  'language_create_study_task',
+  'language_progress_report',
+  'language_from_book',
+  // VPS 远程容器
+  'vps_net_diag',
+  'vps_browser_act',
+  'vps_run_command',
 ]);
 
 const VALID_JSON_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']);

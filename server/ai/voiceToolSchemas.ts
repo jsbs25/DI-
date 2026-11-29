@@ -401,7 +401,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "lookup_live_knowledge",
-    "description": "Run deterministic exact calculation (math/dates/units) or live factual web/encyclopedia lookup when answering factual questions.",
+    "description": "Run deterministic exact calculation (math/dates/units) or live factual web/encyclopedia lookup when answering factual questions. Division of labor: use THIS for exact computation (arithmetic, date differences, unit conversion) and single quick facts; for recent news/current events, prices, schedules, or multi-source research, use web_research instead.",
     "paramsSchema": {
       "type": "object",
       "properties": {
@@ -438,7 +438,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "web_agent",
-    "description": "Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials. Note: this is server-side session/fetch work, NOT the real Chromium (no JS rendering). When the user explicitly wants the real Chromium （真浏览器/云端浏览器/你的浏览器） or asks you to open a page and report its real content/IP/title verbatim, use vps_browser_act instead — never substitute this for the real browser.",
+    "description": "Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials. Note: this is server-side session/fetch work, NOT the real Chromium (no JS rendering). Pages that require JavaScript rendering, CAPTCHAs, or complex interaction will fail here — report that failure honestly instead of guessing the result. When the user explicitly wants the real Chromium （真浏览器/云端浏览器/你的浏览器） or asks you to open a page and report its real content/IP/title verbatim, use vps_browser_act instead — never substitute this for the real browser.",
     "paramsSchema": {
       "type": "object",
       "properties": {
@@ -596,7 +596,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "web_research",
-    "description": "Search the live web and read page content to answer with fresh, sourced facts. Use whenever the user asks about recent/current events, news, prices, schedules, specific facts you are unsure of, or gives a link to look at. Returns search results plus extracted page text; summarize it in your own words and mention sources naturally.",
+    "description": "Search the live web and read page content to answer with fresh, sourced facts. Use whenever the user asks about recent/current events, news, prices, schedules, specific facts you are unsure of, or gives a link to look at. Returns search results plus extracted page text; summarize it in your own words and mention sources naturally. For exact math/date/unit computation, use lookup_live_knowledge instead of searching.",
     "paramsSchema": {
       "type": "object",
       "properties": {

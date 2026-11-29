@@ -632,6 +632,10 @@ async function runAgentTaskInner(
     if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
     }
+    // 下载已有文件：链接必须进回复产物（前端下载卡），不能只留在工具摘要里（第2批①）
+    if (toolName === 'download_file' && ok && typeof result.downloadUrl === 'string') {
+      createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
+    }
     // 生图：图片必须带回聊天界面显示，不能只存文件就当完成
     if ((toolName === 'generate_image_file' || toolName === 'set_companion_avatar') && ok) {
       const url =
