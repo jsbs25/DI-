@@ -5188,6 +5188,12 @@ interface WorkspaceBrowserIntent {
 function detectWorkspaceBrowserIntent(promptText: string): WorkspaceBrowserIntent {
   const text = String(promptText || '').trim();
   if (!text) return {};
+  // 真浏览器守卫（2026-11-29 Boss 定版）：用户明确说「真浏览器/云端浏览器/你的浏览器」时，
+  // 预路由绝不抢先开小浏览器——返回空意图，交给执行引擎走 vps_browser_act（云端真 Chromium）。
+  // 没说真浏览器时行为与改动前一致（网址/打开 GitHub 照常开小浏览器给用户看）。
+  if (/真浏览器|云端浏览器|你的浏览器|云端真浏览器|真\s*chromium|cloud\s*browser|real\s*browser/i.test(text)) {
+    return {};
+  }
   const explicitUrl = text.match(/https?:\/\/[^\s"'<>，。！？）)]+/i);
   if (explicitUrl) {
     const cleanUrl = explicitUrl[0].replace(/[.,;:!?]+$/, '');

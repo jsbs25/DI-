@@ -36,6 +36,8 @@ import {
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
 import { executeVoiceServerTool } from './ai/toolExecutor.ts';
+import { getToolDef } from './ai/toolRegistry.ts';
+import { summarizeArgsShort, summarizeToolResultForModel } from './ai/reasoningEngine.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
@@ -165,6 +167,33 @@ export function attachAiLiveWs(
     const pendingToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
     // 已回执过的工具调用 key：超时回执后客户端迟到的真回执不再二次转发给模型
     const respondedToolKeys = new Set<string>();
+    // 语音口头确认门（2026-11-29 Boss 下令「把所有的工具接入语音」）：新接入语音的
+    // 高风险写工具（github_write、workspace_files 的 delete）在语音里同样要过确认门——
+    // 第一次调用不执行，把摘要回给模型念给用户听；用户口头说确认/好/可以后，模型用
+    // 完全相同参数再调一次才真执行；用户说取消则作废。原有语音工具（拨号/发消息等）
+    // 保持「当场说出的指令即确认」的既有行为不变。
+    const pendingVoiceConfirms = new Map<string, { summary: string; userConfirmed: boolean; at: number }>();
+    const voiceConfirmKey = (name: string, args: Record<string, unknown>) => `${name}:${JSON.stringify(args || {})}`;
+    const needsVoiceConfirm = (name: string, args: Record<string, unknown>) =>
+      name === 'github_write' || getToolDef(name)?.requiresConfirmFor?.(args) === true;
+    // 语音工具结果回传包装：附 modelSummary（与文字侧同一摘要器，浏览器提取文本/命令
+    // 输出/文件正文都喂回，不再让模型只看到残缺字段）；真浏览器 results 文本截断防回包过大；
+    // vps/github 失败时附诚实收尾指令（语音无法事后改口，只能靠回包把真相钉死）。
+    const wrapVoiceToolResponse = (name: string, resp: Record<string, unknown>): Record<string, unknown> => {
+      const out: Record<string, unknown> = { ...resp };
+      if (Array.isArray(out.results)) {
+        out.results = (out.results as Array<Record<string, unknown>>).map((r) =>
+          r && typeof r.text === 'string' && r.text.length > 1500 ? { ...r, text: `${r.text.slice(0, 1500)}…（已截断）` } : r
+        );
+      }
+      try {
+        out.modelSummary = summarizeToolResultForModel(name, resp);
+      } catch {}
+      if (resp.ok === false && (name.startsWith('vps_') || name === 'github_write' || name === 'github_read')) {
+        out.instruction = '工具执行失败了。必须如实告诉用户没成功和上面的真实原因，绝不许编造任何数字、IP、标题、链接或结果。';
+      }
+      return out;
+    };
     let bufferedUserSpeech = '';
     let currentAssistantSpeech = '';
     let suppressAudioUntilNextTurn = false;
@@ -674,6 +703,14 @@ export function attachAiLiveWs(
                 resetProactive();
                 if (!bufferedUserSpeech) userSpeechStartedAt = Date.now();
                 bufferedUserSpeech += sc.inputTranscription.text;
+                // 口头确认门：有待确认的高风险写操作时，用户这句话若是确认/取消就落实状态
+                if (pendingVoiceConfirms.size > 0) {
+                  if (/取消|不要了|别(做|执行|提交|删)|算了|stop|cancel/i.test(bufferedUserSpeech)) {
+                    pendingVoiceConfirms.clear();
+                  } else if (/确认|可以|好的|好|行|对|是的|没问题|就这样|执行吧|提交吧|yes|okay|ok|confirm/i.test(bufferedUserSpeech)) {
+                    for (const p of pendingVoiceConfirms.values()) p.userConfirmed = true;
+                  }
+                }
                 safeSend(clientWs, {
                   type: 'input_transcript',
                   text: sc.inputTranscription.text,
@@ -754,6 +791,31 @@ export function attachAiLiveWs(
                   const name = call.name || '';
                   const args = (call.args || {}) as Record<string, unknown>;
 
+                  // 口头确认门：github_write / workspace_files delete 第一次调用不执行，
+                  // 先把摘要回给模型念给用户听；用户口头确认后（pending.userConfirmed），
+                  // 模型用完全相同参数再调才真执行。
+                  if (name && needsVoiceConfirm(name, args)) {
+                    const confirmKey = voiceConfirmKey(name, args);
+                    const pendingConfirm = pendingVoiceConfirms.get(confirmKey);
+                    if (!pendingConfirm?.userConfirmed) {
+                      const summary = summarizeArgsShort(args);
+                      pendingVoiceConfirms.set(confirmKey, { summary, userConfirmed: false, at: Date.now() });
+                      immediateResponses.push({
+                        id: call.id,
+                        name,
+                        response: {
+                          ok: false,
+                          needsConfirm: true,
+                          summary,
+                          instruction:
+                            '这一步执行前需要用户口头确认，还没有执行。先把要做的事（summary）念给用户听，请用户明确说「确认」；用户确认后，用完全相同的参数重新调用本工具才会真执行。绝不能说已经提交/已经完成。',
+                        },
+                      });
+                      continue;
+                    }
+                    pendingVoiceConfirms.delete(confirmKey);
+                  }
+
                   // 里程碑①：服务端工具统一走工具中心执行器（handler 已迁移，行为与迁移前一致）；
                   // 执行器返回 null 表示客户端工具，仍走下方 tool_call 下发。
                   const serverResponse = await executeVoiceServerTool(name, args, {
@@ -771,7 +833,7 @@ export function attachAiLiveWs(
                     sendToClient: (payload) => safeSend(clientWs, payload),
                   });
                   if (serverResponse) {
-                    immediateResponses.push({ id: call.id, name, response: serverResponse });
+                    immediateResponses.push({ id: call.id, name, response: wrapVoiceToolResponse(name, serverResponse) });
                   } else if (name) {
                     clientCalls.push({ id: call.id, name, args });
                   }

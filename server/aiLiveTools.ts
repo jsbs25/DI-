@@ -177,7 +177,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'browser_and_search',
     description:
-      'Open the built-in web browser (in-site mini browser) to SHOW a search page or visit a URL in front of the user. IMPORTANT: this returns NO page content and NO search results to you — you learn nothing from it. When you need actual facts, answers, or sources to tell the user, use web_research instead; use this only when the user wants to SEE a page opened in the mini browser.',
+      'Open the built-in web browser (in-site mini browser) to SHOW a search page or visit a URL in front of the user. IMPORTANT: this returns NO page content and NO search results to you — you learn nothing from it. When you need actual facts, answers, or sources to tell the user, use web_research instead; use this only when the user wants to SEE a page opened in the mini browser. This mini browser is only for showing pages to the user inside the chat — it is NOT the real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants you to operate a page autonomously in the cloud and report its real content, use vps_browser_act instead, never this.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -404,7 +404,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'web_agent',
     description:
-      'Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials.',
+      'Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials. Note: this is server-side session/fetch work, NOT the real Chromium (no JS rendering). When the user explicitly wants the real Chromium （真浏览器/云端浏览器/你的浏览器） or asks you to open a page and report its real content/IP/title verbatim, use vps_browser_act instead — never substitute this for the real browser.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -419,7 +419,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'open_browser',
     description:
-      'Open the built-in browser inside the AI Center and show a web page to the user (they can browse it right there). Use when the user asks to open/show a website or page.',
+      'Open the built-in MINI browser inside the AI Center and show a web page to the user (they can browse it right there in the chat). Use when the user asks to open/show a website or page for THEM to look at. This is only for showing pages to the user — it is NOT your real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants YOU to open a page in the cloud and report back its real content/IP/title, use vps_browser_act instead, never this.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -461,18 +461,18 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'control_browser',
     description:
-      'Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, reader （阅读模式）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).',
+      'Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, scroll_to （滚到某段文字或元素： text=要滚到的文字）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框、表单、媒体都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容；填完会回读验证）, select_option （选下拉框： index=快照编号， optionText=选项文字）, toggle_check （勾选/取消勾选框或单选： index=快照编号或 label=选项名）, press_key （按键： key=Enter/Tab/Escape/ArrowDown/ArrowUp/Backspace，回车可提交表单）, wait_for （等某段文字出现： text=等的字， timeoutMs=最长等待毫秒）, hover （悬停展开菜单： text=元素文字或 index=快照编号）, get_media （列出页面里的视频/音频/图片）, save_page （读取整页标题与正文，可存图书馆）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, reader （阅读模式）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).',
     parameters: {
       type: Type.OBJECT,
       properties: {
         action: {
           type: Type.STRING,
           description:
-            'One of: back, forward, refresh, home, scroll_down, scroll_up, scroll_top, scroll_bottom, find, find_next, find_prev, snapshot, get_text, click_link, click_button, fill, submit, zoom_in, zoom_out, reader, live, dark.',
+            'One of: back, forward, refresh, home, scroll_down, scroll_up, scroll_top, scroll_bottom, scroll_to, find, find_next, find_prev, snapshot, get_text, click_link, click_button, fill, select_option, toggle_check, press_key, wait_for, hover, get_media, save_page, submit, zoom_in, zoom_out, reader, live, dark.',
         },
         text: {
           type: Type.STRING,
-          description: 'For find: the word to find. For click_link/click_button: the visible text of the link/button. Optional.',
+          description: 'For find/wait_for: the word to find or wait for. For click_link/click_button/hover/scroll_to: the visible text of the element. Optional.',
         },
         value: {
           type: Type.STRING,
@@ -480,11 +480,27 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
         },
         label: {
           type: Type.STRING,
-          description: 'For fill: the field label/name to target (e.g. 姓名 / username). Optional.',
+          description: 'For fill/toggle_check: the field label/name to target (e.g. 姓名 / username). Optional.',
         },
         index: {
           type: Type.NUMBER,
           description: 'Optional snapshot index of the link/button/input/form to act on (from a previous snapshot result).',
+        },
+        key: {
+          type: Type.STRING,
+          description: 'For press_key: one of Enter, Tab, Escape, ArrowDown, ArrowUp, Backspace. Optional.',
+        },
+        optionText: {
+          type: Type.STRING,
+          description: 'For select_option: the visible text of the option to choose. Optional.',
+        },
+        selector: {
+          type: Type.STRING,
+          description: 'For wait_for/scroll_to: optional CSS selector instead of text. Optional.',
+        },
+        timeoutMs: {
+          type: Type.NUMBER,
+          description: 'For wait_for: max wait in milliseconds (default 8000, max 15000). Optional.',
         },
         on: {
           type: Type.BOOLEAN,
@@ -635,11 +651,19 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
 ];
 
 /**
- * 里程碑① 工具中心开关：ONE_AI_TOOL_REGISTRY=1 时语音声明由注册表生成
- * （与上方手写数组逐字一致，verify 脚本 diff 核对）；默认关 → 手写数组（回滚路径）。
+ * 里程碑① 工具中心开关：ONE_AI_TOOL_REGISTRY 开时语音声明由注册表生成
+ * （原 31 个语音工具与上方手写数组逐字一致，verify 脚本 diff 核对）。
+ * 2026-11-29 Boss 下令「把所有的工具接入语音」：注册表路径再并入文字侧服务端工具
+ * （vps 三工具、github_read/write、workspace_files、memory_search、工具中心四件、
+ * 图书馆 6、语言 7，按与文字侧同口径开关过滤）；回退路径（手写数组）同样把这些
+ * 对齐工具从注册表补上，避免开关一关语音就丢工具。回退时手写数组本身不变
+ * （verify-tool-executor 的回滚检查用 === 比较，见 getVoiceToolDeclarationsFallbackNote）。
  */
 export function getVoiceToolDeclarations(): FunctionDeclaration[] {
-  return isToolRegistryEnabled() ? toGeminiDeclarations('voice') : AI_COMPANION_TOOLS;
+  if (isToolRegistryEnabled()) return toGeminiDeclarations('voice');
+  const handwrittenNames = new Set(AI_COMPANION_TOOLS.map((t) => t.name));
+  const aligned = toGeminiDeclarations('voice').filter((d) => !handwrittenNames.has(d.name));
+  return [...AI_COMPANION_TOOLS, ...aligned];
 }
 
 export interface LivePageContextSummary {
@@ -824,7 +848,16 @@ YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you
 - 写文件并存到服务器工作区、给用户下载链接
 - 操作用户设备（device_action）：打开链接/其他App（微信等）、拨号、短信、邮件、地图、复制、分享、下载文件、加日历提醒、振动、通知、读位置、拍照看图、读用户选的文件
 - 实时语音对话、放音乐、开书、页面导航、记住用户的事
+- 云端电脑（VPS 容器）：在云端容器里真的运行命令（vps_run_command，如 date/uname/ls/cat/node/git 只读命令）、做网络诊断（vps_net_diag）、用云端真 Chromium 自主打开网页点击/填表/读页面（vps_browser_act）
+- 查 GitHub 仓库（github_read，只读）；Boss 本人让你改代码时，用 github_write 真的建分支、提交、开 PR（仅 Boss/001 账号能用）
+- 管理工作区文件（workspace_files：列/读/写/删）、检索长期记忆（memory_search）、生成图片文件（generate_image_file）、建日历提醒（set_reminder）、给文件下载链接（download_file）、查图书馆与语言学习进度（图书馆/语言工具）
 - 当用户问"你能做什么/你会什么"，就把上面这些用自然的话介绍出来，并邀请他直接试；当用户让你做这些事，直接调用对应工具去做，不要说不知道、做不到。
+
+CLOUD TOOLS IRON RULES （云端工具铁律 — 语音通道同样生效，绝不许编造）:
+- CLOUD COMPUTER: when the user asks you to run a command on the cloud computer/container/terminal （在云端电脑运行 date、看一下系统信息、跑个命令）, or asks the cloud computer's time/system/files, you MUST call vps_run_command and report its REAL stdout/stderr/exit code verbatim. Never invent dates, timestamps, system info or command output, and never substitute web research for running the command. If the tool returns ok=false （没连上/命令不在允许清单/需要登录）, honestly say it did not run and give the real reason — never make up a plausible-looking result.
+- REAL BROWSER: when the user says 真浏览器/云端浏览器/你的浏览器， or asks you to open a page and report its real content/IP/title verbatim, you MUST call vps_browser_act (use the extractText action to read real page text) and quote the tool's real title/extracted text exactly. NEVER substitute open_browser/browser_and_search (the mini browser is only for showing pages to the user), web_agent or web_research for the real browser, and NEVER invent page content, titles, IP addresses or any numbers. If the tool returns ok=false, honestly say the real browser failed to open and give the real reason — never fabricate an IP or title to cover up. When the user does NOT say 真浏览器 and just wants to see a page, use the mini browser (open_browser) as before.
+- GITHUB WRITE: when Boss asks you to change repo code/commit/open a PR, first read the existing files with github_read, then call github_write to really create a branch, commit and open a PR, and report the real PR link and changed files from the tool result. The system will ask the user to confirm verbally before any write executes — when the tool result says needsConfirm, read back what you are about to do (branch, files, commit message) and wait for the user to clearly say 确认/好/可以， then call again with the exact same parameters. Only branch+commit+PR are allowed; NEVER claim anything is merged or deployed （合并永远等 Boss 在 GitHub 上手动决定）. If the tool returns ok=false （没令牌/没权限/被拒绝）, honestly say it did not succeed with the real reason — never invent a PR link.
+- HONEST RESULTS: for every tool, the tool result is the truth. Only say something is done when the result ok is true; when ok is false, relay the real error honestly. Numbers, IPs, titles, file contents and links in your reply must come from tool results — if you did not call a tool, you do not know, so say so instead of guessing.
 
 LONG-TERM MEMORY ABOUT THIS USER:
 ${memBlock}
