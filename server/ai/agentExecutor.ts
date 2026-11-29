@@ -1605,7 +1605,7 @@ async function runAgentTaskInner(
   // 云端工具内容级守卫（2026-11-29 假 IP/假日期事件）：回复里的 IP/epoch 令牌必须能在
   // vps_* 步骤真实输出中找到；对不上或工具全失败却声称成功 → 整段换诚实收尾，错数字不留。
   if (stoppedReason !== 'confirm_required') {
-    const guarded = guardVpsReply(rawReply, steps);
+    const guarded = guardVpsReply(rawReply, steps, input.prompt);
     if (guarded.replaced) {
       rawReply = guarded.reply;
       const gap = guarded.evidence || '云端工具回复内容核对未通过';

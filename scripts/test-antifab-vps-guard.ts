@@ -122,6 +122,19 @@ check('全失败+诚实报失败（无令牌无成功声称）→ 原样保留',
   const r = guardVpsReply('真浏览器没打开成功，容器那边出错了，我再想想办法。', [failStep]);
   assert.equal(r.replaced, false);
 });
+check('零 vps 步骤+云端动作提示词+散文编造日期 → 换诚实收尾', () => {
+  const r = guardVpsReply('日子过得挺清楚，2026 年 9 月 1 日星期二，下午接近七点。', [], '在你的云端电脑里运行 date +%s，把数字原样发给我');
+  assert.equal(r.replaced, true);
+  assert.ok(!r.reply.includes('9 月 1 日'));
+});
+check('零 vps 步骤+云端动作提示词+已如实承认没执行 → 原样保留', () => {
+  const r = guardVpsReply('云端电脑没连上，命令没执行，所以没有真实数字给你。', [], '在你的云端电脑里运行 date +%s');
+  assert.equal(r.replaced, false);
+});
+check('零 vps 步骤+普通闲聊提示词 → 原样保留', () => {
+  const r = guardVpsReply('今天是星期天，天气不错。', [], '今天星期几');
+  assert.equal(r.replaced, false);
+});
 
 console.log('[声称核对新规则]');
 check('声称真浏览器打开但无通过步骤 → 无证据声称', () => {

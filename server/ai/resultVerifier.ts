@@ -529,17 +529,38 @@ function vpsSuccessGist(resultSummary: string): string {
   return s.replace(/^工具\s*\S+\s*的执行结果（成功）：\s*/, '').slice(0, 900);
 }
 
+/** 云端动作请求模式（与 agentExecutor 零工具拦截同口径）：命中说明用户要的是真执行，不是闲聊解释 */
+export const CLOUD_ACTION_PROMPT_RE =
+  /((运行|执行).{0,12}(命令|date|uname|ls|cat))|((云端电脑|容器|终端).{0,12}(运行|执行|跑|命令))|((真浏览器|云端浏览器|云端真浏览器|你的浏览器).{0,20}(打开|访问|查|看|转))|((打开|访问).{0,24}(把|并把).{0,20}(原样|发给我|告诉我))|((云端电脑|容器).{0,12}(打开|访问).{0,12}(网页|页面|网站))/;
+
 /**
  * 云端工具收尾守卫：对照回复令牌与 vps_* 步骤真实输出，必要时整段换成诚实收尾。
- * 无 vps_* 步骤时原样返回（不影响普通聊天）。
+ * 无 vps_* 步骤且提示词不是云端动作请求时原样返回（不影响普通聊天）；
+ * 提示词是云端动作请求但零 vps 步骤（模型提醒两次仍不调工具）时，
+ * 除非回复已如实承认没执行，否则换诚实收尾——散文式编造日期/内容也不放行。
  */
 export function guardVpsReply(
   replyText: string,
-  steps: VpsStepLike[]
+  steps: VpsStepLike[],
+  prompt?: string
 ): { reply: string; replaced: boolean; evidence?: string } {
   const reply = String(replyText || '');
   const vpsSteps = (steps || []).filter((s) => (VPS_TOOL_NAMES as readonly string[]).includes(s.tool));
-  if (vpsSteps.length === 0 || !reply.trim()) return { reply, replaced: false };
+  if (!reply.trim()) return { reply, replaced: false };
+  if (vpsSteps.length === 0) {
+    if (prompt && CLOUD_ACTION_PROMPT_RE.test(prompt)) {
+      const admitsNotExecuted =
+        /(没执行|没有执行|没连上|没成功|没有成功|需要登录|没调|没跑|没能|无法运行|没打开|打不开|没拿到|拿不到)/.test(reply);
+      if (!admitsNotExecuted) {
+        return {
+          reply: '这一步我没能真正执行：云端工具没有真正跑起来，所以没有真实结果可以给你。你再说一次，我重新调工具执行。',
+          replaced: true,
+          evidence: '用户要求云端真执行，但没有任何 vps_* 步骤（模型未调工具），回复内容无证据，已换成诚实收尾',
+        };
+      }
+    }
+    return { reply, replaced: false };
+  }
 
   const okSteps = vpsSteps.filter((s) => s.ok);
   const failedSteps = vpsSteps.filter((s) => !s.ok);
