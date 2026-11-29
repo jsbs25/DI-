@@ -339,12 +339,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   useEffect(() => {
     const bgColor = isBossMode
-      ? isLight ? '#F4F6F9' : '#06070B'
+      ? isLight ? '#F7F8FA' : '#0C0B0F'
       : isCoupleMode
         ? isWifeCoupleMode
           ? isLight ? '#fff1f5' : '#260a18'
           : isLight ? '#fdf4f6' : '#1b0d17'
-        : isLight ? '#EEF6FD' : '#040b18';
+        : isLight ? '#F7F8FA' : '#0C0B0F';
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
     document.documentElement.style.backgroundColor = bgColor;
@@ -584,8 +584,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             const dist = Math.hypot(n.x - m.x, n.y - m.y);
             if (dist < 135) {
               ctx.strokeStyle = isLight
-                ? `rgba(14, 116, 144, ${(1 - dist / 135) * 0.14})`
-                : `rgba(56, 189, 248, ${(1 - dist / 135) * 0.14})`;
+                ? `rgba(138, 109, 59, ${(1 - dist / 135) * 0.14})`
+                : `rgba(198,204,213, ${(1 - dist / 135) * 0.14})`;
               ctx.lineWidth = 0.8;
               ctx.beginPath();
               ctx.moveTo(n.x, n.y);
@@ -595,8 +595,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           }
           const glow = 0.45 + 0.55 * Math.sin(t * 2 + n.phase);
           ctx.fillStyle = isLight
-            ? `rgba(2, 132, 199, ${0.28 * glow})`
-            : `rgba(125, 211, 252, ${0.42 * glow})`;
+            ? `rgba(178,58,38, ${0.28 * glow})`
+            : `rgba(194,163,107, ${0.42 * glow})`;
           ctx.beginPath();
           ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
           ctx.fill();
@@ -858,7 +858,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         data-testid="boss-login-view"
         data-theme={activeTheme}
         className={`relative min-h-screen min-h-[100lvh] w-full overflow-x-clip flex flex-col justify-between transition-colors duration-300 ${
-          isLight ? 'bg-[#F4F6F9] text-slate-900' : 'bg-[#06070B] text-slate-100'
+          isLight ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
         } ${isTransitioning ? 'opacity-0 scale-[1.01]' : 'opacity-100'}`}
       >
         <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
@@ -866,8 +866,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           className="pointer-events-none fixed inset-0"
           style={{
             background: isLight
-              ? 'radial-gradient(ellipse 68% 48% at 50% 0%, rgba(217,119,6,0.08) 0%, rgba(244,246,249,0) 70%)'
-              : 'radial-gradient(ellipse 68% 48% at 50% 0%, rgba(245,158,11,0.09) 0%, rgba(6,7,11,0) 70%)',
+              ? 'radial-gradient(ellipse 68% 48% at 50% 0%, rgba(217,119,6,0.08) 0%, rgba(251,248,241,0) 70%)'
+              : 'radial-gradient(ellipse 68% 48% at 50% 0%, rgba(245,158,11,0.09) 0%, rgba(12,11,15,0) 70%)',
           }}
         />
 
@@ -876,7 +876,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           className={`relative z-10 flex items-center justify-between gap-3 border-b px-4 pt-[calc(var(--one-safe-top)+0.75rem)] pb-3.5 backdrop-blur-md sm:px-6 ${
             isLight
               ? 'border-slate-200 bg-white/88'
-              : 'border-slate-800/80 bg-[#06070B]/85'
+              : 'border-slate-800/80 bg-[#0C0B0F]/85'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -935,7 +935,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             className={`grid w-full overflow-hidden rounded-2xl border md:grid-cols-12 ${
               isLight
                 ? 'border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.08)]'
-                : 'border-amber-500/30 bg-[#0B0E15]/95 shadow-[0_28px_80px_rgba(0,0,0,0.85)]'
+                : 'border-amber-500/30 bg-[#141318]/95 shadow-[0_28px_80px_rgba(0,0,0,0.85)]'
             }`}
           >
             {/* Left Identity & Governance Architecture Summary */}
@@ -943,7 +943,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               className={`flex flex-col justify-between border-b p-7 sm:p-8 md:col-span-5 md:border-b-0 md:border-r ${
                 isLight
                   ? 'border-slate-200 bg-[#F8FAFC]'
-                  : 'border-slate-800/90 bg-[#080A10]'
+                  : 'border-slate-800/90 bg-[#100E12]'
               }`}
             >
               <div>
@@ -2011,7 +2011,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       data-testid="standard-login-view"
       data-theme={activeTheme}
       className={`relative min-h-screen min-h-[100lvh] w-full overflow-x-clip flex items-center justify-center px-4 sm:px-6 pt-[calc(var(--one-safe-top)+4rem)] pb-[calc(var(--one-safe-bottom)+2rem)] transition-colors duration-300 ${
-        isLight ? 'bg-[#EEF6FD] text-slate-900' : 'bg-[#040b18] text-slate-100'
+        isLight ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
       } ${isTransitioning ? 'opacity-0 scale-[1.02]' : 'opacity-100'}`}
     >
       <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
@@ -2019,8 +2019,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         className="pointer-events-none fixed inset-0"
         style={{
           background: isLight
-            ? 'radial-gradient(ellipse 75% 58% at 50% 18%, rgba(56,189,248,0.18) 0%, rgba(224,242,254,0.45) 52%, rgba(238,246,253,0.92) 100%)'
-            : 'radial-gradient(ellipse 75% 58% at 50% 18%, rgba(56,189,248,0.16) 0%, rgba(14,32,64,0.42) 48%, rgba(4,11,24,0.92) 100%)',
+            ? 'radial-gradient(ellipse 75% 58% at 50% 18%, rgba(198,204,213,0.18) 0%, rgba(224,242,254,0.45) 52%, rgba(238,246,253,0.92) 100%)'
+            : 'radial-gradient(ellipse 75% 58% at 50% 18%, rgba(198,204,213,0.16) 0%, rgba(14,32,64,0.42) 48%, rgba(4,11,24,0.92) 100%)',
         }}
       />
 
@@ -2382,8 +2382,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               disabled={!canSubmit}
               className={`w-full h-11 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                 isLight
-                  ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-[0_8px_24px_rgba(2,132,199,0.28)]'
-                  : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-[0_8px_28px_rgba(56,189,248,0.34)] hover:brightness-110'
+                  ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-[0_8px_24px_rgba(178,58,38,0.28)]'
+                  : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-[0_8px_28px_rgba(198,204,213,0.34)] hover:brightness-110'
               }`}
             >
               {(loading || isTransitioning) && <Loader2 className="w-4 h-4 animate-spin" />}

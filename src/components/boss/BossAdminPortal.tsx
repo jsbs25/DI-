@@ -96,6 +96,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
         document.documentElement.style.colorScheme = next;
         try {
           localStorage.setItem('earth-one-theme', next);
+          localStorage.setItem('earth-one-theme-v2', next);
         } catch {}
         return next;
       });
@@ -187,13 +188,16 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [mailSettings, setMailSettings] = useState({ smtpUser: '', smtpPass: '', hasSmtpPass: false, configured: false });
   const [savingMailSettings, setSavingMailSettings] = useState(false);
   const [livekitSettings, setLivekitSettings] = useState({ url: '', apiKey: '', apiSecret: '', hasApiKey: false, hasApiSecret: false, configured: false });
+  const [livekitUsage, setLivekitUsage] = useState<{ month: string; estimatedMinutes: number; limitMinutes: number; percentUsed: number; level: string; callCount: number; note: string } | null>(null);
   const [vpsAgentSettings, setVpsAgentSettings] = useState({ url: '', secret: '', hasSecret: false, configured: false, healthReason: '' });
   const [savingVpsAgentSettings, setSavingVpsAgentSettings] = useState(false);
   const [githubSettings, setGithubSettings] = useState({ token: '', hasToken: false, configured: false });
   const [savingGithubSettings, setSavingGithubSettings] = useState(false);
   const [savingLivekitSettings, setSavingLivekitSettings] = useState(false);
-  const [cloudflareImageSettings, setCloudflareImageSettings] = useState({ apiToken: '', accountId: '', hasApiToken: false, configured: false });
+  const [cloudflareImageSettings, setCloudflareImageSettings] = useState({ apiToken: '', accountId: '', hasApiToken: false, hasAccountId: false, configured: false });
   const [savingCloudflareImageSettings, setSavingCloudflareImageSettings] = useState(false);
+  const [bossLoginSettings, setBossLoginSettings] = useState({ accountId: '', email: '', accountIdMasked: '', emailMasked: '', hasAccountId: false, hasEmail: false, configured: false });
+  const [savingBossLoginSettings, setSavingBossLoginSettings] = useState(false);
   const [tmdbSettings, setTmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
   const [savingTmdbSettings, setSavingTmdbSettings] = useState(false);
   const [omdbSettings, setOmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
@@ -283,6 +287,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const lkres = await fetch('/api/boss/livekit-settings');
           const lkdata = await lkres.json().catch(() => ({}));
           if (lkres.ok && lkdata?.success && lkdata.settings) setLivekitSettings((prev) => ({ ...prev, url: lkdata.settings.url || '', hasApiKey: Boolean(lkdata.settings.hasApiKey), hasApiSecret: Boolean(lkdata.settings.hasApiSecret), configured: Boolean(lkdata.settings.configured) }));
+          if (lkres.ok && lkdata?.success && lkdata.usage) setLivekitUsage(lkdata.usage);
           const vares = await fetch('/api/boss/vps-agent-settings');
           const vadata = await vares.json().catch(() => ({}));
           if (vares.ok && vadata?.success && vadata.settings) setVpsAgentSettings((prev) => ({ ...prev, url: vadata.settings.url || '', hasSecret: Boolean(vadata.settings.hasSecret), configured: Boolean(vadata.settings.configured), healthReason: vadata.settings.health?.reason || '' }));
@@ -291,7 +296,10 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           if (ghres.ok && ghdata?.success && ghdata.settings) setGithubSettings((prev) => ({ ...prev, hasToken: Boolean(ghdata.settings.hasToken), configured: Boolean(ghdata.settings.configured) }));
           const cfres = await fetch('/api/boss/cloudflare-image-settings');
           const cfdata = await cfres.json().catch(() => ({}));
-          if (cfres.ok && cfdata?.success && cfdata.settings) setCloudflareImageSettings((prev) => ({ ...prev, accountId: cfdata.settings.accountId || '', hasApiToken: Boolean(cfdata.settings.hasApiToken), configured: Boolean(cfdata.settings.configured) }));
+          if (cfres.ok && cfdata?.success && cfdata.settings) setCloudflareImageSettings((prev) => ({ ...prev, hasApiToken: Boolean(cfdata.settings.hasApiToken), hasAccountId: Boolean(cfdata.settings.hasAccountId), configured: Boolean(cfdata.settings.configured) }));
+          const blres = await fetch('/api/boss/boss-login-settings');
+          const bldata = await blres.json().catch(() => ({}));
+          if (blres.ok && bldata?.success && bldata.settings) setBossLoginSettings((prev) => ({ ...prev, accountIdMasked: bldata.settings.accountIdMasked || '', emailMasked: bldata.settings.emailMasked || '', hasAccountId: Boolean(bldata.settings.hasAccountId), hasEmail: Boolean(bldata.settings.hasEmail), configured: Boolean(bldata.settings.configured) }));
           const tres = await fetch('/api/boss/tmdb-settings');
           const tdata = await tres.json().catch(() => ({}));
           if (tres.ok && tdata?.success && tdata.settings) setTmdbSettings((prev) => ({ ...prev, hasApiKey: Boolean(tdata.settings.hasApiKey), configured: Boolean(tdata.settings.configured) }));
@@ -747,7 +755,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.success) {
-        setCloudflareImageSettings((prev) => ({ ...prev, apiToken: '', accountId: data.settings?.accountId || prev.accountId, hasApiToken: Boolean(data.settings?.hasApiToken), configured: Boolean(data.settings?.configured) }));
+        setCloudflareImageSettings((prev) => ({ ...prev, apiToken: '', accountId: '', hasApiToken: Boolean(data.settings?.hasApiToken), hasAccountId: Boolean(data.settings?.hasAccountId), configured: Boolean(data.settings?.configured) }));
         flashBanner('ok', L('Cloudflare 生图设置已保存，AI 生成图片文件将优先用它。', 'Cloudflare image settings saved.'));
       } else {
         flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
@@ -756,6 +764,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingCloudflareImageSettings(false);
+    }
+  };
+
+  const handleSaveBossLoginSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingBossLoginSettings) return;
+    setSavingBossLoginSettings(true);
+    try {
+      const res = await fetch('/api/boss/boss-login-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId: bossLoginSettings.accountId, email: bossLoginSettings.email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setBossLoginSettings((prev) => ({ ...prev, accountId: '', email: '', accountIdMasked: data.settings?.accountIdMasked || prev.accountIdMasked, emailMasked: data.settings?.emailMasked || prev.emailMasked, hasAccountId: Boolean(data.settings?.hasAccountId), hasEmail: Boolean(data.settings?.hasEmail), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('Boss 登录标识已保存。下次登录请用新账号/邮箱，密码不变。', 'Boss login identifier saved. Use the new account/email next sign-in; password unchanged.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingBossLoginSettings(false);
     }
   };
 
@@ -1598,6 +1630,12 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                       </label>
                     </div>
                   </div>
+                  {livekitUsage ? (
+                    <div className={`rounded-lg border px-3 py-2 text-xs ${livekitUsage.level === 'critical' ? 'border-red-500/50 text-red-500' : livekitUsage.level === 'warn' ? 'border-amber-500/50 text-amber-600' : `${t.subtext}`}`}>
+                      {L(`本月通话用量估算：已用约 ${livekitUsage.estimatedMinutes} / ${livekitUsage.limitMinutes} 分钟（${livekitUsage.percentUsed}%），共 ${livekitUsage.callCount} 通。${livekitUsage.level === 'critical' ? '已接近免费上限，通话可能被限流！' : livekitUsage.level === 'warn' ? '已接近免费上限，请留意。' : ''}${livekitUsage.note}`,
+                        `This month (est.): ${livekitUsage.estimatedMinutes} / ${livekitUsage.limitMinutes} min (${livekitUsage.percentUsed}%), ${livekitUsage.callCount} calls. ${livekitUsage.note}`)}
+                    </div>
+                  ) : null}
                   <button type="submit" disabled={savingLivekitSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingLivekitSettings ? L('保存中…', 'Saving…') : L('保存通话服务设置', 'Save LiveKit Settings')}
                   </button>
@@ -1700,12 +1738,35 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                       <input type="password" value={cloudflareImageSettings.apiToken} onChange={(e) => setCloudflareImageSettings({ ...cloudflareImageSettings, apiToken: e.target.value })} placeholder={L('Cloudflare 后台创建的 Token', 'Token from Cloudflare dashboard')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
                     </label>
                     <label className="block space-y-1.5">
-                      <span className={`text-xs font-medium ${t.subtext}`}>{L('Account ID', 'Account ID')}</span>
-                      <input type="text" value={cloudflareImageSettings.accountId} onChange={(e) => setCloudflareImageSettings({ ...cloudflareImageSettings, accountId: e.target.value })} placeholder={L('Cloudflare 账号 ID', 'Cloudflare Account ID')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('Account ID', 'Account ID')}{cloudflareImageSettings.hasAccountId ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={cloudflareImageSettings.accountId} onChange={(e) => setCloudflareImageSettings({ ...cloudflareImageSettings, accountId: e.target.value })} placeholder={L('Cloudflare 账号 ID', 'Cloudflare Account ID')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
                     </label>
                   </div>
                   <button type="submit" disabled={savingCloudflareImageSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingCloudflareImageSettings ? L('保存中…', 'Saving…') : L('保存生图服务设置', 'Save Image Settings')}
+                  </button>
+                </form>
+
+                {/* Boss Login Identifier Settings */}
+                <form onSubmit={handleSaveBossLoginSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('Boss 登录标识', 'Boss Login Identifier')}{bossLoginSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('你登录 Boss 后台时用的账号和邮箱，只存在服务器上，不会进代码仓库。改完后下次登录要用新的账号/邮箱，密码不变，你现在的登录不受影响。旧标识曾出现在公开代码里，建议换一个全新的。留空不改。', 'The account and email you sign in with. Stored on the server only. After changing, sign in with the new values next time; your password and current session are unaffected. Leave blank to keep.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('登录账号', 'Login Account')}{bossLoginSettings.hasAccountId ? L(`（当前 ${bossLoginSettings.accountIdMasked}，留空不改）`, ` (current ${bossLoginSettings.accountIdMasked})`) : ''}</span>
+                      <input type="text" value={bossLoginSettings.accountId} onChange={(e) => setBossLoginSettings({ ...bossLoginSettings, accountId: e.target.value })} placeholder={L('新的登录账号', 'New login account')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('登录邮箱', 'Login Email')}{bossLoginSettings.hasEmail ? L(`（当前 ${bossLoginSettings.emailMasked}，留空不改）`, ` (current ${bossLoginSettings.emailMasked})`) : ''}</span>
+                      <input type="text" value={bossLoginSettings.email} onChange={(e) => setBossLoginSettings({ ...bossLoginSettings, email: e.target.value })} placeholder={L('新的登录邮箱', 'New login email')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingBossLoginSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingBossLoginSettings ? L('保存中…', 'Saving…') : L('保存 Boss 登录标识', 'Save Boss Login Identifier')}
                   </button>
                 </form>
 
