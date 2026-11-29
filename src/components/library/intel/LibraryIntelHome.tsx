@@ -5,7 +5,7 @@
 // 开关 ONE_LIBRARY_INTEL 默认关，挂载前由上层判断。移动端优先：单列流、横滑书卡；AI 只以「下一步推荐」
 // 一行安静呈现，不常驻占屏。界面中文；书名/摘录若为阿拉伯语自动 RTL。
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CalendarClock,
@@ -16,10 +16,12 @@ import {
   Layers,
   Loader2,
   Microscope,
+  ScanText,
   Search,
   SlidersHorizontal,
   Sparkles,
   Tag,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -118,6 +120,9 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -149,6 +154,96 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
       setLoading(false);
     }
   }, [query, statusTab, sort, category, tag]);
+
+  /** 传一本书（第 4 批）：txt/md 直传文本；pdf/epub/docx 走现有上传通道落盘后以 fileRef 入库 */
+  const handleUploadFile = useCallback(
+    async (file: File) => {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const title = file.name.replace(/\.[^.]+$/, '').trim() || file.name;
+      if (!['txt', 'md', 'pdf', 'epub', 'docx'].includes(ext)) {
+        setNotice('只支持 PDF、EPUB、Word（docx）、TXT、Markdown 文件。');
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setNotice('文件太大了（上限 10MB），换一本小一点的。');
+        return;
+      }
+      setUploading(true);
+      setNotice(null);
+      try {
+        if (ext === 'txt' || ext === 'md') {
+          const text = await file.text();
+          const r = await libraryIntelApi.createDoc({ title, format: ext, contentText: text });
+          setNotice(r.notice || '已入库完成，可以检索提问了。');
+        } else {
+          const buf = await file.arrayBuffer();
+          let binary = '';
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          }
+          const mimeType =
+            ext === 'pdf'
+              ? 'application/pdf'
+              : ext === 'epub'
+                ? 'application/epub+zip'
+                : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+          const upRes = await fetch('/api/messenger/upload', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: file.name, mimeType, dataBase64: btoa(binary) }),
+          });
+          const upData = (await upRes.json().catch(() => null)) as {
+            success?: boolean;
+            attachment?: { id?: string };
+            error?: string;
+          } | null;
+          const attId = upData?.attachment?.id;
+          if (!upRes.ok || !upData?.success || !attId) {
+            throw new Error(upData?.error || '文件上传没成功');
+          }
+          const r = await libraryIntelApi.createDoc({ title, format: ext, fileRef: attId, fileName: file.name });
+          setNotice(
+            r.document.status === 'needs_ocr'
+              ? '这本是扫描件，已登记；点书卡上的「识别文字」就能识别。'
+              : r.notice || '已入库完成，可以检索提问了。',
+          );
+        }
+        await Promise.all([loadDocs(), loadOverview()]);
+      } catch (err) {
+        setNotice(errorMessage(err));
+      } finally {
+        setUploading(false);
+      }
+    },
+    [loadDocs, loadOverview],
+  );
+
+  const handleTriggerOcr = useCallback(
+    async (docId: string) => {
+      setOcrBusyId(docId);
+      try {
+        await libraryIntelApi.triggerOcr(docId);
+        setNotice('正在识别文字，识别完就能打开原文、检索提问了。');
+        await loadDocs();
+      } catch (err) {
+        setNotice(errorMessage(err));
+      } finally {
+        setOcrBusyId(null);
+      }
+    },
+    [loadDocs],
+  );
+
+  // 有书在识别/处理中时轮询状态（识别完自动变 ready）
+  useEffect(() => {
+    const busy = docs.some((d) => d.status === 'ocr_running' || d.status === 'parsing' || d.status === 'indexing');
+    if (!busy) return;
+    const t = window.setInterval(() => void loadDocs(), 5000);
+    return () => window.clearInterval(t);
+  }, [docs, loadDocs]);
+
 
   useEffect(() => {
     void loadOverview();
@@ -215,6 +310,26 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
             <p className={`mt-1 text-[13px] ${muted}`}>安静读书，智能在侧。</p>
           </div>
           <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1 rounded-full bg-sky-500 px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-50"
+            >
+              {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+              {uploading ? '传书中…' : '传一本书'}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.epub,.docx,.txt,.md"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void handleUploadFile(f);
+              }}
+            />
             {onOpenKnowledge && (
               <button type="button" onClick={onOpenKnowledge} className="rounded-full border border-slate-200 bg-white/70 px-3 py-1.5 text-[13px] font-medium dark:border-white/10 dark:bg-white/5">
                 知识
@@ -495,7 +610,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
               {docs.map((doc) => {
                 const checked = selected.has(doc.id);
                 return (
-                  <li key={doc.id} className={`${card} flex items-start gap-3 p-3.5`}>
+                  <li key={doc.id} className={`${card} flex flex-wrap items-start gap-3 p-3.5`}>
                     {batchMode && (
                       <button
                         type="button"
@@ -527,13 +642,33 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                           ))}
                         </p>
                       )}
-                      {doc.status !== 'ready' && (
+                      {doc.status !== 'ready' && doc.status !== 'needs_ocr' && (
                         <p className="mt-1.5 flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-300">
                           <Clock className="h-3 w-3" />
-                          {doc.status === 'failed' ? '处理失败，可重新导入' : '正在处理中…'}
+                          {doc.status === 'failed'
+                            ? '处理失败，可重新导入'
+                            : doc.status === 'ocr_running'
+                              ? '正在识别文字…'
+                              : '正在处理中…'}
                         </p>
                       )}
                     </button>
+                    {doc.status === 'needs_ocr' && !batchMode && (
+                      <div className="flex w-full items-center justify-between gap-2 pl-0">
+                        <p className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-300">
+                          <ScanText className="h-3 w-3" /> 扫描件，还没识别文字
+                        </p>
+                        <button
+                          type="button"
+                          disabled={ocrBusyId === doc.id}
+                          onClick={() => void handleTriggerOcr(doc.id)}
+                          className="flex shrink-0 items-center gap-1 rounded-full bg-sky-500 px-3 py-1 text-[12px] font-medium text-white disabled:opacity-50"
+                        >
+                          {ocrBusyId === doc.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanText className="h-3 w-3" />}
+                          识别文字
+                        </button>
+                      </div>
+                    )}
                   </li>
                 );
               })}

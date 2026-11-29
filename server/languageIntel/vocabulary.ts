@@ -202,7 +202,13 @@ export async function saveWord(
   userId: string,
   lang: string,
   word: string,
-  opts?: { context?: string }
+  opts?: {
+    context?: string;
+    /** 调用方自带释义（旧闪卡迁移/手动建卡用）：有则直接落库，不走 AI 富化，不丢用户原有释义 */
+    definition?: string;
+    pronunciation?: string;
+    example?: string;
+  }
 ): Promise<SaveWordOk | AiFail> {
   const targetLang = normalizeStudyLang(lang);
   const cleanWord = String(word || '').trim().slice(0, 120);
@@ -217,7 +223,17 @@ export async function saveWord(
     return { ok: true, card: rowToCard(existing), enriched: Boolean(existing.definition), existed: true };
   }
 
-  const enrichment = await enrichWord(targetLang, cleanWord, opts?.context);
+  const providedDefinition = String(opts?.definition || '').trim().slice(0, 1000);
+  const enrichment = providedDefinition
+    ? {
+        ...EMPTY_ENRICHMENT,
+        definition: providedDefinition,
+        pronunciation: String(opts?.pronunciation || '').trim().slice(0, 200),
+        examples: opts?.example?.trim()
+          ? [{ targetText: String(opts.example).trim().slice(0, 500), translit: '', translationZh: '' }]
+          : [],
+      }
+    : await enrichWord(targetLang, cleanWord, opts?.context);
   const data = enrichment ?? EMPTY_ENRICHMENT;
   const now = nowIso();
   const cardId = newLangId('voc');
@@ -277,6 +293,14 @@ export function getDueCards(userId: string, lang?: string, limit = 50): VocabCar
  * 调度走 srs.scheduleReview，掌握状态走 srs.masteryStateOf（A 路契约，不重复实现）。
  * 时间一律 ISO 字符串（与 lang_vocab_card 各时间列同格式）。
  */
+/** 删除一张卡（带 user_id 隔离；不存在或不属于本人返回 false） */
+export function deleteCard(userId: string, cardId: string): boolean {
+  if (!userId || !cardId) return false;
+  const db = getLanguageDb();
+  const res = db.prepare('DELETE FROM lang_vocab_card WHERE id = ? AND user_id = ?').run(cardId, userId);
+  return Number(res.changes) > 0;
+}
+
 export async function reviewCard(
   userId: string,
   cardId: string,

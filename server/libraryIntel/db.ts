@@ -54,6 +54,7 @@ export type DocStatus =
 | 'indexing' // 建 FTS 索引中
 | 'embedding' // 向量嵌入中（可选阶段）
 | 'needs_ocr' // 无文本层，等待 OCR
+| 'ocr_running' // OCR 识别中（第 4 批接线：页图渲染+Tesseract 串行队列）
 | 'ready' // 可检索
 | 'failed'; // 失败（error 字段留痕）
 

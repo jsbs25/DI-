@@ -44,6 +44,7 @@ import { getSkillOverview, getProgressReport } from './assessment.ts';
 import {
   generateListeningMaterial,
   listMaterials as bListMaterials,
+  saveListeningMaterial,
   scoreDictation,
 } from './listening.ts';
 import { generateReadingMaterial, analyzeSelection as bAnalyzeSelection } from './reading.ts';
@@ -434,6 +435,14 @@ export async function createLanguageIntelServices(
       const fn = pickFn(vocabMod, ['listDueCards', 'listDue', 'getDueWords']);
       return fn ? fn(userId as never, lang as never, limit as never) : [];
     },
+    listCards: async (userId, lang, limit) => {
+      const fn = pickFn(vocabMod, ['listCards']);
+      return fn ? fn(userId as never, lang as never, undefined as never, limit as never) : [];
+    },
+    deleteCard: async (userId, cardId) => {
+      const fn = pickFn(vocabMod, ['deleteCard']);
+      return fn ? Boolean(await fn(userId as never, cardId as never)) : false;
+    },
     reviewCard: async (input) => {
       const fn = pickFn(vocabMod, ['reviewCard', 'reviewWord', 'gradeReview']);
       if (!fn) return notWired('复习答题');
@@ -443,8 +452,8 @@ export async function createLanguageIntelServices(
 
   /* ---------- 图书馆桥 + 工具 ---------- */
 
-  // B 路 listening.ts 无 saveMaterial（只有 generate/list/get/scoreDictation）：
-  // bridge 的听力材料不落库、只回句子并在结果里注明 persisted=false。
+  // 第 4 批：listening.ts 已补 saveListeningMaterial，bridge 的听力材料真落库
+  // （persisted 不再恒 false；落库失败时 bridge 仍如实注明）。
   const createDailyTaskFn: ((input: never) => Promise<unknown>) | undefined = undefined; // B 路 learningPath.ts 无 createDailyTask：工具降级路径不走，create_study_task 无 Runtime 时如实报错
   const progressReportFn = getProgressReport;
 
@@ -459,7 +468,9 @@ export async function createLanguageIntelServices(
         return r.value;
       },
     },
-    listening: undefined,
+    listening: {
+      saveMaterial: (input) => saveListeningMaterial(input),
+    },
     profile: {
       recordEvent: (input) => {
         logStudyEvent(input.userId, input.lang, input.kind, input.refId || '', input.summary);

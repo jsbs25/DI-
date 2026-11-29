@@ -141,9 +141,13 @@ export interface LanguageIntelServices {
       userId: string,
       lang: string,
       word: string,
-      opts?: { source?: string; context?: string },
+      opts?: { source?: string; context?: string; definition?: string; pronunciation?: string; example?: string },
     ) => Promise<LangResult<Record<string, unknown>>> | LangResult<Record<string, unknown>>;
     listDue: (userId: string, lang: string, limit?: number) => Promise<unknown> | unknown;
+    /** 全部卡片列表（旧闪卡改读服务端 SRS 后浏览模式用）；未接线时返回空数组 */
+    listCards?: (userId: string, lang?: string, limit?: number) => Promise<unknown> | unknown;
+    /** 删除一张卡；未接线时返回 false */
+    deleteCard?: (userId: string, cardId: string) => Promise<boolean> | boolean;
     reviewCard: (input: {
       userId: string;
       cardId: string;
@@ -708,11 +712,33 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
         await services.vocabulary.saveWord(user.id, lang, word, {
           source: str(b.source, 40) || undefined,
           context: str(b.context, 500) || undefined,
+          definition: str(b.definition, 1000) || undefined,
+          pronunciation: str(b.pronunciation, 200) || undefined,
+          example: str(b.example, 500) || undefined,
         }),
         201,
       );
     } catch (err) {
       serverError(res, err, '收藏单词');
+    }
+  });
+
+  app.get('/api/language-intel/vocabulary/list', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    // lang 可空（全部语言）；给了才校验
+    const langRaw = str(req.query.lang, 10);
+    const lang = langRaw ? pickLang(langRaw, res) : undefined;
+    if (langRaw && !lang) return;
+    const limit = Math.max(1, Math.min(300, Number(req.query.limit) || 200));
+    try {
+      const cards = services.vocabulary.listCards
+        ? await services.vocabulary.listCards(user.id, lang ?? undefined, limit)
+        : [];
+      res.json({ success: true, cards: cards ?? [] });
+    } catch (err) {
+      serverError(res, err, '读取生词列表');
     }
   });
 
@@ -728,6 +754,27 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
       res.json({ success: true, cards: cards ?? [] });
     } catch (err) {
       serverError(res, err, '读取待复习生词');
+    }
+  });
+
+  app.delete('/api/language-intel/vocabulary/:cardId', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!checkOrigin(req, res)) return;
+    const cardId = str(req.params.cardId, 100);
+    if (!cardId) return badRequest(res, '缺少卡片 id。');
+    try {
+      const deleted = services.vocabulary.deleteCard
+        ? await services.vocabulary.deleteCard(user.id, cardId)
+        : false;
+      if (!deleted) {
+        res.status(404).json({ success: false, error: '这张卡不存在。' });
+        return;
+      }
+      res.json({ success: true, deleted: true });
+    } catch (err) {
+      serverError(res, err, '删除生词卡');
     }
   });
 
