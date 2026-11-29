@@ -495,6 +495,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     if (!container) return;
 
     let disposed = false;
+    // 降耗状态：最后交互时间 + 是否静置（tick 里判定，驱动限帧/阴影/水面反射降级）
+    const powerState = { idle: false, lastInteractionAt: performance.now() };
     let frameId = 0;
     let firstFrameDone = false;
     setFirstFrameReady(false);
@@ -529,6 +531,9 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     renderer.toneMappingExposure = 1.04;
     renderer.shadowMap.enabled = quality.enableShadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // 降耗（Boss 2026-11-29 手机发烫）：阴影改手动更新，不再每帧重算阴影图；
+    // tick 里按节流间隔置 needsUpdate（活跃 250ms / 静置 1000ms）
+    renderer.shadowMap.autoUpdate = false;
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -577,6 +582,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
     const onControlStart = () => {
       cameraMoveRef.current.active = false;
+      powerState.lastInteractionAt = performance.now();
     };
     controls.addEventListener('start', onControlStart);
 
@@ -633,6 +639,17 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     // 3. Spatial World Modules
     const terrain = createParadiseTerrain(quality, textures);
     scene.add(terrain.group);
+
+    // 降耗：Water.js 每帧把整个场景再渲染一遍做平面反射，是庭院最贵的一项；
+    // 静置时反射隔帧更新（每 3 帧更新 1 次），水面继续采样上一张反射图，肉眼无感
+    const waterMesh = terrain.waterMesh;
+    const originalWaterOnBeforeRender = waterMesh.onBeforeRender.bind(waterMesh);
+    let waterReflectionFrame = 0;
+    waterMesh.onBeforeRender = (rendererArg, sceneArg, cameraArg, geometryArg, materialArg, groupArg) => {
+      waterReflectionFrame += 1;
+      if (powerState.idle && waterReflectionFrame % 3 !== 0) return;
+      originalWaterOnBeforeRender(rendererArg, sceneArg, cameraArg, geometryArg, materialArg, groupArg);
+    };
 
     // 002 界面可以是粉色，但建筑本身不能是粉色：建筑永远用原色；
     // 002 的建筑门牌/指路牌文字换成她的专属叫法
@@ -734,6 +751,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
 
     const onPointerMove = (e: PointerEvent) => {
       const now = performance.now();
+      powerState.lastInteractionAt = now;
       if (now - lastRaycastMs < 40) return;
       lastRaycastMs = now;
       updateNdc(e.clientX, e.clientY);
@@ -760,6 +778,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      powerState.lastInteractionAt = performance.now();
       downPos = { x: e.clientX, y: e.clientY };
       updateNdc(e.clientX, e.clientY);
       const hit = raycastGroundOrWater();
@@ -910,6 +929,10 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const clock = new THREE.Clock();
     let hudSyncAccum = 0;
 
+    // 降耗限帧状态：活跃 30fps / 静置 15fps（120Hz 屏幕不再跑满 120 帧）
+    let lastRenderAt = 0;
+    let lastShadowAt = 0;
+
     // Adaptive FPS governor state (for smooth MacBook Air M2 performance in 'auto' mode)
     let smoothedDt = 0.016;
     let slowAccum = 0;
@@ -924,8 +947,22 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     const tick = () => {
       if (disposed || !renderer) return;
       if (hidden) {
-        frameId = isSoftwareGl ? window.setTimeout(tick, 200) : requestAnimationFrame(tick);
+        // 页面不可见：完全暂停渲染，只低频探活，回来自动恢复
+        frameId = window.setTimeout(tick, 400);
         return;
+      }
+
+      // 降耗限帧：活跃 30fps / 静置（6 秒无交互且镜头不动）15fps；
+      // 未到帧间隔直接跳过重活（getDelta 只在真渲染帧调用，dt 语义不变）
+      const nowMs = performance.now();
+      powerState.idle = nowMs - powerState.lastInteractionAt > 6000 && !cameraMoveRef.current.active;
+      if (!isSoftwareGl) {
+        const frameInterval = powerState.idle ? 1000 / 15 : 1000 / 30;
+        if (lastRenderAt > 0 && nowMs - lastRenderAt < frameInterval - 1) {
+          frameId = requestAnimationFrame(tick);
+          return;
+        }
+        lastRenderAt = nowMs;
       }
 
       const rawDt = clock.getDelta();
@@ -933,9 +970,11 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       const elapsed = clock.getElapsedTime();
 
       // Dynamic FPS governor when user selected 'auto' on GPU
-      if (userQuality === 'auto' && !isSoftwareGl && elapsed > 3.0 && rawDt < 0.14) {
+      // 降耗限帧后活跃帧间隔≈33ms：阈值按 30fps 上限校准（慢=连 22fps 都守不住），
+      // 静置 15fps 帧不计入，避免把主动限帧误判成卡顿去降画质
+      if (userQuality === 'auto' && !isSoftwareGl && !powerState.idle && elapsed > 3.0 && rawDt < 0.14) {
         smoothedDt += (rawDt - smoothedDt) * 0.08;
-        if (smoothedDt > 0.029) {
+        if (smoothedDt > 0.045) {
           slowAccum += dt;
           fastAccum = 0;
           if (slowAccum > 2.5) {
@@ -950,7 +989,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
               handleResize();
             }
           }
-        } else if (smoothedDt < 0.0175) {
+        } else if (smoothedDt < 0.035) {
           fastAccum += dt;
           slowAccum = 0;
           if (fastAccum > 6.5 && governorStage > 0) {
@@ -1225,6 +1264,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       persistedRef.current.weather = envEngine.targetWeather;
       persistedRef.current.autoCycle = envEngine.autoCycle;
       persistedRef.current.autoWeather = envEngine.autoWeather;
+
+      // 降耗：阴影手动更新（autoUpdate=false）——活跃每 250ms / 静置每 1000ms
+      // 重算一次阴影图，太阳缓移与小动物影子仍跟得上，不再每帧重算
+      if (quality.enableShadows && nowMs - lastShadowAt >= (powerState.idle ? 1000 : 250)) {
+        renderer.shadowMap.needsUpdate = true;
+        lastShadowAt = nowMs;
+      }
 
       if (postPipeline) {
         // Project active sun/moon disc onto UV plane for crepuscular light shafts

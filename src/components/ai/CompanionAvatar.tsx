@@ -312,6 +312,12 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       };
       const frame = (ts: number) => {
         if (!alive) return;
+        // 降耗（Boss 2026-11-29 手机发烫）：说话口型封顶 ~60fps，120Hz 屏不跑满；
+        // dt 按真绘制帧间隔算，平滑时间语义不变，口型不降档
+        if (lastTs && ts - lastTs < 15) {
+          raf = window.requestAnimationFrame(frame);
+          return;
+        }
         const dt = lastTs ? ts - lastTs : 16;
         lastTs = ts;
         // 逐音口型优先：朗读按文字时间轴逐字对、实时语音按频谱逐音判
@@ -441,8 +447,16 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const phaseB = Math.random() * Math.PI * 2;
     let lastRot = 0;
     let lastTy = 0;
+    let lastDrawTs = 0;
     const frame = (ts: number) => {
       if (!alive) return;
+      // 降耗：头部小动作说话 ~60fps / 空闲 ~25fps（慢正弦摆动，时间基计算跳帧无感）
+      const minInterval = speaking ? 15 : 40;
+      if (lastDrawTs && ts - lastDrawTs < minInterval) {
+        raf = window.requestAnimationFrame(frame);
+        return;
+      }
+      lastDrawTs = ts;
       const el = headRef.current;
       if (el) {
         const t = (ts - t0) / 1000;
@@ -496,6 +510,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     let lastOp = -1;
     const frame = (ts: number) => {
       if (!alive) return;
+      // 降耗：空闲微笑 ~20fps 足够（300ms 平滑时间常数，dt 按真绘制帧算）
+      if (lastTs && ts - lastTs < 50) {
+        raf = window.requestAnimationFrame(frame);
+        return;
+      }
       const dt = lastTs ? Math.max(1, Math.min(100, ts - lastTs)) : 16;
       lastTs = ts;
       const emo = stepEmoParams(ts);
