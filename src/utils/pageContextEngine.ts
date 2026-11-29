@@ -15,6 +15,15 @@ export interface LivePageContextSummary {
     volume?: number;
     muted?: boolean;
   };
+  // 小浏览器真实状态（第 1 批）：服务端据此知道页面真打开没有
+  miniBrowser?: {
+    open: boolean;
+    url?: string;
+    title?: string;
+    loading?: boolean;
+    visible?: boolean;
+    kind?: string;
+  };
   headings: string[];
   interactiveElements: string[];
   inputFields: Array<{ label: string; type: string; hasValue: boolean }>;
@@ -280,6 +289,7 @@ export function collectLivePageContext(opts: {
     volume?: number;
     muted?: boolean;
   };
+  miniBrowser?: LivePageContextSummary['miniBrowser'];
 }): LivePageContextSummary {
   const isZh = opts.lang === 'zh';
   const headings: string[] = [];
@@ -344,6 +354,7 @@ export function collectLivePageContext(opts: {
     userCity: opts.userCity,
     memberNumber: opts.memberNumber,
     music: opts.music,
+    miniBrowser: opts.miniBrowser,
     headings: headings.slice(0, 8),
     interactiveElements: interactiveElements.slice(0, 26),
     inputFields,

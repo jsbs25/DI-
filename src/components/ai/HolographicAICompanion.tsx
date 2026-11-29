@@ -532,12 +532,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [cheerSpeaking, setCheerSpeaking] = useState(false);
   const [isResearching, setIsResearching] = useState(false);
   const [browserView, setBrowserView] = useState<null | { url: string; label: string }>(null);
+  // 打开类工具真回执（第 1 批）：记下带 requestId 的打开请求，iframe 真 onLoad 后才回 ack
+  const pendingOpenAckRef = useRef<{ requestId: string; url: string } | null>(null);
   useEffect(() => {
     const onOpen = (e: Event) => {
       const detail = (e as CustomEvent).detail || {};
       if (typeof detail.url === 'string') {
         setBrowserView({ url: detail.url, label: String(detail.label || '') });
         (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
+        if (typeof detail.requestId === 'string' && detail.requestId) {
+          pendingOpenAckRef.current = { requestId: detail.requestId, url: detail.url };
+        }
       }
     };
     const onClose = () => {
@@ -910,8 +915,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             muted: player.state.muted,
           }
         : undefined,
+      // 小浏览器真实状态随 context 回传（第 1 批）
+      miniBrowser: browserView
+        ? { open: true, url: browserView.url, title: browserView.label || undefined, loading: pendingOpenAckRef.current !== null, visible: true, kind: 'page' }
+        : { open: false },
     });
-  }, [currentTab, theme, lang, isAuthenticated, userName, userCity, player, props.memberNumber]);
+  }, [currentTab, theme, lang, isAuthenticated, userName, userCity, player, props.memberNumber, browserView]);
 
   const proactiveSuggestions = useMemo(() => {
     return collectLivePageContext({
@@ -3938,6 +3947,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   src={apiUrl(`/api/browser/page?url=${encodeURIComponent(browserView.url)}`)}
                   className="h-[380px] w-full bg-white"
                   sandbox="allow-scripts allow-forms allow-popups"
+                  onLoad={() => {
+                    const pending = pendingOpenAckRef.current;
+                    if (pending && pending.url === browserView.url) {
+                      pendingOpenAckRef.current = null;
+                      window.dispatchEvent(
+                        new CustomEvent('eo-open-ack', {
+                          detail: { requestId: pending.requestId, ok: true, visible: true, url: browserView.url },
+                        })
+                      );
+                    }
+                  }}
                 />
               </div>
             )}

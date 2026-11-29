@@ -271,6 +271,12 @@ export function verifyToolResult(
     }
     default:
       if (result.dispatched === true) {
+        // 打开类工具（open_browser/browser_and_search）下发≠打开：没有回读证据（页面真加载+可见）
+        // 不许算通过，否则「已经打开好了」假完成会一路绿灯（2026-11-29 Boss 实测 GitHub 假打开）。
+        // 语音通道已改真 ack（回执 ok:true 才算），文字通道下发即回执只能降级未确认。
+        if (toolName === 'open_browser' || toolName === 'browser_and_search') {
+          return { pass: false, evidence: '页面打开动作已下发，但没有回读证据确认页面真打开并可见，不能说已经打开' };
+        }
         return { pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' };
       }
       return { pass: true, evidence: '工具返回成功' };
@@ -403,6 +409,11 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   if (/(放起来了|放上了|已经.*(放|播放).*(歌|音乐)|正在播放|歌.*已经.*(响|放)|单曲循环.*(设|开)|循环.*已经.*(设|开))/.test(t)) {
     if (!hasPass(['control_music_player'])) return '回复声称音乐已播放，但没有播放步骤通过核对';
   }
+  // 生成视频：声称视频已生成/做好了，必须有做视频步骤通过核对（排在生图规则前，
+  // 免得「视频生成好了」被生图的「生成好了」先吞掉）
+  if (/(视频.{0,8}(已|已经).{0,4}(生成|做好|做完)|已生成.{0,4}视频|视频做好了|视频生成好了)/.test(t)) {
+    if (!hasPass(['make_video'])) return '回复声称视频已生成，但没有做视频步骤通过核对';
+  }
   // 生图：声称已画好/已生成图，必须有生图步骤通过核对
   if (/(画好了|画了一张|已经画|图.*(已|已经).*(画|生成)|已生成.*(图|图片)|图片.*已生成|生成好了)/.test(t)) {
     if (!hasPass(['generate_image', 'generate_image_file', 'set_companion_avatar'])) return '回复声称图片已生成，但没有生图步骤通过核对';
@@ -433,6 +444,23 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   // 这里统一要求有通过步骤，无步骤一律判无证据（合并声称另有提示词铁律禁止）。
   if (/(已.*(开|创建).*(PR|Pull Request)|PR.*已开|已提交到.*GitHub|已推送到.*(GitHub|仓库)|已.*合并.*(PR|main)|合并了.*PR|代码已.*(提交|推送))/.test(t)) {
     if (!hasPass(['github_write'])) return '回复声称已往 GitHub 提交/开 PR/合并，但没有 GitHub 写入步骤通过核对';
+  }
+  // 打开页面/视频：声称已打开/打开好了，必须有打开类步骤通过核对。
+  // 文字通道 open 类 dispatched 已降级不算通过，所以这里的「通过」只认真回读（语音 ack/真浏览器）。
+  if (/(已打开|已经打开|打开好了|给你打开|为你打开|帮你打开了|打开了.{0,10}(网页|页面|视频|浏览器|网站|GitHub))/.test(t)) {
+    if (!hasPass(['open_browser', 'browser_and_search', 'vps_browser_act', 'watch_cinema_video', 'control_browser'])) return '回复声称页面/视频已打开，但没有打开步骤通过核对（下发不算打开）';
+  }
+  // 拨打电话：声称已拨打/正在拨打，必须有拨号步骤通过核对
+  if (/(已拨打|已经拨打|拨打了|正在拨打|电话已拨|已经打给|拨通了)/.test(t)) {
+    if (!hasPass(['send_to_partner', 'messaging_and_calls'])) return '回复声称电话已拨打，但没有拨号步骤通过核对';
+  }
+  // 提交表单：声称已提交/提交成功，必须有提交步骤通过核对（GitHub 提交另有专规，这里兜网页提交）
+  if (/(已提交|已经提交|提交成功|提交好了|已经交了|交上去了)/.test(t)) {
+    if (!hasPass(['web_submit', 'web_agent', 'github_write'])) return '回复声称已提交，但没有提交步骤通过核对';
+  }
+  // 删除：声称已删除/删好了，必须有删除步骤通过核对
+  if (/(已删除|已经删除|删除了|删好了|已经删|删掉了)/.test(t)) {
+    if (!hasPass(['workspace_files', 'memory_manage', 'recall_or_save_memory'])) return '回复声称已删除，但没有删除步骤通过核对';
   }
   // 笼统完成：声称全办完了但一个通过的步骤都没有
   if (/(办完了|都做完了|全部完成|都搞定了|三件事.*(都|全).*(完|好)|都办好了)/.test(t)) {
@@ -472,6 +500,22 @@ export function appendUnconfirmedNoteIfNeeded(reply: string, conclusion: VerifyC
   }
   if (modelGaps.length > 0) parts.push(`还差：${modelGaps.join('、')}`);
   return `${text}\n（补充说明：${parts.join('，')}，先按未确认处理，你说一声我再接着核对。）`;
+}
+
+/**
+ * 旧链路直答守卫（引擎失败回退 server.ts 直答时用）：直答没有任何工具步骤，
+ * 回复若声称副作用已完成（已打开/已发送/已运行…）一律是无证据声称，
+ * 末尾补未确认说明；云端动作请求还过一遍 guardVpsReply（零步骤散文编造不放行）。
+ */
+export function guardUnbackedClaimsInDirectReply(reply: string, prompt?: string): string {
+  const text = String(reply || '');
+  if (!text.trim()) return text;
+  const vpsGuarded = guardVpsReply(text, [], prompt);
+  if (vpsGuarded.replaced) return vpsGuarded.reply;
+  const gap = detectUnbackedCompletionClaim(text, []);
+  if (!gap) return text;
+  if (/未确认|还没.{0,4}确认|没能确认|未能确认/.test(text)) return text;
+  return `${text}\n（补充说明：刚才说的结果我还没能确认（${gap}），先按未确认处理，你说一声我再接着核对。）`;
 }
 
 /* ---------------- 云端工具内容级守卫（2026-11-29 假 IP/假日期事件后补） ----------------
@@ -529,17 +573,38 @@ function vpsSuccessGist(resultSummary: string): string {
   return s.replace(/^工具\s*\S+\s*的执行结果（成功）：\s*/, '').slice(0, 900);
 }
 
+/** 云端动作请求模式（与 agentExecutor 零工具拦截同口径）：命中说明用户要的是真执行，不是闲聊解释 */
+export const CLOUD_ACTION_PROMPT_RE =
+  /((运行|执行).{0,12}(命令|date|uname|ls|cat))|((云端电脑|容器|终端).{0,12}(运行|执行|跑|命令))|((真浏览器|云端浏览器|云端真浏览器|你的浏览器).{0,20}(打开|访问|查|看|转))|((打开|访问).{0,24}(把|并把).{0,20}(原样|发给我|告诉我))|((云端电脑|容器).{0,12}(打开|访问).{0,12}(网页|页面|网站))/;
+
 /**
  * 云端工具收尾守卫：对照回复令牌与 vps_* 步骤真实输出，必要时整段换成诚实收尾。
- * 无 vps_* 步骤时原样返回（不影响普通聊天）。
+ * 无 vps_* 步骤且提示词不是云端动作请求时原样返回（不影响普通聊天）；
+ * 提示词是云端动作请求但零 vps 步骤（模型提醒两次仍不调工具）时，
+ * 除非回复已如实承认没执行，否则换诚实收尾——散文式编造日期/内容也不放行。
  */
 export function guardVpsReply(
   replyText: string,
-  steps: VpsStepLike[]
+  steps: VpsStepLike[],
+  prompt?: string
 ): { reply: string; replaced: boolean; evidence?: string } {
   const reply = String(replyText || '');
   const vpsSteps = (steps || []).filter((s) => (VPS_TOOL_NAMES as readonly string[]).includes(s.tool));
-  if (vpsSteps.length === 0 || !reply.trim()) return { reply, replaced: false };
+  if (!reply.trim()) return { reply, replaced: false };
+  if (vpsSteps.length === 0) {
+    if (prompt && CLOUD_ACTION_PROMPT_RE.test(prompt)) {
+      const admitsNotExecuted =
+        /(没执行|没有执行|没连上|没成功|没有成功|需要登录|没调|没跑|没能|无法运行|没打开|打不开|没拿到|拿不到)/.test(reply);
+      if (!admitsNotExecuted) {
+        return {
+          reply: '这一步我没能真正执行：云端工具没有真正跑起来，所以没有真实结果可以给你。你再说一次，我重新调工具执行。',
+          replaced: true,
+          evidence: '用户要求云端真执行，但没有任何 vps_* 步骤（模型未调工具），回复内容无证据，已换成诚实收尾',
+        };
+      }
+    }
+    return { reply, replaced: false };
+  }
 
   const okSteps = vpsSteps.filter((s) => s.ok);
   const failedSteps = vpsSteps.filter((s) => !s.ok);
