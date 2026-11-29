@@ -372,6 +372,8 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                 <img
                   src={vid.thumbnailUrl}
                   alt={vid.title}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={(e) => {
                     if (!e.currentTarget.dataset.fb) {
@@ -420,6 +422,8 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                     <img
                       src={vid.creator.avatar}
                       alt={vid.creator.displayName}
+                      loading="lazy"
+                      decoding="async"
                       className="h-5 w-5 rounded-full object-cover"
                     />
                     <span className="truncate font-medium text-[var(--color-one-text)]">

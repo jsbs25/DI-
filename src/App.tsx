@@ -10,11 +10,7 @@ import { LoveHomeLayer } from './components/love/LoveHomeLayer.tsx';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
-import { UserProfileModal } from './components/profile/UserProfileModal.tsx';
 import { LuxuryAdBanner } from './components/commercial/LuxuryAdBanner.tsx';
-import { AuthModal } from './components/auth/AuthModal.tsx';
-import { OnboardingModal } from './components/auth/OnboardingModal.tsx';
-import { AccountSecurityModal } from './components/auth/AccountSecurityModal.tsx';
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
 import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
@@ -72,6 +68,14 @@ const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/Crawle
 const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
+
+// Interface 2.0 阶段 5 性能：按需弹窗懒加载（首次打开才拉 chunk，之后常驻保状态）。
+// 常驻件保持急加载：LoginPage（未登录入口屏）、CommandPalette（自带 Cmd+K 监听）、
+// GlobalMessenger / HolographicAICompanion（常驻悬浮层）、CoupleCallOverlay（通话）。
+const UserProfileModal = lazyWithRetry(() => import('./components/profile/UserProfileModal.tsx').then(m => ({ default: m.UserProfileModal })));
+const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').then(m => ({ default: m.AuthModal })));
+const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
+const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
 
 // 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
@@ -234,6 +238,13 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState(false);
+  // 阶段 5 懒加载门闩：弹窗首次打开后常驻挂载（与原急加载行为一致，仅推迟 chunk 拉取）
+  const [authModalMounted, setAuthModalMounted] = useState(false);
+  const [securityModalMounted, setSecurityModalMounted] = useState(false);
+  const [onboardingModalMounted, setOnboardingModalMounted] = useState(false);
+  useEffect(() => { if (isAuthModalOpen) setAuthModalMounted(true); }, [isAuthModalOpen]);
+  useEffect(() => { if (isSecurityModalOpen) setSecurityModalMounted(true); }, [isSecurityModalOpen]);
+  useEffect(() => { if (isOnboardingModalOpen) setOnboardingModalMounted(true); }, [isOnboardingModalOpen]);
   const [activeCountry, setActiveCountry] = useState<string | null>(null);
   const [profileModalUser, setProfileModalUser] = useState<User | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string>(() => {
@@ -1346,10 +1357,10 @@ export default function App() {
 
       {!isSpaceExperience && <div className="pb-[var(--one-safe-bottom)] md:pb-0"><LuxuryAdBanner lang={lang} /></div>}
 
-      {profileModalUser && <UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} lang={lang} />}
-      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} />
-      {currentUser && <AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} />}
-      {currentUser && <OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} />}
+      {profileModalUser && <Suspense fallback={null}><UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} lang={lang} /></Suspense>}
+      {authModalMounted && <Suspense fallback={null}><AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} /></Suspense>}
+      {currentUser && securityModalMounted && <Suspense fallback={null}><AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} /></Suspense>}
+      {currentUser && onboardingModalMounted && <Suspense fallback={null}><OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} /></Suspense>}
 
       {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示）。
           在 AI 中心时改由 CoupleChatPanel 渲染通话界面，这里不再同时渲染，避免两个窗口/两套按钮。 */}

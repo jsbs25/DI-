@@ -812,6 +812,8 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                             <img
                               src={track.coverUrl || DEFAULT_COVER}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={handleCoverError}
                               className="h-full w-full object-cover"
@@ -884,6 +886,8 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                           <img
                             src={t.coverUrl || DEFAULT_COVER}
                             alt=""
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={handleCoverError}
                             className="h-10 w-10 shrink-0 rounded-lg object-cover"
