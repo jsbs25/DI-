@@ -7798,16 +7798,30 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
         floatingCfg.fallbackModel && floatingCfg.fallbackModel !== 'one-ai-router'
           ? floatingCfg.fallbackModel
           : UNIFIED_LITE_MODEL;
+      // 2026-11-29 速度修复第二轮：纯聊天快速通道把 lite 模型排前面（首字最快），
+      // 问候闲聊不需要最强模型；非快速通道保持原顺序。
       const rawCandidates = Array.from(
-        new Set([
-          configuredPrimary,
-          configuredFallback,
-          UNIFIED_LITE_MODEL,
-          'gemini-3.5-flash-lite',
-          'gemini-3.5-flash',
-          'gemini-3-flash-preview',
-          UNIFIED_PRIMARY_MODEL,
-        ])
+        new Set(
+          plainChatFastLane
+            ? [
+                UNIFIED_LITE_MODEL,
+                'gemini-3.5-flash-lite',
+                configuredPrimary,
+                configuredFallback,
+                'gemini-3.5-flash',
+                'gemini-3-flash-preview',
+                UNIFIED_PRIMARY_MODEL,
+              ]
+            : [
+                configuredPrimary,
+                configuredFallback,
+                UNIFIED_LITE_MODEL,
+                'gemini-3.5-flash-lite',
+                'gemini-3.5-flash',
+                'gemini-3-flash-preview',
+                UNIFIED_PRIMARY_MODEL,
+              ]
+        )
       );
       const companionCandidates = rawCandidates.filter((m) => !isGeminiModelInCooldown(m));
       const finalCandidates =
@@ -7848,7 +7862,8 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
             timedOutMsg = `${candidate} total timeout (14000ms)`;
             attemptController.abort();
           }, 14_000);
-          resetIdleTimer(6000, 'first-token');
+          // 快速通道首字只等 3 秒：慢候选尽早放弃换下一个，问候闲聊不值得等最强模型
+          resetIdleTimer(plainChatFastLane ? 3000 : 6000, 'first-token');
 
           try {
             const isGemini4 = candidate.startsWith('gemini-4-');
@@ -7898,7 +7913,11 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
               if (attemptController.signal.aborted) {
                 throw new Error(timedOutMsg || `${candidate} timeout`);
               }
-              resetIdleTimer(6000, 'idle');
+              // 空 chunk 不重置计时：首字截止必须是硬截止，否则模型发空包就能无限续命
+              const hasChunkPayload =
+                (typeof chunk.text === 'string' && chunk.text.length > 0) ||
+                (Array.isArray(chunk.functionCalls) && chunk.functionCalls.length > 0);
+              if (hasChunkPayload) resetIdleTimer(6000, 'idle');
               if (Array.isArray(chunk.functionCalls) && chunk.functionCalls.length > 0) {
                 collectedCalls.push(...chunk.functionCalls);
               }
