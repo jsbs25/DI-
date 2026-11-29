@@ -8,6 +8,7 @@ async function main() {
   const dataFile = path.join(tmpRoot, 'server_data.json');
   const origDataFile = process.env.EARTH_ONE_DATA_FILE;
   process.env.EARTH_ONE_DATA_FILE = dataFile;
+  process.env.EARTH_ONE_PERSIST_DEBOUNCE_MS = '0'; // 本测试断言同步落盘语义，关防抖
   // ensure fresh module with isolated path
   const mod = await import(`../server/store.ts?conc=${Date.now()}`);
   const { store } = mod as any;

@@ -1323,6 +1323,9 @@ export function attachAiLiveWs(
           voiceName: msg.voiceName || latestVoice || 'Kore',
           accentLocale: msg.tutorAccent || latestTutorAccent || undefined,
           speed: msg.tutorSpeed || latestTutorSpeed,
+        }).catch((err) => {
+          // 预测提交失败不影响主对话，只记录（审查第 5 批②：游离 Promise 补 catch）
+          console.warn('[predictiveTutor] commit failed:', err instanceof Error ? err.message : String(err));
         });
         return;
       }

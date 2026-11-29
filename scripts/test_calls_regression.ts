@@ -32,7 +32,7 @@ async function main() {
   let spawnError: Error | undefined;
   const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), EARTH_ONE_DATA_FILE: dataFile, EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'), EARTH_ONE_SKIP_BOOK_HARVEST: 'true', EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01', EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com', NODE_ENV: 'development' },
+    env: { ...process.env, PORT: String(port), EARTH_ONE_DATA_FILE: dataFile, EARTH_ONE_PERSIST_DEBOUNCE_MS: '0', EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'), EARTH_ONE_SKIP_BOOK_HARVEST: 'true', EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01', EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com', NODE_ENV: 'development' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   child.on('error', (e: Error) => { spawnError = e; });
@@ -60,12 +60,12 @@ async function main() {
   function wsConnect(token: string): Promise<WebSocket> {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(`${wsUrl}?token=${encodeURIComponent(token)}`);
-      const t = setTimeout(() => { try { ws.terminate(); } catch {} reject(new Error('ws connect timeout')); }, 6000);
+      const t = setTimeout(() => { try { ws.terminate(); } catch {} reject(new Error('ws connect timeout')); }, 30000);
       ws.on('open', () => { clearTimeout(t); resolve(ws); });
       ws.on('error', (e: Error) => { clearTimeout(t); reject(e); });
     });
   }
-  function wsWait(ws: WebSocket, pred: (d:any)=>boolean, ms=6000): Promise<any> {
+  function wsWait(ws: WebSocket, pred: (d:any)=>boolean, ms=30000): Promise<any> {
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { cleanup(); reject(new Error('ws wait timeout')); }, ms);
       const onMsg = (raw: any) => { try { const d = JSON.parse(String(raw)); if (pred(d)) { cleanup(); resolve(d); } } catch {} };

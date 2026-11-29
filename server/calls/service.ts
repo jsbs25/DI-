@@ -480,14 +480,17 @@ export async function issueMediaToken(
     const mod: any = await import('livekit-server-sdk');
     const AccessToken = mod.AccessToken || mod.default?.AccessToken;
     if (!AccessToken) throw new Error('livekit-server-sdk AccessToken unavailable');
-    const at = new AccessToken(apiKey, apiSecret, { identity: String(userId), ttl: '10m' });
+    // 审查第 5 批⑥：TTL 10 分钟 → 2 小时。此前长通话/弱网重连时 token 已过期，
+    // SDK 重连被拒导致通话掉线；连接中 LiveKit 服务端会自动续发 token，
+    // 客户端另有到期前主动刷新 + 意外断开后换新 token 重连（见 media.ts）。
+    const at = new AccessToken(apiKey, apiSecret, { identity: String(userId), ttl: '2h' });
     // Grant is bound to this EARTH ONE user identity and this specific call room.
     at.addGrant({ roomJoin: true, room: call.roomName, canPublish: opts?.canPublish ?? true, canSubscribe: opts?.canSubscribe ?? true });
     const token = await at.toJwt();
     call.mediaProvider = 'livekit';
     // 随 LiveKit token 一起下发 ICE 列表（含免费 TURN 兜底），客户端 room.connect 时传 rtcConfig，
     // 保证 SFU 内置 TURN 未开/UDP 被挡时媒体通道仍可走中继建连，而不是无限「媒体重连中」
-    return { ok: true, callId: call.id, roomName: call.roomName, token, url, expiresInSec: 600, provider: 'livekit', iceServers: getWebRtcIceServers() };
+    return { ok: true, callId: call.id, roomName: call.roomName, token, url, expiresInSec: 7200, provider: 'livekit', iceServers: getWebRtcIceServers() };
   } catch {
     if (opts?.allowWebRtcFallback) {
       call.mediaProvider = 'webrtc';
@@ -502,4 +505,47 @@ export async function issueMediaToken(
     }
     return { ok: false, blocked: true, reason: 'MEDIA_SDK_UNAVAILABLE', callId: call.id, roomName: call.roomName, provider: 'none' };
   }
+}
+
+// 审查第 5 批⑥：LiveKit Cloud 免费 Build 计划每月 5000 WebRTC 分钟硬上限、无官方用量提醒。
+// 这里按本地通话记录估算本月用量（通话时长 × 参与人数，参与者分钟口径），供 Boss 后台预警。
+// 注意：这是本地估算，不是 LiveKit Cloud 官方账单；实际以 LiveKit 后台为准。
+export const LIVEKIT_MONTHLY_LIMIT_MINUTES = 5000;
+
+export interface LivekitUsageEstimate {
+  month: string; // YYYY-MM (UTC)
+  estimatedMinutes: number;
+  limitMinutes: number;
+  percentUsed: number;
+  level: 'ok' | 'warn' | 'critical';
+  callCount: number;
+  note: string;
+}
+
+export function estimateLivekitUsageThisMonth(calls: any[], now = new Date()): LivekitUsageEstimate {
+  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  let totalMinutes = 0;
+  let callCount = 0;
+  for (const call of calls || []) {
+    if (!call || call.mediaProvider !== 'livekit') continue;
+    const started = call.startedAt ? Date.parse(call.startedAt) : NaN;
+    if (!Number.isFinite(started) || started < monthStart) continue;
+    const ended = call.endedAt ? Date.parse(call.endedAt) : now.getTime();
+    if (!Number.isFinite(ended) || ended <= started) continue;
+    const participants = Math.max(1, Array.isArray(call.participantIds) ? call.participantIds.length : 1);
+    totalMinutes += ((ended - started) / 60000) * participants;
+    callCount += 1;
+  }
+  const estimatedMinutes = Math.round(totalMinutes * 10) / 10;
+  const percentUsed = Math.round((estimatedMinutes / LIVEKIT_MONTHLY_LIMIT_MINUTES) * 1000) / 10;
+  return {
+    month,
+    estimatedMinutes,
+    limitMinutes: LIVEKIT_MONTHLY_LIMIT_MINUTES,
+    percentUsed,
+    level: percentUsed >= 95 ? 'critical' : percentUsed >= 80 ? 'warn' : 'ok',
+    callCount,
+    note: '本地通话记录估算（时长×参与人数），非 LiveKit Cloud 官方账单，实际以 LiveKit 后台为准。',
+  };
 }

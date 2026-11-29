@@ -840,11 +840,66 @@ class DataStore {
     }
   }
 
+  // ---- 审查第 5 批③：persist 防抖合并 ----
+  // 此前每次 persist() 都全量 JSON 序列化 + 写盘，发消息/WS 关闭等高频路径反复触发，
+  // 数据增长后内存峰值 + 事件循环阻塞。现在 persist() 只标脏并在短窗口内合并成一次写盘；
+  // 进程退出（exit/SIGTERM/SIGINT）前强制 flush，崩溃窗口 = 防抖窗口（默认 250ms，可接受）。
+  // EARTH_ONE_PERSIST_DEBOUNCE_MS=0 时退回同步直写（测试用，语义与旧版一致、错误同步抛出）。
+  private persistTimer: NodeJS.Timeout | null = null;
+  private persistDirty = false;
+
+  private persistDebounceMs(): number {
+    const raw = Number(process.env.EARTH_ONE_PERSIST_DEBOUNCE_MS);
+    return Number.isFinite(raw) && raw >= 0 ? raw : 250;
+  }
+
+  /**
+   * Mark the store dirty and schedule a coalesced disk write.
+   * Use persistNow() when the caller needs the write on disk before returning.
+   */
+  persist(): void {
+    const debounceMs = this.persistDebounceMs();
+    if (debounceMs <= 0) {
+      this.writeToDiskSync();
+      return;
+    }
+    this.persistDirty = true;
+    if (this.persistTimer) return; // 已有待写定时器，本次变更并入同一次落盘
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.flushPersist();
+    }, debounceMs);
+    this.persistTimer.unref?.();
+  }
+
+  /** Immediate synchronous write (cancels any pending debounced write). */
+  persistNow(): void {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    this.writeToDiskSync();
+  }
+
+  /** Flush a pending debounced write, if any. Safe to call on process exit. */
+  flushPersist(): void {
+    if (!this.persistDirty && !this.persistTimer) return;
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    try {
+      this.writeToDiskSync();
+    } catch (err) {
+      console.error('Failed to flush store to disk:', err);
+    }
+  }
+
   /**
    * Persist and surface errors to callers. Use for request-path writes where
    * failure must be reported.
    */
-  persist(): void {
+  private writeToDiskSync(): void {
     const serializableAccounts: Record<string, AuthAccount> = {};
     this.accounts.forEach((acc, key) => {
       serializableAccounts[key] = acc;
@@ -928,8 +983,10 @@ class DataStore {
     const dir = path.dirname(DATA_FILE);
     fs.mkdirSync(dir, { recursive: true });
     const tmpFile = `${DATA_FILE}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), 'utf-8');
+    // 紧凑 JSON（去掉美化缩进）：序列化更快、文件更小，JSON.parse 读取不受影响
+    fs.writeFileSync(tmpFile, JSON.stringify(payload), 'utf-8');
     fs.renameSync(tmpFile, DATA_FILE);
+    this.persistDirty = false;
   }
 
   loadFromDisk(): boolean {
@@ -4496,6 +4553,21 @@ class DataStore {
   }
   clearLoginFailures(key: string) { if (this.loginFailures[key]) { delete this.loginFailures[key]; this.saveToDisk(); } }
 
+  // 审查第 5 批⑤：loginFailures（登录失败计数，即报告所指 authAttempts）key 只增不删。
+  // 周期清扫超过 24 小时且未处于锁定期的条目，返回清理条数。
+  pruneStaleLoginFailures(now = Date.now()): number {
+    let removed = 0;
+    for (const [key, e] of Object.entries(this.loginFailures)) {
+      const locked = e.lockedUntil && e.lockedUntil > now;
+      if (!locked && now - (e.lastAt || 0) > 24 * 60 * 60 * 1000) {
+        delete this.loginFailures[key];
+        removed += 1;
+      }
+    }
+    if (removed > 0) this.saveToDisk();
+    return removed;
+  }
+
   // Digital Library Methods
   addBook(book: Book): Book {
     this.writeBookContent(book);
@@ -5144,3 +5216,16 @@ class DataStore {
 }
 
 export const store = new DataStore();
+
+// 审查第 5 批③⑤：退出前 flush 防抖中的落盘 + 登录失败计数周期清扫
+const flushStoreOnExit = () => {
+  try { store.flushPersist(); } catch {}
+};
+process.on('exit', flushStoreOnExit);
+process.once('SIGTERM', () => { flushStoreOnExit(); process.exit(0); });
+process.once('SIGINT', () => { flushStoreOnExit(); process.exit(0); });
+
+const loginFailureSweepTimer = setInterval(() => {
+  try { store.pruneStaleLoginFailures(); } catch {}
+}, 10 * 60 * 1000);
+loginFailureSweepTimer.unref?.();

@@ -579,6 +579,12 @@ function prunePapers(): void {
   for (const [id, entry] of livePapers) {
     if (entry.paper.createdAt < cutoff) livePapers.delete(id);
   }
+  // 审查第 5 批④：条数硬上限兜底（超限淘汰最旧的试卷）
+  const MAX_LIVE_PAPERS = 500;
+  if (livePapers.size > MAX_LIVE_PAPERS) {
+    const sorted = [...livePapers.entries()].sort((a, b) => a[1].paper.createdAt - b[1].paper.createdAt);
+    for (const [id] of sorted.slice(0, livePapers.size - MAX_LIVE_PAPERS)) livePapers.delete(id);
+  }
 }
 
 function publicQuestion(q: ExamQuestion) {

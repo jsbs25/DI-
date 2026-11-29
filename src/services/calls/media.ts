@@ -474,6 +474,10 @@ export interface CallMediaState {
 export interface CallMediaOptions {
   url?: string;
   token?: string;
+  /** LiveKit token 有效期（秒）；到期前客户端主动刷新（审查第 5 批⑥） */
+  tokenExpiresInSec?: number;
+  /** 向服务端重新签发 LiveKit token；意外断开重连与到期刷新共用 */
+  refreshToken?: () => Promise<{ token?: string; url?: string; expiresInSec?: number } | null>;
   roomName?: string;
   callId?: string;
   selfUserId?: string;
@@ -741,6 +745,8 @@ export class LiveKitCallSession implements ICallMediaSession {
   private targetFps: 30 | 60 = getPreferredCallFps();
   private clarityMode: CallClarityMode = getPreferredClarityMode();
   private statsTimer: ReturnType<typeof setInterval> | null = null;
+  private tokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private tokenReconnectAttempts = 0;
   private prevOutVideoBytes = 0;
   private prevInVideoBytes = 0;
   private prevStatsAt = 0;
@@ -1095,7 +1101,28 @@ export class LiveKitCallSession implements ICallMediaSession {
         else if (st === ConnectionState.Reconnecting) this.emit({ phase: 'reconnecting', weakNetwork: true });
         else if (st === ConnectionState.Disconnected) this.emit({ phase: 'disconnected' });
       })
-      .on(RoomEvent.Disconnected, () => this.emit({ phase: 'disconnected' }));
+      .on(RoomEvent.Disconnected, () => {
+        // 审查第 5 批⑥：意外断开（非主动挂断）时，若能换到新 token 就自动重连一次，
+        // 避免 token 过期后 SDK 重连被拒、通话直接掉线。主动 disconnect() 会先置 disposed，不会走到这里。
+        if (!this.disposed && this.opts?.refreshToken && this.tokenReconnectAttempts < 2) {
+          this.tokenReconnectAttempts += 1;
+          this.emit({ phase: 'reconnecting', weakNetwork: true });
+          void (async () => {
+            try {
+              const fresh = await this.opts?.refreshToken?.();
+              if (!fresh?.token || this.disposed || !this.opts) {
+                this.emit({ phase: 'disconnected' });
+                return;
+              }
+              await this.connect({ ...this.opts, token: fresh.token, url: fresh.url || this.opts.url, tokenExpiresInSec: fresh.expiresInSec });
+            } catch {
+              this.emit({ phase: 'disconnected' });
+            }
+          })();
+          return;
+        }
+        this.emit({ phase: 'disconnected' });
+      });
 
     if (typeof navigator !== 'undefined' && navigator.mediaDevices) {
       this.deviceChangeHandler = () => { void this.refreshDeviceLists(); };
@@ -1111,6 +1138,8 @@ export class LiveKitCallSession implements ICallMediaSession {
         rtcConfig: { iceServers: opts.iceServers?.length ? opts.iceServers : DEFAULT_STUN_SERVERS },
       });
       this.emit({ phase: room.state === ConnectionState.Connected ? 'connected' : 'connecting', canPlaybackAudio: room.canPlaybackAudio });
+      this.tokenReconnectAttempts = 0;
+      this.scheduleTokenRefresh(opts.tokenExpiresInSec);
 
       const wantAudio = opts.initialMicEnabled !== false;
       const wantVideo = opts.kind === 'video' ? (opts.initialCameraEnabled !== false) : false;
@@ -1357,8 +1386,36 @@ export class LiveKitCallSession implements ICallMediaSession {
     try { await this.room?.startAudio(); this.emit({ canPlaybackAudio: !!this.room?.canPlaybackAudio }); } catch {}
   }
 
+  // 审查第 5 批⑥：token 到期前 3 分钟主动向服务端换新 token 并存好，
+  // 这样弱网重连/意外断开时手里永远有未过期的 token（连接中 LiveKit 服务端也会自动续发）。
+  private scheduleTokenRefresh(expiresInSec?: number) {
+    if (this.tokenRefreshTimer) {
+      clearTimeout(this.tokenRefreshTimer);
+      this.tokenRefreshTimer = null;
+    }
+    if (!this.opts?.refreshToken) return;
+    const ttlSec = typeof expiresInSec === 'number' && expiresInSec > 0 ? expiresInSec : 7200;
+    const delayMs = Math.max(30_000, (ttlSec - 180) * 1000);
+    this.tokenRefreshTimer = setTimeout(() => {
+      this.tokenRefreshTimer = null;
+      void (async () => {
+        try {
+          const fresh = await this.opts?.refreshToken?.();
+          if (fresh?.token && this.opts) {
+            this.opts = { ...this.opts, token: fresh.token, url: fresh.url || this.opts.url, tokenExpiresInSec: fresh.expiresInSec };
+            this.scheduleTokenRefresh(fresh.expiresInSec);
+          }
+        } catch {}
+      })();
+    }, delayMs);
+  }
+
   async disconnect(reason = 'leave') {
     this.disposed = reason !== 'replace';
+    if (this.tokenRefreshTimer) {
+      clearTimeout(this.tokenRefreshTimer);
+      this.tokenRefreshTimer = null;
+    }
     if (this.statsTimer) {
       clearInterval(this.statsTimer);
       this.statsTimer = null;

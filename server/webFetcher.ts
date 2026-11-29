@@ -1488,7 +1488,8 @@ export async function fetchInternetArchiveFullText(
   let textFilename: string | undefined;
   try {
     const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}`, {
-      headers: { 'User-Agent': GUTENDEX_USER_AGENT, Accept: 'application/json' }
+      headers: { 'User-Agent': GUTENDEX_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000)
     });
     if (metaRes.ok) {
       const meta = await metaRes.json();

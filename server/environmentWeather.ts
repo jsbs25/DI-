@@ -43,6 +43,17 @@ interface CacheEntry {
 const WEATHER_CACHE = new Map<string, CacheEntry>();
 const REVERSE_GEO_CACHE = new Map<string, { expiresAt: number; label: string }>();
 const IP_GEO_CACHE = new Map<string, { expiresAt: number; lat: number; lon: number; label: string }>();
+const WEATHER_CACHE_MAX = 300;
+const GEO_CACHE_MAX = 500;
+// 审查第 5 批④：缓存条数上限（超限淘汰最旧条目，Map 按插入序）
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (!map.has(key) && map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const GEO_TTL_MS = 60 * 60 * 1000;
 
@@ -171,7 +182,7 @@ async function reverseGeocodeCoords(lat: number, lon: number, lang = 'zh'): Prom
       if (parts.length === 0 && country) parts.push(country);
       const label = parts.slice(0, 2).join(' · ');
       if (label) {
-        REVERSE_GEO_CACHE.set(key, { expiresAt: Date.now() + GEO_TTL_MS, label });
+        setBoundedCache(REVERSE_GEO_CACHE, key, { expiresAt: Date.now() + GEO_TTL_MS, label }, GEO_CACHE_MAX);
         return label;
       }
     }
@@ -197,7 +208,7 @@ async function reverseGeocodeCoords(lat: number, lon: number, lang = 'zh'): Prom
       const parts = [primary, district && district !== primary ? district : ''].filter(Boolean);
       const label = parts.slice(0, 2).join(' · ') || String(d?.name || '').trim();
       if (label) {
-        REVERSE_GEO_CACHE.set(key, { expiresAt: Date.now() + GEO_TTL_MS, label });
+        setBoundedCache(REVERSE_GEO_CACHE, key, { expiresAt: Date.now() + GEO_TTL_MS, label }, GEO_CACHE_MAX);
         return label;
       }
     }
@@ -233,7 +244,7 @@ async function detectLocationByIp(ip: string): Promise<{ lat: number; lon: numbe
       if (d?.success !== false && typeof d?.latitude === 'number' && typeof d?.longitude === 'number') {
         const label = [d.city || d.region, d.country].filter(Boolean).slice(0, 2).join(' · ') || 'Local';
         const hit = { lat: d.latitude, lon: d.longitude, label };
-        IP_GEO_CACHE.set(ip, { expiresAt: Date.now() + GEO_TTL_MS, ...hit });
+        setBoundedCache(IP_GEO_CACHE, ip, { expiresAt: Date.now() + GEO_TTL_MS, ...hit }, GEO_CACHE_MAX);
         return hit;
       }
     }
@@ -253,7 +264,7 @@ async function detectLocationByIp(ip: string): Promise<{ lat: number; lon: numbe
       if (d?.status === 'success' && typeof d?.lat === 'number' && typeof d?.lon === 'number') {
         const label = [d.city || d.regionName, d.country].filter(Boolean).slice(0, 2).join(' · ') || 'Local';
         const hit = { lat: d.lat, lon: d.lon, label };
-        IP_GEO_CACHE.set(ip, { expiresAt: Date.now() + GEO_TTL_MS, ...hit });
+        setBoundedCache(IP_GEO_CACHE, ip, { expiresAt: Date.now() + GEO_TTL_MS, ...hit }, GEO_CACHE_MAX);
         return hit;
       }
     }
@@ -399,10 +410,10 @@ export async function fetchRealEnvironmentWeather(params: {
     conditionEn: mapped.en,
   };
 
-  WEATHER_CACHE.set(cacheKey, {
+  setBoundedCache(WEATHER_CACHE, cacheKey, {
     expiresAt: Date.now() + CACHE_TTL_MS,
     data: payload,
-  });
+  }, WEATHER_CACHE_MAX);
 
   return { ...payload, cached: false };
 }

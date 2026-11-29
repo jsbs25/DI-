@@ -163,6 +163,12 @@ function pruneExpiredStreamSlots(subjectKey: string, now: number): number[] {
 const streamLockSweepTimer = setInterval(() => {
   const now = Date.now();
   for (const key of [...activeStreams.keys()]) pruneExpiredStreamSlots(key, now);
+  // 审查第 5 批⑤：rpmWindow 的 key 只增不删会缓慢泄漏——清掉窗口内已无时间戳的 key
+  for (const [key, timestamps] of rpmWindow) {
+    const alive = timestamps.filter((ts) => now - ts < 60_000);
+    if (alive.length === 0) rpmWindow.delete(key);
+    else if (alive.length !== timestamps.length) rpmWindow.set(key, alive);
+  }
 }, 60 * 1000);
 streamLockSweepTimer.unref?.();
 

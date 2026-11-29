@@ -52,6 +52,7 @@ async function main() {
       BOSS_RECOVERY_KEY: 'TestRecoveryKey12345',
       PORT: String(port),
       EARTH_ONE_DATA_FILE: dataFile,
+      EARTH_ONE_PERSIST_DEBOUNCE_MS: '0',
       EARTH_ONE_DATA_DIR: path.join(testDir, 'data'),
       EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'),
       EARTH_ONE_SKIP_BOOK_HARVEST: 'true',
