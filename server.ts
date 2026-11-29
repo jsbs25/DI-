@@ -261,6 +261,34 @@ import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
 
 dotenv.config();
 
+// ---------------------------------------------------------------------------
+// 全局崩溃兜底（2026-11-29）：服务端此前没有任何 uncaughtException /
+// unhandledRejection 处理器，任何游离 Promise 拒绝都会以退出代码 1 杀死进程
+// （Enzonic 面板反复「意外停止运行」）。现在：完整堆栈打 console 并同步追加
+// 写 crash.log（带时间戳）；unhandledRejection 只记录不退出；
+// uncaughtException 记录后退出（状态可能已损坏，交给面板重启，但证据留下了）。
+// ---------------------------------------------------------------------------
+const CRASH_LOG_DIR = path.resolve(process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'));
+const CRASH_LOG_PATH = path.join(CRASH_LOG_DIR, 'crash.log');
+function logCrash(kind: string, err: unknown): void {
+  const detail = err instanceof Error ? (err.stack || `${err.name}: ${err.message}`) : String(err);
+  const line = `[${new Date().toISOString()}] [${kind}] ${detail}\n`;
+  console.error(line);
+  try {
+    fs.mkdirSync(CRASH_LOG_DIR, { recursive: true });
+    fs.appendFileSync(CRASH_LOG_PATH, line, 'utf8');
+  } catch {
+    // 写日志失败绝不能再抛错
+  }
+}
+process.on('unhandledRejection', (reason) => {
+  logCrash('unhandledRejection', reason);
+});
+process.on('uncaughtException', (err) => {
+  logCrash('uncaughtException', err);
+  process.exit(1);
+});
+
 const app = express();
 const isAiStudioRuntime = Boolean(process.env.K_SERVICE && process.env.K_SERVICE.startsWith('ais-'));
 const PORT =
@@ -11297,8 +11325,12 @@ export class ErrorOverlay extends BaseHTMLElement {}
     // Runs immediately on boot, then once every hour. Books are merged into
     // the Digital Library store, de-duplicated by id.
     const runHarvest = async () => {
-      const log = await runBookHarvest();
-      console.log(log);
+      try {
+        const log = await runBookHarvest();
+        console.log(log);
+      } catch (err) {
+        console.warn('[BookHarvest] harvest run failed (non-fatal):', err);
+      }
     };
 
     runHarvest();

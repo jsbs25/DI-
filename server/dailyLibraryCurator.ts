@@ -1213,7 +1213,9 @@ export function startDailyLibraryCuratorDaemon(store: {
   const timer = setInterval(() => {
     const snap = loadDailyLibraryCatalogFromDisk();
     if (!snap || snap.dateKey !== getTodayDateKey() || !isSnapshotComplete(snap)) {
-      void refreshDailyLibraryCatalog(store, false);
+      void refreshDailyLibraryCatalog(store, false).catch((err) => {
+        console.warn('[DailyLibraryCurator] scheduled refresh failed (non-fatal):', err);
+      });
     }
   }, 30 * 60 * 1000);
   timer.unref?.();

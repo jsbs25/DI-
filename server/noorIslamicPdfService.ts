@@ -1659,7 +1659,9 @@ export function registerNoorIslamicLibraryRoutes(
     if (changed) {
       store.saveToDisk();
     }
-  })();
+  })().catch((err) => {
+    console.warn('[NoorLibrary] startup cover self-healer failed (non-fatal):', err);
+  });
 
   const resolveShelfUserId = (req: Request): string => {
     return getSessionUser?.(req)?.id || 'guest';
