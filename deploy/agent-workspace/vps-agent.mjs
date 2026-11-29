@@ -44,7 +44,13 @@ const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
 const REPO = String(process.env.ONE_VPS_AGENT_REPO || '/root/DI-').trim() || '/root/DI-';
 const IMAGE = String(process.env.ONE_VPS_AGENT_IMAGE || 'one-agent-workspace:latest').trim() || 'one-agent-workspace:latest';
 const DOCKER_BIN = String(process.env.ONE_VPS_AGENT_DOCKER_BIN || 'docker').trim() || 'docker';
-const AGENT_VERSION = '2';
+const AGENT_VERSION = '3';
+
+/** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
+let lastBrowserAct = null;
+function recordBrowserAct(ok, error) {
+  lastBrowserAct = { ok, at: new Date().toISOString(), ...(error ? { error: String(error).slice(0, 300) } : {}) };
+}
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -257,7 +263,9 @@ async function runBrowserShot(url, mode, timeoutMs) {
       '--security-opt', 'no-new-privileges:true',
       '--user', '10001:10001',
       '--memory', `${BROWSER_MEMORY_MB}m`,
-      '--memory-swap', `${BROWSER_MEMORY_MB}m`,
+      // swap 上限放宽到 2 倍内存：宿主机有 swap 时 Chromium 峰值可借 swap 不被 OOM 杀；
+      // 宿主机无 swap 时此参数无实际效果，不影响现有行为
+      '--memory-swap', `${BROWSER_MEMORY_MB * 2}m`,
       '--cpus', '1',
       '--pids-limit', '256',
       '--shm-size', '256m',
@@ -274,21 +282,25 @@ async function runBrowserShot(url, mode, timeoutMs) {
     ];
     const outcome = await runDocker(dockerArgs, timeoutMs + 20_000, containerName);
     if (outcome.exitCode !== 0) {
-      const detail = (outcome.stderr || outcome.stdout || '').slice(0, 300);
-      return { ok: false, error: `真浏览器执行失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}` };
+      const detail = (outcome.stderr || outcome.stdout || '').slice(0, 800);
+      const error = `真浏览器执行失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`;
+      recordBrowserAct(false, error);
+      return { ok: false, error };
     }
     let meta = {};
     try { meta = JSON.parse(fs.readFileSync(path.join(shotDir, 'meta.json'), 'utf8')); } catch { /* meta 可缺 */ }
     if (mode === 'screenshot') {
       const pngPath = path.join(shotDir, 'out.png');
-      if (!fs.existsSync(pngPath)) return { ok: false, error: '真浏览器没有产出截图文件。' };
+      if (!fs.existsSync(pngPath)) { recordBrowserAct(false, '真浏览器没有产出截图文件。'); return { ok: false, error: '真浏览器没有产出截图文件。' }; }
       const buf = fs.readFileSync(pngPath);
+      recordBrowserAct(true);
       return { ok: true, imageBase64: buf.toString('base64'), title: meta.title || '', finalUrl: meta.url || url };
     }
     const htmlPath = path.join(shotDir, 'out.html');
-    if (!fs.existsSync(htmlPath)) return { ok: false, error: '真浏览器没有产出页面内容。' };
+    if (!fs.existsSync(htmlPath)) { recordBrowserAct(false, '真浏览器没有产出页面内容。'); return { ok: false, error: '真浏览器没有产出页面内容。' }; }
     let html = fs.readFileSync(htmlPath, 'utf8');
     if (html.length > MAX_HTML_BYTES) html = html.slice(0, MAX_HTML_BYTES);
+    recordBrowserAct(true);
     return { ok: true, html, title: meta.title || '', finalUrl: meta.url || url };
   } finally {
     try { fs.rmSync(shotDir, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -485,7 +497,9 @@ async function runBrowserAct(userId, url, actions, timeoutMs) {
       '--security-opt', 'no-new-privileges:true',
       '--user', '10001:10001',
       '--memory', `${BROWSER_MEMORY_MB}m`,
-      '--memory-swap', `${BROWSER_MEMORY_MB}m`,
+      // swap 上限放宽到 2 倍内存：宿主机有 swap 时 Chromium 峰值可借 swap 不被 OOM 杀；
+      // 宿主机无 swap 时此参数无实际效果，不影响现有行为
+      '--memory-swap', `${BROWSER_MEMORY_MB * 2}m`,
       '--cpus', '1',
       '--pids-limit', '256',
       '--shm-size', '256m',
@@ -503,11 +517,14 @@ async function runBrowserAct(userId, url, actions, timeoutMs) {
     const outcome = await runDocker(dockerArgs, timeoutMs + 20_000, containerName);
     const resultPath = path.join(shotDir, 'result.json');
     if (!fs.existsSync(resultPath)) {
-      const detail = (outcome.stderr || outcome.stdout || '').slice(0, 300);
-      return { ok: false, error: `真浏览器操作失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}` };
+      const detail = (outcome.stderr || outcome.stdout || '').slice(0, 800);
+      const error = `真浏览器操作失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`;
+      recordBrowserAct(false, error);
+      return { ok: false, error };
     }
     let parsed;
-    try { parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8')); } catch { return { ok: false, error: '真浏览器操作结果解析失败。' }; }
+    try { parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8')); } catch { recordBrowserAct(false, '真浏览器操作结果解析失败。'); return { ok: false, error: '真浏览器操作结果解析失败。' }; }
+    recordBrowserAct(true);
     const out = { ok: true, title: parsed.title || '', finalUrl: parsed.finalUrl || url, results: Array.isArray(parsed.results) ? parsed.results : [] };
     const pngPath = path.join(shotDir, 'act.png');
     if (fs.existsSync(pngPath)) {
@@ -569,7 +586,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && urlPath === '/health') {
       const d = detectDocker();
-      sendJson(res, 200, { ok: true, agentVersion: AGENT_VERSION, docker: d.docker, image: d.image, dockerVersion: d.version });
+      sendJson(res, 200, { ok: true, agentVersion: AGENT_VERSION, docker: d.docker, image: d.image, dockerVersion: d.version, lastBrowserAct });
       done(200);
       return;
     }
