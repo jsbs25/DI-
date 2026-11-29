@@ -23,6 +23,7 @@ import {
   assertSafePublicUrl,
   escapeHtml,
   parseSafePublicUrlSync,
+  readResponseBufferWithLimit,
   resolveConfinedFilePath,
   safePublicFetch,
 } from './server/urlSafety.ts';
@@ -221,6 +222,16 @@ import { getTvmazeEpisodes } from './server/tvmazeCatalog.ts';
 import { getOmdbRatings } from './server/omdbRatings.ts';
 import { findPlayableSources, hasPlayableSource, archiveFilmToVideo } from './server/videoPlayable.ts';
 import { getArchiveOrgClassics } from './server/archiveOrgCatalog.ts';
+import {
+  LIVE_IPTV_SOURCES,
+  getVodDetail,
+  getVodLatest,
+  getVodSourcesWithHealth,
+  queryLiveChannels,
+  rewriteM3u8Manifest,
+  streamSearchVodSources,
+  verifyProxyStreamToken,
+} from './server/vodSources.ts';
 import { searchOpenImages } from './server/openImageCrawler.ts';
 import { discoveryDb } from './server/discovery/database/db.ts';
 import { executeUnifiedSearch } from './server/discovery/search/unifiedSearchEngine.ts';
@@ -9278,6 +9289,155 @@ app.get('/api/video/classics', async (req, res) => {
     return res.json({ success: true, videos });
   } catch (err: any) {
     return res.json({ success: true, videos: [], error: err?.message || 'classics failed' });
+  }
+});
+
+// -------------------------------------------------------------
+// 全网聚合影视源（86 个 MacCMS VOD API + 6 个 IPTV M3U 直播源）
+// 严格通过服务端白名单 sourceId 调用，防 SSRF；HLS 代理使用 HMAC 签名令牌。
+// -------------------------------------------------------------
+app.get('/api/vod/sources', (_req, res) => {
+  res.json({
+    success: true,
+    vodSources: getVodSourcesWithHealth(),
+    liveSources: LIVE_IPTV_SOURCES.map(({ id, name }) => ({ id, name })),
+  });
+});
+
+app.get('/api/vod/latest', async (req, res) => {
+  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : 'all';
+  const page = Math.max(1, Math.min(20, Number(req.query.page || 1) || 1));
+  try {
+    const data = await getVodLatest(sourceId || 'all', page);
+    return res.json({ success: true, ...data });
+  } catch (err: any) {
+    return res.status(502).json({ success: false, items: [], error: err?.message || '加载最新影视失败' });
+  }
+});
+
+app.get('/api/vod/search-stream', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : 'all';
+  if (!q) {
+    return res.status(400).json({ success: false, error: '请输入搜索关键词。' });
+  }
+  res.status(200);
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const abortCtrl = new AbortController();
+  res.on('close', () => {
+    abortCtrl.abort();
+  });
+
+  try {
+    await streamSearchVodSources(
+      q,
+      sourceId || 'all',
+      (ev) => {
+        if (res.writableEnded || abortCtrl.signal.aborted) return;
+        try {
+          res.write(`${JSON.stringify(ev)}\n`);
+        } catch {
+          abortCtrl.abort();
+        }
+      },
+      abortCtrl.signal
+    );
+  } catch (err: any) {
+    if (!res.writableEnded) {
+      res.write(`${JSON.stringify({ type: 'error', error: String(err?.message || '搜索中断') })}\n`);
+    }
+  } finally {
+    if (!res.writableEnded) res.end();
+  }
+});
+
+app.get('/api/vod/detail', async (req, res) => {
+  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : '';
+  const vodId = typeof req.query.vodId === 'string' ? req.query.vodId.trim().slice(0, 64) : '';
+  if (!sourceId || !vodId) {
+    return res.status(400).json({ success: false, error: '缺少源编号或影片编号。' });
+  }
+  try {
+    const item = await getVodDetail(sourceId, vodId);
+    if (!item) return res.status(404).json({ success: false, error: '未找到影片详情或源暂时不可用。' });
+    return res.json({ success: true, item });
+  } catch (err: any) {
+    return res.status(502).json({ success: false, error: err?.message || '获取影片详情失败。' });
+  }
+});
+
+app.get('/api/vod/live', async (req, res) => {
+  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : 'all';
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+  const group = typeof req.query.group === 'string' ? req.query.group.trim().slice(0, 50) : '';
+  try {
+    const data = await queryLiveChannels(sourceId || 'all', q, group);
+    return res.json({ success: true, ...data });
+  } catch (err: any) {
+    return res.status(502).json({ success: false, channels: [], groups: [], totalMatched: 0, sources: [], error: err?.message || '直播源加载失败。' });
+  }
+});
+
+app.get('/api/vod/stream', async (req, res) => {
+  const targetUrl = verifyProxyStreamToken(req.query.u, req.query.exp, req.query.sig);
+  if (!targetUrl) {
+    return res.status(403).json({ success: false, error: '无效或已过期的播放签名。' });
+  }
+  const abortCtrl = new AbortController();
+  res.on('close', () => abortCtrl.abort());
+  try {
+    const forwardHeaders: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+    };
+    if (typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/i.test(req.headers.range.trim())) {
+      forwardHeaders.Range = req.headers.range.trim();
+    }
+    const { response, finalUrl } = await safePublicFetch(targetUrl, {
+      method: 'GET',
+      timeoutMs: 15_000,
+      signal: abortCtrl.signal,
+      headers: forwardHeaders,
+    });
+    if (!response.ok && response.status !== 206) {
+      return res.status(response.status === 404 ? 404 : 502).end();
+    }
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    const isPlaylist =
+      ct.includes('mpegurl') ||
+      ct.includes('x-mpegurl') ||
+      /\.m3u8(\?|#|$)/i.test(finalUrl);
+
+    if (isPlaylist) {
+      const buf = await readResponseBufferWithLimit(response, 3_000_000, 15_000);
+      const text = buf.toString('utf8');
+      if (text.trim().startsWith('#EXTM3U')) {
+        const rewritten = rewriteM3u8Manifest(text, finalUrl);
+        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        return res.status(200).send(rewritten);
+      }
+      res.setHeader('Content-Type', ct || 'application/octet-stream');
+      return res.status(200).send(buf);
+    }
+
+    const buf = await readResponseBufferWithLimit(response, 16_000_000, 18_000);
+    if (ct) res.setHeader('Content-Type', ct);
+    else if (/\.ts(\?|$)/i.test(finalUrl)) res.setHeader('Content-Type', 'video/mp2t');
+    else res.setHeader('Content-Type', 'application/octet-stream');
+    const cr = response.headers.get('content-range');
+    if (cr) res.setHeader('Content-Range', cr);
+    const ar = response.headers.get('accept-ranges');
+    if (ar) res.setHeader('Accept-Ranges', ar);
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    return res.status(response.status === 206 ? 206 : 200).send(buf);
+  } catch {
+    if (!res.headersSent) return res.status(502).end();
+    return undefined;
   }
 });
 

@@ -30,6 +30,7 @@ import {
   subscribeMediaScheduler,
 } from '../../services/media/scheduler.ts';
 import { TmdbDramaSearch } from './TmdbDramaSearch.tsx';
+import { VodSourceSearch } from './VodSourceSearch.tsx';
 
 interface VideoCenterProps {
   videos: VideoItem[];
@@ -55,9 +56,9 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
   const [videoError, setVideoError] = useState<string | null>(null);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
 
-  // 搜剧看片（TMDB 目录）：后台填了密钥才出现；未配置时只有原精选目录，不报错
+  // 搜剧看片（TMDB 目录）：后台填了密钥才出现；默认进入「全网影视源」聚合搜索（86 个点播源 + 6 个直播源）
   const [tmdbConfigured, setTmdbConfigured] = useState(false);
-  const [mode, setMode] = useState<'drama' | 'catalog'>('catalog');
+  const [mode, setMode] = useState<'vod' | 'live' | 'drama' | 'catalog'>('vod');
 
   useEffect(() => {
     let cancelled = false;
@@ -66,7 +67,6 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
       .then((data) => {
         if (!cancelled && (data?.configured || data?.freeFallbackAvailable)) {
           setTmdbConfigured(true);
-          setMode('drama');
         }
       })
       .catch(() => {});
@@ -287,12 +287,14 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
           </div>
         </div>
 
-        {/* Mode Tabs: 搜剧看片（TMDB）/ 精选影像（原目录） */}
-        {tmdbConfigured && (
-          <div className="mt-4 i2-glass inline-flex items-center rounded-full p-1 text-xs">
+        {/* Mode Tabs: 全网影视源 / 电视直播 / 搜剧看片（TMDB）/ 精选影像 */}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="i2-glass inline-flex flex-wrap items-center rounded-full p-1 text-xs">
             {(
               [
-                { id: 'drama', zh: '搜剧看片', en: 'Search & Watch' },
+                { id: 'vod', zh: '全网影视源 (86)', en: 'VOD Sources (86)' },
+                { id: 'live', zh: '电视直播 (6)', en: 'Live TV (6)' },
+                ...(tmdbConfigured ? [{ id: 'drama' as const, zh: '搜剧看片', en: 'TMDB Drama' }] : []),
                 { id: 'catalog', zh: '精选影像', en: 'Curated' },
               ] as const
             ).map((m) => (
@@ -309,7 +311,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
               </button>
             ))}
           </div>
-        )}
+        </div>
 
         {/* Search Input (catalog mode only; drama mode has its own search) */}
         {mode === 'catalog' && (
@@ -353,7 +355,9 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
         )}
       </div>
 
-      {mode === 'drama' && tmdbConfigured ? (
+      {mode === 'vod' || mode === 'live' ? (
+        <VodSourceSearch lang={lang} subMode={mode} />
+      ) : mode === 'drama' && tmdbConfigured ? (
         <TmdbDramaSearch lang={lang} region={effectiveRegion} onPlayVideo={openVideo} openDetailRequest={movieQuickAction} />
       ) : (
         <>
