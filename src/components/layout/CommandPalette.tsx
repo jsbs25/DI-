@@ -42,8 +42,8 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center pt-[10vh] px-4 sm:px-6">
-      <div className="absolute inset-0 bg-[#030916]/58 backdrop-blur-xl" onClick={() => onOpenChange(false)} />
-      <Command className="relative w-full max-w-[540px] overflow-hidden rounded-[26px] border border-sky-900/15 dark:border-sky-300/22 bg-[#f4f9ff]/84 dark:bg-[#081326]/82 shadow-[0_24px_70px_rgba(2,8,23,0.48)] backdrop-blur-2xl" shouldFilter>
+      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-[#030916]/58" onClick={() => onOpenChange(false)} />
+      <Command className="i2-scale-in relative w-full max-w-[540px] overflow-hidden rounded-[26px] border border-sky-900/15 dark:border-sky-300/22 bg-[#f4f9ff]/84 dark:bg-[#081326]/82 shadow-[0_24px_70px_rgba(2,8,23,0.48)] backdrop-blur-2xl" shouldFilter>
         <div className="flex items-center gap-3 border-b border-sky-900/12 dark:border-sky-300/14 px-4 py-3.5">
           <span className="dark:hidden shrink-0">
             <ParadiseBrandEmblem variant="medallion" size={26} surface="light" />

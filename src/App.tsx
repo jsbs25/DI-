@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, CreatorArticle, VideoItem, Community, Language } from './types/index.ts';
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 import { CommandPalette } from './components/layout/CommandPalette.tsx';
 import { DesktopSidebar } from './components/layout/DesktopSidebar.tsx';
-import { MobileTabBar } from './components/layout/MobileTabBar.tsx';
+import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { LoveHomeLayer } from './components/love/LoveHomeLayer.tsx';
-import { getCompanionEdition } from './components/ai/companionEditions.ts';
+import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
 import { UserProfileModal } from './components/profile/UserProfileModal.tsx';
@@ -17,7 +17,7 @@ import { OnboardingModal } from './components/auth/OnboardingModal.tsx';
 import { AccountSecurityModal } from './components/auth/AccountSecurityModal.tsx';
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
-import { ShieldCheck, Sparkles, Loader2, MessageCircle, X } from 'lucide-react';
+import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
@@ -73,11 +73,25 @@ const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNet
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
 
+// 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
-  <div className="flex min-h-[60dvh] w-full items-center justify-center bg-[var(--color-one-bg)] text-[var(--color-one-text-muted)]">
-    <Loader2 className="h-5 w-5 animate-spin text-[var(--color-one-accent)]" />
+  <div className="min-h-[60dvh] w-full bg-[var(--color-one-bg)] px-4 pt-[calc(4.5rem+var(--one-safe-top,0px))]" aria-hidden="true">
+    <div className="mx-auto w-full max-w-[720px]">
+      <div className="i2-skeleton h-8 w-2/5" />
+      <div className="i2-skeleton mt-3 h-4 w-3/5" />
+      <div className="mt-6 grid grid-cols-2 gap-3">
+        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
+        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
+        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
+        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
+      </div>
+      <div className="i2-skeleton mt-4 h-16 w-full" style={{ borderRadius: 'var(--i2-radius-card)' }} />
+    </div>
   </div>
 );
+
+// 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
+const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'venus', 'video', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
   { resetKey: string; lang: Language; children: React.ReactNode },
@@ -181,6 +195,17 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   // 001/002 专属：拥有爱情的主界面（普通会员没有）
   const loveEdition = getCompanionEdition(currentUser?.memberNumber);
+  // 底部导航正中间的活 AI 形象（与原主页 OneHome 同一解析逻辑，阶段 3 提升到 App 常驻挂载）
+  const navCompanionEdition = useMemo(() => {
+    const exclusive = getCompanionEdition(currentUser?.memberNumber);
+    if (exclusive) return exclusive;
+    let gender: MemberCompanionGender | null = null;
+    try {
+      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
+      if (saved === 'boy' || saved === 'girl') gender = saved;
+    } catch { /* ignore */ }
+    return getMemberCompanionEdition(gender);
+  }, [currentUser?.memberNumber]);
   // 002 粉色范围定版：只有庭院主页（globe）的文字/界面是粉色；
   // 建筑原色、顶栏原色、点进功能页后全部恢复原来的颜色。
   // 粉色跟账号走（妻子 002），不跟伴侣形象走。
@@ -268,6 +293,55 @@ export default function App() {
   const tabHistoryRef = useRef<string[]>([currentTab]);
   const currentTabRef = useRef<string>(currentTab);
   useEffect(() => { currentTabRef.current = currentTab; }, [currentTab]);
+
+  // ── 阶段 3：转场方向 + 滚动恢复 ──
+  // 方向：按 TAB_ORDER 比较新旧页签，向后走从右滑入、往回走从左滑入（只用 transform/opacity，尊重 reduced-motion 由 CSS 兜底）
+  const prevTabForFxRef = useRef<string>(currentTab);
+  const navDirectionRef = useRef<'i2-slide-in-right' | 'i2-slide-in-left'>('i2-slide-in-right');
+  if (prevTabForFxRef.current !== currentTab) {
+    const a = TAB_ORDER.indexOf(prevTabForFxRef.current);
+    const b = TAB_ORDER.indexOf(currentTab);
+    navDirectionRef.current = b >= a ? 'i2-slide-in-right' : 'i2-slide-in-left';
+    prevTabForFxRef.current = currentTab;
+  }
+  const pageEnterClass = navDirectionRef.current;
+  // 滚动恢复：普通滚动页按页签记住 window 滚动位置，返回时恢复；chat/aihub 是视口锁定工作区（内部滚动），不参与
+  const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    try { window.history.scrollRestoration = 'manual'; } catch { /* ignore */ }
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        const tab = currentTabRef.current;
+        if (tab !== 'chat' && tab !== 'aihub') scrollPositionsRef.current.set(tab, window.scrollY);
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, []);
+  const prevTabForScrollRef = useRef<string>(currentTab);
+  useEffect(() => {
+    const prev = prevTabForScrollRef.current;
+    prevTabForScrollRef.current = currentTab;
+    if (prev === currentTab) return;
+    if (currentTab === 'chat' || currentTab === 'aihub') return;
+    const target = scrollPositionsRef.current.get(currentTab) ?? 0;
+    const restore = () => window.scrollTo(0, target);
+    const raf = window.requestAnimationFrame(restore);
+    // 懒加载模块内容高度稍后才撑开，再补一次（用户已开始滚动则不抢）
+    const timer = window.setTimeout(() => {
+      if (target > 0 && window.scrollY < target * 0.5) restore();
+    }, 320);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [currentTab]);
   const mobileChatOpenRef = useRef<boolean>(mobileChatOpen);
   useEffect(() => { mobileChatOpenRef.current = mobileChatOpen; }, [mobileChatOpen]);
 
@@ -946,10 +1020,11 @@ export default function App() {
     );
   }
 
-  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'globe' && currentTab !== 'aihub';
-  // 庭院主页自带底部导航（HomeBottomNav，中间是活 AI），主页时不再叠加全局 MobileTabBar，避免手机上出现两个导航栏
-  // 导航只留在主界面（庭院自带导航）；功能页内不再显示底部导航，避免挡住内容，靠左上角返回键回主页
-  const showMobileTabBar = false;
+  // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
+  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub';
+  // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
+  // chat/aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
+  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'chat';
 
   return (
     <PlayerProvider>
@@ -966,7 +1041,7 @@ export default function App() {
         wifeNames={currentUser?.memberNumber === '00002'}
       />
 
-      <div className={showDesktopSidebar ? 'lg:pl-[72px]' : ''}>
+      <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
       {currentTab !== 'library' && currentTab !== 'aihub' && (
         <Navbar
           currentTab={currentTab}
@@ -1097,12 +1172,12 @@ export default function App() {
         {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} />}
 
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
-        {currentTab === 'venus' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
+        {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
-            className="fixed inset-0 z-[77] bg-slate-950/45"
+            className="i2-modal-backdrop i2-fade-in fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
             aria-hidden="true"
           />
@@ -1138,13 +1213,13 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? 'h-full w-full max-w-full bg-[#ffffff] text-[#111827]' : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[#ffffff] text-[#111827] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} />
           </div>
         )}
         {hasOpenedLibrary && (
-        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}>
-          <div className="min-h-[100dvh] w-full max-w-full pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+        <div className={currentTab === 'library' ? `block ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'library'}>
+          <div className="min-h-[100dvh] w-full max-w-full pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
             <DigitalLibrary
               lang={lang}
               currentUser={currentUser}
@@ -1204,7 +1279,7 @@ export default function App() {
         )}
         {false && currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
-          <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]">
+          <div className={`w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <ArabicLearningHub
               lang={lang}
               onOpenLibrary={() => navigateToTab('library')}
@@ -1225,12 +1300,12 @@ export default function App() {
         )}
         {false && currentTab === 'crawler' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><CrawlerDashboard lang={lang} /></div>}
         {false && currentTab === 'creator' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CreatorHub articles={articles} onCreateArticle={handleCreateArticle} lang={lang} /></div>}
-        {currentTab === 'video' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
+        {currentTab === 'video' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] ${pageEnterClass}`}><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
         {false && currentTab === 'game' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><GameCenter currentUser={currentUser} lang={lang} /></div>}
         {false && currentTab === 'community' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CommunityList communities={communities} onToggleJoin={handleToggleJoinCommunity} lang={lang} /></div>}
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
-          <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex items-center justify-center px-4">
+          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
@@ -1242,7 +1317,7 @@ export default function App() {
           </div>
         )}
         {currentTab === 'profile' && (
-          <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex items-center justify-center px-4">
+          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
@@ -1254,7 +1329,7 @@ export default function App() {
           </div>
         )}
         {currentTab === 'call' && (
-          <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex items-center justify-center px-4">
+          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
@@ -1384,16 +1459,22 @@ export default function App() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
       )}
-      <MobileTabBar
-        currentTab={currentTab}
-        onSelectTab={navigateToTab}
-        lang={lang}
-        hidden={!showMobileTabBar || (isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
-        unreadCount={Math.max(
-          conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
-          unreadSummary.totalBadge
-        )}
-      />
+      {/* 阶段 3：手机底部悬浮导航常驻（正中间活 AI）。002 粉色只在主页，专属叫法全站一致；功能页恢复原色 */}
+      {showMobileNav && (
+        <HomeBottomNav
+          lang={lang}
+          currentTab={currentTab}
+          onSelectTab={navigateToTab}
+          unreadCommCount={Math.max(
+            conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+            unreadSummary.totalBadge
+          )}
+          pinkTheme={currentUser?.memberNumber === '00002' && currentTab === 'globe'}
+          wifeNames={currentUser?.memberNumber === '00002'}
+          companionEdition={navCompanionEdition}
+          onOpenAiChat={() => window.dispatchEvent(new CustomEvent('one-open-ai-chat'))}
+        />
+      )}
     </div>
     </PlayerProvider>
   );

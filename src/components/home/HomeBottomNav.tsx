@@ -15,8 +15,10 @@ interface HomeBottomNavProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
   unreadCommCount?: number;
-  // 002 专属粉色导航
+  // 002 专属粉色导航（仅主页；功能页恢复原色，见 App 传参）
   pinkTheme?: boolean;
+  // 002 专属入口叫法（全站导航都用她专属名字，与粉色范围分开）
+  wifeNames?: boolean;
   // 导航正中间的活体 AI（悬浮 AI 本人）
   companionEdition?: CompanionEdition | null;
   onOpenAiChat?: () => void;
@@ -45,14 +47,16 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   onSelectTab,
   unreadCommCount = 0,
   pinkTheme = false,
+  wifeNames,
   companionEdition = null,
   onOpenAiChat,
 }) => {
+  const useWifeNames = wifeNames ?? pinkTheme;
   const getLabel = (item: NavItem) => {
     if (lang === 'ar') return item.ar;
     if (lang === 'en') return item.en;
-    // 002 专属模块名（pinkTheme 即 002 本人，只改她看到的入口文字）
-    if (pinkTheme) {
+    // 002 专属模块名（只改她看到的入口文字；粉色只在主页，叫法全站一致）
+    if (useWifeNames) {
       const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', comm: '晓晓的电话厅', music: '晓晓的音乐馆', video: '晓晓的影视馆' };
       if (wifeZh[item.id]) return wifeZh[item.id];
     }
@@ -124,7 +128,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   return (
     <nav
       aria-label={lang === 'zh' ? '底部主导航' : 'Bottom primary navigation'}
-      className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
+      className="lg:hidden fixed inset-x-0 bottom-0 z-[52] pointer-events-none pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
     >
       <div
         className={`pointer-events-auto mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-6 items-center rounded-[24px] border px-2 py-1 backdrop-blur-2xl ${

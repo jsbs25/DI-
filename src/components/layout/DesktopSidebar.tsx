@@ -8,7 +8,9 @@ import {
   Music2,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   Sparkles,
+  UserRound,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
@@ -47,6 +49,12 @@ const CORE_ITEMS: NavItem[] = [
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل' } },
 ];
 
+// 阶段 3：侧栏底部补个人/设置入口（与手机导航同一套页签）
+const ACCOUNT_ITEMS: NavItem[] = [
+  { id: 'profile', tab: 'profile', icon: UserRound, label: { zh: '个人主页', en: 'Profile', ar: 'الملف الشخصي' } },
+  { id: 'settings', tab: 'settings', icon: Settings, label: { zh: '设置', en: 'Settings', ar: 'الإعدادات' } },
+];
+
 function labelOf(item: NavItem, lang: Language): string {
   if (lang === 'ar') return item.label.ar;
   if (lang === 'en') return item.label.en;
@@ -76,7 +84,7 @@ export const DesktopSidebar: React.FC<Props> = ({
         title={collapsed ? label : undefined}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelectTab(item.tab)}
-        className={`group flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer ${
+        className={`group flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/50 ${
           active
             ? 'bg-sky-500/14 text-sky-300 border border-sky-400/25'
             : 'text-slate-300/88 hover:bg-white/[0.04] hover:text-white border border-transparent'
@@ -126,6 +134,11 @@ export const DesktopSidebar: React.FC<Props> = ({
           {CORE_ITEMS.map(renderItem)}
         </div>
       </nav>
+      <div className="border-t border-sky-300/10 px-2 py-2">
+        <div className="space-y-1">
+          {ACCOUNT_ITEMS.map(renderItem)}
+        </div>
+      </div>
     </aside>
   );
 };
