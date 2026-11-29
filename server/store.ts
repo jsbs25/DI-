@@ -48,8 +48,7 @@ import {
   AccountStatus
 } from '../src/types/index.ts';
 
-export const BOSS_ACCOUNT_ID = '3218884729';
-export const BOSS_EMAIL = '3218884729@qq.com';
+// Boss 登录标识（账号/邮箱）只从服务器数据文件或环境变量读取，见 bossIdentity.ts，绝不写进源码。
 export const BOSS_PUBLIC_NUMBER = '00001';
 // Boss 公开标识：Boss 账号不占会员编号，对外只显示 Boss。
 export const BOSS_PUBLIC_LABEL = 'Boss';
@@ -115,11 +114,6 @@ function fixedAccountEnv() {
   };
 }
 export const BOSS_USER_ID = 'user_boss_00001';
-const LEGACY_BOSS_USER_ID = 'user_boss_3218884729';
-const BOSS_PASSWORD_REVISION = 'v2026_boss_rev2';
-const BOSS_DEFAULT_SALT = '9b8c65d60bcb005da4e4002aa0cf7300';
-const BOSS_DEFAULT_PASSWORD_HASH =
-  'scrypt$9b8c65d60bcb005da4e4002aa0cf7300$cd856f9afb7ee7054b9ed13a2ddaaf5f0c340564f11bf310ffe8069ff94d73ba8c9b1c680f3645ab127b5fc13b3ad13040571c120d90badfd58498d50eb4137d';
 
 export function formatMemberNumber(seq: number): string {
   const safe = Math.max(1, Math.floor(seq));
@@ -2920,9 +2914,9 @@ class DataStore {
   }
 
   /**
-   * Boss 登录标识解析（第 0 批安全急修）：数据文件表单 > 环境变量 > 已有 Boss 记录推导
-   * > 旧源码常量（第一阶段兜底，第二阶段删除）。解析结果注入 bossIdentity 持有者；
-   * 表单为空且解析出值时播种一次写入数据文件。返回是否需要落盘。
+   * Boss 登录标识解析（第 0 批安全急修）：数据文件表单 > 环境变量 > 已有 Boss 记录推导。
+   * 解析结果注入 bossIdentity 持有者；表单为空且解析出值时播种一次写入数据文件。
+   * 返回是否需要落盘。
    */
   private resolveBossIdentityFromSources(): boolean {
     let accountId = String(this.bossLoginSettings.accountId || '').trim();
@@ -2952,9 +2946,6 @@ class DataStore {
         }
       }
     }
-    if (!accountId) accountId = BOSS_ACCOUNT_ID;
-    if (!email) email = BOSS_EMAIL;
-    if (source === 'none' && (accountId || email)) source = 'legacy-seed';
     this.bossIdentitySource = source;
     setBossIdentity(accountId, email);
     if (accountId && email && (this.bossLoginSettings.accountId !== accountId || this.bossLoginSettings.email !== email)) {
@@ -2978,25 +2969,13 @@ class DataStore {
       this.accounts.set(BOSS_USER_ID, existing);
       if (bossEmail()) this.accounts.set(bossEmail(), existing);
       if (bossAccountId()) this.accounts.set(bossAccountId(), existing);
-      const changed = this.bossPasswordRevision !== BOSS_PASSWORD_REVISION;
-      this.bossPasswordRevision = BOSS_PASSWORD_REVISION;
       if (!this.bossRecovery) {
         this.rotateBossRecoveryKey();
       }
-      return changed;
+      return false;
     }
-    const acc: AuthAccount = {
-      userId: boss.id,
-      email: bossEmail(),
-      passwordHash: BOSS_DEFAULT_PASSWORD_HASH,
-      salt: BOSS_DEFAULT_SALT,
-      token: existing?.token || crypto.randomBytes(32).toString('hex'),
-    };
-    this.accounts.set(boss.id, acc);
-    this.accounts.set(BOSS_USER_ID, acc);
-    if (bossEmail()) this.accounts.set(bossEmail(), acc);
-    if (bossAccountId()) this.accounts.set(bossAccountId(), acc);
-    this.bossPasswordRevision = BOSS_PASSWORD_REVISION;
+    // 无密码哈希时不再播种任何默认密码（源码不留凭据）：Boss 首次登录走
+    // 环境变量 BOSS_PASSWORD 或 /api/auth/boss/claim 设置密码；只补齐恢复密钥。
     this.clearBossLoginFailures();
     if (!this.bossRecovery) {
       this.rotateBossRecoveryKey();

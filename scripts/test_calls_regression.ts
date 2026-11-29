@@ -32,7 +32,7 @@ async function main() {
   let spawnError: Error | undefined;
   const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), EARTH_ONE_DATA_FILE: dataFile, EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'), EARTH_ONE_SKIP_BOOK_HARVEST: 'true', NODE_ENV: 'development' },
+    env: { ...process.env, PORT: String(port), EARTH_ONE_DATA_FILE: dataFile, EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'), EARTH_ONE_SKIP_BOOK_HARVEST: 'true', EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01', EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com', NODE_ENV: 'development' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   child.on('error', (e: Error) => { spawnError = e; });
@@ -87,7 +87,7 @@ async function main() {
     rec('Server boot (isolated)', 'PASS');
 
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2,6)}`;
-    const bossClaim = await request('/api/auth/boss/claim', 'POST', { account: '3218884729@qq.com', password: 'BossPassw0rd!123', displayName: 'Boss' });
+    const bossClaim = await request('/api/auth/boss/claim', 'POST', { account: 'boss.test01@example.com', password: 'BossPassw0rd!123', displayName: 'Boss' });
     assert.equal(bossClaim.status, 200);
     const mintRes = await request('/api/boss/keys', 'POST', { duration: '1m', note: 'CallsTest', count: 3 }, bossClaim.body.token);
     assert.equal(mintRes.status, 200);
