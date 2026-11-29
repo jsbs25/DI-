@@ -9293,7 +9293,7 @@ app.get('/api/video/classics', async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// 全网聚合影视源（86 个 MacCMS VOD API + 6 个 IPTV M3U 直播源）
+// 全网聚合影视源（6 个 MacCMS VOD API + 6 个 IPTV M3U 直播源）
 // 严格通过服务端白名单 sourceId 调用，防 SSRF；HLS 代理使用 HMAC 签名令牌。
 // -------------------------------------------------------------
 app.get('/api/vod/sources', (_req, res) => {

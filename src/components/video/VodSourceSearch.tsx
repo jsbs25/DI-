@@ -198,7 +198,7 @@ export const VodSourceSearch: React.FC<VodSourceSearchProps> = ({ lang, subMode 
     setResultSourceFilter('all');
     setItems([]);
     setSearching(true);
-    setProgress({ completed: 0, total: srcId === 'all' ? vodSources.length || 86 : 1, hits: 0, okSources: 0 });
+    setProgress({ completed: 0, total: srcId === 'all' ? vodSources.length || 6 : 1, hits: 0, okSources: 0 });
 
     try {
       const res = await fetch(
@@ -348,7 +348,7 @@ export const VodSourceSearch: React.FC<VodSourceSearchProps> = ({ lang, subMode 
 
   const selectedSourceName = useMemo(() => {
     if (selectedSourceId === 'all') {
-      return isZh ? `全部影视源 (${vodSources.length || 86})` : `All Sources (${vodSources.length || 86})`;
+      return isZh ? `全部影视源 (${vodSources.length || 6})` : `All Sources (${vodSources.length || 6})`;
     }
     return vodSources.find((s) => s.id === selectedSourceId)?.name || selectedSourceId;
   }, [selectedSourceId, vodSources, isZh]);
@@ -633,8 +633,8 @@ export const VodSourceSearch: React.FC<VodSourceSearchProps> = ({ lang, subMode 
               }}
               placeholder={
                 isZh
-                  ? '输入片名、剧名、动漫或演员，实时聚合搜索全部 86 个影视源…'
-                  : 'Search movies, series, or anime across all 86 VOD APIs…'
+                  ? `输入片名、剧名、动漫或演员，实时聚合搜索全部 ${vodSources.length || 6} 个影视源…`
+                  : `Search movies, series, or anime across all ${vodSources.length || 6} VOD APIs…`
               }
               className="i2-input h-11 w-full rounded-full pl-10 pr-9 text-base sm:text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
             />
@@ -700,7 +700,7 @@ export const VodSourceSearch: React.FC<VodSourceSearchProps> = ({ lang, subMode 
           ))}
         </div>
 
-        {/* Expandable 86-source selector panel */}
+        {/* Expandable source selector panel */}
         {showSourcePicker && (
           <div className="space-y-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -936,8 +936,8 @@ export const VodSourceSearch: React.FC<VodSourceSearchProps> = ({ lang, subMode 
               ? `未在当前所选源中找到「${activeQuery}」，可尝试缩短片名或切回「全部影视源」。`
               : `No matches found for "${activeQuery}".`
             : isZh
-              ? '暂无最新影视，请在上方输入片名直接搜索全部 86 个影视源。'
-              : 'Enter a title above to search all 86 VOD sources.'}
+              ? `暂无最新影视，请在上方输入片名直接搜索全部 ${vodSources.length || 6} 个影视源。`
+              : `Enter a title above to search all ${vodSources.length || 6} VOD sources.`}
         </div>
       )}
 

@@ -56,7 +56,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
   const [videoError, setVideoError] = useState<string | null>(null);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
 
-  // 搜剧看片（TMDB 目录）：后台填了密钥才出现；默认进入「全网影视源」聚合搜索（86 个点播源 + 6 个直播源）
+  // 搜剧看片（TMDB 目录）：后台填了密钥才出现；默认进入「全网影视源」聚合搜索（6 个点播源 + 6 个直播源）
   const [tmdbConfigured, setTmdbConfigured] = useState(false);
   const [mode, setMode] = useState<'vod' | 'live' | 'drama' | 'catalog'>('vod');
 
@@ -292,7 +292,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
           <div className="i2-glass inline-flex flex-wrap items-center rounded-full p-1 text-xs">
             {(
               [
-                { id: 'vod', zh: '全网影视源 (86)', en: 'VOD Sources (86)' },
+                { id: 'vod', zh: '全网影视源 (6)', en: 'VOD Sources (6)' },
                 { id: 'live', zh: '电视直播 (6)', en: 'Live TV (6)' },
                 ...(tmdbConfigured ? [{ id: 'drama' as const, zh: '搜剧看片', en: 'TMDB Drama' }] : []),
                 { id: 'catalog', zh: '精选影像', en: 'Curated' },

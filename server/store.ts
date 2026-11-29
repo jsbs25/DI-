@@ -1910,16 +1910,29 @@ class DataStore {
     }
   }
 
-  // 固定账号配置：环境变量优先，其次 Boss 后台填写的设置（存服务器数据文件）。
+  // 固定账号配置：Boss 后台填写的设置优先（存服务器数据文件），未填时读取环境变量（忽略单字符占位符）。
   fixedAccountConfig() {
     const env = fixedAccountEnv();
     const st = this.fixedAccountSettings;
+    const validCode = (raw: string) => {
+      const s = String(raw || '').trim();
+      return normalizeKeyCode(s).length >= 4 ? s : '';
+    };
+    const validPw = (raw: string) => {
+      const s = String(raw || '').trim();
+      return s.length >= 4 ? s : '';
+    };
+    const validWelcomes = (arr: string[]) => arr.filter((p) => p.length >= 2);
+    const stW1 = validWelcomes(splitEnvPhrases(st.welcome1));
+    const stW2 = validWelcomes(splitEnvPhrases(st.welcome2));
+    const envW1 = validWelcomes(env.welcome1);
+    const envW2 = validWelcomes(env.welcome2);
     return {
-      code1: env.code1 || st.code1.trim(),
-      code2: env.code2 || st.code2.trim(),
-      password: env.password || st.password.trim(),
-      welcome1: env.welcome1.length ? env.welcome1 : splitEnvPhrases(st.welcome1),
-      welcome2: env.welcome2.length ? env.welcome2 : splitEnvPhrases(st.welcome2),
+      code1: validCode(st.code1) || validCode(env.code1),
+      code2: validCode(st.code2) || validCode(env.code2),
+      password: validPw(st.password) || validPw(env.password),
+      welcome1: stW1.length ? stW1 : envW1,
+      welcome2: stW2.length ? stW2 : envW2,
     };
   }
 
