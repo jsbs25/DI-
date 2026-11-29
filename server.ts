@@ -10,13 +10,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   store,
   stripBookContent,
-  BOSS_ACCOUNT_ID,
-  BOSS_EMAIL,
   BOSS_USER_ID,
   ACCESS_KEY_DURATIONS,
   isBossIdentifier,
   isBossUser,
 } from './server/store.ts';
+import { bossAccountId, bossEmail, scrubBossSecretText } from './server/bossIdentity.ts';
 import type { AccessKeyDuration, AccessKeyRecord, KeyApplicationRecord } from './src/types/index.ts';
 import { toPublicUser } from './server/privacy.ts';
 import { canViewProfileByPolicy, canSearchByField } from './server/privacyPolicy.ts';
@@ -666,7 +665,7 @@ app.get('/api/integrations', (req, res) => {
 });
 
 // -------------------------------------------------------------
-// 1. BOSS ACCOUNT (3218884729) & TIMED UNLOCK KEY ENDPOINTS
+// 1. BOSS ACCOUNT & TIMED UNLOCK KEY ENDPOINTS
 // -------------------------------------------------------------
 app.post('/api/auth/boss/claim', async (req, res) => {
   const envBossPwd = String(process.env.BOSS_PASSWORD || '').trim();
@@ -772,7 +771,7 @@ app.post('/api/auth/boss/forgot/send-code', async (req, res) => {
   if (!checkAuthRateLimit(`boss-forgot-send:${clientKey}`, 8, 15 * 60 * 1000)) {
     return res.status(429).json({ success: false, error: '操作过于频繁，请稍后再试。' });
   }
-  const cooldown = canSendTo(`boss:${BOSS_EMAIL}`, 60 * 1000, 1, 6);
+  const cooldown = canSendTo(`boss:${bossEmail()}`, 60 * 1000, 1, 6);
   if (!cooldown.ok) {
     return res.status(429).json({
       success: false,
@@ -780,7 +779,7 @@ app.post('/api/auth/boss/forgot/send-code', async (req, res) => {
       retryAfterMs: cooldown.retryAfterMs,
     });
   }
-  const { challenge, code } = createChallenge('password_reset', BOSS_EMAIL, {
+  const { challenge, code } = createChallenge('password_reset', bossEmail(), {
     ttlMs: 15 * 60 * 1000,
     maxAttempts: 5,
     userId: BOSS_USER_ID,
@@ -793,13 +792,13 @@ app.post('/api/auth/boss/forgot/send-code', async (req, res) => {
     '如果这不是您本人发起的 Boss 密码重置操作，请立即忽略此邮件并检查后台审计日志。',
   ].join('\n');
   const mail = await sendMailOrBlock(
-    BOSS_EMAIL,
+    bossEmail(),
     'EARTH ONE Boss 管理后台密码重置验证码',
     plain
   );
   if (!mail.ok) {
     deleteChallenge(challenge.id);
-    releaseSendSlot(`boss:${BOSS_EMAIL}`);
+    releaseSendSlot(`boss:${bossEmail()}`);
     return res.status(503).json({
       success: false,
       blocked: Boolean(mail.blocked),
@@ -843,7 +842,7 @@ app.post('/api/auth/boss/forgot/reset', async (req, res) => {
       return res.status(400).json({ success: false, error: '请输入完整的邮箱验证码。' });
     }
     const v = verifyChallenge(challengeId, code);
-    if (!v.ok || !v.challenge || v.challenge.purpose !== 'password_reset' || v.challenge.target !== BOSS_EMAIL) {
+    if (!v.ok || !v.challenge || v.challenge.purpose !== 'password_reset' || v.challenge.target !== bossEmail()) {
       store.addAudit(BOSS_USER_ID, 'boss_forgot_otp_failed', v.error || 'invalid_code', req.ip);
       return res.status(401).json({ success: false, error: v.error || '邮箱验证码不正确或已过期。' });
     }
@@ -915,7 +914,7 @@ app.post('/api/auth/unlock', async (req, res) => {
   }
 });
 
-// Boss Key Management Endpoints (strictly restricted to Boss account 3218884729)
+// Boss Key Management Endpoints (strictly restricted to the Boss account)
 app.get('/api/boss/keys', (req, res) => {
   const boss = requireBossUser(req, res);
   if (!boss) return;
@@ -1275,7 +1274,7 @@ app.post('/api/payments/webhook', (req, res) => {
 });
 
 // -------------------------------------------------------------
-// 1B. BOSS MANAGEMENT BACKEND ROUTES (strictly Boss 3218884729 only)
+// 1B. BOSS MANAGEMENT BACKEND ROUTES (strictly Boss only)
 // -------------------------------------------------------------
 app.get('/api/boss/fixed-accounts', (req, res) => {
   const boss = requireBossUser(req, res);
@@ -1539,6 +1538,29 @@ app.post('/api/boss/cloudflare-image-settings', async (req, res) => {
     await store.mutate(async () => {
       settings = store.setCloudflareImageSettings(req.body || {});
       store.addAudit(boss.id, 'cloudflare_image_settings_update', 'Cloudflare image settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
+// Boss 登录标识（Boss 后台表单存服务器数据文件，接口只回打码值；轮换只改标识，密码不变）
+app.get('/api/boss/boss-login-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getBossLoginSettingsMasked() });
+});
+
+app.post('/api/boss/boss-login-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setBossLoginSettings(req.body || {});
+      store.addAudit(boss.id, 'boss_login_settings_update', 'Boss login identifier updated', req.ip);
     });
     return res.json({ success: true, settings });
   } catch (err: any) {
@@ -2758,10 +2780,10 @@ app.get('/api/users', (req, res) => {
     if (!canViewProfileByPolicy(false, isFriend, blockedEither, priv)) return false;
     if (country && String(u.location?.countryCode || '').toLowerCase() !== String(country).toLowerCase()) return false;
     if (q) {
-      // Never allow discovering Boss via private login number 3218884729
-      if (q.includes(BOSS_ACCOUNT_ID)) return false;
+      // Never allow discovering Boss via the private login identifier
+      if (bossAccountId() && q.includes(bossAccountId())) return false;
       const bossFlag = isBossUser(u);
-      const safeName = bossFlag ? String(u.displayName || '').replace(/3218884729/g, '') : u.displayName;
+      const safeName = bossFlag ? scrubBossSecretText(String(u.displayName || ''), '') : u.displayName;
       const safeUser = bossFlag ? '00001' : u.username;
       const byField =
         canSearchByField(q, { id: u.id, username: safeUser, displayName: safeName }, priv) ||
@@ -3261,6 +3283,9 @@ function runCallSweep() {
 // -------------------------------------------------------------
 
 function emitNotification(userId: string, input: any, opts?: { dndActive?: boolean; localMinutes?: number | null }) {
+  // 夫妻固定账号 00001/00002 的活动对无权查看者完全隐藏（与 HTTP 层口径一致）
+  const actorId = typeof input?.actorId === 'string' ? input.actorId : '';
+  if (actorId && actorId !== userId && store.isHiddenFromViewer(userId, actorId)) return null;
   let created: any = null;
   const prefs = store.getNotificationPrefs(userId);
   const decision = decideNotification(prefs, String(input?.type || ''), opts);
@@ -4209,7 +4234,8 @@ app.delete('/api/network/devices/:id', async (req, res) => {
 // 2. 3D DIGITAL GLOBE ENDPOINTS
 // -------------------------------------------------------------
 app.get('/api/globe/nodes', (req, res) => {
-  const nodes = store.getGlobeNodes();
+  const viewer = getSessionUser(req);
+  const nodes = store.getGlobeNodes(viewer?.id ?? null);
   res.json({ success: true, nodes });
 });
 

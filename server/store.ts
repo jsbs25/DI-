@@ -127,17 +127,7 @@ export function formatMemberNumber(seq: number): string {
 }
 
 function scrubBossSecret(raw: string | undefined | null, fallback = ''): string {
-  const s = String(raw || '').trim();
-  if (!s) return fallback;
-  if (s.includes(BOSS_ACCOUNT_ID)) {
-    const cleaned = s
-      .replace(/3218884729@qq\.com/gi, '')
-      .replace(/3218884729/g, '')
-      .replace(/^[·\-\s|]+|[·\-\s|]+$/g, '')
-      .trim();
-    return cleaned || fallback;
-  }
-  return s;
+  return scrubBossSecretText(raw, fallback);
 }
 
 export const ACCESS_KEY_DURATIONS: Record<AccessKeyDuration, { days: number; label: string; labelEn: string }> = {
@@ -151,17 +141,21 @@ export const ACCESS_KEY_DURATIONS: Record<AccessKeyDuration, { days: number; lab
 const ACCESS_KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function isBossIdentifier(raw: string | undefined | null): boolean {
-  const clean = String(raw || '').trim().toLowerCase();
-  return clean === BOSS_ACCOUNT_ID || clean === BOSS_EMAIL || clean === `${BOSS_ACCOUNT_ID}qq.com`;
+  return isBossIdentifierValue(raw);
 }
 
 export function isBossUser(user: User | undefined | null): boolean {
   if (!user) return false;
   if (user.isBoss === true || user.role === 'boss') return true;
-  if (user.id === BOSS_USER_ID || user.id === LEGACY_BOSS_USER_ID) return true;
+  if (user.id === BOSS_USER_ID) return true;
+  const legacyId = legacyBossUserId();
+  if (legacyId && user.id === legacyId) return true;
   const email = String(user.email || '').trim().toLowerCase();
-  if (email === BOSS_EMAIL || email === `${BOSS_ACCOUNT_ID}qq.com`) return true;
-  if (String(user.username || '').trim().toLowerCase() === BOSS_ACCOUNT_ID) return true;
+  const be = bossEmail();
+  const ba = bossAccountId();
+  if (be && email === be) return true;
+  if (ba && email === `${ba}qq.com`) return true;
+  if (ba && String(user.username || '').trim().toLowerCase() === ba) return true;
   return false;
 }
 
@@ -190,6 +184,15 @@ import { resolveCoordinates } from '../src/utils/geoData.ts';
 import { normalizePrivacySettings, DEFAULT_PRIVACY_SETTINGS, canViewProfileByPolicy, canSearchByField } from './privacyPolicy.ts';
 import { SEED_BOOKS, SEED_CRAWLER_TASKS, SEED_CRAWLED_PAGES } from './seedKnowledge.ts';
 import { crawlWebsite } from './webFetcher.ts';
+import {
+  bossAccountId,
+  bossEmail,
+  legacyBossUserId,
+  setBossIdentity,
+  isBossIdentifierValue,
+  scrubBossSecretText,
+  maskBossIdentifier,
+} from './bossIdentity.ts';
 
 const DATA_DIR = path.resolve(process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'));
 const DATA_FILE = path.resolve(process.env.EARTH_ONE_DATA_FILE || path.join(path.dirname(DATA_DIR), 'server_data.json'));
@@ -736,6 +739,10 @@ class DataStore {
   loginFailures: Record<string, { count: number; lockedUntil?: number; lastAt: number }> = {};
   bossRecovery: { hash: string; salt: string; hint: string; updatedAt: string } | null = null;
   bossPasswordRevision: string = '';
+  // Boss 登录标识（Boss 后台表单填写，存服务器数据文件；表单优先，表单为空时用环境变量
+  // EARTH_ONE_BOSS_ACCOUNT_ID / EARTH_ONE_BOSS_EMAIL；标识绝不进代码仓库）
+  bossLoginSettings: { accountId: string; email: string } = { accountId: '', email: '' };
+  bossIdentitySource: string = 'none';
   // 固定账号 001/002 配置（Boss 后台填写，存服务器数据文件；环境变量优先）
   fixedAccountSettings: { code1: string; code2: string; password: string; welcome1: string; welcome2: string } = {
     code1: '', code2: '', password: '', welcome1: '', welcome2: '',
@@ -781,6 +788,7 @@ class DataStore {
   constructor() {
     const loaded = this.loadFromDisk();
     if (!loaded) {
+      this.resolveBossIdentityFromSources();
       this.initSeedData();
       this.ensureBossPasswordRevision();
       this.saveToDisk();
@@ -906,6 +914,7 @@ class DataStore {
       wechatContactSettings: this.wechatContactSettings,
       bossRecovery: this.bossRecovery,
       bossPasswordRevision: this.bossPasswordRevision,
+      bossLoginSettings: this.bossLoginSettings,
       fixedAccountSettings: this.fixedAccountSettings,
       fishVoiceSettings: this.fishVoiceSettings,
       openrouterSettings: this.openrouterSettings,
@@ -1148,12 +1157,19 @@ class DataStore {
         };
       }
 
+      const bls = (data as any).bossLoginSettings;
+      if (bls && typeof bls === 'object') {
+        this.bossLoginSettings = { accountId: String(bls.accountId || ''), email: String(bls.email || '') };
+      }
+      // Boss 登录标识必须在 purge/密码播种之前解析（它们都依赖标识值）
+      const bossIdentitySeeded = this.resolveBossIdentityFromSources();
+
       const purged = this.purgeVirtualAndTestAccounts();
       const bossPwdMigrated = this.ensureBossPasswordRevision();
 
       // Persist the now-stripped (metadata-only) main store once after migrating
       // legacy inline content, boss password revision, or purging virtual/test accounts.
-      if (migrated || purged || bossPwdMigrated) this.saveToDisk();
+      if (migrated || purged || bossPwdMigrated || bossIdentitySeeded) this.saveToDisk();
 
       // In-memory identity normalization for runtime safety (defaults only).
       // Does NOT persist historical earthId assignment to real data here.
@@ -1194,32 +1210,32 @@ class DataStore {
     let bossKept = false;
     let changed = false;
 
-    // Remap legacy user_boss_3218884729 references to opaque BOSS_USER_ID (user_boss_00001)
-    // so 3218884729 never leaks in IDs, chats, posts, or sessions.
+    // Remap legacy Boss user-id references (which embed the login identifier) to the
+    // opaque BOSS_USER_ID so the identifier never leaks in IDs, chats, posts, or sessions.
     for (const [tok, uid] of Array.from(this.sessions.entries())) {
-      if (uid === LEGACY_BOSS_USER_ID) {
+      if (uid === legacyBossUserId()) {
         this.sessions.set(tok, BOSS_USER_ID);
         changed = true;
       }
     }
     for (const c of this.conversations) {
-      if (Array.isArray(c.participantIds) && c.participantIds.includes(LEGACY_BOSS_USER_ID)) {
-        c.participantIds = c.participantIds.map(pid => (pid === LEGACY_BOSS_USER_ID ? BOSS_USER_ID : pid));
+      if (Array.isArray(c.participantIds) && c.participantIds.includes(legacyBossUserId())) {
+        c.participantIds = c.participantIds.map(pid => (pid === legacyBossUserId() ? BOSS_USER_ID : pid));
         changed = true;
       }
     }
     for (const m of this.messages) {
-      if (m.senderId === LEGACY_BOSS_USER_ID) {
+      if (m.senderId === legacyBossUserId()) {
         m.senderId = BOSS_USER_ID;
         changed = true;
       }
     }
     for (const p of this.posts) {
-      if (p.userId === LEGACY_BOSS_USER_ID) {
+      if (p.userId === legacyBossUserId()) {
         p.userId = BOSS_USER_ID;
         changed = true;
       }
-      if (p.author && (p.author.id === LEGACY_BOSS_USER_ID || String(p.author.username || '').includes(BOSS_ACCOUNT_ID) || String(p.author.displayName || '').includes(BOSS_ACCOUNT_ID))) {
+      if (p.author && (p.author.id === legacyBossUserId() || (bossAccountId() !== '' && (String(p.author.username || '').includes(bossAccountId()) || String(p.author.displayName || '').includes(bossAccountId()))))) {
         p.author.id = BOSS_USER_ID;
         p.author.username = BOSS_PUBLIC_LABEL;
         p.author.displayName = scrubBossSecret(p.author.displayName, `EARTH ONE · ${BOSS_PUBLIC_LABEL}`);
@@ -1227,23 +1243,23 @@ class DataStore {
       }
     }
     for (const k of this.accessKeys) {
-      if (k.createdBy === LEGACY_BOSS_USER_ID) {
+      if (k.createdBy === legacyBossUserId()) {
         k.createdBy = BOSS_USER_ID;
         changed = true;
       }
     }
     for (const fr of this.friendRequests) {
-      if (fr.fromUserId === LEGACY_BOSS_USER_ID) { fr.fromUserId = BOSS_USER_ID; changed = true; }
-      if (fr.toUserId === LEGACY_BOSS_USER_ID) { fr.toUserId = BOSS_USER_ID; changed = true; }
+      if (fr.fromUserId === legacyBossUserId()) { fr.fromUserId = BOSS_USER_ID; changed = true; }
+      if (fr.toUserId === legacyBossUserId()) { fr.toUserId = BOSS_USER_ID; changed = true; }
     }
-    if (this.blockedBy[LEGACY_BOSS_USER_ID]) {
-      this.blockedBy[BOSS_USER_ID] = Array.from(new Set([...(this.blockedBy[BOSS_USER_ID] || []), ...this.blockedBy[LEGACY_BOSS_USER_ID]]));
-      delete this.blockedBy[LEGACY_BOSS_USER_ID];
+    if (this.blockedBy[legacyBossUserId()]) {
+      this.blockedBy[BOSS_USER_ID] = Array.from(new Set([...(this.blockedBy[BOSS_USER_ID] || []), ...this.blockedBy[legacyBossUserId()]]));
+      delete this.blockedBy[legacyBossUserId()];
       changed = true;
     }
-    if (this.privacySettings[LEGACY_BOSS_USER_ID]) {
-      this.privacySettings[BOSS_USER_ID] = this.privacySettings[BOSS_USER_ID] || this.privacySettings[LEGACY_BOSS_USER_ID];
-      delete this.privacySettings[LEGACY_BOSS_USER_ID];
+    if (this.privacySettings[legacyBossUserId()]) {
+      this.privacySettings[BOSS_USER_ID] = this.privacySettings[BOSS_USER_ID] || this.privacySettings[legacyBossUserId()];
+      delete this.privacySettings[legacyBossUserId()];
       changed = true;
     }
 
@@ -1260,20 +1276,20 @@ class DataStore {
         }
         bossKept = true;
         if (u.id !== BOSS_USER_ID) {
-          if (u.id !== LEGACY_BOSS_USER_ID) removedIds.add(u.id);
+          if (u.id !== legacyBossUserId()) removedIds.add(u.id);
           u.id = BOSS_USER_ID;
           changed = true;
         }
-        if (u.email !== BOSS_EMAIL) {
-          u.email = BOSS_EMAIL;
+        if (bossEmail() && u.email !== bossEmail()) {
+          u.email = bossEmail();
           changed = true;
         }
-        // Public username and displayName MUST NEVER expose 3218884729
-        if (!u.username || u.username.includes(BOSS_ACCOUNT_ID) || u.username === BOSS_PUBLIC_NUMBER) {
+        // Public username and displayName MUST NEVER expose the Boss login identifier
+        if (!u.username || (bossAccountId() !== '' && u.username.includes(bossAccountId())) || u.username === BOSS_PUBLIC_NUMBER) {
           u.username = BOSS_PUBLIC_LABEL;
           changed = true;
         }
-        if (!u.displayName || u.displayName.includes(BOSS_ACCOUNT_ID) || u.displayName === 'Boss' || u.displayName === `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) {
+        if (!u.displayName || (bossAccountId() !== '' && u.displayName.includes(bossAccountId())) || u.displayName === 'Boss' || u.displayName === `EARTH ONE · ${BOSS_PUBLIC_NUMBER}`) {
           u.displayName = `EARTH ONE · ${BOSS_PUBLIC_LABEL}`;
           changed = true;
         }
@@ -1324,15 +1340,15 @@ class DataStore {
       const belongsToBoss =
         acc &&
         (acc.userId === BOSS_USER_ID ||
-          acc.userId === LEGACY_BOSS_USER_ID ||
+          acc.userId === legacyBossUserId() ||
           isBossIdentifier(acc.email) ||
           isBossIdentifier(k));
       if (!belongsToBoss || !keptIds.has(BOSS_USER_ID)) {
         this.accounts.delete(k);
         changed = true;
-      } else if (acc.userId !== BOSS_USER_ID || acc.email !== BOSS_EMAIL) {
+      } else if (acc.userId !== BOSS_USER_ID || (bossEmail() && acc.email !== bossEmail())) {
         acc.userId = BOSS_USER_ID;
-        acc.email = BOSS_EMAIL;
+        if (bossEmail()) acc.email = bossEmail();
         changed = true;
       }
     }
@@ -1349,16 +1365,16 @@ class DataStore {
     if (bossUser) {
       const bossAcc =
         this.accounts.get(BOSS_USER_ID) ||
-        this.accounts.get(LEGACY_BOSS_USER_ID) ||
-        this.accounts.get(BOSS_EMAIL) ||
-        this.accounts.get(BOSS_ACCOUNT_ID);
+        this.accounts.get(legacyBossUserId()) ||
+        this.accounts.get(bossEmail()) ||
+        this.accounts.get(bossAccountId());
       if (bossAcc) {
         bossAcc.userId = BOSS_USER_ID;
-        bossAcc.email = BOSS_EMAIL;
+        if (bossEmail()) bossAcc.email = bossEmail();
         this.accounts.set(BOSS_USER_ID, bossAcc);
-        this.accounts.set(BOSS_EMAIL, bossAcc);
-        this.accounts.set(BOSS_ACCOUNT_ID, bossAcc);
-        this.accounts.delete(LEGACY_BOSS_USER_ID);
+        if (bossEmail()) this.accounts.set(bossEmail(), bossAcc);
+        if (bossAccountId()) this.accounts.set(bossAccountId(), bossAcc);
+        if (legacyBossUserId()) this.accounts.delete(legacyBossUserId());
       }
     }
 
@@ -1469,10 +1485,11 @@ class DataStore {
     this.gameRooms = [];
   }
 
-  // Get active globe nodes for users with public location
-  getGlobeNodes(): GlobeUserNode[] {
+  // Get active globe nodes for users with public location.
+  // 夫妻固定账号 00001/00002 对无权查看者（普通会员/访客）完全隐藏，与 HTTP 层口径一致。
+  getGlobeNodes(viewerId?: string | null): GlobeUserNode[] {
     return this.users
-      .filter(u => u.location && u.location.isPublic)
+      .filter(u => u.location && u.location.isPublic && !this.isHiddenFromViewer(viewerId ?? null, u.id))
       .map(u => ({
         id: `node_${u.id}`,
         userId: u.id,
@@ -2097,12 +2114,12 @@ class DataStore {
     };
   }
 
-  // 接口返回一律打码：只回「是否已保存」，token 绝不下发前端
+  // 接口返回一律打码：只回「是否已保存」，token 与 accountId 绝不下发前端
   getCloudflareImageSettingsMasked() {
     const creds = this.cloudflareImageCreds();
     return {
       hasApiToken: Boolean(creds.apiToken),
-      accountId: creds.accountId,
+      hasAccountId: Boolean(creds.accountId),
       configured: Boolean(creds.apiToken && creds.accountId),
     };
   }
@@ -2110,10 +2127,69 @@ class DataStore {
   setCloudflareImageSettings(partial: Partial<{ apiToken: string; accountId: string }>) {
     const next = { ...this.cloudflareImageSettings };
     if (typeof partial.apiToken === 'string' && partial.apiToken.trim()) next.apiToken = partial.apiToken.trim().slice(0, 512);
-    if (typeof partial.accountId === 'string') next.accountId = partial.accountId.trim().slice(0, 128);
+    if (typeof partial.accountId === 'string' && partial.accountId.trim()) next.accountId = partial.accountId.trim().slice(0, 128);
     this.cloudflareImageSettings = next;
     this.persist();
     return this.getCloudflareImageSettingsMasked();
+  }
+
+  // Boss 登录标识：接口只回打码值与来源；轮换只改标识，密码与当前会话不受影响
+  getBossLoginSettingsMasked() {
+    const accountId = bossAccountId();
+    const email = bossEmail();
+    return {
+      accountIdMasked: maskBossIdentifier(accountId),
+      emailMasked: maskBossIdentifier(email),
+      hasAccountId: Boolean(accountId),
+      hasEmail: Boolean(email),
+      configured: Boolean(accountId && email),
+      source: this.bossIdentitySource,
+    };
+  }
+
+  setBossLoginSettings(partial: Partial<{ accountId: string; email: string }>) {
+    const nextAccountId =
+      typeof partial.accountId === 'string' && partial.accountId.trim()
+        ? partial.accountId.trim().slice(0, 64)
+        : bossAccountId();
+    const nextEmail =
+      typeof partial.email === 'string' && partial.email.trim()
+        ? partial.email.trim().toLowerCase().slice(0, 128)
+        : bossEmail();
+    if (!/^[A-Za-z0-9_.\-]{4,64}$/.test(nextAccountId)) {
+      throw new Error('登录账号需为 4-64 位字母、数字或 ._-');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      throw new Error('登录邮箱格式不正确');
+    }
+    const clash = this.users.find(
+      (u: any) => u.id !== BOSS_USER_ID && String(u.email || '').trim().toLowerCase() === nextEmail
+    );
+    if (clash) {
+      throw new Error('该邮箱已被其他账号使用');
+    }
+    const oldAccountId = bossAccountId();
+    const oldEmail = bossEmail();
+    this.bossLoginSettings = { accountId: nextAccountId, email: nextEmail };
+    setBossIdentity(nextAccountId, nextEmail);
+    this.bossIdentitySource = 'settings';
+    const boss = this.users.find((u: any) => u.id === BOSS_USER_ID);
+    if (boss) boss.email = nextEmail;
+    const acc =
+      this.accounts.get(BOSS_USER_ID) ||
+      (oldEmail ? this.accounts.get(oldEmail) : undefined) ||
+      (oldAccountId ? this.accounts.get(oldAccountId) : undefined);
+    if (acc) {
+      acc.userId = BOSS_USER_ID;
+      acc.email = nextEmail;
+      if (oldEmail && oldEmail !== nextEmail) this.accounts.delete(oldEmail);
+      if (oldAccountId && oldAccountId !== nextAccountId) this.accounts.delete(oldAccountId);
+      this.accounts.set(BOSS_USER_ID, acc);
+      this.accounts.set(nextEmail, acc);
+      this.accounts.set(nextAccountId, acc);
+    }
+    this.persist();
+    return this.getBossLoginSettingsMasked();
   }
 
   // AI 伙伴自换形象：只记录生成图文件名（页面显示接入前不生效，工具回包会如实说明）
@@ -2772,12 +2848,12 @@ class DataStore {
     return u;
   }
 
-  // ---- Boss Exclusive Account (3218884729) & Timed Access Keys ----
+  // ---- Boss Exclusive Account & Timed Access Keys ----
   isBossPasswordClaimed(): boolean {
     const acc =
       this.accounts.get(BOSS_USER_ID) ||
-      this.accounts.get(BOSS_EMAIL) ||
-      this.accounts.get(BOSS_ACCOUNT_ID);
+      this.accounts.get(bossEmail()) ||
+      this.accounts.get(bossAccountId());
     return Boolean(acc && acc.passwordHash);
   }
 
@@ -2785,16 +2861,16 @@ class DataStore {
     let boss = this.users.find(
       u =>
         u.id === BOSS_USER_ID ||
-        u.id === LEGACY_BOSS_USER_ID ||
-        String(u.email || '').trim().toLowerCase() === BOSS_EMAIL ||
-        String(u.username || '').trim().toLowerCase() === BOSS_ACCOUNT_ID
+        u.id === legacyBossUserId() ||
+        String(u.email || '').trim().toLowerCase() === bossEmail() ||
+        String(u.username || '').trim().toLowerCase() === bossAccountId()
     );
     const safeCustomName = scrubBossSecret(displayName, '');
     if (!boss) {
       boss = {
         id: BOSS_USER_ID,
         accountStatus: 'active',
-        email: BOSS_EMAIL,
+        email: bossEmail(),
         username: BOSS_PUBLIC_LABEL,
         displayName: safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_LABEL}`,
         avatar: '/earth-one-icon.png',
@@ -2828,11 +2904,11 @@ class DataStore {
       boss.isBoss = true;
       boss.role = 'boss';
       boss.verified = true;
-      boss.email = BOSS_EMAIL;
-      if (!boss.username || boss.username.includes(BOSS_ACCOUNT_ID) || boss.username === BOSS_PUBLIC_NUMBER) {
+      if (bossEmail()) boss.email = bossEmail();
+      if (!boss.username || (bossAccountId() !== '' && boss.username.includes(bossAccountId())) || boss.username === BOSS_PUBLIC_NUMBER) {
         boss.username = BOSS_PUBLIC_LABEL;
       }
-      if (!boss.displayName || boss.displayName.includes(BOSS_ACCOUNT_ID)) {
+      if (!boss.displayName || (bossAccountId() !== '' && boss.displayName.includes(bossAccountId()))) {
         boss.displayName = safeCustomName || `EARTH ONE · ${BOSS_PUBLIC_LABEL}`;
       } else if (safeCustomName) {
         boss.displayName = safeCustomName.slice(0, 40);
@@ -2843,26 +2919,83 @@ class DataStore {
     return boss;
   }
 
+  /**
+   * Boss 登录标识解析（第 0 批安全急修）：数据文件表单 > 环境变量 > 已有 Boss 记录推导
+   * > 旧源码常量（第一阶段兜底，第二阶段删除）。解析结果注入 bossIdentity 持有者；
+   * 表单为空且解析出值时播种一次写入数据文件。返回是否需要落盘。
+   */
+  private resolveBossIdentityFromSources(): boolean {
+    let accountId = String(this.bossLoginSettings.accountId || '').trim();
+    let email = String(this.bossLoginSettings.email || '').trim().toLowerCase();
+    let source = accountId || email ? 'settings' : 'none';
+    if (!accountId) accountId = String(process.env.EARTH_ONE_BOSS_ACCOUNT_ID || '').trim();
+    if (!email) email = String(process.env.EARTH_ONE_BOSS_EMAIL || '').trim().toLowerCase();
+    if ((accountId || email) && source === 'none') source = 'env';
+    if (!email || !accountId) {
+      const bossRec = (this.users || []).find(
+        (u: any) => u && (u.id === BOSS_USER_ID || u.isBoss === true || u.role === 'boss')
+      );
+      if (bossRec) {
+        if (!email && bossRec.email) {
+          email = String(bossRec.email).trim().toLowerCase();
+          if (source === 'none') source = 'record';
+        }
+        if (!accountId) {
+          for (const [k, acc] of this.accounts.entries()) {
+            if (acc && (acc as AuthAccount).userId === BOSS_USER_ID && k !== BOSS_USER_ID && k.toLowerCase() !== email) {
+              accountId = k;
+              break;
+            }
+          }
+          if (!accountId && email.includes('@')) accountId = email.split('@')[0];
+          if (accountId && source === 'none') source = 'record';
+        }
+      }
+    }
+    if (!accountId) accountId = BOSS_ACCOUNT_ID;
+    if (!email) email = BOSS_EMAIL;
+    if (source === 'none' && (accountId || email)) source = 'legacy-seed';
+    this.bossIdentitySource = source;
+    setBossIdentity(accountId, email);
+    if (accountId && email && (this.bossLoginSettings.accountId !== accountId || this.bossLoginSettings.email !== email)) {
+      this.bossLoginSettings = { accountId, email };
+      return true;
+    }
+    return false;
+  }
+
   private ensureBossPasswordRevision(): boolean {
     const existing =
       this.accounts.get(BOSS_USER_ID) ||
-      this.accounts.get(BOSS_EMAIL) ||
-      this.accounts.get(BOSS_ACCOUNT_ID);
-    if (this.bossPasswordRevision === BOSS_PASSWORD_REVISION && existing?.passwordHash) {
-      return false;
-    }
+      (bossEmail() ? this.accounts.get(bossEmail()) : undefined) ||
+      (bossAccountId() ? this.accounts.get(bossAccountId()) : undefined);
     const boss = this.ensureBossUserRecord();
+    if (existing?.passwordHash) {
+      // 永不覆盖已有密码（防把 Boss 锁在门外）；只补齐查找键与恢复密钥
+      existing.userId = boss.id;
+      if (bossEmail()) existing.email = bossEmail();
+      this.accounts.set(boss.id, existing);
+      this.accounts.set(BOSS_USER_ID, existing);
+      if (bossEmail()) this.accounts.set(bossEmail(), existing);
+      if (bossAccountId()) this.accounts.set(bossAccountId(), existing);
+      const changed = this.bossPasswordRevision !== BOSS_PASSWORD_REVISION;
+      this.bossPasswordRevision = BOSS_PASSWORD_REVISION;
+      if (!this.bossRecovery) {
+        this.rotateBossRecoveryKey();
+      }
+      return changed;
+    }
     const acc: AuthAccount = {
       userId: boss.id,
-      email: BOSS_EMAIL,
+      email: bossEmail(),
       passwordHash: BOSS_DEFAULT_PASSWORD_HASH,
       salt: BOSS_DEFAULT_SALT,
       token: existing?.token || crypto.randomBytes(32).toString('hex'),
     };
     this.accounts.set(boss.id, acc);
     this.accounts.set(BOSS_USER_ID, acc);
-    this.accounts.set(BOSS_EMAIL, acc);
-    this.accounts.set(BOSS_ACCOUNT_ID, acc);
+    if (bossEmail()) this.accounts.set(bossEmail(), acc);
+    if (bossAccountId()) this.accounts.set(bossAccountId(), acc);
     this.bossPasswordRevision = BOSS_PASSWORD_REVISION;
     this.clearBossLoginFailures();
     if (!this.bossRecovery) {
@@ -2873,7 +3006,7 @@ class DataStore {
 
   private clearBossLoginFailures(): void {
     for (const k of Object.keys(this.loginFailures)) {
-      if (k.includes(`:boss:${BOSS_ACCOUNT_ID}`) || k.includes(':boss:00001') || k.endsWith(BOSS_ACCOUNT_ID)) {
+      if ((bossAccountId() !== '' && (k.includes(`:boss:${bossAccountId()}`) || k.endsWith(bossAccountId()))) || k.includes(':boss:00001')) {
         delete this.loginFailures[k];
       }
     }
@@ -2958,15 +3091,15 @@ class DataStore {
     const token = crypto.randomBytes(32).toString('hex');
     const acc: AuthAccount = {
       userId: boss.id,
-      email: BOSS_EMAIL,
+      email: bossEmail(),
       passwordHash,
       salt,
       token,
     };
     this.accounts.set(boss.id, acc);
     this.accounts.set(BOSS_USER_ID, acc);
-    this.accounts.set(BOSS_EMAIL, acc);
-    this.accounts.set(BOSS_ACCOUNT_ID, acc);
+    if (bossEmail()) this.accounts.set(bossEmail(), acc);
+    if (bossAccountId()) this.accounts.set(bossAccountId(), acc);
     this.sessions.set(token, boss.id);
     this.clearBossLoginFailures();
     if (!this.bossRecovery) {
@@ -2986,21 +3119,21 @@ class DataStore {
     const existing =
       this.accounts.get(boss.id) ||
       this.accounts.get(BOSS_USER_ID) ||
-      this.accounts.get(BOSS_EMAIL) ||
-      this.accounts.get(BOSS_ACCOUNT_ID);
+      this.accounts.get(bossEmail()) ||
+      this.accounts.get(bossAccountId());
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = this.hashPassword(password, salt);
     const acc: AuthAccount = {
       userId: boss.id,
-      email: BOSS_EMAIL,
+      email: bossEmail(),
       passwordHash,
       salt,
       token: existing?.token || crypto.randomBytes(32).toString('hex'),
     };
     this.accounts.set(boss.id, acc);
     this.accounts.set(BOSS_USER_ID, acc);
-    this.accounts.set(BOSS_EMAIL, acc);
-    this.accounts.set(BOSS_ACCOUNT_ID, acc);
+    if (bossEmail()) this.accounts.set(bossEmail(), acc);
+    if (bossAccountId()) this.accounts.set(bossAccountId(), acc);
     this.clearBossLoginFailures();
     if (!this.bossRecovery) {
       this.rotateBossRecoveryKey();
@@ -3029,8 +3162,8 @@ class DataStore {
   loginBossWithPassword(password: string, envOverridePassword?: string): { user: User; token: string } {
     const acc =
       this.accounts.get(BOSS_USER_ID) ||
-      this.accounts.get(BOSS_EMAIL) ||
-      this.accounts.get(BOSS_ACCOUNT_ID);
+      this.accounts.get(bossEmail()) ||
+      this.accounts.get(bossAccountId());
 
     if (acc && acc.passwordHash) {
       if (!this.verifyPassword(password, acc)) {
@@ -4020,8 +4153,8 @@ class DataStore {
   searchUsers(query: string, viewerId?: string, limit = 30): User[] {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    // Never allow discovering Boss via private login number 3218884729
-    if (q.includes(BOSS_ACCOUNT_ID)) return [];
+    // Never allow discovering Boss via the private login identifier
+    if (bossAccountId() && q.includes(bossAccountId())) return [];
     const cleanQ = q.replace(/^@+/, '');
     const digitsOnly = q.replace(/\D/g, '');
     const blocked = viewerId ? (this.blockedBy[viewerId] || []) : [];
