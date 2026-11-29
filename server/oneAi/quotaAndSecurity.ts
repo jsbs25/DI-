@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import type { User } from '../../src/types/index.ts';
 import type { UserTier } from './types.ts';
 import { oneAiDb } from './db.ts';
+import { bossAccountId, bossEmail, legacyBossUserId } from '../bossIdentity.ts';
 
 // ---- 内部评测通道（2026-11-28 全零事故修复） ----
 // 评测经 loopback 调 /api/ai/chat 时无登录态，被算作 guest:127.0.0.1，
@@ -42,7 +43,6 @@ export interface QuotaCheckResult {
 
 const DEFAULT_ADMIN_EMAILS = new Set(
   [
-    '3218884729@qq.com',
     'mfc521mfc@gmail.com',
     ...String(process.env.ONE_AI_ADMIN_EMAILS || '')
       .split(',')
@@ -54,7 +54,6 @@ const DEFAULT_ADMIN_EMAILS = new Set(
 const DEFAULT_ADMIN_USER_IDS = new Set(
   [
     'user_boss_00001',
-    'user_boss_3218884729',
     ...String(process.env.ONE_AI_ADMIN_USER_IDS || '')
       .split(',')
       .map((s) => s.trim())
@@ -71,11 +70,8 @@ export function configureFirstRegisteredAdminResolver(resolver: (() => string | 
 const SELF_DEV_ALLOWED_IDS = new Set(
   [
     'user_boss_00001',
-    '3218884729',
-    '3218884729@qq.com',
-    'user_boss_3218884729',
     'mfc521mfc@gmail.com',
-    ...String(process.env.ONE_AI_SELF_DEV_USER_IDS || '3218884729@qq.com')
+    ...String(process.env.ONE_AI_SELF_DEV_USER_IDS || '')
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
@@ -85,9 +81,16 @@ const SELF_DEV_ALLOWED_IDS = new Set(
 export function isSelfDevAllowed(user: User | undefined | null): boolean {
   if (!user) return false;
   if (user.isBoss === true || user.role === 'boss') return true;
-  if (DEFAULT_ADMIN_USER_IDS.has(String(user.id || '').trim())) return true;
+  const uid = String(user.id || '').trim();
+  if (DEFAULT_ADMIN_USER_IDS.has(uid)) return true;
+  const legacyId = legacyBossUserId();
+  if (legacyId && uid === legacyId) return true;
   const verifiedEmail = typeof (user as any).email === 'string' ? (user as any).email.trim().toLowerCase() : '';
   if (verifiedEmail && SELF_DEV_ALLOWED_IDS.has(verifiedEmail)) return true;
+  const be = bossEmail();
+  if (be && verifiedEmail === be) return true;
+  const ba = bossAccountId();
+  if (ba && verifiedEmail === ba.toLowerCase()) return true;
   return false;
 }
 
