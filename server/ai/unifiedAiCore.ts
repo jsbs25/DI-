@@ -522,7 +522,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     tokens: 0,
     modelLabel: 'ONE AI',
     errorMessage: sawQuotaExhausted
-      ? '当前 Gemini API 配额已达上限，请稍后再试或在 Settings > Secrets 中配置支持计费的 API Key 以提升配额。'
+      ? 'ONE AI 当前额度已达上限，请稍后再试。'
       : 'ONE AI 核心暂忙，请稍后重试。',
   };
 }

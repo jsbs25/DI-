@@ -212,6 +212,22 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
+/**
+ * 打乱一道题的选项顺序并同步修正 answerIndex。
+ * 题库/AI 出题的正确项几乎都在第 0 位，不打乱则「全选第一个」就能高分（审查 #9）。
+ * 只对带 options + 合法 answerIndex 的选择/判断题生效，其余原样返回；不改动原对象。
+ */
+export function shuffleQuestionOptions(q: ExamQuestion): ExamQuestion {
+  if (!q.options || q.options.length < 2) return q;
+  if (typeof q.answerIndex !== 'number' || q.answerIndex < 0 || q.answerIndex >= q.options.length) return q;
+  const order = shuffle(q.options.map((_, i) => i));
+  return {
+    ...q,
+    options: order.map((i) => q.options![i]),
+    answerIndex: order.indexOf(q.answerIndex),
+  };
+}
+
 function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString('hex')}`;
 }
@@ -350,7 +366,8 @@ export async function buildExamPaper(language: ExamLanguage, level: ExamLevel): 
   const aiQuestions = await generateWithAi(level);
   // AI 卷题量不足时用题库补齐到整卷（满分100），补过记 'mixed'
   const toppedUp = aiQuestions ? topUpFromBank(aiQuestions, level) : null;
-  const questions = toppedUp ?? pickFromBank(level);
+  // 组卷后统一打乱每道题的选项（题库/AI/混合三路都覆盖），杜绝正确答案恒在第一项
+  const questions = (toppedUp ?? pickFromBank(level)).map(shuffleQuestionOptions);
   return {
     id: newId('paper'),
     language,
