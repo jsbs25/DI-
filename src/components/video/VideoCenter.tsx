@@ -56,9 +56,9 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
   const [videoError, setVideoError] = useState<string | null>(null);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
 
-  // 搜剧看片（TMDB 目录）：后台填了密钥才出现；默认进入「全网影视源」聚合搜索（6 个点播源 + 6 个直播源）
+  // TMDB 影视（已融入 6 大直连影视源）；后台填了 TMDB 密钥时额外展示 TMDB 每日推荐与完整目录
   const [tmdbConfigured, setTmdbConfigured] = useState(false);
-  const [mode, setMode] = useState<'vod' | 'live' | 'drama' | 'catalog'>('vod');
+  const [mode, setMode] = useState<'drama' | 'live' | 'catalog'>('drama');
 
   useEffect(() => {
     let cancelled = false;
@@ -287,14 +287,13 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
           </div>
         </div>
 
-        {/* Mode Tabs: 全网影视源 / 电视直播 / 搜剧看片（TMDB）/ 精选影像 */}
+        {/* Mode Tabs: TMDB 影视 (6 源) / 电视直播 (6) / 精选影像 */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <div className="i2-glass inline-flex flex-wrap items-center rounded-full p-1 text-xs">
             {(
               [
-                { id: 'vod', zh: '全网影视源 (6)', en: 'VOD Sources (6)' },
+                { id: 'drama', zh: 'TMDB 影视', en: 'TMDB' },
                 { id: 'live', zh: '电视直播 (6)', en: 'Live TV (6)' },
-                ...(tmdbConfigured ? [{ id: 'drama' as const, zh: '搜剧看片', en: 'TMDB Drama' }] : []),
                 { id: 'catalog', zh: '精选影像', en: 'Curated' },
               ] as const
             ).map((m) => (
@@ -355,10 +354,16 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
         )}
       </div>
 
-      {mode === 'vod' || mode === 'live' ? (
-        <VodSourceSearch lang={lang} subMode={mode} />
-      ) : mode === 'drama' && tmdbConfigured ? (
-        <TmdbDramaSearch lang={lang} region={effectiveRegion} onPlayVideo={openVideo} openDetailRequest={movieQuickAction} />
+      {mode === 'live' ? (
+        <VodSourceSearch lang={lang} subMode="live" />
+      ) : mode === 'drama' ? (
+        <TmdbDramaSearch
+          lang={lang}
+          region={effectiveRegion}
+          tmdbConfigured={tmdbConfigured}
+          onPlayVideo={openVideo}
+          openDetailRequest={movieQuickAction}
+        />
       ) : (
         <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">

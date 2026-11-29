@@ -837,3 +837,241 @@ export async function queryLiveChannels(sourceId = 'all', query = '', group = ''
     sources: sourceStats,
   };
 }
+
+export interface VodTmdbMatch extends VodSearchItem {
+  matchScore: number;
+}
+
+const tmdbMatchCache = new Map<string, { expiresAt: number; matches: VodTmdbMatch[] }>();
+const TMDB_MATCH_CACHE_TTL_MS = 10 * 60 * 1000;
+
+function normalizeVodTitleForMatch(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[\s·・,，。.:：;；!！?？'"“”‘’\-—_~|/\\()（）[\]{}<>《》【】「」『』#@]+/g, '')
+    .trim();
+}
+
+function stripSeasonSuffixForMatch(raw: string): string {
+  return String(raw || '')
+    .replace(/第\s*[0-9一二三四五六七八九十百]+\s*[季部]/gi, '')
+    .replace(/\bseason\s*\d{1,2}\b/gi, '')
+    .replace(/\bs\d{1,2}\b/gi, '')
+    .trim();
+}
+
+function cnNumToInt(raw: string): number {
+  const s = raw.trim();
+  if (/^\d+$/.test(s)) return Number(s);
+  const map: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  if (s in map) return map[s];
+  if (s.startsWith('十') && s.length === 2 && s[1] in map) return 10 + map[s[1]];
+  return 0;
+}
+
+function extractVodSeasonNumber(title: string): number | null {
+  const m1 = /第\s*([0-9一二三四五六七八九十]+)\s*[季部]/i.exec(title);
+  if (m1) {
+    const n = cnNumToInt(m1[1]);
+    if (n > 0) return n;
+  }
+  const m2 = /\b(?:season\s*|s)(\d{1,2})\b/i.exec(title);
+  if (m2) {
+    const n = Number(m2[1]);
+    if (n > 0) return n;
+  }
+  return null;
+}
+
+function vodTitleOverlapRatio(a: string, b: string): number {
+  if (!a || !b) return 0;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  let hits = 0;
+  const used = new Array<boolean>(longer.length).fill(false);
+  for (let i = 0; i < shorter.length; i++) {
+    const ch = shorter[i];
+    const idx = longer.indexOf(ch);
+    if (idx >= 0) {
+      let k = idx;
+      while (k < longer.length && (used[k] || longer[k] !== ch)) k++;
+      if (k < longer.length) {
+        used[k] = true;
+        hits++;
+      }
+    }
+  }
+  return hits / Math.max(a.length, b.length);
+}
+
+function scoreVodCandidateForTmdb(
+  item: VodSearchItem,
+  opts: { title: string; originalTitle?: string; year?: string; mediaType: 'movie' | 'tv'; season?: number | null }
+): number {
+  const candFull = normalizeVodTitleForMatch(item.title);
+  const candBase = normalizeVodTitleForMatch(stripSeasonSuffixForMatch(item.title)) || candFull;
+  if (!candFull) return -1;
+
+  const targets = [opts.title, opts.originalTitle || ''].filter(Boolean);
+  let bestTitleScore = 0;
+  for (const t of targets) {
+    const tFull = normalizeVodTitleForMatch(t);
+    const tBase = normalizeVodTitleForMatch(stripSeasonSuffixForMatch(t)) || tFull;
+    if (!tFull) continue;
+    let sc = 0;
+    if (candFull === tFull) sc = 55;
+    else if (candBase === tBase) sc = 50;
+    else if (candBase.includes(tBase) && tBase.length >= 2) sc = 34;
+    else if (tBase.includes(candBase) && candBase.length >= 2) sc = 26;
+    else {
+      const ratio = vodTitleOverlapRatio(candBase, tBase);
+      if (ratio >= 0.78) sc = 24;
+      else if (ratio >= 0.62) sc = 16;
+    }
+    bestTitleScore = Math.max(bestTitleScore, sc);
+  }
+
+  if (bestTitleScore < 22) return -1;
+
+  let score = bestTitleScore;
+
+  // Season alignment for TV series
+  if (opts.mediaType === 'tv') {
+    const candSeason = extractVodSeasonNumber(item.title);
+    if (opts.season && opts.season > 1) {
+      if (candSeason === opts.season) score += 20;
+      else if (candSeason && candSeason !== opts.season) score -= 32;
+      else score -= 4;
+    } else if (opts.season === 1 && candSeason && candSeason > 1) {
+      score -= 32;
+    }
+    if (/剧|动漫|综艺|连续|国漫|日漫|韩剧|美剧|港剧|台剧|泰剧/.test(item.typeName) || (item.playGroups?.[0]?.episodes?.length || 0) > 1) {
+      score += 8;
+    }
+  } else {
+    // Movie sequel guard when searching base title without trailing digit
+    const baseNoNum = normalizeVodTitleForMatch(opts.title);
+    if (baseNoNum && !/\d$/.test(baseNoNum)) {
+      const idx = candFull.indexOf(baseNoNum);
+      if (idx >= 0) {
+        const rest = candFull.slice(idx + baseNoNum.length);
+        if (/^[2-9](?!\d{3})/.test(rest) || /^第[二三四五六七八九2-9][部季]/.test(rest)) {
+          score -= 26;
+        }
+      }
+    }
+    if (/电影|片|动作|喜剧|科幻|爱情|剧情|悬疑|恐怖|动画片/.test(item.typeName)) {
+      score += 8;
+    }
+  }
+
+  // Release year alignment
+  const targetYear = Number(String(opts.year || '').slice(0, 4));
+  const candYearMatch = /(?:19|20)\d{2}/.exec(String(item.year || ''));
+  const candYear = candYearMatch ? Number(candYearMatch[0]) : 0;
+  if (targetYear >= 1900 && candYear >= 1900) {
+    const diff = Math.abs(targetYear - candYear);
+    if (diff === 0) score += 14;
+    else if (diff === 1) score += 8;
+    else if (diff >= 3) score -= 14;
+  }
+
+  // Slight tiebreaker for HTTPS and populated episodes
+  const srcDef = VOD_SOURCE_BY_ID.get(item.sourceId);
+  if (srcDef?.url.startsWith('https://')) score += 1;
+  if (item.playGroups && item.playGroups.length > 0) score += 4;
+
+  return score;
+}
+
+export async function matchVodSourcesForTmdb(opts: {
+  title: string;
+  originalTitle?: string;
+  year?: string;
+  mediaType: 'movie' | 'tv';
+  season?: number | null;
+}): Promise<VodTmdbMatch[]> {
+  const title = String(opts.title || '').trim().slice(0, 120);
+  if (!title) return [];
+  const originalTitle = String(opts.originalTitle || '').trim().slice(0, 120);
+  const year = String(opts.year || '').trim().slice(0, 8);
+  const season = opts.season && opts.season > 0 ? opts.season : null;
+
+  const cacheKey = [
+    opts.mediaType,
+    normalizeVodTitleForMatch(title),
+    normalizeVodTitleForMatch(originalTitle),
+    year.slice(0, 4),
+    season || '',
+  ].join('|');
+
+  const hit = tmdbMatchCache.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return hit.matches;
+
+  const searchTitle = stripSeasonSuffixForMatch(title) || title;
+  const sourceOrder = new Map(VOD_SOURCES.map((s, idx) => [s.id, idx]));
+
+  // Fan out across all 6 VOD sources in parallel
+  const primaryResults = await Promise.all(
+    VOD_SOURCES.map((src) => searchSingleVodSource(src, searchTitle, 1, 5000))
+  );
+
+  const bestBySource = new Map<string, { item: VodSearchItem; score: number }>();
+  const absorb = (items: VodSearchItem[]) => {
+    for (const item of items) {
+      const sc = scoreVodCandidateForTmdb(item, {
+        title,
+        originalTitle,
+        year,
+        mediaType: opts.mediaType,
+        season,
+      });
+      if (sc < 26) continue;
+      const prev = bestBySource.get(item.sourceId);
+      if (!prev || sc > prev.score) {
+        bestBySource.set(item.sourceId, { item, score: sc });
+      }
+    }
+  };
+
+  for (const r of primaryResults) absorb(r.items);
+
+  // Fallback query with originalTitle on sources that missed primary query
+  if (
+    bestBySource.size < 2 &&
+    originalTitle &&
+    normalizeVodTitleForMatch(originalTitle) !== normalizeVodTitleForMatch(searchTitle)
+  ) {
+    const missingSources = VOD_SOURCES.filter((s) => !bestBySource.has(s.id));
+    if (missingSources.length > 0) {
+      const secondaryResults = await Promise.all(
+        missingSources.map((src) => searchSingleVodSource(src, originalTitle, 1, 4500))
+      );
+      for (const r of secondaryResults) absorb(r.items);
+    }
+  }
+
+  const winners = Array.from(bestBySource.values()).sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return (sourceOrder.get(a.item.sourceId) ?? 99) - (sourceOrder.get(b.item.sourceId) ?? 99);
+  });
+
+  // Ensure every winner has full playGroups populated via getVodDetail if needed
+  const hydrated = await Promise.all(
+    winners.map(async ({ item, score }): Promise<VodTmdbMatch | null> => {
+      let full = item;
+      if (!full.playGroups || full.playGroups.length === 0) {
+        const fetched = await getVodDetail(item.sourceId, item.vodId).catch(() => null);
+        if (fetched) full = fetched;
+      }
+      if (!full.playGroups || full.playGroups.length === 0) return null;
+      return { ...full, matchScore: score };
+    })
+  );
+
+  const matches = hydrated.filter((m): m is VodTmdbMatch => Boolean(m));
+  if (matches.length > 0) {
+    setBounded(tmdbMatchCache, cacheKey, { expiresAt: Date.now() + TMDB_MATCH_CACHE_TTL_MS, matches }, 300);
+  }
+  return matches;
+}

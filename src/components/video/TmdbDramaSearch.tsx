@@ -4,9 +4,12 @@ import type { ResolvedRegion } from '../../types/media.ts';
 import {
   AlertTriangle,
   CalendarDays,
+  ChevronRight,
   Clapperboard,
   ExternalLink,
+  Film,
   Heart,
+  Layers,
   Loader2,
   Play,
   Search,
@@ -15,11 +18,11 @@ import {
   Tv,
   X,
 } from 'lucide-react';
+import { HlsVideoPlayer } from './HlsVideoPlayer.tsx';
 
-// TMDB 搜剧看片（正规版）：TMDB 只提供目录数据（海报/简介/选集/演员/正版平台），
-// 播放走服务端正片匹配（/api/video/playable）：只认 B站官方/YouTube官方/Internet Archive 公版，
-// 匹配不到可信正片时只显示正版平台信息，不拿垃圾视频充数。
-// 数据经本站服务端 /api/tmdb/* 代理，TMDB 密钥不下发前端。
+// TMDB 影视中心（已融入 6 大直连片源：非凡/无尽/量子/闪电/优酷/电影天堂）：
+// 页面只保留单一的 TMDB 搜索框与干净的 TMDB 影视海报网格；
+// 点进任意作品详情页，自动匹配 6 大片源播放线路与全集选集，站内直接播放。
 
 interface TmdbSummary {
   id: number;
@@ -75,10 +78,37 @@ interface TvmazeEpisode {
   runtime: number | null;
 }
 
-// 站内正片（服务端打分匹配后的可信源，带来源标注）
-type PlayableVideo = VideoItem & { sourceLabel?: string; matchScore?: number };
+interface VodEpisode {
+  name: string;
+  url: string;
+  playKind: 'hls' | 'mp4' | 'iframe';
+  proxyUrl?: string;
+}
 
-// 每日推荐条目（TMDB 摘要 + 站内可播标记）
+interface VodPlayGroup {
+  groupName: string;
+  episodes: VodEpisode[];
+}
+
+interface VodItem {
+  vodId: string;
+  sourceId: string;
+  sourceName: string;
+  title: string;
+  pic: string;
+  remarks: string;
+  year: string;
+  area: string;
+  typeName: string;
+  actor: string;
+  director: string;
+  blurb: string;
+  updatedAt: string;
+  playGroups?: VodPlayGroup[];
+  matchScore?: number;
+}
+
+type PlayableVideo = VideoItem & { sourceLabel?: string; matchScore?: number };
 type DailyItem = TmdbSummary & { playable?: boolean };
 
 const WATCH_REGION_LABELS: Record<string, string> = {
@@ -105,6 +135,7 @@ interface TmdbEpisode {
 interface TmdbDramaSearchProps {
   lang: Language;
   region: ResolvedRegion;
+  tmdbConfigured: boolean;
   onPlayVideo: (video: VideoItem) => void;
   openDetailRequest?: { seq: number; mediaType: 'movie' | 'tv'; id: number; title: string } | null;
 }
@@ -118,33 +149,81 @@ export const TmdbAttribution: React.FC<{ isZh: boolean }> = ({ isZh }) => (
     <p className="text-[11px] leading-relaxed text-[var(--i2-text-secondary)]">
       This product uses the TMDB API but is not endorsed or certified by TMDB.
       {isZh
-        ? ' 本站搜剧数据由 TMDB 提供，未获 TMDB 背书或认证；播放平台信息由 JustWatch 提供，剧集补充信息由 TVmaze 提供；经典老片来自 Internet Archive 公版/CC 馆藏，站内播放均使用各平台官方嵌入播放器。'
-        : ' Watch provider data by JustWatch; episode data supplemented by TVmaze; classic films from the Internet Archive public-domain/CC collection. All playback uses official platform embeds.'}
+        ? ' 本站搜剧数据由 TMDB 提供，未获 TMDB 背书或认证；剧集补充由 TVmaze 提供；播放已融入非凡、无尽、量子、闪电、优酷、电影天堂片源，经典老片来自 Internet Archive 公版馆藏。'
+        : ' Watch provider data by JustWatch; episode data by TVmaze; playback integrated with 6 curated VOD sources; classics from Internet Archive.'}
     </p>
   </div>
 );
 
-export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, onPlayVideo, openDetailRequest }) => {
+function findVodEpisodeIndex(episodes: VodEpisode[], epNum: number): number {
+  if (episodes.length === 0) return 0;
+  const padded = String(epNum).padStart(2, '0');
+  const exactCn = new RegExp(`第\\s*0?${epNum}\\s*集`);
+  const exactEp = new RegExp(`(?:^|\\b)EP?\\s*0?${epNum}(?:\\b|$)`, 'i');
+  const exactNum = new RegExp(`^0?${epNum}$`);
+  for (let i = 0; i < episodes.length; i++) {
+    const name = episodes[i].name.trim();
+    if (exactCn.test(name) || exactEp.test(name) || exactNum.test(name)) return i;
+  }
+  const suffixNum = new RegExp(`(?:^|[^\\d])${padded}$`);
+  for (let i = 0; i < episodes.length; i++) {
+    if (suffixNum.test(episodes[i].name.trim())) return i;
+  }
+  if (epNum - 1 >= 0 && epNum - 1 < episodes.length) return epNum - 1;
+  return 0;
+}
+
+export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
+  lang,
+  region,
+  tmdbConfigured,
+  onPlayVideo,
+  openDetailRequest,
+}) => {
   const isZh = lang === 'zh';
+
+  // Single TMDB search box state
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<TmdbSummary[]>([]);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Fallback direct VOD list ONLY used when TMDB API key is not configured yet
+  const [fallbackVodItems, setFallbackVodItems] = useState<VodItem[]>([]);
+  const [fallbackVodLoading, setFallbackVodLoading] = useState(false);
+  const [selectedFallbackVod, setSelectedFallbackVod] = useState<VodItem | null>(null);
+  const [loadingFallbackDetail, setLoadingFallbackDetail] = useState(false);
+  const [fallbackVodError, setFallbackVodError] = useState<string | null>(null);
+  const [fallbackGroupIdx, setFallbackGroupIdx] = useState(0);
+  const [fallbackEpIdx, setFallbackEpIdx] = useState(0);
+  const fallbackAbortRef = useRef<AbortController | null>(null);
+
+  // TMDB Detail Modal state
   const [detail, setDetail] = useState<TmdbDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [season, setSeason] = useState(1);
   const [episodes, setEpisodes] = useState<TmdbEpisode[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(false);
 
+  // Integrated 6 VOD sources inside TMDB Detail Modal
+  const [tmdbVodMatches, setTmdbVodMatches] = useState<VodItem[]>([]);
+  const [tmdbVodLoading, setTmdbVodLoading] = useState(false);
+  const [tmdbVodChecked, setTmdbVodChecked] = useState(false);
+  const [activeVodIdx, setActiveVodIdx] = useState(0);
+  const [activeVodGroupIdx, setActiveVodGroupIdx] = useState(0);
+  const [activeVodEpIdx, setActiveVodEpIdx] = useState(0);
+  const [vodPlayerOpen, setVodPlayerOpen] = useState(false);
+  const tmdbVodSeqRef = useRef(0);
+
+  // Backup official embeds (Bilibili / YouTube / Internet Archive)
   const [playable, setPlayable] = useState<PlayableVideo[]>([]);
   const [playableLoading, setPlayableLoading] = useState(false);
   const [playableChecked, setPlayableChecked] = useState(false);
   const [playableLabel, setPlayableLabel] = useState('');
   const playableSeqRef = useRef(0);
 
-  // 每日推荐（TMDB trending/popular 按日期轮换）与经典老片（Internet Archive 公版）
+  // Daily recommendations & Classics
   const [daily, setDaily] = useState<DailyItem[]>([]);
   const [dailyDate, setDailyDate] = useState('');
   const [dailyLoading, setDailyLoading] = useState(false);
@@ -157,12 +236,113 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
   const [favEnabled, setFavEnabled] = useState(false);
   const [showFavorites, setShowFavorites] = useState(false);
 
+  // When TMDB key isn't configured yet, seamlessly populate the clean grid from the 6 VOD sources
+  const loadFallbackLatest = useCallback(async () => {
+    setFallbackVodLoading(true);
+    try {
+      const res = await fetch('/api/vod/latest?sourceId=all&page=1');
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.items)) {
+        setFallbackVodItems(data.items);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setFallbackVodLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!tmdbConfigured && !searched) {
+      void loadFallbackLatest();
+    }
+  }, [tmdbConfigured, searched, loadFallbackLatest]);
+
+  useEffect(() => {
+    return () => {
+      fallbackAbortRef.current?.abort();
+    };
+  }, []);
+
+  const runFallbackVodSearch = useCallback(async (q: string) => {
+    fallbackAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    fallbackAbortRef.current = ctrl;
+    setFallbackVodItems([]);
+    setSearching(true);
+    try {
+      const res = await fetch(`/api/vod/search-stream?q=${encodeURIComponent(q)}&sourceId=all`, {
+        signal: ctrl.signal,
+      });
+      if (!res.ok || !res.body) {
+        setSearching(false);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      const seen = new Set<string>();
+      const collected: VodItem[] = [];
+      const processLine = (line: string) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        try {
+          const ev = JSON.parse(trimmed);
+          if (ev.type === 'batch' && Array.isArray(ev.items)) {
+            let added = false;
+            for (const it of ev.items as VodItem[]) {
+              const k = `${it.sourceId}:${it.vodId}`;
+              if (!seen.has(k)) {
+                seen.add(k);
+                collected.push(it);
+                added = true;
+              }
+            }
+            if (added) setFallbackVodItems([...collected]);
+          }
+        } catch {
+          // ignore
+        }
+      };
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const l of lines) processLine(l);
+      }
+      if (buf.trim()) processLine(buf);
+    } catch {
+      // ignore abort
+    } finally {
+      if (fallbackAbortRef.current === ctrl) setSearching(false);
+    }
+  }, []);
+
   const handleSearch = useCallback(
     async (override?: string) => {
       const q = (override ?? query).trim();
-      if (!q) return;
-      setSearching(true);
+      if (!q) {
+        fallbackAbortRef.current?.abort();
+        setQuery('');
+        setResults([]);
+        setSearched(false);
+        setError(null);
+        if (!tmdbConfigured) void loadFallbackLatest();
+        return;
+      }
+
+      setShowFavorites(false);
       setError(null);
+
+      if (!tmdbConfigured) {
+        setSearched(true);
+        await runFallbackVodSearch(q);
+        return;
+      }
+
+      setSearching(true);
       try {
         const res = await fetch(`/api/tmdb/search?q=${encodeURIComponent(q)}&lang=${lang}`);
         const data = await res.json().catch(() => ({}));
@@ -180,10 +360,46 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         setSearching(false);
       }
     },
-    [query, lang, isZh]
+    [query, tmdbConfigured, lang, isZh, loadFallbackLatest, runFallbackVodSearch]
   );
 
-  // 正片匹配：服务端按标题/时长/官方账号打分，只回可信正片（B站官方/YouTube官方/档案馆公版）
+  // Match the 6 VOD sources for an opened TMDB detail
+  const lookupTmdbVodMatches = useCallback(
+    async (d: TmdbDetail, targetSeason?: number | null) => {
+      const seq = ++tmdbVodSeqRef.current;
+      setTmdbVodLoading(true);
+      setTmdbVodChecked(false);
+      try {
+        const params = new URLSearchParams({
+          title: d.title,
+          originalTitle: d.originalTitle || '',
+          year: d.year || '',
+          mediaType: d.mediaType,
+        });
+        if (d.mediaType === 'tv' && targetSeason && targetSeason > 0) {
+          params.set('season', String(targetSeason));
+        }
+        const res = await fetch(`/api/vod/match-tmdb?${params.toString()}`);
+        const data = await res.json().catch(() => ({}));
+        if (tmdbVodSeqRef.current !== seq) return;
+        const matches: VodItem[] = data?.success && Array.isArray(data.matches) ? data.matches : [];
+        setTmdbVodMatches(matches);
+        setActiveVodIdx(0);
+        setActiveVodGroupIdx(0);
+        setActiveVodEpIdx(0);
+      } catch {
+        if (tmdbVodSeqRef.current === seq) setTmdbVodMatches([]);
+      } finally {
+        if (tmdbVodSeqRef.current === seq) {
+          setTmdbVodLoading(false);
+          setTmdbVodChecked(true);
+        }
+      }
+    },
+    []
+  );
+
+  // Backup official embed match
   const lookupPlayable = useCallback(
     async (d: TmdbDetail, ep?: TmdbEpisode) => {
       const seq = ++playableSeqRef.current;
@@ -214,7 +430,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           setPlayable(data.sources);
         }
       } catch {
-        // 查不到就走正版平台信息
+        // ignore
       } finally {
         if (playableSeqRef.current === seq) {
           setPlayableLoading(false);
@@ -230,6 +446,12 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
       setDetail(null);
       setDetailLoading(true);
       setEpisodes([]);
+      setTmdbVodMatches([]);
+      setTmdbVodChecked(false);
+      setVodPlayerOpen(false);
+      setActiveVodIdx(0);
+      setActiveVodGroupIdx(0);
+      setActiveVodEpIdx(0);
       setPlayable([]);
       setPlayableChecked(false);
       setError(null);
@@ -239,10 +461,11 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         if (data?.success && data.detail) {
           const d = data.detail as TmdbDetail;
           setDetail(d);
+          const initialSeason = d.mediaType === 'tv' && d.seasons.length > 0 ? d.seasons[0].seasonNumber : null;
+          if (initialSeason !== null) setSeason(initialSeason);
+          void lookupTmdbVodMatches(d, initialSeason);
           if (d.mediaType === 'movie') {
             void lookupPlayable(d);
-          } else if (d.seasons.length > 0) {
-            setSeason(d.seasons[0].seasonNumber);
           }
         } else {
           setError(data?.error || (isZh ? '详情加载失败。' : 'Failed to load details.'));
@@ -253,7 +476,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         setDetailLoading(false);
       }
     },
-    [lang, isZh, lookupPlayable]
+    [lang, isZh, lookupTmdbVodMatches, lookupPlayable]
   );
 
   useEffect(() => {
@@ -274,7 +497,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     };
   }, [detail?.id, detail?.mediaType, season, lang]);
 
-  // TVmaze 剧集补充：详情打开后按编号/剧名+年份匹配，匹配不到就只用 TMDB 数据
+  // TVmaze supplement
   useEffect(() => {
     setTvmazeEpisodes([]);
     if (!detail || detail.mediaType !== 'tv') return;
@@ -295,7 +518,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     };
   }, [detail?.id, detail?.mediaType, detail?.imdbId, detail?.tvdbId, detail?.originalTitle, detail?.title, detail?.year]);
 
-  // OMDb 评分补充：密钥未配置时接口返回空，不显示评分行
+  // OMDb ratings
   useEffect(() => {
     setOmdbRatings(null);
     if (!detail?.imdbId) return;
@@ -311,7 +534,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     };
   }, [detail?.id, detail?.imdbId]);
 
-  // 影视收藏：按登录用户存本站数据库
+  // User video favorites
   useEffect(() => {
     let cancelled = false;
     fetch('/api/video/favorites')
@@ -327,7 +550,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     };
   }, []);
 
-  // AI 搜剧卡片点开：直接打开对应详情
+  // AI quick action opens TMDB detail directly
   const openDetailRequestSeqRef = useRef(0);
   useEffect(() => {
     if (!openDetailRequest || openDetailRequest.seq === openDetailRequestSeqRef.current) return;
@@ -350,7 +573,15 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     favorites.some((f) => f.mediaType === mediaType && f.tmdbId === id);
 
   const toggleFavorite = useCallback(
-    async (item: { mediaType: 'movie' | 'tv'; id: number; title: string; originalTitle?: string; year?: string; posterUrl?: string | null; rating?: number }) => {
+    async (item: {
+      mediaType: 'movie' | 'tv';
+      id: number;
+      title: string;
+      originalTitle?: string;
+      year?: string;
+      posterUrl?: string | null;
+      rating?: number;
+    }) => {
       const fav = isFavorite(item.mediaType, item.id);
       try {
         const res = await fetch(fav ? '/api/video/favorites/remove' : '/api/video/favorites', {
@@ -373,32 +604,31 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         const data = await res.json().catch(() => ({}));
         if (data?.success && Array.isArray(data.favorites)) setFavorites(data.favorites);
       } catch {
-        // 收藏失败不打断浏览
+        // non-blocking
       }
     },
     [favorites]
   );
 
-  const playEpisode = (ep: TmdbEpisode) => {
-    if (!detail) return;
-    void lookupPlayable(detail, ep);
-  };
-
-  // 每日推荐 + 经典老片（首页区块，未搜索时显示）
+  // Daily recommendations + Classic Films
   useEffect(() => {
     let cancelled = false;
-    setDailyLoading(true);
-    fetch(`/api/tmdb/daily?lang=${lang}&region=${region}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (cancelled || !data?.success) return;
-        setDaily(Array.isArray(data.results) ? data.results : []);
-        setDailyDate(String(data.date || ''));
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setDailyLoading(false);
-      });
+    if (tmdbConfigured) {
+      setDailyLoading(true);
+      fetch(`/api/tmdb/daily?lang=${lang}&region=${region}`)
+        .then((r) => r.json())
+        .then((data) => {
+          if (cancelled || !data?.success) return;
+          setDaily(Array.isArray(data.results) ? data.results : []);
+          setDailyDate(String(data.date || ''));
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setDailyLoading(false);
+        });
+    } else {
+      setDaily([]);
+    }
     fetch(`/api/video/classics?region=${region}`)
       .then((r) => r.json())
       .then((data) => {
@@ -408,15 +638,83 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
     return () => {
       cancelled = true;
     };
-  }, [lang, region]);
+  }, [lang, region, tmdbConfigured]);
 
   const closeDetail = () => {
     playableSeqRef.current += 1;
+    tmdbVodSeqRef.current += 1;
     setDetail(null);
     setDetailLoading(false);
+    setTmdbVodMatches([]);
+    setTmdbVodChecked(false);
+    setVodPlayerOpen(false);
     setPlayable([]);
     setPlayableChecked(false);
   };
+
+  // Active matched VOD playback derived values inside TMDB Detail Modal
+  const activeTmdbVod = tmdbVodMatches[activeVodIdx] || null;
+  const activeTmdbVodGroups = activeTmdbVod?.playGroups || [];
+  const activeTmdbVodGroup = activeTmdbVodGroups[activeVodGroupIdx] || null;
+  const activeTmdbVodEp = activeTmdbVodGroup?.episodes?.[activeVodEpIdx] || null;
+
+  const playEpisodeFromTmdb = (ep: TmdbEpisode) => {
+    if (!detail) return;
+    if (tmdbVodMatches.length > 0) {
+      const targetVod = tmdbVodMatches[activeVodIdx] || tmdbVodMatches[0];
+      const grp = targetVod?.playGroups?.[activeVodGroupIdx] || targetVod?.playGroups?.[0];
+      if (grp && grp.episodes.length > 0) {
+        const matchedIdx = findVodEpisodeIndex(grp.episodes, ep.episodeNumber);
+        setActiveVodEpIdx(matchedIdx);
+        setVodPlayerOpen(true);
+      }
+    }
+    void lookupPlayable(detail, ep);
+  };
+
+  const handleTmdbVodErrorFallback = () => {
+    if (activeVodGroupIdx + 1 < activeTmdbVodGroups.length) {
+      setActiveVodGroupIdx(activeVodGroupIdx + 1);
+      setActiveVodEpIdx((cur) =>
+        Math.min(cur, Math.max(0, (activeTmdbVodGroups[activeVodGroupIdx + 1]?.episodes?.length || 1) - 1))
+      );
+      return;
+    }
+    if (activeVodIdx + 1 < tmdbVodMatches.length) {
+      const nextIdx = activeVodIdx + 1;
+      const nextItem = tmdbVodMatches[nextIdx];
+      const nextEps = nextItem?.playGroups?.[0]?.episodes || [];
+      setActiveVodIdx(nextIdx);
+      setActiveVodGroupIdx(0);
+      setActiveVodEpIdx((cur) => Math.min(cur, Math.max(0, nextEps.length - 1)));
+    }
+  };
+
+  // Fallback direct VOD modal opener (only when TMDB API key isn't configured yet)
+  const openFallbackVod = async (item: VodItem) => {
+    setSelectedFallbackVod(item);
+    setFallbackVodError(null);
+    setFallbackGroupIdx(0);
+    setFallbackEpIdx(0);
+    if (item.playGroups && item.playGroups.length > 0) return;
+    setLoadingFallbackDetail(true);
+    try {
+      const res = await fetch(
+        `/api/vod/detail?sourceId=${encodeURIComponent(item.sourceId)}&vodId=${encodeURIComponent(item.vodId)}`
+      );
+      const data = await res.json();
+      if (data?.success && data.item) setSelectedFallbackVod(data.item);
+      else setFallbackVodError(data?.error || (isZh ? '详情加载失败。' : 'Failed to load detail.'));
+    } catch {
+      setFallbackVodError(isZh ? '无法连接该片源详情接口。' : 'Unable to reach source API.');
+    } finally {
+      setLoadingFallbackDetail(false);
+    }
+  };
+
+  const fallbackGroups = selectedFallbackVod?.playGroups || [];
+  const fallbackActiveGroup = fallbackGroups[fallbackGroupIdx] || null;
+  const fallbackActiveEpisode = fallbackActiveGroup?.episodes?.[fallbackEpIdx] || null;
 
   const providerGroups = detail?.watchProviders
     ? [
@@ -428,7 +726,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
       ].filter((g) => g.items.length > 0)
     : [];
 
-  // TMDB 与 TVmaze 剧集合并：TMDB 优先（中文），缺失字段用 TVmaze 补
+  // TMDB & TVmaze episodes merged
   const displayEpisodes: TmdbEpisode[] = (() => {
     const byKey = new Map(tvmazeEpisodes.map((e) => [`${e.season}-${e.episode}`, e]));
     if (episodes.length > 0) {
@@ -459,7 +757,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
   return (
     <div className="space-y-5">
-      {/* Search */}
+      {/* Single TMDB Search Box */}
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
@@ -474,11 +772,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           />
           {query && (
             <button
-              onClick={() => {
-                setQuery('');
-                setResults([]);
-                setSearched(false);
-              }}
+              type="button"
+              onClick={() => void handleSearch('')}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text-secondary)]"
             >
               <X className="h-4 w-4" />
@@ -486,6 +781,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           )}
         </div>
         <button
+          type="button"
           onClick={() => void handleSearch()}
           disabled={searching}
           className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--i2-brand)] px-5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-50"
@@ -495,6 +791,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         </button>
         {favEnabled && (
           <button
+            type="button"
             onClick={() => setShowFavorites((v) => !v)}
             className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition ${
               showFavorites
@@ -503,7 +800,10 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
             }`}
           >
             <Heart className={`h-3.5 w-3.5 ${showFavorites ? 'fill-current' : ''}`} />
-            <span>{isZh ? '我的收藏' : 'Favorites'}{favorites.length > 0 ? ` (${favorites.length})` : ''}</span>
+            <span>
+              {isZh ? '我的收藏' : 'Favorites'}
+              {favorites.length > 0 ? ` (${favorites.length})` : ''}
+            </span>
           </button>
         )}
       </div>
@@ -520,10 +820,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         (favorites.length > 0 ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
             {favorites.map((fav) => (
-              <div
-                key={fav.id}
-                className="i2-card group relative flex flex-col overflow-hidden rounded-[20px] text-left"
-              >
+              <div key={fav.id} className="i2-card group relative flex flex-col overflow-hidden rounded-[20px] text-left">
                 <button
                   type="button"
                   onClick={() =>
@@ -579,8 +876,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           </div>
         ))}
 
-      {/* Results */}
-      {!showFavorites && results.length > 0 ? (
+      {/* Results: Pure TMDB cards (or 6-VOD-source fallback cards if TMDB API key not yet configured) */}
+      {!showFavorites && tmdbConfigured && results.length > 0 ? (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
           {results.map((item) => (
             <button
@@ -622,6 +919,51 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
             </button>
           ))}
         </div>
+      ) : !showFavorites && !tmdbConfigured && fallbackVodItems.length > 0 ? (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+          {fallbackVodItems.map((it) => (
+            <button
+              key={`${it.sourceId}:${it.vodId}`}
+              type="button"
+              onClick={() => void openFallbackVod(it)}
+              className="i2-card group flex cursor-pointer flex-col overflow-hidden rounded-[20px] text-left transition hover:border-[var(--i2-border-strong)]"
+            >
+              <div className="relative aspect-[2/3] overflow-hidden bg-[var(--i2-surface-sunken)]">
+                {it.pic ? (
+                  <img
+                    src={it.pic}
+                    alt={it.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[var(--i2-text-tertiary)]">
+                    <Film className="h-8 w-8" />
+                  </div>
+                )}
+                <span className="absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                  {it.sourceName}
+                </span>
+                {it.remarks && (
+                  <span className="absolute bottom-2 left-2 right-2 truncate rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 backdrop-blur-sm">
+                    {it.remarks}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-0.5 p-3">
+                <h3 className="line-clamp-1 text-sm font-semibold text-[var(--i2-text)]">{it.title}</h3>
+                <p className="text-[11px] text-[var(--i2-text-secondary)]">
+                  {it.year || '—'}
+                  {it.typeName ? ` · ${it.typeName}` : ''}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
       ) : (
         !showFavorites &&
         searched &&
@@ -632,8 +974,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         )
       )}
 
-      {/* 每日推荐（未搜索时显示；TMDB 按日期轮换，站内可播的排前面） */}
-      {!showFavorites && !searched && !searching && (
+      {/* TMDB Daily Picks + Classic Films when not searching */}
+      {!showFavorites && !searched && !searching && tmdbConfigured && (
         <div className="space-y-8">
           <div>
             <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -699,14 +1041,13 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
               !dailyLoading && (
                 <div className="rounded-[24px] border border-dashed border-[var(--i2-border-strong)] bg-[var(--i2-surface)] py-10 text-center text-sm text-[var(--i2-text-secondary)]">
                   {isZh
-                    ? '输入片名搜剧：出海报、简介和选集，站内能播的直接播。'
-                    : 'Search a title to see posters, synopsis and episodes.'}
+                    ? '输入片名搜剧：出海报、简介和选集，点进去直接播。'
+                    : 'Search a title to see posters, synopsis, and direct playback.'}
                 </div>
               )
             )}
           </div>
 
-          {/* 经典老片：Internet Archive 公版/CC 馆藏，点开直接播 */}
           {classics.length > 0 && (
             <div>
               <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -759,11 +1100,19 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         </div>
       )}
 
+      {!showFavorites && !tmdbConfigured && fallbackVodLoading && fallbackVodItems.length === 0 && (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="i2-card aspect-[2/3] animate-pulse rounded-[20px] bg-[var(--i2-surface-sunken)]" />
+          ))}
+        </div>
+      )}
+
       <TmdbAttribution isZh={isZh} />
 
-      {/* Detail modal */}
+      {/* TMDB Detail Modal — with 6 Curated VOD Sources Integrated Inside */}
       {(detail || detailLoading) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(24,20,15,0.6)] p-3 sm:p-4 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(24,20,15,0.65)] p-3 sm:p-4 backdrop-blur-md">
           <div className="i2-card-elevated max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[24px] shadow-2xl">
             {detailLoading || !detail ? (
               <div className="flex items-center justify-center gap-2 py-24 text-sm text-[var(--i2-text-secondary)]">
@@ -772,64 +1121,242 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
               </div>
             ) : (
               <>
-                <div className="relative">
-                  {detail.backdropUrl ? (
-                    <img src={detail.backdropUrl} alt={detail.title} className="aspect-video w-full object-cover" />
-                  ) : (
-                    <div className="aspect-video w-full bg-[var(--i2-surface-sunken)]" />
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
-                  {favEnabled && (
-                    <button
-                      onClick={() =>
-                        void toggleFavorite({
-                          mediaType: detail.mediaType,
-                          id: detail.id,
-                          title: detail.title,
-                          originalTitle: detail.originalTitle,
-                          year: detail.year,
-                          posterUrl: detail.posterUrl,
-                          rating: detail.rating,
-                        })
-                      }
-                      className="absolute right-14 top-3 rounded-xl bg-black/50 p-2 text-white hover:bg-black/70"
-                      aria-label={isZh ? '收藏' : 'Favorite'}
-                    >
-                      <Heart className={`h-5 w-5 ${isFavorite(detail.mediaType, detail.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
-                    </button>
-                  )}
-                  <button
-                    onClick={closeDetail}
-                    className="absolute right-3 top-3 rounded-xl bg-black/50 p-2 text-white hover:bg-black/70"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                  <div className="absolute bottom-3 left-4 right-4 flex items-end gap-3">
-                    {detail.posterUrl && (
-                      <img
-                        src={detail.posterUrl}
-                        alt={detail.title}
-                        className="hidden h-28 w-auto rounded-xl border border-white/25 object-cover shadow-lg sm:block"
-                      />
-                    )}
-                    <div className="min-w-0 text-white">
-                      <h2 className="qh-serif text-xl font-semibold leading-tight drop-shadow">{detail.title}</h2>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/85">
-                        <span>{detail.mediaType === 'tv' ? (isZh ? '剧集' : 'TV Series') : isZh ? '电影' : 'Movie'}</span>
-                        {detail.year && <span>· {detail.year}</span>}
-                        {detail.rating > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-amber-300">
-                            · <Star className="h-3 w-3 fill-current" /> {detail.rating.toFixed(1)}
-                          </span>
-                        )}
-                        {detail.runtime ? <span>· {detail.runtime} {isZh ? '分钟' : 'min'}</span> : null}
-                        {detail.genres.length > 0 && <span>· {detail.genres.join(' / ')}</span>}
+                {vodPlayerOpen && activeTmdbVodEp ? (
+                  <div className="relative">
+                    <div className="flex items-center justify-between gap-2 border-b border-[var(--i2-border)] px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 rounded-full bg-[var(--i2-brand-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--i2-brand)]">
+                          {activeTmdbVod?.sourceName}
+                        </span>
+                        <h2 className="truncate text-sm font-semibold text-[var(--i2-text)]">{detail.title}</h2>
+                        <span className="hidden shrink-0 items-center gap-0.5 text-xs text-[var(--i2-text-tertiary)] sm:inline-flex">
+                          <ChevronRight className="h-3.5 w-3.5" />
+                          {activeTmdbVodEp.name}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setVodPlayerOpen(false)}
+                          className="rounded-full border border-[var(--i2-border)] px-3 py-1 text-xs font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
+                        >
+                          {isZh ? '返回封面' : 'Cover'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={closeDetail}
+                          className="rounded-xl p-1.5 text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]"
+                        >
+                          <X className="h-5 w-5" />
+                        </button>
                       </div>
                     </div>
+                    <div className="aspect-video w-full bg-black">
+                      <HlsVideoPlayer
+                        url={activeTmdbVodEp.url}
+                        proxyUrl={activeTmdbVodEp.proxyUrl}
+                        playKind={activeTmdbVodEp.playKind}
+                        title={`${detail.title} - ${activeTmdbVodEp.name}`}
+                        poster={detail.backdropUrl || detail.posterUrl || undefined}
+                        isZh={isZh}
+                        onErrorFallback={
+                          activeVodGroupIdx + 1 < activeTmdbVodGroups.length || activeVodIdx + 1 < tmdbVodMatches.length
+                            ? handleTmdbVodErrorFallback
+                            : undefined
+                        }
+                      />
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="relative">
+                    {detail.backdropUrl ? (
+                      <img src={detail.backdropUrl} alt={detail.title} className="aspect-video w-full object-cover" />
+                    ) : (
+                      <div className="aspect-video w-full bg-[var(--i2-surface-sunken)]" />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                    {favEnabled && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void toggleFavorite({
+                            mediaType: detail.mediaType,
+                            id: detail.id,
+                            title: detail.title,
+                            originalTitle: detail.originalTitle,
+                            year: detail.year,
+                            posterUrl: detail.posterUrl,
+                            rating: detail.rating,
+                          })
+                        }
+                        className="absolute right-14 top-3 rounded-xl bg-black/50 p-2 text-white hover:bg-black/70"
+                        aria-label={isZh ? '收藏' : 'Favorite'}
+                      >
+                        <Heart className={`h-5 w-5 ${isFavorite(detail.mediaType, detail.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={closeDetail}
+                      className="absolute right-3 top-3 rounded-xl bg-black/50 p-2 text-white hover:bg-black/70"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                    <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between gap-3">
+                      <div className="flex min-w-0 items-end gap-3">
+                        {detail.posterUrl && (
+                          <img
+                            src={detail.posterUrl}
+                            alt={detail.title}
+                            className="hidden h-28 w-auto rounded-xl border border-white/25 object-cover shadow-lg sm:block"
+                          />
+                        )}
+                        <div className="min-w-0 text-white">
+                          <h2 className="qh-serif text-xl font-semibold leading-tight drop-shadow">{detail.title}</h2>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/85">
+                            <span>{detail.mediaType === 'tv' ? (isZh ? '剧集' : 'TV Series') : isZh ? '电影' : 'Movie'}</span>
+                            {detail.year && <span>· {detail.year}</span>}
+                            {detail.rating > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-amber-300">
+                                · <Star className="h-3 w-3 fill-current" /> {detail.rating.toFixed(1)}
+                              </span>
+                            )}
+                            {detail.runtime ? <span>· {detail.runtime} {isZh ? '分钟' : 'min'}</span> : null}
+                            {detail.genres.length > 0 && <span>· {detail.genres.join(' / ')}</span>}
+                          </div>
+                        </div>
+                      </div>
+
+                      {activeTmdbVodEp && (
+                        <button
+                          type="button"
+                          onClick={() => setVodPlayerOpen(true)}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--i2-brand)] px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] shadow-lg transition hover:bg-[var(--i2-brand-hover)]"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>{isZh ? '立即播放' : 'Play Now'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-5 p-5">
+                  {/* Integrated 6-Source VOD Playback Controls */}
+                  <div className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Layers className="h-4 w-4 text-[var(--i2-brand)]" />
+                        <h3 className="text-xs font-semibold text-[var(--i2-text)]">
+                          {isZh ? '站内直连片源（非凡 / 无尽 / 量子 / 闪电 / 优酷 / 电影天堂）' : 'Watch In-App (6 VOD Sources)'}
+                        </h3>
+                      </div>
+                      {activeTmdbVodGroup && activeVodEpIdx + 1 < activeTmdbVodGroup.episodes.length && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveVodEpIdx(activeVodEpIdx + 1);
+                            setVodPlayerOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-[var(--i2-brand-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--i2-brand)] hover:opacity-85"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          {isZh ? '下一集' : 'Next Ep'}
+                        </button>
+                      )}
+                    </div>
+
+                    {tmdbVodLoading ? (
+                      <div className="flex items-center gap-2 py-2 text-xs text-[var(--i2-text-secondary)]">
+                        <Loader2 className="h-4 w-4 animate-spin text-[var(--i2-brand)]" />
+                        {isZh ? '正在从 6 大片源实时匹配片源与选集…' : 'Matching across 6 VOD sources…'}
+                      </div>
+                    ) : tmdbVodMatches.length > 0 ? (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {tmdbVodMatches.map((m, idx) => {
+                            const selected = idx === activeVodIdx;
+                            return (
+                              <button
+                                key={`${m.sourceId}:${m.vodId}`}
+                                type="button"
+                                onClick={() => {
+                                  const nextEps = m.playGroups?.[0]?.episodes || [];
+                                  setActiveVodIdx(idx);
+                                  setActiveVodGroupIdx(0);
+                                  setActiveVodEpIdx((cur) => Math.min(cur, Math.max(0, nextEps.length - 1)));
+                                  setVodPlayerOpen(true);
+                                }}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
+                                  selected
+                                    ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                                    : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-brand)]'
+                                }`}
+                              >
+                                <Play className="h-3 w-3 fill-current" />
+                                <span>{m.sourceName}</span>
+                                {m.remarks && <span className="opacity-80">· {m.remarks}</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeTmdbVodGroups.length > 1 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] text-[var(--i2-text-tertiary)]">{isZh ? '线路：' : 'Lines:'}</span>
+                            {activeTmdbVodGroups.map((grp, idx) => (
+                              <button
+                                key={`${grp.groupName}-${idx}`}
+                                type="button"
+                                onClick={() => {
+                                  setActiveVodGroupIdx(idx);
+                                  setActiveVodEpIdx((cur) => Math.min(cur, Math.max(0, grp.episodes.length - 1)));
+                                  setVodPlayerOpen(true);
+                                }}
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                                  idx === activeVodGroupIdx
+                                    ? 'bg-[var(--i2-text)] text-[var(--i2-surface)]'
+                                    : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]'
+                                }`}
+                              >
+                                {grp.groupName} ({grp.episodes.length})
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {activeTmdbVodGroup && activeTmdbVodGroup.episodes.length > 0 && (
+                          <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                            {activeTmdbVodGroup.episodes.map((ep, idx) => {
+                              const isCur = vodPlayerOpen && idx === activeVodEpIdx;
+                              return (
+                                <button
+                                  key={`${ep.name}-${idx}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveVodEpIdx(idx);
+                                    setVodPlayerOpen(true);
+                                  }}
+                                  className={`rounded-xl px-2.5 py-1 text-[11px] font-medium transition ${
+                                    isCur
+                                      ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-sm'
+                                      : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-brand)] hover:text-[var(--i2-text)]'
+                                  }`}
+                                >
+                                  {ep.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : tmdbVodChecked ? (
+                      <p className="text-xs text-[var(--i2-text-secondary)]">
+                        {isZh ? '6 大片源暂未自动匹配到该片资源，可尝试下方官方备用源或观看渠道。' : 'No match found in the 6 VOD sources.'}
+                      </p>
+                    ) : null}
+                  </div>
+
                   {omdbRatings && (omdbRatings.imdbRating || omdbRatings.rottenTomatoes || omdbRatings.metacritic) && (
                     <div className="flex flex-wrap gap-2">
                       {omdbRatings.imdbRating && (
@@ -858,9 +1385,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
                   {detail.cast.length > 0 && (
                     <div>
-                      <h3 className="mb-2 qh-label">
-                        {isZh ? '演员' : 'Cast'}
-                      </h3>
+                      <h3 className="mb-2 qh-label">{isZh ? '演员' : 'Cast'}</h3>
                       <div className="flex flex-wrap gap-2">
                         {detail.cast.map((c, i) => (
                           <span
@@ -884,14 +1409,16 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
                   {detail.mediaType === 'tv' && detail.seasons.length > 0 && (
                     <div>
-                      <h3 className="mb-2 qh-label">
-                        {isZh ? '选集' : 'Episodes'}
-                      </h3>
+                      <h3 className="mb-2 qh-label">{isZh ? '选集（点击直接播放）' : 'Episodes (Click to Play)'}</h3>
                       <div className="mb-3 flex flex-wrap gap-1.5">
                         {detail.seasons.map((s) => (
                           <button
                             key={s.seasonNumber}
-                            onClick={() => setSeason(s.seasonNumber)}
+                            type="button"
+                            onClick={() => {
+                              setSeason(s.seasonNumber);
+                              void lookupTmdbVodMatches(detail, s.seasonNumber);
+                            }}
                             className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
                               season === s.seasonNumber
                                 ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
@@ -913,7 +1440,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                           {displayEpisodes.map((ep) => (
                             <button
                               key={ep.episodeNumber}
-                              onClick={() => playEpisode(ep)}
+                              type="button"
+                              onClick={() => playEpisodeFromTmdb(ep)}
                               className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2.5 text-left transition hover:border-[var(--i2-brand)]"
                             >
                               {ep.stillUrl ? (
@@ -937,7 +1465,9 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                                   {ep.runtime ? <span>· {ep.runtime} {isZh ? '分钟' : 'min'}</span> : null}
                                 </span>
                                 {ep.overview && (
-                                  <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--i2-text-secondary)]">{ep.overview}</span>
+                                  <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--i2-text-secondary)]">
+                                    {ep.overview}
+                                  </span>
                                 )}
                               </span>
                             </button>
@@ -947,67 +1477,56 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                     </div>
                   )}
 
-                  {/* Playable sources / watch providers */}
-                  <div>
-                    <h3 className="mb-2 qh-label">
-                      {isZh ? '站内播放' : 'Watch In-App'}
-                      {playableLabel && detail.mediaType === 'tv' ? ` · ${playableLabel}` : ''}
-                    </h3>
-                    {playableLoading ? (
-                      <div className="flex items-center gap-2 py-3 text-xs text-[var(--i2-text-secondary)]">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        {isZh ? '正在找站内可播的正版源…' : 'Looking for playable sources…'}
-                      </div>
-                    ) : playable.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {playable.map((vid) => (
-                          <button
-                            key={vid.id}
-                            onClick={() => onPlayVideo(vid)}
-                            className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2.5 text-left transition hover:border-[var(--i2-brand)]"
-                          >
-                            <span className="relative shrink-0">
-                              <img
-                                src={vid.thumbnailUrl}
-                                alt={vid.title}
-                                referrerPolicy="no-referrer"
-                                className="h-12 w-20 rounded-lg object-cover"
-                                loading="lazy"
-                              />
-                              <span className="absolute inset-0 flex items-center justify-center">
-                                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/95 text-slate-900">
-                                  <Play className="ml-0.5 h-3 w-3 fill-current" />
+                  {/* Official Bilibili / YouTube / Archive Backup Sources */}
+                  {(playableLoading || playable.length > 0) && (
+                    <div>
+                      <h3 className="mb-2 qh-label">
+                        {isZh ? '官方嵌入备用正片' : 'Official Embed Backup'}
+                        {playableLabel && detail.mediaType === 'tv' ? ` · ${playableLabel}` : ''}
+                      </h3>
+                      {playableLoading ? (
+                        <div className="flex items-center gap-2 py-2 text-xs text-[var(--i2-text-secondary)]">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          {isZh ? '正在查 B站/YouTube/档案馆正片…' : 'Checking official embeds…'}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {playable.map((vid) => (
+                            <button
+                              key={vid.id}
+                              type="button"
+                              onClick={() => onPlayVideo(vid)}
+                              className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2.5 text-left transition hover:border-[var(--i2-brand)]"
+                            >
+                              <span className="relative shrink-0">
+                                <img
+                                  src={vid.thumbnailUrl}
+                                  alt={vid.title}
+                                  referrerPolicy="no-referrer"
+                                  className="h-12 w-20 rounded-lg object-cover"
+                                  loading="lazy"
+                                />
+                                <span className="absolute inset-0 flex items-center justify-center">
+                                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/95 text-slate-900">
+                                    <Play className="ml-0.5 h-3 w-3 fill-current" />
+                                  </span>
                                 </span>
                               </span>
-                            </span>
-                            <span className="min-w-0">
-                              <span className="block truncate text-xs font-semibold text-[var(--i2-text)]">{vid.title}</span>
-                              <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--i2-text-secondary)]">
-                                <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                                  {vid.sourceLabel || vid.source || vid.providerName || ''}
+                              <span className="min-w-0">
+                                <span className="block truncate text-xs font-semibold text-[var(--i2-text)]">{vid.title}</span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--i2-text-secondary)]">
+                                  <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                    {vid.sourceLabel || vid.source || vid.providerName || ''}
+                                  </span>
+                                  {vid.duration ? <span>{vid.duration}</span> : null}
                                 </span>
-                                {vid.duration ? <span>{vid.duration}</span> : null}
                               </span>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : playableChecked ? (
-                      <p className="text-xs text-[var(--i2-text-secondary)]">
-                        {detail.mediaType === 'tv' && !playableLabel
-                          ? isZh
-                            ? '点上面任意一集，找站内可播的正版源。'
-                            : 'Pick an episode above to find playable sources.'
-                          : isZh
-                            ? '站内暂无这部作品的可信正片（只认 B站官方、YouTube 官方与档案馆公版），可以去下方「在哪里看」里的正版平台看。'
-                            : 'No trusted in-app source for this title yet (official Bilibili/YouTube or public-domain archive only). See "Where to Watch" below.'}
-                      </p>
-                    ) : (
-                      <p className="text-xs text-[var(--i2-text-secondary)]">
-                        {isZh ? '点任意一集，找站内可播的正版源。' : 'Pick an episode to find playable sources.'}
-                      </p>
-                    )}
-                  </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {providerGroups.length > 0 && (
                     <div>
@@ -1051,6 +1570,133 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Fallback Player Modal (when TMDB API key not configured yet) */}
+      {selectedFallbackVod && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,15,20,0.68)] p-2.5 sm:p-4 backdrop-blur-md">
+          <div className="i2-card-elevated max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-[24px] shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--i2-border)] px-4 py-3.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0 rounded-full bg-[var(--i2-brand-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--i2-brand)]">
+                  {selectedFallbackVod.sourceName}
+                </span>
+                <h2 className="truncate text-sm font-semibold text-[var(--i2-text)] sm:text-base">
+                  {selectedFallbackVod.title}
+                </h2>
+                {fallbackActiveEpisode && (
+                  <span className="hidden shrink-0 items-center gap-0.5 text-xs text-[var(--i2-text-tertiary)] sm:inline-flex">
+                    <ChevronRight className="h-3.5 w-3.5" />
+                    {fallbackActiveEpisode.name}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedFallbackVod(null)}
+                className="rounded-xl p-2 text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="relative aspect-video w-full bg-black">
+              {loadingFallbackDetail ? (
+                <div className="flex h-full flex-col items-center justify-center gap-2 text-white">
+                  <Loader2 className="h-7 w-7 animate-spin" />
+                  <span className="text-xs text-white/80">
+                    {isZh ? '正在获取选集与播放地址…' : 'Fetching episodes and stream URLs…'}
+                  </span>
+                </div>
+              ) : fallbackActiveEpisode ? (
+                <HlsVideoPlayer
+                  url={fallbackActiveEpisode.url}
+                  proxyUrl={fallbackActiveEpisode.proxyUrl}
+                  playKind={fallbackActiveEpisode.playKind}
+                  title={`${selectedFallbackVod.title} - ${fallbackActiveEpisode.name}`}
+                  poster={selectedFallbackVod.pic}
+                  isZh={isZh}
+                  onErrorFallback={
+                    fallbackGroupIdx + 1 < fallbackGroups.length
+                      ? () => {
+                          setFallbackGroupIdx(fallbackGroupIdx + 1);
+                          setFallbackEpIdx(0);
+                        }
+                      : undefined
+                  }
+                />
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-white/80">
+                  <span>{fallbackVodError || (isZh ? '当前源暂无可播放地址' : 'No playable episodes available')}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-4 p-4 sm:p-5">
+              {fallbackGroups.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] pb-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-medium text-[var(--i2-text-secondary)]">
+                      {isZh ? '播放线路：' : 'Lines:'}
+                    </span>
+                    {fallbackGroups.map((grp, idx) => (
+                      <button
+                        key={`${grp.groupName}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setFallbackGroupIdx(idx);
+                          setFallbackEpIdx((cur) => Math.min(cur, Math.max(0, grp.episodes.length - 1)));
+                        }}
+                        className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                          idx === fallbackGroupIdx
+                            ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                            : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-brand)]'
+                        }`}
+                      >
+                        {grp.groupName} ({grp.episodes.length})
+                      </button>
+                    ))}
+                  </div>
+                  {fallbackActiveGroup && fallbackEpIdx + 1 < fallbackActiveGroup.episodes.length && (
+                    <button
+                      type="button"
+                      onClick={() => setFallbackEpIdx(fallbackEpIdx + 1)}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--i2-brand-soft)] px-3 py-1 text-xs font-semibold text-[var(--i2-brand)] hover:opacity-85"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      {isZh ? '下一集' : 'Next Ep'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {fallbackActiveGroup && fallbackActiveGroup.episodes.length > 0 && (
+                <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                  {fallbackActiveGroup.episodes.map((ep, idx) => (
+                    <button
+                      key={`${ep.name}-${idx}`}
+                      type="button"
+                      onClick={() => setFallbackEpIdx(idx)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                        idx === fallbackEpIdx
+                          ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-sm'
+                          : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-brand)]'
+                      }`}
+                    >
+                      {ep.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {selectedFallbackVod.blurb && (
+                <p className="border-t border-[var(--i2-border)] pt-3 text-xs leading-relaxed text-[var(--i2-text-secondary)]">
+                  {selectedFallbackVod.blurb}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}

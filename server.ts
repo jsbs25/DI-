@@ -227,6 +227,7 @@ import {
   getVodDetail,
   getVodLatest,
   getVodSourcesWithHealth,
+  matchVodSourcesForTmdb,
   queryLiveChannels,
   rewriteM3u8Manifest,
   streamSearchVodSources,
@@ -9367,6 +9368,21 @@ app.get('/api/vod/detail', async (req, res) => {
     return res.json({ success: true, item });
   } catch (err: any) {
     return res.status(502).json({ success: false, error: err?.message || '获取影片详情失败。' });
+  }
+});
+
+app.get('/api/vod/match-tmdb', async (req, res) => {
+  const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 120) : '';
+  if (!title) return res.json({ success: true, matches: [] });
+  const originalTitle = typeof req.query.originalTitle === 'string' ? req.query.originalTitle.trim().slice(0, 120) : '';
+  const year = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '';
+  const mediaType = req.query.mediaType === 'tv' ? 'tv' : 'movie';
+  const season = Number(req.query.season || 0) || null;
+  try {
+    const matches = await matchVodSourcesForTmdb({ title, originalTitle, year, mediaType, season });
+    return res.json({ success: true, matches });
+  } catch (err: any) {
+    return res.json({ success: true, matches: [], error: err?.message || 'vod match failed' });
   }
 });
 
