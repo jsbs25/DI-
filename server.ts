@@ -79,6 +79,8 @@ import { validateToolCallByName } from './server/ai/toolRegistry.ts';
 import { runAgentTask, sanitizeClientTaskId, type AgentStepEvent } from './server/ai/agentExecutor.ts';
 import { guardUnbackedClaimsInDirectReply } from './server/ai/resultVerifier.ts';
 import { isTextToolsEnabled } from './server/ai/reasoningEngine.ts';
+import { isPlainConversationalTurn } from './server/ai/plainChatFastLane.ts';
+import { buildPersonaStatePromptSection } from './server/ai/personaState.ts';
 import {
   buildTaskStateSummary,
   getAgentTask,
@@ -5352,7 +5354,9 @@ async function buildTextResearchContext(
     forceResearch ||
     Boolean(urlMatch) ||
     Boolean(browserIntent.searchQuery) ||
-    /(查一下|查一查|帮我查|搜一下|帮我搜|搜索|上网|打开浏览器|浏览器|最新|新闻|今天|现在.*(价格|多少钱|天气)|帮我找|找一下|看看这个链接|这个链接|在哪里打开|在哪打开|你查|查查|搜搜|调研|官网)/.test(promptText);
+    // 2026-11-29 速度修复：「今天」收窄到事实类语境，避免「今天好累啊」这类闲聊
+    // 也误触发上网搜索+抓页面（最长 14 秒竞速等待），拖慢纯对话首字。
+    /(查一下|查一查|帮我查|搜一下|帮我搜|搜索|上网|打开浏览器|浏览器|最新|新闻|今天(几号|星期|天气|新闻|价格|多少钱|汇率|金价|油价|有什么)|现在.*(价格|多少钱|天气)|帮我找|找一下|看看这个链接|这个链接|在哪里打开|在哪打开|你查|查查|搜搜|调研|官网)/.test(promptText);
   if (!wantsResearch) return empty;
   try {
     const research = await Promise.race([
@@ -5521,6 +5525,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   // 客户端断开时也释放（release 幂等），下游 await 挂死不再把名额占满到进程结束。
   res.on('close', () => streamLock.release());
   try {
+
+  // 速度修复（2026-11-29）：服务端计时（进 done 载荷 + 日志）
+  const chatStartedAt = Date.now();
+  let chatFirstDeltaAt = 0;
+  let chatPath = 'unknown';
 
   const resolvedPrivacy: PrivacyMode | undefined =
     privacyMode === 'strict_zdr' || privacyMode === 'no_training' || privacyMode === 'standard'
@@ -5897,9 +5906,21 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     return emitDirectAnswer(ctxReply.text, 'ONE AI');
   }
 
+  // 纯聊天快速通道（2026-11-29 速度修复）：问候/闲聊/简单问答跳过执行引擎，
+  // 直接走下方真流式链路；动作/资料类、深度、带附件、续跑任务一律不走快速通道。
+  const plainChatFastLane =
+    cleanAttachments.length === 0 &&
+    !requestedTaskId &&
+    (mode === 'general' || mode === 'voice-agent') &&
+    isPlainConversationalTurn({
+      prompt: userPrompt,
+      intentKind: ctx.intent.kind,
+      complexity: ctx.intent.complexity,
+    });
+
   // 4. 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：多步调工具做完任务；
   // 引擎第一步就失败（无可用端点等）时回退到下方现有链路，开关关时整段跳过。
-  if (agentTextEnabled && cleanAttachments.length === 0) {
+  if (agentTextEnabled && cleanAttachments.length === 0 && !plainChatFastLane) {
     const agentResult = await runAgentTask({
       userId,
       subjectKey: quota.subjectKey,
@@ -6016,7 +6037,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         ...(agentResult.confirmRequest ? { confirmRequest: agentResult.confirmRequest } : {}),
         // 里程碑⑤：双答裁判元信息（仅深度题+开关开时有，旧客户端忽略）
         ...(agentResult.dualAnswer ? { dualAnswer: agentResult.dualAnswer } : {}),
+        serverTiming: { path: 'agent', totalMs: Date.now() - chatStartedAt },
       };
+      console.info(`[ai-chat] path=agent totalMs=${Date.now() - chatStartedAt}`);
       if (shouldStream) {
         if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
         if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -6042,6 +6065,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     let streamedText = '';
     try {
       const result = await runOneAiOrGateway((token) => {
+        if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
         streamedText += token;
         if (!res.writableEnded) {
           res.write(`${JSON.stringify({ delta: token })}\n`);
@@ -6070,6 +6094,10 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           intent: ctx.intent.kind,
         });
         if (!res.writableEnded) {
+          chatPath = plainChatFastLane ? 'fastlane' : 'stream';
+          console.info(
+            `[ai-chat] path=${chatPath} firstDeltaMs=${chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null} totalMs=${Date.now() - chatStartedAt}`
+          );
           res.write(
             `${JSON.stringify({
               done: true,
@@ -6089,6 +6117,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
               movieResults,
               workspaceAction,
               savedMemories,
+              serverTiming: {
+                path: chatPath,
+                firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
+                totalMs: Date.now() - chatStartedAt,
+              },
             })}\n`
           );
         }
@@ -7480,14 +7513,25 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     }
   });
 
+  // 速度修复（2026-11-29）：服务端分段计时（进 done 载荷 + 日志，便于定位慢在哪一段）
+  const turnStartedAt = Date.now();
+  let firstDeltaAt = 0;
+  let turnPath = 'unknown';
+
   const sendEvent = (payload: Record<string, unknown>) => {
     if (closed || res.writableEnded) return;
+    if (payload?.type === 'delta' && !firstDeltaAt) firstDeltaAt = Date.now();
     try {
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
     } catch {
       closed = true;
     }
   };
+
+  // 首字节心跳：先把连接顶起来，避免中间代理在首个事件前长时间无字节而缓冲/掐断
+  try {
+    res.write(': connected\n\n');
+  } catch {}
 
   const authUser = getAuthUser(req);
   const userId = resolveAiMemoryOwnerId(authUser?.id, typeof rawProfileKey === 'string' ? rawProfileKey : undefined, extractMemoryToken(req));
@@ -7544,6 +7588,14 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       assistantReply: cleanReply,
       modelLabel: payload.model,
     });
+    const serverTiming = {
+      path: turnPath,
+      firstDeltaMs: firstDeltaAt ? firstDeltaAt - turnStartedAt : null,
+      totalMs: Date.now() - turnStartedAt,
+    };
+    console.info(
+      `[companion-turn] path=${serverTiming.path} firstDeltaMs=${serverTiming.firstDeltaMs} totalMs=${serverTiming.totalMs}`
+    );
     sendEvent({
       type: 'done',
       success: true,
@@ -7555,6 +7607,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       toolCalls: payload.toolCalls,
       sessionId: ctx.session.id,
       savedMemories,
+      serverTiming,
       // 里程碑③：任务 id/状态/确认请求（旧客户端忽略）
       ...(payload.taskId ? { taskId: payload.taskId, taskStatus: payload.taskStatus } : {}),
       ...(payload.taskStatus === 'waiting_confirm' ? { waitingConfirm: true } : {}),
@@ -7568,6 +7621,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     if (!cleanPrompt.includes('\n')) {
       const exact = solvePrecisionQuery(ctx.intent.normalizedInput, isZh);
       if (exact) {
+        turnPath = 'precision';
         return finalizeStream({
           model: 'one-precision-solver',
           reply: exact.answer,
@@ -7582,6 +7636,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     // 2. Explicit memory command / recall
     if (ctx.intent.kind === 'memory_management') {
       const memAns = await generateContextAwareFallbackReply(ctx, 'voice-agent');
+      turnPath = 'memory';
       return finalizeStream({
         model: `one-${memAns.source}`,
         reply: memAns.text,
@@ -7603,6 +7658,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     // 3. Instant crisp single UI action fast-path (<2ms)
     const hasStreamResearchAnswer = Boolean(streamResearchContext) && detTools.some((t) => t.name === 'browser_and_search');
     if (!hasStreamResearchAnswer && detTools.length === 1 && instantReply && !isHypotheticalOrDiscussion && cleanPrompt.length <= 24) {
+      turnPath = 'instant';
       return finalizeStream({
         model: 'one-instant-companion',
         reply: instantReply,
@@ -7613,9 +7669,25 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       });
     }
 
+    // 3a. 纯聊天快速通道（2026-11-29 速度修复）：问候/闲聊/简单问答不进执行引擎，
+    // 直接落到下方 Gemini 真流式通道，首字从「整轮攒完」提前到「生成即出」。
+    // 条件保守：有确定性工具命中、带续跑任务、已预取资料上下文、动作/资料类措辞、
+    // 深度复杂度，任一成立都不走快速通道，行为与改动前一致。
+    const plainChatFastLane =
+      detTools.length === 0 &&
+      !requestedTaskId &&
+      !streamResearchContext &&
+      isPlainConversationalTurn({
+        prompt: cleanPrompt,
+        intentKind: ctx.intent.kind,
+        complexity: ctx.intent.complexity,
+      });
+
     // 3b. 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：agent_step 进度经 SSE 推送，
     // 失败回退下方现有链路；开关关时整段跳过。
-    if (isTextToolsEnabled() && !isHypotheticalOrDiscussion) {
+    if (isTextToolsEnabled() && !isHypotheticalOrDiscussion && !plainChatFastLane) {
+      let agentRawStreamed = '';
+      let agentStreamedCleanLen = 0;
       const agentResult = await runAgentTask({
         userId,
         subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
@@ -7638,6 +7710,18 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
         taskId: requestedTaskId,
         signal: reqAbortController.signal,
         onEvent: (event: AgentStepEvent) => sendEvent({ ...event }),
+        // 守卫式增量转发：执行引擎已过守卫门的文本分片，清洗后逐段推给前端边生成边显示；
+        // 最终回复仍以 done 载荷的守卫后全文为准（前端会替换已流式文本）。
+        onTextDelta: (piece: string) => {
+          if (closed || !piece) return;
+          agentRawStreamed += piece;
+          const cleanSoFar = sanitizeCompanionReply(agentRawStreamed).cleanReply;
+          if (cleanSoFar.length > agentStreamedCleanLen) {
+            const delta = cleanSoFar.slice(agentStreamedCleanLen);
+            agentStreamedCleanLen = cleanSoFar.length;
+            sendEvent({ type: 'delta', text: delta });
+          }
+        },
         extraServerHandlers: {
           search_movies: async (args) => {
             const tmdbKey = store.tmdbApiKey();
@@ -7677,6 +7761,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       if (agentResult && agentResult.success && agentResult.reply.trim()) {
         const mergedTools = mergeCompanionToolCalls(agentResult.clientToolCalls, detTools);
         const emotion = mergedTools.length > 0 || agentResult.steps.length > 0 ? 'focused' : 'calm';
+        turnPath = 'agent';
         return finalizeStream({
           model: 'ONE AI',
           reply: agentResult.reply,
@@ -7684,6 +7769,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
           emotionIntensity: 0.78,
           emotionReason: getCompanionEmotionReason(emotion, isZh),
           toolCalls: mergedTools,
+          alreadyStreamed: agentStreamedCleanLen > 0,
           taskId: agentResult.taskId,
           taskStatus: agentResult.taskStatus,
           confirmRequest: agentResult.confirmRequest,
@@ -7771,7 +7857,12 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
               systemInstruction: buildCompanionSystemInstruction(
                 lang,
                 (pageContext && typeof pageContext === 'object' ? pageContext : null) as LivePageContextSummary | null,
-                ctx.recalledMemories
+                ctx.recalledMemories,
+                'ONE',
+                // 速度修复配套：快速通道与直答通道都带上伙伴人格与当前情绪状态，
+                // 与执行引擎路径的 systemPrompt 口径一致，不因走快路丢人设。
+                companionPersonaForMemberNumber((authUser as any)?.memberNumber || (authUser as any)?.earthId),
+                ctx.personaState ? buildPersonaStatePromptSection(ctx.personaState) : undefined
               ),
               abortSignal: attemptController.signal,
             };
@@ -7881,6 +7972,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
               });
               const resolvedEmotion =
                 sanitizedFinal.extractedEmotion || (mergedTools.length > 0 ? 'focused' : 'calm');
+              turnPath = plainChatFastLane ? 'fastlane' : 'gemini';
               return finalizeStream({
                 model: candidate,
                 reply: finalText,
@@ -7991,6 +8083,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       activeModel = `one-${fallback.source}`;
     }
 
+    turnPath = 'fallback-chain';
     return finalizeStream({
       model: activeModel,
       reply: replyText || (isZh ? '好的，我已收到。' : 'Got it.'),

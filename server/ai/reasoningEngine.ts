@@ -416,6 +416,12 @@ hasPrivateMemoryContext?: boolean;
 signal?: AbortSignal;
 /** 里程碑⑤ 层1：排除指定供应商（验证/裁判异家用；不传时路由行为与改动前一致） */
 excludeProviders?: string[];
+/**
+ * 决策轮次文本增量回调（2026-11-29 速度修复）：内部改走流式调用后，
+ * 模型吐出的文本分片实时透传给执行引擎做守卫式转发；不传时仅内部收集，
+ * 返回值（text/toolCalls）与改动前一致。
+ */
+onTextDelta?: (delta: string) => void;
 }
 
 /**
@@ -451,6 +457,10 @@ content: `（系统续跑提示）上面这些步骤已经执行完了。基于�
 let routed;
 try {
 // 里程碑⑤ 层1 角色分工：执行步默认走 'agent'（N 类快档）；调用方显式传 mode 时尊重调用方
+// 2026-11-29 速度修复：决策轮次改真流式（stream:true + 收集器）。此前非流式下
+// 路由层的首字超时只能等响应头，排队中的免费端点要么误杀正在生成的回复、要么
+// 烧满整段超时才故障转移；流式后首字超时=真首 token 超时，慢端点几秒内被换掉。
+// 返回的 text/toolCalls 与非流式一致（路由层负责收集拼接）。
 routed = await oneAiRouter.executeUnifiedTurn({
 requestId: `agent_decide_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
 userId: params.userId || null,
@@ -462,7 +472,12 @@ mode: params.mode || 'agent',
 hasPrivateMemoryContext: params.hasPrivateMemoryContext,
 tools: params.tools.length > 0? params.tools: undefined,
 maxTokens: params.maxTokens,
-stream: false,
+stream: true,
+onDelta: (piece: string) => {
+  try {
+    params.onTextDelta?.(piece);
+  } catch {}
+},
 signal: params.signal,
 excludeProviders: params.excludeProviders && params.excludeProviders.length > 0 ? params.excludeProviders : undefined,
 });
