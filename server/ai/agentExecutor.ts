@@ -99,6 +99,12 @@ export interface AgentStepEvent {
   tool?: string;
   status: 'started' | 'done' | 'failed' | 'confirm_required' | 'planning' | 'finished';
   label: string;
+  /** ONE NEXT §6.3：真实耗时（工具执行起止差），仅 done/failed 事件携带 */
+  durationMs?: number;
+  /** ONE NEXT §6.3：真实结果摘要（summarizeToolResultForModel 截断），前端可展开查看，禁止编造 */
+  detail?: string;
+  /** ONE NEXT §6.3：显式规划的真实计划步骤（仅 planning 事件在计划生成后携带） */
+  plan?: Array<{ tool?: string; label: string }>;
 }
 
 export type AgentStopReason =
@@ -794,6 +800,7 @@ async function runAgentTaskInner(
     idemKeys.add(idemKey);
     persistSession('running');
 
+    const stepStartedMs = Date.now();
     emit({
       type: 'agent_step',
       step: stepNo,
@@ -950,6 +957,8 @@ async function runAgentTaskInner(
       tool: call.name,
       status: ok ? 'done' : 'failed',
       label: ok ? `${toolLabel(call.name)}完成` : `${toolLabel(call.name)}没成功`,
+      durationMs: Date.now() - stepStartedMs,
+      detail: resultSummary.slice(0, 240),
     });
     persistSession('running', {
       lastError: ok ? null : recoveryOn && finalFailure ? `${finalFailure}:${call.name}` : `tool_failed:${call.name}`,
@@ -1108,6 +1117,7 @@ async function runAgentTaskInner(
           step: 0,
           status: 'planning',
           label: `计划已定：${plan.steps.map((s) => toolLabel(s.tool)).join(' → ')}`,
+          plan: plan.steps.map((s) => ({ tool: s.tool, label: toolLabel(s.tool) })),
         });
       }
     } catch (err: any) {

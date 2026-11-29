@@ -35,6 +35,7 @@ import {
 } from './AiWorkspaceDock.tsx';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
+import { TaskTimeline, TaskTimelineCollapsible, type TimelineStep, type TimelinePlanItem } from './TaskTimeline.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { useConsistentCompanionEdition } from './companionEditions.ts';
 import { FixedCompanionPicker } from './FixedCompanionPicker.tsx';
@@ -107,6 +108,9 @@ interface Message {
   createdFile?: { name: string; downloadUrl: string; size?: number };
   savedCount?: number;
   movies?: import('../../types/index.ts').MovieCardItem[];
+  /** ONE NEXT §6.3：本轮真实执行时间线（来自 agent_step 事件），完成后折叠展示 */
+  timeline?: TimelineStep[];
+  timelinePlan?: TimelinePlanItem[];
 }
 
 interface MemoryItem {
@@ -439,6 +443,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [browserSearching, setBrowserSearching] = useState(false);
   const [browserSearchQuery, setBrowserSearchQuery] = useState('');
   const [workPanel, setWorkPanel] = useState<WorkspaceActivityPanel | null>(null);
+  // ONE NEXT §6.3：结构化执行时间线（与 workPanel 字符串清单并行，数据源同为真实 agent_step 事件）
+  const [liveTimeline, setLiveTimeline] = useState<TimelineStep[]>([]);
+  const [livePlan, setLivePlan] = useState<TimelinePlanItem[] | undefined>(undefined);
+  const liveTimelineRef = useRef<TimelineStep[]>([]);
+  const livePlanRef = useRef<TimelinePlanItem[] | undefined>(undefined);
   // 伙伴不能一直睡觉：用户在 AI 中心需要它时（开语音/说话/听/加载/干活）必须醒着，
   // 被叫醒时穿当日轮换套，不用睡觉图（与悬浮伙伴同规则）。
   const hubCompanionNeeded = liveVoiceActive || isSpeaking || isListening || isLoading || Boolean(workPanel && !workPanel.done);
@@ -1471,6 +1480,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         stream: true,
       };
       activeStreamId = `ai_${Date.now()}`;
+      // ONE NEXT §6.3：每轮发送前清空结构化时间线
+      liveTimelineRef.current = [];
+      livePlanRef.current = undefined;
+      setLiveTimeline([]);
+      setLivePlan(undefined);
       setMessages((prev) => [
         ...prev,
         { id: activeStreamId!, role: 'assistant', content: '', model: 'ONE AI', mode: activeMode, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
@@ -1538,6 +1552,42 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           results: prev?.results || [],
           done: event.status === 'finished' ? true : prev?.done || false,
         }));
+        // ONE NEXT §6.3：结构化时间线累积（started 建步，done/failed 回填真实耗时与摘要）
+        if (event.status === 'planning' && Array.isArray(event.plan) && event.plan.length) {
+          livePlanRef.current = event.plan;
+          setLivePlan(event.plan);
+        } else if (event.status === 'started' && event.tool) {
+          const next: TimelineStep[] = [
+            ...liveTimelineRef.current,
+            { step: event.step, tool: event.tool, status: 'running', label: event.label },
+          ];
+          liveTimelineRef.current = next;
+          setLiveTimeline(next);
+        } else if ((event.status === 'done' || event.status === 'failed') && event.tool) {
+          const arr = [...liveTimelineRef.current];
+          let idx = -1;
+          for (let i = arr.length - 1; i >= 0; i--) {
+            if (arr[i].status === 'running' && arr[i].tool === event.tool && arr[i].step === event.step) { idx = i; break; }
+          }
+          const filled: TimelineStep = {
+            step: event.step,
+            tool: event.tool,
+            status: event.status === 'done' ? 'done' : 'failed',
+            label: event.label,
+            durationMs: event.durationMs,
+            detail: event.detail,
+          };
+          if (idx >= 0) arr[idx] = filled; else arr.push(filled);
+          liveTimelineRef.current = arr;
+          setLiveTimeline(arr);
+        } else if (event.status === 'confirm_required') {
+          const next: TimelineStep[] = [
+            ...liveTimelineRef.current,
+            { step: event.step, tool: event.tool, status: 'confirm_required', label: event.label },
+          ];
+          liveTimelineRef.current = next;
+          setLiveTimeline(next);
+        }
       };
       // 瞬时故障（部署重启 520/502、网络抖动）自动重试：同一 idempotencyKey 重发，
       // 服务端已处理过的会直接回缓存结果，不会重复执行；已有部分回复时不重试，避免重复内容。
@@ -1631,6 +1681,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 savedCount: streamResult.savedMemories?.length || 0,
                 movies: streamResult.movieResults?.length ? streamResult.movieResults : undefined,
                 images: serverImages.length > 0 ? serverImages : m.images,
+                timeline: liveTimelineRef.current.length ? [...liveTimelineRef.current] : undefined,
+                timelinePlan: livePlanRef.current,
               }
             : m
         )
@@ -3397,6 +3449,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               ))}
                             </div>
                           )}
+                          {/* ONE NEXT §6.3：本轮真实执行时间线（折叠） */}
+                          {Array.isArray(msg.timeline) && msg.timeline.length > 0 && (
+                            <TaskTimelineCollapsible steps={msg.timeline} plan={msg.timelinePlan} isZh={isZh} />
+                          )}
                         </div>
 
                         {/* Subtle Quiet Micro-Actions */}
@@ -3429,6 +3485,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     <div className="i2-status-card inline-flex items-center gap-2 px-3 py-1.5 text-xs text-[#6b7280]">
                       <WorkingDots className="text-[#0284c7]" />
                       <span className="truncate">{liveActionText || workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
+                    </div>
+                  )}
+                  {/* ONE NEXT §6.3：干活时实时结构化时间线（真实事件驱动） */}
+                  {streamingMessageId && liveTimeline.length > 0 && (
+                    <div className="w-full max-w-[560px]">
+                      <TaskTimeline steps={liveTimeline} plan={livePlan} isZh={isZh} compact />
                     </div>
                   )}
                   {/* 聊天流小框：工作台本体贴到占位上真播画面（miniBoxRect 定位），点一下展开完整界面 */}

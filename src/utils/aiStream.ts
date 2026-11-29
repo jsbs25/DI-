@@ -50,6 +50,12 @@ export interface AIAgentStepEvent {
   tool?: string;
   status: 'started' | 'done' | 'failed' | 'confirm_required' | 'planning' | 'finished';
   label: string;
+  /** ONE NEXT §6.3：真实耗时（毫秒），done/failed 携带 */
+  durationMs?: number;
+  /** ONE NEXT §6.3：真实结果摘要，前端可展开 */
+  detail?: string;
+  /** ONE NEXT §6.3：显式规划的真实计划步骤，planning 事件携带 */
+  plan?: Array<{ tool?: string; label: string }>;
 }
 
 export interface AIResearchProgress {
