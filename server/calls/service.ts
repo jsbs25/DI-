@@ -119,7 +119,9 @@ export function validateInvite(store: any, actorId: string, input: CallInviteInp
   requested = Array.from(new Set(requested.filter(id => members.includes(id))));
   if (!requested.includes(actorId)) requested.unshift(actorId);
   if (requested.length < 2) return { ok: false, error: 'Group call requires at least 2 members' };
-  const allowed = requested.filter(uid => uid === actorId || !(store.isBlockedEither && store.isBlockedEither(actorId, uid)));
+  const allowed = requested.filter(uid => uid === actorId || !(store.isBlockedEither && store.isBlockedEither(actorId, uid)))
+    // 夫妻固定账号对无权查看者完全隐藏：普通会员发起群通话不得把 001/002 拉进通话名单
+    .filter(uid => uid === actorId || !(typeof store.isHiddenFromViewer === 'function' && store.isHiddenFromViewer(actorId, uid)));
   if (!allowed.includes(actorId) || allowed.length < 2) return { ok: false, error: 'No eligible participants for this call' };
   return { ok: true, scope, kind, conversationId, participantIds: allowed };
 }
