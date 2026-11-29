@@ -69,6 +69,7 @@ import {
   appendUnconfirmedNoteIfNeeded,
   applyClaimCheck,
   buildEvidencePromptSection,
+  findUnverifiedVpsTokens,
   guardVpsReply,
   isDeepTaskForVerify,
   isVerifierEnabled,
@@ -174,6 +175,13 @@ export interface AgentRunInput {
   hasPrivateMemoryContext?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: AgentStepEvent) => void;
+  /**
+   * 守卫式文本增量转发（2026-11-29 速度修复）：决策轮次流式文本经本引擎的
+   * 守卫门（无工具标记/无无证据数值令牌/无未执行完成声称）后逐段透传，
+   * 让前端能边生成边显示；最终回复仍以守卫后的 done 载荷为准（前端会替换）。
+   * 不传时行为与改动前一致（整段攒完再发）。
+   */
+  onTextDelta?: (delta: string) => void;
   /** server.ts 注入的文字侧服务端工具（如 search_movies 走 TMDB），优先于注册表 executor 判定 */
   extraServerHandlers?: Record<string, ExtraServerToolHandler>;
   maxSteps?: number;
@@ -1156,6 +1164,68 @@ async function runAgentTaskInner(
   // 避免中间代理因长时间无字节把连接掐断成 5xx（前端显示"正在处理…"，不算一步）
   emit({ type: 'agent_step', step: 0, status: 'started', label: '正在处理…' });
 
+  // 守卫式流式转发门（2026-11-29 速度修复）：决策轮次的流式文本逐段过门再透传给前端，
+  // 让最终答复能边生成边显示，而不是整段攒完才出现。门规则（任一命中即本轮停发，
+  // 最终回复仍由收尾守卫整段交付，前端以 done 载荷为准替换）：
+  // 1) 出现工具标记/代码围栏（[[ 或 ```）→ 停发，避免文本协议标记漏到界面；
+  // 2) 出现无证据数值令牌（IPv4/epoch 不在已执行步骤真实输出里）→ 停发，防编造数字先漏；
+  // 3) 还没真执行成功任何一步就声称已完成 → 停发，防假完成话术先漏。
+  // 放行只到最后一个句界，并回退尾部半截数值串（防 IP 被分片放行）。
+  const makeRoundStreamGate = () => {
+    let buf = '';
+    let released = 0;
+    let blocked = !input.onTextDelta;
+    const evidenceText = () => steps.map((s) => s.resultSummary || '').join('\n');
+    const tryRelease = (flushAll: boolean) => {
+      if (blocked || !input.onTextDelta) return;
+      if (buf.includes('[[') || buf.includes('```')) {
+        blocked = true;
+        return;
+      }
+      if (findUnverifiedVpsTokens(buf, evidenceText()).length > 0) {
+        blocked = true;
+        return;
+      }
+      if (
+        !steps.some((s) => s.ok) &&
+        /(已放|已画好|已记住|已存好|已保存|已发送|已打开|已运行|已执行|已完成|已查到|搞定了|干完了|放好了|画好了)/.test(buf)
+      ) {
+        blocked = true;
+        return;
+      }
+      let end = buf.length;
+      if (!flushAll) {
+        const boundary = Math.max(
+          buf.lastIndexOf('。'),
+          buf.lastIndexOf('！'),
+          buf.lastIndexOf('？'),
+          buf.lastIndexOf('!'),
+          buf.lastIndexOf('?'),
+          buf.lastIndexOf('\n')
+        );
+        end = boundary >= 0 ? boundary + 1 : 0;
+        while (end > released && /[0-9.]/.test(buf[end - 1])) end -= 1;
+      }
+      if (end > released) {
+        const piece = buf.slice(released, end);
+        released = end;
+        try {
+          input.onTextDelta(piece);
+        } catch {}
+      }
+    };
+    return {
+      push(piece: string) {
+        if (!piece) return;
+        buf += piece;
+        tryRelease(false);
+      },
+      flush() {
+        tryRelease(true);
+      },
+    };
+  };
+
   for (let stepNo = startStepNo; stepNo < startStepNo + maxSteps; stepNo += 1) {
     if (taskSignal.aborted) {
       stoppedReason = input.signal?.aborted ? 'aborted' : 'deadline';
@@ -1175,6 +1245,7 @@ async function runAgentTaskInner(
     const activeToolSpecs = recoveryOn ? toUnifiedToolSpecs(activeToolDefs) : toolSpecs;
 
     let decision;
+    const roundGate = makeRoundStreamGate();
     try {
       decision = await decideNextStep({
         systemPrompt: input.systemPrompt,
@@ -1201,6 +1272,7 @@ async function runAgentTaskInner(
         maxTokens: input.maxTokens,
         hasPrivateMemoryContext: input.hasPrivateMemoryContext,
         signal: taskSignal,
+        onTextDelta: (piece: string) => roundGate.push(piece),
       });
     } catch (err: any) {
       if (input.signal?.aborted) {
@@ -1315,6 +1387,7 @@ async function runAgentTaskInner(
           verification: summarizeChecks(checks),
         };
       }
+      roundGate.flush();
       finalText = decision.text;
       stoppedReason = 'completed';
       break;
@@ -1440,6 +1513,7 @@ async function runAgentTaskInner(
     !input.signal?.aborted &&
     Date.now() - startedAt < deadlineMs + 15_000
   ) {
+    const closingGate = makeRoundStreamGate();
     try {
       const closing = await decideNextStep({
         systemPrompt: input.systemPrompt,
@@ -1461,9 +1535,11 @@ async function runAgentTaskInner(
         maxTokens: input.maxTokens,
         hasPrivateMemoryContext: input.hasPrivateMemoryContext,
         signal: taskSignal,
+        onTextDelta: (piece: string) => closingGate.push(piece),
       });
       totalTokens += closing.totalTokens;
       if (closing.success && closing.text.trim()) {
+        closingGate.flush();
         finalText = closing.text.trim();
       }
     } catch (err: any) {
