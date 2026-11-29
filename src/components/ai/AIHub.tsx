@@ -608,6 +608,36 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const liveEngineRef = useRef<'none' | 'gemini-live' | 'fallback'>('none');
   const liveSpeechRecRef = useRef<any>(null);
   const liveSpeechTimerRef = useRef<number | null>(null);
+  // 兜底语音沉默主动问候（第 3 批）：非 Live 通道同样补上——AI 说完后用户沉默
+  // 14–26 秒随机间隔主动聊一句，每轮 ≤2 次，用户一开口立刻取消，看视频时不触发。
+  const hubProactiveTimerRef = useRef<number | null>(null);
+  const hubProactiveCountRef = useRef(0);
+  const clearHubProactiveTimer = () => {
+    if (hubProactiveTimerRef.current) {
+      window.clearTimeout(hubProactiveTimerRef.current);
+      hubProactiveTimerRef.current = null;
+    }
+  };
+  const armHubProactiveTimer = () => {
+    clearHubProactiveTimer();
+    if (hubProactiveCountRef.current >= 2) return;
+    hubProactiveTimerRef.current = window.setTimeout(() => {
+      hubProactiveTimerRef.current = null;
+      if (!liveActiveRef.current || liveEngineRef.current !== 'fallback') return;
+      if (watchingVideoRef.current) return;
+      if (liveTurnBusyRef.current || isSpeakingRef.current) return;
+      hubProactiveCountRef.current += 1;
+      void handleSendRef
+        .current(
+          isZh
+            ? '[系统提示（不要念出来）：用户有一会儿没说话了。请自然地主动聊一句，或者轻轻问一句他在干什么、想什么；一两句就好。只输出你要说的话本身。]'
+            : '[System note (do not read aloud): The user has been quiet for a while. Naturally start a short chat or gently ask what they are up to — one or two sentences. Output only what you would say.]',
+          undefined,
+          { forceSpeak: true, proactive: true }
+        )
+        .then(() => armHubProactiveTimer());
+    }, 14000 + Math.floor(Math.random() * 12000));
+  };
   const liveSpeechBufferRef = useRef('');
   const liveRecorderStopRef = useRef<(() => void) | null>(null);
   const liveInputMsgIdRef = useRef<string | null>(null);
@@ -1263,7 +1293,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const handleSend = async (
     overrideText?: string,
     overrideMode?: AiCapabilityMode,
-    options?: { forceSpeak?: boolean; displayText?: string }
+    // proactive（第 3 批）：兜底语音沉默主动问候——系统指令只发给模型，不冒充用户气泡
+    options?: { forceSpeak?: boolean; displayText?: string; proactive?: boolean }
   ): Promise<string> => {
     const textToSend = (overrideText ?? promptInput).trim();
     const imagesToSend = overrideText ? [] : attachedImages;
@@ -1387,7 +1418,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     }
 
     const priorMessages = messages.slice(-16);
-    setMessages((prev) => [...prev, userMsg]);
+    if (!options?.proactive) {
+      setMessages((prev) => [...prev, userMsg]);
+    }
     setIsLoading(true);
     let activeStreamId: string | null = null;
     const abortCtrl = new AbortController();
@@ -1767,6 +1800,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       window.clearTimeout(liveSpeechTimerRef.current);
       liveSpeechTimerRef.current = null;
     }
+    clearHubProactiveTimer();
+    hubProactiveCountRef.current = 0;
     if (liveCheckIdleTimerRef.current) {
       window.clearInterval(liveCheckIdleTimerRef.current);
       liveCheckIdleTimerRef.current = null;
@@ -1850,6 +1885,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setLivePhase('listening');
     livePhaseRef.current = 'listening';
     setLiveStatusNote(isZh ? '实时语音已开启 · 直接说话即可' : 'Live voice ready — speak naturally');
+    // 开语音后一直没说话：14–26 秒随机主动问候（第 3 批）
+    armHubProactiveTimer();
     let stopped = false;
     liveRecorderStopRef.current = () => {
       stopped = true;
@@ -1888,7 +1925,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             for (let i = 0; i < buf.length; i++) sum += Math.abs(buf[i] - 128);
             const level = sum / buf.length;
             setLiveEnergy((prev) => ({ ...prev, input: Math.min(1, level / 24) }));
-            if (level > 6) { spoke = true; silentMs = 0; } else if (spoke) silentMs += 120;
+            if (level > 6) {
+              // 用户开口了：取消待触发的主动问候，计数清零（第 3 批）
+              if (!spoke) {
+                clearHubProactiveTimer();
+                hubProactiveCountRef.current = 0;
+              }
+              spoke = true;
+              silentMs = 0;
+            } else if (spoke) silentMs += 120;
             // 2026-11-28 插话审查：兜底录音路径原 1.1 秒静默就截断发送，用户停顿想词会被抢话；拉长到 2 秒
             if ((spoke && silentMs >= 2000) || elapsed >= 28000 || stopped || !liveActiveRef.current) {
               window.clearInterval(timer);
@@ -1926,6 +1971,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       if (liveActiveRef.current && !stopped) {
         setLivePhase('listening');
         livePhaseRef.current = 'listening';
+        // 说完后排沉默主动问候（14–26 秒随机，用户开口即取消）
+        armHubProactiveTimer();
       }
     }
     try { stream.getTracks().forEach((t) => t.stop()); } catch {}
@@ -1942,6 +1989,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setLivePhase('listening');
     livePhaseRef.current = 'listening';
     setLiveStatusNote(isZh ? '实时语音对话中 · 说完自动回复' : 'Live voice active — speak naturally');
+    // 开语音后一直没说话：14–26 秒随机主动问候（第 3 批）
+    armHubProactiveTimer();
 
     const launch = () => {
       if (!liveActiveRef.current) return;
@@ -1969,6 +2018,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }
           const heard = (finalText || interimText).trim();
           if (!heard) return;
+          // 用户开口了：取消待触发的主动问候，计数清零（第 3 批）
+          clearHubProactiveTimer();
+          hubProactiveCountRef.current = 0;
           liveSpeechBufferRef.current = finalText.trim() || heard;
           if (liveSpeechTimerRef.current) window.clearTimeout(liveSpeechTimerRef.current);
           liveSpeechTimerRef.current = window.setTimeout(async () => {
@@ -1987,6 +2039,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               if (liveActiveRef.current) {
                 setLivePhase('listening');
                 livePhaseRef.current = 'listening';
+                // 说完后排沉默主动问候（14–26 秒随机，用户开口即取消）
+                armHubProactiveTimer();
               }
             }
           }, 1250);
@@ -2106,6 +2160,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           setLivePhase('listening');
           livePhaseRef.current = 'listening';
           setLiveStatusNote('');
+        }
+        return;
+      }
+
+      if (msg.type === 'proactive_line' && typeof msg.text === 'string' && msg.text.trim()) {
+        // 兜底通道沉默主动问候（第 3 批）：服务端生成的主动话，进聊天框；
+        // 兜底语音进行中则出声念出来（Live 通道不会收到这条）
+        const line = stripAiTags(msg.text, false).trim() || msg.text.trim();
+        const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setMessages((prev) => [
+          ...prev,
+          { id: `ai_proactive_${Date.now()}`, role: 'assistant', content: line, model: 'ONE AI', timestamp: nowTime },
+        ]);
+        if (liveActiveRef.current && liveEngineRef.current === 'fallback') {
+          void speakText(line);
         }
         return;
       }
@@ -2942,20 +3011,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 }
                 className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
               >
-                {/* Muse 风格面对面实时活体头像舞台：语音通话自动放大并带柔和声控呼吸光环 */}
+                {/* 头像框静止定版（第 3 批）：去掉随电平呼吸缩放的光环与语音开启时
+                    108→152 的尺寸跳变——框安静不动，动的是角色本身（眨眼/口型/头部小动作）。 */}
                 <div
-                  className="relative overflow-hidden rounded-full bg-white transition-all duration-300"
+                  className="relative overflow-hidden rounded-full bg-white"
                   style={{
-                    boxShadow: liveVoiceActive
-                      ? isSpeaking || livePhase === 'speaking'
-                        ? `0 0 0 ${Math.round(4 + liveEnergy.output * 12)}px rgba(14, 165, 233, ${(0.14 + liveEnergy.output * 0.22).toFixed(2)}), 0 12px 32px rgba(14, 165, 233, 0.22)`
-                        : `0 0 0 ${Math.round(4 + liveEnergy.input * 10)}px rgba(16, 185, 129, ${(0.12 + liveEnergy.input * 0.20).toFixed(2)}), 0 10px 28px rgba(15, 23, 42, 0.12)`
-                      : '0 6px 20px rgba(15,23,42,0.08), inset 0 0 0 1px rgba(15,23,42,0.06)',
+                    boxShadow: '0 6px 20px rgba(15,23,42,0.08), inset 0 0 0 1px rgba(15,23,42,0.06)',
                   }}
                 >
                   <CompanionAvatar
                     edition={hubCompanionEdition}
-                    size={liveVoiceActive ? 152 : 108}
+                    size={152}
                     srcOverride={hubEffectiveAvatarSrc}
                     outfitKey={hubEffectiveOutfitKey}
                     activity={hubEffectiveActivity}

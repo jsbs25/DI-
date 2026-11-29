@@ -362,6 +362,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   useEffect(() => { tutorSpeedRef.current = tutorSpeed; }, [tutorSpeed]);
   const tutorAccentRef = useRef<string>(tutorAccent);
   useEffect(() => { tutorAccentRef.current = tutorAccent; }, [tutorAccent]);
+  // 等待时长按熟练度分级（第 3 批）：兜底识别静默判定用 ref 读最新水平
+  const levelRef = useRef<TutorLevel>(level);
+  useEffect(() => { levelRef.current = level; }, [level]);
   // 切换语言时，发音变体跟随该语言上次保存的选择
   useEffect(() => {
     setTutorAccent(loadTutorAccent(targetLangCode));
@@ -525,6 +528,28 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     },
     [targetLangCode]
   );
+
+  // 口音/语速中途切换真生效（第 3 批）：实时会话进行中改发音变体或语速时，
+  // 重新 init 让服务端用新口音/语速重连 Gemini Live（与换声同一套做法）；
+  // 兜底预测通道则靠每轮 tutor_speculate/commit 带的新值即时生效。
+  const resendTutorInitIfLive = (accent: string, speed: TutorSpeed) => {
+    const liveWs = wsRef.current;
+    if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {
+      try {
+        liveWs.send(JSON.stringify({
+          type: 'init',
+          sessionMode: 'world-tutor',
+          tutorLang: langPreset.code,
+          voiceName: tutorVoiceRef.current,
+          tutorScenario: scenario.labelZh,
+          tutorLevel: level,
+          tutorAccent: accent,
+          tutorSpeed: speed,
+          lang: langPreset.code,
+        }));
+      } catch {}
+    }
+  };
 
   const resetEarlyCoachState = useCallback(() => {
     if (earlyCoachTimerRef.current) {
@@ -1396,6 +1421,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 level,
                 history: recentHistory,
                 voiceName: tutorVoiceRef.current,
+                // 第 3 批：口音/语速进预测通道（提示词+TTS locale）
+                tutorAccent: tutorAccentRef.current,
+                tutorSpeed: tutorSpeedRef.current,
               })
             );
           } catch {}
@@ -1471,6 +1499,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               history: recentHistory,
               previousSuggestions,
               voiceName: tutorVoiceRef.current,
+              tutorAccent: tutorAccentRef.current,
+              tutorSpeed: tutorSpeedRef.current,
             })
           );
           return;
@@ -1586,10 +1616,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       if (fallbackSilenceTimerRef.current) {
         window.clearTimeout(fallbackSilenceTimerRef.current);
       }
+      // 等待时长按熟练度分级（第 3 批，此前写死 1200ms）：初学者想词慢等 2 秒，
+      // 中级 1.4 秒，高级 0.9 秒跟上节奏——与服务端 Live 路径 silenceDurationMs 同口径
+      const silenceMs =
+        levelRef.current === 'beginner' ? 2000 : levelRef.current === 'advanced' ? 900 : 1400;
       fallbackSilenceTimerRef.current = window.setTimeout(() => {
         fallbackSilenceTimerRef.current = null;
         finishFallbackUtteranceRef.current();
-      }, 1200);
+      }, silenceMs);
     };
 
     rec.onresult = (event: any) => {
@@ -1605,7 +1639,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       const combined = (finalTranscript + interim).trim();
       fallbackTranscriptRef.current = combined;
       setLiveUserDraft(combined);
-      // 每次有新识别结果就重置静默计时：停顿满 1.2 秒才提交
+      // 每次有新识别结果就重置静默计时：停顿满分级等待时长（初学 2s/中级 1.4s/高级 0.9s）才提交
       if (combined) armSilenceTimer();
       // PREDICTIVE PRE-GENERATION: Start preparing the AI friend's opening response & 24kHz PCM voice
       // WHILE the learner is still finishing their sentence!
@@ -2363,7 +2397,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                       <button
                         key={v.locale}
                         type="button"
-                        onClick={() => { setTutorAccent(v.locale); saveTutorAccent(targetLangCode, v.locale); }}
+                        onClick={() => { setTutorAccent(v.locale); saveTutorAccent(targetLangCode, v.locale); tutorAccentRef.current = v.locale; resendTutorInitIfLive(v.locale, tutorSpeedRef.current); }}
                         className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
                           active
                             ? 'border-sky-500 bg-sky-500/10 text-[color:var(--color-one-text)]'
@@ -2388,7 +2422,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                       <button
                         key={sp.id}
                         type="button"
-                        onClick={() => { setTutorSpeed(sp.id); saveTutorSpeed(sp.id); }}
+                        onClick={() => { setTutorSpeed(sp.id); saveTutorSpeed(sp.id); tutorSpeedRef.current = sp.id; resendTutorInitIfLive(tutorAccentRef.current, sp.id); }}
                         className={`rounded-lg border px-2.5 py-2 text-center text-xs font-medium transition cursor-pointer ${
                           active
                             ? 'border-sky-500 bg-sky-500/10 text-[color:var(--color-one-text)]'

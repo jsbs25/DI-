@@ -593,6 +593,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     done: boolean;
   }>(null);
   const researchingTimerRef = useRef<number | null>(null);
+  // 兜底语音沉默主动问候（第 3 批）：非 Live 通道同样补上——AI 说完后用户沉默
+  // 14–26 秒随机间隔主动聊一句，每轮 ≤2 次，用户一开口立刻取消，看视频时不触发。
+  const fallbackProactiveTimerRef = useRef<number | null>(null);
+  const fallbackProactiveCountRef = useRef(0);
+  const clearFallbackProactiveTimer = () => {
+    if (fallbackProactiveTimerRef.current) {
+      window.clearTimeout(fallbackProactiveTimerRef.current);
+      fallbackProactiveTimerRef.current = null;
+    }
+  };
   const cheerIdxRef = useRef(0);
   const [showVoiceMenu, setShowVoiceMenu] = useState(false);
   const [mutedOutput, setMutedOutput] = useState(false);
@@ -707,6 +717,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const voiceNameRef = useRef(voiceName);
   voiceNameRef.current = voiceName;
+  // 双招呼去重（第 3 批）：服务端 Live 已出声（招呼）后，本地兜底招呼不再重复出声
+  const serverSpokeRef = useRef(false);
   const currentOutputTurnIdRef = useRef<string | null>(null);
   const currentInputTurnIdRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -723,6 +735,23 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const isMusicPlaying = Boolean(player?.state.isPlaying);
   isMusicPlayingRef.current = isMusicPlaying;
   const isOnVenus = currentTab === 'venus';
+  // 真查资料/干活类工具（第 3 批）：看电脑形态只由这些工具的真执行事件驱动，
+  // 不再靠关键词正则猜测；工具执行完立刻转回面对用户。
+  const RESEARCH_TOOLS = new Set([
+    'web_research',
+    'lookup_live_knowledge',
+    'open_browser',
+    'browser_and_search',
+    'control_browser',
+    'vps_browser_act',
+    'vps_run_command',
+    'github_read',
+    'github_write',
+    'search_library',
+    'read_library_section',
+    'get_weather',
+    'search_movies',
+  ]);
   // 朝向定版：只有真查资料（isResearching）才看电脑；听歌时跳舞；
   // 其余时候（包括在书库/语言页陪学）都面对用户，不许一直盯着电脑。
   const companionBehavior: 'normal' | 'studying' | 'dancing' = isResearching
@@ -1104,6 +1133,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     voiceActiveRef.current = false;
     autoSpeakTextRef.current = false;
     setVoiceActive(false);
+    clearFallbackProactiveTimer();
+    fallbackProactiveCountRef.current = 0;
     try { recorderLoopRef.current?.stop(); } catch {}
     recorderLoopRef.current = null;
     if (reconnectTimerRef.current) {
@@ -1290,25 +1321,22 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   );
 
   // Fallback text/action turn via /api/ai/companion-turn
+  // opts.proactive（第 3 批）：兜底语音沉默主动问候——系统指令只发给模型，不冒充用户气泡
   const runCompanionTurnApi = useCallback(
-    async (userPrompt: string, speakOut: boolean) => {
+    async (userPrompt: string, speakOut: boolean, opts?: { proactive?: boolean }) => {
       const clean = userPrompt.trim();
       if (!clean) return;
 
       stopAllOutputImmediately(true);
       setIsSendingText(true);
       setPhase('thinking');
-      appendEntry('user', clean);
-      // 文字聊天要查资料时，打开小浏览器框显示过程
-      if (/(查一下|查一查|搜一下|搜索|上网|浏览器|最新|新闻|帮我找|找一下|https?:\/\/)/.test(clean)) {
-        setIsResearching(true);
-        setWorkPanel({
-          query: clean.slice(0, 80),
-          steps: [isZh ? `正在搜索「${clean.slice(0, 40)}」…` : `Searching "${clean.slice(0, 40)}"…`],
-          results: [],
-          done: false,
-        });
+      if (!opts?.proactive) {
+        appendEntry('user', clean);
       }
+      // 看电脑形态改真工具事件驱动（第 3 批）：此前靠关键词正则猜「要查资料」就
+      // 提前摆出看电脑姿势（误切风险），现删除——只有真工具执行（tool_call/
+      // tool_activity/响应里的 researchSources 与研究类 toolCalls）才看电脑，
+      // 干完立刻转回面对用户。
 
       const recentHistory = transcript
         .filter((t) => t.role === 'user' || t.role === 'assistant')
@@ -1354,11 +1382,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           instant.reply = fb.summary;
           setEmotion('calm');
         } else if (instant.type === 'browser_search') {
+          // 真工具执行期间看电脑，执行完转回（第 3 批）
+          setIsResearching(true);
           await executeGeminiToolCall(
             'browser_and_search',
             { mode: 'browser_url_or_search', query: instant.query },
             controlHandlersRef.current
           );
+          setIsResearching(false);
           setEmotion('curious');
         } else if (instant.type === 'fly_to') {
           await executeGeminiToolCall(
@@ -1427,6 +1458,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
         const actionSummaries: string[] = [];
         if (Array.isArray(data.toolCalls)) {
+          // 真工具事件驱动看电脑（第 3 批）：响应里真有研究类工具在执行才看电脑，
+          // 执行完立刻转回面对用户（finally 里也会兜底清掉）
+          if (data.toolCalls.some((tc: any) => RESEARCH_TOOLS.has(String(tc?.name || '')))) {
+            setIsResearching(true);
+          }
           for (const tc of data.toolCalls) {
             if (tc.name === 'control_music_player') {
               const act = String(tc.args?.action || '');
@@ -1447,6 +1483,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             }
           }
         }
+
+        // 工具执行完立刻转回面对用户（第 3 批）
+        setIsResearching(false);
 
         const cleanedDataReply = typeof data.reply === 'string' ? stripCompanionMarkup(data.reply) : '';
         let finalReply =
@@ -1620,6 +1659,27 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     [appendEntry, getPageContext, isZh, lang, speakFallbackReply, stopAllOutputImmediately, transcript]
   );
 
+  // 兜底语音沉默主动问候（第 3 批）：AI 说完后用户沉默 14–26 秒随机间隔主动聊一句，
+  // 每轮 ≤2 次，用户一开口立刻取消（各兜底回路在识别到用户说话时清掉），看视频时不触发。
+  const armFallbackProactiveTimer = () => {
+    clearFallbackProactiveTimer();
+    if (fallbackProactiveCountRef.current >= 2) return;
+    fallbackProactiveTimerRef.current = window.setTimeout(() => {
+      fallbackProactiveTimerRef.current = null;
+      if (!voiceActiveRef.current) return;
+      if (watchingVideoRef.current) return;
+      if (phaseRef.current === 'speaking' || phaseRef.current === 'thinking') return;
+      fallbackProactiveCountRef.current += 1;
+      void runCompanionTurnApi(
+        isZh
+          ? '[系统提示（不要念出来）：用户有一会儿没说话了。请自然地主动聊一句，或者轻轻问一句他在干什么、想什么；一两句就好。只输出你要说的话本身。]'
+          : '[System note (do not read aloud): The user has been quiet for a while. Naturally start a short chat or gently ask what they are up to — one or two sentences. Output only what you would say.]',
+        true,
+        { proactive: true }
+      ).then(() => armFallbackProactiveTimer());
+    }, 14000 + Math.floor(Math.random() * 12000));
+  };
+
   // Fallback Web SpeechRecognition loop when Gemini Live WS is unavailable
   // 录音兜底实时对话：浏览器没有听写时，用 MediaRecorder 录一句、发服务器转文字、AI 回复并出声，然后继续听
   const recorderLoopRef = useRef<{ stop: () => void } | null>(null);
@@ -1639,6 +1699,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     setPhase('listening');
     setEmotion('happy');
     setEmotionReason(isZh ? '我在听呢，你说吧' : 'Listening — go ahead');
+    // 开语音后一直没说话：14–26 秒随机主动问候（第 3 批）
+    armFallbackProactiveTimer();
     let stopped = false;
     recorderLoopRef.current = {
       stop: () => {
@@ -1670,7 +1732,15 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             let sum = 0;
             for (let i = 0; i < buf.length; i++) sum += Math.abs(buf[i] - 128);
             const level = sum / buf.length;
-            if (level > 6) { spoke = true; silentMs = 0; } else if (spoke) silentMs += 120;
+            if (level > 6) {
+              // 用户开口了：取消待触发的主动问候，计数清零（第 3 批）
+              if (!spoke) {
+                clearFallbackProactiveTimer();
+                fallbackProactiveCountRef.current = 0;
+              }
+              spoke = true;
+              silentMs = 0;
+            } else if (spoke) silentMs += 120;
             // 2026-11-28 插话审查：兜底录音路径原 1.1 秒静默就截断发送，用户停顿想词会被抢话；拉长到 2 秒
             if ((spoke && silentMs >= 2000) || elapsed >= 30000 || stopped || !voiceActiveRef.current) {
               window.clearInterval(timer);
@@ -1704,7 +1774,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           }
         }
       } catch {}
-      if (voiceActiveRef.current && !stopped) setPhase('listening');
+      if (voiceActiveRef.current && !stopped) {
+        setPhase('listening');
+        // 说完后排沉默主动问候（14–26 秒随机，用户开口即取消）
+        armFallbackProactiveTimer();
+      }
     }
     try { stream.getTracks().forEach((t) => t.stop()); } catch {}
   }, [isZh, lang, runCompanionTurnApi, appendEntry]);
@@ -1721,6 +1795,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
     setEmotion('happy');
     setEmotionReason(isZh ? 'One. 情绪伴侣在线 · 随时对话' : 'Emotional Companion Online');
+    // 开语音后一直没说话：14–26 秒随机主动问候（第 3 批）
+    armFallbackProactiveTimer();
 
     const launch = () => {
       if (!voiceActiveRef.current) return;
@@ -1760,6 +1836,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             return;
           }
 
+          // 用户开口了：取消待触发的主动问候，计数清零（第 3 批）
+          if (heard) {
+            clearFallbackProactiveTimer();
+            fallbackProactiveCountRef.current = 0;
+          }
+
           // 只做情绪感知（界面表情），绝不在用户说话途中出声打断
           if (heard) {
             const distress = detectUserDistress(heard);
@@ -1783,7 +1865,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               speechSubmitTimerRef.current = null;
               if (text && voiceActiveRef.current && phaseRef.current !== 'speaking') {
                 distressHoldRef.current = 0;
-                void runCompanionTurnApi(text, true);
+                // 说完后排沉默主动问候（14–26 秒随机，用户开口即取消）
+                void runCompanionTurnApi(text, true).then(() => armFallbackProactiveTimer());
               }
             }, 1600);
           }
@@ -1875,9 +1958,18 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     setVoiceActive(true);
     setHudOpen(true);
     setPhase('connecting');
-    // 点头像立刻有回应：先出声打招呼，避免用户以为没反应
+    serverSpokeRef.current = false;
+    // 点头像立刻有回应：连接慢时先本地出声打招呼，避免用户以为没反应。
+    // 双招呼去重（第 3 批）：服务端已出声招呼过就不再本地招呼；
+    // 本地招呼后上报 clientGreeted，服务端接通后也不再重复招呼。
     window.setTimeout(() => {
-      if (voiceActiveRef.current && phaseRef.current === 'connecting') {
+      if (voiceActiveRef.current && phaseRef.current === 'connecting' && !serverSpokeRef.current) {
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ type: 'context', clientGreeted: true }));
+          } catch {}
+        }
         void speakFallbackReply(isZh ? '我在呢，你说吧。' : "I'm here, go ahead.", 'happy');
       }
     }, 2500);
@@ -1974,6 +2066,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
 
       if (msg.type === 'audio' && typeof msg.data === 'string') {
+        // 服务端已出声：本地兜底招呼不再重复（双招呼去重）
+        serverSpokeRef.current = true;
         if (Date.now() < bargeInAudioGuardUntilRef.current) return;
         pauseMusicForVoice(false);
         if (!mutedOutputRef.current) {
@@ -2042,6 +2136,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
 
       if (msg.type === 'output_transcript' && typeof msg.text === 'string') {
+        // 服务端已出声：本地兜底招呼不再重复（双招呼去重）
+        serverSpokeRef.current = true;
         const piece = stripCompanionMarkup(msg.text);
         if (!piece.trim()) return;
         // 自动跟随 AI 自己说话的情绪微调微表情
@@ -2126,6 +2222,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         return;
       }
 
+      if (msg.type === 'proactive_line' && typeof msg.text === 'string' && msg.text.trim()) {
+        // 兜底通道沉默主动问候（第 3 批）：服务端生成的主动话，进记录；
+        // 语音会话进行中出声念出来（speakFallbackReply 自带回声抑制）
+        const line = stripCompanionMarkup(msg.text).trim() || msg.text.trim();
+        appendEntry('assistant', line, { emotion: 'happy' });
+        if (voiceActiveRef.current) {
+          void speakFallbackReply(line, 'happy');
+        }
+        return;
+      }
+
       if (msg.type === 'emotion' && typeof msg.emotion === 'string') {
         const nextEmotion = (EMOTION_META[msg.emotion as CompanionEmotion]
           ? msg.emotion
@@ -2153,7 +2260,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
 
       if (msg.type === 'tool_activity' && msg.activity === 'web_research') {
-        // 查资料时伴侣拿电脑打字（studying 动作）；done 或超时自动恢复
+        // 查资料时伴侣拿电脑打字（studying 动作）；真工具事件驱动（第 3 批）：
+        // start 进看电脑、step 续命、done 立刻转回面对用户，不再 7.5 秒硬退出；
+        // 90 秒仅作防卡死兜底（done 丢失时不至于一直盯着电脑）。
         // 同时在聊天里打开一个小浏览器框，把查资料的过程一步步显示出来
         if (msg.status === 'start') {
           setIsResearching(true);
@@ -2165,8 +2274,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             done: false,
           });
           if (researchingTimerRef.current) window.clearTimeout(researchingTimerRef.current);
-          researchingTimerRef.current = window.setTimeout(() => setIsResearching(false), 7500);
+          researchingTimerRef.current = window.setTimeout(() => setIsResearching(false), 90000);
         } else if (msg.status === 'step') {
+          // 真进度事件续命：还在干活就继续看电脑，防卡死兜底重新计时
+          setIsResearching(true);
+          if (researchingTimerRef.current) window.clearTimeout(researchingTimerRef.current);
+          researchingTimerRef.current = window.setTimeout(() => setIsResearching(false), 90000);
           setWorkPanel((prev) => {
             const base = prev || { query: '', steps: [], results: [], done: false };
             const steps = [...base.steps];
@@ -2195,6 +2308,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
       if (msg.type === 'tool_call' && Array.isArray(msg.calls)) {
         setPhase('thinking');
+        // 真工具事件驱动看电脑（第 3 批）：本轮真有研究类工具在执行才看电脑，
+        // 全部执行完立刻转回面对用户
+        if (msg.calls.some((c: any) => RESEARCH_TOOLS.has(String(c?.name || '')))) {
+          setIsResearching(true);
+        }
         const responses: Array<{ id?: string; name: string; response: Record<string, unknown> }> = [];
         for (const call of msg.calls) {
           if (call.name === 'respond_to_partner_share') {
@@ -2233,6 +2351,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             response,
           });
         }
+        // 工具执行完立刻转回面对用户（第 3 批）
+        setIsResearching(false);
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'tool_response', responses }));
         }
@@ -2240,6 +2360,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       }
 
       if (msg.type === 'turn_complete') {
+        // 本轮结束：看电脑形态收尾，立刻转回面对用户（第 3 批）
+        setIsResearching(false);
+        if (researchingTimerRef.current) {
+          window.clearTimeout(researchingTimerRef.current);
+          researchingTimerRef.current = null;
+        }
         // If we are still inside an echo-suppression window, discard any half-captured "user" transcript (likely AI echo).
         if (Date.now() < suppressUserSpeechUntilRef.current) {
           if (currentInputTurnIdRef.current) {
@@ -3564,21 +3690,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                           void startLiveVoiceSession();
                         }
                       }}
-                      className="rounded-full transition-shadow duration-300 cursor-pointer"
-                      style={
-                        voiceActive
-                          ? {
-                              boxShadow:
-                                phase === 'speaking'
-                                  ? `0 0 0 ${Math.round(5 + energySnapshot.output * 14)}px rgba(14, 165, 233, ${(0.18 + energySnapshot.output * 0.24).toFixed(2)}), 0 14px 36px rgba(14, 165, 233, 0.28)`
-                                  : `0 0 0 ${Math.round(4 + energySnapshot.input * 12)}px rgba(16, 185, 129, ${(0.14 + energySnapshot.input * 0.22).toFixed(2)}), 0 12px 30px rgba(15, 23, 42, 0.16)`,
-                            }
-                          : undefined
-                      }
+                      className="rounded-full cursor-pointer"
+                      style={{
+                        // 头像框静止定版（第 3 批）：去掉随电平呼吸缩放的光环，
+                        // 框安静不动，动的是角色本身（眨眼/口型/头部小动作）
+                        boxShadow: '0 6px 20px rgba(15,23,42,0.08), inset 0 0 0 1px rgba(15,23,42,0.06)',
+                      }}
                       aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                       title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                     >
-                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={voiceActive ? 200 : 112} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching && phase !== 'speaking' && !cheerSpeaking} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} teethRig={HOLOGRAPHIC_3D_TEETH_RIG} livePortrait />
+                      {/* 头像框静止定版（第 3 批）：去掉语音开启时 112→200 的尺寸跳变，固定尺寸 */}
+                      <CompanionAvatar edition={companionEdition ?? resolveConsistentCompanionEdition(props.memberNumber, props.isBoss)} size={152} phase={cheerSpeaking ? 'speaking' : phase} activity={effectiveActivity} behavior={companionBehavior} working={isResearching && phase !== 'speaking' && !cheerSpeaking} mouthLevel={voiceActive ? energySnapshot.output : undefined} mouthLevelSource={() => Math.max(audioClientRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())} visemeSource={visemeSourceRef.current} lipSyncSource={lipSyncSourceRef.current} inputLevelSource={() => audioClientRef.current?.getEnergies().input ?? 0} prosodyEmotionSource={() => audioClientRef.current?.getDetectedUserProsody() ?? null} emotion={emotion} emotionIntensity={emotionIntensity} teethRig={HOLOGRAPHIC_3D_TEETH_RIG} livePortrait />
                     </button>
                 ) : (
                   <button
