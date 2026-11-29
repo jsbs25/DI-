@@ -81,6 +81,7 @@ import { guardUnbackedClaimsInDirectReply } from './server/ai/resultVerifier.ts'
 import { isTextToolsEnabled } from './server/ai/reasoningEngine.ts';
 import { isPlainConversationalTurn } from './server/ai/plainChatFastLane.ts';
 import { buildPersonaStatePromptSection } from './server/ai/personaState.ts';
+import { buildResultBlocks } from './server/ai/resultBlocks.ts';
 import {
   buildTaskStateSummary,
   getAgentTask,
@@ -2861,8 +2862,6 @@ const ALLOWED_ATTACHMENT_TYPES = new Map<string, { kind: 'image' | 'file' | 'aud
   ['application/zip', { kind: 'file', exts: ['.zip'] }],
   ['application/msword', { kind: 'file', exts: ['.doc'] }],
   ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', { kind: 'file', exts: ['.docx'] }],
-  // 智能书库传书走同一上传通道（第 4 批）：EPUB 是 zip 容器，sniffMime 识别为 zip 时按扩展名放行
-  ['application/epub+zip', { kind: 'file', exts: ['.epub'] }],
 ]);
 const BLOCKED_EXTS = new Set(['.html', '.htm', '.svg', '.xml', '.js', '.mjs', '.cjs', '.sh', '.bat', '.cmd', '.ps1', '.exe', '.msi', '.apk', '.php', '.jsp', '.asp', '.aspx']);
 
@@ -2944,47 +2943,6 @@ function canReadAttachmentMeta(userId: string, meta: any): boolean {
     return !!(conv && store.canAccessConversation(userId, conv));
   }
   return meta?.ownerId === userId;
-}
-
-/**
- * 智能书库 fileRef → 服务端文件路径（第 4 批注入，审查 #10：此前未注入恒 501）。
- * 安全口径（只允许用户自己的文件区，防目录穿越与越权）：
- * - att_ 附件 id：经 findAttachmentMeta 定位 + canReadAttachmentMeta 校验归属
- *   （本人上传或可访问会话内的附件），且解析后路径必须落在该附件 owner 目录内；
- * - 纯文件名（无路径分隔符）：只在 UPLOAD_DIR/<userId>/ 内找同名或
- *   `${attId}_${name}` 形式的落盘文件（兼容旧 failed 文档 file_ref 存文件名的重跑）；
- * - 其余形状（绝对路径、含 ../、他人目录）一律返回 null。
- */
-function resolveLibraryFilePath(fileRef: string, userId?: string): string | null {
-  const ref = String(fileRef || '').trim();
-  const uid = String(userId || '').trim();
-  if (!ref || !uid || !/^[a-zA-Z0-9_-]{1,120}$/.test(uid)) return null;
-  try {
-    if (ATT_ID_RE.test(ref)) {
-      const found = findAttachmentMeta(ref);
-      if (!found || !canReadAttachmentMeta(uid, found.meta)) return null;
-      const resolved = path.resolve(String(found.meta.path || ''));
-      const ownerDir = path.resolve(UPLOAD_DIR, found.owner);
-      if (!resolved.startsWith(ownerDir + path.sep)) return null;
-      return fs.existsSync(resolved) ? resolved : null;
-    }
-    if (ref.includes('/') || ref.includes('\\') || ref.includes('..') || ref.includes('\0')) return null;
-    const userDir = path.resolve(UPLOAD_DIR, uid);
-    const direct = path.resolve(userDir, ref);
-    if (direct.startsWith(userDir + path.sep) && fs.existsSync(direct) && fs.statSync(direct).isFile()) {
-      return direct;
-    }
-    // 旧重跑兼容：file_ref 存的是原始文件名，落盘名是 `${attId}_${safeName}`
-    const entries = fs.readdirSync(userDir, { withFileTypes: true });
-    const hit = entries.find(
-      (e) => e.isFile() && (e.name === ref || e.name.endsWith(`_${ref}`)) && !e.name.endsWith('.json')
-    );
-    if (!hit) return null;
-    const resolved = path.resolve(userDir, hit.name);
-    return resolved.startsWith(userDir + path.sep) ? resolved : null;
-  } catch {
-    return null;
-  }
 }
 
 function persistAttachment(user: any, name: string, mimeType: string, buf: Buffer, conversationId?: string) {
@@ -6067,6 +6025,12 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         recalledMemories: ctx.recalledMemories.map((m) => ({ id: m.id, category: m.category, summary: m.summary })),
         researchSources: agentResult.researchSources,
         movieResults: agentResult.movieResults,
+        // ONE NEXT §6.4：结构化结果块（真实产物派生，前端安全组件渲染，旧客户端忽略）
+        blocks: buildResultBlocks({
+          researchSources: agentResult.researchSources,
+          movieResults: agentResult.movieResults,
+          createdFile: agentResult.createdFile,
+        }),
         workspaceAction: agentWorkspaceAction,
         savedMemories,
         agentSteps: agentResult.steps.map((s) => ({ step: s.step, tool: s.tool, ok: s.ok })),
@@ -11378,12 +11342,7 @@ async function startServer() {
   // 必须在 vite 中间件/SPA fallback 之前注册，否则会被开发中间件先拦截。
   let libraryIntelHandles: Awaited<ReturnType<typeof mountLibraryIntel>> | undefined;
   try {
-    libraryIntelHandles = await mountLibraryIntel(app, {
-      getSessionUser,
-      verifyMutationOrigin,
-      // 第 4 批：fileRef 文件上传打通（此前未注入恒 501）；解析器只认用户自己的文件区
-      resolveFilePath: resolveLibraryFilePath,
-    });
+    libraryIntelHandles = await mountLibraryIntel(app, { getSessionUser, verifyMutationOrigin });
   } catch (err) {
     console.warn('[ONE Library Intelligence] 挂载失败（不影响主服务）:', err);
   }

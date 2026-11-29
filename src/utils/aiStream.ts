@@ -20,6 +20,12 @@ export interface AIWorkspaceAction {
   };
 }
 
+/** ONE NEXT §6.4 结构化结果块（服务端真实产物派生，旧服务端不返回） */
+export type AIResultBlock =
+  | { type: 'search-results'; items: Array<{ title: string; url: string; snippet?: string }> }
+  | { type: 'info-cards'; items: Array<{ id: number; mediaType: 'movie' | 'tv'; title: string; year: string; posterUrl: string | null; rating: number }> }
+  | { type: 'file'; name: string; downloadUrl: string; size?: number };
+
 export interface AIStreamResult {
   reply?: string;
   tokens?: number;
@@ -31,6 +37,8 @@ export interface AIStreamResult {
   workspaceAction?: AIWorkspaceAction;
   savedMemories?: Array<{ action: string; summary: string }>;
   movieResults?: import('../types/index.ts').MovieCardItem[];
+  /** ONE NEXT §6.4 结构化结果块 */
+  blocks?: AIResultBlock[];
   /** 里程碑② 自主执行引擎：已执行步骤摘要与待客户端执行的动作（旧服务端不返回，全部可选） */
   agentSteps?: Array<{ step: number; tool: string; ok: boolean }>;
   clientToolCalls?: Array<{ name: string; args: Record<string, unknown> }>;

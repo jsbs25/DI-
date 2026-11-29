@@ -36,6 +36,8 @@ import {
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
 import { TaskTimeline, TaskTimelineCollapsible, type TimelineStep, type TimelinePlanItem } from './TaskTimeline.tsx';
+import { MarkdownLite } from './MarkdownLite.tsx';
+import { ResultBlocks, type ResultBlock } from './ResultBlocks.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { useConsistentCompanionEdition } from './companionEditions.ts';
 import { FixedCompanionPicker } from './FixedCompanionPicker.tsx';
@@ -111,6 +113,8 @@ interface Message {
   /** ONE NEXT §6.3：本轮真实执行时间线（来自 agent_step 事件），完成后折叠展示 */
   timeline?: TimelineStep[];
   timelinePlan?: TimelinePlanItem[];
+  /** ONE NEXT §6.4：结构化结果块（服务端真实产物派生） */
+  blocks?: ResultBlock[];
 }
 
 interface MemoryItem {
@@ -224,7 +228,8 @@ const FormattedMessageContent: React.FC<{
   text: string;
   isZh: boolean;
   onSaveCodeToComputer?: (code: string, codeLang: string) => void;
-}> = ({ text, isZh, onSaveCodeToComputer }) => {
+  onOpenLink?: (url: string) => void;
+}> = ({ text, isZh, onSaveCodeToComputer, onOpenLink }) => {
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<number | null>(null);
   const parts = text.split(/(```[\s\S]*?```)/g);
@@ -288,9 +293,7 @@ const FormattedMessageContent: React.FC<{
         const trimmed = part.trim();
         if (!trimmed) return null;
         return (
-          <div key={idx} className="whitespace-pre-wrap">
-            {part}
-          </div>
+          <MarkdownLite key={idx} text={part} onOpenLink={onOpenLink} />
         );
       })}
     </div>
@@ -1683,6 +1686,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 images: serverImages.length > 0 ? serverImages : m.images,
                 timeline: liveTimelineRef.current.length ? [...liveTimelineRef.current] : undefined,
                 timelinePlan: livePlanRef.current,
+                blocks: streamResult.blocks?.length ? streamResult.blocks : undefined,
               }
             : m
         )
@@ -3358,6 +3362,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             text={answer}
                             isZh={isZh}
                             onSaveCodeToComputer={(code, codeLang) => void handleSaveCodeBlockToComputer(code, codeLang)}
+                            onOpenLink={(url) => void navigateMiniBrowser(url, true)}
                           />
 
                           {/* Generated Images -> shown inline in chat */}
@@ -3375,8 +3380,30 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             </div>
                           )}
 
+                          {/* ONE NEXT §6.4：结构化结果块（有 blocks 时优先，旧字段作兜底） */}
+                          {Array.isArray(msg.blocks) && msg.blocks.length > 0 && (
+                            <ResultBlocks
+                              blocks={msg.blocks}
+                              isZh={isZh}
+                              onOpenSource={(url) => void navigateMiniBrowser(url, true)}
+                              onOpenMovie={(item) =>
+                                window.dispatchEvent(
+                                  new CustomEvent('one-open-movie-detail', {
+                                    detail: { mediaType: item.mediaType, id: item.id, title: item.title },
+                                  })
+                                )
+                              }
+                              onOpenFile={(name) => {
+                                setActiveFileName(name);
+                                setFileRefreshTick((t) => t + 1);
+                                setWorkspaceOpen(true);
+                                setWorkspaceTab('computer');
+                              }}
+                            />
+                          )}
+
                           {/* Created File Card */}
-                          {msg.createdFile && (
+                          {msg.createdFile && !msg.blocks?.some((b) => b.type === 'file') && (
                             <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-xs ring-1 ring-black/[0.05]">
                               <div className="flex min-w-0 items-center gap-2">
                                 <FileCode2 className="h-4 w-4 shrink-0 text-[#0284c7]" />
@@ -3400,7 +3427,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           )}
 
                           {/* Movie Search Cards -> Click opens video centre detail */}
-                          {Array.isArray(msg.movies) && msg.movies.length > 0 && (
+                          {Array.isArray(msg.movies) && msg.movies.length > 0 && !msg.blocks?.some((b) => b.type === 'info-cards') && (
                             <div className="mt-3 flex gap-2.5 overflow-x-auto pb-1">
                               {msg.movies.map((m) => (
                                 <button
@@ -3434,7 +3461,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           )}
 
                           {/* Research Sources -> Click opens inside Mini Browser */}
-                          {Array.isArray(msg.sources) && msg.sources.length > 0 && (
+                          {Array.isArray(msg.sources) && msg.sources.length > 0 && !msg.blocks?.some((b) => b.type === 'search-results') && (
                             <div className="mt-3 space-y-1.5">
                               {msg.sources.map((src, idx) => (
                                 <button
