@@ -222,18 +222,6 @@ import { getTvmazeEpisodes } from './server/tvmazeCatalog.ts';
 import { getOmdbRatings } from './server/omdbRatings.ts';
 import { findPlayableSources, hasPlayableSource, archiveFilmToVideo } from './server/videoPlayable.ts';
 import { getArchiveOrgClassics } from './server/archiveOrgCatalog.ts';
-import {
-  LIVE_IPTV_SOURCES,
-  getVodDetail,
-  getVodLatest,
-  getVodSourcesWithHealth,
-  matchVodSourcesForTmdb,
-  quickSearchVodSources,
-  queryLiveChannels,
-  rewriteM3u8Manifest,
-  streamSearchVodSources,
-  verifyProxyStreamToken,
-} from './server/vodSources.ts';
 import { searchOpenImages } from './server/openImageCrawler.ts';
 import { discoveryDb } from './server/discovery/database/db.ts';
 import { executeUnifiedSearch } from './server/discovery/search/unifiedSearchEngine.ts';
@@ -9294,100 +9282,7 @@ app.get('/api/video/classics', async (req, res) => {
   }
 });
 
-// -------------------------------------------------------------
-// 全网聚合影视源（6 个 MacCMS VOD API + 6 个 IPTV M3U 直播源）
-// 严格通过服务端白名单 sourceId 调用，防 SSRF；HLS 代理使用 HMAC 签名令牌。
-// -------------------------------------------------------------
-app.get('/api/vod/sources', (_req, res) => {
-  res.json({
-    success: true,
-    vodSources: getVodSourcesWithHealth(),
-    liveSources: LIVE_IPTV_SOURCES.map(({ id, name }) => ({ id, name })),
-  });
-});
-
-app.get('/api/vod/latest', async (req, res) => {
-  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : 'all';
-  const page = Math.max(1, Math.min(20, Number(req.query.page || 1) || 1));
-  try {
-    const data = await getVodLatest(sourceId || 'all', page);
-    return res.json({ success: true, ...data });
-  } catch (err: any) {
-    return res.status(502).json({ success: false, items: [], error: err?.message || '加载最新影视失败' });
-  }
-});
-
-app.get('/api/vod/search-stream', async (req, res) => {
-  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
-  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : 'all';
-  if (!q) {
-    return res.status(400).json({ success: false, error: '请输入搜索关键词。' });
-  }
-  res.status(200);
-  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-
-  const abortCtrl = new AbortController();
-  res.on('close', () => {
-    abortCtrl.abort();
-  });
-
-  try {
-    await streamSearchVodSources(
-      q,
-      sourceId || 'all',
-      (ev) => {
-        if (res.writableEnded || abortCtrl.signal.aborted) return;
-        try {
-          res.write(`${JSON.stringify(ev)}\n`);
-        } catch {
-          abortCtrl.abort();
-        }
-      },
-      abortCtrl.signal
-    );
-  } catch (err: any) {
-    if (!res.writableEnded) {
-      res.write(`${JSON.stringify({ type: 'error', error: String(err?.message || '搜索中断') })}\n`);
-    }
-  } finally {
-    if (!res.writableEnded) res.end();
-  }
-});
-
-app.get('/api/vod/detail', async (req, res) => {
-  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : '';
-  const vodId = typeof req.query.vodId === 'string' ? req.query.vodId.trim().slice(0, 64) : '';
-  if (!sourceId || !vodId) {
-    return res.status(400).json({ success: false, error: '缺少源编号或影片编号。' });
-  }
-  try {
-    const item = await getVodDetail(sourceId, vodId);
-    if (!item) return res.status(404).json({ success: false, error: '未找到影片详情或源暂时不可用。' });
-    return res.json({ success: true, item });
-  } catch (err: any) {
-    return res.status(502).json({ success: false, error: err?.message || '获取影片详情失败。' });
-  }
-});
-
-app.get('/api/vod/match-tmdb', async (req, res) => {
-  const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 120) : '';
-  if (!title) return res.json({ success: true, matches: [] });
-  const originalTitle = typeof req.query.originalTitle === 'string' ? req.query.originalTitle.trim().slice(0, 120) : '';
-  const year = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '';
-  const mediaType = req.query.mediaType === 'tv' ? 'tv' : 'movie';
-  const season = Number(req.query.season || 0) || null;
-  try {
-    const matches = await matchVodSourcesForTmdb({ title, originalTitle, year, mediaType, season });
-    return res.json({ success: true, matches });
-  } catch (err: any) {
-    return res.json({ success: true, matches: [], error: err?.message || 'vod match failed' });
-  }
-});
-
-// Unified quick typeahead for debounced search (>3 chars): returns top 3 merged hits from TMDB + 6 VOD sources
+// Unified quick typeahead for debounced search (>3 chars): returns top hits from TMDB
 app.get('/api/media/quick-suggest', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
   const lang = typeof req.query.lang === 'string' ? req.query.lang : 'zh';
@@ -9401,17 +9296,14 @@ app.get('/api/media/quick-suggest', async (req, res) => {
   res.on('close', () => abortCtrl.abort());
 
   try {
-    const [tmdbResults, vodResults] = await Promise.all([
-      apiKey
-        ? searchTmdbTitles(apiKey, q, lang).catch(() => [])
-        : Promise.resolve([]),
-      quickSearchVodSources(q, 6, abortCtrl.signal).catch(() => []),
-    ]);
+    const tmdbResults = apiKey
+      ? await searchTmdbTitles(apiKey, q, lang).catch(() => [])
+      : [];
     if (abortCtrl.signal.aborted || res.writableEnded) return;
 
     type QuickItem = {
       key: string;
-      kind: 'tmdb' | 'vod';
+      kind: 'tmdb';
       title: string;
       subtitle: string;
       year: string;
@@ -9419,10 +9311,8 @@ app.get('/api/media/quick-suggest', async (req, res) => {
       mediaType?: 'movie' | 'tv';
       tmdbId?: number;
       rating?: number;
-      sourceId?: string;
       sourceName: string;
       remarks?: string;
-      vodItem?: any;
     };
 
     const toTmdbQuick = (t: (typeof tmdbResults)[number]): QuickItem => ({
@@ -9439,55 +9329,13 @@ app.get('/api/media/quick-suggest', async (req, res) => {
       remarks: t.rating > 0 ? `★ ${t.rating.toFixed(1)}` : undefined,
     });
 
-    const toVodQuick = (v: (typeof vodResults)[number]): QuickItem => ({
-      key: `vod:${v.sourceId}:${v.vodId}`,
-      kind: 'vod',
-      title: v.title,
-      subtitle: v.typeName || v.area || v.sourceName,
-      year: v.year || '',
-      posterUrl: v.pic || null,
-      sourceId: v.sourceId,
-      sourceName: v.sourceName,
-      remarks: v.remarks || undefined,
-      vodItem: v,
-    });
-
-    const merged: QuickItem[] = [];
-    const tmdbCap = vodResults.length > 0 && limit >= 2 ? Math.max(1, limit - 1) : limit;
-    for (const t of tmdbResults.slice(0, tmdbCap)) {
-      merged.push(toTmdbQuick(t));
-    }
-
-    const usedNormTitles = new Set(
-      merged.map((m) => m.title.toLowerCase().replace(/[\s·\-_:：()（）《》]+/g, ''))
-    );
-
-    // First pass: prefer distinct titles from integrated VOD sources
-    for (const v of vodResults) {
-      if (merged.length >= limit) break;
-      const norm = v.title.toLowerCase().replace(/[\s·\-_:：()（）《》]+/g, '');
-      if (usedNormTitles.has(norm)) continue;
-      usedNormTitles.add(norm);
-      merged.push(toVodQuick(v));
-    }
-    // Second pass: fill remaining slots with best VOD matches even if same title (direct playable source card)
-    for (const v of vodResults) {
-      if (merged.length >= limit) break;
-      const key = `vod:${v.sourceId}:${v.vodId}`;
-      if (merged.some((m) => m.key === key)) continue;
-      merged.push(toVodQuick(v));
-    }
-    // Third pass: fill remaining slots from extra TMDB results if VOD yielded fewer
-    for (const t of tmdbResults.slice(tmdbCap)) {
-      if (merged.length >= limit) break;
-      merged.push(toTmdbQuick(t));
-    }
+    const items = tmdbResults.slice(0, limit).map(toTmdbQuick);
 
     return res.json({
       success: true,
       query: q,
       tmdbConfigured: Boolean(apiKey),
-      items: merged.slice(0, limit),
+      items,
     });
   } catch (err: any) {
     return res.json({
@@ -9497,77 +9345,6 @@ app.get('/api/media/quick-suggest', async (req, res) => {
       items: [],
       error: err?.message || 'quick suggest failed',
     });
-  }
-});
-
-app.get('/api/vod/live', async (req, res) => {
-  const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim().slice(0, 32) : 'all';
-  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
-  const group = typeof req.query.group === 'string' ? req.query.group.trim().slice(0, 50) : '';
-  try {
-    const data = await queryLiveChannels(sourceId || 'all', q, group);
-    return res.json({ success: true, ...data });
-  } catch (err: any) {
-    return res.status(502).json({ success: false, channels: [], groups: [], totalMatched: 0, sources: [], error: err?.message || '直播源加载失败。' });
-  }
-});
-
-app.get('/api/vod/stream', async (req, res) => {
-  const targetUrl = verifyProxyStreamToken(req.query.u, req.query.exp, req.query.sig);
-  if (!targetUrl) {
-    return res.status(403).json({ success: false, error: '无效或已过期的播放签名。' });
-  }
-  const abortCtrl = new AbortController();
-  res.on('close', () => abortCtrl.abort());
-  try {
-    const forwardHeaders: Record<string, string> = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      Accept: '*/*',
-    };
-    if (typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/i.test(req.headers.range.trim())) {
-      forwardHeaders.Range = req.headers.range.trim();
-    }
-    const { response, finalUrl } = await safePublicFetch(targetUrl, {
-      method: 'GET',
-      timeoutMs: 15_000,
-      signal: abortCtrl.signal,
-      headers: forwardHeaders,
-    });
-    if (!response.ok && response.status !== 206) {
-      return res.status(response.status === 404 ? 404 : 502).end();
-    }
-    const ct = (response.headers.get('content-type') || '').toLowerCase();
-    const isPlaylist =
-      ct.includes('mpegurl') ||
-      ct.includes('x-mpegurl') ||
-      /\.m3u8(\?|#|$)/i.test(finalUrl);
-
-    if (isPlaylist) {
-      const buf = await readResponseBufferWithLimit(response, 3_000_000, 15_000);
-      const text = buf.toString('utf8');
-      if (text.trim().startsWith('#EXTM3U')) {
-        const rewritten = rewriteM3u8Manifest(text, finalUrl);
-        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache');
-        return res.status(200).send(rewritten);
-      }
-      res.setHeader('Content-Type', ct || 'application/octet-stream');
-      return res.status(200).send(buf);
-    }
-
-    const buf = await readResponseBufferWithLimit(response, 16_000_000, 18_000);
-    if (ct) res.setHeader('Content-Type', ct);
-    else if (/\.ts(\?|$)/i.test(finalUrl)) res.setHeader('Content-Type', 'video/mp2t');
-    else res.setHeader('Content-Type', 'application/octet-stream');
-    const cr = response.headers.get('content-range');
-    if (cr) res.setHeader('Content-Range', cr);
-    const ar = response.headers.get('accept-ranges');
-    if (ar) res.setHeader('Accept-Ranges', ar);
-    res.setHeader('Cache-Control', 'public, max-age=120');
-    return res.status(response.status === 206 ? 206 : 200).send(buf);
-  } catch {
-    if (!res.headersSent) return res.status(502).end();
-    return undefined;
   }
 });
 

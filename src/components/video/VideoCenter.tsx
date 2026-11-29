@@ -30,7 +30,6 @@ import {
   subscribeMediaScheduler,
 } from '../../services/media/scheduler.ts';
 import { TmdbDramaSearch } from './TmdbDramaSearch.tsx';
-import { VodSourceSearch } from './VodSourceSearch.tsx';
 import type { MovieQuickAction } from '../search/MediaQuickSuggest.tsx';
 
 interface VideoCenterProps {
@@ -57,9 +56,9 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
   const [videoError, setVideoError] = useState<string | null>(null);
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
 
-  // TMDB 影视（已融入 6 大直连影视源）；后台填了 TMDB 密钥时额外展示 TMDB 每日推荐与完整目录
+  // TMDB 影视；后台填了 TMDB 密钥时额外展示 TMDB 每日推荐与完整目录
   const [tmdbConfigured, setTmdbConfigured] = useState(false);
-  const [mode, setMode] = useState<'drama' | 'live' | 'catalog'>('drama');
+  const [mode, setMode] = useState<'drama' | 'catalog'>('drama');
 
   useEffect(() => {
     let cancelled = false;
@@ -288,13 +287,12 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
           </div>
         </div>
 
-        {/* Mode Tabs: TMDB 影视 (6 源) / 电视直播 (6) / 精选影像 */}
+        {/* Mode Tabs: TMDB 影视 / 精选影像 */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <div className="i2-glass inline-flex flex-wrap items-center rounded-full p-1 text-xs">
             {(
               [
                 { id: 'drama', zh: 'TMDB 影视', en: 'TMDB' },
-                { id: 'live', zh: '电视直播 (6)', en: 'Live TV (6)' },
                 { id: 'catalog', zh: '精选影像', en: 'Curated' },
               ] as const
             ).map((m) => (
@@ -355,9 +353,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
         )}
       </div>
 
-      {mode === 'live' ? (
-        <VodSourceSearch lang={lang} subMode="live" />
-      ) : mode === 'drama' ? (
+      {mode === 'drama' ? (
         <TmdbDramaSearch
           lang={lang}
           region={effectiveRegion}

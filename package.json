@@ -41,7 +41,6 @@
     "epubjs": "^0.3.93",
     "express": "^4.21.2",
     "fflate": "^0.8.3",
-    "hls.js": "^1.7.4",
     "livekit-client": "^2.24.1",
     "livekit-server-sdk": "^2.19.3",
     "lucide-react": "^0.546.0",
