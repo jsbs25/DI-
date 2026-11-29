@@ -9502,6 +9502,9 @@ app.get('/api/library/search', async (req, res) => {
 
 // Import only after server-side provider metadata and reuse rights are revalidated.
 app.post('/api/library/ingest', async (req, res) => {
+  // 每小时检查修复（图书馆深查）：导入会写全站书单，必须登录，访客不得注入公开目录。
+  const sessionUser = requireSessionUser(req, res);
+  if (!sessionUser) return;
   const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = req.body;
   const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
@@ -9742,8 +9745,9 @@ app.delete('/api/library/books/:id', (req, res) => {
 // Personal bookshelf (authenticated, per-user ownership)
 // -------------------------------------------------------------
 app.get('/api/library/shelf', (req, res) => {
-  const userId = getSessionUser(req)?.id || 'guest';
-  const items = store.getBookShelf(userId);
+  // 未登录不读共享 guest 书架桶（与其他访客串话）；登录用户读自己的。
+  const userId = getSessionUser(req)?.id;
+  const items = userId ? store.getBookShelf(userId) : [];
   const books = items
     .map(item => {
       const book = store.books.find(b => b.id === item.bookId);
@@ -9754,23 +9758,26 @@ app.get('/api/library/shelf', (req, res) => {
 });
 
 app.post('/api/library/shelf', (req, res) => {
-  const userId = getSessionUser(req)?.id || 'guest';
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   const { bookId, status } = req.body;
   if (!bookId) return res.status(400).json({ success: false, error: 'bookId required' });
-  const item = store.addToBookShelf(userId, bookId, status || 'want_to_read');
+  const item = store.addToBookShelf(user.id, bookId, status || 'want_to_read');
   res.json({ success: true, item });
 });
 
 app.delete('/api/library/shelf/:bookId', (req, res) => {
-  const userId = getSessionUser(req)?.id || 'guest';
-  const removed = store.removeFromBookShelf(userId, req.params.bookId);
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const removed = store.removeFromBookShelf(user.id, req.params.bookId);
   res.json({ success: removed });
 });
 
 app.post('/api/library/shelf/:bookId/progress', (req, res) => {
-  const userId = getSessionUser(req)?.id || 'guest';
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   const { progress } = req.body;
-  const item = store.updateBookShelfProgress(userId, req.params.bookId, Number(progress) || 0);
+  const item = store.updateBookShelfProgress(user.id, req.params.bookId, Number(progress) || 0);
   res.json({ success: !!item, item });
 });
 
@@ -9979,9 +9986,9 @@ app.get('/api/library/books/:id/segments', (req, res) => {
 });
 
 app.get('/api/library/books/:id/reading-progress', (req, res) => {
-  const userId = getSessionUser(req)?.id || 'guest';
+  const userId = getSessionUser(req)?.id;
   const bookId = req.params.id;
-  const item = store.getBookShelfItem(userId, bookId) || null;
+  const item = userId ? store.getBookShelfItem(userId, bookId) || null : null;
   const book = store.books.find(b => b.id === bookId);
   res.json({
     success: true,
@@ -9991,7 +9998,9 @@ app.get('/api/library/books/:id/reading-progress', (req, res) => {
 });
 
 app.post('/api/library/books/:id/reading-progress', (req, res) => {
-  const userId = getSessionUser(req)?.id || 'guest';
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const userId = user.id;
   const bookId = req.params.id;
   const body = (req.body && typeof req.body === 'object') ? req.body : {};
   const progress = Number(body.progress);
@@ -10018,8 +10027,8 @@ app.get('/api/library/books/:id', (req, res) => {
   const book = store.books.find(b => b.id === req.params.id);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
   const annotations = store.getAnnotations(book.id, getSessionUser(req)?.id);
-  const userId = getSessionUser(req)?.id || 'guest';
-  const readingProgress = store.getBookShelfItem(userId, book.id) || null;
+  const userId = getSessionUser(req)?.id;
+  const readingProgress = userId ? store.getBookShelfItem(userId, book.id) || null : null;
   res.json({ success: true, book, annotations, readingProgress });
 });
 
@@ -10118,6 +10127,8 @@ app.post('/api/library/books/:id/knowledge-notes', (req, res) => {
 });
 
 app.post('/api/library/books/:id/progress', (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   const { progress } = req.body;
   const book = store.updateReadingProgress(req.params.id, progress);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
@@ -10131,7 +10142,8 @@ app.get('/api/library/books/:id/annotations', (req, res) => {
 });
 
 app.post('/api/library/books/:id/annotations', (req, res) => {
-  const user = getSessionUser(req);
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex } = req.body || {};
   if (!selectedText || typeof selectedText !== 'string') {
     return res.status(400).json({ success: false, error: 'Selected text required' });
@@ -10153,7 +10165,8 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
 });
 
 app.delete('/api/library/books/:id/annotations/:annotationId', (req, res) => {
-  const user = getSessionUser(req);
+  const user = requireSessionUser(req, res);
+  if (!user) return;
   const removed = store.deleteAnnotation(req.params.id, req.params.annotationId, user?.id);
   if (!removed) return res.status(404).json({ success: false, error: 'Annotation not found' });
   res.json({ success: true });

@@ -36,9 +36,29 @@ function validateEpubSource(value: URL, allowedHosts: string[] = ALLOWED_EPUB_HO
   return value;
 }
 
+const REUSABLE_RIGHTS = new Set(['PUBLIC_DOMAIN', 'OPEN_LICENSE']);
+
+// connector → 该来源可授权的 EPUB 主机（与 ALLOWED_EPUB_HOSTS 的子集对应，逐来源收紧）。
+const CONNECTOR_EPUB_HOSTS: Record<string, string[]> = {
+  gutenberg: ['gutenberg.org'],
+  archive: ['archive.org'],
+  openlibrary: ['openlibrary.org', 'archive.org'],
+  wikisource: ['wikisource.org', 'wikimedia.org'],
+  ar_wikisource: ['wikisource.org', 'wikimedia.org'],
+  wikibooks: ['wikibooks.org', 'wikimedia.org'],
+  standardebooks: ['standardebooks.org'],
+  feedbooks: ['feedbooks.com'],
+};
+
 /** Return only a stored EPUB URL backed by an explicitly reusable connector record. */
 export function getAuthorizedEpubSource(book: EpubBookSource | undefined): URL | null {
   if (!book?.epubUrl) return null;
+  // 每小时检查修复（图书馆深查）：此前只验主机白名单，权利分类/证据/来源一致性全缺，
+  // 与本函数契约及 test_library_epub_security 期望不符。无生产调用方，收紧零行为变化。
+  if (!REUSABLE_RIGHTS.has(String(book.rightsClassification || ''))) return null;
+  if (!String(book.rightsNote || '').trim()) return null;
+  const connectorHosts = CONNECTOR_EPUB_HOSTS[String(book.connectorId || '')];
+  if (!connectorHosts) return null;
   const raw = String(book.epubUrl).trim();
   if (!raw) return null;
 
@@ -46,7 +66,7 @@ export function getAuthorizedEpubSource(book: EpubBookSource | undefined): URL |
   if (/^\/api\/library\/local-epubs\/[a-zA-Z0-9_-]+\.epub$/.test(raw)) return null;
 
   try {
-    return validateEpubSource(new URL(raw));
+    return validateEpubSource(new URL(raw), connectorHosts);
   } catch {
     return null;
   }
