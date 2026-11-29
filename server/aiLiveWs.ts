@@ -44,6 +44,8 @@ import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleA
 import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
 import { resolveCompanionPersona, resolveCompanionPersonaId } from './ai/companionPersona.ts';
 import { isSelfEcho } from './ai/selfEchoFilter.ts';
+import { voiceClientToolTimeoutMs, voiceClientToolTimeoutResponse } from './ai/voiceAckPolicy.ts';
+import { detectUnbackedCompletionClaim, guardVpsReply, type StepCheck } from './ai/resultVerifier.ts';
 import { isSemanticMemoryEnabled, resolveSemanticMemoryOwnerId } from './ai/semanticMemory.ts';
 import {
   buildPersonaStatePromptSection,
@@ -174,8 +176,12 @@ export function attachAiLiveWs(
     // 保持「当场说出的指令即确认」的既有行为不变。
     const pendingVoiceConfirms = new Map<string, { summary: string; userConfirmed: boolean; at: number }>();
     const voiceConfirmKey = (name: string, args: Record<string, unknown>) => `${name}:${JSON.stringify(args || {})}`;
+    // 与文字通道确认门对齐（agentExecutor）：requiresConfirm 工具（send_to_partner/web_submit/
+    // web_agent/device_action/messaging_and_calls）在语音也要先口头确认，不许说一句就执行。
     const needsVoiceConfirm = (name: string, args: Record<string, unknown>) =>
-      name === 'github_write' || getToolDef(name)?.requiresConfirmFor?.(args) === true;
+      name === 'github_write' ||
+      getToolDef(name)?.requiresConfirm === true ||
+      getToolDef(name)?.requiresConfirmFor?.(args) === true;
     // 语音工具结果回传包装：附 modelSummary（与文字侧同一摘要器，浏览器提取文本/命令
     // 输出/文件正文都喂回，不再让模型只看到残缺字段）；真浏览器 results 文本截断防回包过大；
     // vps/github 失败时附诚实收尾指令（语音无法事后改口，只能靠回包把真相钉死）。
@@ -194,6 +200,22 @@ export function attachAiLiveWs(
       }
       return out;
     };
+    // 语音声称核对（第 1 批）：本会话工具真证据（服务端结果+客户端真回执+超时失败），
+    // turn_complete 后拿助手转写文本对照；无证据声称（说已打开但没回执等）记入
+    // pendingVoiceCorrection，下一轮注入系统纠正，让模型先如实纠正再继续。
+    const voiceToolEvidence: Array<{ tool: string; ok: boolean; resultSummary: string }> = [];
+    const recordVoiceEvidence = (tool: string, resp: Record<string, unknown> | undefined) => {
+      if (!tool) return;
+      let summary = '';
+      try {
+        summary = summarizeToolResultForModel(tool, resp || {});
+      } catch {}
+      voiceToolEvidence.push({ tool, ok: resp?.ok === true, resultSummary: summary });
+      if (voiceToolEvidence.length > 40) voiceToolEvidence.splice(0, voiceToolEvidence.length - 40);
+    };
+    let pendingVoiceCorrection = '';
+    let lastUserUtterance = '';
+    let correctionCheckInjected = false;
     let bufferedUserSpeech = '';
     let currentAssistantSpeech = '';
     let suppressAudioUntilNextTurn = false;
@@ -701,8 +723,50 @@ export function attachAiLiveWs(
                 suppressAudioUntilMs = 0;
                 // 用户开口了：取消待触发的主动续说，计数清零（绝不抢话）
                 resetProactive();
-                if (!bufferedUserSpeech) userSpeechStartedAt = Date.now();
+                if (!bufferedUserSpeech) {
+                  userSpeechStartedAt = Date.now();
+                  correctionCheckInjected = false;
+                  // 上一轮声称核对未过 → 本轮先注入纠正指令（不念出来，模型本轮先纠正再继续）
+                  if (pendingVoiceCorrection && geminiSession) {
+                    try {
+                      geminiSession.sendClientContent({
+                        turns: [
+                          {
+                            role: 'user',
+                            parts: [{ text: `[系统纠正提示（不要念出来）：${pendingVoiceCorrection}]` }],
+                          },
+                        ],
+                        turnComplete: false,
+                      });
+                    } catch {}
+                    pendingVoiceCorrection = '';
+                  }
+                }
                 bufferedUserSpeech += sc.inputTranscription.text;
+                // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
+                // 必须先调 control_browser snapshot/get_text 看小浏览器真实状态再回应。
+                if (
+                  !correctionCheckInjected &&
+                  /(没打开|没有打开|没反应|是白的|白屏|什么都没有|没出来|看不见|没显示|没播|没声音|打不开)/.test(bufferedUserSpeech) &&
+                  geminiSession
+                ) {
+                  correctionCheckInjected = true;
+                  try {
+                    geminiSession.sendClientContent({
+                      turns: [
+                        {
+                          role: 'user',
+                          parts: [
+                            {
+                              text: '[系统提示（不要念出来）：用户说页面没打开/没反应。回应之前必须先调用 control_browser 的 snapshot 或 get_text 核查小浏览器真实状态（当前网址/有没有内容），看清了再如实回应；绝不许没核查就说「已经打开了」或反驳用户。核查发现真没打开就承认并重新打开。]',
+                            },
+                          ],
+                        },
+                      ],
+                      turnComplete: false,
+                    });
+                  } catch {}
+                }
                 // 口头确认门：有待确认的高风险写操作时，用户这句话若是确认/取消就落实状态
                 if (pendingVoiceConfirms.size > 0) {
                   if (/取消|不要了|别(做|执行|提交|删)|算了|stop|cancel/i.test(bufferedUserSpeech)) {
@@ -747,6 +811,7 @@ export function attachAiLiveWs(
               if (sc?.outputTranscription?.text) {
                 if (!dropStaleAudio) {
                   if (bufferedUserSpeech.trim()) {
+                    lastUserUtterance = bufferedUserSpeech;
                     if (latestSessionMode === 'companion') {
                       flushAudioUserTurnMemory(bufferedUserSpeech, undefined);
                     } else {
@@ -833,6 +898,7 @@ export function attachAiLiveWs(
                     sendToClient: (payload) => safeSend(clientWs, payload),
                   });
                   if (serverResponse) {
+                    recordVoiceEvidence(name, serverResponse);
                     immediateResponses.push({ id: call.id, name, response: wrapVoiceToolResponse(name, serverResponse) });
                   } else if (name) {
                     clientCalls.push({ id: call.id, name, args });
@@ -847,29 +913,29 @@ export function attachAiLiveWs(
 
                 if (clientCalls.length > 0) {
                   safeSend(clientWs, { type: 'tool_call', calls: clientCalls });
-                  // 慢工具（生图/做视频）真执行要几十秒：5.5 秒就回 ok:true 会让 AI 在图还没出现时
-                  // 就宣称「已经生成好啦」。慢工具等真回执（最长 90 秒），超时如实回 ok:false。
-                  const SLOW_CLIENT_TOOLS = new Set(['generate_image', 'make_video']);
+                  // 等真回执策略见 voiceAckPolicy：生图/做视频 90 秒、打开类（open_browser/
+                  // browser_and_search）25 秒，超时一律 ok:false（打开类绝不 dispatched 假 ok，
+                  // 那正是「GitHub 已经打开好了」假完成的根源）；其余轻量动作 5.5 秒 dispatched。
+                  // 等待期间前端状态行显示「正在打开网页…」，不是沉默。
                   for (const c of clientCalls) {
                     const key = c.id || c.name;
-                    const isSlow = SLOW_CLIENT_TOOLS.has(c.name);
                     const timer = setTimeout(() => {
                       pendingToolTimers.delete(key);
                       respondedToolKeys.add(key);
+                      const timeoutResp = voiceClientToolTimeoutResponse(c.name);
+                      recordVoiceEvidence(c.name, timeoutResp);
                       try {
                         liveSessionRef.sendToolResponse({
                           functionResponses: [
                             {
                               id: c.id,
                               name: c.name,
-                              response: isSlow
-                                ? { ok: false, error: 'tool timed out before finishing; nothing was generated or displayed' }
-                                : { ok: true, status: 'dispatched' },
+                              response: timeoutResp,
                             },
                           ],
                         });
                       } catch {}
-                    }, isSlow ? 90000 : 5500);
+                    }, voiceClientToolTimeoutMs(c.name));
                     pendingToolTimers.set(key, timer);
                   }
                 }
@@ -880,6 +946,26 @@ export function attachAiLiveWs(
                 suppressAudioUntilMs = 0;
                 const finishedSpeech = currentAssistantSpeech;
                 const wasSuppressed = suppressModelTurn;
+                // 语音声称核对（第 1 批）：音频已经说出口改不了，但转写文本要过核对——
+                // 声称已完成却没有对应工具真证据（或云端数值对不上真输出）时，记下纠正，
+                // 下一轮注入系统提示让模型先如实纠正，不许把假话当事实继续维护。
+                if (!wasSuppressed && finishedSpeech.trim() && latestSessionMode !== 'arabic-tutor') {
+                  try {
+                    const checks: StepCheck[] = voiceToolEvidence.map((e, i) => ({
+                      step: i + 1,
+                      tool: e.tool,
+                      pass: e.ok,
+                      evidence: e.ok ? '工具真回执成功' : '工具失败或未确认',
+                    }));
+                    const claimGap = detectUnbackedCompletionClaim(finishedSpeech, checks);
+                    const vpsGuarded = guardVpsReply(finishedSpeech, voiceToolEvidence, lastUserUtterance);
+                    if (claimGap || vpsGuarded.replaced) {
+                      pendingVoiceCorrection =
+                        `你上一轮说的话有问题：${claimGap || vpsGuarded.evidence || '声称的结果没有工具证据'}。` +
+                        '本轮回复时，先用一句话如实纠正（承认刚才那件事还没确认/没做成），再继续帮用户，绝不能继续维护上一轮的说法，更不能反驳用户。';
+                    }
+                  } catch {}
+                }
                 if (latestSessionMode !== 'arabic-tutor') {
                   flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
                 }
@@ -1270,6 +1356,7 @@ export function attachAiLiveWs(
           // 超时回执已发过的调用，迟到的真回执不再转发，避免同一 call id 二次回执
           if (key && respondedToolKeys.has(key)) continue;
           if (key) respondedToolKeys.add(key);
+          recordVoiceEvidence(r.name || '', (r.response || {}) as Record<string, unknown>);
           freshResponses.push(r);
         }
         if (geminiSession && freshResponses.length > 0) {

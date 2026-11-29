@@ -16,9 +16,16 @@ import {
   detectUnbackedCompletionClaim,
   extractVpsEvidenceTokens,
   findUnverifiedVpsTokens,
+  guardUnbackedClaimsInDirectReply,
   guardVpsReply,
   verifyToolResult,
 } from '../server/ai/resultVerifier.ts';
+import {
+  OPEN_TOOL_TIMEOUT_MS,
+  SLOW_TOOL_TIMEOUT_MS,
+  voiceClientToolTimeoutMs,
+  voiceClientToolTimeoutResponse,
+} from '../server/ai/voiceAckPolicy.ts';
 import type { ToolDef } from '../server/ai/toolRegistry.ts';
 
 let passed = 0;
@@ -122,6 +129,19 @@ check('全失败+诚实报失败（无令牌无成功声称）→ 原样保留',
   const r = guardVpsReply('真浏览器没打开成功，容器那边出错了，我再想想办法。', [failStep]);
   assert.equal(r.replaced, false);
 });
+check('零 vps 步骤+云端动作提示词+散文编造日期 → 换诚实收尾', () => {
+  const r = guardVpsReply('日子过得挺清楚，2026 年 9 月 1 日星期二，下午接近七点。', [], '在你的云端电脑里运行 date +%s，把数字原样发给我');
+  assert.equal(r.replaced, true);
+  assert.ok(!r.reply.includes('9 月 1 日'));
+});
+check('零 vps 步骤+云端动作提示词+已如实承认没执行 → 原样保留', () => {
+  const r = guardVpsReply('云端电脑没连上，命令没执行，所以没有真实数字给你。', [], '在你的云端电脑里运行 date +%s');
+  assert.equal(r.replaced, false);
+});
+check('零 vps 步骤+普通闲聊提示词 → 原样保留', () => {
+  const r = guardVpsReply('今天是星期天，天气不错。', [], '今天星期几');
+  assert.equal(r.replaced, false);
+});
 
 console.log('[声称核对新规则]');
 check('声称真浏览器打开但无通过步骤 → 无证据声称', () => {
@@ -141,6 +161,99 @@ check('出口 IP 断言无 vps 通过步骤 → 无证据声称', () => {
 check('普通聊天提 IP（无云端归因）不误报', () => {
   const gap = detectUnbackedCompletionClaim('那个网站的服务器地址一般是 93.184.216.34 这一类。', []);
   assert.equal(gap, null);
+});
+
+console.log('[第 1 批：open 类声称与 dispatched 降级]');
+check('open_browser dispatched 下发 → 不通过（下发不算打开）', () => {
+  const r = verifyToolResult(def('open_browser'), { ok: true, dispatched: true });
+  assert.equal(r.pass, false);
+  assert.ok(r.evidence.includes('未回读') || r.evidence.includes('没有回读'));
+});
+check('browser_and_search dispatched 下发 → 不通过', () => {
+  const r = verifyToolResult(def('browser_and_search'), { ok: true, dispatched: true });
+  assert.equal(r.pass, false);
+});
+check('open_browser 真回执（无 dispatched）→ 通过', () => {
+  const r = verifyToolResult(def('open_browser'), { ok: true, visible: true, openedInMiniBrowser: 'https://github.com' });
+  assert.equal(r.pass, true);
+});
+check('非 open 类 dispatched 保持旧口径通过', () => {
+  const r = verifyToolResult(def('control_music_player'), { ok: true, dispatched: true });
+  assert.equal(r.pass, true);
+});
+check('声称「GitHub 已经给你打开好了」无通过步骤 → 无证据声称', () => {
+  const gap = detectUnbackedCompletionClaim('GitHub 已经给你打开好了，你看。', []);
+  assert.ok(gap && gap.includes('已打开'));
+});
+check('声称已打开但 open 步骤未通过（dispatched 降级）→ 仍判无证据', () => {
+  const gap = detectUnbackedCompletionClaim('已经打开了。', [
+    { step: 1, tool: 'open_browser', pass: false, evidence: '已下发但没有回读证据' },
+  ]);
+  assert.ok(gap && gap.includes('已打开'));
+});
+check('有 open_browser 真回执通过步骤时不误报', () => {
+  const gap = detectUnbackedCompletionClaim('已经打开了，你看。', [
+    { step: 1, tool: 'open_browser', pass: true, evidence: '工具真回执成功' },
+  ]);
+  assert.equal(gap, null);
+});
+check('声称已拨打无拨号步骤 → 无证据声称', () => {
+  const gap = detectUnbackedCompletionClaim('电话已经拨打了，等她接。', []);
+  assert.ok(gap && gap.includes('拨打'));
+});
+check('声称已提交无提交步骤 → 无证据声称', () => {
+  const gap = detectUnbackedCompletionClaim('表单已经提交成功了。', []);
+  assert.ok(gap && gap.includes('提交'));
+});
+check('声称已删除无删除步骤 → 无证据声称', () => {
+  const gap = detectUnbackedCompletionClaim('那个文件已经删掉了。', []);
+  assert.ok(gap && gap.includes('删除'));
+});
+check('声称视频已生成无做视频步骤 → 无证据声称', () => {
+  const gap = detectUnbackedCompletionClaim('视频已经生成好了，你看看。', []);
+  assert.ok(gap && gap.includes('视频'));
+});
+check('诚实说没打开不误报', () => {
+  const gap = detectUnbackedCompletionClaim('这个页面还没打开成功，我再试一次。', []);
+  assert.equal(gap, null);
+});
+
+console.log('[第 1 批：语音 ack 超时策略（本地模拟）]');
+check('open_browser 等真回执 25 秒', () => {
+  assert.equal(voiceClientToolTimeoutMs('open_browser'), OPEN_TOOL_TIMEOUT_MS);
+  assert.equal(voiceClientToolTimeoutMs('browser_and_search'), OPEN_TOOL_TIMEOUT_MS);
+});
+check('生图/做视频等真回执 90 秒', () => {
+  assert.equal(voiceClientToolTimeoutMs('generate_image'), SLOW_TOOL_TIMEOUT_MS);
+  assert.equal(voiceClientToolTimeoutMs('make_video'), SLOW_TOOL_TIMEOUT_MS);
+});
+check('open_browser 超时回 ok:false（绝不 dispatched 假 ok）', () => {
+  const r = voiceClientToolTimeoutResponse('open_browser');
+  assert.equal(r.ok, false);
+  assert.equal(r.visible, false);
+  assert.notEqual(r.status, 'dispatched');
+});
+check('generate_image 超时回 ok:false', () => {
+  assert.equal(voiceClientToolTimeoutResponse('generate_image').ok, false);
+});
+check('轻量工具超时保持 dispatched 旧口径', () => {
+  const r = voiceClientToolTimeoutResponse('navigate_to_space');
+  assert.equal(r.ok, true);
+  assert.equal(r.status, 'dispatched');
+});
+
+console.log('[第 1 批：旧链路直答守卫]');
+check('直答声称已打开 → 补未确认说明', () => {
+  const out = guardUnbackedClaimsInDirectReply('已经打开好了，你看看。', '打开 GitHub');
+  assert.ok(out.includes('未确认'));
+});
+check('直答云端动作散文编造 → 换诚实收尾', () => {
+  const out = guardUnbackedClaimsInDirectReply('现在是 2026 年 9 月 1 日。', '在你的云端电脑里运行 date +%s，把数字原样发给我');
+  assert.ok(!out.includes('9 月 1 日'));
+});
+check('直答普通闲聊不误伤', () => {
+  const out = guardUnbackedClaimsInDirectReply('今天天气不错，适合散步。', '今天天气怎么样');
+  assert.equal(out, '今天天气不错，适合散步。');
 });
 
 console.log(`\n全部 ${passed} 项通过`);

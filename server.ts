@@ -77,6 +77,7 @@ import {
 } from './server/aiLiveTools.ts';
 import { validateToolCallByName } from './server/ai/toolRegistry.ts';
 import { runAgentTask, sanitizeClientTaskId, type AgentStepEvent } from './server/ai/agentExecutor.ts';
+import { guardUnbackedClaimsInDirectReply } from './server/ai/resultVerifier.ts';
 import { isTextToolsEnabled } from './server/ai/reasoningEngine.ts';
 import {
   buildTaskStateSummary,
@@ -6049,9 +6050,13 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
 
       if (result.success) {
         const extracted = extractAndSaveAiCreatedFile(result.content || streamedText, workspaceScope?.dir || null, workspaceProfileParam);
-        const finalContent =
+        // 引擎失败回退旧链路直答时至少过一遍声称核对（第 1 批）：直答无工具步骤，
+        // 声称已完成一律补未确认说明，云端动作散文编造直接换诚实收尾。
+        const finalContent = guardUnbackedClaimsInDirectReply(
           stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply ||
-          extracted.cleanedText.trim();
+            extracted.cleanedText.trim(),
+          userPrompt
+        );
         const workspaceAction = buildWorkspaceAction(extracted.createdFile);
         const savedMemories = persistTurnAndExtractMemories({
           ctx,
@@ -6180,9 +6185,12 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
 
   if (result.success) {
     const extracted = extractAndSaveAiCreatedFile(result.content, workspaceScope?.dir || null, workspaceProfileParam);
-    const cleanReply =
+    // 同上：旧链路直答过声称核对再发（第 1 批）
+    const cleanReply = guardUnbackedClaimsInDirectReply(
       stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply ||
-      extracted.cleanedText.trim();
+        extracted.cleanedText.trim(),
+      userPrompt
+    );
     const workspaceAction = buildWorkspaceAction(extracted.createdFile);
     const savedMemories = persistTurnAndExtractMemories({
       ctx,

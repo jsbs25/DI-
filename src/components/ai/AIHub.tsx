@@ -183,6 +183,32 @@ function normalizeUserBrowserInput(raw: string): { url?: string; query?: string 
   if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{2,})+(?:\/[^\s]*)?$/i.test(clean) && !/\s/.test(clean)) {
     return { url: `https://${clean}` };
   }
+  // 裸词命中已知站点直达 URL（第 1 批）：此前「GitHub」被判成站内搜索，搜索模式不发
+  // browserActivity、小框不出现，用户什么都看不到还被告知「已经打开好了」。
+  const KNOWN_SITES: Record<string, string> = {
+    github: 'https://github.com',
+    youtube: 'https://www.youtube.com',
+    bilibili: 'https://www.bilibili.com',
+    'b站': 'https://www.bilibili.com',
+    baidu: 'https://www.baidu.com',
+    '百度': 'https://www.baidu.com',
+    google: 'https://www.google.com',
+    '谷歌': 'https://www.google.com',
+    wikipedia: 'https://zh.wikipedia.org',
+    '维基百科': 'https://zh.wikipedia.org',
+    '维基': 'https://zh.wikipedia.org',
+    twitter: 'https://twitter.com',
+    x: 'https://x.com',
+    instagram: 'https://www.instagram.com',
+    '抖音': 'https://www.douyin.com',
+    douyin: 'https://www.douyin.com',
+    '知乎': 'https://www.zhihu.com',
+    zhihu: 'https://www.zhihu.com',
+    '微博': 'https://weibo.com',
+    weibo: 'https://weibo.com',
+  };
+  const known = KNOWN_SITES[clean.toLowerCase()];
+  if (known) return { url: known };
   return { query: clean };
 }
 
@@ -460,6 +486,61 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [miniBoxRect, setMiniBoxRect] = useState<{ left: number; top: number; width: number; height: number; visible: boolean; clipPath: string } | null>(null);
   const browserActivityRef = useRef<typeof browserActivity>(null);
   browserActivityRef.current = browserActivity;
+  const miniBoxRectRef = useRef<typeof miniBoxRect>(null);
+  miniBoxRectRef.current = miniBoxRect;
+  const browserSearchResultsRef = useRef<WorkspaceSearchResult[]>([]);
+  browserSearchResultsRef.current = browserSearchResults;
+  // 小浏览器真实状态（给 pageContext 与 ack 回读共用）：开没开/网址/加载完没/用户看得见没
+  const buildMiniBrowserState = useCallback(() => {
+    const act = browserActivityRef.current;
+    const open = Boolean(browserUrlRef.current) || Boolean(act && act.kind !== 'none');
+    return {
+      open,
+      url: act?.url || browserUrlRef.current || undefined,
+      title: act?.title || undefined,
+      loading: act?.kind === 'page' ? act.loading === true : act?.kind === 'yt-search',
+      visible: workspaceOpenRef.current || miniBoxRectRef.current?.visible === true,
+      kind: act?.kind || undefined,
+    };
+  }, []);
+  // 打开类工具真回执（第 1 批）：等小浏览器上报「页面加载完/视频在播」且用户看得见才算打开；
+  // 加载完但不在视野里先把小框滚进视野再确认；超时/被拦如实回失败，绝不先回 ok。
+  const waitForMiniBrowserAck = useCallback(
+    async (timeoutMs = 20000): Promise<{ ok: boolean; visible: boolean; url?: string; title?: string; reason?: string }> => {
+      const startedAt = Date.now();
+      let scrolled = false;
+      while (Date.now() - startedAt < timeoutMs) {
+        const act = browserActivityRef.current;
+        const visible = workspaceOpenRef.current || miniBoxRectRef.current?.visible === true;
+        const pageLoaded = act?.kind === 'page' && act.loading === false && Boolean(act.url);
+        const videoReady = act?.kind === 'yt-video' && (act.playerState === 1 || act.playerState === 3);
+        if (pageLoaded || videoReady) {
+          if (visible) {
+            return { ok: true, visible: true, url: act?.url || browserUrlRef.current || undefined, title: act?.title || undefined };
+          }
+          if (!scrolled) {
+            scrolled = true;
+            try {
+              miniBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } catch {}
+          }
+        }
+        await new Promise((r) => window.setTimeout(r, 300));
+      }
+      const act = browserActivityRef.current;
+      const loadedButHidden =
+        (act?.kind === 'page' && act.loading === false) || act?.kind === 'yt-video';
+      return {
+        ok: false,
+        visible: false,
+        url: act?.url || browserUrlRef.current || undefined,
+        reason: loadedButHidden
+          ? '页面加载了但不在用户当前视野里，没确认用户看见'
+          : '小浏览器没在时限内确认页面加载完成（可能被站点拦截或网络慢）',
+      };
+    },
+    []
+  );
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [fileRefreshTick, setFileRefreshTick] = useState(0);
   const [workspaceFileCount, setWorkspaceFileCount] = useState(0);
@@ -489,7 +570,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const ws = liveWsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       try {
-        ws.send(JSON.stringify({ type: 'context', watchingVideo: watchingVideoNow }));
+        // 小浏览器真实状态随每轮 context 回传模型（第 1 批）：开没开/网址/加载完没/看得见没，
+        // 模型据此说话，不许凭印象说已打开。
+        ws.send(
+          JSON.stringify({
+            type: 'context',
+            watchingVideo: watchingVideoNow,
+            pageContext: collectLivePageContext({
+              currentTab: 'aihub',
+              theme: 'light',
+              lang,
+              isAuthenticated: true,
+              memberNumber: memberNumber || undefined,
+              miniBrowser: buildMiniBrowserState(),
+            }),
+          })
+        );
       } catch {}
     }
     // 视频真播起来：清掉残留的「正在打开视频」动作标签，不等 30 秒兜底，
@@ -497,7 +593,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     if (watchingVideoNow && /打开视频|Opening video/.test(liveActionLabelRef.current)) {
       emitLiveAction('');
     }
-  }, [watchingVideoNow]);
+  }, [watchingVideoNow, browserActivity?.url, browserActivity?.loading, browserActivity?.kind, buildMiniBrowserState, lang, memberNumber]);
   const liveAudioRef = useRef<AudioLiveClient | null>(null);
   // 逐音口型（用户定版 2026-11-28）：朗读逐字对、实时语音逐音判
   const hubVisemeSourceRef = useRef<(() => ReturnType<ReturnType<typeof createCompanionVisemeSource>>) | null>(null);
@@ -886,11 +982,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const detail = (e as CustomEvent).detail || {};
       if (typeof detail.url === 'string' && detail.url) {
         void miniBrowserNavRef.current(detail.url, true);
+        // 带 requestId 的打开请求（悬浮伙伴/文字工具走 oneAgentController）要等真回执：
+        // 页面真加载+可见才回 eo-open-ack ok:true，超时回 ok:false，不许派发即成功。
+        if (typeof detail.requestId === 'string' && detail.requestId) {
+          const requestId = detail.requestId;
+          void waitForMiniBrowserAck(20000).then((ack) => {
+            window.dispatchEvent(
+              new CustomEvent('eo-open-ack', {
+                detail: { requestId, ok: ack.ok, visible: ack.visible, url: ack.url, title: ack.title, note: ack.reason || '' },
+              })
+            );
+          });
+        }
       }
     };
     window.addEventListener('eo-open-browser', onOpen as EventListener);
     return () => window.removeEventListener('eo-open-browser', onOpen as EventListener);
-  }, []);
+  }, [waitForMiniBrowserAck]);
 
   // close_browser 工具（文字+语音）：用户说关就真关——收起工作台、清掉页面（视频随之停）。
   const workspaceOpenRef = useRef(false);
@@ -1321,6 +1429,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               : undefined,
           }),
           capabilityMode: activeMode,
+          miniBrowser: buildMiniBrowserState(),
           activeBrowserUrl: browserUrl || undefined,
           activeComputerFile: activeFileName || undefined,
         },
@@ -1959,6 +2068,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             lang,
             isAuthenticated: true,
             memberNumber: memberNumber || undefined,
+            miniBrowser: buildMiniBrowserState(),
           }),
         })
       );
@@ -2286,22 +2396,62 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 : { ok: true, closedMiniBrowser: false, wasOpen: false, note: '小浏览器本来就没开着，如实告诉用户本来就没开着，不许说已经关了' },
             });
           } else if (call.name === 'browser_and_search' || call.name === 'open_browser') {
+            // 真回执（第 1 批）：等小浏览器确认页面真加载完且用户看得见才回 ok:true；
+            // 此前火忘式导航+同步假 ok 是「已经打开好了」假完成的根源。等待期间状态行
+            // 显示「正在打开网页…」（navigateMiniBrowser 已 emit），不是沉默。
             const target = String(args.url || args.query || '').trim();
             if (target) {
-              void navigateMiniBrowser(target, true);
-              responses.push({
-                id: call.id,
-                name: call.name,
-                response: {
-                  ok: true,
-                  openedInMiniBrowser: target,
-                  note: '正在 AI 中心内置浏览器里为你打开（支持原网页/阅读模式/视频直播），页面加载状态以视口为准，先说正在打开。',
-                },
-              });
+              const parsed = normalizeUserBrowserInput(target);
+              await navigateMiniBrowser(target, true);
+              if (parsed.query) {
+                // 搜索模式：navigateMiniBrowser 已等搜索请求回来，看真结果数
+                const count = browserSearchResultsRef.current.length;
+                responses.push({
+                  id: call.id,
+                  name: call.name,
+                  response:
+                    count > 0
+                      ? {
+                          ok: true,
+                          visible: true,
+                          searchQuery: parsed.query,
+                          resultCount: count,
+                          note: '站内搜索结果已经显示在小浏览器里，可以告诉用户搜到了，让他点结果看。',
+                        }
+                      : {
+                          ok: false,
+                          visible: false,
+                          searchQuery: parsed.query,
+                          error: 'search returned no results',
+                          note: '没搜到结果，必须如实告诉用户没搜到，绝不能说已经打开/搜到了。',
+                        },
+                });
+              } else {
+                const ack = await waitForMiniBrowserAck(20000);
+                responses.push({
+                  id: call.id,
+                  name: call.name,
+                  response: ack.ok
+                    ? {
+                        ok: true,
+                        visible: true,
+                        openedInMiniBrowser: ack.url || target,
+                        title: ack.title,
+                        note: '页面已经真加载并显示在用户眼前了，现在可以说打开了。',
+                      }
+                    : {
+                        ok: false,
+                        visible: ack.visible,
+                        openedInMiniBrowser: ack.url || target,
+                        error: ack.reason || 'mini browser did not confirm load',
+                        note: '页面还没确认打开成功，必须如实告诉用户还没打开/没确认打开，绝不能说已经打开好了；可以再试一次。',
+                      },
+                });
+              }
             } else {
               setWorkspaceTab('browser');
               setWorkspaceOpen(true);
-              responses.push({ id: call.id, name: call.name, response: { ok: true, openedMiniBrowser: true } });
+              responses.push({ id: call.id, name: call.name, response: { ok: true, openedMiniBrowser: true, visible: true } });
             }
           } else {
             // 真执行：此前这里直接回假 ok（handledInHub），音乐不响、图不出现、页面不动，
