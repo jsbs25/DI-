@@ -3219,11 +3219,14 @@ app.post('/api/auth/email/change/confirm', async (req, res) => {
 
 function publicCallForUser(call: any, userId: string) {
   if (!call) return null;
-  const users = (call.participantIds || []).map((id: string) => {
+  // 夫妻固定账号 00001/00002 对无权查看者完全隐藏（与 HTTP 会话成员列表口径一致）：
+  // 普通会员看到的通话名单里不得出现 001/002 的 id/名字/头像。
+  const visibleIds = (call.participantIds || []).filter((id: string) => id === userId || !store.isHiddenFromViewer(userId, id));
+  const users = visibleIds.map((id: string) => {
     const u = store.users.find((x: any) => x.id === id);
     if (!u) return { id, displayName: id, username: id, avatar: '', isOnline: false };
     const pres = typeof (store as any).getMaskedPresenceForViewer === 'function'
-      ? (store as any).getMaskedPresenceForViewer(id, userId)
+      ? (store as any).getMaskedPresenceForViewer(userId, id)
       : { isOnline: !!(u as any).isOnline };
     return {
       id: u.id,
@@ -3252,8 +3255,8 @@ function publicCallForUser(call: any, userId: string) {
     unreadMissed,
     conversationId: call.conversationId || null,
     initiatorId: call.initiatorId,
-    participantIds: call.participantIds || [],
-    participants: call.participants || {},
+    participantIds: visibleIds,
+    participants: Object.fromEntries(Object.entries(call.participants || {}).filter(([pid]) => visibleIds.includes(pid))),
     users,
     status: call.status,
     createdAt: call.createdAt,
@@ -4849,7 +4852,7 @@ app.post('/api/conversations/:id/messages/:messageId/delete', async (req, res) =
     await store.mutate(async () => { msg = store.deleteMessageForUser(user.id, id, messageId); });
     res.json({ success: true, message: msg });
   } catch (e:any) {
-    const m = e?.message || 'Failed'; res.status(m==='Message not found'?404:400).json({ success:false, error:m });
+    const m = e?.message || 'Failed'; res.status(m==='Forbidden'?403:m==='Message not found'?404:400).json({ success:false, error:m });
   }
 });
 
