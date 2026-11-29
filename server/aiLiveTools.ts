@@ -690,6 +690,8 @@ export interface LivePageContextSummary {
     visible?: boolean;
     kind?: string;
   };
+  // 安静形态（第 3 批）：用户正在看视频时为 true，伙伴安静陪看、不主动说话
+  watchingVideo?: boolean;
   headings?: string[];
   interactiveElements?: string[];
   inputFields?: Array<{ label: string; type: string; hasValue: boolean }>;
@@ -760,6 +762,11 @@ export function formatPageContextForModel(ctx?: LivePageContextSummary | string 
       mb.open
         ? `Mini Browser: OPEN url=${mb.url || '(unknown)'}${mb.title ? ` title="${mb.title}"` : ''} loading=${mb.loading === true} visibleOnScreen=${mb.visible === true}${mb.kind ? ` kind=${mb.kind}` : ''}. This is the REAL mini-browser state reported by the device — if visibleOnScreen is false or loading is true, the user may not actually see the page yet; never claim it is already open in that case.`
         : 'Mini Browser: CLOSED (no page is open right now). Never claim a page is open.'
+    );
+  }
+  if (ctx.watchingVideo === true) {
+    parts.push(
+      'User Activity: WATCHING A VIDEO right now. Stay quietly alongside — do not speak first, do not start topics or ask questions. Only respond if the user speaks to you first, keep it brief, then return to quiet companionship.'
     );
   }
   if (ctx.inferredGoal) {
@@ -896,10 +903,56 @@ const WORLD_TUTOR_LANG_META: Record<string, { nameEn: string; nameZh: string; na
   zh: { nameEn: 'Mandarin Chinese', nameZh: '中文', nativeName: '中文', greetingSample: '你好呀，今天过得怎么样？' },
 };
 
+// 发音变体 locale → 口音描述（第 3 批：陪练口音进全双工 Live 路径）
+const TUTOR_ACCENT_NAMES: Record<string, string> = {
+  'en-US': 'American English',
+  'en-GB': 'British English',
+  'fr-FR': 'standard French (France)',
+  'fr-CA': 'Canadian French',
+  'es-ES': 'European Spanish (Spain)',
+  'es-MX': 'Latin American Spanish',
+  'ar-SA': 'standard Arabic (Modern Standard Arabic)',
+  'de-DE': 'standard German (Germany)',
+  'de-AT': 'Austrian German',
+  'zh-CN': 'Mandarin Chinese (Mainland)',
+  'zh-TW': 'Taiwan Mandarin',
+  'ja-JP': 'standard Japanese',
+  'ko-KR': 'standard Korean',
+  'ru-RU': 'standard Russian',
+  'it-IT': 'standard Italian',
+};
+
+/**
+ * 陪练口音/语速指令（第 3 批）：把学员选的发音变体与语速翻成给模型的明确要求，
+ * 连接时注入系统指令、中途变更时经静默遥测注入，让全双工实时语音真生效。
+ */
+export function buildTutorAccentSpeedDirective(
+  accentLocale?: string,
+  speed?: 'slow' | 'normal' | 'fast'
+): string {
+  const parts: string[] = [];
+  const accentName = accentLocale ? TUTOR_ACCENT_NAMES[accentLocale.trim()] : undefined;
+  if (accentName) {
+    parts.push(
+      `Speak with a clear, authentic ${accentName} accent and pronunciation throughout — every word should sound like a native ${accentName} speaker.`
+    );
+  }
+  if (speed === 'slow') {
+    parts.push(
+      'Speak noticeably slower than normal conversational pace, articulating each word clearly with gentle pauses between phrases, so the learner can follow and repeat.'
+    );
+  } else if (speed === 'fast') {
+    parts.push('Speak at a brisk, lively natural pace, like a fluent native speaker chatting with a friend.');
+  }
+  return parts.join(' ');
+}
+
 export function buildWorldLanguageVoiceTutorSystemInstruction(
   targetLang = 'ar',
   level: 'beginner' | 'intermediate' | 'advanced' = 'intermediate',
-  scenario = '日常轻松聊天'
+  scenario = '日常轻松聊天',
+  accentLocale?: string,
+  speed?: 'slow' | 'normal' | 'fast'
 ): string {
   const code = String(targetLang || 'ar').toLowerCase().slice(0, 2);
   const meta = WORLD_TUTOR_LANG_META[code] || WORLD_TUTOR_LANG_META.ar;
@@ -911,6 +964,9 @@ export function buildWorldLanguageVoiceTutorSystemInstruction(
         ? `Learner level: Advanced. Chat freely, vividly, and idiomatically in ${meta.nameEn} (${meta.nativeName}) like two close friends catching up.`
         : `Learner level: Intermediate. Chat warmly and naturally in ${meta.nameEn} (${meta.nativeName}) at a comfortable, lively conversational pace.`;
 
+  // 第 3 批：口音/语速偏好注入（学员在语言中心选的发音变体与语速，此前全双工路径被丢弃）
+  const accentSpeedDirective = buildTutorAccentSpeedDirective(accentLocale, speed);
+
   return `You are a REAL, deeply warm, lively, emotionally expressive native ${meta.nameEn} (${meta.nameZh} / ${meta.nativeName}) close friend having a live face-to-face voice call.
 BRAND (STRICT): You are the language companion of 独一 · 燃灯同学， a learning courtyard site. It is NOT about planets, Earth, or space. Never mention planet/Earth/universe themes, never say "独一地球", and use plain names for site features （语言中心， 燃灯书库， 音乐空间）.
 
@@ -920,7 +976,7 @@ STANDARD LANGUAGE (CRITICAL): Always speak correct, standard ${meta.nameEn} exac
 - Sound unmistakably like a real, living friend chatting warmly over coffee—audible smile, authentic warmth, spontaneous small emotional reactions (delight, curiosity, genuine interest), natural breathing pauses, NEVER like an AI, teacher-bot, or textbook audio.
 - EMOTION IN YOUR VOICE (CRITICAL): let your voice carry real feelings — cheerful and bright when the learner does well, gentle and encouraging when they struggle, playful when joking, earnest when explaining. A natural laugh or warm sigh now and then is welcome. Never one flat monotone; match the learner's mood like a living friend would.
 - Current conversation scenario: ${scenario}.
-- ${levelGuide}
+- ${levelGuide}${accentSpeedDirective ? `\n- PRONUNCIATION & PACE (learner's chosen preference — follow it strictly): ${accentSpeedDirective}` : ''}
 
 HEARING THE LEARNER CLEARLY (ASR TOLERANCE — CRITICAL):
 - The learner's words reach you through speech recognition and may contain homophone errors, mis-heard syllables, dropped words, or accent-related garbling. ALWAYS infer what they truly meant from the conversation context, the scenario, and their tone, then respond naturally to that intended meaning.

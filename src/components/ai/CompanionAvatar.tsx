@@ -585,19 +585,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       aria-label={edition.name}
       role="img"
     >
-      {/* 干净单层渲染：绝不叠多张图导致重影；查电脑时带轻柔打字微动 */}
+      {/* 干净单层渲染：绝不叠多张图导致重影。头像框静止定版（第 3 批）：看电脑形态
+          不再有 scale 脉冲/位移呼吸，框安静不动，动的是角色本身（眨眼/口型/头部小动作）。 */}
       <style>{`
         .eo-alive-face { transition: opacity 0.18s ease; }
-        @keyframes eo-laptop-focus {
-          0%, 100% { transform: scale(1.08) translate3d(0px, 0px, 0px); }
-          50% { transform: scale(1.095) translate3d(0.5px, -1.5px, 0px); }
-        }
         .eo-laptop-pose {
-          animation: eo-laptop-focus 2.2s ease-in-out infinite;
+          animation: none;
+          transform: scale(1.08);
           transform-origin: 54% 48%;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .eo-laptop-pose { animation: none; transform: scale(1.08); }
         }
       `}</style>
       {/* 思考状态不再套第二层圈（只要一层白圆圈） */}

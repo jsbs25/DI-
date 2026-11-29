@@ -25,6 +25,7 @@ import { getGeminiClient } from '../geminiClient.ts';
 import { isGeminiModelInCooldown, recordGeminiModelFailure } from './unifiedAiCore.ts';
 import { enrichStreamedWorldTurn, type StudyLevel } from '../languageCoach.ts';
 import { recordBossModuleAiEvent } from '../oneAi/moduleAiConfig.ts';
+import { buildTutorAccentSpeedDirective } from '../aiLiveTools.ts';
 
 export interface PredictiveHistoryItem {
   role: 'user' | 'assistant';
@@ -38,6 +39,9 @@ export interface PredictiveSpeculateParams {
   level?: StudyLevel;
   history?: PredictiveHistoryItem[];
   voiceName?: string;
+  // 第 3 批：学员选的发音变体/语速进预测语音通道（提示词+TTS locale）
+  accentLocale?: string;
+  speed?: 'slow' | 'normal' | 'fast';
 }
 
 export interface PredictiveCommitParams {
@@ -49,6 +53,8 @@ export interface PredictiveCommitParams {
   history?: PredictiveHistoryItem[];
   previousSuggestions?: string[];
   voiceName?: string;
+  accentLocale?: string;
+  speed?: 'slow' | 'normal' | 'fast';
 }
 
 const LANG_DISPLAY_MAP: Record<string, { nameEn: string; nameZh: string; styleHint: string }> = {
@@ -104,7 +110,8 @@ const LANG_DISPLAY_MAP: Record<string, { nameEn: string; nameZh: string; styleHi
   },
 };
 
-const ALLOWED_TTS_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']);
+// Aoede 入白名单（第 3 批，与 aiLiveWs/moduleAiConfig 口径一致，不再静默替换伙伴声音）
+const ALLOWED_TTS_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede']);
 
 function resolveLangMeta(code?: string) {
   const k = String(code || 'ar').toLowerCase().slice(0, 2);
@@ -211,6 +218,8 @@ export async function streamTtsPcmChunks(params: {
   text: string;
   lang: string;
   voiceName?: string;
+  // 第 3 批：学员选的发音变体 locale（如 en-GB），TTS 按此 locale 发音
+  accentLocale?: string;
   signal?: AbortSignal;
   onChunk: (base64Pcm24k: string) => void;
 }): Promise<{ chunksSent: number; model: string }> {
@@ -245,6 +254,10 @@ export async function streamTtsPcmChunks(params: {
             voiceConfig: {
               prebuiltVoiceConfig: { voiceName: resolvedVoice },
             },
+            // 第 3 批：发音变体 locale 进 TTS（如 en-GB 英式发音）
+            ...(params.accentLocale && /^[a-z]{2}(-[A-Z]{2})?$/.test(params.accentLocale.trim())
+              ? { languageCode: params.accentLocale.trim() }
+              : {}),
           },
           speechMetadata: {
             style: langMeta.styleHint,
@@ -289,6 +302,8 @@ function buildSpokenFriendPrompt(params: {
   scenario: string;
   level: StudyLevel;
   history: PredictiveHistoryItem[];
+  accentLocale?: string;
+  speed?: 'slow' | 'normal' | 'fast';
 }): { systemInstruction: string; contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> } {
   const langMeta = resolveLangMeta(params.targetLang);
   const paceHint =
@@ -297,9 +312,11 @@ function buildSpokenFriendPrompt(params: {
       : params.level === 'advanced'
         ? 'Speak naturally like a fluent native close friend with rich everyday idioms.'
         : 'Use relaxed, authentic everyday spoken phrasing.';
+  // 第 3 批：学员选的口音/语速进预测通道提示词（与 Live 通道同一指令生成器）
+  const accentSpeedDirective = buildTutorAccentSpeedDirective(params.accentLocale, params.speed);
 
   const systemInstruction = `You are a REAL, deeply warm, emotionally alive native ${langMeta.nameEn} (${langMeta.nameZh}) close friend chatting live face-to-face with a Chinese friend (scenario: "${params.scenario}").
-${paceHint}
+${paceHint}${accentSpeedDirective ? `\nPRONUNCIATION & PACE (learner's chosen preference — follow it strictly): ${accentSpeedDirective}` : ''}
 STRICT RULES FOR INSTANT HUMAN SPEECH:
 0. HEARING TOLERANCE: The friend's words arrive via speech recognition and may contain homophone slips, mis-heard syllables, or accent garbling. Infer their true intended meaning from context and respond to THAT — never echo a garbled word back as their mistake, never ask "what did you say?" for small slips. If they made a real language slip, softly model the natural correct form once inside your reply. Dynamically match their live level: struggling/short answers → simpler words and easier questions; fluent answers → richer natural phrasing.
 1. Speak ONLY in natural, heartfelt ${langMeta.nameEn} (1 to 2 crisp spoken sentences total, max ~28 words).
@@ -356,6 +373,8 @@ function startClausePipelinedGeneration(params: {
   level: StudyLevel;
   history: PredictiveHistoryItem[];
   voiceName: string;
+  accentLocale?: string;
+  speed?: 'slow' | 'normal' | 'fast';
 }): SpeculativePipeline {
   const abortController = new AbortController();
   const pipeline: SpeculativePipeline = {
@@ -391,6 +410,8 @@ function startClausePipelinedGeneration(params: {
       scenario: params.scenario,
       level: params.level,
       history: params.history,
+      accentLocale: params.accentLocale,
+      speed: params.speed,
     });
     contents.push({ role: 'user', parts: [{ text: params.userText }] });
 
@@ -428,6 +449,7 @@ function startClausePipelinedGeneration(params: {
         text: clean,
         lang: params.targetLang,
         voiceName: params.voiceName,
+        accentLocale: params.accentLocale,
         signal: abortController.signal,
         onChunk: (b64) => {
           task.chunks.push(b64);
@@ -611,6 +633,8 @@ export function createPredictiveTutorController(
       level,
       history: Array.isArray(params.history) ? params.history : [],
       voiceName,
+      accentLocale: params.accentLocale,
+      speed: params.speed,
     });
   };
 
@@ -668,6 +692,8 @@ export function createPredictiveTutorController(
         level,
         history,
         voiceName,
+        accentLocale: params.accentLocale,
+        speed: params.speed,
       });
     }
 
