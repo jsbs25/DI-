@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 
 interface HlsVideoPlayerProps {
@@ -57,6 +57,9 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     setLoading(true);
     setErrorMsg(null);
 
+    let cancelled = false;
+    let branchCleanup: (() => void) | undefined;
+
     const switchToProxyOrFail = (reason: string) => {
       if (!useProxy && proxyUrl) {
         setUseProxy(true);
@@ -67,59 +70,64 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     };
 
     if (playKind === 'hls') {
-      if (Hls.isSupported()) {
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          maxBufferLength: 30,
-          fragLoadingTimeOut: 15000,
-          manifestLoadingTimeOut: 12000,
-          levelLoadingTimeOut: 12000,
-        });
-        hlsRef.current = hls;
-        hls.loadSource(activeUrl);
-        hls.attachMedia(videoEl);
+      // hls.js 按需加载：只有真正播放 HLS 流时才下载，不进视频中心主包
+      void (async () => {
+        const { default: Hls } = await import('hls.js');
+        if (cancelled) return;
+        if (Hls.isSupported()) {
+          const hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            maxBufferLength: 30,
+            fragLoadingTimeOut: 15000,
+            manifestLoadingTimeOut: 12000,
+            levelLoadingTimeOut: 12000,
+          });
+          hlsRef.current = hls;
+          hls.loadSource(activeUrl);
+          hls.attachMedia(videoEl);
 
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          setLoading(false);
-          void videoEl.play().catch(() => {});
-        });
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            setLoading(false);
+            void videoEl.play().catch(() => {});
+          });
 
-        hls.on(Hls.Events.ERROR, (_ev, data) => {
-          if (!data.fatal) return;
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-            return;
-          }
-          hls.destroy();
-          hlsRef.current = null;
-          switchToProxyOrFail(
-            isZh
-              ? '当前线路无法直接播放，可点击下方切换其他线路或片源。'
-              : 'Unable to load this HLS stream. Try another line or source below.'
-          );
-        });
-      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-        videoEl.src = activeUrl;
-        const onCanPlay = () => {
+          hls.on(Hls.Events.ERROR, (_ev, data) => {
+            if (!data.fatal) return;
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              hls.recoverMediaError();
+              return;
+            }
+            hls.destroy();
+            hlsRef.current = null;
+            switchToProxyOrFail(
+              isZh
+                ? '当前线路无法直接播放，可点击下方切换其他线路或片源。'
+                : 'Unable to load this HLS stream. Try another line or source below.'
+            );
+          });
+        } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+          videoEl.src = activeUrl;
+          const onCanPlay = () => {
+            setLoading(false);
+            void videoEl.play().catch(() => {});
+          };
+          const onErr = () => {
+            switchToProxyOrFail(
+              isZh ? '视频流加载失败，请尝试切换线路。' : 'Stream failed to load. Try another line.'
+            );
+          };
+          videoEl.addEventListener('canplay', onCanPlay, { once: true });
+          videoEl.addEventListener('error', onErr, { once: true });
+          branchCleanup = () => {
+            videoEl.removeEventListener('canplay', onCanPlay);
+            videoEl.removeEventListener('error', onErr);
+          };
+        } else {
           setLoading(false);
-          void videoEl.play().catch(() => {});
-        };
-        const onErr = () => {
-          switchToProxyOrFail(
-            isZh ? '视频流加载失败，请尝试切换线路。' : 'Stream failed to load. Try another line.'
-          );
-        };
-        videoEl.addEventListener('canplay', onCanPlay, { once: true });
-        videoEl.addEventListener('error', onErr, { once: true });
-        return () => {
-          videoEl.removeEventListener('canplay', onCanPlay);
-          videoEl.removeEventListener('error', onErr);
-        };
-      } else {
-        setLoading(false);
-        setErrorMsg(isZh ? '当前浏览器不支持 HLS 播放。' : 'HLS playback is not supported in this browser.');
-      }
+          setErrorMsg(isZh ? '当前浏览器不支持 HLS 播放。' : 'HLS playback is not supported in this browser.');
+        }
+      })();
     } else {
       // Direct MP4 / WebM
       videoEl.src = activeUrl;
@@ -134,13 +142,15 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       };
       videoEl.addEventListener('canplay', onCanPlay, { once: true });
       videoEl.addEventListener('error', onErr, { once: true });
-      return () => {
+      branchCleanup = () => {
         videoEl.removeEventListener('canplay', onCanPlay);
         videoEl.removeEventListener('error', onErr);
       };
     }
 
     return () => {
+      cancelled = true;
+      branchCleanup?.();
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
