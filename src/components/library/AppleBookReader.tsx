@@ -8,6 +8,7 @@ import {
 import {
   BookOpen,
   Bookmark,
+  BookmarkPlus,
   ChevronLeft,
   ChevronRight,
   List,
@@ -2765,6 +2766,48 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     [book.title, currentVisiblePageText, isZh]
   );
 
+  // ONE 生态 §7/旅程B：选段存入语言中心生词本（真实接口 /api/language-intel/vocabulary/save）
+  const handleSaveVocabulary = useCallback(
+    async (rawText: string) => {
+      const word = rawText.trim().slice(0, 120);
+      if (!word) return;
+      const lang = /[\u0600-\u06FF]/.test(word)
+        ? 'ar'
+        : /[\u3040-\u30FF]/.test(word)
+          ? 'ja'
+          : /[\uAC00-\uD7AF]/.test(word)
+            ? 'ko'
+            : /[A-Za-z]/.test(word)
+              ? 'en'
+              : '';
+      if (!lang) {
+        flashToast(isZh ? '生词本暂不支持这种文字' : 'Vocabulary does not support this script yet');
+        return;
+      }
+      try {
+        const res = await fetch('/api/language-intel/vocabulary/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lang,
+            word,
+            source: `book:${book.title}`.slice(0, 40),
+            context: currentVisiblePageText.slice(0, 500),
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success !== false) {
+          flashToast(isZh ? '已存入生词本，去语言中心练习' : 'Saved to vocabulary — practice in Language Center');
+        } else {
+          flashToast(String(data?.error || (isZh ? '保存失败，请稍后重试' : 'Save failed, try again')));
+        }
+      } catch {
+        flashToast(isZh ? '网络波动，保存失败' : 'Network error, save failed');
+      }
+    },
+    [book.title, currentVisiblePageText, flashToast, isZh]
+  );
+
   const handleTapWordLookup = useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
       // 拖拽翻页/边缘点按翻页刚发生时，吞掉随后的 click，避免误触发查词
@@ -4735,6 +4778,16 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     style={{ border: `1px solid ${theme.border}` }}
                   >
                     <span>{isZh ? '查词' : 'Lookup'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveVocabulary(selectedText)}
+                    className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+                    style={{ border: `1px solid ${theme.border}` }}
+                    title={isZh ? '存入语言中心生词本' : 'Save to Language Center vocabulary'}
+                  >
+                    <BookmarkPlus className="h-3.5 w-3.5" />
+                    <span>{isZh ? '存生词' : 'Save Word'}</span>
                   </button>
                   <button
                     type="button"
