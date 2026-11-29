@@ -506,7 +506,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   return (
     <section
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-[calc(100vh-4rem)] w-full px-4 pb-16 pt-5 text-[color:var(--color-one-text)] sm:px-6 lg:px-10"
+      className="i2-page i2-mod i2-vars-original min-h-[calc(100vh-4rem)] w-full px-4 pb-16 pt-5 text-[color:var(--color-one-text)] sm:px-6 lg:px-10"
       style={{ background: 'transparent' }}
     >
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-6">
@@ -519,7 +519,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 <span aria-hidden="true">·</span>
                 <span>EN / AR / 中文 / ES / FR</span>
               </div>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[color:var(--color-one-text)] text-balance sm:text-[30px]">
+              <h1 className="i2-text-title1 mt-1 text-2xl font-semibold tracking-tight text-[color:var(--color-one-text)] text-balance sm:text-[30px]">
                 {t.title}
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -555,7 +555,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
               <button
                 type="button"
                 onClick={() => setMainTab('flashcards')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 text-xs font-medium text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+                className="i2-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 text-xs font-medium text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
               >
                 <Layers className="h-3.5 w-3.5" />
                 <span>{lang === 'zh' ? '开始今日复习' : 'Start Review'}</span>
@@ -721,7 +721,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   <StatCard icon={<Check className="h-4 w-4" />} label={t.mastered} value={`${masteredCount} / ${ARABIC_LETTERS.length}`} />
                 </div>
 
-                <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] overflow-hidden">
+                <section className="i2-card rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] overflow-hidden">
                   <div className="border-b border-[var(--color-one-border)] px-5 py-5 sm:px-6">
                     <div className="flex flex-wrap items-baseline justify-between gap-3">
                       <div>
@@ -769,7 +769,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   </div>
                 </section>
 
-                <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6">
+                <section className="i2-card rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6">
                   <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
                     <div>
                       <h2 className="text-base font-semibold text-[color:var(--color-one-text)]">
@@ -809,7 +809,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   <span>{t.back}</span>
                 </button>
                 <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
-                  <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6">
+                  <section className="i2-card rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6">
                     <h2 className="mb-4 text-base font-semibold text-[color:var(--color-one-text)]">{t.alphabet}</h2>
                     <LetterGrid selectedId={selectedLetterId} onSelect={setSelectedLetterId} />
                   </section>
@@ -934,7 +934,7 @@ function StatCard({
   value: string;
 }) {
   return (
-    <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+    <div className="i2-card rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
       <div className="mb-2 flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
         <span className="opacity-75">{icon}</span>
         <span>{label}</span>
@@ -996,7 +996,7 @@ function LetterDetail({
   const soundHint = lang === 'zh' ? letter.soundZh : letter.soundEn;
   const meaning = lang === 'zh' ? letter.meaningZh : letter.meaningEn;
   return (
-    <div className={`rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] ${compact ? 'p-4' : 'p-5 sm:p-6'}`}>
+    <div className={`i2-card rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] ${compact ? 'p-4' : 'p-5 sm:p-6'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <span

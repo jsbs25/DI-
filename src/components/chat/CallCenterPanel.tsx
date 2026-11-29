@@ -295,7 +295,7 @@ export const CallCenterPanel: React.FC<CallCenterPanelProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto space-y-2.5 min-h-0 pr-0.5">
+    <div className="i2-list flex-1 overflow-y-auto space-y-2.5 min-h-0 pr-0.5">
       {/* Compact ONE Communication status card */}
       <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.03] p-3 space-y-2">
         <div className="flex items-center justify-between gap-2">

@@ -447,7 +447,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
   const queue = p.queue.filter((item) => !player.failedTrackIds.has(item.track.id) && isYouTubeOrBilibiliTrack(item.track.raw || item.track));
 
   return (
-    <div className="w-full max-w-full bg-[var(--color-one-bg)] text-[var(--color-one-text)] transition-colors">
+    <div className="i2-page i2-mod i2-vars-original w-full max-w-full bg-[var(--color-one-bg)] text-[var(--color-one-text)] transition-colors">
       <div className="mx-auto w-full max-w-[1200px] px-4 pb-8 pt-3 sm:px-6 md:px-8">
         {/* Clean Header */}
         <header className="mb-5 flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 pb-3.5 dark:border-white/10">
@@ -460,7 +460,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
               <ArrowLeft className="h-4 w-4" />
               <span>{isZh ? '返回' : 'Back'}</span>
             </button>
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+            <h1 className="i2-section-title text-lg font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
               {isZh && memberNumber === '00002' ? '晓晓的音乐馆' : 'ONE Music'}
             </h1>
             <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
@@ -547,7 +547,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
           {/* Unified Responsive Player Deck (hosts #venus-stage-slot across all viewports) */}
           <section className="w-full min-w-0 rounded-2xl border border-sky-400/22 bg-white/65 p-4 shadow-[0_14px_40px_rgba(3,12,28,0.18)] backdrop-blur-2xl dark:border-sky-300/20 dark:bg-[#081529]/68 sm:p-5 lg:sticky lg:top-20">
-            <div className="relative w-full overflow-hidden rounded-2xl border border-slate-200/70 bg-slate-950 shadow-sm dark:border-white/10">
+            <div className="i2-card-elevated relative w-full overflow-hidden rounded-2xl border border-slate-200/70 bg-slate-950 shadow-sm dark:border-white/10">
               {hasEmbed && showEmbedStage && !player.userStopped ? (
                 <div
                   id="venus-stage-slot"
@@ -707,7 +707,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                         if (e.key === 'Enter') void executeUnifiedSearch();
                       }}
                       placeholder={isZh ? '搜索歌名、歌手、YouTube 链接或 B站 BV 号…' : 'Search song, artist, YouTube URL or Bilibili BV…'}
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-8 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white dark:border-white/12 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-sky-400"
+                      className="i2-input h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-8 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white dark:border-white/12 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-sky-400"
                     />
                     {searchQuery && (
                       <button

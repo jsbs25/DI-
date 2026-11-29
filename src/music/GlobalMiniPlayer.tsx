@@ -118,7 +118,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
       aria-label={lang === 'zh' ? '正在播放音乐' : 'Now Playing'}
     >
       <div
-        className="relative overflow-hidden rounded-2xl border border-sky-300/22 bg-[#071120]/76 text-slate-100 shadow-[0_14px_38px_rgba(2,8,20,0.58)] backdrop-blur-2xl"
+        className="i2-glass-nav relative overflow-hidden rounded-2xl border border-sky-300/22 bg-[#071120]/76 text-slate-100 shadow-[0_14px_38px_rgba(2,8,20,0.58)] backdrop-blur-2xl"
         style={{ WebkitBackdropFilter: 'blur(22px)' }}
       >
         <div className="flex items-center gap-2.5 px-3 py-2">
@@ -128,7 +128,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
             className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer group"
             title={lang === 'zh' ? '返回音乐中心' : 'Open Music'}
           >
-            <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-sky-300/25 bg-sky-950/60">
+            <div className="i2-cover relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-sky-300/25 bg-sky-950/60">
               {currentTrack.coverUrl ? (
                 <img
                   src={currentTrack.coverUrl}
@@ -180,7 +180,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
           </div>
         </div>
 
-        <div className="h-[2px] w-full bg-white/10">
+        <div className="i2-progress h-[2px] w-full bg-white/10">
           <div
             className="h-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-[width] duration-300"
             style={{ width: `${progressPct}%` }}
