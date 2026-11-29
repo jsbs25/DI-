@@ -112,6 +112,18 @@ const DEFAULT_PREFS: AppleReaderPrefs = {
   autoScrollSpeed: 1.0,
 };
 
+/* 真纸质感：CSS 噪点纸纹 + 轻微暗角（不引外部图片）。浅色纸用 multiply 压暗纹，深色纸用 screen 提亮纹 */
+const PAPER_NOISE_LIGHT =
+  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'180\' height=\'180\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.85\' numOctaves=\'2\' stitchTiles=\'stitch\'/%3E%3CfeColorMatrix type=\'matrix\' values=\'0 0 0 0 0.38 0 0 0 0 0.30 0 0 0 0 0.17 0 0 0 0.055 0\'/%3E%3C/filter%3E%3Crect width=\'180\' height=\'180\' filter=\'url(%23n)\'/%3E%3C/svg%3E")';
+const PAPER_NOISE_DARK =
+  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'180\' height=\'180\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.85\' numOctaves=\'2\' stitchTiles=\'stitch\'/%3E%3CfeColorMatrix type=\'matrix\' values=\'0 0 0 0 0.85 0 0 0 0 0.88 0 0 0 0 0.95 0 0 0 0.045 0\'/%3E%3C/filter%3E%3Crect width=\'180\' height=\'180\' filter=\'url(%23n)\'/%3E%3C/svg%3E")';
+const PAPER_VIGNETTE_LIGHT =
+  'radial-gradient(125% 95% at 50% 38%, rgba(255,255,255,0) 55%, rgba(93,64,28,0.055) 100%)';
+const PAPER_VIGNETTE_DARK =
+  'radial-gradient(125% 95% at 50% 38%, rgba(255,255,255,0.03) 40%, rgba(0,0,0,0.28) 100%)';
+const PAPER_TEXTURE_LIGHT = `${PAPER_VIGNETTE_LIGHT}, ${PAPER_NOISE_LIGHT}`;
+const PAPER_TEXTURE_DARK = `${PAPER_VIGNETTE_DARK}, ${PAPER_NOISE_DARK}`;
+
 const THEME_TOKENS: Record<
   AppleThemeId,
   {
@@ -128,6 +140,8 @@ const THEME_TOKENS: Record<
     swatchRing: string;
     isDark: boolean;
     isGlass?: boolean;
+    paperTexture?: string;
+    paperBlend?: string;
   }
 > = {
   glass: {
@@ -144,6 +158,8 @@ const THEME_TOKENS: Record<
     swatchRing: '#38BDF8',
     isDark: true,
     isGlass: true,
+    paperTexture: PAPER_TEXTURE_DARK,
+    paperBlend: 'screen',
   },
   original: {
     label: '原始白',
@@ -158,6 +174,8 @@ const THEME_TOKENS: Record<
     swatch: '#FFFFFF',
     swatchRing: '#CBD5E1',
     isDark: false,
+    paperTexture: PAPER_TEXTURE_LIGHT,
+    paperBlend: 'multiply',
   },
   quiet: {
     label: '典籍纸张',
@@ -172,6 +190,8 @@ const THEME_TOKENS: Record<
     swatch: '#FCF9F2',
     swatchRing: '#D4C7AF',
     isDark: false,
+    paperTexture: PAPER_TEXTURE_LIGHT,
+    paperBlend: 'multiply',
   },
   paper: {
     label: '纸韵暖',
@@ -186,6 +206,8 @@ const THEME_TOKENS: Record<
     swatch: '#F1E9D6',
     swatchRing: '#C6B496',
     isDark: false,
+    paperTexture: PAPER_TEXTURE_LIGHT,
+    paperBlend: 'multiply',
   },
   calm: {
     label: '沉静灰',
@@ -200,6 +222,8 @@ const THEME_TOKENS: Record<
     swatch: '#273142',
     swatchRing: '#64748B',
     isDark: true,
+    paperTexture: PAPER_TEXTURE_DARK,
+    paperBlend: 'screen',
   },
   midnight: {
     label: '深邃夜',
@@ -214,6 +238,8 @@ const THEME_TOKENS: Record<
     swatch: '#091120',
     swatchRing: '#334155',
     isDark: true,
+    paperTexture: PAPER_TEXTURE_DARK,
+    paperBlend: 'screen',
   },
   custom: {
     label: '自定义',
@@ -228,6 +254,8 @@ const THEME_TOKENS: Record<
     swatch: '#DCEBF7',
     swatchRing: '#7DD3FC',
     isDark: false,
+    paperTexture: PAPER_TEXTURE_LIGHT,
+    paperBlend: 'multiply',
   },
 };
 
@@ -365,7 +393,8 @@ function paginateChapter(
   fontSize: number,
   lineHeight: number,
   compact: boolean,
-  viewportHeight = 760
+  viewportHeight = 760,
+  measureWidth = 604
 ): PaginatedPage[] {
   const rawParagraphs = splitContentPreservingCodeBlocks(content);
 
@@ -376,7 +405,9 @@ function paginateChapter(
   // Dynamically calibrate page capacity from typography settings AND available viewport height
   // Slightly conservative factor prevents vertical clipping/scrollbars on paginated sheets
   const heightScale = Math.min(1.36, Math.max(0.64, (viewportHeight - 196) / 600));
-  const sizeScale = (19 / fontSize) * (1.85 / lineHeight) * heightScale;
+  // 整页铺满后按实际版心宽度缩放容量（基准：旧卡片单页版心≈604px、双页单栏≈444px）
+  const widthScale = Math.min(1.65, Math.max(0.55, measureWidth / (compact ? 444 : 604)));
+  const sizeScale = (19 / fontSize) * (1.85 / lineHeight) * heightScale * widthScale;
   const baseCapacity = compact ? 350 : 448;
   const maxUnits = Math.max(155, Math.round(baseCapacity * sizeScale));
 
@@ -651,6 +682,9 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   const [viewportHeight, setViewportHeight] = useState<number>(
     typeof window !== 'undefined' ? window.innerHeight : 760
   );
+  const [viewportWidth, setViewportWidth] = useState<number>(
+    typeof window !== 'undefined' ? window.innerWidth : 1024
+  );
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Apple Books Enhanced Navigation & Focus Controls
@@ -668,6 +702,34 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     pct: number;
   } | null>(null);
   const [pageTurnAnim, setPageTurnAnim] = useState<{ dir: 1 | -1; seq: number }>({ dir: 1, seq: 0 });
+  // 仿真翻页（Apple Books 式进度驱动）：drag 跟手 / settle 松手收尾 / auto 点击固定动画
+  const [curl, setCurl] = useState<{
+    dir: 1 | -1;
+    progress: number;
+    cornerTilt: number;
+    phase: 'drag' | 'settle' | 'auto';
+    target: 0 | 1;
+  } | null>(null);
+  const curlRef = useRef<typeof curl>(null);
+  curlRef.current = curl;
+  const curlFinalizeTimerRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const paperDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastT: number;
+    velocity: number;
+    started: boolean;
+    dir: 1 | -1;
+    cornerTilt: number;
+  } | null>(null);
+  const reducedMotionRef = useRef<boolean>(
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
   const [focusRulerY, setFocusRulerY] = useState<number>(320);
   const [autoScrolling, setAutoScrolling] = useState<boolean>(false);
 
@@ -735,7 +797,6 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   const readAloudRunIdRef = useRef(0);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const touchStartXRef = useRef<number | null>(null);
 
   // ---- Segmented Loading & Virtual Scrolling State ----
   const [segmentsByIndex, setSegmentsByIndex] = useState<Record<number, BookSegmentItem>>(() => {
@@ -945,7 +1006,6 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     };
   }, [baseTheme, prefs.theme, prefs.customBgColor, prefs.customTextColor]);
   const [chromeVisible, setChromeVisible] = useState(true);
-  const touchStartYRef = useRef<number | null>(null);
   const fontMeta = useMemo(() => {
     if (prefs.font === 'custom') {
       const clean = sanitizeCustomFontName(prefs.customFontFamily || '');
@@ -996,6 +1056,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     const onResize = () => {
       setIsDesktopWide(window.innerWidth >= 1024);
       setViewportHeight(window.innerHeight);
+      setViewportWidth(window.innerWidth);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -1019,13 +1080,26 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     };
   }, [book.id]);
 
+  // 实际版心宽度：整页铺满后 = 容器宽 − 2×页边距（双页减半），上限为 prefs.maxWidth
+  const pageMeasureWidth = useMemo(() => {
+    const perPage = effectiveLayout === 'spread' ? viewportWidth / 2 : viewportWidth;
+    return Math.max(220, Math.min(prefs.maxWidth, perPage - prefs.pageMargin * 2));
+  }, [effectiveLayout, viewportWidth, prefs.maxWidth, prefs.pageMargin]);
+
   // Paginate ALL chapters into a unified whole-book page map calibrated to typography + viewport height
   const allChaptersPages = useMemo(
     () =>
       chapters.map((ch) =>
-        paginateChapter(ch.content || '', prefs.fontSize, prefs.lineHeight, effectiveLayout === 'spread', viewportHeight)
+        paginateChapter(
+          ch.content || '',
+          prefs.fontSize,
+          prefs.lineHeight,
+          effectiveLayout === 'spread',
+          viewportHeight,
+          pageMeasureWidth
+        )
       ),
-    [chapters, prefs.fontSize, prefs.lineHeight, effectiveLayout, viewportHeight]
+    [chapters, prefs.fontSize, prefs.lineHeight, effectiveLayout, viewportHeight, pageMeasureWidth]
   );
 
   const flatBookPages = useMemo(() => {
@@ -1097,7 +1171,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       } else {
         const seg = getSegmentAt(i);
         const charLen = seg?.text?.length || 140;
-        const linesEst = Math.max(1, Math.ceil(charLen / Math.max(20, Math.floor(prefs.maxWidth / (prefs.fontSize * 0.92)))));
+        const linesEst = Math.max(1, Math.ceil(charLen / Math.max(20, Math.floor(pageMeasureWidth / (prefs.fontSize * 0.92)))));
         const headerExtra = seg?.isChapterStart ? 116 : 0;
         const baseFont = rtl ? Math.max(prefs.fontSize + 4, 22) : prefs.fontSize;
         const baseLine = rtl ? Math.max(prefs.lineHeight, 2.3) : prefs.lineHeight;
@@ -1111,7 +1185,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     heightCacheVersion,
     getSegmentAt,
     estimatedSegmentHeight,
-    prefs.maxWidth,
+    pageMeasureWidth,
     prefs.fontSize,
     prefs.lineHeight,
     prefs.paragraphSpacing,
@@ -1571,30 +1645,263 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     }
   }, [effectiveLayout, autoScrolling]);
 
-  const goNextPage = useCallback(() => {
-    const step = effectiveLayout === 'spread' ? 2 : 1;
-    if (spreadLeftIdx + step < pages.length) {
-      setPageTurnAnim((prev) => ({ dir: 1, seq: prev.seq + 1 }));
-      setPageIndex(spreadLeftIdx + step);
-    } else if (chapterIndex < chapters.length - 1) {
-      setPageTurnAnim((prev) => ({ dir: 1, seq: prev.seq + 1 }));
-      setChapterIndex((c) => c + 1);
-      setPageIndex(0);
-    }
-  }, [effectiveLayout, spreadLeftIdx, pages.length, chapterIndex, chapters.length]);
+  const pageStep = effectiveLayout === 'spread' ? 2 : 1;
+  const canGoNext = spreadLeftIdx + pageStep < pages.length || chapterIndex < chapters.length - 1;
+  const canGoPrev = spreadLeftIdx - pageStep >= 0 || chapterIndex > 0;
 
-  const goPrevPage = useCallback(() => {
-    const step = effectiveLayout === 'spread' ? 2 : 1;
-    if (spreadLeftIdx - step >= 0) {
-      setPageTurnAnim((prev) => ({ dir: -1, seq: prev.seq + 1 }));
-      setPageIndex(spreadLeftIdx - step);
-    } else if (chapterIndex > 0) {
-      const prevChPages = allChaptersPages[chapterIndex - 1] || [];
-      setPageTurnAnim((prev) => ({ dir: -1, seq: prev.seq + 1 }));
-      setChapterIndex((c) => c - 1);
-      setPageIndex(Math.max(0, prevChPages.length - 1));
+  // 真正落页（viaCurl 时不再叠加旧的淡入动画，卷页本身就是动画）
+  const commitNext = useCallback(
+    (viaCurl = false) => {
+      const step = effectiveLayout === 'spread' ? 2 : 1;
+      if (spreadLeftIdx + step < pages.length) {
+        if (!viaCurl) setPageTurnAnim((prev) => ({ dir: 1, seq: prev.seq + 1 }));
+        setPageIndex(spreadLeftIdx + step);
+      } else if (chapterIndex < chapters.length - 1) {
+        if (!viaCurl) setPageTurnAnim((prev) => ({ dir: 1, seq: prev.seq + 1 }));
+        setChapterIndex((c) => c + 1);
+        setPageIndex(0);
+      }
+    },
+    [effectiveLayout, spreadLeftIdx, pages.length, chapterIndex, chapters.length]
+  );
+
+  const commitPrev = useCallback(
+    (viaCurl = false) => {
+      const step = effectiveLayout === 'spread' ? 2 : 1;
+      if (spreadLeftIdx - step >= 0) {
+        if (!viaCurl) setPageTurnAnim((prev) => ({ dir: -1, seq: prev.seq + 1 }));
+        setPageIndex(spreadLeftIdx - step);
+      } else if (chapterIndex > 0) {
+        const prevChPages = allChaptersPages[chapterIndex - 1] || [];
+        if (!viaCurl) setPageTurnAnim((prev) => ({ dir: -1, seq: prev.seq + 1 }));
+        setChapterIndex((c) => c - 1);
+        setPageIndex(Math.max(0, prevChPages.length - 1));
+      }
+    },
+    [effectiveLayout, spreadLeftIdx, chapterIndex, allChaptersPages]
+  );
+
+  const finalizeCurl = useCallback(() => {
+    const c = curlRef.current;
+    if (!c) return;
+    if (curlFinalizeTimerRef.current !== null) {
+      window.clearTimeout(curlFinalizeTimerRef.current);
+      curlFinalizeTimerRef.current = null;
     }
-  }, [effectiveLayout, spreadLeftIdx, chapterIndex, allChaptersPages]);
+    setCurl(null);
+    if (c.target === 1) {
+      if (c.dir === 1) commitNext(true);
+      else commitPrev(true);
+    }
+  }, [commitNext, commitPrev]);
+
+  const armCurlFinalizeFallback = useCallback(
+    (ms: number) => {
+      if (curlFinalizeTimerRef.current !== null) window.clearTimeout(curlFinalizeTimerRef.current);
+      curlFinalizeTimerRef.current = window.setTimeout(() => finalizeCurl(), ms);
+    },
+    [finalizeCurl]
+  );
+
+  // 点击/键盘/底栏翻页：跑一遍固定时长的卷页动画（reduced-motion 时直接落页）
+  const turnPage = useCallback(
+    (dir: 1 | -1) => {
+      if (effectiveLayout === 'scroll' || curlRef.current) return;
+      if (dir === 1 ? !canGoNext : !canGoPrev) return;
+      if (reducedMotionRef.current) {
+        if (dir === 1) commitNext();
+        else commitPrev();
+        return;
+      }
+      setCurl({ dir, progress: 0, cornerTilt: 0, phase: 'auto', target: 1 });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setCurl((c) => (c && c.phase === 'auto' ? { ...c, progress: 1 } : c));
+          armCurlFinalizeFallback(900);
+        });
+      });
+    },
+    [effectiveLayout, canGoNext, canGoPrev, commitNext, commitPrev, armCurlFinalizeFallback]
+  );
+
+  const goNextPage = useCallback(() => turnPage(1), [turnPage]);
+  const goPrevPage = useCallback(() => turnPage(-1), [turnPage]);
+
+  // ---- 仿真翻页场景计算（按全书页序取当前/目标页，跨章也成立） ----
+  const pageAtGlobal = useCallback(
+    (gIdx: number) => {
+      if (gIdx < 0 || gIdx >= flatBookPages.length) return null;
+      const entry = flatBookPages[gIdx];
+      const page = allChaptersPages[entry.chapterIndex]?.[entry.pageIndex];
+      if (!page) return null;
+      return { chIdx: entry.chapterIndex, pgIdx: entry.pageIndex, page, label: gIdx + 1 };
+    },
+    [flatBookPages, allChaptersPages]
+  );
+
+  type CurlPageRef = NonNullable<ReturnType<typeof pageAtGlobal>>;
+  const getCurlScene = useCallback(
+    (dir: 1 | -1) => {
+      const step = effectiveLayout === 'spread' ? 2 : 1;
+      const g = globalPageIndex;
+      const A = pageAtGlobal(g);
+      const B = pageAtGlobal(g + 1);
+      const TA = pageAtGlobal(g + dir * step);
+      const TB = pageAtGlobal(g + dir * step + 1);
+      if (!A || !TA) return null;
+      const spread = effectiveLayout === 'spread';
+      // 视觉左右页（RTL 时 A 在右、B 在左）
+      const curVisualLeft: CurlPageRef | null = rtl ? B : A;
+      const curVisualRight: CurlPageRef | null = rtl ? A : B;
+      const tgtVisualLeft: CurlPageRef | null = rtl ? TB : TA;
+      const tgtVisualRight: CurlPageRef | null = rtl ? TA : TB;
+      if (!spread) {
+        const origin = rtl ? 'right center' : 'left center';
+        const nextFrom = 0;
+        const nextTo = rtl ? 180 : -180;
+        return {
+          spread: false as const,
+          under: dir === 1 ? TA : A,
+          leaf: dir === 1 ? A : TA,
+          backPage: null as CurlPageRef | null,
+          backGhost: (dir === 1 ? A : TA) as CurlPageRef | null,
+          leafSide: 'full' as const,
+          origin,
+          angleFrom: dir === 1 ? nextFrom : nextTo,
+          angleTo: dir === 1 ? nextTo : nextFrom,
+        };
+      }
+      if (dir === 1) {
+        // 下一页：翻阅读序靠后的那一页（视觉上 LTR 右页 / RTL 左页）
+        return {
+          spread: true as const,
+          underLeft: rtl ? tgtVisualLeft : curVisualLeft,
+          underRight: rtl ? curVisualRight : tgtVisualRight,
+          leaf: (rtl ? curVisualLeft : curVisualRight) as CurlPageRef | null,
+          backPage: (rtl ? tgtVisualRight : tgtVisualLeft) as CurlPageRef | null,
+          backGhost: null as CurlPageRef | null,
+          leafSide: (rtl ? 'left' : 'right') as 'left' | 'right',
+          origin: rtl ? 'right center' : 'left center',
+          angleFrom: 0,
+          angleTo: rtl ? 180 : -180,
+        };
+      }
+      // 上一页：翻阅读序靠前的那一页（视觉上 LTR 左页 / RTL 右页）
+      return {
+        spread: true as const,
+        underLeft: rtl ? curVisualLeft : tgtVisualLeft,
+        underRight: rtl ? tgtVisualRight : curVisualRight,
+        leaf: (rtl ? curVisualRight : curVisualLeft) as CurlPageRef | null,
+        backPage: (rtl ? tgtVisualLeft : tgtVisualRight) as CurlPageRef | null,
+        backGhost: null as CurlPageRef | null,
+        leafSide: (rtl ? 'right' : 'left') as 'left' | 'right',
+        origin: rtl ? 'left center' : 'right center',
+        angleFrom: 0,
+        angleTo: rtl ? -180 : 180,
+      };
+    },
+    [effectiveLayout, globalPageIndex, pageAtGlobal, rtl]
+  );
+
+  // ---- 拖拽翻页指针处理：折痕跟手、角部倾斜、过中线/速度判定、边缘点按翻页 ----
+  const handlePaperPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (effectiveLayout === 'scroll' || curlRef.current) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="dialog"]')) return;
+    paperDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastT: performance.now(),
+      velocity: 0,
+      started: false,
+      dir: 1,
+      cornerTilt: 0,
+    };
+  };
+
+  const handlePaperPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = paperDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      paperDragRef.current = null;
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const leafWidth = Math.max(80, rect.width * (effectiveLayout === 'spread' ? 0.5 : 1));
+    const progressOf = (dir: 1 | -1) => {
+      const turnDx = dir === 1 ? (rtl ? dx : -dx) : rtl ? -dx : dx;
+      return Math.min(1, Math.max(0, turnDx / leafWidth));
+    };
+    if (!drag.started) {
+      const relStartX = (drag.startX - rect.left) / Math.max(1, rect.width);
+      const startInEdge = relStartX < 0.18 || relStartX > 0.82;
+      // 鼠标拖拽要留给选字：只有从边缘起拖才翻页；触摸/笔全屏可拖
+      if (e.pointerType === 'mouse' && !startInEdge) return;
+      if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      const dir: 1 | -1 = dx < 0 ? (rtl ? -1 : 1) : rtl ? 1 : -1;
+      if (dir === 1 ? !canGoNext : !canGoPrev) {
+        paperDragRef.current = null;
+        return;
+      }
+      const relStartY = (drag.startY - rect.top) / Math.max(1, rect.height);
+      drag.started = true;
+      drag.dir = dir;
+      drag.cornerTilt = relStartY < 0.33 ? -1 : relStartY > 0.67 ? 1 : 0;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+      suppressClickRef.current = true;
+      setCurl({ dir, progress: progressOf(dir), cornerTilt: drag.cornerTilt, phase: 'drag', target: 0 });
+      return;
+    }
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lastT);
+    drag.velocity = drag.velocity * 0.6 + ((e.clientX - drag.lastX) / dt) * 0.4;
+    drag.lastX = e.clientX;
+    drag.lastT = now;
+    setCurl((c) => (c && c.phase === 'drag' ? { ...c, progress: progressOf(c.dir) } : c));
+  };
+
+  const handlePaperPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = paperDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    paperDragRef.current = null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (drag.started) {
+      const c = curlRef.current;
+      if (!c) return;
+      const turnVel = c.dir === 1 ? (rtl ? drag.velocity : -drag.velocity) : rtl ? -drag.velocity : drag.velocity;
+      const complete = c.progress > 0.5 || turnVel > 0.45;
+      setCurl({ ...c, phase: 'settle', target: complete ? 1 : 0, progress: complete ? 1 : 0 });
+      armCurlFinalizeFallback(650);
+      return;
+    }
+    // 轻点：边缘 12% 翻页（中央留给点词查词/显隐控件）
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) return;
+    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+    if (relX < 0.12 || relX > 0.88) {
+      const dir: 1 | -1 = relX < 0.12 ? (rtl ? 1 : -1) : rtl ? -1 : 1;
+      suppressClickRef.current = true;
+      turnPage(dir);
+    }
+  };
+
+  const handlePaperPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = paperDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    paperDragRef.current = null;
+    const c = curlRef.current;
+    if (drag.started && c) {
+      setCurl({ ...c, phase: 'settle', target: 0, progress: 0 });
+      armCurlFinalizeFallback(650);
+    }
+  };
 
   // Keyboard navigation
   useEffect(() => {
@@ -2460,6 +2767,11 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
   const handleTapWordLookup = useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
+      // 拖拽翻页/边缘点按翻页刚发生时，吞掉随后的 click，避免误触发查词
+      if (suppressClickRef.current) {
+        suppressClickRef.current = false;
+        return;
+      }
       const activeSel = window.getSelection()?.toString().trim() || '';
       if (activeSel.length >= 2) return; // Let drag-selection toolbar handle multi-char selection
 
@@ -2711,6 +3023,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         } ${paraIsArabic || isPoeticVerse ? '' : 'tracking-[0.015em]'} ${hasMarkdownInlineBreak ? 'whitespace-pre-line' : ''} break-words`}
         style={{
           textIndent: !paraIsArabic && !isCodeOrAsciiLead && !hasMarkdownInlineBreak && !isPoeticVerse ? '2em' : undefined,
+          // 带标音阿拉伯语行高下限 2.1，避免标音挤行（Apple Books/EPUB 实践）
+          lineHeight: paraIsArabic ? Math.max(prefs.lineHeight, 2.1) : undefined,
           unicodeBidi: paraIsArabic ? 'plaintext' : undefined,
           fontFeatureSettings: paraIsArabic ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1',
           lineBreak: !paraIsArabic ? 'strict' : undefined,
@@ -2722,6 +3036,80 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     );
   };
 
+
+  // 翻页动画层的静态页渲染（无交互、无译文对照；静止时仍用 renderPageColumn 的活 DOM）
+  const renderStaticPageColumn = (ref: { chIdx: number; pgIdx: number; page: PaginatedPage; label: number } | null) => {
+    if (!ref) {
+      return <div className="h-full w-full" style={{ backgroundColor: theme.pageBg }} aria-hidden="true" />;
+    }
+    const { chIdx, pgIdx, page, label } = ref;
+    const ch = chapters[chIdx];
+    const chAnnotations = annotations.filter((a) => a.chapterId === ch?.id);
+    return (
+      <div
+        className="flex h-full flex-col justify-between overflow-hidden py-7 sm:py-9 lg:py-10"
+        style={{ paddingLeft: `${prefs.pageMargin}px`, paddingRight: `${prefs.pageMargin}px` }}
+        dir={rtl ? 'rtl' : 'ltr'}
+        lang={rtl ? 'ar' : book.language || undefined}
+        aria-hidden="true"
+      >
+        <div
+          className="mx-auto flex w-full flex-1 min-h-0 flex-col"
+          style={{ maxWidth: `${prefs.maxWidth}px` }}
+        >
+          <div
+            className="mb-5 flex items-center justify-between gap-3 text-[11px] tracking-wide select-none"
+            style={{ color: theme.muted }}
+          >
+            <span className="truncate text-start">{book.title}</span>
+            <span className="truncate text-end">{ch?.title || ''}</span>
+          </div>
+          <div
+            className="flex-1 overflow-hidden"
+            style={{
+              fontFamily:
+                rtl && !isArabicAppleFont(prefs.font)
+                  ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", "Traditional Arabic", serif'
+                  : fontMeta.family,
+              fontSize: `${rtl ? Math.max(prefs.fontSize + 4, 22) : prefs.fontSize}px`,
+              lineHeight: rtl ? Math.max(prefs.lineHeight, 2.3) : prefs.lineHeight,
+              wordSpacing: rtl ? '0.05em' : undefined,
+              letterSpacing: rtl ? '0' : prefs.letterSpacing ? `${prefs.letterSpacing}em` : undefined,
+              fontFeatureSettings: rtl ? '"liga" 1, "calt" 1, "mark" 1, "mkmk" 1' : '"kern" 1, "liga" 1',
+              unicodeBidi: rtl ? 'plaintext' : undefined,
+              color: theme.ink,
+            }}
+          >
+            {page.isChapterStart && (
+              <header className="mb-7 pb-5" style={{ borderBottom: `1px solid ${theme.border}` }}>
+                <div className="mb-1.5 text-[11px] uppercase tracking-[0.16em]" style={{ color: theme.muted }}>
+                  {isZh ? `第 ${chIdx + 1} 章` : `Chapter ${chIdx + 1}`}
+                </div>
+                <h1
+                  className={`font-semibold ${
+                    rtl || containsArabic(ch?.title || '')
+                      ? 'text-2xl sm:text-[28px] leading-[1.85]'
+                      : 'text-2xl sm:text-[26px] tracking-tight leading-snug'
+                  }`}
+                  style={{ color: theme.ink, textWrap: 'balance' }}
+                >
+                  {containsArabic(ch?.title || '') ? normalizeArabicProse(ch?.title || '') : ch?.title || ''}
+                </h1>
+              </header>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: `${prefs.paragraphSpacing}px` }}>
+              {page.paragraphs.map((rawPara, idx) =>
+                renderEditorialBlock(rawPara, `static_${chIdx}_${pgIdx}_${idx}`, chAnnotations)
+              )}
+            </div>
+          </div>
+          <div className="mt-5 text-center text-[11px] font-medium tabular-nums select-none" style={{ color: theme.muted }}>
+            {label}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const renderPageColumn = (page: PaginatedPage, pageNumLabel: number, runningHeader: string) => {
     const pageTrKey = `${chapterIndex}_${page.index}_${precisionTargetLang}`;
@@ -2738,22 +3126,21 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
     return (
       <div
-        className={`flex h-full flex-col justify-between px-6 py-7 sm:px-11 sm:py-9 lg:px-12 lg:py-10 ${rtl ? 'notranslate' : ''}`}
+        className={`flex h-full flex-col py-7 sm:py-9 lg:py-10 ${rtl ? 'notranslate' : ''}`}
+        style={{ paddingLeft: `${prefs.pageMargin}px`, paddingRight: `${prefs.pageMargin}px` }}
         dir={rtl ? 'rtl' : 'ltr'}
         lang={rtl ? 'ar' : book.language || undefined}
         translate={rtl ? 'no' : undefined}
       >
-        {/* Classical 3-column Book Running Header with exact page & chapter precision */}
+        <div className="mx-auto flex w-full flex-1 min-h-0 flex-col justify-between" style={{ maxWidth: `${prefs.maxWidth}px` }}>
+        {/* 真书页眉：只留书名与章节名小字（Apple Books 式极淡页眉） */}
         <div
-          className="mb-5 grid grid-cols-3 items-center border-b pb-2.5 text-[11px] tracking-wide select-none"
-          style={{ color: theme.muted, borderColor: `${theme.border}` }}
+          className="mb-5 flex items-center justify-between gap-3 text-[11px] tracking-wide select-none"
+          style={{ color: theme.muted }}
         >
           <span className="truncate text-start">{runningHeader}</span>
-          <span className="text-center font-mono text-[10.5px] tabular-nums opacity-90">
-            {pageNumLabel} / {flatBookPages.length}
-          </span>
-          <span className="truncate text-end font-mono text-[10.5px] tabular-nums opacity-85">
-            {isZh ? `第 ${chapterIndex + 1} 章 · ${page.index + 1}/${pages.length}` : `Ch. ${chapterIndex + 1} · ${page.index + 1}/${pages.length}`}
+          <span className="truncate text-end">
+            {isZh ? `第 ${chapterIndex + 1} 章` : `Ch. ${chapterIndex + 1}`}
           </span>
         </div>
 
@@ -2885,9 +3272,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     dir={isTargetRtl ? 'rtl' : 'ltr'}
                     lang={isTargetRtl ? 'ar' : precisionTargetLang === 'zh' ? 'zh-Hans' : 'en'}
                     onClick={(e) => e.stopPropagation()}
-                    className="m-0 rounded-lg px-3 py-2 break-words whitespace-pre-line font-sans"
+                    className="m-0 break-words whitespace-pre-line"
                     style={{
-                      backgroundColor: theme.isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.055)',
                       color: theme.muted,
                       fontSize: `${Math.max(13.5, Math.round(prefs.fontSize * 0.86))}px`,
                       lineHeight: isTargetRtl ? 2.1 : 1.78,
@@ -2951,14 +3337,14 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           )}
         </div>
 
-        {/* Crisp Precision Book Page Folio */}
+        {/* 真书页脚：页码居中（百分比在底部进度条里已有） */}
         <div
-          className="mt-5 flex items-center justify-between text-[11px] font-medium tabular-nums select-none"
+          className="mt-5 text-center text-[11px] font-medium tabular-nums select-none"
           style={{ color: theme.muted }}
         >
-          <span className="opacity-70">{exactProgressPct}%</span>
-          <span>{isZh ? `第 ${pageNumLabel} 页` : `Page ${pageNumLabel}`}</span>
-          <span className="opacity-70">{pageNumLabel}/{flatBookPages.length}</span>
+          <span className="sr-only">{exactProgressPct}%</span>
+          {pageNumLabel}
+        </div>
         </div>
       </div>
     );
@@ -2978,34 +3364,15 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           : undefined,
         color: theme.ink,
       }}
-      onTouchStart={(e) => {
-        touchStartXRef.current = e.touches[0]?.clientX ?? null;
-        touchStartYRef.current = e.touches[0]?.clientY ?? null;
-      }}
-      onTouchEnd={(e) => {
-        if (effectiveLayout === 'scroll' || touchStartXRef.current === null) return;
-        const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
-        const endY = e.changedTouches[0]?.clientY ?? (touchStartYRef.current ?? 0);
-        const dx = endX - touchStartXRef.current;
-        const dy = endY - (touchStartYRef.current ?? endY);
-        touchStartXRef.current = null;
-        touchStartYRef.current = null;
-        if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-          const swipeLeft = dx < 0;
-          const goNext = rtl ? !swipeLeft : swipeLeft;
-          if (goNext) goNextPage();
-          else goPrevPage();
-        }
-      }}
     >
       {/* ================================================================= */}
       {/* APPLE BOOKS TOP NAVIGATION BAR (Frosted Glass · Auto-hides)       */}
       {/* ================================================================= */}
       <header
-        className={`relative z-30 flex min-h-[56px] shrink-0 items-center justify-between gap-2 px-3 sm:px-6 backdrop-blur-2xl select-none transition-all duration-200 ${
+        className={`absolute inset-x-0 top-0 z-30 flex min-h-[56px] items-center justify-between gap-2 px-3 sm:px-6 backdrop-blur-2xl select-none transition-all duration-200 ${
           chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
             ? 'translate-y-0 opacity-100'
-            : '-translate-y-full opacity-0 pointer-events-none absolute inset-x-0 top-0'
+            : '-translate-y-full opacity-0 pointer-events-none'
         }`}
         style={{
           backgroundColor: theme.chromeBg,
@@ -3660,7 +4027,14 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       {/* ================================================================= */}
       {/* MAIN READING STAGE                                                */}
       {/* ================================================================= */}
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
+      <div
+        className="relative flex flex-1 min-h-0 overflow-hidden"
+        style={{
+          paddingTop: chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen ? '56px' : '0px',
+          paddingBottom: chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen ? '78px' : '0px',
+          transition: 'padding 220ms ease',
+        }}
+      >
         {/* Slide-Over Left Contents / Bookmarks / Highlights Drawer */}
         {drawerOpen && (
           <aside
@@ -3871,13 +4245,17 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         {/* BOOK PAGES CANVAS (SPREAD / SINGLE / CONTINUOUS SCROLL)         */}
         {/* =============================================================== */}
         <main
-          className="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden px-2 py-3 sm:px-6 sm:py-5"
+          className="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden"
           onPointerMove={(e) => {
             if (!prefs.focusRuler) return;
             const rect = e.currentTarget.getBoundingClientRect();
             setFocusRulerY(Math.max(40, Math.min(rect.height - 40, e.clientY - rect.top)));
           }}
           onClick={(e) => {
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false;
+              return;
+            }
             if (appearanceOpen) {
               setAppearanceOpen(false);
               return;
@@ -3920,15 +4298,13 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               onTouchStart={() => {
                 if (autoScrolling) setAutoScrolling(false);
               }}
-              className={`h-full w-full overflow-y-auto overflow-x-hidden rounded-2xl py-8 sm:py-12 shadow-sm ${
-                theme.isGlass ? 'backdrop-blur-2xl shadow-2xl shadow-sky-950/50' : ''
+              className={`h-full w-full overflow-y-auto overflow-x-hidden py-8 sm:py-12 ${
+                theme.isGlass ? 'backdrop-blur-2xl' : ''
               }`}
               style={{
-                maxWidth: `${prefs.maxWidth}px`,
-                paddingLeft: `${prefs.pageMargin}px`,
-                paddingRight: `${prefs.pageMargin}px`,
                 backgroundColor: theme.pageBg,
-                border: `1px solid ${theme.border}`,
+                backgroundImage: theme.paperTexture,
+                backgroundBlendMode: theme.paperBlend as React.CSSProperties['backgroundBlendMode'],
               }}
               dir={rtl ? 'rtl' : 'ltr'}
               onMouseUp={handleTextSelection}
@@ -3938,6 +4314,10 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               {/* Virtualized Whole-Book Continuous Segment Stream */}
               <div
                 style={{
+                  maxWidth: `${prefs.maxWidth}px`,
+                  marginInline: 'auto',
+                  paddingLeft: `${prefs.pageMargin}px`,
+                  paddingRight: `${prefs.pageMargin}px`,
                   fontFamily:
                     rtl && !isArabicAppleFont(prefs.font)
                       ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", "Traditional Arabic", serif'
@@ -4071,28 +4451,16 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               </div>
             </div>
           ) : (
-            <div className="relative flex h-full w-full max-w-[1160px] items-center justify-center">
-              {/* Left Page Turn Trigger */}
-              <button
-                type="button"
-                onClick={rtl ? goNextPage : goPrevPage}
-                disabled={rtl ? chapterIndex >= chapters.length - 1 && spreadLeftIdx + (effectiveLayout === 'spread' ? 2 : 1) >= pages.length : chapterIndex === 0 && spreadLeftIdx === 0}
-                aria-label={isZh ? '上一页' : 'Previous page'}
-                className="hidden sm:flex h-12 w-10 shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-80 disabled:opacity-15 cursor-pointer"
-                style={{ color: theme.muted }}
-              >
-                <ChevronLeft className="h-6 w-6" />
-              </button>
-
-              {/* Open Book Paper Surface with authentic stacked page edges & warm center spine */}
+            <div className="relative flex h-full w-full items-center justify-center">
+              {/* 整页铺满的书页（无卡片边框/圆角/堆叠阴影）+ 仿真卷页层 */}
               {/* In RTL Arabic books, dir="rtl" puts Page N on the RIGHT column and Page N+1 on the LEFT column — matching physical Arabic books */}
               <div
                 key={`spread_${pageTurnAnim.seq}`}
                 dir={effectiveLayout === 'spread' && rtl ? 'rtl' : 'ltr'}
-                className={`relative flex h-full w-full overflow-hidden rounded-[16px] transition-colors duration-300 ${
-                  effectiveLayout === 'spread' ? 'max-w-[1080px] grid grid-cols-2' : 'max-w-[700px] flex-col'
-                } ${theme.isGlass ? 'backdrop-blur-2xl' : ''} ${
-                  pageTurnAnim.seq > 0
+                className={`reader-curl-scene relative flex h-full w-full overflow-hidden transition-colors duration-300 ${
+                  effectiveLayout === 'spread' ? 'grid grid-cols-2' : 'flex-col'
+                } ${theme.isGlass ? 'backdrop-blur-2xl' : ''} ${curl ? 'select-none' : ''} ${
+                  !curl && pageTurnAnim.seq > 0
                     ? pageTurnAnim.dir > 0
                       ? 'apple-page-enter-next'
                       : 'apple-page-enter-prev'
@@ -4100,14 +4468,94 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 }`}
                 style={{
                   backgroundColor: theme.pageBg,
-                  border: `1px solid ${theme.border}`,
-                  boxShadow: theme.isGlass
-                    ? '0 26px 68px rgba(2, 8, 23, 0.72), inset 0 1px 0 rgba(186, 230, 253, 0.16)'
-                    : theme.isDark
-                      ? '0 24px 60px rgba(0, 0, 0, 0.55), -5px 0 0 -1px #1d212b, 5px 0 0 -1px #1d212b'
-                      : '0 22px 54px rgba(15, 23, 42, 0.12), -5px 0 0 -1px #f6f0e3, -6px 0 0 -1px #d6cbb4, -10px 0 0 -2px #efe7d6, -11px 0 0 -2px #cfc2a7, 5px 0 0 -1px #f6f0e3, 6px 0 0 -1px #d6cbb4, 10px 0 0 -2px #efe7d6, 11px 0 0 -2px #cfc2a7',
+                  backgroundImage: theme.paperTexture,
+                  backgroundBlendMode: theme.paperBlend as React.CSSProperties['backgroundBlendMode'],
+                  touchAction: 'pan-y',
                 }}
+                onPointerDown={handlePaperPointerDown}
+                onPointerMove={handlePaperPointerMove}
+                onPointerUp={handlePaperPointerUp}
+                onPointerCancel={handlePaperPointerCancel}
               >
+                {curl ? (
+                  (() => {
+                    const scene = getCurlScene(curl.dir);
+                    if (!scene) return null;
+                    const p = curl.progress;
+                    const angle = scene.angleFrom + (scene.angleTo - scene.angleFrom) * p;
+                    const tilt = curl.cornerTilt * Math.sin(p * Math.PI) * 5 * (rtl ? -1 : 1);
+                    const shadeAmt = Math.sin(p * Math.PI);
+                    const paperStyle: React.CSSProperties = {
+                      backgroundColor: theme.pageBg,
+                      backgroundImage: theme.paperTexture,
+                      backgroundBlendMode: theme.paperBlend as React.CSSProperties['backgroundBlendMode'],
+                    };
+                    const foldFromLeft = scene.origin.startsWith('left');
+                    const leafTransition =
+                      curl.phase === 'drag'
+                        ? 'none'
+                        : curl.phase === 'auto'
+                          ? 'transform 580ms cubic-bezier(0.3,0.7,0.3,1)'
+                          : 'transform 340ms cubic-bezier(0.22,0.61,0.36,1)';
+                    return (
+                      <>
+                        {/* 底下露出的目标页 */}
+                        <div className="absolute inset-0" dir="ltr" style={paperStyle}>
+                          {scene.spread ? (
+                            <div className="grid h-full grid-cols-2">
+                              <div className="h-full min-h-0 overflow-hidden">{renderStaticPageColumn(scene.underLeft)}</div>
+                              <div className="h-full min-h-0 overflow-hidden">{renderStaticPageColumn(scene.underRight)}</div>
+                            </div>
+                          ) : (
+                            renderStaticPageColumn(scene.under)
+                          )}
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0"
+                            style={{
+                              background: `linear-gradient(${foldFromLeft ? '90deg' : '270deg'}, rgba(0,0,0,${(0.3 * shadeAmt).toFixed(3)}) 0%, rgba(0,0,0,0) 55%)`,
+                            }}
+                          />
+                        </div>
+                        {/* 翻起的页：正面当前页，背面为下一页（双页）或墨迹透印（单页） */}
+                        <div
+                          className="reader-curl-leaf absolute top-0 h-full"
+                          style={{
+                            width: scene.leafSide === 'full' ? '100%' : '50%',
+                            left: scene.leafSide === 'right' ? '50%' : '0%',
+                            transformOrigin: scene.origin,
+                            transform: `rotateY(${angle}deg) rotateZ(${tilt}deg)`,
+                            transition: leafTransition,
+                          }}
+                          onTransitionEnd={() => {
+                            if (curl.phase !== 'drag') finalizeCurl();
+                          }}
+                        >
+                          <div className="reader-curl-face absolute inset-0" style={paperStyle}>
+                            {renderStaticPageColumn(scene.leaf)}
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0"
+                              style={{
+                                background: `linear-gradient(${foldFromLeft ? '270deg' : '90deg'}, rgba(0,0,0,${(0.22 * shadeAmt).toFixed(3)}) 0%, rgba(0,0,0,0) 45%)`,
+                              }}
+                            />
+                          </div>
+                          <div className="reader-curl-face reader-curl-back absolute inset-0" style={paperStyle}>
+                            {scene.backPage ? (
+                              renderStaticPageColumn(scene.backPage)
+                            ) : scene.backGhost ? (
+                              <div className="h-full w-full" style={{ transform: 'scaleX(-1)', opacity: 0.16 }}>
+                                {renderStaticPageColumn(scene.backGhost)}
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()
+                ) : (
+                  <>
                 {/* Primary Page (Left in LTR, Right in RTL Arabic open book) */}
                 <div className="h-full min-h-0 overflow-y-auto">
                   {renderPageColumn(leftPage, globalPageIndex + 1, book.title)}
@@ -4118,11 +4566,11 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   <>
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 left-1/2 w-12 -translate-x-1/2 z-10"
+                      className="pointer-events-none absolute inset-y-0 left-1/2 w-8 -translate-x-1/2 z-10"
                       style={{
                         background: theme.isDark
-                          ? 'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.42) 48%, rgba(255,255,255,0.05) 52%, rgba(0,0,0,0) 100%)'
-                          : 'linear-gradient(90deg, rgba(64,48,26,0) 0%, rgba(64,48,26,0.09) 46%, rgba(42,30,16,0.16) 50%, rgba(255,252,244,0.34) 53%, rgba(64,48,26,0) 100%)',
+                          ? 'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.30) 48%, rgba(255,255,255,0.04) 52%, rgba(0,0,0,0) 100%)'
+                          : 'linear-gradient(90deg, rgba(64,48,26,0) 0%, rgba(64,48,26,0.06) 46%, rgba(42,30,16,0.10) 50%, rgba(255,252,244,0.22) 53%, rgba(64,48,26,0) 100%)',
                       }}
                     />
                     <div
@@ -4174,19 +4622,9 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     </div>
                   </>
                 )}
+                  </>
+                )}
               </div>
-
-              {/* Right Page Turn Trigger */}
-              <button
-                type="button"
-                onClick={rtl ? goPrevPage : goNextPage}
-                disabled={rtl ? chapterIndex === 0 && spreadLeftIdx === 0 : chapterIndex >= chapters.length - 1 && spreadLeftIdx + (effectiveLayout === 'spread' ? 2 : 1) >= pages.length}
-                aria-label={isZh ? '下一页' : 'Next page'}
-                className="hidden sm:flex h-12 w-10 shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-80 disabled:opacity-15 cursor-pointer"
-                style={{ color: theme.muted }}
-              >
-                <ChevronRight className="h-6 w-6" />
-              </button>
             </div>
           )}
 
@@ -5105,10 +5543,10 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       {/* APPLE BOOKS BOTTOM SCRUBBER & PROGRESS BAR (Frosted Glass)        */}
       {/* ================================================================= */}
       <footer
-        className={`relative shrink-0 select-none px-4 py-2.5 sm:px-8 backdrop-blur-2xl transition-all duration-200 ${
+        className={`absolute inset-x-0 bottom-0 z-30 select-none px-4 py-2.5 sm:px-8 backdrop-blur-2xl transition-all duration-200 ${
           chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
             ? 'translate-y-0 opacity-100'
-            : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
+            : 'translate-y-full opacity-0 pointer-events-none'
         }`}
         style={{
           backgroundColor: theme.chromeBg,
