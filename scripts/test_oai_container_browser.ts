@@ -63,6 +63,7 @@ async function main(): Promise<void> {
       containerName: 'one-ws-run-test',
     });
     check(args[0] === 'run' && args.includes('--rm'), '一次性容器 docker run --rm');
+    check(args.includes('--init'), '--init 回收僵尸进程（研究 §3.2/§4.1）');
     check(args.includes('--read-only'), '只读根文件系统');
     check(hasPair(args, '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m'), '/tmp tmpfs noexec/nosuid');
     check(hasPair(args, '--cap-drop', 'ALL'), 'capabilities 全收紧');
@@ -116,8 +117,32 @@ async function main(): Promise<void> {
     check(compose.includes('seccomp='), 'compose 挂 seccomp');
     check(compose.includes('network_mode: "none"'), 'exec 服务无网络');
     check(compose.includes('mem_limit') && compose.includes('cpus'), 'compose 资源封顶');
+    check(compose.includes('mem_limit: 768m') && !compose.includes('mem_limit: 1536m'),
+      'compose 内存限额统一真值 768m（不再 1536m，与 vps-agent 一致）');
+    check(compose.includes('init: true'), 'compose --init 回收僵尸进程');
+    check(compose.includes('memswap_limit'), 'compose swap 上限显式封顶');
     check(compose.includes('one-ws-'), 'compose 每用户持久卷');
     check(compose.includes('pids_limit'), 'compose pids 上限');
+
+    console.log('— VPS agent P1 优化（headless-shell/参数/domcontentloaded/--init）—');
+    const vpsAgent = fs.readFileSync(
+      path.join(repoRoot, 'deploy/agent-workspace/vps-agent.mjs'), 'utf8');
+    check(vpsAgent.includes('findHeadlessShell') && vpsAgent.includes('chromium_headless_shell'),
+      'vps-agent 优先 chrome-headless-shell');
+    check(vpsAgent.includes("channel: 'chromium'"),
+      'vps-agent 回退完整 Chromium 显式 channel（默认 headless 仍是 shell）');
+    check(vpsAgent.includes('browserVariant'),
+      'vps-agent 结果带 browserVariant 如实标变体');
+    check(vpsAgent.includes('--disable-setuid-sandbox') && vpsAgent.includes('--disable-features=TranslateUI')
+      && vpsAgent.includes('--disable-breakpad') && vpsAgent.includes('--no-default-browser-check'),
+      'vps-agent 启动参数补全集');
+    check(!vpsAgent.includes("'--single-process'") && !vpsAgent.includes("'--memory-pressure-off'"),
+      'vps-agent 不开 --single-process / --memory-pressure-off');
+    check(!vpsAgent.includes("waitForLoadState('networkidle'"),
+      'vps-agent 不再无条件等 networkidle（domcontentloaded 优先）');
+    check((vpsAgent.match(/'--init'/g) || []).length >= 5,
+      'vps-agent 五处 docker run 均带 --init');
+    check(vpsAgent.includes('BROWSER_MEMORY_MB = 768'), 'vps-agent 浏览器内存统一真值 768MB');
 
     const seccomp = JSON.parse(fs.readFileSync(
       path.join(repoRoot, 'deploy/agent-workspace/seccomp.json'), 'utf8')) as {
