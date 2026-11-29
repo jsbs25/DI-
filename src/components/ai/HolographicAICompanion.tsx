@@ -556,6 +556,17 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       window.removeEventListener('eo-close-browser', onClose as EventListener);
     };
   }, []);
+  // 夫妻分享裁决（第2批④）：文字通道的 respond_to_partner_share 经 oneAgentController
+  // 派发此事件，这里接住真执行接受/拒绝（与语音 tool_call 路径同一套 accept/decline）。
+  useEffect(() => {
+    const onRespondShare = (e: Event) => {
+      const accept = (e as CustomEvent).detail?.accept === true;
+      if (accept) acceptPartnerShareRef.current();
+      else declinePartnerShareRef.current();
+    };
+    window.addEventListener('eo-respond-partner-share', onRespondShare as EventListener);
+    return () => window.removeEventListener('eo-respond-partner-share', onRespondShare as EventListener);
+  }, []);
   // 安静形态上报（用户三形态定版③）：小框视频真播放时告诉服务端暂停主动问候/续说，
   // 用户开口叫它才回应；视频停了恢复正常。只在状态翻转时发。
   const watchingVideoRef = useRef(false);

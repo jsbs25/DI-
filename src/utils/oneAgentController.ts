@@ -659,6 +659,18 @@ async function executeGeminiToolCallInner(
       };
     }
 
+    case 'respond_to_partner_share': {
+      // 夫妻分享裁决（第2批④）：待裁决的分享状态在悬浮伙伴组件里，经事件转交它真执行
+      // accept/decline（打开书/放歌/开聊天等）；文字通道此前落 default 报 Unknown tool 是假工具。
+      const accept = args.accept === true;
+      window.dispatchEvent(new CustomEvent('eo-respond-partner-share', { detail: { accept } }));
+      return {
+        ok: true,
+        summary: isZh ? (accept ? '好，已经接受啦' : '好，已经拒绝啦') : accept ? 'Accepted' : 'Declined',
+        response: { ok: true, accepted: accept },
+      };
+    }
+
     case 'control_youtube': {
       const action = String(args.action || '').trim();
       const detail: Record<string, unknown> = { action };

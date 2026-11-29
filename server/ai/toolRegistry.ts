@@ -160,7 +160,8 @@ export const DETERMINISTIC_TOOL_NAMES = new Set([
 /** 文字聊天（AI 中心）也要能真干活的网页工具：服务端执行（web_agent/web_submit/web_research）
  *  与站内小浏览器打开（open_browser，客户端执行）。此前只登记在 voice 通道，
  *  文字侧模型根本调不到「打开网站→登录→填→提交」这类多步任务。确认门照旧。 */
-const TEXT_ALSO_TOOL_NAMES = new Set(['web_agent', 'web_submit', 'web_research', 'open_browser', 'control_youtube', 'control_browser', 'close_browser', 'get_weather']);
+// respond_to_partner_share 也在文字清单里（第2批④补齐文字通道前端执行），通道标记与清单对齐
+const TEXT_ALSO_TOOL_NAMES = new Set(['web_agent', 'web_submit', 'web_research', 'open_browser', 'control_youtube', 'control_browser', 'close_browser', 'get_weather', 'respond_to_partner_share']);
 
 function buildVoiceToolDefs(): ToolDef[] {
   return VOICE_TOOL_SCHEMAS.map((s) => {

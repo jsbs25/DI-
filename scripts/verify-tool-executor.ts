@@ -61,7 +61,9 @@ check(
 const math = await executeVoiceServerTool('lookup_live_knowledge', { query: '12345+6789' }, ctx);
 check('lookup_live_knowledge 精确计算', math?.ok === true && String(math?.answer || '').includes('19134'), JSON.stringify(math));
 
-const emotion = await executeVoiceServerTool('set_companion_emotion', { emotion: 'happy', reason: '测试' }, ctx);
+// 生产语音通道（aiLiveWs）传 confirmed:true 过 Sentinel 确认门；脚本按生产口径传，
+// 否则 write 分级工具会被 Sentinel 拦成 needs_confirm（2026-11-29 第2批③刷新）
+const emotion = await executeVoiceServerTool('set_companion_emotion', { emotion: 'happy', reason: '测试' }, { ...ctx, confirmed: true });
 check(
   'set_companion_emotion 下发+回包',
   emotion?.ok === true && sent.some((p) => p.type === 'emotion' && p.emotion === 'happy')
