@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { setBossIdentity, bossAccountId as envBossAccountId, bossEmail as envBossEmail } from './bossIdentity.ts';
 
 /**
  * Simple in-process async mutex/queue used to serialize state-mutating
@@ -152,6 +153,13 @@ const ACCESS_KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function isBossIdentifier(raw: string | undefined | null): boolean {
   const clean = String(raw || '').trim().toLowerCase();
+  if (!clean) return false;
+  // 数据文件（Boss 后台表单）/环境变量注入的新标识优先接受；旧源码常量保留兜底，
+  // 待 Boss 在后台填好新标识并确认可登录后，再由 Boss 决定撤除旧常量（防锁死）。
+  const injectedId = envBossAccountId().toLowerCase();
+  const injectedEmail = envBossEmail().toLowerCase();
+  if (injectedId && (clean === injectedId || clean === `${injectedId}qq.com`)) return true;
+  if (injectedEmail && clean === injectedEmail) return true;
   return clean === BOSS_ACCOUNT_ID || clean === BOSS_EMAIL || clean === `${BOSS_ACCOUNT_ID}qq.com`;
 }
 
@@ -161,7 +169,12 @@ export function isBossUser(user: User | undefined | null): boolean {
   if (user.id === BOSS_USER_ID || user.id === LEGACY_BOSS_USER_ID) return true;
   const email = String(user.email || '').trim().toLowerCase();
   if (email === BOSS_EMAIL || email === `${BOSS_ACCOUNT_ID}qq.com`) return true;
+  const injectedId = envBossAccountId().toLowerCase();
+  const injectedEmail = envBossEmail().toLowerCase();
+  if (injectedEmail && email === injectedEmail) return true;
+  if (injectedId && email === `${injectedId}qq.com`) return true;
   if (String(user.username || '').trim().toLowerCase() === BOSS_ACCOUNT_ID) return true;
+  if (injectedId && String(user.username || '').trim().toLowerCase() === injectedId) return true;
   return false;
 }
 
@@ -908,6 +921,7 @@ class DataStore {
       wechatContactSettings: this.wechatContactSettings,
       bossRecovery: this.bossRecovery,
       bossPasswordRevision: this.bossPasswordRevision,
+      bossLoginSettings: this.bossLoginSettings,
       fixedAccountSettings: this.fixedAccountSettings,
       fishVoiceSettings: this.fishVoiceSettings,
       openrouterSettings: this.openrouterSettings,
@@ -1085,6 +1099,17 @@ class DataStore {
             }
           : null;
       this.bossPasswordRevision = typeof data.bossPasswordRevision === 'string' ? data.bossPasswordRevision : '';
+      const bls = (data as any).bossLoginSettings;
+      if (bls && typeof bls === 'object' && (String(bls.accountId || '').trim() || String(bls.email || '').trim())) {
+        this.bossLoginSettings = {
+          accountId: String(bls.accountId || '').trim().slice(0, 64),
+          email: String(bls.email || '').trim().toLowerCase().slice(0, 128),
+        };
+        this.bossIdentitySource = 'settings';
+        setBossIdentity(this.bossLoginSettings.accountId, this.bossLoginSettings.email);
+      } else if (envBossAccountId() || envBossEmail()) {
+        this.bossIdentitySource = 'env';
+      }
       const fvs = (data as any).fishVoiceSettings;
       if (fvs && typeof fvs === 'object') {
         this.fishVoiceSettings = { apiKey: String(fvs.apiKey || ''), voiceId: String(fvs.voiceId || '') };
@@ -2166,6 +2191,7 @@ class DataStore {
     const oldEmail = this.bossLoginSettings.email || BOSS_EMAIL;
     this.bossLoginSettings = { accountId: nextAccountId, email: nextEmail };
     this.bossIdentitySource = 'settings';
+    setBossIdentity(nextAccountId, nextEmail);
     const boss = this.users.find((u: any) => u.id === BOSS_USER_ID);
     if (boss) boss.email = nextEmail;
     const acc =
@@ -4992,6 +5018,8 @@ class DataStore {
     const isFriend = viewerId ? this.getFriendIds(viewerId).includes(targetId) : false;
     const blockedEither = viewerId ? ((this.blockedBy[viewerId]||[]).includes(targetId) || (this.blockedBy[targetId]||[]).includes(viewerId)) : false;
     if (blockedEither) return { isOnline: false, lastActiveAt: undefined };
+    // 夫妻固定账号对无权查看者一律离线（与 HTTP 层不可见口径一致，防 WS presence 漏网）
+    if (viewerId && this.isHiddenFromViewer(viewerId, targetId)) return { isOnline: false, lastActiveAt: undefined };
     // if viewer cannot view profile as "friends" context still allow presence? but spec says "关闭后，其他用户不能通过 API 或 WebSocket 获得被隐藏的信息"
     return { isOnline: priv.showOnlineStatus ? !!(u as any).isOnline : false, lastActiveAt: priv.showLastActive ? (u as any).lastActiveAt : undefined };
   }
