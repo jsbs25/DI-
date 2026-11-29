@@ -883,8 +883,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     setShowBlankHint(false);
     window.clearTimeout(blankHintTimerRef.current);
     window.clearTimeout(loadTimeoutRef.current);
-    // 兜底：若页面超过 12 秒仍未触发 onLoad，自动切换「阅读模式」先让用户看到正文
-    // （2026-11-29 定版：不再只弹提示等用户点）；同一地址只自动切一次，
+    // 兜底：若页面超过 6 秒仍未触发 onLoad，自动切换「阅读模式」先让用户看到正文
+    // （2026-11-29 定版：不再只弹提示等用户点；同日加速：12 秒→6 秒，服务端已并行竞速，
+    // 6 秒还没出正文基本是被盾/慢站，切阅读模式更快）；同一地址只自动切一次，
     // 阅读模式仍加载不出来时再显示空白提示。
     if (browserUrl && !getYouTubeEmbedUrl(browserUrl) && !getBilibiliEmbedUrl(browserUrl) && getVideoSearchIntent(browserUrl) === null) {
       loadTimeoutRef.current = window.setTimeout(() => {
@@ -898,7 +899,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           setShowBlankHint(true);
           setIframeLoading(false);
         }
-      }, 12000);
+      }, 6000);
     }
     return () => window.clearTimeout(loadTimeoutRef.current);
   }, [browserUrl, iframeReloadKey, activeBrowserTab?.viewMode, activeBrowserTab?.uaMode, updateActiveTab, isZh]);
@@ -2057,7 +2058,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const canForward = browserHistoryIdx >= 0 && browserHistoryIdx < browserHistory.length - 1;
 
   return (
-    <aside className={`flex h-full min-h-0 flex-col text-[var(--color-one-text)] ${compact ? 'bg-black' : 'border-l border-[var(--color-one-border)] bg-[var(--color-one-surface)]'}`}>
+    <aside className={`flex h-full min-h-0 flex-col text-[var(--color-one-text)] ${compact ? 'bg-black' : 'border-l border-[var(--color-one-border)] bg-[var(--color-one-surface)] backdrop-blur-xl'}`}>
       {/* Top Workspace Tabs */}
       <div className={`${compact ? 'hidden' : 'flex'} shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2`}>
         <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
@@ -2723,8 +2724,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </div>
                   </div>
                   {iframeLoading && (
-                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
-                      <WorkingDots className="text-[#0284c7]" />
+                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)] backdrop-blur-md">
+                      <WorkingDots className="text-[var(--i2-brand)]" />
                       <span className="truncate">{isZh ? '正在打开视频…' : 'Opening video…'}</span>
                     </div>
                   )}
@@ -2749,8 +2750,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </div>
                   </div>
                   {iframeLoading && (
-                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/85 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
-                      <WorkingDots className="text-[#0284c7]" />
+                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)] backdrop-blur-md">
+                      <WorkingDots className="text-[var(--i2-brand)]" />
                       <span className="truncate">{isZh ? '正在打开视频…' : 'Opening video…'}</span>
                     </div>
                   )}
@@ -3017,10 +3018,28 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   onTouchEnd={onGestureTouchEnd}
                 />
                 {iframeLoading && (
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/90 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
-                    <WorkingDots className="text-[#0284c7]" />
-                    <span className="truncate">{isZh ? `正在打开 ${shortHostLabel(browserUrl)} …` : `Opening ${shortHostLabel(browserUrl)}…`}</span>
-                  </div>
+                  <>
+                    {/* 骨架屏：页面正文到达前先出框架（标题条+正文行），体感更快；正文一到立刻消失 */}
+                    <div className="pointer-events-none absolute inset-0 z-[5] bg-[var(--color-one-surface)] px-5 pt-14" aria-hidden="true">
+                      <div className="mx-auto max-w-[640px] animate-pulse">
+                        <div className="h-3 w-24 rounded bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-3 h-6 w-4/5 rounded bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-2 h-6 w-3/5 rounded bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-5 h-36 w-full rounded-xl bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-5 space-y-2.5">
+                          <div className="h-3.5 w-full rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-11/12 rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-full rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-4/5 rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-2/3 rounded bg-[var(--color-one-surface-soft)]" />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="pointer-events-none absolute inset-x-0 top-0 z-[6] flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)] backdrop-blur-md">
+                      <WorkingDots className="text-[var(--i2-brand)]" />
+                      <span className="truncate">{isZh ? `正在打开 ${shortHostLabel(browserUrl)} …` : `Opening ${shortHostLabel(browserUrl)}…`}</span>
+                    </div>
+                  </>
                 )}
                 {browserNotice && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center px-3">
@@ -3590,7 +3609,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       </div>
                     )
                   ) : (
-                    <div className="flex h-full flex-col bg-[#0f172a] text-slate-100">
+                    <div className="flex h-full flex-col bg-[#14110c] text-slate-100">
                       <div className="flex items-center justify-between border-b border-white/10 px-3 py-2 text-[11px] text-slate-400">
                         <span className="inline-flex items-center gap-1.5 font-mono">
                           <Terminal className="h-3.5 w-3.5 text-emerald-400" />
@@ -3651,7 +3670,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-accent)]">
                   <FolderOpen className="h-5 w-5" />
                 </div>
-                <h3 className="mt-3 text-sm font-semibold text-[var(--color-one-text)]">
+                <h3 className="qh-serif mt-3 text-sm font-semibold text-[var(--color-one-text)]">
                   {isZh ? 'ONE AI 内置小电脑' : 'ONE AI Mini Computer'}
                 </h3>
                 <p className="mt-1 max-w-xs text-xs leading-relaxed text-[var(--color-one-text-muted)]">
@@ -3675,9 +3694,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; padding: 20px; }
   .card { max-width: 440px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; }
   h2 { margin: 0 0 8px; font-size: 18px; }
-  .timer { font-size: 42px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 16px 0; color: #0284c7; }
+  .timer { font-size: 42px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 16px 0; color: #2B2B2E; }
   button { border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 600; cursor: pointer; margin-right: 8px; }
-  .primary { background: #0284c7; color: #fff; }
+  .primary { background: #2B2B2E; color: #fff; }
   .ghost { background: #e2e8f0; color: #334155; }
 </style>
 </head>
