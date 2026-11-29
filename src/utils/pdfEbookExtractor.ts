@@ -1,4 +1,4 @@
-import { Util, type PDFDocumentProxy } from 'pdfjs-dist';
+import { Util, getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import {
   containsArabic,
   detectArabicVisualReversal,
@@ -907,4 +907,50 @@ function assemblePagesIntoChapters(
     });
   }
   return chapters;
+}
+
+/** Same proxy resolution PdfDocumentViewer uses, so raw external PDFs load through the site proxy. */
+export function resolveProxyPdfUrl(rawUrl: string, title: string): string {
+  if (!rawUrl) return rawUrl;
+  if (rawUrl.startsWith('/api/library/pdf-stream') || rawUrl.startsWith('/api/library/ia-pdf-stream')) return rawUrl;
+  if (rawUrl.startsWith('/api/library/local-pdfs/') || rawUrl.startsWith('/') || rawUrl.startsWith('blob:')) return rawUrl;
+  const params = new URLSearchParams({ url: rawUrl, filename: title.slice(0, 80) });
+  return `/api/library/pdf-stream?${params.toString()}`;
+}
+
+/**
+ * Load a PDF from a URL and convert the whole document into electronic chapters
+ * (same pipeline PdfDocumentViewer's "convert whole PDF" button uses), so the
+ * library can open raw PDFs directly in the unified AppleBookReader.
+ */
+export async function convertPdfUrlToEbook(
+  rawUrl: string,
+  bookTitle: string,
+  options?: {
+    maxAutoOcrPages?: number;
+    onProgress?: (p: WholePdfConversionProgress) => void;
+    signal?: AbortSignal;
+  }
+): Promise<WholePdfConversionResult> {
+  if (!GlobalWorkerOptions.workerSrc) {
+    GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+  }
+  const task = getDocument({
+    url: resolveProxyPdfUrl(rawUrl, bookTitle),
+    withCredentials: false,
+    cMapUrl: '/pdfjs-assets/cmaps/',
+    cMapPacked: true,
+    standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
+    wasmUrl: '/pdfjs-assets/wasm/',
+    iccUrl: '/pdfjs-assets/iccs/',
+    rangeChunkSize: 131072,
+    disableAutoFetch: true,
+    disableStream: false,
+  });
+  const pdf = await task.promise;
+  try {
+    return await convertPdfDocumentToEbook(pdf, bookTitle, options);
+  } finally {
+    try { await task.destroy(); } catch { /* ignore */ }
+  }
 }

@@ -88,7 +88,7 @@ import {
   queuePendingProgressSync,
   type BookProgressRecord,
 } from '../../utils/readerPreferences.ts';
-import { renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
+import { convertPdfUrlToEbook, renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
 import { parseFileForInstantLibrary } from '../../utils/universalFileImporter.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
 
@@ -1146,61 +1146,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   }, []);
 
   const openReader = async (book: Book, overrideChapterIndex?: number) => {
-    // EPUB books use epub.js; converted or native text books open directly in segmented AppleBookReader;
-    // raw unconverted PDFs open in PdfDocumentViewer with instant whole-book conversion & visual translation.
+    // 统一阅读器：所有书先拉服务端分段文字进 AppleBookReader（整页纸面+跟手卷页+RTL）；
+    // EPUB 无服务端文字时才用 epub.js；原始 PDF 无服务端文字时先走整本转换管线转成章节
+    // 再进 AppleBookReader，PdfDocumentViewer 只作转换失败的最后兜底。
     const resolvedEpubUrl =
       book.epubUrl ||
       (book.formatType === 'epub' && book.externalReadUrl && /\.epub(\?|$)/i.test(book.externalReadUrl)
         ? book.externalReadUrl
         : undefined);
-    if (resolvedEpubUrl) {
-      const epubBook = book.epubUrl ? book : { ...book, epubUrl: resolvedEpubUrl };
-      if (!book.id.startsWith('local_') && !shelf.some((item) => item.bookId === book.id)) {
-        const serverItem = await fetchServerReadingProgress(book.id);
-        if (serverItem && mountedRef.current) {
-          setShelf((prev) =>
-            prev.some((i) => i.bookId === book.id)
-              ? prev.map((i) => (i.bookId === book.id ? { ...serverItem, book: epubBook } : i))
-              : [{ ...serverItem, book: epubBook }, ...prev]
-          );
-        }
-      }
-      setReaderSessionId((k) => k + 1);
-      setReadingEpub(epubBook);
-      await ensureShelfForReading(epubBook);
-      return;
-    }
-
-    const isElectronicTextBook =
-      (book.formatType === 'text' && !book.id.startsWith('daily_')) ||
-      (Array.isArray(book.chapters) && book.chapters.some((ch) => ch.content && ch.content.trim().length > 40));
-
-    if (!isElectronicTextBook) {
-      const pdf =
-        getBookPdfUrl(book as any) ||
-        ((book as any).pdfUrl as string | undefined) ||
-        (book.formatType === 'pdf' ? (book as any).textUrl || book.externalReadUrl : null);
-      if (pdf) {
-        const shelfItem = shelf.find(item => item.bookId === book.id) || (await fetchServerReadingProgress(book.id)) || undefined;
-        const localSaved = loadBookProgress(`book:${book.id}`);
-        const useLocalNewer =
-          localSaved?.pageNumber &&
-          localSaved.pageNumber >= 1 &&
-          isTimestampNewer(localSaved.updatedAt, shelfItem?.updatedAt);
-        const restoredPage = useLocalNewer
-          ? localSaved.pageNumber
-          : shelfItem?.lastReadPage || localSaved?.pageNumber;
-        setPdfReader({
-          url: pdf,
-          title: book.title,
-          sourceUrl: book.sourceUrl || book.externalReadUrl || pdf,
-          bookId: book.id,
-          initialPage: restoredPage,
-        });
-        await ensureShelfForReading(book);
-        return;
-      }
-    }
+    const pdfUrl =
+      getBookPdfUrl(book as any) ||
+      ((book as any).pdfUrl as string | undefined) ||
+      (book.formatType === 'pdf' ? (book as any).textUrl || book.externalReadUrl : null);
 
     // Attempt fast segmented initial load from server first (returns outline + first 40 segments + server reading progress)
     let targetBook = book;
@@ -1318,6 +1275,97 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setAnnotationNote('');
       return;
     }
+    // 无服务端文字的 EPUB：退回 epub.js 阅读器（有服务端文字的已在上面进 AppleBookReader）
+    if (resolvedEpubUrl) {
+      const epubBook = book.epubUrl ? book : { ...book, epubUrl: resolvedEpubUrl };
+      if (!book.id.startsWith('local_') && !shelf.some((item) => item.bookId === book.id)) {
+        const serverItem = await fetchServerReadingProgress(book.id);
+        if (serverItem && mountedRef.current) {
+          setShelf((prev) =>
+            prev.some((i) => i.bookId === book.id)
+              ? prev.map((i) => (i.bookId === book.id ? { ...serverItem, book: epubBook } : i))
+              : [{ ...serverItem, book: epubBook }, ...prev]
+          );
+        }
+      }
+      setReaderSessionId((k) => k + 1);
+      setReadingEpub(epubBook);
+      await ensureShelfForReading(epubBook);
+      return;
+    }
+
+    // 无服务端文字的原始 PDF：先走整本转换管线转成章节，再进 AppleBookReader；
+    // 转换失败（扫描件无文字等）才退回 PdfDocumentViewer 兜底。
+    if (pdfUrl) {
+      setReaderNotice('正在把这本 PDF 转成电子书，请稍等…');
+      try {
+        const result = await convertPdfUrlToEbook(pdfUrl, book.title, {
+          maxAutoOcrPages: 20,
+          onProgress: (p) => { if (mountedRef.current) setReaderNotice(p.message); },
+        });
+        if (result.chapters.some((c) => c.content && c.content.trim().length > 40)) {
+          let convertedBook: Book | null = null;
+          if (!book.id.startsWith('local_') && !book.id.startsWith('daily_') && !book.id.startsWith('intel_')) {
+            try {
+              const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ebook-chapters`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
+                body: JSON.stringify({
+                  chapters: result.chapters,
+                  language: result.language,
+                  coverImageBase64: result.coverImage,
+                  pageCount: result.pageCount,
+                }),
+              });
+              const data = await res.json();
+              if (res.ok && data?.success && data.book) convertedBook = data.book as Book;
+            } catch { /* 保存失败也用本地章节直接读 */ }
+          }
+          if (!convertedBook) {
+            convertedBook = {
+              ...book,
+              formatType: 'text',
+              language: result.language,
+              coverImage: result.coverImage || book.coverImage,
+              chapters: result.chapters,
+            };
+          }
+          if (!mountedRef.current) return;
+          setReaderNotice(null);
+          setBooks((prev) =>
+            prev.some((b) => b.id === convertedBook!.id)
+              ? prev.map((b) => (b.id === convertedBook!.id ? convertedBook! : b))
+              : [convertedBook!, ...prev]
+          );
+          setShelf((prev) =>
+            prev.map((item) => (item.bookId === convertedBook!.id ? { ...item, book: convertedBook! } : item))
+          );
+          await openReader(convertedBook, overrideChapterIndex);
+          return;
+        }
+      } catch { /* 转换失败走下面的 PDF 查看器兜底 */ }
+      if (!mountedRef.current) return;
+      setReaderNotice(null);
+      const shelfItem = shelf.find(item => item.bookId === book.id) || (await fetchServerReadingProgress(book.id)) || undefined;
+      const localSaved = loadBookProgress(`book:${book.id}`);
+      const useLocalNewer =
+        localSaved?.pageNumber &&
+        localSaved.pageNumber >= 1 &&
+        isTimestampNewer(localSaved.updatedAt, shelfItem?.updatedAt);
+      const restoredPage = useLocalNewer
+        ? localSaved.pageNumber
+        : shelfItem?.lastReadPage || localSaved?.pageNumber;
+      setPdfReader({
+        url: pdfUrl,
+        title: book.title,
+        sourceUrl: book.sourceUrl || book.externalReadUrl || pdfUrl,
+        bookId: book.id,
+        initialPage: restoredPage,
+      });
+      await ensureShelfForReading(book);
+      return;
+    }
+
     const txt = typeof (book as any)?.textUrl === 'string' && /^https?:\/\//i.test((book as any).textUrl) ? (book as any).textUrl : null;
     if (txt) {
       const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(txt)}&filename=${encodeURIComponent(book.title)}&ext=txt`;
