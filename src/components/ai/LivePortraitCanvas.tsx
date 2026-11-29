@@ -1832,11 +1832,12 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
 
     let raf = 0;
     let lastTs = 0;
+    // 降耗（Boss 2026-11-29 手机发烫）：页面切走/头像不在视口时完全暂停，
+    // 由下方 IntersectionObserver + visibilitychange 驱动，回来自动恢复
+    let paused = false;
 
     const renderFrame = (ts: number) => {
-      if (!alive) return;
-      const dt = lastTs ? clamp(ts - lastTs, 1, 80) : 16;
-      lastTs = ts;
+      if (!alive || paused) return;
 
       const canvas = canvasRef.current;
       if (!canvas || !neutralLoaded) {
@@ -1878,6 +1879,16 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
 
       const lipFrame = p.lipSyncSource?.() ?? null;
       const effectivelySpeaking = p.speaking || Boolean(lipFrame?.active);
+
+      // 降耗分档：说话时 ~60fps 保口型逐帧跟音（定版效果不降），空闲 ~20fps
+      // 只留眨眼/小动作；dt 按真绘制帧间隔算，跳帧不影响动画时间语义
+      const minFrameInterval = effectivelySpeaking ? 15 : 50;
+      if (lastTs > 0 && ts - lastTs < minFrameInterval) {
+        raf = window.requestAnimationFrame(renderFrame);
+        return;
+      }
+      const dt = lastTs ? clamp(ts - lastTs, 1, 80) : 16;
+      lastTs = ts;
       let directAudioMorph = false;
 
       if (lipFrame && lipFrame.active) {
@@ -2419,10 +2430,40 @@ export const LivePortraitCanvas: React.FC<LivePortraitCanvasProps> = ({
       raf = window.requestAnimationFrame(renderFrame);
     };
 
+    // 降耗：document.hidden 或头像不在视口内（AI 中心切走/滚出屏幕）时停掉
+    // 逐帧网格形变渲染，恢复可见时自动续跑；暂停期间不排 RAF，零空转
+    let inView = true;
+    const updatePaused = () => {
+      const shouldPause = document.hidden || !inView;
+      if (shouldPause && !paused) {
+        paused = true;
+        window.cancelAnimationFrame(raf);
+      } else if (!shouldPause && paused) {
+        paused = false;
+        lastTs = 0;
+        raf = window.requestAnimationFrame(renderFrame);
+      }
+    };
+    const onVisibilityChange = () => updatePaused();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined' && canvasRef.current) {
+      io = new IntersectionObserver(
+        (entries) => {
+          inView = entries.some((entry) => entry.isIntersecting);
+          updatePaused();
+        },
+        { threshold: 0.01 }
+      );
+      io.observe(canvasRef.current);
+    }
+
     raf = window.requestAnimationFrame(renderFrame);
     return () => {
       alive = false;
       window.cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      io?.disconnect();
     };
   }, [edition.id, effectiveNeutralSrc, effectiveBlinkSrc]);
 
