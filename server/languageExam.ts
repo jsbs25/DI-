@@ -569,12 +569,15 @@ export function listExamRecords(userId: string): ExamRecord[] {
 /* 路由                                                               */
 /* ------------------------------------------------------------------ */
 
-const livePapers = new Map<string, ExamPaper>();
+/** 在考试卷暂存：带归属账号，交卷时必须同账号（与 placement submitPlacement 同口径）。
+ * 此前只按 paperId 取卷，任一登录账号拿到 paperId 即可交他人试卷并把成绩记到自己名下、
+ * 同时把对方的卷消费掉；paperId 含时间戳+32 位随机，猜测窗口不可忽视。 */
+const livePapers = new Map<string, { paper: ExamPaper; userId: string }>();
 
 function prunePapers(): void {
   const cutoff = Date.now() - 3 * 60 * 60 * 1000;
-  for (const [id, paper] of livePapers) {
-    if (paper.createdAt < cutoff) livePapers.delete(id);
+  for (const [id, entry] of livePapers) {
+    if (entry.paper.createdAt < cutoff) livePapers.delete(id);
   }
 }
 
@@ -598,7 +601,7 @@ export function registerLanguageExamRoutes(app: Express, deps: LanguageExamDeps)
     if (!language) return res.status(400).json({ success: false, error: '目前只开阿拉伯语考试，其他语言即将推出。' });
     prunePapers();
     const paper = await buildExamPaper(language, level);
-    livePapers.set(paper.id, paper);
+    livePapers.set(paper.id, { paper, userId: user.id });
     return res.json({
       success: true,
       paper: {
@@ -618,8 +621,10 @@ export function registerLanguageExamRoutes(app: Express, deps: LanguageExamDeps)
     const user = deps.getSessionUser(req);
     if (!user) return res.status(401).json({ success: false, error: '请先登录再交卷。' });
     const paperId = String(req.body?.paperId || '');
-    const paper = livePapers.get(paperId);
-    if (!paper) return res.status(404).json({ success: false, error: '试卷已过期，请重新生成一份。' });
+    const entry = livePapers.get(paperId);
+    // 不属于当前账号的卷与过期卷同口径返回，不泄露试卷是否存在
+    if (!entry || entry.userId !== user.id) return res.status(404).json({ success: false, error: '试卷已过期，请重新生成一份。' });
+    const paper = entry.paper;
     const answers = (req.body?.answers && typeof req.body.answers === 'object') ? req.body.answers : {};
     const durationSec = Math.max(0, Math.min(24 * 3600, Number(req.body?.durationSec || 0)));
     const graded = await gradeExamPaper(paper, answers);
