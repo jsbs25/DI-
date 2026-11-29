@@ -4,7 +4,7 @@ import {
   GlobalWorkerOptions,
   type PDFDocumentProxy,
   type RenderTask,
-} from 'pdfjs-dist';
+} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   AlignJustify,
   AlignLeft,
@@ -82,7 +82,7 @@ import {
 } from '../../utils/pdfEbookExtractor.ts';
 import type { ReadingSessionExitPayload } from '../../utils/readingSessionSummary.ts';
 
-GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 
 export interface WordLookupEntry {
   word: string;

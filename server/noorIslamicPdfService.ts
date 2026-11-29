@@ -2403,6 +2403,26 @@ export function registerNoorIslamicLibraryRoutes(
         fs.writeFileSync(path.join(EPUB_VAULT_DIR, storedFilename), buf);
         const localUrl = `/api/library/local-epubs/${storedFilename}`;
 
+        // Persist client-extracted EPUB text chapters when supplied so the
+        // segments endpoint can serve this book in the unified paper reader
+        // on every reopen (previously EPUB uploads always stored chapters: []).
+        const epubChapters = Array.isArray(incomingChapters)
+          ? incomingChapters
+              .filter((c: any) => c && typeof c.content === 'string' && c.content.trim().length > 0)
+              .slice(0, 300)
+              .map((c: any, idx: number) => ({
+                id: typeof c.id === 'string' && c.id.trim() ? c.id.trim().slice(0, 64) : `ch_${idx + 1}`,
+                title: sanitizeImportedChapterTitle(
+                  typeof c.title === 'string' ? c.title.slice(0, 140) : '',
+                  `第 ${idx + 1} 章`
+                ),
+                content: sanitizeImportedBookText(String(c.content), { preserveBlankLines: true }),
+              }))
+              .filter((c) => c.content.length > 0)
+          : [];
+        const epubChars = epubChapters.reduce((acc, c) => acc + c.content.length, 0);
+        const hasEpubText = epubChapters.length > 0 && epubChars >= 120;
+
         const newBook: Book = {
           id: `book_epub_${hash}`,
           title: derivedTitle.slice(0, 180),
@@ -2413,12 +2433,14 @@ export function registerNoorIslamicLibraryRoutes(
           source: 'Open Access',
           externalReadUrl: localUrl,
           epubUrl: localUrl,
-          formatType: 'epub',
-          textAvailability: 'metadata_only',
+          formatType: hasEpubText ? 'text' : 'epub',
+          textAvailability: hasEpubText ? 'full_text' : 'metadata_only',
           coverImage: coverUrl,
-          description: `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
+          description: hasEpubText
+            ? `已导入本地 EPUB 并提取正文（共 ${epubChapters.length} 章），可在纸面阅读器中打开并保存阅读进度。`
+            : `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
           readProgress: 0,
-          chapters: [],
+          chapters: hasEpubText ? epubChapters : [],
         };
 
         const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
@@ -2471,7 +2493,12 @@ export function registerNoorIslamicLibraryRoutes(
             ? cleanPagesNum >= Math.ceil(totalPagesNum * 0.7)
             : sanitizedChapters.length >= Math.min(3, Math.ceil(totalPagesNum / 15))));
 
-      const finalChapters = hasFullEbookChapters ? sanitizedChapters : [];
+      // Store converted chapters even when coverage is partial (mixed
+      // text+scanned books): dropping them forced a full re-conversion on
+      // every open and usually landed back in the old PDF viewer. The
+      // hasFullEbookChapters flag still drives formatType/description wording.
+      const convertedChars = sanitizedChapters.reduce((acc, c) => acc + c.content.length, 0);
+      const finalChapters = hasFullEbookChapters || convertedChars >= 800 ? sanitizedChapters : [];
 
       const newBook: Book = {
         id: `book_pdf_${hash}`,

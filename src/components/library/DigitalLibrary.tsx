@@ -49,7 +49,7 @@ import {
   BookCopy,
   RefreshCw,
 } from 'lucide-react';
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
 import { EpubReader } from './EpubReader.tsx';
 import { AppleBookReader, type ReadingProgressDetail } from './AppleBookReader.tsx';
@@ -88,12 +88,16 @@ import {
   queuePendingProgressSync,
   type BookProgressRecord,
 } from '../../utils/readerPreferences.ts';
-import { convertPdfUrlToEbook, renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
+import { convertPdfDocumentToEbook, convertPdfUrlToEbook, renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
+import { extractEpubArrayBufferToChapters, extractEpubUrlToChapters } from '../../utils/epubTextExtractor.ts';
 import { parseFileForInstantLibrary } from '../../utils/universalFileImporter.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
 
 
-GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+// pdf.js legacy build: the modern build requires Uint8Array.prototype.toHex
+// (Chrome 140+/Safari 18.2+); legacy ships polyfills so PDF conversion and the
+// fallback viewer also work on older browsers/WebViews.
+GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 
 interface DigitalLibraryProps {
   lang: Language;
@@ -981,17 +985,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           prev.map((x) => (x.id === item.id ? { ...x, onShelf: true, savedBookId: savedBook.id, pdfUrl: data.localPdfUrl || x.pdfUrl } : x))
         );
         if (openAfterSave) {
-          if (data.localPdfUrl || item.pdfUrl) {
-            setPdfReader({
-              url: data.localPdfUrl || item.pdfUrl,
-              title: savedBook.title,
-              sourceUrl: item.sourcePageUrl,
-              bookId: savedBook.id,
-              initialPage: data.shelfItem?.lastReadPage,
-            });
-          } else {
-            await openReader(savedBook);
-          }
+          // 已入书架的书统一走 openReader（先拉服务端文字/转换进纸面阅读器，
+          // 转换不出文字才由 openReader 内部退回原版查看器兜底）。
+          await openReader(savedBook);
         } else {
           setReaderNotice(`《${savedBook.title}》已下载 PDF 并加入「我的书架」。`);
         }
@@ -1174,7 +1170,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         );
         if (segRes.ok) {
           const segData = await segRes.json();
-          if (segData?.success && Array.isArray(segData.outline) && segData.outline.length > 0 && Number(segData.totalSegments) > 0) {
+          // Guard: the server emits one (empty) segment per chapter even when
+          // chapter bodies are empty, so totalSegments > 0 alone would open a
+          // blank paper reader. Require real characters in the outline.
+          const outlineChars = Array.isArray(segData?.outline)
+            ? segData.outline.reduce((acc: number, o: any) => acc + (Number(o?.charCount) || 0), 0)
+            : 0;
+          if (segData?.success && Array.isArray(segData.outline) && segData.outline.length > 0 && Number(segData.totalSegments) > 0 && outlineChars > 0) {
             segOutline = segData.outline;
             segInitial = Array.isArray(segData.segments) ? segData.segments : [];
             segTotal = Number(segData.totalSegments) || segInitial.length;
@@ -1275,8 +1277,53 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setAnnotationNote('');
       return;
     }
-    // 无服务端文字的 EPUB：退回 epub.js 阅读器（有服务端文字的已在上面进 AppleBookReader）
+    // 无服务端文字的 EPUB：先提取正文文字进 AppleBookReader（与所有书同一个阅读器）；
+    // 提取失败（图片版/固定版式等）才退回 epub.js 阅读器兜底。
     if (resolvedEpubUrl) {
+      setReaderNotice('正在把这本 EPUB 转成电子书，请稍等…');
+      try {
+        const extracted = await extractEpubUrlToChapters(resolvedEpubUrl, {
+          bookId: book.id.startsWith('local_') ? undefined : book.id,
+          fallbackTitle: book.title,
+          onProgress: (m) => { if (mountedRef.current) setReaderNotice(m); },
+        });
+        if (extracted.chapters.some((c) => c.content.trim().length > 40)) {
+          let convertedBook: Book | null = null;
+          if (!book.id.startsWith('local_') && !book.id.startsWith('daily_') && !book.id.startsWith('intel_')) {
+            try {
+              const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ebook-chapters`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
+                body: JSON.stringify({ chapters: extracted.chapters, language: extracted.language }),
+              });
+              const data = await res.json();
+              if (res.ok && data?.success && data.book) convertedBook = data.book as Book;
+            } catch { /* 保存失败也用本地章节直接读 */ }
+          }
+          if (!convertedBook) {
+            convertedBook = {
+              ...book,
+              formatType: 'text',
+              language: extracted.language,
+              chapters: extracted.chapters,
+            };
+          }
+          if (!mountedRef.current) return;
+          setReaderNotice(null);
+          setBooks((prev) =>
+            prev.some((b) => b.id === convertedBook!.id)
+              ? prev.map((b) => (b.id === convertedBook!.id ? convertedBook! : b))
+              : [convertedBook!, ...prev]
+          );
+          setShelf((prev) =>
+            prev.map((item) => (item.bookId === convertedBook!.id ? { ...item, book: convertedBook! } : item))
+          );
+          await openReader(convertedBook, overrideChapterIndex);
+          return;
+        }
+      } catch { /* 提取失败走下面的 epub.js 阅读器兜底 */ }
+      if (!mountedRef.current) return;
+      setReaderNotice(null);
       const epubBook = book.epubUrl ? book : { ...book, epubUrl: resolvedEpubUrl };
       if (!book.id.startsWith('local_') && !shelf.some((item) => item.bookId === book.id)) {
         const serverItem = await fetchServerReadingProgress(book.id);
@@ -1345,7 +1392,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         }
       } catch { /* 转换失败走下面的 PDF 查看器兜底 */ }
       if (!mountedRef.current) return;
-      setReaderNotice(null);
+      // 体面降级：说明为什么没进纸面阅读器（多为扫描件识别未成功），查看器里可点「整本转换」重试。
+      setReaderNotice('这本 PDF 没能转成电子书文字（多为扫描件且文字识别未成功），先用原版查看器打开；可在查看器里点「整本转换」重试，或逐页用 AI 讲解/翻译。');
       const shelfItem = shelf.find(item => item.bookId === book.id) || (await fetchServerReadingProgress(book.id)) || undefined;
       const localSaved = loadBookProgress(`book:${book.id}`);
       const useLocalNewer =
@@ -1957,26 +2005,22 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setBooks((prev) => [tempBook, ...prev.filter((b) => b.id !== tempId)]);
       setShelf((prev) => [optimisticShelfEntry, ...prev.filter((i) => i.bookId !== tempId)]);
 
-      // Launch the exact matching full-featured ONE AI reader IMMEDIATELY (zero network wait)
-      setReaderSessionId((k) => k + 1);
-      if (parsed.kind === 'pdf' && parsed.blobUrl) {
-        setReadingBook(null);
-        setReadingEpub(null);
-        setPdfReader({
-          url: parsed.blobUrl,
-          title: tempBook.title,
-          bookId: tempId,
-          initialPage: 1,
-        });
-      } else if (parsed.kind === 'epub' && parsed.blobUrl) {
-        setPdfReader(null);
-        setReadingBook(null);
-        setReadingEpub(tempBook);
-      } else {
+      // 统一阅读器：导入的 PDF / EPUB 也先转成文字章节进 AppleBookReader，
+      // 与正在读的书同一个阅读器、同一个样子；只有转换不出文字时才退回旧查看器兜底。
+      // (Previously PDF imports went straight to PdfDocumentViewer and EPUB
+      // imports straight to EpubReader, bypassing the unified reader entirely.)
+      let importChapters: Chapter[] = parsed.chapters;
+      let importCleanPages = 0;
+      let importPageCount = 0;
+      let importCover: string | undefined;
+      let importLang: string = parsed.detectedLanguage;
+      const openInPaperReader = (paperBook: Book) => {
+        setBooks((prev) => [paperBook, ...prev.filter((b) => b.id !== tempId && b.id !== paperBook.id)]);
+        setShelf((prev) => prev.map((i) => (i.bookId === tempId ? { ...i, book: paperBook } : i)));
         setPdfReader(null);
         setReadingEpub(null);
         setSegmentedReaderMeta(null);
-        setReadingBook(tempBook);
+        setReadingBook(paperBook);
         setActiveChapterIndex(0);
         setSelectedText('');
         setAiExplanation(null);
@@ -1986,15 +2030,128 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         setAiNoteSaved(false);
         setAiSaveMessage(null);
         setAnnotationNote('');
+      };
+
+      setReaderSessionId((k) => k + 1);
+      if (parsed.kind === 'pdf' && parsed.blobUrl) {
+        setPdfImportState({
+          filename: rawName,
+          stage: 'analyzing',
+          currentPage: 0,
+          totalPages: 0,
+          message: '正在把这本 PDF 转成电子书…',
+        });
+        let opened = false;
+        try {
+          const buf = await file.arrayBuffer();
+          const loadingTask = getDocument({
+            data: new Uint8Array(buf),
+            cMapUrl: '/pdfjs-assets/cmaps/',
+            cMapPacked: true,
+            standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
+            wasmUrl: '/pdfjs-assets/wasm/',
+            iccUrl: '/pdfjs-assets/iccs/',
+          });
+          const pdfDoc = await loadingTask.promise;
+          try {
+            importPageCount = pdfDoc.numPages || 0;
+            const result = await convertPdfDocumentToEbook(pdfDoc, tempBook.title, {
+              maxAutoOcrPages: 20,
+              onProgress: (p) => {
+                if (!mountedRef.current) return;
+                setPdfImportState({
+                  filename: rawName,
+                  stage: p.stage,
+                  currentPage: p.currentPage,
+                  totalPages: p.totalPages,
+                  message: p.message,
+                  coverPreview: importCover,
+                });
+              },
+            });
+            importCover = result.coverImage;
+            importCleanPages = result.cleanPages + result.ocrPages;
+            importLang = result.language;
+            if (result.chapters.some((c) => c.content && c.content.trim().length > 40)) {
+              importChapters = result.chapters;
+              openInPaperReader({
+                ...tempBook,
+                formatType: 'text',
+                language: result.language,
+                coverImage: result.coverImage || tempBook.coverImage,
+                chapters: result.chapters,
+              });
+              opened = true;
+            }
+          } finally {
+            void loadingTask.destroy().catch(() => {});
+          }
+        } catch {
+          // Conversion failure falls through to the original PDF viewer below.
+        }
+        setPdfImportState(null);
+        if (!opened) {
+          setReadingBook(null);
+          setReadingEpub(null);
+          setPdfReader({
+            url: parsed.blobUrl,
+            title: tempBook.title,
+            bookId: tempId,
+            initialPage: 1,
+          });
+          setReaderNotice('这本 PDF 没能转成电子书文字（多为扫描件且文字识别未成功），先用原版查看器打开；可在查看器里点「整本转换」重试。');
+        }
+      } else if (parsed.kind === 'epub' && parsed.blobUrl) {
+        setPdfImportState({
+          filename: rawName,
+          stage: 'reading',
+          currentPage: 0,
+          totalPages: 0,
+          message: '正在把这本 EPUB 转成电子书…',
+        });
+        let opened = false;
+        try {
+          const extracted = await extractEpubArrayBufferToChapters(
+            await file.arrayBuffer(),
+            tempBook.title,
+            (m) => {
+              if (!mountedRef.current) return;
+              setPdfImportState({ filename: rawName, stage: 'reading', currentPage: 0, totalPages: 0, message: m });
+            }
+          );
+          if (extracted.chapters.some((c) => c.content.trim().length > 40)) {
+            importChapters = extracted.chapters;
+            importLang = extracted.language;
+            openInPaperReader({
+              ...tempBook,
+              formatType: 'text',
+              language: extracted.language,
+              chapters: extracted.chapters,
+            });
+            opened = true;
+          }
+        } catch {
+          // Extraction failure falls through to the epub.js reader below.
+        }
+        setPdfImportState(null);
+        if (!opened) {
+          setPdfReader(null);
+          setReadingBook(null);
+          setReadingEpub(tempBook);
+        }
+      } else {
+        openInPaperReader(tempBook);
       }
 
-      // Persist to server bookshelf in the background without blocking or remounting the open reader
+      // Persist to server bookshelf in the background without blocking or remounting the open reader.
+      // Converted chapters ride along so the server book has real text and the
+      // segments endpoint can serve it in the unified reader on every reopen.
       void (async () => {
         try {
-          let coverImageBase64: string | undefined;
-          let pageCount = parsed.chapters.length || 1;
+          let coverImageBase64: string | undefined = importCover;
+          let pageCount = importPageCount || importChapters.length || 1;
 
-          if (parsed.kind === 'pdf') {
+          if (parsed.kind === 'pdf' && !coverImageBase64) {
             try {
               const buf = await file.arrayBuffer();
               const loadingTask = getDocument({
@@ -2019,7 +2176,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
           // Skip raw binary base64 upload if file exceeds 46MB (JSON 65MB limit); chapters/metadata still persist cleanly
           const canSendRawBase64 = file.size <= 46 * 1024 * 1024;
-          if (!canSendRawBase64 && parsed.chapters.length === 0) {
+          if (!canSendRawBase64 && importChapters.length === 0) {
             if (mountedRef.current) {
               setReaderNotice(`「${rawName}」已在本机秒开阅读（文件超过 46MB，暂仅本地直读，不上传原文件至云端）。`);
             }
@@ -2035,13 +2192,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               title: tempBook.title,
               author: tempBook.author,
               description: tempBook.description,
-              language: parsed.detectedLanguage,
+              language: importLang,
               category: tempBook.category,
               fileBase64,
-              chapters: parsed.chapters,
+              chapters: importChapters,
               coverImageBase64,
               pageCount,
-              cleanPages: Math.max(1, parsed.chapters.length || pageCount),
+              cleanPages: importCleanPages > 0 ? importCleanPages : Math.max(1, importChapters.length || pageCount),
             }),
           });
           const data = await res.json();
