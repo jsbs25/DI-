@@ -367,6 +367,12 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   if (/(已运行|运行了|已执行|执行了|跑了|运行结果如下|输出如下|命令输出|云端电脑.*(运行|执行))/.test(t)) {
     if (!hasPass(['vps_run_command'])) return '回复声称已在云端电脑运行命令，但没有云端命令步骤通过核对';
   }
+  // GitHub 写入：声称已提交/已开 PR/已合并，必须有 github_write 步骤通过核对；
+  // 且 github_write 永远不合并，声称「已合并/已上线」即使有提交步骤也属夸大——
+  // 这里统一要求有通过步骤，无步骤一律判无证据（合并声称另有提示词铁律禁止）。
+  if (/(已.*(开|创建).*(PR|Pull Request)|PR.*已开|已提交到.*GitHub|已推送到.*(GitHub|仓库)|已.*合并.*(PR|main)|合并了.*PR|代码已.*(提交|推送))/.test(t)) {
+    if (!hasPass(['github_write'])) return '回复声称已往 GitHub 提交/开 PR/合并，但没有 GitHub 写入步骤通过核对';
+  }
   // 笼统完成：声称全办完了但一个通过的步骤都没有
   if (/(办完了|都做完了|全部完成|都搞定了|三件事.*(都|全).*(完|好)|都办好了)/.test(t)) {
     if (!checks.some((c) => c.pass)) return '回复声称全部办完，但没有任何步骤通过核对';

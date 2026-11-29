@@ -63,6 +63,11 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // GitHub 写流程仍有四重门（Boss 身份 + confirm:true + 已配 token），
   // 且代码层不存在 merge/推 main/部署路径，开开关不等于无人值守写仓库。
   ONE_AGENT_DEVELOPER_GITHUB_WRITE: true,
+  // AI 工具 github_write（2026-11-29 Boss 下令「现在就弄上吧」）：文字侧 AI
+  // 可建分支/提交文件/开 PR。仍有四重门（Boss 级会话 + 确认门 + 白名单仓库
+  // + 已配写权限 token），代码层不存在 merge/推 main 路径。env=0 可单独关
+  // 工具（不影响 agentDeveloper 路由的 ONE_AGENT_DEVELOPER_GITHUB_WRITE）。
+  ONE_GITHUB_WRITE: true,
   // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次，Boss「全部提交上去/都开了」）：
   // 语言智能新系统默认开；env ONE_LANGUAGE_INTEL=0 关回滚（关时 languageIntel 不挂载路由）。
   ONE_LANGUAGE_INTEL: true,
