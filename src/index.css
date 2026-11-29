@@ -46,6 +46,139 @@
   --dur-one-fast: 150ms;
   --dur-one-base: 240ms;
   --dur-one-slow: 380ms;
+
+  /* ==========================================================================
+   * One Interface 2.0 — Design System (Stage 1: tokens only, no visual change)
+   * Tailwind namespaces alias the canonical --i2-* vars defined in :root below,
+   * so light / dark / 002-pink overrides flow through automatically.
+   * ========================================================================== */
+  --color-i2-bg: var(--i2-bg);
+  --color-i2-bg-secondary: var(--i2-bg-secondary);
+  --color-i2-bg-tertiary: var(--i2-bg-tertiary);
+  --color-i2-surface: var(--i2-surface);
+  --color-i2-surface-elevated: var(--i2-surface-elevated);
+  --color-i2-surface-sunken: var(--i2-surface-sunken);
+  --color-i2-surface-grouped: var(--i2-surface-grouped);
+  --color-i2-gray-50: var(--i2-gray-50);
+  --color-i2-gray-100: var(--i2-gray-100);
+  --color-i2-gray-200: var(--i2-gray-200);
+  --color-i2-gray-300: var(--i2-gray-300);
+  --color-i2-gray-400: var(--i2-gray-400);
+  --color-i2-gray-500: var(--i2-gray-500);
+  --color-i2-gray-600: var(--i2-gray-600);
+  --color-i2-gray-700: var(--i2-gray-700);
+  --color-i2-gray-800: var(--i2-gray-800);
+  --color-i2-gray-900: var(--i2-gray-900);
+  --color-i2-gray-950: var(--i2-gray-950);
+  --color-i2-text: var(--i2-text);
+  --color-i2-text-secondary: var(--i2-text-secondary);
+  --color-i2-text-tertiary: var(--i2-text-tertiary);
+  --color-i2-text-quaternary: var(--i2-text-quaternary);
+  --color-i2-brand: var(--i2-brand);
+  --color-i2-brand-hover: var(--i2-brand-hover);
+  --color-i2-brand-active: var(--i2-brand-active);
+  --color-i2-brand-soft: var(--i2-brand-soft);
+  --color-i2-on-brand: var(--i2-on-brand);
+  --color-i2-border: var(--i2-border);
+  --color-i2-border-strong: var(--i2-border-strong);
+  --color-i2-separator: var(--i2-separator);
+  --color-i2-separator-opaque: var(--i2-separator-opaque);
+  --color-i2-fill: var(--i2-fill);
+  --color-i2-fill-secondary: var(--i2-fill-secondary);
+  --color-i2-success: var(--i2-success);
+  --color-i2-warning: var(--i2-warning);
+  --color-i2-danger: var(--i2-danger);
+  --color-i2-pink: var(--i2-pink);
+  --color-i2-pink-strong: var(--i2-pink-strong);
+  --color-i2-pink-soft: var(--i2-pink-soft);
+  --color-i2-pink-bg: var(--i2-pink-bg);
+  --color-i2-pink-bg-deep: var(--i2-pink-bg-deep);
+  --color-i2-pink-surface: var(--i2-pink-surface);
+  --color-i2-pink-text: var(--i2-pink-text);
+  --color-i2-pink-text-secondary: var(--i2-pink-text-secondary);
+  --color-i2-pink-border: var(--i2-pink-border);
+  --color-i2-on-pink: var(--i2-on-pink);
+  --color-i2-glass-bg: var(--i2-glass-bg);
+  --color-i2-glass-bg-strong: var(--i2-glass-bg-strong);
+  --color-i2-glass-border: var(--i2-glass-border);
+
+  --font-i2-sans: var(--i2-font-sans);
+  --font-i2-mono: var(--i2-font-mono);
+
+  --text-i2-display: var(--i2-text-display-size);
+  --text-i2-display--line-height: var(--i2-text-display-leading);
+  --text-i2-display--font-weight: var(--i2-text-display-weight);
+  --text-i2-display--letter-spacing: var(--i2-text-display-tracking);
+  --text-i2-title1: var(--i2-text-title1-size);
+  --text-i2-title1--line-height: var(--i2-text-title1-leading);
+  --text-i2-title1--font-weight: var(--i2-text-title1-weight);
+  --text-i2-title1--letter-spacing: var(--i2-text-title1-tracking);
+  --text-i2-title2: var(--i2-text-title2-size);
+  --text-i2-title2--line-height: var(--i2-text-title2-leading);
+  --text-i2-title2--font-weight: var(--i2-text-title2-weight);
+  --text-i2-title2--letter-spacing: var(--i2-text-title2-tracking);
+  --text-i2-title3: var(--i2-text-title3-size);
+  --text-i2-title3--line-height: var(--i2-text-title3-leading);
+  --text-i2-title3--font-weight: var(--i2-text-title3-weight);
+  --text-i2-title3--letter-spacing: var(--i2-text-title3-tracking);
+  --text-i2-headline: var(--i2-text-headline-size);
+  --text-i2-headline--line-height: var(--i2-text-headline-leading);
+  --text-i2-headline--font-weight: var(--i2-text-headline-weight);
+  --text-i2-headline--letter-spacing: var(--i2-text-headline-tracking);
+  --text-i2-body: var(--i2-text-body-size);
+  --text-i2-body--line-height: var(--i2-text-body-leading);
+  --text-i2-body--font-weight: var(--i2-text-body-weight);
+  --text-i2-body--letter-spacing: var(--i2-text-body-tracking);
+  --text-i2-callout: var(--i2-text-callout-size);
+  --text-i2-callout--line-height: var(--i2-text-callout-leading);
+  --text-i2-callout--font-weight: var(--i2-text-callout-weight);
+  --text-i2-callout--letter-spacing: var(--i2-text-callout-tracking);
+  --text-i2-subheadline: var(--i2-text-subheadline-size);
+  --text-i2-subheadline--line-height: var(--i2-text-subheadline-leading);
+  --text-i2-subheadline--font-weight: var(--i2-text-subheadline-weight);
+  --text-i2-subheadline--letter-spacing: var(--i2-text-subheadline-tracking);
+  --text-i2-footnote: var(--i2-text-footnote-size);
+  --text-i2-footnote--line-height: var(--i2-text-footnote-leading);
+  --text-i2-footnote--font-weight: var(--i2-text-footnote-weight);
+  --text-i2-footnote--letter-spacing: var(--i2-text-footnote-tracking);
+  --text-i2-caption1: var(--i2-text-caption1-size);
+  --text-i2-caption1--line-height: var(--i2-text-caption1-leading);
+  --text-i2-caption1--font-weight: var(--i2-text-caption1-weight);
+  --text-i2-caption1--letter-spacing: var(--i2-text-caption1-tracking);
+  --text-i2-caption2: var(--i2-text-caption2-size);
+  --text-i2-caption2--line-height: var(--i2-text-caption2-leading);
+  --text-i2-caption2--font-weight: var(--i2-text-caption2-weight);
+  --text-i2-caption2--letter-spacing: var(--i2-text-caption2-tracking);
+
+  --radius-i2-xs: var(--i2-radius-xs);
+  --radius-i2-sm: var(--i2-radius-sm);
+  --radius-i2-md: var(--i2-radius-md);
+  --radius-i2-lg: var(--i2-radius-lg);
+  --radius-i2-xl: var(--i2-radius-xl);
+  --radius-i2-card: var(--i2-radius-card);
+  --radius-i2-card-lg: var(--i2-radius-card-lg);
+  --radius-i2-button: var(--i2-radius-button);
+  --radius-i2-nav: var(--i2-radius-nav);
+  --radius-i2-sheet: var(--i2-radius-sheet);
+  --radius-i2-pill: var(--i2-radius-pill);
+
+  --shadow-i2-xs: var(--i2-shadow-xs);
+  --shadow-i2-sm: var(--i2-shadow-sm);
+  --shadow-i2-md: var(--i2-shadow-md);
+  --shadow-i2-lg: var(--i2-shadow-lg);
+  --shadow-i2-xl: var(--i2-shadow-xl);
+  --shadow-i2-nav: var(--i2-shadow-nav);
+
+  --blur-i2-sm: var(--i2-blur-sm);
+  --blur-i2-md: var(--i2-blur-md);
+  --blur-i2-lg: var(--i2-blur-lg);
+  --blur-i2-nav: var(--i2-blur-nav);
+
+  --ease-i2-standard: var(--i2-ease-standard);
+  --ease-i2-decelerate: var(--i2-ease-decelerate);
+  --ease-i2-accelerate: var(--i2-ease-accelerate);
+  --ease-i2-emphasized: var(--i2-ease-emphasized);
+  --ease-i2-spring: var(--i2-ease-spring);
 }
 
   :root {
@@ -94,6 +227,183 @@
     --one-safe-left: env(safe-area-inset-left, 0px);
     --one-safe-right: env(safe-area-inset-right, 0px);
     --one-keyboard-height: 0px;
+
+    /* ========================================================================
+     * One Interface 2.0 — canonical --i2-* tokens (light, Stage 1)
+     * Apple-inspired: clean light background, neutral grays, soft glass.
+     * Stage 1 only defines tokens; no page references them yet.
+     * ======================================================================== */
+    /* Color — clean light backgrounds & surfaces */
+    --i2-bg: #f5f5f7;
+    --i2-bg-secondary: #fbfbfd;
+    --i2-bg-tertiary: #ffffff;
+    --i2-surface: #ffffff;
+    --i2-surface-elevated: #ffffff;
+    --i2-surface-sunken: #f5f5f7;
+    --i2-surface-grouped: #f2f2f7;
+    /* Color — neutral gray scale */
+    --i2-gray-50: #fbfbfd;
+    --i2-gray-100: #f5f5f7;
+    --i2-gray-200: #e8e8ed;
+    --i2-gray-300: #d2d2d7;
+    --i2-gray-400: #aeaeb2;
+    --i2-gray-500: #8e8e93;
+    --i2-gray-600: #6e6e73;
+    --i2-gray-700: #48484a;
+    --i2-gray-800: #3a3a3c;
+    --i2-gray-900: #1d1d1f;
+    --i2-gray-950: #000000;
+    /* Color — text */
+    --i2-text: #1d1d1f;
+    --i2-text-secondary: #6e6e73;
+    --i2-text-tertiary: #86868b;
+    --i2-text-quaternary: #aeaeb2;
+    /* Color — brand */
+    --i2-brand: #0071e3;
+    --i2-brand-hover: #0077ed;
+    --i2-brand-active: #006edb;
+    --i2-brand-soft: rgba(0, 113, 227, 0.1);
+    --i2-on-brand: #ffffff;
+    /* Color — borders, separators, fills */
+    --i2-border: rgba(0, 0, 0, 0.08);
+    --i2-border-strong: rgba(0, 0, 0, 0.16);
+    --i2-separator: rgba(60, 60, 67, 0.12);
+    --i2-separator-opaque: #c6c6c8;
+    --i2-fill: rgba(120, 120, 128, 0.12);
+    --i2-fill-secondary: rgba(120, 120, 128, 0.08);
+    /* Color — status */
+    --i2-success: #34c759;
+    --i2-warning: #ff9f0a;
+    --i2-danger: #ff3b30;
+    /* Color — 002 pink group (separate tokens; applied only where a later
+       stage explicitly opts in — never auto-remaps brand/bg/text) */
+    --i2-pink: #ec4899;
+    --i2-pink-strong: #db2777;
+    --i2-pink-soft: rgba(236, 72, 153, 0.12);
+    --i2-pink-bg: #fff1f5;
+    --i2-pink-bg-deep: #ffe4ec;
+    --i2-pink-surface: rgba(255, 241, 246, 0.82);
+    --i2-pink-text: #4a102a;
+    --i2-pink-text-secondary: #883256;
+    --i2-pink-border: rgba(236, 72, 153, 0.2);
+    --i2-pink-glow: rgba(244, 114, 182, 0.28);
+    --i2-on-pink: #fff5f8;
+    /* Glass — frosted surfaces */
+    --i2-glass-bg: rgba(255, 255, 255, 0.72);
+    --i2-glass-bg-strong: rgba(255, 255, 255, 0.86);
+    --i2-glass-border: rgba(0, 0, 0, 0.06);
+    --i2-glass-highlight: rgba(255, 255, 255, 0.6);
+    --i2-pink-glass-bg: rgba(255, 241, 246, 0.78);
+    /* Blur */
+    --i2-blur-sm: 8px;
+    --i2-blur-md: 16px;
+    --i2-blur-lg: 24px;
+    --i2-blur-nav: 20px;
+    --i2-saturate: 180%;
+    /* Typography — font stacks */
+    --i2-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
+    --i2-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    /* Typography — type scale (size / leading / weight / tracking) */
+    --i2-text-display-size: 2.125rem;
+    --i2-text-display-leading: 2.5625rem;
+    --i2-text-display-weight: 700;
+    --i2-text-display-tracking: -0.02em;
+    --i2-text-title1-size: 1.75rem;
+    --i2-text-title1-leading: 2.125rem;
+    --i2-text-title1-weight: 700;
+    --i2-text-title1-tracking: -0.015em;
+    --i2-text-title2-size: 1.375rem;
+    --i2-text-title2-leading: 1.75rem;
+    --i2-text-title2-weight: 600;
+    --i2-text-title2-tracking: -0.01em;
+    --i2-text-title3-size: 1.25rem;
+    --i2-text-title3-leading: 1.5625rem;
+    --i2-text-title3-weight: 600;
+    --i2-text-title3-tracking: -0.005em;
+    --i2-text-headline-size: 1.0625rem;
+    --i2-text-headline-leading: 1.375rem;
+    --i2-text-headline-weight: 600;
+    --i2-text-headline-tracking: 0em;
+    --i2-text-body-size: 1.0625rem;
+    --i2-text-body-leading: 1.5rem;
+    --i2-text-body-weight: 400;
+    --i2-text-body-tracking: 0em;
+    --i2-text-callout-size: 1rem;
+    --i2-text-callout-leading: 1.3125rem;
+    --i2-text-callout-weight: 400;
+    --i2-text-callout-tracking: 0em;
+    --i2-text-subheadline-size: 0.9375rem;
+    --i2-text-subheadline-leading: 1.25rem;
+    --i2-text-subheadline-weight: 400;
+    --i2-text-subheadline-tracking: 0em;
+    --i2-text-footnote-size: 0.8125rem;
+    --i2-text-footnote-leading: 1.125rem;
+    --i2-text-footnote-weight: 400;
+    --i2-text-footnote-tracking: 0em;
+    --i2-text-caption1-size: 0.75rem;
+    --i2-text-caption1-leading: 1rem;
+    --i2-text-caption1-weight: 400;
+    --i2-text-caption1-tracking: 0em;
+    --i2-text-caption2-size: 0.6875rem;
+    --i2-text-caption2-leading: 0.8125rem;
+    --i2-text-caption2-weight: 400;
+    --i2-text-caption2-tracking: 0em;
+    /* Spacing — 4pt grid */
+    --i2-space-0: 0px;
+    --i2-space-1: 4px;
+    --i2-space-2: 8px;
+    --i2-space-3: 12px;
+    --i2-space-4: 16px;
+    --i2-space-5: 20px;
+    --i2-space-6: 24px;
+    --i2-space-7: 28px;
+    --i2-space-8: 32px;
+    --i2-space-10: 40px;
+    --i2-space-12: 48px;
+    --i2-space-16: 64px;
+    --i2-space-20: 80px;
+    /* Radius — cards / buttons / nav / sheets */
+    --i2-radius-xs: 8px;
+    --i2-radius-sm: 12px;
+    --i2-radius-md: 16px;
+    --i2-radius-lg: 20px;
+    --i2-radius-xl: 28px;
+    --i2-radius-card: 20px;
+    --i2-radius-card-lg: 28px;
+    --i2-radius-button: 14px;
+    --i2-radius-nav: 28px;
+    --i2-radius-sheet: 28px;
+    --i2-radius-pill: 999px;
+    /* Shadow — soft & natural */
+    --i2-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+    --i2-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05);
+    --i2-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.05), 0 12px 32px rgba(0, 0, 0, 0.07);
+    --i2-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.06), 0 24px 56px rgba(0, 0, 0, 0.1);
+    --i2-shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.08), 0 40px 88px rgba(0, 0, 0, 0.14);
+    --i2-shadow-nav: 0 8px 32px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    --i2-pink-shadow-sm: 0 1px 2px rgba(190, 24, 93, 0.06), 0 4px 16px rgba(190, 24, 93, 0.08);
+    --i2-pink-shadow-md: 0 4px 12px rgba(190, 24, 93, 0.07), 0 12px 32px rgba(190, 24, 93, 0.1);
+    --i2-pink-shadow-lg: 0 8px 24px rgba(190, 24, 93, 0.08), 0 24px 56px rgba(190, 24, 93, 0.12);
+    /* Motion — durations & easings */
+    --i2-dur-instant: 100ms;
+    --i2-dur-fast: 200ms;
+    --i2-dur-base: 300ms;
+    --i2-dur-slow: 450ms;
+    --i2-dur-slower: 600ms;
+    --i2-ease-standard: cubic-bezier(0.28, 0.11, 0.32, 1);
+    --i2-ease-decelerate: cubic-bezier(0, 0, 0.2, 1);
+    --i2-ease-accelerate: cubic-bezier(0.4, 0, 1, 1);
+    --i2-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+    --i2-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    /* Layout */
+    --i2-nav-height: 64px;
+    --i2-nav-float-offset: 12px;
+    --i2-content-max: 1200px;
+    --i2-page-padding: 20px;
+    --i2-touch-min: 44px;
+    /* Skeleton */
+    --i2-skeleton-base: rgba(120, 120, 128, 0.12);
+    --i2-skeleton-highlight: rgba(255, 255, 255, 0.55);
   }
 
 html.dark {
@@ -131,6 +441,45 @@ html.dark {
   --shadow-one-sm: 0 2px 12px rgba(2, 8, 22, 0.36), inset 0 1px 0 rgba(186, 230, 253, 0.1);
   --shadow-one-md: 0 14px 40px rgba(2, 8, 22, 0.5), inset 0 1px 0 rgba(186, 230, 253, 0.15);
   --shadow-one-lg: 0 24px 68px rgba(1, 6, 18, 0.64), inset 0 1px 0 rgba(186, 230, 253, 0.2);
+
+  /* One Interface 2.0 — dark overrides (Stage 1 tokens only) */
+  --i2-bg: #000000;
+  --i2-bg-secondary: #1c1c1e;
+  --i2-bg-tertiary: #2c2c2e;
+  --i2-surface: #1c1c1e;
+  --i2-surface-elevated: #2c2c2e;
+  --i2-surface-sunken: #000000;
+  --i2-surface-grouped: #1c1c1e;
+  --i2-text: #f5f5f7;
+  --i2-text-secondary: #aeaeb2;
+  --i2-text-tertiary: #8e8e93;
+  --i2-text-quaternary: #636366;
+  --i2-brand: #0a84ff;
+  --i2-brand-hover: #409cff;
+  --i2-brand-active: #0a84ff;
+  --i2-brand-soft: rgba(10, 132, 255, 0.16);
+  --i2-on-brand: #ffffff;
+  --i2-border: rgba(255, 255, 255, 0.12);
+  --i2-border-strong: rgba(255, 255, 255, 0.2);
+  --i2-separator: rgba(84, 84, 88, 0.4);
+  --i2-separator-opaque: #38383a;
+  --i2-fill: rgba(120, 120, 128, 0.24);
+  --i2-fill-secondary: rgba(120, 120, 128, 0.16);
+  --i2-success: #30d158;
+  --i2-warning: #ff9f0a;
+  --i2-danger: #ff453a;
+  --i2-glass-bg: rgba(28, 28, 30, 0.72);
+  --i2-glass-bg-strong: rgba(44, 44, 46, 0.86);
+  --i2-glass-border: rgba(255, 255, 255, 0.1);
+  --i2-glass-highlight: rgba(255, 255, 255, 0.08);
+  --i2-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --i2-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.35);
+  --i2-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.45);
+  --i2-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.4), 0 24px 56px rgba(0, 0, 0, 0.55);
+  --i2-shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.45), 0 40px 88px rgba(0, 0, 0, 0.65);
+  --i2-shadow-nav: 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --i2-skeleton-base: rgba(120, 120, 128, 0.2);
+  --i2-skeleton-highlight: rgba(255, 255, 255, 0.08);
 }
 
 /* Wife Exclusive 00002 Environment — Soft Rose & Blush Pink Theme */
@@ -181,6 +530,26 @@ html.dark {
   --one-accent: var(--color-one-accent);
   --one-gold: var(--color-one-gold);
   --one-border: var(--color-one-border);
+
+  /* One Interface 2.0 — 002 pink group (Stage 1 tokens only).
+     Pink stays in its own --i2-pink-* tokens; --i2-brand/--i2-bg/--i2-text
+     are NOT remapped here, so top bar & feature pages keep original colors
+     by default (002 scope rule). Later stages opt in per-surface. */
+  --i2-pink: #ec4899;
+  --i2-pink-strong: #db2777;
+  --i2-pink-soft: rgba(236, 72, 153, 0.12);
+  --i2-pink-bg: #fff1f5;
+  --i2-pink-bg-deep: #ffe4ec;
+  --i2-pink-surface: rgba(255, 241, 246, 0.82);
+  --i2-pink-text: #4a102a;
+  --i2-pink-text-secondary: #883256;
+  --i2-pink-border: rgba(236, 72, 153, 0.2);
+  --i2-pink-glow: rgba(244, 114, 182, 0.28);
+  --i2-on-pink: #fff5f8;
+  --i2-pink-glass-bg: rgba(255, 241, 246, 0.78);
+  --i2-pink-shadow-sm: 0 1px 2px rgba(190, 24, 93, 0.06), 0 4px 16px rgba(190, 24, 93, 0.08);
+  --i2-pink-shadow-md: 0 4px 12px rgba(190, 24, 93, 0.07), 0 12px 32px rgba(190, 24, 93, 0.1);
+  --i2-pink-shadow-lg: 0 8px 24px rgba(190, 24, 93, 0.08), 0 24px 56px rgba(190, 24, 93, 0.12);
 }
 
 html.dark .pink-theme,
@@ -222,6 +591,23 @@ html.dark.pink-theme {
   --shadow-one-sm: 0 2px 12px rgba(32, 4, 18, 0.42), inset 0 1px 0 rgba(251, 207, 232, 0.16);
   --shadow-one-md: 0 14px 40px rgba(32, 4, 18, 0.54), inset 0 1px 0 rgba(251, 207, 232, 0.22);
   --shadow-one-lg: 0 24px 68px rgba(24, 2, 14, 0.68), inset 0 1px 0 rgba(251, 207, 232, 0.26);
+
+  /* One Interface 2.0 — 002 pink group, dark (Stage 1 tokens only) */
+  --i2-pink: #f472b6;
+  --i2-pink-strong: #ec4899;
+  --i2-pink-soft: rgba(244, 114, 182, 0.18);
+  --i2-pink-bg: #260a18;
+  --i2-pink-bg-deep: #1a0610;
+  --i2-pink-surface: rgba(58, 16, 38, 0.66);
+  --i2-pink-text: #fff1f6;
+  --i2-pink-text-secondary: #f9b4cf;
+  --i2-pink-border: rgba(249, 168, 212, 0.24);
+  --i2-pink-glow: rgba(244, 114, 182, 0.34);
+  --i2-on-pink: #3a081e;
+  --i2-pink-glass-bg: rgba(58, 16, 38, 0.72);
+  --i2-pink-shadow-sm: 0 1px 2px rgba(32, 4, 18, 0.3), 0 4px 16px rgba(32, 4, 18, 0.35);
+  --i2-pink-shadow-md: 0 4px 12px rgba(32, 4, 18, 0.35), 0 12px 32px rgba(32, 4, 18, 0.45);
+  --i2-pink-shadow-lg: 0 8px 24px rgba(24, 2, 14, 0.4), 0 24px 56px rgba(24, 2, 14, 0.55);
 }
 
 /* 002 粉色范围定版：最上面顶栏（时间/温度/个人账号）不要粉色。
@@ -582,6 +968,211 @@ html.dark .eo-original-vars {
   .one-badge-neutral { color: var(--color-one-text-muted); background: var(--color-one-surface-soft); }
   .one-badge-accent { color: var(--color-one-accent); background: var(--color-one-accent-soft); border-color: color-mix(in srgb, var(--color-one-accent) 28%, transparent); }
   .one-badge-gold { color: var(--color-one-gold); background: var(--color-one-gold-soft); border-color: color-mix(in srgb, var(--color-one-gold) 28%, transparent); }
+
+  /* ==========================================================================
+   * One Interface 2.0 — base utility surfaces (Stage 1: additive only)
+   * No existing page uses these yet; later stages adopt them per-module.
+   * ========================================================================== */
+  .i2-glass {
+    background: var(--i2-glass-bg);
+    backdrop-filter: blur(var(--i2-blur-md)) saturate(var(--i2-saturate));
+    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(var(--i2-saturate));
+    border: 1px solid var(--i2-glass-border);
+    box-shadow: var(--i2-shadow-sm), inset 0 1px 0 var(--i2-glass-highlight);
+  }
+  .i2-glass-strong {
+    background: var(--i2-glass-bg-strong);
+    backdrop-filter: blur(var(--i2-blur-lg)) saturate(var(--i2-saturate));
+    -webkit-backdrop-filter: blur(var(--i2-blur-lg)) saturate(var(--i2-saturate));
+    border: 1px solid var(--i2-glass-border);
+    box-shadow: var(--i2-shadow-md), inset 0 1px 0 var(--i2-glass-highlight);
+  }
+  .i2-glass-nav {
+    background: var(--i2-glass-bg);
+    backdrop-filter: blur(var(--i2-blur-nav)) saturate(var(--i2-saturate));
+    -webkit-backdrop-filter: blur(var(--i2-blur-nav)) saturate(var(--i2-saturate));
+    border: 1px solid var(--i2-glass-border);
+    border-radius: var(--i2-radius-nav);
+    box-shadow: var(--i2-shadow-nav);
+  }
+  .i2-card {
+    background: var(--i2-surface);
+    border: 1px solid var(--i2-border);
+    border-radius: var(--i2-radius-card);
+    box-shadow: var(--i2-shadow-sm);
+  }
+  .i2-card-elevated {
+    background: var(--i2-surface-elevated);
+    border: 1px solid var(--i2-border);
+    border-radius: var(--i2-radius-card);
+    box-shadow: var(--i2-shadow-md);
+  }
+  .i2-card-grouped {
+    background: var(--i2-surface-grouped);
+    border: 1px solid var(--i2-border);
+    border-radius: var(--i2-radius-card);
+  }
+  .i2-separator {
+    height: 1px;
+    background: var(--i2-separator);
+    border: 0;
+  }
+
+  /* Skeleton loading — shimmer sweep (no spinner) */
+  .i2-skeleton {
+    position: relative;
+    overflow: hidden;
+    background: var(--i2-skeleton-base);
+    border-radius: var(--i2-radius-sm);
+  }
+  .i2-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 20%, var(--i2-skeleton-highlight) 50%, transparent 80%);
+    transform: translateX(-100%);
+  }
+
+  /* Typography helpers (mirror the --i2-text-* scale) */
+  .i2-text-display { font-size: var(--i2-text-display-size); line-height: var(--i2-text-display-leading); font-weight: var(--i2-text-display-weight); letter-spacing: var(--i2-text-display-tracking); }
+  .i2-text-title1 { font-size: var(--i2-text-title1-size); line-height: var(--i2-text-title1-leading); font-weight: var(--i2-text-title1-weight); letter-spacing: var(--i2-text-title1-tracking); }
+  .i2-text-title2 { font-size: var(--i2-text-title2-size); line-height: var(--i2-text-title2-leading); font-weight: var(--i2-text-title2-weight); letter-spacing: var(--i2-text-title2-tracking); }
+  .i2-text-title3 { font-size: var(--i2-text-title3-size); line-height: var(--i2-text-title3-leading); font-weight: var(--i2-text-title3-weight); letter-spacing: var(--i2-text-title3-tracking); }
+  .i2-text-headline { font-size: var(--i2-text-headline-size); line-height: var(--i2-text-headline-leading); font-weight: var(--i2-text-headline-weight); letter-spacing: var(--i2-text-headline-tracking); }
+  .i2-text-body { font-size: var(--i2-text-body-size); line-height: var(--i2-text-body-leading); font-weight: var(--i2-text-body-weight); letter-spacing: var(--i2-text-body-tracking); }
+  .i2-text-callout { font-size: var(--i2-text-callout-size); line-height: var(--i2-text-callout-leading); font-weight: var(--i2-text-callout-weight); letter-spacing: var(--i2-text-callout-tracking); }
+  .i2-text-subheadline { font-size: var(--i2-text-subheadline-size); line-height: var(--i2-text-subheadline-leading); font-weight: var(--i2-text-subheadline-weight); letter-spacing: var(--i2-text-subheadline-tracking); }
+  .i2-text-footnote { font-size: var(--i2-text-footnote-size); line-height: var(--i2-text-footnote-leading); font-weight: var(--i2-text-footnote-weight); letter-spacing: var(--i2-text-footnote-tracking); }
+  .i2-text-caption1 { font-size: var(--i2-text-caption1-size); line-height: var(--i2-text-caption1-leading); font-weight: var(--i2-text-caption1-weight); letter-spacing: var(--i2-text-caption1-tracking); }
+  .i2-text-caption2 { font-size: var(--i2-text-caption2-size); line-height: var(--i2-text-caption2-leading); font-weight: var(--i2-text-caption2-weight); letter-spacing: var(--i2-text-caption2-tracking); }
+
+  /* Card press feedback — gentle scale (transform only, compositor-friendly) */
+  .i2-pressable {
+    transition: transform var(--i2-dur-fast) var(--i2-ease-standard);
+  }
+  .i2-pressable:active {
+    transform: scale(0.98);
+  }
+
+  /* 002 scope guard: reset Interface 2.0 vars to original (non-pink) colors.
+     Mirrors .eo-original-vars for the new token set — for the top bar and
+     feature pages, which must keep original colors under the 002 account. */
+  .i2-vars-original {
+    --i2-bg: #f5f5f7;
+    --i2-bg-secondary: #fbfbfd;
+    --i2-bg-tertiary: #ffffff;
+    --i2-surface: #ffffff;
+    --i2-surface-elevated: #ffffff;
+    --i2-surface-sunken: #f5f5f7;
+    --i2-surface-grouped: #f2f2f7;
+    --i2-text: #1d1d1f;
+    --i2-text-secondary: #6e6e73;
+    --i2-text-tertiary: #86868b;
+    --i2-text-quaternary: #aeaeb2;
+    --i2-brand: #0071e3;
+    --i2-brand-hover: #0077ed;
+    --i2-brand-active: #006edb;
+    --i2-brand-soft: rgba(0, 113, 227, 0.1);
+    --i2-on-brand: #ffffff;
+    --i2-border: rgba(0, 0, 0, 0.08);
+    --i2-border-strong: rgba(0, 0, 0, 0.16);
+    --i2-separator: rgba(60, 60, 67, 0.12);
+    --i2-separator-opaque: #c6c6c8;
+    --i2-glass-bg: rgba(255, 255, 255, 0.72);
+    --i2-glass-bg-strong: rgba(255, 255, 255, 0.86);
+    --i2-glass-border: rgba(0, 0, 0, 0.06);
+    --i2-glass-highlight: rgba(255, 255, 255, 0.6);
+    --i2-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05);
+    --i2-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.05), 0 12px 32px rgba(0, 0, 0, 0.07);
+    --i2-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.06), 0 24px 56px rgba(0, 0, 0, 0.1);
+    --i2-shadow-nav: 0 8px 32px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+  html.dark .i2-vars-original {
+    --i2-bg: #000000;
+    --i2-bg-secondary: #1c1c1e;
+    --i2-bg-tertiary: #2c2c2e;
+    --i2-surface: #1c1c1e;
+    --i2-surface-elevated: #2c2c2e;
+    --i2-surface-sunken: #000000;
+    --i2-surface-grouped: #1c1c1e;
+    --i2-text: #f5f5f7;
+    --i2-text-secondary: #aeaeb2;
+    --i2-text-tertiary: #8e8e93;
+    --i2-text-quaternary: #636366;
+    --i2-brand: #0a84ff;
+    --i2-brand-hover: #409cff;
+    --i2-brand-active: #0a84ff;
+    --i2-brand-soft: rgba(10, 132, 255, 0.16);
+    --i2-border: rgba(255, 255, 255, 0.12);
+    --i2-border-strong: rgba(255, 255, 255, 0.2);
+    --i2-separator: rgba(84, 84, 88, 0.4);
+    --i2-separator-opaque: #38383a;
+    --i2-glass-bg: rgba(28, 28, 30, 0.72);
+    --i2-glass-bg-strong: rgba(44, 44, 46, 0.86);
+    --i2-glass-border: rgba(255, 255, 255, 0.1);
+    --i2-glass-highlight: rgba(255, 255, 255, 0.08);
+    --i2-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.35);
+    --i2-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.45);
+    --i2-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.4), 0 24px 56px rgba(0, 0, 0, 0.55);
+    --i2-shadow-nav: 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  /* Page-transition keyframes — fade / slide / scale (opacity+transform only) */
+  @keyframes i2-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes i2-slide-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes i2-slide-in-right {
+    from { opacity: 0; transform: translateX(16px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes i2-slide-in-left {
+    from { opacity: 0; transform: translateX(-16px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes i2-scale-in {
+    from { opacity: 0; transform: scale(0.98); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes i2-shimmer {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+
+  /* Transition utilities only animate when motion is allowed */
+  @media (prefers-reduced-motion: no-preference) {
+    .i2-fade-in { animation: i2-fade-in var(--i2-dur-base) var(--i2-ease-decelerate) both; }
+    .i2-slide-up { animation: i2-slide-up var(--i2-dur-base) var(--i2-ease-emphasized) both; }
+    .i2-page-enter { animation: i2-slide-up var(--i2-dur-base) var(--i2-ease-emphasized) both; }
+    .i2-slide-in-right { animation: i2-slide-in-right var(--i2-dur-base) var(--i2-ease-emphasized) both; }
+    .i2-slide-in-left { animation: i2-slide-in-left var(--i2-dur-base) var(--i2-ease-emphasized) both; }
+    .i2-scale-in { animation: i2-scale-in var(--i2-dur-fast) var(--i2-ease-emphasized) both; }
+    .i2-skeleton::after { animation: i2-shimmer 1.6s linear infinite; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .i2-fade-in,
+    .i2-slide-up,
+    .i2-page-enter,
+    .i2-slide-in-right,
+    .i2-slide-in-left,
+    .i2-scale-in {
+      animation: none;
+    }
+    .i2-skeleton::after {
+      animation: none;
+      display: none;
+    }
+    .i2-pressable {
+      transition: none;
+    }
+    .i2-pressable:active {
+      transform: none;
+    }
+  }
 }
 
 /* Respect motion-sensitive settings without removing static status indicators. */
