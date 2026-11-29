@@ -22,7 +22,8 @@ export default defineConfig(() => {
                 'apple-touch-icon.png',
                 'earth-one-icon.png',
                 'earth-one-symbol.png',
-                'earth-one-cover.jpg',
+                // earth-one-cover.jpg（525KB 分享封面）不再进预缓存：只作 og 图，
+                // 需要时走下方图片运行时缓存，首装不再白下半兆。
               ],
               manifest: {
                 id: '/',
@@ -98,11 +99,47 @@ export default defineConfig(() => {
                 clientsClaim: true,
                 // 预缓存瘦身（2026-11-27）：伙伴图/书图/品牌图不再进预缓存（此前 39MB），
                 // 只预缓存应用外壳（JS/CSS/HTML/图标），图片走运行时 CacheFirst 按需缓存。
-                maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-                globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-                globIgnores: ['companions/**', 'assets/**/*.jpg', 'assets/**/*.png', 'brand-identity/**'],
+                // 前端性能深查（2026-11-29）：此前 glob 全量匹配把全部懒加载工作区 +
+                // three/pdfjs/epub/livekit + woff/woff2 双份字体都塞进预缓存（实测
+                // 70 条 7.5MB，首装后台白下）。改为白名单只预缓存外壳：主包/样式/
+                // 图标运行时/woff2 字体/安装图标；其余带哈希的 JS/CSS/字体走运行时
+                // 缓存，首次访问后离线照常可用，未访问过的模块不预下。
+                maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+                globPatterns: [
+                  'index.html',
+                  'manifest.webmanifest',
+                  'registerSW.js',
+                  'sw-push.js',
+                  'assets/index-*.js',
+                  'assets/index-*.css',
+                  'assets/vendor-icons-*.js',
+                  'assets/rolldown-runtime-*.js',
+                  'assets/*.woff2',
+                  '*.png',
+                  '*.ico',
+                  '*.svg',
+                ],
+                globIgnores: ['companions/**', 'brand-identity/**'],
                 navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
                 runtimeCaching: [
+                  {
+                    urlPattern: /\/assets\/[^/]+\.(?:js|css)$/i,
+                    handler: 'StaleWhileRevalidate',
+                    options: {
+                      cacheName: 'one-assets',
+                      expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                      cacheableResponse: { statuses: [0, 200] },
+                    },
+                  },
+                  {
+                    urlPattern: /\/assets\/[^/]+\.woff2?$/i,
+                    handler: 'CacheFirst',
+                    options: {
+                      cacheName: 'one-fonts',
+                      expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                      cacheableResponse: { statuses: [0, 200] },
+                    },
+                  },
                   {
                     urlPattern: /\.(?:png|jpg|jpeg|svg|webp)$/i,
                     handler: 'CacheFirst',
