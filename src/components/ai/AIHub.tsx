@@ -38,6 +38,7 @@ import { WorkingDots } from './WorkingDots.tsx';
 import { TaskTimeline, TaskTimelineCollapsible, type TimelineStep, type TimelinePlanItem } from './TaskTimeline.tsx';
 import { MarkdownLite } from './MarkdownLite.tsx';
 import { ResultBlocks, type ResultBlock } from './ResultBlocks.tsx';
+import { AiHomePanel } from './AiHomePanel.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { useConsistentCompanionEdition } from './companionEditions.ts';
 import { FixedCompanionPicker } from './FixedCompanionPicker.tsx';
@@ -60,6 +61,7 @@ import {
   Edit3,
   FileCode2,
   Globe,
+  History,
   ImagePlus,
   Languages,
   Laptop,
@@ -421,6 +423,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [isAdmin, setIsAdmin] = useState(false);
   const [showAdminConsole, setShowAdminConsole] = useState(false);
   const [showAgentWorkspace, setShowAgentWorkspace] = useState(false);
+  const [showAiHomePanel, setShowAiHomePanel] = useState(false);
+  // ONE NEXT §6.1：后台任务条（真实运行时状态，20 秒轮询，仅运行时开启时）
+  const [runtimeStrip, setRuntimeStrip] = useState<{ active: number; unread: number }>({ active: 0, unread: 0 });
   const [agentRuntimeEnabled, setAgentRuntimeEnabled] = useState(false);
 
   const [showMemoryDrawer, setShowMemoryDrawer] = useState(false);
@@ -728,6 +733,31 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       cancelled = true;
     };
   }, []);
+
+  // ONE NEXT §6.1：后台任务条轮询（真实运行时状态；无活跃任务/未读时不渲染）
+  useEffect(() => {
+    if (!agentRuntimeEnabled) return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const { listRuntimeTasks, listRuntimeNotifications, pickArray } = await import('./agentWorkspaceApi.ts');
+        const [t, n] = await Promise.all([listRuntimeTasks(), listRuntimeNotifications()]);
+        if (cancelled) return;
+        const tasks = t?.ok ? pickArray(t.data, ['tasks', 'items']) : [];
+        const notes = n?.ok ? pickArray(n.data, ['notifications', 'items']) : [];
+        setRuntimeStrip({
+          active: tasks.filter((x: any) => ['queued', 'running', 'waiting_confirm', 'paused'].includes(String(x.status))).length,
+          unread: notes.filter((x: any) => !x.read_at && !x.readAt && x.read !== true).length,
+        });
+      } catch {}
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), 20000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [agentRuntimeEnabled]);
 
   useEffect(() => {
     if (!sessionId || messages.length > 0) return;
@@ -2935,6 +2965,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       type="button"
                       onClick={() => {
                         setShowHubMenu(false);
+                        setShowAiHomePanel(true);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[#111827] hover:bg-[#f4f4f6] cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <History className="h-4 w-4 opacity-75" />
+                        <span>{isZh ? '对话与任务' : 'Conversations & Tasks'}</span>
+                      </span>
+                      {(runtimeStrip.active > 0 || runtimeStrip.unread > 0) && (
+                        <span className="font-mono text-[11px] text-[#6b7280] tabular-nums">{runtimeStrip.active + runtimeStrip.unread}</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHubMenu(false);
                         setShowMemoryDrawer((v) => !v);
                       }}
                       className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[#111827] hover:bg-[#f4f4f6] cursor-pointer"
@@ -3624,6 +3671,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
+            {/* ONE NEXT §6.1：后台任务条（有真实活跃任务/未读通知时才出现） */}
+            {agentRuntimeEnabled && (runtimeStrip.active > 0 || runtimeStrip.unread > 0) && (
+              <button
+                type="button"
+                onClick={() => setShowAiHomePanel(true)}
+                className="mb-2 flex w-full items-center gap-2 rounded-full border px-3.5 py-1.5 text-left text-[12px] cursor-pointer"
+                style={{ borderColor: 'var(--i2-separator, var(--i2-border))', background: 'var(--i2-glass-bg, var(--i2-surface))', color: 'var(--i2-text-secondary)' }}
+              >
+                <Bot className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--i2-brand)' }} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  {runtimeStrip.active > 0 && (isZh ? `后台任务 ${runtimeStrip.active} 个进行中` : `${runtimeStrip.active} background task(s) running`)}
+                  {runtimeStrip.active > 0 && runtimeStrip.unread > 0 ? ' · ' : ''}
+                  {runtimeStrip.unread > 0 && (isZh ? `${runtimeStrip.unread} 条新通知` : `${runtimeStrip.unread} new notification(s)`)}
+                </span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+
             <div className="i2-input flex items-end gap-1.5 rounded-[28px] bg-[#f3f3f5] px-2.5 py-2 ring-1 ring-black/[0.05] transition-all focus-within:bg-white focus-within:shadow-[0_8px_28px_rgba(15,23,42,0.08)] focus-within:ring-black/[0.12]">
               <input
                 ref={fileInputRef}
@@ -3795,6 +3860,35 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           isZh={isZh}
           isBoss={Boolean(isBoss || isAdmin)}
           onClose={() => setShowAgentWorkspace(false)}
+        />
+      )}
+
+      {showAiHomePanel && (
+        <AiHomePanel
+          isZh={isZh}
+          currentSessionId={sessionId}
+          memories={memories}
+          runtimeEnabled={agentRuntimeEnabled}
+          onSwitchSession={(id) => {
+            setShowAiHomePanel(false);
+            if (id !== sessionId) {
+              setMessages([]);
+              setSessionId(id);
+            }
+          }}
+          onNewChat={() => {
+            setShowAiHomePanel(false);
+            handleClearChat();
+          }}
+          onOpenWorkspace={() => {
+            setShowAiHomePanel(false);
+            setShowAgentWorkspace(true);
+          }}
+          onSendPrompt={(text) => {
+            setShowAiHomePanel(false);
+            void handleSend(text);
+          }}
+          onClose={() => setShowAiHomePanel(false)}
         />
       )}
     </div>
