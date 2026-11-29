@@ -36,22 +36,11 @@ export const PRIMARY_NAV: NavItem[] = [
 ];
 
 export const EXPLORE_NAV: NavItem[] = [
-  { id: 'saturn', tab: 'saturn', icon: Film, label: { zh: '影音', en: 'Cinema', ar: 'السينما' }, desktopPrimary: true },
   { id: 'venus', tab: 'venus', icon: Music2, label: { zh: '音乐', en: 'Music', ar: 'الموسيقى' }, desktopPrimary: true },
-  { id: 'moon', tab: 'moon', icon: Moon, label: { zh: '观星', en: 'Observatory', ar: 'المرصد' }, desktopPrimary: true },
-  { id: 'knowledge', tab: 'knowledge', icon: Network, label: { zh: '知识', en: 'Knowledge', ar: 'المعرفة' }, desktopPrimary: true },
+  { id: 'video', tab: 'video', icon: Film, label: { zh: '视频', en: 'Video', ar: 'الفيديو' }, desktopPrimary: true },
 ];
 
-export const MORE_NAV: NavItem[] = [
-  { id: 'feed', tab: 'feed', icon: Compass, label: { zh: '动态', en: 'Feed', ar: 'الأخبار' } },
-  { id: 'creator', tab: 'creator', icon: PenTool, label: { zh: '创作', en: 'Creator', ar: 'الإنشاء' } },
-  { id: 'video', tab: 'video', icon: Film, label: { zh: '视频', en: 'Video', ar: 'الفيديو' } },
-  { id: 'game', tab: 'game', icon: Gamepad2, label: { zh: '游戏', en: 'Games', ar: 'الألعاب' } },
-  { id: 'community', tab: 'community', icon: Users2, label: { zh: '社区', en: 'Community', ar: 'المجتمع' } },
-  { id: 'crawler', tab: 'crawler', icon: Radar, label: { zh: '采集', en: 'Crawler', ar: 'الزاحف' } },
-  { id: 'network', tab: 'network', icon: Network, label: { zh: '网络中心', en: 'Network', ar: 'الشبكة' } },
-  { id: 'brand', tab: 'brand', icon: Palette, label: { zh: '品牌', en: 'Brand', ar: 'الهوية' } },
-];
+export const MORE_NAV: NavItem[] = [];
 
 export const ALL_NAV: NavItem[] = [...PRIMARY_NAV, ...EXPLORE_NAV, ...MORE_NAV];
 

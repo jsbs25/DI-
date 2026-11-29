@@ -29,25 +29,13 @@ function stableStringify(v: unknown): string {
 }
 
 // 1) 声明 diff：注册表生成 vs 手写数组
-// 2026-11-29 语音全量对齐后：生成声明 = 原语音工具（与手写数组逐字一致）+ 对齐的
-// 文字侧服务端工具（vps×3、github×2、workspace_files、memory_search、工具中心×4、
-// 图书馆×6、语言×7，共 24 个，开关默认全开）。手写数组仍只保留原语音工具。
 const generated = toGeminiDeclarations('voice');
-const generatedByName = new Map(generated.map((t) => [t.name, t]));
-check(
-  '手写工具全部在生成声明里',
-  AI_COMPANION_TOOLS.every((t) => generatedByName.has(t.name)),
-  `${generated.length} vs ${AI_COMPANION_TOOLS.length}`
-);
-check(
-  '手写工具顺序一致（相对顺序）',
-  generated.filter((t) => AI_COMPANION_TOOLS.some((a) => a.name === t.name)).map((t) => t.name).join(',') ===
-    AI_COMPANION_TOOLS.map((t) => t.name).join(',')
-);
+check('工具数量一致', generated.length === AI_COMPANION_TOOLS.length, `${generated.length} vs ${AI_COMPANION_TOOLS.length}`);
+check('工具顺序一致', generated.map((t) => t.name).join(',') === AI_COMPANION_TOOLS.map((t) => t.name).join(','));
 let diffCount = 0;
 for (let i = 0; i < AI_COMPANION_TOOLS.length; i += 1) {
   const a = stableStringify(AI_COMPANION_TOOLS[i]);
-  const b = stableStringify(generatedByName.get(AI_COMPANION_TOOLS[i].name));
+  const b = stableStringify(generated[i]);
   if (a !== b) {
     diffCount += 1;
     console.log(`  DIFF ${AI_COMPANION_TOOLS[i].name}`);
@@ -55,20 +43,7 @@ for (let i = 0; i < AI_COMPANION_TOOLS.length; i += 1) {
     console.log(`    generated:   ${b.slice(0, 300)}`);
   }
 }
-check('原语音工具声明逐字一致（深比较）', diffCount === 0, diffCount ? `${diffCount} 处不一致` : '');
-const ALIGNED_VOICE_TOOLS = [
-  'vps_run_command', 'vps_browser_act', 'vps_net_diag',
-  'github_read', 'github_write', 'workspace_files', 'memory_search',
-  'generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file',
-  'search_library', 'ask_book', 'read_section', 'make_study_cards', 'start_research', 'library_progress',
-  'language_learning_status', 'language_arrange_review', 'language_analyze_writing',
-  'language_explain_grammar', 'language_create_study_task', 'language_progress_report', 'language_from_book',
-];
-check(
-  '语音已对齐文字侧工具（24 个）',
-  ALIGNED_VOICE_TOOLS.every((n) => generatedByName.has(n)),
-  ALIGNED_VOICE_TOOLS.filter((n) => !generatedByName.has(n)).join(',')
-);
+check('27 工具声明逐字一致（深比较）', diffCount === 0, diffCount ? `${diffCount} 处不一致` : '');
 
 // 2) 服务端/客户端分工与现状一致
 const expectedServer = [
@@ -88,11 +63,6 @@ check(
   '服务端工具集一致',
   expectedServer.every((n) => isServerVoiceTool(n)) &&
     VOICE_TOOL_DEFS.filter((d) => d.executor === 'server').length === expectedServer.length
-);
-check(
-  '对齐工具均为服务端语音工具',
-  ALIGNED_VOICE_TOOLS.every((n) => isServerVoiceTool(n)),
-  ALIGNED_VOICE_TOOLS.filter((n) => !isServerVoiceTool(n)).join(',')
 );
 
 // 3) 参数校验

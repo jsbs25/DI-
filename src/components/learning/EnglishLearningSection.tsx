@@ -402,7 +402,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
   return (
     <div className="space-y-5">
       {/* Top Engine Sub-navigation + Accent Toggle */}
-      <div className="i2-card flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="one-surface flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'engine', label: isZh ? '实时英语引擎 (词典 / 句法 / 跟读)' : 'Live English Engine' },
@@ -421,8 +421,8 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                   active
                     ? {
                         color: 'var(--color-one-accent)',
-                        background: 'var(--i2-brand-soft)',
-                        border: '1px solid var(--i2-border-strong)',
+                        background: 'rgba(127,212,255,0.14)',
+                        border: '1px solid rgba(127,212,255,0.32)',
                       }
                     : {
                         color: 'var(--color-one-text-muted)',
@@ -452,7 +452,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                 onClick={() => setAccent(code)}
                 className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                   accent === code
-                    ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
+                    ? 'bg-[#8ECFFF]/20 text-[#8ECFFF]'
                     : 'text-[color:var(--color-one-text-dim)] hover:text-[color:var(--color-one-text)]'
                 }`}
               >
@@ -468,13 +468,13 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
         <div className="grid gap-5 lg:grid-cols-2">
           {/* Left: Real Online Dictionary + Phonetics + Shadowing Speech Engine */}
           <div className="space-y-5">
-            <section className="i2-card p-5 sm:p-6">
+            <section className="one-surface p-5 sm:p-6">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-one-accent)' }}>
                     LEXICON & PHONETICS ENGINE
                   </p>
-                  <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
+                  <h2 className="mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
                     {isZh ? '实时英语词典与真人发音引擎' : 'Live English Dictionary & Phonetics'}
                   </h2>
                 </div>
@@ -492,7 +492,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                       if (e.key === 'Enter') void runWordLookup();
                     }}
                     placeholder={isZh ? '输入英文单词查询音标、释义与联想词...' : 'Look up any English word...'}
-                    className="w-full rounded-xl border bg-[color:var(--color-one-surface-soft)] py-2.5 pl-9 pr-3 text-sm text-[color:var(--color-one-text)] focus:border-[var(--i2-brand)] focus:outline-none"
+                    className="w-full rounded-xl border bg-[color:var(--color-one-surface-soft)] py-2.5 pl-9 pr-3 text-sm text-[color:var(--color-one-text)] focus:border-[#8ECFFF]/60 focus:outline-none"
                     style={{ borderColor: 'var(--color-one-border)' }}
                   />
                 </div>
@@ -512,7 +512,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                     key={sample}
                     type="button"
                     onClick={() => void runWordLookup(sample)}
-                    className="rounded-lg border px-2 py-1 text-[11px] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)] hover:text-[var(--i2-brand)] cursor-pointer"
+                    className="rounded-lg border px-2 py-1 text-[11px] text-[color:var(--color-one-text-muted)] hover:border-[#8ECFFF]/45 hover:text-[#8ECFFF] cursor-pointer"
                     style={{ borderColor: 'var(--color-one-border)' }}
                   >
                     {sample}
@@ -521,23 +521,23 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
               </div>
 
               {lookupResult && (
-                <div className="mt-4 rounded-xl border p-4" style={{ borderColor: 'var(--color-one-border)', background: 'var(--i2-fill-secondary)' }}>
+                <div className="mt-4 rounded-xl border p-4" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.02)' }}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-baseline gap-2.5">
                       <span className="text-xl font-semibold text-[color:var(--color-one-text)]">{lookupResult.word}</span>
                       {lookupResult.cefrLevel && (
-                        <span className="rounded bg-[var(--i2-success)]/15 border border-[var(--i2-success)]/30 px-1.5 py-0.5 text-[10px] font-bold text-[var(--i2-success)]">
+                        <span className="rounded bg-emerald-500/15 border border-emerald-400/30 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
                           {lookupResult.cefrLevel}
                         </span>
                       )}
                       {lookupResult.ukPhonetic && (
-                        <span className="font-mono text-xs text-[var(--i2-brand)]">UK {lookupResult.ukPhonetic}</span>
+                        <span className="font-mono text-xs text-[#8ECFFF]">UK {lookupResult.ukPhonetic}</span>
                       )}
                       {lookupResult.usPhonetic && lookupResult.usPhonetic !== lookupResult.ukPhonetic && (
-                        <span className="font-mono text-xs text-[var(--color-one-gold)]">US {lookupResult.usPhonetic}</span>
+                        <span className="font-mono text-xs text-[#E5C17D]">US {lookupResult.usPhonetic}</span>
                       )}
                       {!lookupResult.ukPhonetic && !lookupResult.usPhonetic && lookupResult.phonetic && (
-                        <span className="font-mono text-xs text-[var(--i2-brand)]">{lookupResult.phonetic}</span>
+                        <span className="font-mono text-xs text-[#8ECFFF]">{lookupResult.phonetic}</span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -565,11 +565,11 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                       {lookupResult.meanings.map((m, idx) => (
                         <div key={idx} className="space-y-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="inline-block rounded bg-[var(--color-one-gold-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-one-gold)]">
+                            <span className="inline-block rounded bg-[#C4A876]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#E5C17D]">
                               {m.partOfSpeech}
                             </span>
                             {m.guideword && (
-                              <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--i2-brand)]">
+                              <span className="text-[10px] font-semibold uppercase tracking-wide text-[#8ECFFF]">
                                 {m.guideword}
                               </span>
                             )}
@@ -607,7 +607,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                         {lookupResult.collocations.map((col, idx) => (
                           <span
                             key={idx}
-                            className="rounded-md bg-[var(--color-one-gold-soft)] px-2 py-0.5 text-[11px] text-[var(--color-one-gold)]"
+                            className="rounded-md bg-[#C4A876]/12 px-2 py-0.5 text-[11px] text-[#E5C17D]"
                           >
                             {col.phrase}{col.zh ? ` · ${col.zh}` : ''}
                           </span>
@@ -627,7 +627,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                             key={rel}
                             type="button"
                             onClick={() => void runWordLookup(rel)}
-                            className="rounded-md bg-[var(--i2-fill-secondary)] px-2 py-0.5 text-[11px] text-[var(--i2-brand)] hover:bg-[var(--i2-brand-soft)] cursor-pointer"
+                            className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] text-[#B8E2FF] hover:bg-[#8ECFFF]/20 cursor-pointer"
                           >
                             {rel}
                           </button>
@@ -640,20 +640,20 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
             </section>
 
             {/* Oral Shadowing & Pronunciation Scoring Engine */}
-            <section className="i2-card p-5 sm:p-6">
+            <section className="one-surface p-5 sm:p-6">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-one-success)' }}>
                     ORAL SHADOWING ENGINE
                   </p>
-                  <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
+                  <h2 className="mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
                     {isZh ? '英语听力跟读与发音匹配评测' : 'English Shadowing & Speech Scoring'}
                   </h2>
                 </div>
                 <Headphones className="h-5 w-5" style={{ color: 'var(--color-one-success)' }} />
               </div>
 
-              <div className="rounded-xl border p-4" style={{ borderColor: 'var(--color-one-border)', background: 'var(--i2-fill-secondary)' }}>
+              <div className="rounded-xl border p-4" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.02)' }}>
                 <p className="text-sm font-medium leading-relaxed text-[color:var(--color-one-text)]">
                   {ENGLISH_SHADOWING_SENTENCES[shadowIdx].en}
                 </p>
@@ -672,7 +672,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                   <button
                     type="button"
                     onClick={toggleShadowingMic}
-                    className={`one-btn one-btn-sm ${isListeningShadow ? 'bg-[var(--i2-danger)]/20 border border-[var(--i2-danger)]/45 text-[var(--i2-danger)]' : 'one-btn-primary'}`}
+                    className={`one-btn one-btn-sm ${isListeningShadow ? 'bg-rose-500/20 border border-rose-500/45 text-rose-300' : 'one-btn-primary'}`}
                   >
                     {isListeningShadow ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
                     <span>{isListeningShadow ? (isZh ? '停止识别' : 'Stop') : (isZh ? '跟读评测' : 'Speak & Score')}</span>
@@ -698,11 +698,11 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                     </p>
                     {shadowResult && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-3">
-                        <span className="font-semibold text-[var(--i2-success)]">
+                        <span className="font-semibold text-[#4CC38A]">
                           {isZh ? `完整匹配度：${shadowResult.score}%` : `Match Score: ${shadowResult.score}%`}
                         </span>
                         {shadowResult.missedWords.length > 0 && (
-                          <span className="text-[11px] text-[var(--color-one-gold)]">
+                          <span className="text-[11px] text-[#E5C17D]">
                             {isZh ? '可加强重读：' : 'Practice: '}
                             {shadowResult.missedWords.slice(0, 5).join(', ')}
                           </span>
@@ -716,14 +716,14 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
           </div>
 
           {/* Right: AI Syntax, Natural Rewrite & Bilingual Coach Engine */}
-          <section className="i2-card-elevated flex flex-col justify-between p-5 sm:p-6">
+          <section className="one-surface-elevated flex flex-col justify-between p-5 sm:p-6">
             <div>
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-one-gold)' }}>
                     AI ENGLISH COACH ENGINE
                   </p>
-                  <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
+                  <h2 className="mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
                     {isZh ? '英语语法精析、地道改写与场景对话引擎' : 'Syntax Analyzer, Rewrite & Dialogue Engine'}
                   </h2>
                 </div>
@@ -735,7 +735,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                 value={coachInput}
                 onChange={(e) => setCoachInput(e.target.value)}
                 placeholder={isZh ? '输入英文长难句或中文想法，由英语引擎进行语法剖析或地道改写...' : 'Enter English text or an idea to analyze...'}
-                className="w-full rounded-xl border bg-[color:var(--color-one-surface-soft)] p-3.5 text-sm text-[color:var(--color-one-text)] focus:border-[var(--color-one-gold)] focus:outline-none"
+                className="w-full rounded-xl border bg-[color:var(--color-one-surface-soft)] p-3.5 text-sm text-[color:var(--color-one-text)] focus:border-[rgba(215,182,118,0.5)] focus:outline-none"
                 style={{ borderColor: 'var(--color-one-border)' }}
               />
 
@@ -777,10 +777,10 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
 
             <div
               className="mt-4 min-h-[220px] flex-1 rounded-xl border p-4 text-xs leading-relaxed text-[color:var(--color-one-text-muted)] whitespace-pre-wrap"
-              style={{ borderColor: 'var(--color-one-border)', background: 'var(--i2-fill-secondary)' }}
+              style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.02)' }}
             >
               {coachLoading && !coachOutput ? (
-                <span className="inline-flex items-center gap-2 text-[var(--i2-brand)]">
+                <span className="inline-flex items-center gap-2 text-[#8ECFFF]">
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                   {isZh ? '英语学习引擎正在深度解析中…' : 'Analyzing with English Engine…'}
                 </span>
@@ -800,37 +800,37 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
       {subMode === 'practice' && (
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="i2-card p-4">
+            <div className="one-surface p-4">
               <div className="mb-2 flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-                <GraduationCap className="h-4 w-4 text-[var(--i2-brand)]" />
+                <GraduationCap className="h-4 w-4 text-[#8ECFFF]" />
                 <span>{isZh ? '核心词库' : 'Core Deck'}</span>
               </div>
               <div className="text-2xl font-semibold tabular-nums">{Object.keys(study.cards).length}/{ENGLISH_CORE_WORDS.length}</div>
             </div>
-            <div className="i2-card p-4">
+            <div className="one-surface p-4">
               <div className="mb-2 flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-                <RotateCcw className="h-4 w-4 text-[var(--color-one-gold)]" />
+                <RotateCcw className="h-4 w-4 text-[#E5C17D]" />
                 <span>{isZh ? '待复习' : 'Due'}</span>
               </div>
               <div className="text-2xl font-semibold tabular-nums">{dueCount}</div>
             </div>
-            <div className="i2-card p-4">
+            <div className="one-surface p-4">
               <div className="mb-2 flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-                <Flame className="h-4 w-4 text-[var(--i2-warning)]" />
+                <Flame className="h-4 w-4 text-amber-400" />
                 <span>{isZh ? '连续学习' : 'Streak'}</span>
               </div>
               <div className="text-2xl font-semibold tabular-nums">{streak}</div>
             </div>
-            <div className="i2-card p-4">
+            <div className="one-surface p-4">
               <div className="mb-2 flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-                <Check className="h-4 w-4 text-[var(--i2-success)]" />
+                <Check className="h-4 w-4 text-emerald-400" />
                 <span>{isZh ? '已掌握' : 'Mastered'}</span>
               </div>
               <div className="text-2xl font-semibold tabular-nums">{masteredCount}/{ENGLISH_CORE_WORDS.length}</div>
             </div>
           </div>
 
-          <section className="i2-card-elevated mx-auto max-w-2xl overflow-hidden p-6 text-center sm:p-8">
+          <section className="one-surface-elevated mx-auto max-w-2xl overflow-hidden p-6 text-center sm:p-8">
             <div className="mb-4 flex items-center justify-between text-xs text-[color:var(--color-one-text-dim)]">
               <span>{isZh ? `今日目标 ${practicedToday}/${DAILY_EN_GOAL} (${goalProgress}%)` : `Daily Goal ${practicedToday}/${DAILY_EN_GOAL}`}</span>
               <span>{queueIndex + 1} / {queue.length}</span>
@@ -838,7 +838,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
 
             {sessionDone ? (
               <div className="py-6">
-                <h3 className="qh-serif text-xl font-semibold text-[color:var(--color-one-text)]">
+                <h3 className="text-xl font-semibold text-[color:var(--color-one-text)]">
                   {isZh ? '本轮英语记忆复习已完成' : 'English Review Complete'}
                 </h3>
                 <p className="mt-2 text-xs text-[color:var(--color-one-text-muted)]">
@@ -851,10 +851,10 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
             ) : (
               <div>
                 <span className="one-badge one-badge-gold">{activeWord.level} · {activeWord.pos}</span>
-                <h3 className="qh-serif mt-4 text-4xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+                <h3 className="mt-4 text-4xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
                   {activeWord.word}
                 </h3>
-                <p className="mt-1.5 font-mono text-sm text-[var(--i2-brand)]">
+                <p className="mt-1.5 font-mono text-sm text-[#8ECFFF]">
                   {accent === 'en-GB' ? activeWord.ipaUk : activeWord.ipaUs}
                 </p>
                 <div className="mt-4 flex justify-center gap-2">
@@ -883,23 +883,23 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                       <p className="text-base font-medium text-[color:var(--color-one-text)]">{activeWord.meaningZh}</p>
                       <p className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">{activeWord.meaningEn}</p>
                     </div>
-                    <div className="rounded-xl border p-3 text-xs" style={{ borderColor: 'var(--color-one-border)', background: 'var(--i2-fill-secondary)' }}>
+                    <div className="rounded-xl border p-3 text-xs" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.02)' }}>
                       <p className="text-[color:var(--color-one-text)]">{activeWord.exampleEn}</p>
                       <p className="mt-1 text-[color:var(--color-one-text-dim)]">{activeWord.exampleZh}</p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {activeWord.collocations.map((col) => (
-                        <span key={col} className="rounded-md bg-[var(--i2-fill-secondary)] px-2 py-1 text-[11px] text-[var(--i2-brand)]">
+                        <span key={col} className="rounded-md bg-white/[0.05] px-2 py-1 text-[11px] text-[#B8E2FF]">
                           {col}
                         </span>
                       ))}
                     </div>
                     <div className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-4">
                       {([
-                        ['again', isZh ? '忘记了' : 'Again', 'border-[var(--i2-danger)]/35 bg-[var(--i2-danger)]/12 text-[var(--i2-danger)]'],
-                        ['hard', isZh ? '模糊' : 'Hard', 'border-[var(--i2-warning)]/35 bg-[var(--i2-warning)]/12 text-[var(--i2-warning)]'],
-                        ['good', isZh ? '记住了' : 'Good', 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'],
-                        ['easy', isZh ? '很熟练' : 'Easy', 'border-[var(--i2-success)]/35 bg-[var(--i2-success)]/12 text-[var(--i2-success)]'],
+                        ['again', isZh ? '忘记了' : 'Again', 'border-rose-400/35 bg-rose-500/12 text-rose-300'],
+                        ['hard', isZh ? '模糊' : 'Hard', 'border-amber-400/35 bg-amber-500/12 text-amber-300'],
+                        ['good', isZh ? '记住了' : 'Good', 'border-sky-400/35 bg-sky-500/12 text-sky-300'],
+                        ['easy', isZh ? '很熟练' : 'Easy', 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300'],
                       ] as const).map(([rating, label, cls]) => (
                         <button
                           key={rating}
@@ -921,12 +921,12 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
 
       {/* MODE 3: IPA PHONETICS */}
       {subMode === 'phonetics' && (
-        <section className="i2-card p-5 sm:p-6">
+        <section className="one-surface p-5 sm:p-6">
           <div className="mb-4">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-one-accent)' }}>
               IPA PHONETIC ENGINE
             </p>
-            <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
+            <h2 className="mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">
               {isZh ? '英语核心音标发音矩阵（点击例词即时示范）' : 'English IPA Phonetics Matrix'}
             </h2>
           </div>
@@ -937,12 +937,12 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                 key={ph.symbol}
                 type="button"
                 onClick={() => speakEnglish(ph.example)}
-                className="flex flex-col items-start justify-between rounded-xl border p-4 text-left transition hover:border-[var(--i2-brand)] cursor-pointer"
-                style={{ borderColor: 'var(--color-one-border)', background: 'var(--i2-fill-secondary)' }}
+                className="flex flex-col items-start justify-between rounded-xl border p-4 text-left transition hover:border-[#8ECFFF]/55 cursor-pointer"
+                style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.02)' }}
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className="font-mono text-2xl font-semibold text-[var(--i2-brand)]">{ph.symbol}</span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--i2-fill-secondary)] px-2 py-1 text-xs text-[var(--color-one-gold)]">
+                  <span className="font-mono text-2xl font-semibold text-[#8ECFFF]">{ph.symbol}</span>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2 py-1 text-xs text-[#E5C17D]">
                     <Volume2 className="h-3 w-3" />
                     {ph.example}
                   </span>
@@ -959,7 +959,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
       {/* MODE 4: PARALLEL READING & CLICK-TO-LOOKUP */}
       {subMode === 'reading' && (
         <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-          <section className="i2-card p-5 sm:p-6 space-y-4">
+          <section className="one-surface p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {ENGLISH_READING_PASSAGES.map((p, idx) => (
@@ -969,8 +969,8 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                     onClick={() => setSelectedPassageIdx(idx)}
                     className={`rounded-lg border px-3 py-1.5 text-xs cursor-pointer ${
                       selectedPassageIdx === idx
-                        ? 'border-[var(--color-one-gold)]/55 bg-[var(--color-one-gold-soft)] text-[var(--color-one-gold)]'
-                        : 'border-[var(--i2-separator)] text-[color:var(--color-one-text-muted)]'
+                        ? 'border-[#C4A876]/55 bg-[#C4A876]/15 text-[#E5C17D]'
+                        : 'border-white/10 text-[color:var(--color-one-text-muted)]'
                     }`}
                   >
                     {p.topic}
@@ -989,11 +989,11 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
 
             <div>
               <span className="one-badge one-badge-neutral">{currentPassage.level}</span>
-              <h3 className="qh-serif mt-2 text-xl font-semibold text-[color:var(--color-one-text)]">{currentPassage.titleEn}</h3>
+              <h3 className="mt-2 text-xl font-semibold text-[color:var(--color-one-text)]">{currentPassage.titleEn}</h3>
               <p className="mt-1 text-xs text-[color:var(--color-one-text-dim)]">{currentPassage.titleZh}</p>
             </div>
 
-            <div className="rounded-xl border p-4 text-sm leading-7 text-[color:var(--color-one-text)]" style={{ borderColor: 'var(--color-one-border)', background: 'var(--i2-fill-secondary)' }}>
+            <div className="rounded-xl border p-4 text-sm leading-7 text-[color:var(--color-one-text)]" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(244,243,238,0.02)' }}>
               {currentPassage.bodyEn.split(/\s+/).map((token, idx) => {
                 const cleanWord = token.replace(/[^a-zA-Z'-]/g, '');
                 return (
@@ -1007,7 +1007,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                           speakEnglish(cleanWord);
                         }
                       }}
-                      className="rounded px-0.5 hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] transition-colors cursor-pointer"
+                      className="rounded px-0.5 hover:bg-[#8ECFFF]/20 hover:text-[#8ECFFF] transition-colors cursor-pointer"
                     >
                       {token}
                     </button>{' '}
@@ -1019,17 +1019,17 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
             <p className="text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">
               {currentPassage.translationZh}
             </p>
-            <p className="text-[11px] text-[var(--i2-brand)]">
+            <p className="text-[11px] text-[#8ECFFF]">
               {isZh ? '提示：点击文章中任意英文单词，即可在右侧即时查音标、释义并发音。' : 'Click any word above to look up phonetics and meaning.'}
             </p>
           </section>
 
-          <section className="i2-card p-5 sm:p-6 space-y-4">
+          <section className="one-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
+              <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
                 {isZh ? '点词即时词典 & 百科语料抓取' : 'Instant Word Inspector & Corpus Fetch'}
               </h3>
-              <Globe className="h-4 w-4 text-[var(--i2-brand)]" />
+              <Globe className="h-4 w-4 text-[#8ECFFF]" />
             </div>
 
             {lookupResult && (
@@ -1038,13 +1038,13 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                   <div>
                     <span className="text-base font-semibold text-[color:var(--color-one-text)]">{lookupResult.word}</span>
                     {lookupResult.phonetic && (
-                      <span className="ml-2 font-mono text-[var(--i2-brand)]">{lookupResult.phonetic}</span>
+                      <span className="ml-2 font-mono text-[#8ECFFF]">{lookupResult.phonetic}</span>
                     )}
                   </div>
                   <button
                     type="button"
                     onClick={() => speakEnglish(lookupResult.word, lookupResult.audioUrl)}
-                    className="rounded-lg p-1.5 hover:bg-[var(--i2-fill)] text-[var(--i2-brand)] cursor-pointer"
+                    className="rounded-lg p-1.5 hover:bg-white/10 text-[#8ECFFF] cursor-pointer"
                   >
                     <Volume2 className="h-4 w-4" />
                   </button>
@@ -1086,11 +1086,11 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
               {liveWikiArticle && (
                 <div className="rounded-xl border p-3.5 text-xs space-y-2" style={{ borderColor: 'var(--color-one-border)' }}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--color-one-gold)]">{liveWikiArticle.title}</span>
+                    <span className="font-semibold text-[#E5C17D]">{liveWikiArticle.title}</span>
                     <button
                       type="button"
                       onClick={() => speakEnglish(liveWikiArticle.extract)}
-                      className="rounded-lg p-1 hover:bg-[var(--i2-fill)] text-[var(--i2-brand)] cursor-pointer"
+                      className="rounded-lg p-1 hover:bg-white/10 text-[#8ECFFF] cursor-pointer"
                     >
                       <Volume2 className="h-3.5 w-3.5" />
                     </button>

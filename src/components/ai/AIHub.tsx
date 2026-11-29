@@ -1373,10 +1373,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 「我想刷短视频」这类没主题的：给个默认主题直接开刷，不让用户再点选
       return wantsShorts ? (isZh ? '热门短视频' : 'trending shorts') : '';
     })();
+    const isExplicitRealBrowserRequest = /(真浏览器|云端浏览器|云端真浏览器)/.test(textToSend);
     const looksLikeWebTask =
-      activeMode === 'research' ||
-      Boolean(videoTopic) ||
-      /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend);
+      !isExplicitRealBrowserRequest &&
+      (activeMode === 'research' ||
+        Boolean(videoTopic) ||
+        /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend));
     if (looksLikeWebTask) {
       const autoQuery = extractSearchQueryFromText(textToSend);
       const firstStep = videoTopic
@@ -1626,8 +1628,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           lastSendError = err;
           const retryable = err?.retryable === true || err instanceof TypeError;
           if (!retryable || replyContent.trim() || attempt >= 2) throw err;
-          setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: isZh ? '网络有点不稳，正在自动重试…' : 'Connection hiccup, retrying…' } : m)));
-          await new Promise((r) => setTimeout(r, attempt === 0 ? 2500 : 5000));
+          // 重试提示放进临时思考状态条，不写死进聊天气泡
+          emitLiveAction(isZh ? '网络有点不稳，正在自动重试…' : 'Connection hiccup, retrying…');
+          await new Promise((r) => setTimeout(r, attempt === 0 ? 1200 : 2500));
           if (abortCtrl.signal.aborted) throw err;
         }
       }
@@ -1741,7 +1744,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
       return replyContent;
     } catch (error: any) {
-      if (error?.name === 'AbortError') return '';
+      if (error?.name === 'AbortError' || abortCtrl.signal.aborted) {
+        if (activeStreamId) {
+          const removeId = activeStreamId;
+          setMessages((prev) => prev.filter((m) => !(m.id === removeId && !m.content.trim())));
+        }
+        return '';
+      }
       if (looksLikeWebTask) setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
       // 错误文案只许中文人话：英文原始报错（如 "AI request failed (520)"）一律换成可重试提示
       const rawErrorText = error instanceof Error ? error.message : '';
@@ -3334,6 +3343,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         </div>
                       );
                     }
+
+                    const hasAssistantBody =
+                      Boolean(thought) ||
+                      Boolean(answer.trim()) ||
+                      (Array.isArray(msg.images) && msg.images.length > 0) ||
+                      Boolean(msg.createdFile) ||
+                      (Array.isArray(msg.movies) && msg.movies.length > 0) ||
+                      (Array.isArray(msg.sources) && msg.sources.length > 0);
+                    if (!hasAssistantBody) return null;
 
                     return (
                       <div key={msg.id} className="group flex flex-col items-start space-y-2">

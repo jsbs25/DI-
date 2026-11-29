@@ -29,7 +29,6 @@ import { extractMemoryCandidates } from './ai/intentAnalyzer.ts';
 import { getGeminiLiveClient } from './geminiClient.ts';
 import {
   buildCompanionSystemInstruction,
-  buildTutorAccentSpeedDirective,
   buildWorldLanguageVoiceTutorSystemInstruction,
   formatPageContextForModel,
   getVoiceToolDeclarations,
@@ -37,16 +36,12 @@ import {
   type LivePageContextSummary,
 } from './aiLiveTools.ts';
 import { executeVoiceServerTool } from './ai/toolExecutor.ts';
-import { getToolDef } from './ai/toolRegistry.ts';
-import { summarizeArgsShort, summarizeToolResultForModel } from './ai/reasoningEngine.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
 import { resolveCompanionPersona, resolveCompanionPersonaId } from './ai/companionPersona.ts';
 import { isSelfEcho } from './ai/selfEchoFilter.ts';
-import { voiceClientToolTimeoutMs, voiceClientToolTimeoutResponse } from './ai/voiceAckPolicy.ts';
-import { detectUnbackedCompletionClaim, guardVpsReply, type StepCheck } from './ai/resultVerifier.ts';
 import { isSemanticMemoryEnabled, resolveSemanticMemoryOwnerId } from './ai/semanticMemory.ts';
 import {
   buildPersonaStatePromptSection,
@@ -90,16 +85,6 @@ interface WsIncomingMessage {
   tutorLang?: string;
   tutorScenario?: string;
   tutorLevel?: 'beginner' | 'intermediate' | 'advanced';
-  // 陪练发音变体/语速（第 3 批）：此前客户端 init 带了但服务端无此字段直接丢弃，
-  // 全双工实时语音选英式/美式、快慢不生效。现接收并存储，注入系统指令与识别 locale。
-  tutorAccent?: string;
-  tutorSpeed?: 'slow' | 'normal' | 'fast';
-  // 安静形态（第 3 批）：客户端在 init/context 上报用户是否正在看视频；
-  // 此前服务端无此字段直接丢弃，视频时照常主动续说。现接收并驱动安静陪看逻辑。
-  watchingVideo?: boolean;
-  // 双招呼去重（第 3 批）：悬浮伙伴连接慢时先本地出声招呼，随后上报此字段，
-  // 服务端接通后不再重复招呼。
-  clientGreeted?: boolean;
   draftText?: string;
   targetLang?: string;
   scenario?: string;
@@ -114,9 +99,7 @@ interface WsIncomingMessage {
   responses?: Array<{ id?: string; name?: string; response: Record<string, unknown> }>;
 }
 
-// Aoede（第 3 批）：伙伴「念念」的配置声音，此前不在白名单被静默换成 Kore/Charon 无提示；
-// Aoede 是 Gemini 预置声音之一，入白名单后伙伴声音与配置一致，不再静默替换。
-const ALLOWED_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede']);
+const ALLOWED_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']);
 
 function safeSend(ws: WebSocket, payload: Record<string, unknown>) {
   try {
@@ -175,16 +158,6 @@ export function attachAiLiveWs(
     let latestTutorLang = 'ar';
     let latestTutorScenario = '日常轻松聊天';
     let latestTutorLevel: 'beginner' | 'intermediate' | 'advanced' = 'intermediate';
-    // 陪练发音变体/语速（第 3 批）：init/context 接收后存这里，连接时注入系统指令、
-    // 识别 locale 与等待时长分级，全双工实时语音真生效。
-    let latestTutorAccent = '';
-    let latestTutorSpeed: 'slow' | 'normal' | 'fast' = 'normal';
-    // 安静形态（第 3 批）：用户正在看视频时伙伴安静陪看——不主动续说/问候，
-    // 用户开口叫它才回应；视频停了恢复正常。
-    let latestWatchingVideo = false;
-    // 双招呼去重（第 3 批）：客户端已本地招呼过 / 本连接已招呼过 → 不再重复招呼。
-    let clientGreeted = false;
-    let greetedOnce = false;
     // 夫妻工具身份只认登录会话编号，忽略客户端消息里自报的 memberNumber（防冒充）
     let latestMemberNumber = String(authUser?.memberNumber || '').trim();
     let latestContext: LivePageContextSummary | string | null = null;
@@ -192,53 +165,6 @@ export function attachAiLiveWs(
     const pendingToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
     // 已回执过的工具调用 key：超时回执后客户端迟到的真回执不再二次转发给模型
     const respondedToolKeys = new Set<string>();
-    // 语音口头确认门（2026-11-29 Boss 下令「把所有的工具接入语音」）：新接入语音的
-    // 高风险写工具（github_write、workspace_files 的 delete）在语音里同样要过确认门——
-    // 第一次调用不执行，把摘要回给模型念给用户听；用户口头说确认/好/可以后，模型用
-    // 完全相同参数再调一次才真执行；用户说取消则作废。原有语音工具（拨号/发消息等）
-    // 保持「当场说出的指令即确认」的既有行为不变。
-    const pendingVoiceConfirms = new Map<string, { summary: string; userConfirmed: boolean; at: number }>();
-    const voiceConfirmKey = (name: string, args: Record<string, unknown>) => `${name}:${JSON.stringify(args || {})}`;
-    // 与文字通道确认门对齐（agentExecutor）：requiresConfirm 工具（send_to_partner/web_submit/
-    // web_agent/device_action/messaging_and_calls）在语音也要先口头确认，不许说一句就执行。
-    const needsVoiceConfirm = (name: string, args: Record<string, unknown>) =>
-      name === 'github_write' ||
-      getToolDef(name)?.requiresConfirm === true ||
-      getToolDef(name)?.requiresConfirmFor?.(args) === true;
-    // 语音工具结果回传包装：附 modelSummary（与文字侧同一摘要器，浏览器提取文本/命令
-    // 输出/文件正文都喂回，不再让模型只看到残缺字段）；真浏览器 results 文本截断防回包过大；
-    // vps/github 失败时附诚实收尾指令（语音无法事后改口，只能靠回包把真相钉死）。
-    const wrapVoiceToolResponse = (name: string, resp: Record<string, unknown>): Record<string, unknown> => {
-      const out: Record<string, unknown> = { ...resp };
-      if (Array.isArray(out.results)) {
-        out.results = (out.results as Array<Record<string, unknown>>).map((r) =>
-          r && typeof r.text === 'string' && r.text.length > 1500 ? { ...r, text: `${r.text.slice(0, 1500)}…（已截断）` } : r
-        );
-      }
-      try {
-        out.modelSummary = summarizeToolResultForModel(name, resp);
-      } catch {}
-      if (resp.ok === false && (name.startsWith('vps_') || name === 'github_write' || name === 'github_read')) {
-        out.instruction = '工具执行失败了。必须如实告诉用户没成功和上面的真实原因，绝不许编造任何数字、IP、标题、链接或结果。';
-      }
-      return out;
-    };
-    // 语音声称核对（第 1 批）：本会话工具真证据（服务端结果+客户端真回执+超时失败），
-    // turn_complete 后拿助手转写文本对照；无证据声称（说已打开但没回执等）记入
-    // pendingVoiceCorrection，下一轮注入系统纠正，让模型先如实纠正再继续。
-    const voiceToolEvidence: Array<{ tool: string; ok: boolean; resultSummary: string }> = [];
-    const recordVoiceEvidence = (tool: string, resp: Record<string, unknown> | undefined) => {
-      if (!tool) return;
-      let summary = '';
-      try {
-        summary = summarizeToolResultForModel(tool, resp || {});
-      } catch {}
-      voiceToolEvidence.push({ tool, ok: resp?.ok === true, resultSummary: summary });
-      if (voiceToolEvidence.length > 40) voiceToolEvidence.splice(0, voiceToolEvidence.length - 40);
-    };
-    let pendingVoiceCorrection = '';
-    let lastUserUtterance = '';
-    let correctionCheckInjected = false;
     let bufferedUserSpeech = '';
     let currentAssistantSpeech = '';
     let suppressAudioUntilNextTurn = false;
@@ -252,9 +178,6 @@ export function attachAiLiveWs(
     // 主动开口（2026-11-28 定版）：接通先招呼；说完后用户没说话时，有限次自然续说/找话聊。
     // 边界：只在伙伴模式；每轮用户发言后最多主动 2 次；用户一开口立刻取消并清零；
     // 回声防护（isSelfEcho/客户端回声抑制）不变——主动说话是服务端触发，不是把回声当用户。
-    // 第 3 批对齐定版：沉默间隔改 14–26 秒随机（此前固定 4.5s/20s）；
-    // 用户看视频时（latestWatchingVideo）一律不主动开口，安静陪看；
-    // 兜底通道（非 Gemini Live）同样补上（见 scheduleFallbackProactiveNudge）。
     let proactiveTimer: ReturnType<typeof setTimeout> | null = null;
     let proactiveNudges = 0;
     const clearProactiveTimer = () => {
@@ -267,23 +190,20 @@ export function attachAiLiveWs(
       clearProactiveTimer();
       proactiveNudges = 0;
     };
-    const proactiveDelayMs = () => 14000 + Math.floor(Math.random() * 12000);
     const scheduleProactiveNudge = (finishedSpeech: string) => {
       clearProactiveTimer();
       if (latestSessionMode !== 'companion') return;
       if (proactiveNudges >= 2) return;
-      // 安静形态：用户正在看视频，绝不主动续说/问候
-      if (latestWatchingVideo) return;
       const trimmed = (finishedSpeech || '').trim();
       // 用户本轮会话还没说过话（刚打完招呼）或回复已完整 → 走「安静一会儿再找话」；
-      // 回复很短像没说完 → 续上没说完的话。两种都只触发有限次，间隔统一 14–26 秒随机。
+      // 回复很短像没说完 → 很快续上。两种都只触发有限次。
       const neverSpoke = userSpeechStartedAt === 0;
       const looksUnfinished = !neverSpoke && trimmed.length > 0 && trimmed.length < 24;
+      const delayMs = looksUnfinished ? 4500 : 20000;
       proactiveTimer = setTimeout(() => {
         proactiveTimer = null;
         if (isClosing || !geminiSession) return;
         if (latestSessionMode !== 'companion') return;
-        if (latestWatchingVideo) return;
         // 用户已经开口（或正在说）就让路，绝不抢话
         if (bufferedUserSpeech.trim()) return;
         if (userSpeechStartedAt > lastAssistantTurnEndedAt) return;
@@ -299,105 +219,7 @@ export function attachAiLiveWs(
             turnComplete: true,
           });
         } catch {}
-      }, proactiveDelayMs());
-    };
-    // 兜底通道主动问候（第 3 批）：没有 Gemini Live 会话时（WS 编排轮次），
-    // 说完后用户沉默 14–26 秒随机间隔，服务端生成一句自然的主动话并以
-    // proactive_line 推给客户端朗读；与 Live 通道共用计数（每轮 ≤2 次）、
-    // 共用取消（用户一发话 resetProactive 清掉）；看视频时不触发。
-    // 生成失败就保持安静，绝不编一句假话糊弄。
-    const scheduleFallbackProactiveNudge = (finishedSpeech: string) => {
-      clearProactiveTimer();
-      if (latestSessionMode !== 'companion') return;
-      if (geminiSession) return; // Live 通道自己管主动续说
-      if (proactiveNudges >= 2) return;
-      if (latestWatchingVideo) return;
-      const trimmed = (finishedSpeech || '').trim();
-      const neverSpoke = userSpeechStartedAt === 0;
-      const looksUnfinished = !neverSpoke && trimmed.length > 0 && trimmed.length < 24;
-      proactiveTimer = setTimeout(async () => {
-        proactiveTimer = null;
-        if (isClosing || geminiSession) return;
-        if (latestSessionMode !== 'companion') return;
-        if (latestWatchingVideo) return;
-        if (activeTurnId) return; // 有轮次在跑就不插话
-        if (proactiveNudges >= 2) return;
-        if (!aiGateway.hasLiveEngine()) return;
-        proactiveNudges += 1;
-        const instruction = looksUnfinished
-          ? '[系统提示（不要念出来）：你刚才的话好像还没说完，用户在听着。如果你还有想说的，就自然地接着说完；如果已经说完了，就保持安静，不要硬找话。只输出你要说的话本身，一两句就好。]'
-          : '[系统提示（不要念出来）：用户有一会儿没说话了。请自然地主动聊一句，或者轻轻问一句他在干什么、想什么；一两句就好，别长篇大论。只输出你要说的话本身。]';
-        try {
-          const ctx = prepareDialogueContext({
-            userId: resolveMemoryUserId(),
-            userDisplayName: authUser?.name,
-            sessionId: currentSessionId,
-            channel: 'voice',
-            prompt: instruction,
-            mode: 'voice-agent',
-            clientHistory: [],
-            pageContext: latestContext ? formatPageContextForModel(latestContext) : undefined,
-            memberNumber: latestMemberNumber,
-            aiName: latestAiName,
-          });
-          const res = await aiGateway.generateContent(
-            aiGateway.getChatModelId(),
-            instruction,
-            ctx.systemPrompt,
-            undefined,
-            ctx.mergedHistory,
-            200,
-            undefined
-          );
-          const line = stripAiControlTags(res?.content || '').reply.trim();
-          if (!line || isClosing || geminiSession || latestWatchingVideo || activeTurnId) return;
-          rememberAssistantSpeech(line);
-          try {
-            const sess = aiMemoryStore.getOrCreateSession(resolveMemoryUserId(), currentSessionId, 'voice');
-            currentSessionId = sess.id;
-            aiMemoryStore.appendMessage({
-              sessionId: sess.id,
-              userId: resolveMemoryUserId(),
-              role: 'assistant',
-              content: line,
-              intent: 'voice_proactive',
-              model: 'one-proactive-fallback',
-            });
-          } catch {}
-          safeSend(clientWs, { type: 'proactive_line', text: line });
-          // 还没到 2 次上限就再排下一次（用户开口会清掉）
-          if (proactiveNudges < 2) scheduleFallbackProactiveNudge(line);
-        } catch {}
-      }, proactiveDelayMs());
-    };
-    // 安静形态状态应用（第 3 批）：更新 latestWatchingVideo、并入页面上下文、
-    // 进视频时取消待触发主动问候，并给模型发静默遥测（不念出来）切换陪看/正常模式。
-    const applyWatchingVideo = (next: boolean, notifyModel: boolean) => {
-      if (latestWatchingVideo === next) return;
-      latestWatchingVideo = next;
-      if (latestContext && typeof latestContext === 'object') {
-        (latestContext as LivePageContextSummary).watchingVideo = next;
-      }
-      if (next) clearProactiveTimer();
-      if (notifyModel && geminiSession && latestSessionMode === 'companion') {
-        try {
-          geminiSession.sendClientContent({
-            turns: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: next
-                      ? '[SILENT SYSTEM TELEMETRY UPDATE — Do NOT reply out loud] The user is now watching a video. Stay quietly alongside: do not speak, do not start new topics, and do not ask questions. Only respond if the user speaks to you first.'
-                      : '[SILENT SYSTEM TELEMETRY UPDATE — Do NOT reply out loud] The user has stopped watching the video. Normal conversation may resume.',
-                  },
-                ],
-              },
-            ],
-            turnComplete: false,
-          });
-        } catch {}
-      }
+      }, delayMs);
     };
     let lastTutorAudioEndAt = 0;
     const rememberAssistantSpeech = (text: string) => {
@@ -596,11 +418,6 @@ export function attachAiLiveWs(
         if (params.emitLiveTranscript) {
           safeSend(clientWs, { type: 'turn_complete' });
         }
-        // 兜底通道主动问候（第 3 批）：没有 Live 会话时，说完后沉默 14–26 秒随机
-        // 主动聊一句（≤2 次、用户发话即取消、看视频时不触发）。api 通道不推。
-        if (!geminiSession && params.channel !== 'api') {
-          scheduleFallbackProactiveNudge(clean);
-        }
       };
 
       const emitChunk = (chunk: string) => {
@@ -753,14 +570,7 @@ export function attachAiLiveWs(
         }
       }
       const systemInstruction = isTutorMode
-        ? buildWorldLanguageVoiceTutorSystemInstruction(
-            latestTutorLang,
-            latestTutorLevel,
-            latestTutorScenario,
-            // 第 3 批：发音变体/语速进全双工 Live 路径（此前被丢弃）
-            latestTutorAccent,
-            latestTutorSpeed
-          )
+        ? buildWorldLanguageVoiceTutorSystemInstruction(latestTutorLang, latestTutorLevel, latestTutorScenario)
         : buildCompanionSystemInstruction(
             lang,
             pageContext,
@@ -769,11 +579,7 @@ export function attachAiLiveWs(
             // 伙伴人设：固定账号按编号（防冒充），大众款按客户端传来的伙伴名字
             resolveCompanionPersona({ memberNumber: latestMemberNumber, aiName: latestAiName }),
             personaStateSection
-          ) +
-          // 安静形态（第 3 批）：接通时用户正在看视频 → 注入安静陪看规则
-          (latestWatchingVideo
-            ? '\n\nQUIET COMPANION MODE (CRITICAL): The user is currently watching a video. Stay quietly alongside them: do not speak first, do not start topics, do not ask questions, and do not comment on the video unless the user speaks to you first. If the user does speak, reply briefly and warmly, then return to quiet companionship.'
-            : '');
+          );
 
       connectingPromise = (async () => {
         let liveConfig: Record<string, unknown> = {};
@@ -791,13 +597,10 @@ export function attachAiLiveWs(
                     disabled: false,
                     // 低灵敏度起音：扬声器回声/环境声不容易被误判成学员说话，避免自问自答
                     startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
-                    // 教学对话要耐心等学员把一句话说完（学员常停顿想词），避免抢话。
-                    // 等待时长按熟练度分级（第 3 批，此前写死 1300ms）：
-                    // 初学者想词慢等 1.8 秒，中级 1.3 秒，高级 0.9 秒跟上节奏。
+                    // 教学对话要耐心等学员把一句话说完：静默满 1.3 秒才判定说完（学员常停顿想词），避免抢话
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
                     prefixPaddingMs: 300,
-                    silenceDurationMs:
-                      latestTutorLevel === 'beginner' ? 1800 : latestTutorLevel === 'advanced' ? 900 : 1300,
+                    silenceDurationMs: 1300,
                   }
                 : {
                     disabled: false,
@@ -810,16 +613,9 @@ export function attachAiLiveWs(
                   },
               activityHandling: ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
             },
-            // 语言中心陪练：把学员语音识别语言锁死为目标语言，避免阿拉伯语被误认成其他文字（如印地字）。
-            // 第 3 批：识别 locale 跟随学员选的发音变体（如 en-GB 英式），没选变体才退回语言代码。
+            // 语言中心陪练：把学员语音识别语言锁死为目标语言，避免阿拉伯语被误认成其他文字（如印地字）
             inputAudioTranscription: isTutorMode
-              ? {
-                  languageCodes: [
-                    /^[a-z]{2}(-[A-Z]{2})?$/.test(latestTutorAccent.trim())
-                      ? latestTutorAccent.trim()
-                      : String(latestTutorLang || 'ar').toLowerCase().slice(0, 2),
-                  ],
-                }
+              ? { languageCodes: [String(latestTutorLang || 'ar').toLowerCase().slice(0, 2)] }
               : {},
             outputAudioTranscription: {},
             systemInstruction,
@@ -876,58 +672,8 @@ export function attachAiLiveWs(
                 suppressAudioUntilMs = 0;
                 // 用户开口了：取消待触发的主动续说，计数清零（绝不抢话）
                 resetProactive();
-                if (!bufferedUserSpeech) {
-                  userSpeechStartedAt = Date.now();
-                  correctionCheckInjected = false;
-                  // 上一轮声称核对未过 → 本轮先注入纠正指令（不念出来，模型本轮先纠正再继续）
-                  if (pendingVoiceCorrection && geminiSession) {
-                    try {
-                      geminiSession.sendClientContent({
-                        turns: [
-                          {
-                            role: 'user',
-                            parts: [{ text: `[系统纠正提示（不要念出来）：${pendingVoiceCorrection}]` }],
-                          },
-                        ],
-                        turnComplete: false,
-                      });
-                    } catch {}
-                    pendingVoiceCorrection = '';
-                  }
-                }
+                if (!bufferedUserSpeech) userSpeechStartedAt = Date.now();
                 bufferedUserSpeech += sc.inputTranscription.text;
-                // 用户纠正强制先核查（第 1 批）：用户说没打开/没反应时，禁止模型无核查反驳，
-                // 必须先调 control_browser snapshot/get_text 看小浏览器真实状态再回应。
-                if (
-                  !correctionCheckInjected &&
-                  /(没打开|没有打开|没反应|是白的|白屏|什么都没有|没出来|看不见|没显示|没播|没声音|打不开)/.test(bufferedUserSpeech) &&
-                  geminiSession
-                ) {
-                  correctionCheckInjected = true;
-                  try {
-                    geminiSession.sendClientContent({
-                      turns: [
-                        {
-                          role: 'user',
-                          parts: [
-                            {
-                              text: '[系统提示（不要念出来）：用户说页面没打开/没反应。回应之前必须先调用 control_browser 的 snapshot 或 get_text 核查小浏览器真实状态（当前网址/有没有内容），看清了再如实回应；绝不许没核查就说「已经打开了」或反驳用户。核查发现真没打开就承认并重新打开。]',
-                            },
-                          ],
-                        },
-                      ],
-                      turnComplete: false,
-                    });
-                  } catch {}
-                }
-                // 口头确认门：有待确认的高风险写操作时，用户这句话若是确认/取消就落实状态
-                if (pendingVoiceConfirms.size > 0) {
-                  if (/取消|不要了|别(做|执行|提交|删)|算了|stop|cancel/i.test(bufferedUserSpeech)) {
-                    pendingVoiceConfirms.clear();
-                  } else if (/确认|可以|好的|好|行|对|是的|没问题|就这样|执行吧|提交吧|yes|okay|ok|confirm/i.test(bufferedUserSpeech)) {
-                    for (const p of pendingVoiceConfirms.values()) p.userConfirmed = true;
-                  }
-                }
                 safeSend(clientWs, {
                   type: 'input_transcript',
                   text: sc.inputTranscription.text,
@@ -964,7 +710,6 @@ export function attachAiLiveWs(
               if (sc?.outputTranscription?.text) {
                 if (!dropStaleAudio) {
                   if (bufferedUserSpeech.trim()) {
-                    lastUserUtterance = bufferedUserSpeech;
                     if (latestSessionMode === 'companion') {
                       flushAudioUserTurnMemory(bufferedUserSpeech, undefined);
                     } else {
@@ -1009,31 +754,6 @@ export function attachAiLiveWs(
                   const name = call.name || '';
                   const args = (call.args || {}) as Record<string, unknown>;
 
-                  // 口头确认门：github_write / workspace_files delete 第一次调用不执行，
-                  // 先把摘要回给模型念给用户听；用户口头确认后（pending.userConfirmed），
-                  // 模型用完全相同参数再调才真执行。
-                  if (name && needsVoiceConfirm(name, args)) {
-                    const confirmKey = voiceConfirmKey(name, args);
-                    const pendingConfirm = pendingVoiceConfirms.get(confirmKey);
-                    if (!pendingConfirm?.userConfirmed) {
-                      const summary = summarizeArgsShort(args);
-                      pendingVoiceConfirms.set(confirmKey, { summary, userConfirmed: false, at: Date.now() });
-                      immediateResponses.push({
-                        id: call.id,
-                        name,
-                        response: {
-                          ok: false,
-                          needsConfirm: true,
-                          summary,
-                          instruction:
-                            '这一步执行前需要用户口头确认，还没有执行。先把要做的事（summary）念给用户听，请用户明确说「确认」；用户确认后，用完全相同的参数重新调用本工具才会真执行。绝不能说已经提交/已经完成。',
-                        },
-                      });
-                      continue;
-                    }
-                    pendingVoiceConfirms.delete(confirmKey);
-                  }
-
                   // 里程碑①：服务端工具统一走工具中心执行器（handler 已迁移，行为与迁移前一致）；
                   // 执行器返回 null 表示客户端工具，仍走下方 tool_call 下发。
                   const serverResponse = await executeVoiceServerTool(name, args, {
@@ -1051,8 +771,7 @@ export function attachAiLiveWs(
                     sendToClient: (payload) => safeSend(clientWs, payload),
                   });
                   if (serverResponse) {
-                    recordVoiceEvidence(name, serverResponse);
-                    immediateResponses.push({ id: call.id, name, response: wrapVoiceToolResponse(name, serverResponse) });
+                    immediateResponses.push({ id: call.id, name, response: serverResponse });
                   } else if (name) {
                     clientCalls.push({ id: call.id, name, args });
                   }
@@ -1066,29 +785,29 @@ export function attachAiLiveWs(
 
                 if (clientCalls.length > 0) {
                   safeSend(clientWs, { type: 'tool_call', calls: clientCalls });
-                  // 等真回执策略见 voiceAckPolicy：生图/做视频 90 秒、打开类（open_browser/
-                  // browser_and_search）25 秒，超时一律 ok:false（打开类绝不 dispatched 假 ok，
-                  // 那正是「GitHub 已经打开好了」假完成的根源）；其余轻量动作 5.5 秒 dispatched。
-                  // 等待期间前端状态行显示「正在打开网页…」，不是沉默。
+                  // 慢工具（生图/做视频）真执行要几十秒：5.5 秒就回 ok:true 会让 AI 在图还没出现时
+                  // 就宣称「已经生成好啦」。慢工具等真回执（最长 90 秒），超时如实回 ok:false。
+                  const SLOW_CLIENT_TOOLS = new Set(['generate_image', 'make_video']);
                   for (const c of clientCalls) {
                     const key = c.id || c.name;
+                    const isSlow = SLOW_CLIENT_TOOLS.has(c.name);
                     const timer = setTimeout(() => {
                       pendingToolTimers.delete(key);
                       respondedToolKeys.add(key);
-                      const timeoutResp = voiceClientToolTimeoutResponse(c.name);
-                      recordVoiceEvidence(c.name, timeoutResp);
                       try {
                         liveSessionRef.sendToolResponse({
                           functionResponses: [
                             {
                               id: c.id,
                               name: c.name,
-                              response: timeoutResp,
+                              response: isSlow
+                                ? { ok: false, error: 'tool timed out before finishing; nothing was generated or displayed' }
+                                : { ok: true, status: 'dispatched' },
                             },
                           ],
                         });
                       } catch {}
-                    }, voiceClientToolTimeoutMs(c.name));
+                    }, isSlow ? 90000 : 5500);
                     pendingToolTimers.set(key, timer);
                   }
                 }
@@ -1099,26 +818,6 @@ export function attachAiLiveWs(
                 suppressAudioUntilMs = 0;
                 const finishedSpeech = currentAssistantSpeech;
                 const wasSuppressed = suppressModelTurn;
-                // 语音声称核对（第 1 批）：音频已经说出口改不了，但转写文本要过核对——
-                // 声称已完成却没有对应工具真证据（或云端数值对不上真输出）时，记下纠正，
-                // 下一轮注入系统提示让模型先如实纠正，不许把假话当事实继续维护。
-                if (!wasSuppressed && finishedSpeech.trim() && latestSessionMode !== 'arabic-tutor') {
-                  try {
-                    const checks: StepCheck[] = voiceToolEvidence.map((e, i) => ({
-                      step: i + 1,
-                      tool: e.tool,
-                      pass: e.ok,
-                      evidence: e.ok ? '工具真回执成功' : '工具失败或未确认',
-                    }));
-                    const claimGap = detectUnbackedCompletionClaim(finishedSpeech, checks);
-                    const vpsGuarded = guardVpsReply(finishedSpeech, voiceToolEvidence, lastUserUtterance);
-                    if (claimGap || vpsGuarded.replaced) {
-                      pendingVoiceCorrection =
-                        `你上一轮说的话有问题：${claimGap || vpsGuarded.evidence || '声称的结果没有工具证据'}。` +
-                        '本轮回复时，先用一句话如实纠正（承认刚才那件事还没确认/没做成），再继续帮用户，绝不能继续维护上一轮的说法，更不能反驳用户。';
-                    }
-                  } catch {}
-                }
                 if (latestSessionMode !== 'arabic-tutor') {
                   flushAudioUserTurnMemory(undefined, currentAssistantSpeech);
                 }
@@ -1160,10 +859,7 @@ export function attachAiLiveWs(
               // 主动开口：用户点开头像接通后，伙伴先打招呼（像接电话），不等用户先说。
               // 只在 init 触发的连接上发（greetOnOpen）；用户若已在说话则不打断；
               // 语言中心陪练不走这里（保持原有教学流程）。
-              // 双招呼去重（第 3 批）：客户端连接慢时已本地出声招呼（clientGreeted）
-              // 或本连接已招呼过（greetedOnce，如重连）→ 不再重复招呼。
-              if (greetOnOpen && !isTutorMode && !bufferedUserSpeech.trim() && !clientGreeted && !greetedOnce) {
-                greetedOnce = true;
+              if (greetOnOpen && !isTutorMode && !bufferedUserSpeech.trim()) {
                 try {
                   liveSession.sendClientContent({
                     turns: [
@@ -1272,9 +968,6 @@ export function attachAiLiveWs(
             level: msg.level || msg.tutorLevel || latestTutorLevel,
             history: hist,
             voiceName: msg.voiceName || latestVoice || 'Kore',
-            // 第 3 批：口音/语速进预测通道（消息带了就用消息的，否则用 init 存的）
-            accentLocale: msg.tutorAccent || latestTutorAccent || undefined,
-            speed: msg.tutorSpeed || latestTutorSpeed,
           });
         }
         return;
@@ -1321,11 +1014,6 @@ export function attachAiLiveWs(
           history: hist,
           previousSuggestions: prevSugs,
           voiceName: msg.voiceName || latestVoice || 'Kore',
-          accentLocale: msg.tutorAccent || latestTutorAccent || undefined,
-          speed: msg.tutorSpeed || latestTutorSpeed,
-        }).catch((err) => {
-          // 预测提交失败不影响主对话，只记录（审查第 5 批②：游离 Promise 补 catch）
-          console.warn('[predictiveTutor] commit failed:', err instanceof Error ? err.message : String(err));
         });
         return;
       }
@@ -1404,29 +1092,12 @@ export function attachAiLiveWs(
         if (msg.tutorLevel === 'beginner' || msg.tutorLevel === 'intermediate' || msg.tutorLevel === 'advanced') {
           latestTutorLevel = msg.tutorLevel;
         }
-        // 陪练发音变体/语速（第 3 批）：接收并存储，连接时注入系统指令与识别 locale
-        if (typeof msg.tutorAccent === 'string' && msg.tutorAccent.trim()) {
-          latestTutorAccent = msg.tutorAccent.trim().slice(0, 12);
-        }
-        if (msg.tutorSpeed === 'slow' || msg.tutorSpeed === 'normal' || msg.tutorSpeed === 'fast') {
-          latestTutorSpeed = msg.tutorSpeed;
-        }
-        // 安静形态（第 3 批）：接通时用户是否正在看视频（连接时注入安静陪看规则，不发遥测）
-        if (typeof msg.watchingVideo === 'boolean') {
-          applyWatchingVideo(msg.watchingVideo, false);
-        }
-        // 双招呼去重（第 3 批）：客户端已本地招呼过就别再招呼
-        if (msg.clientGreeted === true) clientGreeted = true;
         if (msg.profileKey && !authUser?.id) urlProfileKey = msg.profileKey.trim().slice(0, 64);
         if (typeof msg.memoryToken === 'string' && msg.memoryToken.trim()) {
           msgMemoryToken = msg.memoryToken.trim().slice(0, 512);
         }
         // 不再接受客户端自报 memberNumber：latestMemberNumber 只来自登录会话（见连接初始化）
         if (msg.pageContext) latestContext = withAuthPageContext(msg.pageContext, authUser as any) as LivePageContextSummary | string;
-        // 安静形态并入新页面上下文（上面的赋值会覆盖旧对象，这里补回 watchingVideo）
-        if (latestContext && typeof latestContext === 'object') {
-          (latestContext as LivePageContextSummary).watchingVideo = latestWatchingVideo;
-        }
         suppressAudioUntilNextTurn = false;
         suppressAudioUntilMs = 0;
         suppressModelTurn = false;
@@ -1438,46 +1109,8 @@ export function attachAiLiveWs(
       }
 
       if (msg.type === 'context') {
-        // 双招呼去重（第 3 批）：客户端本地招呼后上报，服务端不再重复招呼
-        if (msg.clientGreeted === true) clientGreeted = true;
-        // 陪练口音/语速中途更新（第 3 批）：存储新值；Live 会话进行中发静默指令让模型即时切换
-        // （系统指令在连接时固定，中途靠这条遥测纠正；下次连接直接按新值建会话）
-        let tutorPrefChanged = false;
-        if (typeof msg.tutorAccent === 'string' && msg.tutorAccent.trim() && msg.tutorAccent.trim() !== latestTutorAccent) {
-          latestTutorAccent = msg.tutorAccent.trim().slice(0, 12);
-          tutorPrefChanged = true;
-        }
-        if ((msg.tutorSpeed === 'slow' || msg.tutorSpeed === 'normal' || msg.tutorSpeed === 'fast') && msg.tutorSpeed !== latestTutorSpeed) {
-          latestTutorSpeed = msg.tutorSpeed;
-          tutorPrefChanged = true;
-        }
-        if (tutorPrefChanged && geminiSession && latestSessionMode !== 'companion') {
-          try {
-            geminiSession.sendClientContent({
-              turns: [
-                {
-                  role: 'user',
-                  parts: [
-                    {
-                      text: `[SILENT SYSTEM UPDATE — Do NOT reply out loud] The learner just changed pronunciation preferences. From now on: ${buildTutorAccentSpeedDirective(latestTutorAccent, latestTutorSpeed)}`,
-                    },
-                  ],
-                },
-              ],
-              turnComplete: false,
-            });
-          } catch {}
-        }
-        // 安静形态（第 3 批）：视频播放状态翻转时应用（进视频取消主动问候+静默遥测切换陪看模式）
-        if (typeof msg.watchingVideo === 'boolean') {
-          applyWatchingVideo(msg.watchingVideo, true);
-        }
         if (msg.pageContext) {
           latestContext = withAuthPageContext(msg.pageContext, authUser as any) as LivePageContextSummary | string;
-          // 安静形态并入新页面上下文（赋值覆盖旧对象，补回 watchingVideo）
-          if (latestContext && typeof latestContext === 'object') {
-            (latestContext as LivePageContextSummary).watchingVideo = latestWatchingVideo;
-          }
           if (geminiSession) {
             try {
               geminiSession.sendClientContent({
@@ -1575,7 +1208,6 @@ export function attachAiLiveWs(
           // 超时回执已发过的调用，迟到的真回执不再转发，避免同一 call id 二次回执
           if (key && respondedToolKeys.has(key)) continue;
           if (key) respondedToolKeys.add(key);
-          recordVoiceEvidence(r.name || '', (r.response || {}) as Record<string, unknown>);
           freshResponses.push(r);
         }
         if (geminiSession && freshResponses.length > 0) {

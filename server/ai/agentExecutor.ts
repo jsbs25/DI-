@@ -638,10 +638,6 @@ async function runAgentTaskInner(
     if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
     }
-    // 下载已有文件：链接必须进回复产物（前端下载卡），不能只留在工具摘要里（第2批①）
-    if (toolName === 'download_file' && ok && typeof result.downloadUrl === 'string') {
-      createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
-    }
     // 生图：图片必须带回聊天界面显示，不能只存文件就当完成
     if ((toolName === 'generate_image_file' || toolName === 'set_companion_avatar') && ok) {
       const url =
@@ -800,7 +796,6 @@ async function runAgentTaskInner(
     idemKeys.add(idemKey);
     persistSession('running');
 
-    const stepStartedMs = Date.now();
     emit({
       type: 'agent_step',
       step: stepNo,
@@ -957,8 +952,6 @@ async function runAgentTaskInner(
       tool: call.name,
       status: ok ? 'done' : 'failed',
       label: ok ? `${toolLabel(call.name)}完成` : `${toolLabel(call.name)}没成功`,
-      durationMs: Date.now() - stepStartedMs,
-      detail: resultSummary.slice(0, 240),
     });
     persistSession('running', {
       lastError: ok ? null : recoveryOn && finalFailure ? `${finalFailure}:${call.name}` : `tool_failed:${call.name}`,
@@ -1117,7 +1110,6 @@ async function runAgentTaskInner(
           step: 0,
           status: 'planning',
           label: `计划已定：${plan.steps.map((s) => toolLabel(s.tool)).join(' → ')}`,
-          plan: plan.steps.map((s) => ({ tool: s.tool, label: toolLabel(s.tool) })),
         });
       }
     } catch (err: any) {
@@ -1178,13 +1170,6 @@ async function runAgentTaskInner(
   // 避免中间代理因长时间无字节把连接掐断成 5xx（前端显示"正在处理…"，不算一步）
   emit({ type: 'agent_step', step: 0, status: 'started', label: '正在处理…' });
 
-  // 守卫式流式转发门（2026-11-29 速度修复）：决策轮次的流式文本逐段过门再透传给前端，
-  // 让最终答复能边生成边显示，而不是整段攒完才出现。门规则（任一命中即本轮停发，
-  // 最终回复仍由收尾守卫整段交付，前端以 done 载荷为准替换）：
-  // 1) 出现工具标记/代码围栏（[[ 或 ```）→ 停发，避免文本协议标记漏到界面；
-  // 2) 出现无证据数值令牌（IPv4/epoch 不在已执行步骤真实输出里）→ 停发，防编造数字先漏；
-  // 3) 还没真执行成功任何一步就声称已完成 → 停发，防假完成话术先漏。
-  // 放行只到最后一个句界，并回退尾部半截数值串（防 IP 被分片放行）。
   const makeRoundStreamGate = () => {
     let buf = '';
     let released = 0;

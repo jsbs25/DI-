@@ -72,13 +72,13 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 // 服务端真执行（handler 在 toolExecutor.ts）
 'web_research',
 'lookup_live_knowledge',
-'get_weather',
 'create_file',
 'recall_or_save_memory',
 'check_partner_activity',
 'send_to_partner',
 'web_submit',
 'web_agent',
+'submit_homework',
 // 里程碑⑤ 新增（开关默认关，listTextAgentTools 按开关过滤）
 'github_read',
 'workspace_files',
@@ -105,8 +105,6 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'browser_and_search',
 'open_browser',
 'close_browser',
-'control_youtube',
-'control_browser',
 'control_appearance',
 'generate_image',
 'make_video',
@@ -208,13 +206,6 @@ const extractedTexts = items
 if (extractedTexts.length > 0) {
 parts.push(`页面提取文本（真实内容，引用时必须原样）：\n${extractedTexts.join('\n---\n')}`);
 }
-// 图书馆检索结果（search_library）：quote 是书中原文引用，必须喂回模型，否则只剩一句「找到 N 段」
-const libraryQuotes = items
-.filter((h) => typeof h?.quote === 'string' && String(h.quote).trim())
-.map((h) => `《${String(h.docTitle || '')}》${h.chapterTitle ? ` ${String(h.chapterTitle)}` : ''}${h.page ? ` p.${String(h.page)}` : ''}：「${String(h.quote).trim().slice(0, 300)}」`);
-if (libraryQuotes.length > 0) {
-parts.push(`书中原文引用：\n${libraryQuotes.slice(0, 4).join('\n')}`);
-}
 const failedActions = items.filter((h) => h?.ok === false && typeof h?.error === 'string');
 if (failedActions.length > 0) {
 parts.push(`失败的动作：${failedActions.map((h) => `${String(h.type || '动作')}（${String(h.error).slice(0, 120)}）`).join('；')}`);
@@ -241,108 +232,6 @@ parts.push(`影视结果：\n${lines.join('\n')}`);
 }
 if (typeof r.fileName === 'string' && r.fileName) parts.push(`文件已创建：${r.fileName}`);
 if (typeof r.note === 'string' && r.note) parts.push(r.note);
-// 文件正文（workspace_files read / github_read file）：模型看不到正文就会盲改/编造，必须喂回（截断保命）
-if (typeof r.content === 'string' && r.content.trim()) {
-parts.push(`文件正文（真实内容${r.truncated === true ? '，过长已截断' : ''}）：\n${r.content.trim().slice(0, 2000)}`);
-}
-// 云端命令真实输出（vps_run_command）：summary 已带截断版，这里再给足量原文供原样引用
-if (typeof r.stdout === 'string' && r.stdout.trim()) {
-parts.push(`命令 stdout（真实输出，引用必须原样）：\n${r.stdout.trim().slice(0, 1500)}`);
-}
-if (typeof r.stderr === 'string' && r.stderr.trim()) {
-parts.push(`命令 stderr：${r.stderr.trim().slice(0, 400)}`);
-}
-if (typeof r.downloadUrl === 'string' && r.downloadUrl) parts.push(`下载链接：${r.downloadUrl}`);
-// 图书馆章节原文（read_section）与学习卡片（make_study_cards）与引用出处（ask_book citations）
-if (Array.isArray(r.sections) && r.sections.length > 0) {
-const secs = (r.sections as Array<Record<string, unknown>>)
-.map((s) => `${s.chapterTitle ? `【${String(s.chapterTitle)}】` : ''}${String(s.text || '').trim().slice(0, 600)}`)
-.filter(Boolean);
-if (secs.length > 0) parts.push(`章节原文：\n${secs.join('\n---\n').slice(0, 1800)}`);
-}
-if (Array.isArray(r.cards) && r.cards.length > 0) {
-const cards = (r.cards as Array<Record<string, unknown>>)
-.slice(0, 6)
-.map((c, i) => `${i + 1}. ${String(c.front || '').slice(0, 120)} → ${String(c.back || '').slice(0, 160)}`);
-parts.push(`学习卡片（共 ${String(r.cardCount ?? r.cards.length)} 张）：\n${cards.join('\n')}`);
-}
-if (Array.isArray(r.citations) && r.citations.length > 0) {
-const cites = (r.citations as Array<Record<string, unknown>>)
-.slice(0, 4)
-.map((c) => `《${String(c.docTitle || '')}》${c.chapterTitle ? ` ${String(c.chapterTitle)}` : ''}${c.page ? ` p.${String(c.page)}` : ''}${c.quote ? `：「${String(c.quote).trim().slice(0, 200)}」` : ''}`);
-parts.push(`引用出处：\n${cites.join('\n')}`);
-}
-// 语言工具结构化结果显式提取（第2批①）：写作批改/语法讲解/生词/任务别只剩兜底 JSON
-if (r.scores && typeof r.scores === 'object') {
-const sc = r.scores as Record<string, unknown>;
-const dims = ['spelling', 'grammar', 'vocabulary', 'structure', 'naturalness']
-.filter((k) => typeof sc[k] === 'number')
-.map((k) => `${k} ${String(sc[k])}`)
-.join('、');
-parts.push(`写作评分：综合 ${String(sc.overall ?? '?')} 分${dims ? `（${dims}）` : ''}`);
-}
-if (Array.isArray(r.issues) && r.issues.length > 0) {
-const lines = (r.issues as Array<Record<string, unknown>>)
-.slice(0, 6)
-.map((i, n) => `${n + 1}. 「${String(i.original || '').slice(0, 80)}」→「${String(i.corrected || '').slice(0, 80)}」${i.reasonZh ? `（${String(i.reasonZh).slice(0, 100)}）` : ''}`);
-parts.push(`写作问题（共 ${r.issues.length} 处）：\n${lines.join('\n')}`);
-}
-if (typeof r.revisedText === 'string' && r.revisedText.trim()) {
-parts.push(`修改后全文：${r.revisedText.trim().slice(0, 800)}`);
-}
-if (typeof r.overallAdviceZh === 'string' && r.overallAdviceZh.trim()) parts.push(`总评建议：${r.overallAdviceZh.trim().slice(0, 300)}`);
-if (typeof r.explanationZh === 'string' && r.explanationZh.trim()) {
-parts.push(`语法讲解：${r.explanationZh.trim().slice(0, 900)}`);
-}
-if (Array.isArray(r.examples) && r.examples.length > 0) {
-const lines = (r.examples as Array<Record<string, unknown>>)
-.slice(0, 4)
-.map((e) => `${String(e.targetText || '').slice(0, 120)}${e.translationZh ? ` — ${String(e.translationZh).slice(0, 80)}` : ''}`);
-parts.push(`例句：\n${lines.join('\n')}`);
-}
-if (typeof r.practiceTipZh === 'string' && r.practiceTipZh.trim()) parts.push(`练习建议：${r.practiceTipZh.trim().slice(0, 200)}`);
-if (Array.isArray(r.dueWords) && r.dueWords.length > 0) {
-const words = (r.dueWords as Array<Record<string, unknown>>)
-.slice(0, 15)
-.map((w) => String(w.word || '').trim())
-.filter(Boolean);
-if (words.length > 0) parts.push(`到期生词（共 ${r.dueWords.length} 个）：${words.join('、')}`);
-}
-if (Array.isArray(r.todayTasks) && r.todayTasks.length > 0) {
-const lines = (r.todayTasks as Array<Record<string, unknown>>)
-.slice(0, 6)
-.map((t, n) => `${n + 1}. ${String(t.title || t.titleZh || '').slice(0, 80)}`);
-parts.push(`今日任务（共 ${r.todayTasks.length} 条）：\n${lines.join('\n')}`);
-}
-if (r.profile && typeof r.profile === 'object') {
-try {
-parts.push(`学习档案：${JSON.stringify(r.profile).slice(0, 500)}`);
-} catch {}
-}
-// 兜底：仍有未覆盖的实质字段（语言档案/生词/任务、github 提交/PR 清单等）时补一段有界 JSON，
-// 防止「工具真跑了、模型却只看到一句 summary」再次发生
-const COVERED_KEYS = new Set([
-'ok', 'error', 'answer', 'summary', 'pageText', 'title', 'finalUrl', 'results', 'movies',
-'fileName', 'note', 'content', 'stdout', 'stderr', 'exitCode', 'downloadUrl', 'sections',
-'cards', 'citations', 'grounded', 'docTitle', 'cardCount', 'truncated', 'backend',
-'timedOut', 'durationMs', 'action', 'repo', 'path', 'size', 'branch', 'commitSha',
-'committedFiles', 'prNumber', 'prUrl', 'fullName', 'description', 'defaultBranch',
-'stars', 'forks', 'openIssues', 'updatedAt', 'url', 'diag',
-// 语言工具已显式提取的字段（避免与上方重复）
-'scores', 'issues', 'revisedText', 'revisionReasonsZh', 'overallAdviceZh', 'encouragementZh',
-'nextStepsZh', 'explanationZh', 'examples', 'practiceTipZh', 'topic', 'dueWords', 'todayTasks',
-'profile', 'task', 'taskId', 'persisted', 'via', 'lang',
-]);
-const rest: Record<string, unknown> = {};
-for (const [k, v] of Object.entries(r)) {
-if (COVERED_KEYS.has(k) || v === undefined || v === null || v === '') continue;
-rest[k] = v;
-}
-if (Object.keys(rest).length > 0) {
-try {
-parts.push(`其他结果字段：${JSON.stringify(rest).slice(0, 1000)}`);
-} catch {}
-}
 if (parts.length <= 2) {
 try {
 parts.push(JSON.stringify(r).slice(0, 1200));
@@ -511,10 +400,6 @@ content: `（系统续跑提示）上面这些步骤已经执行完了。基于�
 let routed;
 try {
 // 里程碑⑤ 层1 角色分工：执行步默认走 'agent'（N 类快档）；调用方显式传 mode 时尊重调用方
-// 2026-11-29 速度修复：决策轮次改真流式（stream:true + 收集器）。此前非流式下
-// 路由层的首字超时只能等响应头，排队中的免费端点要么误杀正在生成的回复、要么
-// 烧满整段超时才故障转移；流式后首字超时=真首 token 超时，慢端点几秒内被换掉。
-// 返回的 text/toolCalls 与非流式一致（路由层负责收集拼接）。
 routed = await oneAiRouter.executeUnifiedTurn({
 requestId: `agent_decide_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
 userId: params.userId || null,

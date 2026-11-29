@@ -15,16 +15,6 @@ interface CachedAnswer {
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const knowledgeCache = new Map<string, CachedAnswer>();
-const KNOWLEDGE_CACHE_MAX = 500;
-// 审查第 5 批④：缓存条数上限（超限淘汰最旧条目，Map 按插入序）
-function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
-  if (!map.has(key) && map.size >= maxEntries) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
-  }
-  map.set(key, value);
-}
-
 
 function cleanQuestionToTopic(raw: string): string {
   return raw
@@ -201,7 +191,7 @@ export async function answerWithLiveKnowledge(
 
     const bestFact = (isZh ? zhWiki : enWiki) || ddg || zhWiki || enWiki;
     if (bestFact) {
-      setBoundedCache(knowledgeCache, cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, text: bestFact }, KNOWLEDGE_CACHE_MAX);
+      knowledgeCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, text: bestFact });
       return {
         text: bestFact,
         source: ddg && bestFact === ddg ? 'duckduckgo' : 'wikipedia',
@@ -211,7 +201,7 @@ export async function answerWithLiveKnowledge(
     // 3. Web search snippet fallback
     const webFact = await queryWebSnippetFallback(topic, isZh ? 'zh' : 'en', isVoice);
     if (webFact) {
-      setBoundedCache(knowledgeCache, cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, text: webFact }, KNOWLEDGE_CACHE_MAX);
+      knowledgeCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, text: webFact });
       return { text: webFact, source: 'web' };
     }
   }

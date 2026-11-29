@@ -1118,7 +1118,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
       )}
 
       {/* Subtle Cinema Vignette Scrims (solid alpha gradients only — no backdrop-blur over WebGL) */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#14110C]/42 via-transparent to-[#14110C]/52" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#070f1d]/42 via-transparent to-[#070f1d]/52" />
 
       {/* Top Precision Sunrise Hairline Bar (compositor scaleX) */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[1.5px] bg-white/10">
@@ -1212,8 +1212,8 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
           onClick={toggleSound}
           className={`pointer-events-auto inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             soundEnabled
-              ? 'border-[#C4A876]/60 bg-[#1D1913]/78 text-[#f7f4ec] hover:bg-[#2B2620]'
-              : 'border-white/18 bg-[#1D1913]/68 text-[#e8e2d5]/82 hover:bg-[#2B2620] hover:text-white'
+              ? 'border-[#C4A876]/60 bg-[#101a26]/78 text-[#f7f4ec] hover:bg-[#192838]'
+              : 'border-white/18 bg-[#101a26]/68 text-[#e8e2d5]/82 hover:bg-[#192838] hover:text-white'
           }`}
           aria-label={soundEnabled ? 'Mute sound' : 'Enable sound and voice over'}
         >
@@ -1239,7 +1239,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
             e.stopPropagation();
             finishCeremony();
           }}
-          className="pointer-events-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d6b77f]/55 bg-[#f7f3eb]/92 px-4.5 text-xs sm:text-sm font-semibold text-[#1e2d26] hover:bg-[#ffffff] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_24px_rgba(20,17,12,0.35)]"
+          className="pointer-events-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d6b77f]/55 bg-[#f7f3eb]/92 px-4.5 text-xs sm:text-sm font-semibold text-[#1e2d26] hover:bg-[#ffffff] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_24px_rgba(4,10,16,0.35)]"
         >
           <span>{isZh ? '进入 ONE' : 'Enter ONE'}</span>
           <ArrowRight className="h-3.5 w-3.5" />

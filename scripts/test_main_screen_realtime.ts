@@ -48,8 +48,6 @@ async function main() {
       EARTH_ONE_DATA_FILE: dataFile,
       EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'),
       EARTH_ONE_SKIP_BOOK_HARVEST: 'true',
-      EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01',
-      EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com',
       NODE_ENV: 'development',
       DEV_LOGIN_ENABLED: 'true',
     },
@@ -120,7 +118,7 @@ async function main() {
 
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const bossClaim = await req('/api/auth/boss/claim', 'POST', {
-      account: 'boss.test01@example.com',
+      account: '3218884729@qq.com',
       password: 'BossPassw0rd!123',
       displayName: 'Boss Sovereign',
     });

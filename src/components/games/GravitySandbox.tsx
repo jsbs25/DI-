@@ -77,7 +77,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
           vy: 2.7,
           mass: 8,
           radius: 7,
-          color: '#C6CCD5',
+          color: '#38bdf8',
           name: 'Earth',
           trail: []
         },
@@ -116,7 +116,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
           vy: -1.7,
           mass: 500,
           radius: 15,
-          color: '#C6CCD5',
+          color: '#38bdf8',
           name: 'Alpha Star',
           trail: []
         },
@@ -158,7 +158,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
           vy: 0.43 * vFac,
           mass: m,
           radius: 12,
-          color: '#C6CCD5',
+          color: '#38bdf8',
           name: 'Body Alpha',
           trail: []
         },
@@ -188,7 +188,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
         }
       ];
     } else if (preset === 'chaos') {
-      const colors = ['#C6CCD5', '#34d399', '#f43f5e', '#a855f7', '#fbbf24', '#cbd5e1'];
+      const colors = ['#38bdf8', '#34d399', '#f43f5e', '#a855f7', '#fbbf24', '#cbd5e1'];
       bodiesRef.current = [
         {
           id: 'core',
@@ -364,7 +364,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
 
       // Draw active drag vector when user is spawning
       if (spawnVector) {
-        ctx.strokeStyle = '#C6CCD5';
+        ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 2.5;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
@@ -374,7 +374,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
         ctx.setLineDash([]);
 
         // Preview spawn ball
-        ctx.fillStyle = '#C6CCD5';
+        ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
         ctx.arc(spawnVector.startX, spawnVector.startY, 8, 0, Math.PI * 2);
         ctx.fill();
@@ -418,7 +418,7 @@ export const GravitySandbox: React.FC<GravitySandboxProps> = ({ lang }) => {
 
     const configs = {
       star: { mass: 700, radius: 16, color: '#fbbf24', name: 'New Star' },
-      planet: { mass: 10, radius: 6.5, color: '#C6CCD5', name: 'New Planet' },
+      planet: { mass: 10, radius: 6.5, color: '#38bdf8', name: 'New Planet' },
       giant: { mass: 65, radius: 13, color: '#c084fc', name: 'Gas Giant' }
     };
     const cfg = configs[selectedBodyType];

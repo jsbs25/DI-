@@ -32,9 +32,6 @@ async function main() {
       ...process.env,
       PORT: String(port),
       EARTH_ONE_DATA_FILE: dataFile,
-      EARTH_ONE_PERSIST_DEBOUNCE_MS: '0',
-      EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01',
-      EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com',
       EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'),
       EARTH_ONE_SKIP_BOOK_HARVEST: 'true'
     },
@@ -112,16 +109,17 @@ async function main() {
     check((await request('/api/auth/toggle-location', 'POST')).status === 401, 'Unauthenticated location toggle is rejected');
 
     const suffix = `${Date.now()}_${Math.floor(Math.random() * 1_000_000)}`;
-    // 系统已切钥匙码模式（/api/auth/register 恒 403）：Boss 发码 + unlock 建测试会话
-    const bossClaim = await request('/api/auth/boss/claim', 'POST', { account: 'boss.test01@example.com', password: 'BossPassw0rd!123', displayName: 'Boss' });
-    check(bossClaim.status === 200 && !!bossClaim.body.token, 'Boss claim provides admin session for key minting');
-    const mintRes = await request('/api/boss/keys', 'POST', { duration: '1m', note: 'ApiTest', count: 1 }, bossClaim.body.token);
-    const registration = await request('/api/auth/unlock', 'POST', { code: mintRes.body.keys[0].code, displayName: 'Privacy Probe User' });
-    check(registration.status === 200 && !!registration.body.token, 'Unlock provides a valid test session');
+    const registration = await request('/api/auth/register', 'POST', {
+      email: `privacy-probe-${suffix}@example.test`,
+      password: 'TemporaryPrivacyCheck123!',
+      displayName: 'Privacy Probe User',
+      username: `privacy_probe_${suffix}`
+    });
+    check(registration.status === 200 && !!registration.body.token, 'Registration provides a valid test session');
     const token = registration.body.token as string;
     const userId = registration.body.user.id as string;
     check((await request('/api/auth/me')).body.user === null, 'Unauthenticated request stays anonymous after another session registers');
-    check((await request('/api/auth/me', 'GET', undefined, token)).body.user.id === userId, 'Valid session can read its own account');
+    check((await request('/api/auth/me', 'GET', undefined, token)).body.user.email === `privacy-probe-${suffix}@example.test`, 'Valid session can read its own account');
     check((await request('/api/auth/onboarding', 'POST', onboardingPayload)).status === 401, 'Anonymous onboarding cannot target an active account');
     check((await request('/api/auth/update-profile', 'POST', { displayName: 'Unauthorized Change' })).status === 401, 'Anonymous profile update cannot alter an active account');
     check((await request('/api/auth/toggle-location', 'POST')).status === 401, 'Anonymous location toggle cannot alter an active account');

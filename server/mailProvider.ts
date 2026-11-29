@@ -79,16 +79,6 @@ const KNOWN_MAJOR_PROVIDERS: Record<string, string> = {
 };
 
 const mxCache = new Map<string, { ok: boolean; expiresAt: number }>();
-const MX_CACHE_MAX = 500;
-// 审查第 5 批④：缓存条数上限（超限淘汰最旧条目，Map 按插入序）
-function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
-  if (!map.has(key) && map.size >= maxEntries) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
-  }
-  map.set(key, value);
-}
-
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -235,16 +225,16 @@ export async function verifyEmailDomainReal(email: string): Promise<EmailDomainV
   try {
     const records = await withTimeout(resolveMx(domain), 2500);
     if (Array.isArray(records) && records.length > 0 && records.some((r) => Boolean(r.exchange))) {
-      setBoundedCache(mxCache, domain, { ok: true, expiresAt: Date.now() + 10 * 60 * 1000 }, MX_CACHE_MAX);
+      mxCache.set(domain, { ok: true, expiresAt: Date.now() + 10 * 60 * 1000 });
       return { ok: true, domain, providerLabel, mxVerified: true };
     }
     // RFC 5321 fallback: domain with A record can still receive mail
     const aRecords = await withTimeout(resolve4(domain), 2000).catch(() => []);
     if (Array.isArray(aRecords) && aRecords.length > 0) {
-      setBoundedCache(mxCache, domain, { ok: true, expiresAt: Date.now() + 10 * 60 * 1000 }, MX_CACHE_MAX);
+      mxCache.set(domain, { ok: true, expiresAt: Date.now() + 10 * 60 * 1000 });
       return { ok: true, domain, providerLabel, mxVerified: true };
     }
-    setBoundedCache(mxCache, domain, { ok: false, expiresAt: Date.now() + 2 * 60 * 1000 }, MX_CACHE_MAX);
+    mxCache.set(domain, { ok: false, expiresAt: Date.now() + 2 * 60 * 1000 });
     return {
       ok: false,
       domain,
@@ -255,7 +245,7 @@ export async function verifyEmailDomainReal(email: string): Promise<EmailDomainV
   } catch (err: any) {
     const code = String(err?.code || err?.message || '');
     if (code === 'ENOTFOUND' || code === 'ENODATA' || code === 'EBADNAME') {
-      setBoundedCache(mxCache, domain, { ok: false, expiresAt: Date.now() + 2 * 60 * 1000 }, MX_CACHE_MAX);
+      mxCache.set(domain, { ok: false, expiresAt: Date.now() + 2 * 60 * 1000 });
       return {
         ok: false,
         domain,
@@ -758,7 +748,6 @@ class ResendMailProvider implements MailProvider {
           text,
           ...(html ? { html } : {}),
         }),
-        signal: AbortSignal.timeout(15000),
       });
       const json: any = await resp.json().catch(() => ({}));
       if (!resp.ok || !json?.id) {
@@ -816,7 +805,6 @@ class BrevoMailProvider implements MailProvider {
           textContent: text,
           ...(html ? { htmlContent: html } : {}),
         }),
-        signal: AbortSignal.timeout(15000),
       });
       const json: any = await resp.json().catch(() => ({}));
       if (!resp.ok || !json?.messageId) {

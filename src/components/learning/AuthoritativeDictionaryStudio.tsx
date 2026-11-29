@@ -196,13 +196,13 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
   return (
     <div className="space-y-5">
       {/* Search Bar Card */}
-      <section className="i2-card-elevated p-5 sm:p-6">
+      <section className="one-surface-elevated p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-one-accent)]">
               CAMBRIDGE BILINGUAL · MULTILINGUAL LEXICON API
             </p>
-            <h2 className="qh-serif mt-1 font-serif text-xl font-semibold text-[var(--color-one-text)]">
+            <h2 className="mt-1 font-serif text-xl font-semibold text-[var(--color-one-text)]">
               {isZh ? '权威英汉 / 阿汉双解词典（剑桥标准）' : 'Authoritative Cambridge-Standard Dictionary'}
             </h2>
             <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">
@@ -249,7 +249,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               type="button"
               onClick={() => void lookupWord(query)}
               disabled={loading || !query.trim()}
-              className="inline-flex min-h-[46px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 disabled:opacity-45"
+              className="inline-flex min-h-[46px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-45"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               <span>{isZh ? '查词' : 'Lookup'}</span>
@@ -313,20 +313,20 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
 
       {/* Error / Loading / Rich Dictionary Entry */}
       {error && (
-        <div className="rounded-2xl border border-[var(--i2-danger)]/30 bg-[var(--i2-danger)]/10 px-4 py-3 text-xs text-[var(--i2-danger)]">
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-200">
           {error}
         </div>
       )}
 
       {loading && (
-        <div className="i2-card flex items-center justify-center gap-2.5 py-14 text-sm text-[var(--color-one-text-muted)]">
+        <div className="one-surface flex items-center justify-center gap-2.5 py-14 text-sm text-[var(--color-one-text-muted)]">
           <Loader2 className="h-4 w-4 animate-spin text-[var(--color-one-accent)]" />
           <span>{isZh ? `正在查询权威词典「${query}」…` : `Looking up "${query}"…`}</span>
         </div>
       )}
 
       {!loading && entry && (
-        <article className="i2-card overflow-hidden">
+        <article className="one-surface overflow-hidden">
           {/* Headword & Phonetics Banner */}
           <div className="border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/60 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -401,7 +401,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                 disabled={saving}
                 className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition ${
                   savedWord === entry.word
-                    ? 'bg-[var(--i2-success)] text-[var(--i2-on-brand)]'
+                    ? 'bg-emerald-600 text-white'
                     : 'border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)]'
                 }`}
               >
@@ -575,7 +575,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                             key={a}
                             type="button"
                             onClick={() => void lookupWord(a)}
-                            className="cursor-pointer rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[11px] text-[var(--color-one-text-muted)] hover:border-[var(--i2-danger)] hover:text-[var(--i2-danger)]"
+                            className="cursor-pointer rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[11px] text-[var(--color-one-text-muted)] hover:border-rose-400 hover:text-rose-500"
                           >
                             {a}
                           </button>

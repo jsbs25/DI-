@@ -38,8 +38,7 @@ const { detectUnbackedCompletionClaim } = await import('../server/ai/resultVerif
 // ---------- 1. 注册与校验 ----------
 const def = getToolDef('github_write');
 check('github_write 已注册', Boolean(def));
-// 语音全量补齐（PR #235）后 github_write 文字+语音双通道（2026-11-29 第2批⑧刷新）
-check('文字+语音双通道', def?.channels.includes('text') === true && def?.channels.includes('voice') === true, def?.channels.join(','));
+check('仅文本侧', def?.channels.join(',') === 'text');
 check('强制确认门 requiresConfirm=true', def?.requiresConfirm === true);
 check('副作用=external', def?.sideEffect === 'external');
 check('服务端执行', def?.executor === 'server');

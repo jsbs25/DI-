@@ -118,61 +118,61 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto w-full px-4 sm:px-8 py-8 text-[var(--i2-text)]">
+    <div className="max-w-7xl mx-auto w-full px-4 sm:px-8 py-8 text-[var(--one-text,#e8edf5)]">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center space-x-3">
-          <button onClick={onBack} className="text-xs text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer rounded-lg px-2 py-1 hover:bg-[var(--i2-fill)] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]/40">← 返回</button>
+          <button onClick={onBack} className="text-xs text-slate-300/80 hover:text-white cursor-pointer rounded-lg px-2 py-1 hover:bg-white/5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/40">← 返回</button>
           <div className="flex items-center space-x-2">
-            <ShieldCheck className="w-5 h-5 text-[var(--i2-brand)]" />
-            <h2 className="qh-serif text-xl font-semibold text-[var(--i2-text)]">图书管理后台</h2>
+            <ShieldCheck className="w-5 h-5 text-cyan-300" />
+            <h2 className="text-xl font-bold text-white">图书管理后台</h2>
           </div>
         </div>
-        {message && <span className="text-xs text-[var(--i2-brand)]">{message}</span>}
+        {message && <span className="text-xs text-cyan-300">{message}</span>}
       </div>
 
       {/* Search */}
       <div className="relative mb-6 max-w-md">
-        <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
+        <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           type="text"
           value={search}
           onChange={e => setSearch(e.target.value)}
           placeholder="搜索书名或作者..."
-          className="i2-glass w-full rounded-xl pl-10 pr-4 py-2.5 text-xs text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:outline-none focus:border-[var(--i2-brand)]/50 focus:ring-1 focus:ring-[var(--i2-brand)]/25"
+          className="w-full bg-white/[0.04] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400/40 focus:ring-1 focus:ring-cyan-400/20"
         />
       </div>
 
       {/* Book list */}
       {isLoading ? (
-        <div className="i2-card text-center text-[var(--i2-text-tertiary)] py-12">加载中...</div>
+        <div className="text-center text-slate-400 py-12 rounded-2xl border border-white/10 bg-white/[0.03]">加载中...</div>
       ) : (
         <div className="space-y-2">
           {filtered.map(book => (
-            <div key={book.id} className="i2-card flex items-center gap-3 p-3 transition-all hover:border-[var(--i2-brand)]/35">
+            <div key={book.id} className="flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-cyan-400/25 hover:bg-white/[0.05] transition-all">
               {book.coverImage && (
-                <img src={book.coverImage} alt={book.title} className="w-10 h-14 object-cover rounded-lg shrink-0 ring-1 ring-[var(--i2-border)]" />
+                <img src={book.coverImage} alt={book.title} className="w-10 h-14 object-cover rounded-lg shrink-0 ring-1 ring-white/10" />
               )}
               <div className="flex-1 min-w-0">
-                <h4 className="qh-serif text-[13px] font-medium text-[var(--i2-text)] line-clamp-1">{book.title}</h4>
-                <p className="text-[11px] text-[var(--i2-text-tertiary)] line-clamp-1">
+                <h4 className="text-xs font-bold text-white line-clamp-1">{book.title}</h4>
+                <p className="text-[11px] text-slate-400 line-clamp-1">
                   {book.author} · {book.language?.toUpperCase()} · {book.source}
                   {book.formatType ? ` · ${book.formatType.toUpperCase()}` : ''}
                 </p>
               </div>
               <div className="flex items-center space-x-1 shrink-0">
-                <button onClick={() => startEdit(book)} className="p-2 rounded-lg bg-[var(--i2-surface)] border border-[var(--i2-border)] hover:bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]/40" title="编辑">
+                <button onClick={() => startEdit(book)} className="p-2 rounded-lg bg-white/5 border border-white/10 hover:bg-white/10 text-slate-200 hover:text-white cursor-pointer transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/40" title="编辑">
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => deleteBook(book)} className="p-2 rounded-lg bg-[var(--i2-surface)] border border-[var(--i2-border)] hover:bg-[var(--i2-brand-soft)] hover:border-[var(--i2-brand)]/40 text-[var(--i2-text-secondary)] hover:text-[var(--i2-brand)] cursor-pointer transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]/35" title="删除">
+                <button onClick={() => deleteBook(book)} className="p-2 rounded-lg bg-white/5 border border-white/10 hover:bg-red-500/15 hover:border-red-400/30 text-slate-200 hover:text-red-200 cursor-pointer transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400/30" title="删除">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
           ))}
           {filtered.length === 0 && (
-            <div className="i2-card text-center text-[var(--i2-text-tertiary)] py-12">
-              <BookOpen className="w-8 h-8 mx-auto mb-2 text-[var(--i2-text-tertiary)]" />
+            <div className="text-center text-slate-400 py-12 rounded-2xl border border-white/10 bg-white/[0.03]">
+              <BookOpen className="w-8 h-8 mx-auto mb-2 text-slate-500" />
               <p className="text-xs">暂无图书</p>
             </div>
           )}
@@ -181,14 +181,14 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
 
       {/* Edit modal */}
       {editing && (
-        <div className="fixed inset-0 z-50 bg-[rgba(33,29,23,0.45)] backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="i2-glass-strong w-full max-w-2xl rounded-2xl p-6 shadow-[var(--i2-shadow-lg)] max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-[rgba(10,14,22,0.96)] border border-white/10 rounded-2xl p-6 shadow-[0_24px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-5">
-              <h3 className="qh-serif text-base font-semibold text-[var(--i2-text)] flex items-center space-x-2">
-                <Pencil className="w-4 h-4 text-[var(--i2-brand)]" />
+              <h3 className="text-base font-bold text-white flex items-center space-x-2">
+                <Pencil className="w-4 h-4 text-cyan-300" />
                 <span>编辑图书元数据</span>
               </h3>
-              <button onClick={() => setEditing(null)} className="text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer rounded-lg p-1 hover:bg-[var(--i2-fill)]">
+              <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-white cursor-pointer rounded-lg p-1 hover:bg-white/5">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -197,11 +197,11 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
               <Field label="书名" value={editForm.title} onChange={v => setEditForm({ ...editForm, title: v })} />
               <Field label="作者" value={editForm.author} onChange={v => setEditForm({ ...editForm, author: v })} />
               <div>
-                <label className="qh-label block mb-1.5">分类</label>
+                <label className="block text-[11px] text-slate-400 mb-1">分类</label>
                 <select
                   value={editForm.category}
                   onChange={e => setEditForm({ ...editForm, category: e.target.value as BookCategory })}
-                  className="w-full bg-[var(--i2-surface)] border border-[var(--i2-border)] rounded-xl px-3 py-2 text-xs text-[var(--i2-text)] focus:outline-none focus:border-[var(--i2-brand)]/50 focus:ring-1 focus:ring-[var(--i2-brand)]/25"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/40 focus:ring-1 focus:ring-cyan-400/20"
                 >
                   {CATEGORY_OPTIONS.map(c => (
                     <option key={c.value} value={c.value}>{c.label}</option>
@@ -214,11 +214,11 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
               <Field label="ISBN" value={editForm.isbn} onChange={v => setEditForm({ ...editForm, isbn: v })} />
               <Field label="封面 URL" value={editForm.coverImage} onChange={v => setEditForm({ ...editForm, coverImage: v })} />
               <div>
-                <label className="qh-label block mb-1.5">版权状态</label>
+                <label className="block text-[11px] text-slate-400 mb-1">版权状态</label>
                 <select
                   value={editForm.copyrightStatus || 'public_domain'}
                   onChange={e => setEditForm({ ...editForm, copyrightStatus: e.target.value as any })}
-                  className="w-full bg-[var(--i2-surface)] border border-[var(--i2-border)] rounded-xl px-3 py-2 text-xs text-[var(--i2-text)] focus:outline-none focus:border-[var(--i2-brand)]/50 focus:ring-1 focus:ring-[var(--i2-brand)]/25"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/40 focus:ring-1 focus:ring-cyan-400/20"
                 >
                   <option value="public_domain">公共领域</option>
                   <option value="open_access">开放获取</option>
@@ -227,11 +227,11 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
                 </select>
               </div>
               <div>
-                <label className="qh-label block mb-1.5">资源来源</label>
+                <label className="block text-[11px] text-slate-400 mb-1">资源来源</label>
                 <select
                   value={editForm.source}
                   onChange={e => setEditForm({ ...editForm, source: e.target.value as any })}
-                  className="w-full bg-[var(--i2-surface)] border border-[var(--i2-border)] rounded-xl px-3 py-2 text-xs text-[var(--i2-text)] focus:outline-none focus:border-[var(--i2-brand)]/50 focus:ring-1 focus:ring-[var(--i2-brand)]/25"
+                  className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/40 focus:ring-1 focus:ring-cyan-400/20"
                 >
                   <option value="Project Gutenberg">Project Gutenberg</option>
                   <option value="Internet Archive">Internet Archive</option>
@@ -242,20 +242,20 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
             </div>
 
             <div className="mt-4">
-              <label className="qh-label block mb-1.5">内容简介</label>
+              <label className="block text-[11px] text-slate-400 mb-1">内容简介</label>
               <textarea
                 rows={3}
                 value={editForm.description}
                 onChange={e => setEditForm({ ...editForm, description: e.target.value })}
-                className="w-full bg-[var(--i2-surface)] border border-[var(--i2-border)] rounded-xl px-3 py-2 text-xs text-[var(--i2-text)] focus:outline-none focus:border-[var(--i2-brand)]/50 focus:ring-1 focus:ring-[var(--i2-brand)]/25"
+                className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/40 focus:ring-1 focus:ring-cyan-400/20"
               />
             </div>
 
             <div className="mt-6 flex items-center justify-end space-x-3">
-              <button onClick={() => setEditing(null)} className="px-4 py-2 rounded-xl bg-[var(--i2-surface)] border border-[var(--i2-border)] hover:bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] text-xs font-medium cursor-pointer transition">
+              <button onClick={() => setEditing(null)} className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-slate-200 text-xs font-medium cursor-pointer transition">
                 取消
               </button>
-              <button onClick={saveEdit} className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)] text-[var(--i2-on-brand)] text-xs font-semibold cursor-pointer transition">
+              <button onClick={saveEdit} className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-semibold cursor-pointer transition">
                 <Save className="w-3.5 h-3.5" />
                 <span>保存</span>
               </button>
@@ -270,12 +270,12 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
 function Field({ label, value, onChange }: { label: string; value?: string; onChange: (v: string) => void }) {
   return (
     <div>
-      <label className="qh-label block mb-1.5">{label}</label>
+      <label className="block text-[11px] text-slate-400 mb-1">{label}</label>
       <input
         type="text"
         value={value || ''}
         onChange={e => onChange(e.target.value)}
-        className="w-full bg-[var(--i2-surface)] border border-[var(--i2-border)] rounded-xl px-3 py-2 text-xs text-[var(--i2-text)] focus:outline-none focus:border-[var(--i2-brand)]/50 focus:ring-1 focus:ring-[var(--i2-brand)]/25"
+        className="w-full bg-black/20 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/40 focus:ring-1 focus:ring-cyan-400/20"
       />
     </div>
   );

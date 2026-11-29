@@ -34,7 +34,8 @@ export const AppDock: React.FC<Props> = ({
       }`}
     >
       <div
-        className="i2-glass-nav pointer-events-auto mx-auto grid w-full max-w-[460px] grid-cols-5 items-center rounded-[22px] border px-1.5 py-1 text-[var(--i2-text)]"
+        className="pointer-events-auto mx-auto grid w-full max-w-[460px] grid-cols-5 items-center rounded-[22px] border border-sky-400/22 bg-white/86 dark:bg-[#061020]/84 px-1.5 py-1 shadow-[0_12px_36px_rgba(3,12,28,0.28)] backdrop-blur-2xl"
+        style={{ WebkitBackdropFilter: 'blur(22px)' }}
       >
         {DOCK_ITEMS.map((it) => {
           const Icon = it.icon;
@@ -47,10 +48,10 @@ export const AppDock: React.FC<Props> = ({
               onClick={() => onSelectTab(it.tab)}
               title={text}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex min-h-[48px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
+              className={`flex min-h-[48px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)]'
-                  : 'text-[var(--i2-text-secondary)] active:scale-[0.97]'
+                  ? 'bg-sky-500/12 dark:bg-sky-400/16 text-sky-600 dark:text-cyan-300'
+                  : 'text-slate-600 dark:text-slate-300/80 active:scale-[0.97]'
               }`}
             >
               <Icon
@@ -61,9 +62,6 @@ export const AppDock: React.FC<Props> = ({
               <span className="max-w-full truncate whitespace-nowrap text-[10px] font-medium leading-none">
                 {text}
               </span>
-              {active && (
-                <span aria-hidden="true" className="absolute bottom-1 h-1 w-1 rounded-full bg-[var(--i2-brand)]" />
-              )}
             </button>
           );
         })}

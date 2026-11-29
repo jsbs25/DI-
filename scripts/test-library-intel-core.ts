@@ -254,93 +254,16 @@ skipped += 1;
 console.log('[Boss 环境] 向量 KNN SKIP（设 LIBRARY_TEST_VECTOR=1 且装 sqlite-vec+transformers 后跑）');
 }
 
-/* ===== OCR 全链路（LIBRARY_TEST_OCR=1 触发）：扫描 PDF → needs_ocr → 渲染+识别 → ready 可检索 ===== */
-if (process.env.LIBRARY_TEST_OCR === '1') {
-console.log('[OCR 全链路] 扫描 PDF 入库与识别回填');
-const { renderPdfPages } = await import('../server/libraryIntel/pdfRender.ts');
-const { ocrDocumentPages, terminateOcrWorker } = await import('../server/libraryIntel/ocr.ts');
-const zlib = await import('node:zlib');
-// 1) 先把文本 PDF 渲染成页图，再把页图像素封进只有图片、没有文本层的 PDF（模拟扫描件）
-const srcRendered = await renderPdfPages(buildPdfFixture(), [1]);
-const srcPng = srcRendered.pageImages.get(1)!;
-assert.ok(srcPng && srcPng.length > 0, '页图渲染应产出 PNG');
-const { createCanvas, loadImage } = await import('@napi-rs/canvas');
-const img = await loadImage(srcPng);
-const cnv = createCanvas(img.width, img.height);
-const cx = cnv.getContext('2d');
-cx.drawImage(img, 0, 0);
-const rgba = cx.getImageData(0, 0, img.width, img.height).data;
-const rgb = Buffer.alloc(img.width * img.height * 3);
-for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
-rgb[j] = rgba[i]; rgb[j + 1] = rgba[i + 1]; rgb[j + 2] = rgba[i + 2];
-}
-const imgStream = zlib.deflateSync(rgb);
-const scanObjects: Array<Buffer | string> = [
-'<< /Type /Catalog /Pages 2 0 R >>',
-'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>',
-];
-const contentStream = 'q 612 0 0 792 0 0 cm /Im1 Do Q';
-scanObjects.push(`<< /Length ${contentStream.length} >>\nstream\n${contentStream}\nendstream`);
-scanObjects.push(Buffer.concat([
-Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${imgStream.length} >>\nstream\n`, 'latin1'),
-imgStream,
-Buffer.from('\nendstream', 'latin1'),
-]));
-let scanPdf = Buffer.from('%PDF-1.4\n', 'latin1');
-const scanOffsets: number[] = [];
-scanObjects.forEach((body, i) => {
-scanOffsets.push(scanPdf.length);
-scanPdf = Buffer.concat([scanPdf, Buffer.from(`${i + 1} 0 obj\n`, 'latin1'), typeof body === 'string' ? Buffer.from(body, 'latin1') : body, Buffer.from('\nendobj\n', 'latin1')]);
-});
-const scanXref = scanPdf.length;
-let scanTail = `xref\n0 ${scanObjects.length + 1}\n0000000000 65535 f \n`;
-for (const off of scanOffsets) scanTail += `${String(off).padStart(10, '0')} 00000 n \n`;
-scanTail += `trailer\n<< /Size ${scanObjects.length + 1} /Root 1 0 R >>\nstartxref\n${scanXref}\n%%EOF`;
-scanPdf = Buffer.concat([scanPdf, Buffer.from(scanTail, 'latin1')]);
-// 2) 入库：无文本层 → needs_ocr（不算失败）
-const sr = await ingestDocument(db, {
-userId: USER_A,
-buffer: scanPdf,
-fileName: 'scan-fixture.pdf',
-title: '扫描件测试文档',
-embed: false,
-});
-assert.equal(sr.status, 'needs_ocr', `扫描件应置 needs_ocr，实际 ${sr.status}`);
-assert.deepEqual(sr.needsOcrPages, [1]);
-passed += 1;
-console.log(' ✓ 扫描件入库置 needs_ocr');
-// 3) 渲染空页 + OCR 回填 → ready
-const rendered = await renderPdfPages(scanPdf, sr.needsOcrPages!);
-const ocrRes = await ocrDocumentPages(db, { userId: USER_A, docId: sr.docId, pageImages: rendered.pageImages, languages: ['eng'] });
-assert.ok(ocrRes.chunkCount >= 1, 'OCR 应回填至少 1 个 chunk');
-const { getDocument } = await import('../server/libraryIntel/db.ts');
-assert.equal(getDocument(db, sr.docId)?.status, 'ready', 'OCR 后文档应 ready');
-passed += 1;
-console.log(` ✓ OCR 回填完成：${ocrRes.chunkCount} chunk，状态 ready`);
-// 4) OCR 文本可检索（页定位第 1 页）
-const oHits = await hybridSearch(db, USER_A, 'LibraryIntelligenceKeyword', { limit: 5, docIds: [sr.docId] });
-assert.ok(oHits.length >= 1, 'OCR 文本应可检索');
-assert.equal(oHits[0].citation.page, 1);
-passed += 1;
-console.log(' ✓ OCR 文本检索与页定位通过');
-await terminateOcrWorker(); // 不终止 worker 进程退不出来（tesseract 线程常驻）
-} else {
-skipped += 1;
-console.log('[OCR 全链路] SKIP（设 LIBRARY_TEST_OCR=1 且装 tesseract.js 后跑）');
-}
-
 /* ===== 需 Boss 环境：OCR 真识别（LIBRARY_TEST_OCR_IMAGE=<页图> 触发） ===== */
 const ocrImage = process.env.LIBRARY_TEST_OCR_IMAGE;
 if (ocrImage && fs.existsSync(ocrImage)) {
 console.log('[Boss 环境] OCR 真识别');
-const { recognizeImage, terminateOcrWorker} = await import('../server/libraryIntel/ocr.ts');
+const { recognizeImage} = await import('../server/libraryIntel/ocr.ts');
 const r = await recognizeImage(fs.readFileSync(ocrImage), ['eng', 'chi_sim']);
 assert.ok(r.text.length > 0, 'OCR 应产出文本');
 assert.ok(r.confidence >= 0 && r.confidence <= 1);
 passed += 1;
 console.log(` ✓ OCR 完成：置信度 ${r.confidence.toFixed(2)}`);
-await terminateOcrWorker();
 } else {
 skipped += 1;
 console.log('[Boss 环境] OCR SKIP（设 LIBRARY_TEST_OCR_IMAGE=<扫描页图路径> 且装 tesseract.js 后跑）');

@@ -1,4 +1,4 @@
-import { Util, getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { Util, type PDFDocumentProxy } from 'pdfjs-dist';
 import {
   containsArabic,
   detectArabicVisualReversal,
@@ -165,29 +165,6 @@ export function parseOcrMarkdownToBlocks(ocrText: string, pageNumber: number): E
     }
   });
   return blocks;
-}
-
-/**
- * Vision models without real image access sometimes "succeed" with refusal
- * prose ("No image was provided, please upload the page…"). That text must
- * never be accepted as book content — treat it as an OCR failure so the
- * caller degrades honestly instead of typesetting the refusal as a chapter.
- */
-export function isLikelyOcrRefusal(text: string): boolean {
-  const t = text.trim();
-  if (!t) return true;
-  const patterns = [
-    /no image (or|was|has been) (provided|received|attached|supplied)/i,
-    /no (scanned )?(page|image) (was )?(provided|received)/i,
-    /please (upload|provide|attach).{0,50}(image|page|scan|photo)/i,
-    /i (cannot|can't|can not|am unable to|'m unable to) (see|view|read|process|access).{0,40}(image|page|scan|photo|file)/i,
-    /as an ai (language )?model/i,
-    /没有(提供|收到|附上).{0,16}(图片|图像|页面|扫描)/,
-    /请(上传|提供|附上).{0,24}(图片|图像|扫描|页面|照片)/,
-    /无法(识别|读取|查看|处理).{0,16}(图片|图像|页面)/,
-    /未(收到|提供).{0,12}(图片|图像|页面)/,
-  ];
-  return patterns.some((re) => re.test(t));
 }
 
 /**
@@ -756,7 +733,7 @@ export async function convertPdfDocumentToEbook(
             if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim().length > 12) {
               const blocks = parseOcrMarkdownToBlocks(data.text, pNum);
               const cleanBody = blocks.map((b) => b.text).filter(Boolean).join('\n\n').trim();
-              if (cleanBody && !detectGarbledOrNumericPdfText(cleanBody) && !isLikelyOcrRefusal(cleanBody)) {
+              if (cleanBody && !detectGarbledOrNumericPdfText(cleanBody)) {
                 return { pNum, ok: true as const, cleanBody };
               }
             }
@@ -814,20 +791,12 @@ export async function convertPdfDocumentToEbook(
     message: '正在整理电子书目录并保存到书架…',
   });
 
-  // Coverage counts BOTH clean text-layer pages and OCR-recognized pages.
-  // (Previously only cleanPages counted, so a fully scanned book whose pages
-  // were all OCR'd still scored 0% and its chapters were discarded.)
-  const coveredPages = cleanPages + ocrPages;
-  const coverageRatio = totalPages > 0 ? coveredPages / totalPages : 0;
+  const coverageRatio = totalPages > 0 ? cleanPages / totalPages : 0;
+  // Strict quality gate for external/Arabic PDFs: only convert when text extraction is highly reliable.
   const isFullElectronicCoverage =
-    totalPages > 0 && (totalPages <= 2 ? coveredPages >= 1 : coverageRatio >= 0.9);
+    totalPages > 0 && (totalPages <= 2 ? cleanPages >= 1 : coverageRatio >= 0.9 && scannedOrGarbledPages.length <= Math.ceil(totalPages * 0.1));
 
-  // Always return whatever usable text was extracted (clean or OCR), even when
-  // coverage is partial: garbled/scanned pages were already blanked during
-  // extraction, so partial chapters are safe to read in the unified reader.
-  // Discarding them forced every mixed/scanned PDF back into the old viewer.
-  const extractedChars = Array.from(pageTexts.values()).reduce((acc, t) => acc + t.trim().length, 0);
-  const chapters = extractedChars >= 120
+  const chapters = isFullElectronicCoverage
     ? assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle)
     : [];
 
@@ -938,50 +907,4 @@ function assemblePagesIntoChapters(
     });
   }
   return chapters;
-}
-
-/** Same proxy resolution PdfDocumentViewer uses, so raw external PDFs load through the site proxy. */
-export function resolveProxyPdfUrl(rawUrl: string, title: string): string {
-  if (!rawUrl) return rawUrl;
-  if (rawUrl.startsWith('/api/library/pdf-stream') || rawUrl.startsWith('/api/library/ia-pdf-stream')) return rawUrl;
-  if (rawUrl.startsWith('/api/library/local-pdfs/') || rawUrl.startsWith('/') || rawUrl.startsWith('blob:')) return rawUrl;
-  const params = new URLSearchParams({ url: rawUrl, filename: title.slice(0, 80) });
-  return `/api/library/pdf-stream?${params.toString()}`;
-}
-
-/**
- * Load a PDF from a URL and convert the whole document into electronic chapters
- * (same pipeline PdfDocumentViewer's "convert whole PDF" button uses), so the
- * library can open raw PDFs directly in the unified AppleBookReader.
- */
-export async function convertPdfUrlToEbook(
-  rawUrl: string,
-  bookTitle: string,
-  options?: {
-    maxAutoOcrPages?: number;
-    onProgress?: (p: WholePdfConversionProgress) => void;
-    signal?: AbortSignal;
-  }
-): Promise<WholePdfConversionResult> {
-  if (!GlobalWorkerOptions.workerSrc) {
-    GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
-  }
-  const task = getDocument({
-    url: resolveProxyPdfUrl(rawUrl, bookTitle),
-    withCredentials: false,
-    cMapUrl: '/pdfjs-assets/cmaps/',
-    cMapPacked: true,
-    standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
-    wasmUrl: '/pdfjs-assets/wasm/',
-    iccUrl: '/pdfjs-assets/iccs/',
-    rangeChunkSize: 131072,
-    disableAutoFetch: true,
-    disableStream: false,
-  });
-  const pdf = await task.promise;
-  try {
-    return await convertPdfDocumentToEbook(pdf, bookTitle, options);
-  } finally {
-    try { await task.destroy(); } catch { /* ignore */ }
-  }
 }

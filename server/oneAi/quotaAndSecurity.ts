@@ -317,6 +317,15 @@ export function markIdempotencyFinished(
   });
 }
 
+export function clearIdempotencyInFlight(subjectKey: string, key?: string | null) {
+  if (!key) return;
+  const fullKey = `${subjectKey}:${key}`;
+  const existing = idempotencyStore.get(fullKey);
+  if (existing && existing.inFlight) {
+    idempotencyStore.delete(fullKey);
+  }
+}
+
 export function requireAdminMiddleware(
   resolveSessionUser: (req: Request) => User | undefined,
   req: Request,

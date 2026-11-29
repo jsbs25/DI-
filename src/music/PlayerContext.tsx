@@ -672,8 +672,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     try {
       ms.metadata = new MediaMetadata({
-        title: currentTrack.title || 'ONE Music',
-        artist: currentTrack.artist || 'ONE 独一',
+        title: currentTrack.title || 'EARTH ONE Music',
+        artist: currentTrack.artist || 'EARTH ONE',
         album: currentTrack.album || 'EARTH ONE 音乐空间',
         artwork: [
           { src: artUrl, sizes: '512x512', type: 'image/png' },

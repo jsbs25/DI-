@@ -42,8 +42,7 @@ class TwilioSmsProvider implements SmsProvider {
       const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
         method: 'POST',
         headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-        signal: AbortSignal.timeout(15000)
+        body
       });
       const data: any = await res.json().catch(() => ({}));
       if (!res.ok) return { success: false, provider: this.id, error: data?.message || `Twilio error (${res.status})` };

@@ -333,9 +333,15 @@ export class OneAiRouterEngine {
             maxTokens: params.maxTokens ?? 768,
             stream: params.stream && Boolean(params.onDelta),
             privacyMode: classification.privacyMode,
-            timeoutMs: isInteractiveCompanion ? 12_000 : 35_000,
+            timeoutMs: isInteractiveCompanion
+              ? 12_000
+              : params.stream && Boolean(params.onDelta)
+              ? 22_000
+              : 26_000,
             firstByteTimeoutMs: isInteractiveCompanion
               ? Math.min(5000, Math.max(3500, policy.maxFirstByteTimeoutMs))
+              : params.stream && Boolean(params.onDelta)
+              ? Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0))
               : Math.max(policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : policy.maxFirstByteTimeoutMs),
             signal: params.signal,
           },

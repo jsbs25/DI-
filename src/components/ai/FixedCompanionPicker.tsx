@@ -102,7 +102,7 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
         <span
           className={`relative h-12 w-12 overflow-hidden rounded-full bg-white transition-transform duration-150 group-hover:scale-[1.04] ${
             active
-              ? 'ring-2 ring-sky-500 shadow-[0_4px_12px_rgba(178,58,38,0.25)]'
+              ? 'ring-2 ring-sky-500 shadow-[0_4px_12px_rgba(14,165,233,0.25)]'
               : 'ring-1 ring-black/10'
           }`}
         >

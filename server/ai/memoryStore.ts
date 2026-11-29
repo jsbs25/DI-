@@ -473,13 +473,6 @@ export class AIMemoryDatabase {
    */
   public upsertMemory(input: UpsertMemoryInput): { action: 'inserted' | 'merged' | 'superseded' | 'rejected'; memory?: AIMemoryRecord } {
     const uid = (input.userId || 'guest').trim() || 'guest';
-    // 共享 guest 桶隔离（审查第6批①）：语义记忆开时，身份解析已只认登录会话或
-    // 服务端签名令牌，落到 'guest' 说明无有效身份（新访客首请求未带令牌/令牌领取
-    // 失败）。此类写入若进共享桶会被其他访客召回串话，故直接拒绝；有令牌的匿名
-    // 用户走各自 anon_<id> 空间不受影响。开关关时保持旧行为（回滚演练依据）。
-    if (uid === 'guest' && isSemanticMemoryEnabled()) {
-      return { action: 'rejected' };
-    }
     const summary = input.summary.trim().slice(0, 300);
     const confidence = Math.max(0.1, Math.min(1, input.confidence ?? 0.85));
     const importance = Math.max(1, Math.min(10, Math.round(input.importance ?? 5)));
@@ -608,9 +601,6 @@ export class AIMemoryDatabase {
     options: { limit?: number; includeCorePreferences?: boolean; bumpRecallStats?: boolean; semantic?: boolean } = {}
   ): AIMemoryRecord[] {
     const uid = (userId || 'guest').trim() || 'guest';
-    // 共享 guest 桶隔离（审查第6批①）：语义记忆开时无有效身份不召回共享桶，
-    // 防止历史 guest 记忆被任意无令牌访客读到串话。开关关时保持旧行为。
-    if (uid === 'guest' && isSemanticMemoryEnabled()) return [];
     const limit = Math.max(1, Math.min(20, options.limit ?? 6));
     const includeCore = options.includeCorePreferences !== false;
     const rows = this.db
@@ -704,9 +694,6 @@ export class AIMemoryDatabase {
     options: { status?: MemoryStatus | 'all'; category?: MemoryCategory; limit?: number } = {}
   ): AIMemoryRecord[] {
     const uid = (userId || 'guest').trim() || 'guest';
-    // 共享 guest 桶隔离（审查第6批①）：同 recallMemories，语义记忆开时
-    // 无有效身份不列共享桶。开关关时保持旧行为。
-    if (uid === 'guest' && isSemanticMemoryEnabled()) return [];
     const limit = Math.max(1, Math.min(200, options.limit ?? 100));
     const conditions: string[] = ['user_id = ?'];
     const params: any[] = [uid];

@@ -33,7 +33,7 @@ async function main() {
   let spawnError: Error | undefined;
   const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), EARTH_ONE_DATA_FILE: dataFile, EARTH_ONE_PERSIST_DEBOUNCE_MS: '0', EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'), EARTH_ONE_SKIP_BOOK_HARVEST: 'true', EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01', EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com', NODE_ENV: 'development', DEV_LOGIN_ENABLED: 'true' },
+    env: { ...process.env, PORT: String(port), EARTH_ONE_DATA_FILE: dataFile, EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'), EARTH_ONE_SKIP_BOOK_HARVEST: 'true', NODE_ENV: 'development', DEV_LOGIN_ENABLED: 'true' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   child.on('error', (e: Error) => { spawnError = e; });
@@ -67,12 +67,12 @@ async function main() {
     return new Promise((resolve, reject) => {
       const url = `${wsUrl}?token=${encodeURIComponent(token)}${deviceId ? `&deviceId=${encodeURIComponent(deviceId)}` : ''}`;
       const ws = new WebSocket(url);
-      const t = setTimeout(() => { try { ws.terminate(); } catch {} reject(new Error('ws connect timeout')); }, 30000);
+      const t = setTimeout(() => { try { ws.terminate(); } catch {} reject(new Error('ws connect timeout')); }, 6000);
       ws.on('open', () => { clearTimeout(t); resolve(ws); });
       ws.on('error', (e: Error) => { clearTimeout(t); reject(e); });
     });
   }
-  function wsWait(ws: WebSocket, pred: (d:any)=>boolean, ms=30000): Promise<any> {
+  function wsWait(ws: WebSocket, pred: (d:any)=>boolean, ms=6000): Promise<any> {
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { cleanup(); reject(new Error('ws wait timeout')); }, ms);
       const onMsg = (raw: any) => { try { const d = JSON.parse(String(raw)); if (pred(d)) { cleanup(); resolve(d); } } catch {} };
@@ -94,38 +94,34 @@ async function main() {
     if (!ready) throw new Error(`server not ready:\n${childOutput}`);
     rec('Server boot (isolated data)', 'PASS');
 
-    // 1. Unlock/Login/Logout（系统已切钥匙码模式，/api/auth/register 恒 403；改走 Boss 发码 + unlock，与 test_calls_regression 同口径）
+    // 1. Register/Login/Logout
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2,6)}`;
     let a: any, b: any, c: any;
     try {
-      const bossClaim = await request('/api/auth/boss/claim', 'POST', { account: 'boss.test01@example.com', password: 'BossPassw0rd!123', displayName: 'Boss' });
-      assert.equal(bossClaim.status, 200);
-      const mintRes = await request('/api/boss/keys', 'POST', { duration: '1m', note: 'CommTest', count: 3 }, bossClaim.body.token);
-      assert.equal(mintRes.status, 200);
-      const kList = mintRes.body.keys || [];
-      assert.equal(kList.length, 3);
-      const ra = await request('/api/auth/unlock', 'POST', { code: kList[0].code, displayName: `Alice_${suffix}` });
-      const rb = await request('/api/auth/unlock', 'POST', { code: kList[1].code, displayName: `Bob_${suffix}` });
-      const rc = await request('/api/auth/unlock', 'POST', { code: kList[2].code, displayName: `Carol_${suffix}` });
+      const ra = await request('/api/auth/register', 'POST', { email: `alice_${suffix}@example.test`, password: 'Passw0rd!123', displayName: 'Alice', username: `alice_${suffix}` });
+      const rb = await request('/api/auth/register', 'POST', { email: `bob_${suffix}@example.test`, password: 'Passw0rd!123', displayName: 'Bob', username: `bob_${suffix}` });
+      const rc = await request('/api/auth/register', 'POST', { email: `carol_${suffix}@example.test`, password: 'Passw0rd!123', displayName: 'Carol', username: `carol_${suffix}` });
       assert.equal(ra.status, 200); assert.ok(ra.body.token && ra.body.user?.id);
       assert.equal(rb.status, 200); assert.equal(rc.status, 200);
-      a = { token: ra.body.token, id: ra.body.user.id, user: ra.body.user, code: kList[0].code };
-      b = { token: rb.body.token, id: rb.body.user.id, user: rb.body.user, code: kList[1].code };
-      c = { token: rc.body.token, id: rc.body.user.id, user: rc.body.user, code: kList[2].code };
-      // bad unlock code rejected
-      const bad = await request('/api/auth/unlock', 'POST', { code: 'INVALID-CODE-XXXX' });
+      a = { token: ra.body.token, id: ra.body.user.id, user: ra.body.user, email: `alice_${suffix}@example.test` };
+      b = { token: rb.body.token, id: rb.body.user.id, user: rb.body.user, email: `bob_${suffix}@example.test` };
+      c = { token: rc.body.token, id: rc.body.user.id, user: rc.body.user };
+      // login
+      const la = await request('/api/auth/login', 'POST', { identifier: a.email, password: 'Passw0rd!123' });
+      assert.equal(la.status, 200); assert.ok(la.body.token); a.token = la.body.token;
+      // bad login
+      const bad = await request('/api/auth/login', 'POST', { identifier: a.email, password: 'wrongpass' });
       assert.ok(bad.status === 401 || bad.status === 429);
       // logout
       const lo = await request('/api/auth/logout', 'POST', {}, a.token);
       assert.equal(lo.status, 200);
       const meAfter = await request('/api/auth/me', 'GET', undefined, a.token);
       assert.equal(meAfter.body.user, null);
-      // re-unlock (login) for rest
-      const la2 = await request('/api/auth/unlock', 'POST', { code: a.code });
-      assert.equal(la2.status, 200); assert.ok(la2.body.token);
+      // re-login for rest
+      const la2 = await request('/api/auth/login', 'POST', { identifier: a.email, password: 'Passw0rd!123' });
       a.token = la2.body.token;
-      rec('Auth: unlock, bad code rejected, logout, re-unlock', 'PASS');
-    } catch (e:any) { rec('Auth: unlock, bad code rejected, logout, re-unlock', 'FAIL', e.message); throw e; }
+      rec('Auth: register, login, bad login rejected, logout', 'PASS');
+    } catch (e:any) { rec('Auth: register, login, bad login rejected, logout', 'FAIL', e.message); throw e; }
 
     // 2. EARTH ID assignment and search
     try {

@@ -68,6 +68,8 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // + 已配写权限 token），代码层不存在 merge/推 main 路径。env=0 可单独关
   // 工具（不影响 agentDeveloper 路由的 ONE_AGENT_DEVELOPER_GITHUB_WRITE）。
   ONE_GITHUB_WRITE: true,
+  // ONE LIBRARY INTELLIGENCE 图书馆智能默认开；env ONE_LIBRARY_INTEL=0 可关回滚。
+  ONE_LIBRARY_INTEL: true,
   // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次，Boss「全部提交上去/都开了」）：
   // 语言智能新系统默认开；env ONE_LANGUAGE_INTEL=0 关回滚（关时 languageIntel 不挂载路由）。
   ONE_LANGUAGE_INTEL: true,

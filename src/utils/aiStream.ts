@@ -153,6 +153,7 @@ export async function readAIStream(
   const processLine = (line: string) => {
     if (!line.trim()) return;
     const chunk = JSON.parse(line);
+    if (chunk.ping) return;
     if (chunk.error) {
       const raw = String(chunk.error);
       throw makeAiError(/[一-鿿]/.test(raw) ? raw : '回复中断了，再试一次。', undefined, true);
@@ -188,13 +189,31 @@ export async function readAIStream(
     }
   };
 
-  while (true) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-    for (const line of lines) processLine(line);
-    if (done) break;
+  // 服务端每 3.5s 发 ping 心跳；若连续 35s 彻底收不到任何字节，说明连接假死，主动取消读取交由调用方重试
+  const READ_IDLE_TIMEOUT_MS = 35_000;
+  try {
+    while (true) {
+      let idleTimer: ReturnType<typeof setTimeout> | null = null;
+      const readRes = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) => {
+          idleTimer = setTimeout(() => {
+            void reader.cancel().catch(() => {});
+            reject(makeAiError('网络响应超时，正在自动重试…', undefined, true));
+          }, READ_IDLE_TIMEOUT_MS);
+        }),
+      ]).finally(() => {
+        if (idleTimer) clearTimeout(idleTimer);
+      });
+      const { value, done } = readRes;
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) processLine(line);
+      if (done) break;
+    }
+  } finally {
+    reader.releaseLock();
   }
   if (buffer.trim()) processLine(buffer);
   if (!completed) throw makeAiError('回复中断了，正在自动重试…', undefined, true);

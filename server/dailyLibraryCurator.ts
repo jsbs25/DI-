@@ -381,17 +381,6 @@ export function buildIaPdfStreamUrl(identifier: string, file?: string, title?: s
 
 // Cache resolved Archive.org PDF filenames in memory so repeat stream calls respond immediately
 const resolvedIaPdfFileCache = new Map<string, string>();
-const RESOLVED_IA_PDF_CACHE_MAX = 1000;
-const COVER_LOOKUP_CACHE_MAX = 1000;
-// 审查第 5 批④：缓存条数上限（超限淘汰最旧条目，Map 按插入序）
-function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
-  if (!map.has(key) && map.size >= maxEntries) {
-    const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
-  }
-  map.set(key, value);
-}
-
 
 function selectBestPdfFilename(files: any[]): string | null {
   const allPdfs = files.filter((f) => isFormalArchivePdfFile(f));
@@ -439,13 +428,13 @@ export async function resolveBestArchivePdfFile(identifier: string): Promise<str
       });
       if (res.status === 429 || res.status >= 500) continue;
       if (!res.ok) {
-        setBoundedCache(resolvedIaPdfFileCache, id, '', RESOLVED_IA_PDF_CACHE_MAX);
+        resolvedIaPdfFileCache.set(id, '');
         return null;
       }
       const data: any = await res.json();
       const files: any[] = Array.isArray(data?.result) ? data.result : [];
       const best = selectBestPdfFilename(files);
-      setBoundedCache(resolvedIaPdfFileCache, id, best || '', RESOLVED_IA_PDF_CACHE_MAX);
+      resolvedIaPdfFileCache.set(id, best || '');
       return best;
     } catch {
       // retry transient timeout/network error
@@ -1125,13 +1114,13 @@ export async function resolveRealBookCoverUrl(title: string, author?: string): P
     if (cleanAuthor && /[a-zA-Z]{3,}/.test(cleanAuthor)) {
       const hitWithAuthor = await tryInternetArchive(`title:(${qt}) AND creator:(${cleanAuthor}) AND mediatype:(texts)`);
       if (hitWithAuthor) {
-        setBoundedCache(coverLookupCache, cacheKey, hitWithAuthor, COVER_LOOKUP_CACHE_MAX);
+        coverLookupCache.set(cacheKey, hitWithAuthor);
         return hitWithAuthor;
       }
     }
     const hitTitleField = await tryInternetArchive(`title:(${qt}) AND mediatype:(texts)`);
     if (hitTitleField) {
-      setBoundedCache(coverLookupCache, cacheKey, hitTitleField, COVER_LOOKUP_CACHE_MAX);
+      coverLookupCache.set(cacheKey, hitTitleField);
       return hitTitleField;
     }
   }
@@ -1149,12 +1138,12 @@ export async function resolveRealBookCoverUrl(title: string, author?: string): P
         for (const d of docs) {
           if (d?.cover_i) {
             const url = `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg?default=false`;
-            setBoundedCache(coverLookupCache, cacheKey, url, COVER_LOOKUP_CACHE_MAX);
+            coverLookupCache.set(cacheKey, url);
             return url;
           }
           if (Array.isArray(d?.ia) && d.ia[0]) {
             const url = `https://archive.org/services/img/${encodeURIComponent(String(d.ia[0]))}`;
-            setBoundedCache(coverLookupCache, cacheKey, url, COVER_LOOKUP_CACHE_MAX);
+            coverLookupCache.set(cacheKey, url);
             return url;
           }
         }
@@ -1162,7 +1151,7 @@ export async function resolveRealBookCoverUrl(title: string, author?: string): P
     } catch {}
   }
 
-  setBoundedCache(coverLookupCache, cacheKey, '', COVER_LOOKUP_CACHE_MAX);
+  coverLookupCache.set(cacheKey, '');
   return '';
 }
 

@@ -107,24 +107,24 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
     return null;
   }
 
-  // Clear-glass floating surfaces (Bright Clear Glass × Quiet Heritage)
+  // Glassmorphic floating surfaces over the 3D courtyard canvas
   const glassBarCls = isDay
-    ? 'i2-glass-nav text-[var(--i2-text)]'
-    : 'i2-glass-strong text-[var(--i2-text)]';
+    ? 'border-white/22 bg-[#0d1824]/52 backdrop-blur-md text-[#f7f4ee] shadow-[0_12px_34px_rgba(6,12,20,0.28)]'
+    : 'border-white/16 bg-[#0a1019]/62 backdrop-blur-md text-[#f4f0e8] shadow-[0_16px_42px_rgba(2,6,12,0.52)]';
 
   const glassSheetCls = isDay
-    ? 'i2-glass-strong text-[var(--i2-text)]'
-    : 'i2-glass-strong text-[var(--i2-text)]';
+    ? 'border-white/22 bg-[#0d1824]/68 backdrop-blur-xl text-[#f7f4ee] shadow-[0_18px_46px_rgba(6,12,20,0.34)]'
+    : 'border-white/16 bg-[#0a1019]/76 backdrop-blur-xl text-[#f4f0e8] shadow-[0_20px_50px_rgba(2,6,12,0.58)]';
 
-  const iconBtnCls = 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]';
+  const iconBtnCls = 'text-white/80 hover:bg-white/[0.12] hover:text-white';
 
-  const primaryBtnCls = 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)]';
+  const primaryBtnCls = 'bg-[#f0dec0] text-[#111c26] hover:bg-white';
 
-  const secondaryBtnCls = 'border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] hover:bg-[var(--i2-fill)]';
+  const secondaryBtnCls = 'border border-white/16 bg-white/[0.08] text-[#f4f1ea] hover:bg-white/[0.16]';
 
-  const liveActiveCls = 'bg-[var(--i2-success)] text-[var(--i2-on-brand)] hover:opacity-90';
+  const liveActiveCls = 'bg-[#2a7d61] text-[#f7f4ec] hover:bg-[#226850]';
 
-  const dividerCls = 'border-[var(--i2-separator)]';
+  const dividerCls = 'border-white/[0.12]';
 
   const hasResponseContent = Boolean(
     snap.liveVoiceActive ||
@@ -435,7 +435,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={placeholderText}
-          className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:outline-none"
+          className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-[#f7f4ec] placeholder:text-white/60 focus:outline-none"
         />
 
         <input

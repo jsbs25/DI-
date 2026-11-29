@@ -1,6 +1,7 @@
 import type { User } from '../src/types/index.ts';
 import { normalizePrivacySettings, type PrivacySettings } from './privacyPolicy.ts';
-import { bossAccountId, bossEmail, legacyBossUserId, scrubBossSecretText } from './bossIdentity.ts';
+
+const BOSS_SECRET_TOKEN = '3218884729';
 
 export type PublicUser = Omit<
   User,
@@ -17,27 +18,31 @@ export type PublicUser = Omit<
  * Scrub any accidental appearance of Boss's private login number from public text fields.
  */
 export function sanitizePublicIdentityText(value: string | undefined | null, fallback = ''): string {
-  return scrubBossSecretText(value, fallback);
+  const s = String(value || '').trim();
+  if (!s) return fallback;
+  if (s.includes(BOSS_SECRET_TOKEN)) {
+    const cleaned = s
+      .replace(/3218884729@qq\.com/gi, '')
+      .replace(/3218884729/g, '')
+      .replace(/^[·\-\s|]+|[·\-\s|]+$/g, '')
+      .trim();
+    return cleaned || fallback;
+  }
+  return s;
 }
 
 export function isBossLikeUser(user: Partial<User> | undefined | null): boolean {
   if (!user) return false;
   if (user.isBoss === true || user.role === 'boss') return true;
-  if (user.id === 'user_boss_00001') return true;
-  const legacyId = legacyBossUserId();
-  if (legacyId && user.id === legacyId) return true;
-  const accountId = bossAccountId();
-  const email = bossEmail();
-  const userEmail = String(user.email || '').toLowerCase();
-  const userName = String(user.username || '').toLowerCase();
-  if (email && userEmail.includes(email)) return true;
-  if (accountId && (userEmail.includes(accountId.toLowerCase()) || userName.includes(accountId.toLowerCase()))) return true;
+  if (user.id === 'user_boss_00001' || user.id === 'user_boss_3218884729') return true;
+  if (String(user.email || '').toLowerCase().includes(BOSS_SECRET_TOKEN)) return true;
+  if (String(user.username || '').toLowerCase().includes(BOSS_SECRET_TOKEN)) return true;
   return false;
 }
 
 /**
  * Return only fields intended for public directory/search surfaces.
- * Enforces strict Boss privacy (never exposes the Boss login identifier or metadata to other accounts)
+ * Enforces strict Boss privacy (never exposes 3218884729 or Boss login metadata to other accounts)
  * and privacy defaults for unauthenticated/viewer-less contexts.
  */
 export function toPublicUser(user: User, opts?: { privacy?: Partial<PrivacySettings> | null }): PublicUser {

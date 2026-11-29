@@ -71,14 +71,23 @@ export function signVpsRequest(secret: string, body: string, tsSeconds?: number)
 
 async function vpsFetch(
   pathName: string,
-  init: { method: 'GET' | 'POST'; body?: unknown },
+  init: { method: 'GET' | 'POST'; body?: unknown; signal?: AbortSignal },
   timeoutMs: number,
 ): Promise<{ status: number; json: any }> {
   const cfg = remoteContainerConfig();
   const bodyText = init.method === 'POST' ? JSON.stringify(init.body ?? {}) : '';
   const { timestamp, signature } = signVpsRequest(cfg.secret, bodyText);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort();
+    else init.signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
     const res = await fetch(`${cfg.url}${pathName}`, {
       method: init.method,
@@ -92,8 +101,14 @@ async function vpsFetch(
     });
     const json = await res.json().catch(() => ({}));
     return { status: res.status, json };
+  } catch (err) {
+    if (timedOut) {
+      throw new Error(`目标网页或 VPS 响应超时（>${Math.round(timeoutMs / 1000)} 秒）`);
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
+    if (init.signal) init.signal.removeEventListener('abort', onParentAbort);
   }
 }
 
@@ -326,12 +341,18 @@ export async function remoteBrowserAct(
   userId: string,
   url: string,
   actions: RemoteBrowserAction[],
-  timeoutMs = 60_000,
+  timeoutMs = 35_000,
+  signal?: AbortSignal,
 ): Promise<RemoteBrowserActResult> {
   const cfg = remoteContainerConfig();
   if (!cfg.configured) return { ok: false, reason: 'VPS 容器服务未配置，真浏览器操作不可用。' };
+  const clampedTimeout = Math.min(Math.max(Math.floor(Number(timeoutMs) || 35_000), 10_000), 90_000);
   try {
-    const { status, json } = await vpsFetch('/browser/act', { method: 'POST', body: { userId, url, actions, timeoutMs } }, timeoutMs + 20_000);
+    const { status, json } = await vpsFetch(
+      '/browser/act',
+      { method: 'POST', body: { userId, url, actions, timeoutMs: clampedTimeout }, signal },
+      clampedTimeout + 12_000,
+    );
     if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），真浏览器操作不可用。' };
     if (status !== 200 || !json?.ok) {
       const reason = typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器操作失败（HTTP ${status}）。`;
@@ -349,7 +370,9 @@ export async function remoteBrowserAct(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    const reason = `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器操作不可用。`;
+    const reason = /超时/.test(msg)
+      ? `真浏览器打开网页超时（${msg}），请稍后重试或换个网页。`
+      : `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器操作不可用。`;
     recordBrowserOutcome(false, reason);
     return { ok: false, reason };
   }

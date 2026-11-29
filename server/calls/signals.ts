@@ -57,35 +57,3 @@ export function listCallSignalsForUser(
 export function clearCallSignals(callId: string) {
   signalsByCall.delete(callId);
 }
-
-// 审查第 5 批⑤：signalsByCall 的 key 只增不删（通话异常结束未走 clear 时残留）。
-// 周期清扫：最后一条信令超过 2 小时的通话直接丢弃；总量超 500 个通话时按最旧淘汰。
-const SIGNAL_RETENTION_MS = 2 * 60 * 60 * 1000;
-const MAX_TRACKED_CALLS = 500;
-export function sweepCallSignals(now = Date.now()): number {
-  let removed = 0;
-  for (const [callId, list] of signalsByCall) {
-    const lastAt = list.length ? Date.parse(list[list.length - 1].at) : 0;
-    if (!lastAt || now - lastAt > SIGNAL_RETENTION_MS) {
-      signalsByCall.delete(callId);
-      removed += 1;
-    }
-  }
-  if (signalsByCall.size > MAX_TRACKED_CALLS) {
-    const sorted = [...signalsByCall.entries()].sort((a, b) => {
-      const at = a[1].length ? Date.parse(a[1][a[1].length - 1].at) : 0;
-      const bt = b[1].length ? Date.parse(b[1][b[1].length - 1].at) : 0;
-      return at - bt;
-    });
-    for (const [callId] of sorted.slice(0, signalsByCall.size - MAX_TRACKED_CALLS)) {
-      signalsByCall.delete(callId);
-      removed += 1;
-    }
-  }
-  return removed;
-}
-
-const signalSweepTimer = setInterval(() => {
-  try { sweepCallSignals(); } catch {}
-}, 10 * 60 * 1000);
-signalSweepTimer.unref?.();

@@ -10,7 +10,6 @@
 import type express from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { gzip } from 'node:zlib';
 import {
   decodeHtmlBuffer,
   escapeHtml,
@@ -18,8 +17,8 @@ import {
   readResponseBufferWithLimit,
   safePublicFetch,
 } from './urlSafety.ts';
-import { fetchAndExtract, extractFromHtml, type ExtractedPage } from './webFetcher.ts';
-import { recordBrowserOutcome, preferredUaFor, preferredModeFor } from './browserCompat.ts';
+import { fetchAndExtract } from './webFetcher.ts';
+import { recordBrowserOutcome, preferredUaFor } from './browserCompat.ts';
 import { detectHeadless, headlessRenderSnapshot } from './agentBrowser/headless.ts';
 
 // ---------------------------------------------------------------------------
@@ -369,91 +368,6 @@ export function classifyProxyFailure(input: {
  * 当网站被反爬/WAF拦截，或用户主动点选「纯净阅读」时，
  * 服务端自动提取标题、配图、清晰排版正文和可点击链接，直接渲染成杂志级可交互页面！
  */
-interface ReaderExtractResult {
-  title: string;
-  author: string;
-  content: string;
-  images: string[];
-  links: Array<{ label: string; url: string }>;
-}
-
-/** 把内置提取器的结果整理成阅读页素材；正文太短视为提取失败返回 null */
-function readerExtractFromPage(extracted: ExtractedPage | null | undefined): ReaderExtractResult | null {
-  if (
-    !extracted ||
-    !extracted.content ||
-    /^No extractable text/i.test(extracted.content.trim()) ||
-    extracted.content.replace(/\s+/g, ' ').trim().length < 80
-  ) {
-    return null;
-  }
-  return {
-    title: extracted.title || '',
-    author: extracted.author || '',
-    content: extracted.content,
-    images: (extracted.images || []).slice(0, 8),
-    links: (extracted.links || []).slice(0, 18).map((u) => {
-      try {
-        const parsed = new URL(u);
-        return { label: decodeURIComponent(parsed.pathname.replace(/\/+$/, '') || parsed.hostname), url: u };
-      } catch {
-        return { label: u, url: u };
-      }
-    }),
-  };
-}
-
-/** 公共只读 Reader 镜像兜底（严格经 safePublicFetch + 文本转义） */
-async function readerExtractViaJina(targetUrl: string, budgetMs?: number): Promise<ReaderExtractResult | null> {
-  try {
-    const readerMirrorUrl = `https://r.jina.ai/${targetUrl}`;
-    const { response: rResp } = await safePublicFetch(readerMirrorUrl, {
-      // 受调用方总预算约束：预算快耗尽时不再给 Reader 镜像留满 11 秒
-      timeoutMs: Math.max(3_000, Math.min(11_000, budgetMs ?? 11_000)),
-      maxRedirects: 4,
-      headers: {
-        'User-Agent': DESKTOP_CHROME_UA,
-        Accept: 'text/plain, text/markdown;q=0.9, */*;q=0.5',
-        'X-Return-Format': 'markdown',
-      },
-    });
-    if (!rResp.ok) {
-      try { await rResp.body?.cancel(); } catch {}
-      return null;
-    }
-    const buf = await readResponseBufferWithLimit(rResp, 1024 * 1024, 12_000);
-    const md = buf.toString('utf8').trim();
-    if (md.length < 80 || looksLikeChallengePage(md)) return null;
-    const titleMatch = md.match(/^Title:\s*(.+)$/m);
-    const title = titleMatch ? titleMatch[1].trim() : '';
-    const bodyIdx = md.indexOf('Markdown Content:');
-    const rawBody = bodyIdx >= 0 ? md.slice(bodyIdx + 'Markdown Content:'.length).trim() : md;
-    // 提取 Markdown 链接与图片
-    const imgMatches = [...rawBody.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1]);
-    const images = Array.from(new Set(imgMatches)).slice(0, 6);
-    const links: Array<{ label: string; url: string }> = [];
-    const linkMatches = [...rawBody.matchAll(/(?<!!)\[([^\]]{2,80})\]\((https?:\/\/[^)\s]+)\)/g)];
-    const seen = new Set<string>();
-    for (const m of linkMatches) {
-      if (!seen.has(m[2])) {
-        seen.add(m[2]);
-        links.push({ label: m[1].trim(), url: m[2] });
-      }
-      if (links.length >= 20) break;
-    }
-    const content = rawBody
-      .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
-      .replace(/^#+\s*/gm, '## ')
-      .replace(/\n{3,}/g, '\n\n')
-      .slice(0, 28000);
-    if (content.replace(/\s+/g, ' ').trim().length < 80) return null;
-    return { title, author: '', content, images, links };
-  } catch {
-    return null;
-  }
-}
-
 async function tryBuildInteractiveReaderHtml(
   targetUrl: string,
   proxyPath: string,
@@ -461,26 +375,85 @@ async function tryBuildInteractiveReaderHtml(
   uaMode: BrowserUaMode,
   autoTriggeredReason?: string,
   budgetMs?: number,
-  prefetchedHtml?: string,
 ): Promise<string | null> {
-  // 小浏览器加速（2026-11-29）：三路并行竞速，先到先得，不再串行等一家失败才试下一家。
-  // 0) 调用方已抓到的 HTML 本地提取（零网络，最快）；1) 内置提取器；2) Reader 镜像。
-  let got: ReaderExtractResult | null = null;
-  if (prefetchedHtml) {
+  let title = '';
+  let author = '';
+  let content = '';
+  let images: string[] = [];
+  let links: Array<{ label: string; url: string }> = [];
+
+  // 1) 首选内置高速提取器
+  try {
+    const extracted = await fetchAndExtract(targetUrl);
+    if (
+      extracted &&
+      extracted.content &&
+      !/^No extractable text/i.test(extracted.content.trim()) &&
+      extracted.content.replace(/\s+/g, ' ').trim().length >= 80
+    ) {
+      title = extracted.title || '';
+      author = extracted.author || '';
+      content = extracted.content;
+      images = (extracted.images || []).slice(0, 8);
+      links = (extracted.links || []).slice(0, 18).map((u) => {
+        try {
+          const parsed = new URL(u);
+          return { label: decodeURIComponent(parsed.pathname.replace(/\/+$/, '') || parsed.hostname), url: u };
+        } catch {
+          return { label: u, url: u };
+        }
+      });
+    }
+  } catch {}
+
+  // 2) 若目标站开启了强 JS 渲染或 Cloudflare 盾导致直接提取为空，调用公共只读 Reader 镜像兜底（严格经 safePublicFetch + 文本转义）
+  if (content.replace(/\s+/g, ' ').trim().length < 80) {
     try {
-      got = readerExtractFromPage(extractFromHtml(prefetchedHtml, targetUrl));
+      const readerMirrorUrl = `https://r.jina.ai/${targetUrl}`;
+      const { response: rResp } = await safePublicFetch(readerMirrorUrl, {
+        // 受调用方总预算约束：预算快耗尽时不再给 Reader 镜像留满 11 秒
+        timeoutMs: Math.max(3_000, Math.min(11_000, budgetMs ?? 11_000)),
+        maxRedirects: 4,
+        headers: {
+          'User-Agent': DESKTOP_CHROME_UA,
+          Accept: 'text/plain, text/markdown;q=0.9, */*;q=0.5',
+          'X-Return-Format': 'markdown',
+        },
+      });
+      if (rResp.ok) {
+        const buf = await readResponseBufferWithLimit(rResp, 1024 * 1024, 12_000);
+        const md = buf.toString('utf8').trim();
+        if (md.length >= 80 && !looksLikeChallengePage(md)) {
+          const titleMatch = md.match(/^Title:\s*(.+)$/m);
+          if (titleMatch && !title) title = titleMatch[1].trim();
+          const bodyIdx = md.indexOf('Markdown Content:');
+          const rawBody = bodyIdx >= 0 ? md.slice(bodyIdx + 'Markdown Content:'.length).trim() : md;
+          // 提取 Markdown 链接与图片
+          const imgMatches = [...rawBody.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1]);
+          if (imgMatches.length > 0 && images.length === 0) {
+            images = Array.from(new Set(imgMatches)).slice(0, 6);
+          }
+          const linkMatches = [...rawBody.matchAll(/(?<!!)\[([^\]]{2,80})\]\((https?:\/\/[^)\s]+)\)/g)];
+          if (linkMatches.length > 0 && links.length === 0) {
+            const seen = new Set<string>();
+            for (const m of linkMatches) {
+              if (!seen.has(m[2])) {
+                seen.add(m[2]);
+                links.push({ label: m[1].trim(), url: m[2] });
+              }
+              if (links.length >= 20) break;
+            }
+          }
+          content = rawBody
+            .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+            .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+            .replace(/^#+\s*/gm, '## ')
+            .replace(/\n{3,}/g, '\n\n')
+            .slice(0, 28000);
+        }
+      }
     } catch {}
   }
-  if (!got) {
-    got = await firstNonNull([
-      fetchAndExtract(targetUrl)
-        .then((p) => readerExtractFromPage(p))
-        .catch(() => null),
-      readerExtractViaJina(targetUrl, budgetMs),
-    ]);
-  }
-  if (!got) return null;
-  const { title, author, content, images, links } = got;
 
   if (content.replace(/\s+/g, ' ').trim().length < 40) {
     return null;
@@ -1794,69 +1767,6 @@ function cacheGet(key: string) {
   return hit;
 }
 
-/**
- * stale-while-revalidate 读取（小浏览器加速 2026-11-29）：
- * 条目已过期但还在宽限期内时仍返回旧条目（不删除），调用方先发旧的、后台刷新，
- * 重复打开页面时子资源不再逐个等网络。仅用于静态资源，正文页不走 SWR 保新鲜。
- */
-const PROXY_SWR_GRACE_MS = 30 * 60 * 1000;
-function cacheGetStale(key: string) {
-  const hit = proxyPageCache.get(key);
-  if (!hit) return undefined;
-  if (hit.expiresAt > Date.now()) return hit;
-  if (hit.expiresAt + PROXY_SWR_GRACE_MS <= Date.now()) {
-    proxyCacheBytes -= cacheEntryBytes(hit.body);
-    proxyPageCache.delete(key);
-    return undefined;
-  }
-  return hit;
-}
-
-const swrRefreshing = new Set<string>();
-/** 后台刷新一个静态资源缓存条目（失败静默保留旧条目；响应带 Set-Cookie 时不缓存） */
-function refreshAssetInBackground(cacheKey: string, target: string, uaMode: BrowserUaMode): void {
-  if (swrRefreshing.has(cacheKey)) return;
-  swrRefreshing.add(cacheKey);
-  void (async () => {
-    try {
-      const parsed = new URL(target);
-      const headers = buildBrowserHeaders(parsed, uaMode, true, '', '');
-      const { response, finalUrl } = await safePublicFetch(target, {
-        timeoutMs: 14_000,
-        maxRedirects: 8,
-        method: 'GET',
-        headers,
-      });
-      if (response.status !== 200) {
-        try { await response.body?.cancel(); } catch {}
-        return;
-      }
-      const setCookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
-      if (setCookies.length > 0) {
-        try { await response.body?.cancel(); } catch {}
-        return;
-      }
-      const ctype = response.headers.get('content-type') || '';
-      if (ctype.includes('text/html') || ctype.includes('application/xhtml')) {
-        try { await response.body?.cancel(); } catch {}
-        return;
-      }
-      const buf = await readResponseBufferWithLimit(response, PROXY_MAX_ASSET_BYTES);
-      if (ctype.includes('text/css')) {
-        const css = decodeHtmlBuffer(buf, ctype);
-        // body 存原始 CSS 即可：命中时 handler 会用 rawCss 按当前 token 重新改写
-        cacheSet(cacheKey, css, 'text/css; charset=utf-8', { rawCss: css, finalUrl, uaMode }, assetCacheTtl(response.headers.get('cache-control') || ''));
-      } else {
-        cacheSet(cacheKey, buf, guessContentType(finalUrl, ctype), undefined, assetCacheTtl(response.headers.get('cache-control') || ''));
-      }
-    } catch {
-      // 后台刷新失败：保留旧条目，下次请求再试
-    } finally {
-      swrRefreshing.delete(cacheKey);
-    }
-  })();
-}
-
 function cacheSet(
   key: string,
   body: Buffer | string,
@@ -1886,70 +1796,6 @@ function cacheSet(
 
 function assetCacheTtl(upstreamCacheControl: string): number {
   return /immutable/i.test(upstreamCacheControl) ? PROXY_CACHE_TTL_IMMUTABLE_MS : PROXY_CACHE_TTL_ASSET_MS;
-}
-
-// ---------------------------------------------------------------------------
-// 小浏览器加速（2026-11-29）：gzip 压缩 + 并行竞速助手
-// 新闻站 HTML 普遍 250–320KB，旧实现未压缩直发手机；gzip 后约 1/5 体积。
-// ---------------------------------------------------------------------------
-
-/** 发送文本响应：客户端支持 gzip 且体积 >1KB 时异步压缩（不阻塞事件循环） */
-function sendTextMaybeGzip(
-  req: express.Request,
-  res: express.Response,
-  body: string,
-  contentType: string,
-): void {
-  const acceptEnc = String(req.headers['accept-encoding'] || '');
-  if (!acceptEnc.includes('gzip') || Buffer.byteLength(body, 'utf8') <= 1024) {
-    res.setHeader('Content-Type', contentType);
-    res.send(body);
-    return;
-  }
-  gzip(Buffer.from(body, 'utf8'), (err, compressed) => {
-    if (res.writableEnded) return;
-    if (err || !compressed) {
-      res.setHeader('Content-Type', contentType);
-      res.send(body);
-      return;
-    }
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Encoding', 'gzip');
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.setHeader('Content-Length', String(compressed.length));
-    res.send(compressed);
-  });
-}
-
-/** 多个 Promise 竞速：第一个产出非 null 结果的胜出；全部 null 时返回 null */
-function firstNonNull<T>(promises: Array<Promise<T | null>>): Promise<T | null> {
-  return new Promise((resolve) => {
-    let pending = promises.length;
-    if (pending === 0) {
-      resolve(null);
-      return;
-    }
-    let settled = false;
-    for (const p of promises) {
-      p.then(
-        (v) => {
-          if (settled) return;
-          if (v !== null && v !== undefined) {
-            settled = true;
-            resolve(v);
-            return;
-          }
-          pending -= 1;
-          if (pending === 0) resolve(null);
-        },
-        () => {
-          if (settled) return;
-          pending -= 1;
-          if (pending === 0) resolve(null);
-        },
-      );
-    }
-  });
 }
 
 function guessContentType(url: string, upstreamType: string): string {
@@ -2007,10 +1853,27 @@ async function tryHeadlessSnapshotPage(target: string, proxyPath: string, token:
 export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
   return async (req: express.Request, res: express.Response) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const reqOrigin = String(req.headers.origin || '').trim();
+    if (reqOrigin) {
+      const host = String(req.headers.host || '').trim();
+      const configuredOrigins = String(process.env.CORS_ORIGIN || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => Boolean(s) && s !== '*');
+      let isSameOrigin = false;
+      try {
+        isSameOrigin = Boolean(host) && new URL(reqOrigin).host === host;
+      } catch {
+        isSameOrigin = false;
+      }
+      if (isSameOrigin || configuredOrigins.includes(reqOrigin)) {
+        res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+        res.setHeader('Vary', 'Origin');
+      }
+    }
     if ((req.method || '').toUpperCase() === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       return res.status(204).send('');
     }
     let user = deps.resolveUser(req);
@@ -2059,8 +1922,6 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
 
     // 显式要求「极速阅读模式」时直接返回杂志级交互阅读页
     if (method === 'GET' && requestedMode === 'reader') {
-      // 加速：主抓取刚缓存过原始 HTML 时直接本地提取，不再走网络（前端慢页自动切阅读模式时最常见）
-      const cachedForReader = cacheGet(`${uaMode}|${target}`);
       const readerHtml = await tryBuildInteractiveReaderHtml(
         target,
         deps.proxyPath,
@@ -2068,14 +1929,11 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         uaMode,
         '当前为纯净阅读视图，屏蔽广告与弹窗干扰',
         20_000,
-        cachedForReader?.rawHtml,
       );
       if (readerHtml) {
-        recordBrowserOutcome(parsedTarget.hostname, uaMode, 'reader', { ok: true });
         res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
         res.setHeader('Cache-Control', 'private, max-age=60');
-        res.status(200);
-        return sendTextMaybeGzip(req, res, readerHtml, 'text/html; charset=utf-8');
+        return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
       }
     }
 
@@ -2083,31 +1941,18 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     const cacheKey = `${uaMode}|${target}`;
 
     if (method === 'GET' && !cookieHeader && !rangeHeader) {
-      // 用 cacheGetStale 取条目（过期不删），再按新鲜度分流：新鲜直接发；过期静态资源走 SWR
-      const cachedEntry = cacheGetStale(cacheKey);
-      const cachedFresh = cachedEntry && cachedEntry.expiresAt > Date.now() ? cachedEntry : undefined;
-      if (cachedFresh) {
+      const cached = cacheGet(cacheKey);
+      if (cached) {
         res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
         res.setHeader('Cache-Control', 'private, max-age=90');
-        if (cachedFresh.rawHtml && cachedFresh.finalUrl) {
-          return sendTextMaybeGzip(req, res, rewriteProxiedHtml(cachedFresh.rawHtml, cachedFresh.finalUrl, deps.proxyPath, proxyToken, uaMode), cachedFresh.contentType);
+        res.setHeader('Content-Type', cached.contentType);
+        if (cached.rawHtml && cached.finalUrl) {
+          return res.send(rewriteProxiedHtml(cached.rawHtml, cached.finalUrl, deps.proxyPath, proxyToken, uaMode));
         }
-        if (cachedFresh.rawCss && cachedFresh.finalUrl) {
-          return sendTextMaybeGzip(req, res, rewriteCssUrls(cachedFresh.rawCss, new URL(cachedFresh.finalUrl), deps.proxyPath, proxyToken, uaMode), cachedFresh.contentType);
+        if (cached.rawCss && cached.finalUrl) {
+          return res.send(rewriteCssUrls(cached.rawCss, new URL(cached.finalUrl), deps.proxyPath, proxyToken, uaMode));
         }
-        res.setHeader('Content-Type', cachedFresh.contentType);
-        return res.send(cachedFresh.body);
-      }
-      // SWR：静态资源过期但在宽限期内 → 先发旧的，后台刷新（正文页 rawHtml 不走 SWR 保新鲜）
-      if (cachedEntry && !cachedEntry.rawHtml) {
-        refreshAssetInBackground(cacheKey, target, uaMode);
-        res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
-        res.setHeader('Cache-Control', 'private, max-age=60');
-        if (cachedEntry.rawCss && cachedEntry.finalUrl) {
-          return sendTextMaybeGzip(req, res, rewriteCssUrls(cachedEntry.rawCss, new URL(cachedEntry.finalUrl), deps.proxyPath, proxyToken, uaMode), cachedEntry.contentType);
-        }
-        res.setHeader('Content-Type', cachedEntry.contentType);
-        return res.send(cachedEntry.body);
+        return res.send(cached.body);
       }
     }
 
@@ -2171,67 +2016,6 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
       });
     };
 
-    // 小浏览器加速（2026-11-29）：主文档竞速对冲。
-    // 直连抓取与阅读模式构建并行：兼容记忆说该站常被盾 → 立即并行启动；
-    // 否则直连 4 秒还没回响应头才启动对冲。哪条先产出可看的页面就用哪条，
-    // 不再串行等直连失败→换 UA 失败→才开始阅读模式。带 Cookie 的页面不竞速（阅读提取不带登录态）。
-    const isTopDocument = method === 'GET' && !isLikelySubresource && requestedMode === 'live';
-    let readerRacePromise: Promise<string | null> | null = null;
-    const kickReaderRace = (reason: string): Promise<string | null> | null => {
-      if (!isTopDocument || cookieHeader || budgetLeftMs() <= 5_000) return readerRacePromise;
-      if (!readerRacePromise) {
-        readerRacePromise = tryBuildInteractiveReaderHtml(
-          target,
-          deps.proxyPath,
-          proxyToken,
-          uaMode,
-          reason,
-          budgetLeftMs(),
-        ).catch(() => null);
-      }
-      return readerRacePromise;
-    };
-    let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
-    const clearHedge = () => {
-      if (hedgeTimer) {
-        clearTimeout(hedgeTimer);
-        hedgeTimer = null;
-      }
-    };
-    if (isTopDocument && !cookieHeader) {
-      if (preferredModeFor(parsedTarget.hostname, 'live') === 'reader') {
-        kickReaderRace('该网站直连常被限制，已并行准备极速纯净阅读模式');
-      } else {
-        hedgeTimer = setTimeout(() => kickReaderRace('直连较慢，已并行准备极速纯净阅读模式'), 4_000);
-      }
-    }
-    res.on('finish', clearHedge);
-    res.on('close', clearHedge);
-
-    /** 取阅读页：竞速已在跑就复用同一构建，否则现建（可带已抓 HTML 本地提取） */
-    const getReaderHtml = async (reason: string, prefetchedHtml?: string): Promise<string | null> => {
-      if (readerRacePromise) return readerRacePromise;
-      if (budgetLeftMs() <= 4_000) return null;
-      return tryBuildInteractiveReaderHtml(
-        target,
-        deps.proxyPath,
-        proxyToken,
-        uaMode,
-        reason,
-        budgetLeftMs(),
-        prefetchedHtml,
-      );
-    };
-
-    /** 发阅读页并记录兼容记忆（下次该站直接并行竞速） */
-    const serveReader = (readerHtml: string) => {
-      recordBrowserOutcome(parsedTarget.hostname, uaMode, 'reader', { ok: true });
-      clearHedge();
-      res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
-      res.status(200);
-      return sendTextMaybeGzip(req, res, readerHtml, 'text/html; charset=utf-8');
-    };
-
     try {
       // 子资源加固（2026-11-28）：CSS/JS/图片等单次抓取失败或 5xx 时自动重试一次
       // （第二次超时放宽到 25 秒）。法国服务器到部分 CDN 单次抓取慢/抖，失败即空 CSS
@@ -2265,39 +2049,17 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         try { await upstream.body?.cancel(); } catch {}
         const altUrl = buildAdaptiveFallbackUrl(parsedTarget) || target;
         const altUa: BrowserUaMode = uaMode === 'desktop' ? 'mobile' : 'desktop';
-        // 加速（2026-11-29）：换 UA 重试与阅读模式构建并行竞速，先产出可看页面的一方胜出，
-        // 不再串行等换 UA 也失败后才开始阅读模式（新闻站被盾时最坏耗时从两段之和降到一段）。
-        const readerP = kickReaderRace('该网站限制了直接嵌入，已自动开启极速交互阅读模式');
-        const retryP: Promise<Awaited<ReturnType<typeof doFetch>> | null> = (async () => {
-          try {
-            const retryRes = await doFetch(altUrl, altUa);
-            if (retryRes.response.status < 400) return retryRes;
+        try {
+          const retryRes = await doFetch(altUrl, altUa);
+          if (retryRes.response.status < 400) {
+            upstream = retryRes.response;
+            finalUrl = retryRes.finalUrl;
+            effectiveUa = altUa;
+            recordBrowserOutcome(parsedTarget.hostname, altUa, 'live', { ok: true });
+          } else {
             try { await retryRes.response.body?.cancel(); } catch {}
-            return null;
-          } catch {
-            return null;
           }
-        })();
-        const winner = await firstNonNull<{ fetch?: Awaited<ReturnType<typeof doFetch>>; reader?: string }>([
-          retryP.then((r) => (r ? { fetch: r } : null)),
-          readerP ? readerP.then((h) => (h ? { reader: h } : null)) : Promise.resolve(null),
-        ]);
-        if (winner?.reader) {
-          // 换 UA 抓取若还在路上，落地后取消正文避免悬挂连接
-          void retryP.then((r) => {
-            if (r) {
-              try { void r.response.body?.cancel(); } catch {}
-            }
-          });
-          return serveReader(winner.reader);
-        }
-        if (winner?.fetch) {
-          upstream = winner.fetch.response;
-          finalUrl = winner.fetch.finalUrl;
-          effectiveUa = altUa;
-          recordBrowserOutcome(parsedTarget.hostname, altUa, 'live', { ok: true });
-        }
-        // 两条都失败：落回下方 status>=400 流程（Tier 3 复用同一阅读构建结果，不再重复构建）
+        } catch {}
       }
 
       const status = upstream.status;
@@ -2324,11 +2086,18 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         }
 
         // Tier 3 自动容错：对被盾/403/429/503 拦住的页面，自动转极速交互阅读模式，让用户直接看到正文！
-        // 加速：复用竞速中已在构建的阅读页，不再重复构建。
-        if (method === 'GET' && status !== 404 && status !== 410) {
-          const readerHtml = await getReaderHtml('该网站限制了直接嵌入，已自动开启极速交互阅读模式');
+        if (method === 'GET' && status !== 404 && status !== 410 && budgetLeftMs() > 4_000) {
+          const readerHtml = await tryBuildInteractiveReaderHtml(
+            target,
+            deps.proxyPath,
+            proxyToken,
+            effectiveUa,
+            '该网站限制了直接嵌入，已自动开启极速交互阅读模式',
+            budgetLeftMs(),
+          );
           if (readerHtml) {
-            return serveReader(readerHtml);
+            res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
+            return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
           }
         }
 
@@ -2358,10 +2127,19 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         // 200 但实际返回的是验证码/人机盾页面：先尝试 Tier 3 极速交互阅读模式，确保用户仍能打开看内容！
         if (looksLikeChallengePage(html) && html.length < 70000 && method === 'GET' && !isLikelySubresource) {
           recordBrowserOutcome(parsedTarget.hostname, effectiveUa, 'live', { ok: false, failureKind: 'blocked' });
-          // 加速：把已抓到的 HTML 传给阅读构建先本地提取（挑战页多半提取为空，会自动并行走提取器+镜像竞速）
-          const readerHtml = await getReaderHtml('目标网站触发了人机验证，已自动切换为极速纯净阅读模式', html);
+          const readerHtml =
+            budgetLeftMs() > 4_000
+              ? await tryBuildInteractiveReaderHtml(
+                  target,
+                  deps.proxyPath,
+                  proxyToken,
+                  effectiveUa,
+                  '目标网站触发了人机验证，已自动切换为极速纯净阅读模式',
+                  budgetLeftMs(),
+                )
+              : null;
           if (readerHtml) {
-            return serveReader(readerHtml);
+            return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
           }
           const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, effectiveUa, budgetLeftMs());
           if (headlessPage) {
@@ -2378,7 +2156,8 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
           cacheSet(cacheKey, rewritten, 'text/html; charset=utf-8', { rawHtml: html, finalUrl, uaMode: effectiveUa });
         }
         res.setHeader('Cache-Control', 'private, max-age=90');
-        return sendTextMaybeGzip(req, res, rewritten, 'text/html; charset=utf-8');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.send(rewritten);
       }
 
       if (isCss) {
@@ -2395,7 +2174,8 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
           );
         }
         res.setHeader('Cache-Control', 'private, max-age=300');
-        return sendTextMaybeGzip(req, res, rewrittenCss, 'text/css; charset=utf-8');
+        res.setHeader('Content-Type', 'text/css; charset=utf-8');
+        return res.send(rewrittenCss);
       }
 
       // 其余资源（图片/脚本/字体/媒体/下载文件）：
@@ -2445,18 +2225,23 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         return res.status(502).send('');
       }
       // 网络/超时异常时也尝试极速阅读兜底（总预算不足 4 秒时直接出错误页，不再叠加等待）
-      // 加速：对冲竞速已在 4 秒时启动阅读构建，这里直接复用其结果，不再从头构建。
-      if (method === 'GET') {
-        const readerHtml = await getReaderHtml('直连较慢，已自动启用极速纯净阅读模式');
+      if (method === 'GET' && budgetLeftMs() > 4_000) {
+        const readerHtml = await tryBuildInteractiveReaderHtml(
+          target,
+          deps.proxyPath,
+          proxyToken,
+          uaMode,
+          '直连较慢，已自动启用极速纯净阅读模式',
+          budgetLeftMs(),
+        );
         if (readerHtml) {
-          return serveReader(readerHtml);
+          res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
+          return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
         }
-        if (budgetLeftMs() > 4_000) {
-          const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, uaMode, budgetLeftMs());
-          if (headlessPage) {
-            res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
-            return res.status(200).type('text/html; charset=utf-8').send(headlessPage);
-          }
+        const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, uaMode, budgetLeftMs());
+        if (headlessPage) {
+          res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
+          return res.status(200).type('text/html; charset=utf-8').send(headlessPage);
         }
       }
       const failure = classifyProxyFailure({ error: err, finalUrl: target });

@@ -38,8 +38,8 @@ interface DailyStudyPlaqueProps {
   companionName?: string;
 }
 
-const HALO = ''; // Bright clear glass: ink text needs no dark halo
-const HALO_SOFT = '';
+const HALO = '[text-shadow:0_1px_10px_rgba(2,10,22,0.92),0_0_2px_rgba(2,10,22,0.95)]';
+const HALO_SOFT = '[text-shadow:0_1px_8px_rgba(2,10,22,0.88)]';
 
 interface PlaqueChatMsg { role: 'user' | 'assistant'; content: string }
 
@@ -81,56 +81,57 @@ const PlaqueChat: React.FC<{ isZh: boolean; companionName?: string; onClose: () 
       role="dialog"
       aria-modal="true"
       aria-label={isZh ? '和伴侣聊天' : 'Chat with companion'}
-      className="fixed inset-0 z-[72] flex items-end justify-center bg-[rgba(33,29,23,0.10)] p-3 sm:items-center sm:p-6"
+      className="fixed inset-0 z-[72] flex items-end justify-center bg-[#020a18]/[0.06] p-3 sm:items-center sm:p-6"
       onClick={onClose}
     >
       <section
         onClick={(e) => e.stopPropagation()}
-        className="i2-glass-strong relative flex max-h-[min(86dvh,760px)] w-full max-w-[680px] flex-col overflow-hidden rounded-[26px] border text-[var(--i2-text)]"
+        className="relative flex max-h-[min(86dvh,760px)] w-full max-w-[680px] flex-col overflow-hidden rounded-[26px] border border-sky-200/35 bg-gradient-to-br from-[#061c36]/[0.32] via-[#041428]/[0.24] to-[#061d38]/[0.32] text-white shadow-[0_24px_80px_rgba(2,10,24,0.32),0_0_42px_rgba(125,211,252,0.14),inset_0_1px_0_rgba(255,255,255,0.48)] backdrop-blur-[9px]"
+        style={{ WebkitBackdropFilter: 'blur(9px)' }}
       >
-        <div className="relative flex items-center justify-between gap-3 border-b border-[var(--i2-border)] px-6 py-4">
-          <div className={`text-sm font-semibold text-[var(--color-one-gold)] ${HALO_SOFT}`}>
+        <div className="relative flex items-center justify-between gap-3 border-b border-white/20 px-6 py-4">
+          <div className={`text-sm font-semibold text-[#fff0c4] ${HALO_SOFT}`}>
             {isZh ? `和${companionName || '伙伴'}聊天` : `Chat with ${companionName || 'companion'}`}
           </div>
-          <button type="button" onClick={onClose} aria-label={isZh ? '关闭' : 'Close'} className="rounded-full border border-[var(--i2-border-strong)] p-1.5 text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
+          <button type="button" onClick={onClose} aria-label={isZh ? '关闭' : 'Close'} className="rounded-full border border-white/25 p-1.5 text-white/85 transition hover:bg-white/10 cursor-pointer">
             <X className="h-4 w-4" />
           </button>
         </div>
         <div ref={listRef} className="min-h-[240px] flex-1 space-y-3 overflow-y-auto px-5 py-4">
           {messages.length === 0 && (
-            <p className={`text-center text-sm text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>
+            <p className={`text-center text-sm text-sky-50/80 ${HALO_SOFT}`}>
               {isZh ? `你好呀，我是${companionName || '你的伙伴'}，想聊什么都可以哦。` : 'Hi! Ask me anything.'}
             </p>
           )}
           {messages.map((m, i) => (
             <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[82%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-[1.8] ${m.role === 'user' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] border border-[var(--i2-border)]'}`}>
+              <div className={`max-w-[82%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-[1.8] ${m.role === 'user' ? 'bg-sky-500/70 text-white' : 'bg-white/12 text-sky-50 border border-white/15'}`}>
                 {m.content}
               </div>
             </div>
           ))}
           {sending && (
             <div className="flex justify-start">
-              <div className="flex items-center gap-2 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 py-2.5 text-sm text-[var(--i2-text-secondary)]">
+              <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-white/12 px-3.5 py-2.5 text-sm text-sky-50/85">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {isZh ? '正在想…' : 'Thinking…'}
               </div>
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2 border-t border-[var(--i2-border)] px-4 py-3">
+        <div className="flex items-center gap-2 border-t border-white/20 px-4 py-3">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void send(); }}
             placeholder={isZh ? '想说什么？' : 'Type a message…'}
-            className="h-11 flex-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+            className="h-11 flex-1 rounded-xl border border-white/25 bg-white/10 px-3.5 text-sm text-white outline-none placeholder:text-sky-100/50"
           />
           <button
             type="button"
             onClick={() => void send()}
             disabled={sending || !input.trim()}
-            className="h-11 shrink-0 rounded-xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-50 cursor-pointer"
+            className="h-11 shrink-0 rounded-xl bg-sky-500 px-5 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50 cursor-pointer"
           >
             {isZh ? '发送' : 'Send'}
           </button>
@@ -395,7 +396,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isZh ? '全透明每日学习成绩 AI 投影' : 'Spatial Holographic Study Achievement'}
-      className="fixed inset-0 z-[72] flex items-end justify-center bg-[rgba(33,29,23,0.10)] p-3 sm:items-center sm:p-6"
+      className="fixed inset-0 z-[72] flex items-end justify-center bg-[#020a18]/[0.06] p-3 sm:items-center sm:p-6"
       onClick={onClose}
     >
       <div
@@ -413,42 +414,43 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
       >
         {/* Ultra-Transparent Crystal Holographic Projection Plane */}
         <section
-          className="i2-glass-strong relative flex max-h-[min(86dvh,760px)] w-full flex-col overflow-hidden rounded-[26px] border text-[var(--i2-text)]"
+          className="relative flex max-h-[min(86dvh,760px)] w-full flex-col overflow-hidden rounded-[26px] border border-sky-200/35 bg-gradient-to-br from-[#061c36]/[0.24] via-[#041428]/[0.16] to-[#061d38]/[0.24] text-white shadow-[0_24px_80px_rgba(2,10,24,0.32),0_0_42px_rgba(125,211,252,0.14),inset_0_1px_0_rgba(255,255,255,0.48),inset_0_-1px_0_rgba(125,211,252,0.3)] backdrop-blur-[9px]"
+          style={{ WebkitBackdropFilter: 'blur(9px)' }}
         >
           {/* Pointer-Tracked Optical Crystal Specular Sheen */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 transition-opacity duration-200"
             style={{
-              background: `radial-gradient(520px circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.20), rgba(194,163,107,0.06) 36%, transparent 70%)`,
+              background: `radial-gradient(520px circle at ${tilt.gx}% ${tilt.gy}%, rgba(224,242,254,0.16), rgba(248,223,160,0.05) 36%, transparent 70%)`,
             }}
           />
 
           {/* Holographic Optical Edge Hairlines & Corner Reticle Brackets */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[var(--i2-border-strong)] to-transparent"
+            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-sky-200/85 to-transparent"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent via-[var(--color-one-gold)] to-transparent"
+            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent via-[#f5dfa8]/70 to-transparent"
           />
-          <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-3.5 h-3.5 w-3.5 border-l-[1.5px] border-t-[1.5px] border-[var(--color-one-gold)]" />
-          <span aria-hidden="true" className="pointer-events-none absolute right-3.5 top-3.5 h-3.5 w-3.5 border-r-[1.5px] border-t-[1.5px] border-[var(--i2-border-strong)]" />
-          <span aria-hidden="true" className="pointer-events-none absolute bottom-3.5 left-3.5 h-3.5 w-3.5 border-b-[1.5px] border-l-[1.5px] border-[var(--i2-border-strong)]" />
-          <span aria-hidden="true" className="pointer-events-none absolute bottom-3.5 right-3.5 h-3.5 w-3.5 border-b-[1.5px] border-r-[1.5px] border-[var(--color-one-gold)]" />
+          <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-3.5 h-3.5 w-3.5 border-l-[1.5px] border-t-[1.5px] border-[#f5dfa8]/80" />
+          <span aria-hidden="true" className="pointer-events-none absolute right-3.5 top-3.5 h-3.5 w-3.5 border-r-[1.5px] border-t-[1.5px] border-sky-200/80" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-3.5 left-3.5 h-3.5 w-3.5 border-b-[1.5px] border-l-[1.5px] border-sky-200/75" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-3.5 right-3.5 h-3.5 w-3.5 border-b-[1.5px] border-r-[1.5px] border-[#f5dfa8]/75" />
 
           {/* Spatial Hologram Header */}
-          <div className="relative flex items-center justify-between gap-3 border-b border-[var(--i2-border)] px-6 py-4">
+          <div className="relative flex items-center justify-between gap-3 border-b border-white/20 px-6 py-4">
             <div className="min-w-0">
-              <div className={`flex items-center gap-2 text-[11px] font-semibold tracking-[0.14em] text-[var(--color-one-gold)] ${HALO_SOFT}`}>
-                <Award className="h-3.5 w-3.5 shrink-0" />
+              <div className={`flex items-center gap-2 text-[11px] font-semibold tracking-[0.14em] text-[#fff0c4] ${HALO_SOFT}`}>
+                <Award className="h-3.5 w-3.5 shrink-0 drop-shadow-[0_0_6px_rgba(248,223,160,0.6)]" />
                 <span>{isZh ? '每日学习成绩 · AI 全息光影' : 'DAILY STUDY · SPATIAL HOLOGRAM'}</span>
               </div>
-              <div className={`mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--i2-text-secondary)] tabular-nums ${HALO_SOFT}`}>
+              <div className={`mt-1 flex flex-wrap items-center gap-1.5 text-xs text-sky-50/90 tabular-nums ${HALO_SOFT}`}>
                 <span>{isZh ? snapshot.dateLabelZh : snapshot.dateLabelEn}</span>
                 <span aria-hidden="true" className="opacity-60">·</span>
-                <span className="font-medium text-[var(--color-one-gold)]">{isZh ? snapshot.realmTitleZh : snapshot.realmTitleEn}</span>
+                <span className="font-medium text-[#fff2c8]">{isZh ? snapshot.realmTitleZh : snapshot.realmTitleEn}</span>
                 <span aria-hidden="true" className="opacity-60">·</span>
                 <span>
                   {snapshot.streakDays > 0
@@ -462,7 +464,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowArchive((v) => !v)}
-                  className={`cursor-pointer rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-fill-secondary)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--i2-text)] transition hover:border-[var(--color-one-gold)] hover:bg-[var(--i2-fill)] whitespace-nowrap ${HALO_SOFT}`}
+                  className={`cursor-pointer rounded-lg border border-white/25 bg-white/[0.06] px-3 py-1.5 text-[11.5px] font-medium text-white transition hover:border-[#f5dfa8]/70 hover:bg-white/15 whitespace-nowrap ${HALO_SOFT}`}
                 >
                   {showArchive ? (isZh ? '仅看今日' : 'Today') : (isZh ? '往日典藏' : 'Archive')}
                 </button>
@@ -471,7 +473,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 type="button"
                 onClick={() => void refreshData(true)}
                 aria-label={isZh ? '刷新总结' : 'Refresh'}
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)]"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/[0.05] text-sky-50 transition hover:border-white/35 hover:bg-white/15 hover:text-white"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingRemote ? 'animate-spin' : ''}`} />
               </button>
@@ -479,7 +481,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label={isZh ? '收起投影' : 'Close'}
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)]"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/[0.08] text-white transition hover:border-white/45 hover:bg-white/20"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -487,18 +489,18 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
           </div>
 
           {/* Transparent Spatial Relief Stage: Astrolabe + Ledger + Four Lamps + 7-Day Rhythm */}
-          <div className="relative border-b border-[var(--i2-border)] px-6 py-5">
+          <div className="relative border-b border-white/20 px-6 py-5">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-[124px_1fr] sm:items-center">
               {/* Floating Optical Astrolabe Score Ring */}
               <div className="mx-auto flex flex-col items-center sm:mx-0">
                 <div className="relative flex h-[116px] w-[116px] items-center justify-center">
-                  <svg viewBox="0 0 116 116" className="h-full w-full -rotate-90" aria-hidden="true">
+                  <svg viewBox="0 0 116 116" className="h-full w-full -rotate-90 drop-shadow-[0_0_12px_rgba(125,211,252,0.28)]" aria-hidden="true">
                     <circle
                       cx="58"
                       cy="58"
                       r="54"
                       fill="none"
-                      className="stroke-[var(--color-one-gold)] opacity-40"
+                      stroke="rgba(255,240,196,0.42)"
                       strokeWidth="1.2"
                       strokeDasharray="2 6.8"
                     />
@@ -506,7 +508,8 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                       cx="58"
                       cy="58"
                       r={ringRadius}
-                      className="fill-[var(--i2-fill-secondary)] stroke-[var(--i2-border)]"
+                      fill="rgba(4,16,32,0.24)"
+                      stroke="rgba(255,255,255,0.2)"
                       strokeWidth="5.5"
                     />
                     <circle
@@ -525,15 +528,15 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                       <linearGradient id="holoScoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                         <stop offset="0%" stopColor="#fff4cf" />
                         <stop offset="55%" stopColor="#f0ca76" />
-                        <stop offset="100%" stopColor="#AAB1BC" />
+                        <stop offset="100%" stopColor="#7dd3fc" />
                       </linearGradient>
                     </defs>
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className={`font-serif text-[32px] font-semibold leading-none text-[var(--i2-text)] tabular-nums ${HALO}`}>
+                    <span className={`font-serif text-[32px] font-semibold leading-none text-white tabular-nums ${HALO}`}>
                       {snapshot.score > 0 ? snapshot.score : snapshot.grade}
                     </span>
-                    <span className={`mt-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-[var(--color-one-gold)] ${HALO_SOFT}`}>
+                    <span className={`mt-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-[#fff0c4] ${HALO_SOFT}`}>
                       {snapshot.score > 0 ? (isZh ? `${snapshot.grade} 级` : `GRADE ${snapshot.grade}`) : (isZh ? '待启卷' : 'READY')}
                     </span>
                   </div>
@@ -543,10 +546,10 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
               {/* Realm Proclamation + Unboxed Four-Column Tabular Ledger */}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className={`font-serif text-[22px] font-semibold tracking-tight text-[var(--i2-text)] ${HALO}`}>
+                  <h2 className={`font-serif text-[22px] font-semibold tracking-tight text-white ${HALO}`}>
                     {isZh ? snapshot.realmTitleZh : snapshot.realmTitleEn}
                   </h2>
-                  <span className={`text-xs font-medium text-[var(--color-one-gold)] tabular-nums ${HALO_SOFT}`}>
+                  <span className={`text-xs font-medium text-[#fff0c4] tabular-nums ${HALO_SOFT}`}>
                     {snapshot.score >= 90
                       ? isZh ? '今日四灯圆满' : 'Daily pinnacle reached'
                       : isZh
@@ -554,43 +557,43 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                         : `${Math.max(0, snapshot.nextMilestoneScore - snapshot.score)} pts to ${snapshot.nextMilestoneLabelEn}`}
                   </span>
                 </div>
-                <p className={`mt-1 text-xs leading-relaxed text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>
+                <p className={`mt-1 text-xs leading-relaxed text-sky-50/92 ${HALO_SOFT}`}>
                   {isZh ? snapshot.realmVerseZh : snapshot.realmVerseEn}
                 </p>
 
-                <div className="mt-4 grid grid-cols-4 divide-x divide-[var(--i2-separator)] border-t border-[var(--i2-border)] pt-3">
+                <div className="mt-4 grid grid-cols-4 divide-x divide-white/20 border-t border-white/20 pt-3">
                   <div className="pr-2">
-                    <div className={`text-[11px] text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>{isZh ? '今日精读' : 'Pages'}</div>
-                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-[var(--i2-text)] tabular-nums ${HALO}`}>
+                    <div className={`text-[11px] text-sky-100/85 ${HALO_SOFT}`}>{isZh ? '今日精读' : 'Pages'}</div>
+                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-white tabular-nums ${HALO}`}>
                       {snapshot.pagesRead}
-                      <span className="ml-0.5 font-sans text-[11px] font-normal text-[var(--i2-text-secondary)]">
+                      <span className="ml-0.5 font-sans text-[11px] font-normal text-sky-100/85">
                         {isZh ? '页' : 'p'}
                       </span>
                     </div>
                   </div>
                   <div className="px-2.5">
-                    <div className={`text-[11px] text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>{isZh ? '涉猎典籍' : 'Books'}</div>
-                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-[var(--i2-text)] tabular-nums ${HALO}`}>
+                    <div className={`text-[11px] text-sky-100/85 ${HALO_SOFT}`}>{isZh ? '涉猎典籍' : 'Books'}</div>
+                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-white tabular-nums ${HALO}`}>
                       {snapshot.bookCount}
-                      <span className="ml-0.5 font-sans text-[11px] font-normal text-[var(--i2-text-secondary)]">
+                      <span className="ml-0.5 font-sans text-[11px] font-normal text-sky-100/85">
                         {isZh ? '卷' : ''}
                       </span>
                     </div>
                   </div>
                   <div className="px-2.5">
-                    <div className={`text-[11px] text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>{isZh ? '成篇总结' : 'Notes'}</div>
-                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-[var(--i2-text)] tabular-nums ${HALO}`}>
+                    <div className={`text-[11px] text-sky-100/85 ${HALO_SOFT}`}>{isZh ? '成篇总结' : 'Notes'}</div>
+                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-white tabular-nums ${HALO}`}>
                       {snapshot.summaryCount}
-                      <span className="ml-0.5 font-sans text-[11px] font-normal text-[var(--i2-text-secondary)]">
+                      <span className="ml-0.5 font-sans text-[11px] font-normal text-sky-100/85">
                         {isZh ? '篇' : ''}
                       </span>
                     </div>
                   </div>
                   <div className="pl-2.5">
-                    <div className={`text-[11px] text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>{isZh ? '专注沉淀' : 'Focus'}</div>
-                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-[var(--i2-text)] tabular-nums ${HALO}`}>
+                    <div className={`text-[11px] text-sky-100/85 ${HALO_SOFT}`}>{isZh ? '专注沉淀' : 'Focus'}</div>
+                    <div className={`mt-0.5 font-serif text-[20px] font-semibold text-white tabular-nums ${HALO}`}>
                       {snapshot.focusMinutes}
-                      <span className="ml-0.5 font-sans text-[11px] font-normal text-[var(--i2-text-secondary)]">
+                      <span className="ml-0.5 font-sans text-[11px] font-normal text-sky-100/85">
                         {isZh ? '分' : 'm'}
                       </span>
                     </div>
@@ -600,11 +603,11 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
             </div>
 
             {/* Ceremonial Four Knowledge Lamps + 7-Day Study Rhythm Split */}
-            <div className="mt-5 grid grid-cols-1 gap-4 border-t border-[var(--i2-border)] pt-4 sm:grid-cols-[1.35fr_1fr] sm:items-end">
+            <div className="mt-5 grid grid-cols-1 gap-4 border-t border-white/20 pt-4 sm:grid-cols-[1.35fr_1fr] sm:items-end">
               <div>
-                <div className={`mb-2 flex items-center justify-between text-[11px] text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>
+                <div className={`mb-2 flex items-center justify-between text-[11px] text-sky-100/90 ${HALO_SOFT}`}>
                   <span>{isZh ? '今日知识四灯进度' : 'Daily Knowledge Lamps'}</span>
-                  <span className="font-mono font-semibold text-[var(--color-one-gold)] tabular-nums">
+                  <span className="font-mono font-semibold text-[#fff0c4] tabular-nums">
                     {snapshot.litLampCount} / 4
                   </span>
                 </div>
@@ -615,22 +618,22 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                         <span
                           className={`h-[2.5px] w-full rounded-full ${
                             lamp.lit
-                              ? 'bg-gradient-to-r from-[#fff1c7] via-[#f0ca76] to-[#AAB1BC]'
-                              : 'bg-[var(--i2-fill)]'
+                              ? 'bg-gradient-to-r from-[#fff1c7] via-[#f0ca76] to-[#7dd3fc] shadow-[0_0_12px_rgba(246,216,142,0.85)]'
+                              : 'bg-white/22'
                           }`}
                         />
                         <span
                           className={`absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border ${
                             lamp.lit
-                              ? 'border-[var(--color-one-gold)] bg-[#fae09e]'
-                              : 'border-[var(--i2-border-strong)] bg-[var(--i2-fill-secondary)]'
+                              ? 'border-white bg-[#fae09e] shadow-[0_0_12px_rgba(255,240,196,0.95)]'
+                              : 'border-white/45 bg-[#061a32]/50'
                           }`}
                         />
                       </div>
-                      <div className={`mt-1 text-center text-[11.5px] font-medium ${lamp.lit ? 'text-[var(--color-one-gold)]' : 'text-[var(--i2-text-tertiary)]'} ${HALO_SOFT}`}>
+                      <div className={`mt-1 text-center text-[11.5px] font-medium ${lamp.lit ? 'text-[#fff3cc]' : 'text-sky-100/75'} ${HALO_SOFT}`}>
                         {isZh ? lamp.labelZh : lamp.labelEn}
                       </div>
-                      <div className={`mt-0.5 truncate text-center text-[10px] text-[var(--i2-text-tertiary)] ${HALO_SOFT}`}>
+                      <div className={`mt-0.5 truncate text-center text-[10px] text-sky-100/75 ${HALO_SOFT}`}>
                         {isZh ? lamp.detailZh : lamp.detailEn}
                       </div>
                     </div>
@@ -638,10 +641,10 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 </div>
               </div>
 
-              <div className="sm:border-l sm:border-[var(--i2-border)] sm:pl-4">
-                <div className={`mb-2 flex items-center justify-between text-[11px] text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>
+              <div className="sm:border-l sm:border-white/20 sm:pl-4">
+                <div className={`mb-2 flex items-center justify-between text-[11px] text-sky-100/90 ${HALO_SOFT}`}>
                   <span>{isZh ? '近七日知识累积' : '7-Day Rhythm'}</span>
-                  <span className="tabular-nums text-[var(--i2-text)]">
+                  <span className="tabular-nums text-white">
                     {isZh ? `共 ${snapshot.rhythm7Days.reduce((a, b) => a + b.pages, 0)} 页` : `${snapshot.rhythm7Days.reduce((a, b) => a + b.pages, 0)}p`}
                   </span>
                 </div>
@@ -655,18 +658,18 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                             className={`w-2.5 rounded-t-[3px] transition-all duration-300 ${
                               day.isToday
                                 ? day.pages > 0
-                                  ? 'bg-gradient-to-t from-[#e2b659] to-[#fff2c6]'
+                                  ? 'bg-gradient-to-t from-[#e2b659] to-[#fff2c6] shadow-[0_0_12px_rgba(255,235,175,0.85)]'
                                   : 'bg-[#f5dfa8]/55'
                                 : day.pages > 0
-                                  ? 'bg-[var(--color-one-gold)]'
-                                  : 'bg-[var(--i2-fill)]'
+                                  ? 'bg-sky-300/90 shadow-[0_0_8px_rgba(125,211,252,0.5)]'
+                                  : 'bg-white/20'
                             }`}
                             style={{ height: `${Math.round(ratio * 100)}%` }}
                           />
                         </div>
                         <span
                           className={`text-[10.5px] tabular-nums ${HALO_SOFT} ${
-                            day.isToday ? 'font-semibold text-[var(--color-one-gold)]' : 'text-[var(--i2-text-secondary)]'
+                            day.isToday ? 'font-semibold text-[#fff2c6]' : 'text-sky-100/80'
                           }`}
                         >
                           {isZh ? day.weekdayZh : day.weekdayEn.slice(0, 1)}
@@ -682,7 +685,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
           {/* Translucent Summaries Scrollable List */}
           <div className="relative flex-1 space-y-3 overflow-y-auto overscroll-contain px-6 py-4">
             <div className="flex items-center justify-between">
-              <h2 className={`text-[12.5px] font-semibold tracking-[0.04em] text-[var(--i2-text)] ${HALO_SOFT}`}>
+              <h2 className={`text-[12.5px] font-semibold tracking-[0.04em] text-sky-50 ${HALO_SOFT}`}>
                 {showArchive
                   ? isZh ? '全部阅读总结典藏' : 'All Reading Summaries'
                   : isZh ? '今日书籍总结与批注' : "Today's Book Summaries"}
@@ -693,7 +696,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                   onClose();
                   onSelectTab('library');
                 }}
-                className={`cursor-pointer text-[12px] font-semibold text-[var(--color-one-gold)] transition hover:text-[var(--i2-text)] whitespace-nowrap ${HALO_SOFT}`}
+                className={`cursor-pointer text-[12px] font-semibold text-[#fff0c4] transition hover:text-white whitespace-nowrap ${HALO_SOFT}`}
               >
                 {isZh ? '前往燃灯同学的书库 →' : 'Open Library →'}
               </button>
@@ -706,14 +709,14 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 return (
                   <div
                     key={rec.bookKey}
-                    className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4 transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)]"
+                    className="rounded-2xl border border-white/20 bg-white/[0.05] p-4 transition hover:border-sky-200/40 hover:bg-white/[0.09]"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className={`truncate font-serif text-[15px] font-semibold text-[var(--i2-text)] ${HALO_SOFT}`}>
+                        <div className={`truncate font-serif text-[15px] font-semibold text-white ${HALO_SOFT}`}>
                           {rec.title}
                         </div>
-                        <div className={`mt-1 text-xs text-[var(--i2-text-secondary)] tabular-nums ${HALO_SOFT}`}>
+                        <div className={`mt-1 text-xs text-sky-100/85 tabular-nums ${HALO_SOFT}`}>
                           {isZh
                             ? `今日读至第 ${Math.max(1, rec.pageNumber || 1)} 页 · 进度 ${Math.round(rec.progressPct || 0)}%`
                             : `Page ${Math.max(1, rec.pageNumber || 1)} · ${Math.round(rec.progressPct || 0)}%`}
@@ -723,7 +726,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                         type="button"
                         disabled={Boolean(summarizingKey)}
                         onClick={() => void handleQuickSummarizeHistory(rec)}
-                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--color-one-gold)] px-3.5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 disabled:opacity-50"
+                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#f3d48c] px-3.5 text-xs font-semibold text-slate-950 shadow-[0_0_18px_rgba(243,212,140,0.45)] transition hover:brightness-105 disabled:opacity-50"
                       >
                         {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                         <span>{isBusy ? (isZh ? '总结中' : 'Saving') : (isZh ? '生成总结' : 'Summarize')}</span>
@@ -733,7 +736,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenBookItem(bid)}
-                        className={`cursor-pointer text-xs font-medium text-[var(--i2-brand)] transition hover:text-[var(--i2-text)] ${HALO_SOFT}`}
+                        className={`cursor-pointer text-xs font-medium text-sky-200 transition hover:text-white ${HALO_SOFT}`}
                       >
                         {isZh ? '继续阅读 →' : 'Continue reading →'}
                       </button>
@@ -754,7 +757,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 return (
                   <article
                     key={item.id}
-                    className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4 transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)]"
+                    className="rounded-2xl border border-white/20 bg-white/[0.05] p-4 transition hover:border-sky-200/40 hover:bg-white/[0.09]"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <button
@@ -762,53 +765,53 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                         onClick={() => setExpandedSummaryId((cur) => (cur === item.id ? null : item.id))}
                         className="min-w-0 flex-1 cursor-pointer text-left"
                       >
-                        <div className={`flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[var(--color-one-gold)] tabular-nums ${HALO_SOFT}`}>
+                        <div className={`flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#fff0c4] tabular-nums ${HALO_SOFT}`}>
                           <span>{rangeText}</span>
                           {typeof item.progressPct === 'number' && item.progressPct > 0 && (
                             <>
                               <span aria-hidden="true" className="opacity-60">·</span>
-                              <span className="text-[var(--i2-text-secondary)]">{item.progressPct}%</span>
+                              <span className="text-sky-100/85">{item.progressPct}%</span>
                             </>
                           )}
                         </div>
                         <h3
                           dir={/[\u0600-\u06FF]/.test(item.bookTitle) ? 'rtl' : 'auto'}
-                          className={`mt-1 line-clamp-1 font-serif text-[16px] font-semibold text-[var(--i2-text)] ${HALO}`}
+                          className={`mt-1 line-clamp-1 font-serif text-[16px] font-semibold text-white ${HALO}`}
                         >
                           {item.bookTitle}
                         </h3>
                         {item.author && (
-                          <p className={`mt-0.5 truncate text-xs text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>{item.author}</p>
+                          <p className={`mt-0.5 truncate text-xs text-sky-100/80 ${HALO_SOFT}`}>{item.author}</p>
                         )}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRemoveSummary(item.id)}
                         aria-label={isZh ? '移除此条总结' : 'Remove summary'}
-                        className="shrink-0 cursor-pointer rounded-full p-1.5 text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)]"
+                        className="shrink-0 cursor-pointer rounded-full p-1.5 text-sky-100/80 transition hover:bg-white/15 hover:text-white"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
-                    <div className={`mt-3 border-t border-[var(--i2-border)] pt-3 text-[var(--i2-text)] ${HALO_SOFT}`}>
+                    <div className={`mt-3 border-t border-white/15 pt-3 text-white/95 ${HALO_SOFT}`}>
                       {item.status === 'generating' ? (
-                        <div className="flex items-center gap-2 py-1 text-xs text-[var(--i2-text)]">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-one-gold)]" />
+                        <div className="flex items-center gap-2 py-1 text-xs text-sky-50">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#fff0c4]" />
                           <span>{isZh ? '正在整理今日所读内容总结…' : 'Summarizing today’s reading…'}</span>
                         </div>
                       ) : isExpanded ? (
                         <CleanReadingProse
                           text={item.summary}
                           compact
-                          accentColor="var(--color-one-gold)"
-                          mutedColor="var(--i2-text-secondary)"
+                          accentColor="#fff0c4"
+                          mutedColor="rgba(224,242,254,0.85)"
                         />
                       ) : (
                         <button
                           type="button"
                           onClick={() => setExpandedSummaryId(item.id)}
-                          className="block w-full cursor-pointer text-left text-[13px] leading-relaxed text-[var(--i2-text-secondary)] line-clamp-2 hover:text-[var(--i2-text)]"
+                          className="block w-full cursor-pointer text-left text-[13px] leading-relaxed text-sky-50/92 line-clamp-2 hover:text-white"
                         >
                           {stripReadingSymbols(item.summary)}
                         </button>
@@ -816,12 +819,12 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                     </div>
 
                     {item.status !== 'generating' && (
-                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--i2-border)] pt-2.5 text-xs">
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/15 pt-2.5 text-xs">
                         <div className="flex items-center gap-4">
                           <button
                             type="button"
                             onClick={() => handleOpenBookItem(item.bookId)}
-                            className={`inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--i2-brand)] transition hover:text-[var(--i2-text)] ${HALO_SOFT}`}
+                            className={`inline-flex cursor-pointer items-center gap-1.5 font-medium text-sky-200 transition hover:text-white ${HALO_SOFT}`}
                           >
                             <BookOpen className="h-3.5 w-3.5" />
                             <span>{isZh ? '继续阅读' : 'Read'}</span>
@@ -830,10 +833,10 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleSpeak(item)}
-                              className={`inline-flex cursor-pointer items-center gap-1.5 text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] ${HALO_SOFT}`}
+                              className={`inline-flex cursor-pointer items-center gap-1.5 text-sky-50/90 transition hover:text-white ${HALO_SOFT}`}
                             >
                               {speakingId === item.id ? (
-                                <VolumeX className="h-3.5 w-3.5 text-[var(--color-one-gold)]" />
+                                <VolumeX className="h-3.5 w-3.5 text-[#fff0c4]" />
                               ) : (
                                 <Volume2 className="h-3.5 w-3.5" />
                               )}
@@ -841,7 +844,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                             </button>
                           )}
                         </div>
-                        <span className={`font-mono text-[11px] text-[var(--i2-text-secondary)] tabular-nums ${HALO_SOFT}`}>
+                        <span className={`font-mono text-[11px] text-sky-100/80 tabular-nums ${HALO_SOFT}`}>
                           {new Date(item.createdAt).toLocaleTimeString(isZh ? 'zh-CN' : 'en-US', {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -853,11 +856,11 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 );
               })
             ) : todayHistoryWithoutSummary.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-6 py-9 text-center">
-                <p className={`font-serif text-[16px] font-semibold text-[var(--i2-text)] ${HALO}`}>
+              <div className="rounded-2xl border border-white/20 bg-white/[0.04] px-6 py-9 text-center">
+                <p className={`font-serif text-[16px] font-semibold text-white ${HALO}`}>
                   {isZh ? '今日尚未记录书籍总结' : 'No reading summary yet today'}
                 </p>
-                <p className={`mx-auto mt-2 max-w-[340px] text-xs leading-relaxed text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>
+                <p className={`mx-auto mt-2 max-w-[340px] text-xs leading-relaxed text-sky-50/88 ${HALO_SOFT}`}>
                   {isZh
                     ? '前往庭院里的「燃灯同学的书库」阅读任意书籍，退出阅读后系统将自动凝练总结，并在眼前点亮这片透明全息成就光影。'
                     : 'Open any book in the Library. When you finish reading, your summary and score materialize right here in this transparent spatial projection.'}
@@ -868,7 +871,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                     onClose();
                     onSelectTab('library');
                   }}
-                  className="mt-5 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--color-one-gold)] bg-[var(--color-one-gold)] px-5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 whitespace-nowrap"
+                  className="mt-5 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#fff0c4]/60 bg-[#f0cd80]/90 px-5 text-xs font-semibold text-slate-950 shadow-[0_0_24px_rgba(240,205,128,0.4)] transition hover:brightness-105 whitespace-nowrap"
                 >
                   <BookOpen className="h-3.5 w-3.5" />
                   <span>{isZh ? '进入燃灯同学的书库' : 'Open Library'}</span>

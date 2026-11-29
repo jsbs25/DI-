@@ -212,7 +212,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
         vx: (Math.random() - 0.5) * 16,
         vy: (Math.random() - 0.5) * 16,
         radius: 2 + Math.random() * 4,
-        color: '#C6CCD5',
+        color: '#38bdf8',
         alpha: 1,
         decay: 0.02
       });
@@ -243,12 +243,12 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
           vx: 0,
           vy: -9,
           radius: 3,
-          color: '#C6CCD5'
+          color: '#38bdf8'
         });
       } else if (p.weaponType === 'dual') {
         stateRef.current.bullets.push(
-          { x: p.x - 10, y: p.y - 18, vx: 0, vy: -9.5, radius: 3, color: '#C6CCD5' },
-          { x: p.x + 10, y: p.y - 18, vx: 0, vy: -9.5, radius: 3, color: '#C6CCD5' }
+          { x: p.x - 10, y: p.y - 18, vx: 0, vy: -9.5, radius: 3, color: '#38bdf8' },
+          { x: p.x + 10, y: p.y - 18, vx: 0, vy: -9.5, radius: 3, color: '#38bdf8' }
         );
       } else {
         // Triple Spread
@@ -316,7 +316,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
           vx: (Math.random() - 0.5) * 0.8,
           vy: 3 + Math.random() * 3,
           radius: 2 + Math.random() * 2,
-          color: Math.random() < 0.5 ? '#C6CCD5' : '#f59e0b',
+          color: Math.random() < 0.5 ? '#38bdf8' : '#f59e0b',
           alpha: 0.9,
           decay: 0.04
         });
@@ -417,7 +417,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
                 vx: (Math.random() - 0.5) * 4,
                 vy: (Math.random() - 0.5) * 4,
                 radius: 1.5,
-                color: '#C6CCD5',
+                color: '#38bdf8',
                 alpha: 0.9,
                 decay: 0.05
               });
@@ -556,7 +556,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
         ctx.save();
         ctx.beginPath();
         ctx.arc(pw.x, pw.y, pw.radius, 0, Math.PI * 2);
-        ctx.fillStyle = pw.type === 'shield' ? '#C6CCD5' : pw.type === 'spread' ? '#f59e0b' : '#ec4899';
+        ctx.fillStyle = pw.type === 'shield' ? '#38bdf8' : pw.type === 'spread' ? '#f59e0b' : '#ec4899';
         ctx.shadowColor = ctx.fillStyle;
         ctx.shadowBlur = 10;
         ctx.fill();
@@ -599,7 +599,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
           ctx.closePath();
           ctx.fill();
           // Drone core
-          ctx.fillStyle = '#C6CCD5';
+          ctx.fillStyle = '#38bdf8';
           ctx.beginPath();
           ctx.arc(0, 0, 4, 0, Math.PI * 2);
           ctx.fill();
@@ -640,7 +640,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
 
       // Shield Aura
       if (s.shieldHp > 30) {
-        ctx.strokeStyle = 'rgba(198,204,213, 0.4)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, 24, 0, Math.PI * 2);
@@ -648,7 +648,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
       }
 
       // Ship body
-      ctx.fillStyle = '#2B2B2E';
+      ctx.fillStyle = '#0284c7';
       ctx.beginPath();
       ctx.moveTo(0, -p.height / 2);
       ctx.lineTo(p.width / 2, p.height / 2);
@@ -664,7 +664,7 @@ export const StarfighterGame: React.FC<{ lang?: string }> = () => {
       ctx.fill();
 
       // Wing accents
-      ctx.strokeStyle = '#C6CCD5';
+      ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
       ctx.stroke();
 

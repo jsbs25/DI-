@@ -33,8 +33,6 @@ async function main() {
       EARTH_ONE_DATA_FILE: dataFile,
       EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'),
       EARTH_ONE_SKIP_BOOK_HARVEST: 'true',
-      EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01',
-      EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com',
       NODE_ENV: 'development',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -83,7 +81,7 @@ async function main() {
 
     // 2. Boss claim + login verification
     const claimRes = await req('/api/auth/boss/claim', 'POST', {
-      account: 'boss.test01@example.com',
+      account: '3218884729@qq.com',
       password: 'BossPassword!999',
       displayName: 'Boss',
     });
@@ -103,19 +101,19 @@ async function main() {
     assert.equal(badLogin.status, 403);
 
     const wrongPwd = await req('/api/auth/boss/login', 'POST', {
-      account: 'boss_test_acct_01',
+      account: '3218884729',
       password: 'WrongPassword',
     });
     assert.equal(wrongPwd.status, 401);
 
     const bossLogin = await req('/api/auth/boss/login', 'POST', {
-      account: 'boss_test_acct_01',
+      account: '3218884729',
       password: 'BossPassword!999',
     });
     assert.equal(bossLogin.status, 200);
     assert.equal(bossLogin.body.user?.isBoss, true);
     assert.equal(bossLogin.body.user?.role, 'boss');
-    console.log('[PASS] Boss account (test identity) claim, login, and role separation verified');
+    console.log('[PASS] Boss account (3218884729@qq.com) claim, login, and role separation verified');
 
     // 3. Mint single + batch access keys, extend key, unlock member
     const singleMint = await req('/api/boss/keys', 'POST', { duration: '1m', note: 'VIP-Single' }, bossToken);
@@ -212,13 +210,13 @@ async function main() {
     assert.equal(changePwdOk.body.success, true);
 
     const oldPwdLogin = await req('/api/auth/boss/login', 'POST', {
-      account: 'boss.test01@example.com',
+      account: '3218884729@qq.com',
       password: 'BossPassword!999',
     });
     assert.equal(oldPwdLogin.status, 401);
 
     const newPwdLogin = await req('/api/auth/boss/login', 'POST', {
-      account: 'boss_test_acct_01',
+      account: '3218884729',
       password: 'UpdatedPassword!456',
     });
     assert.equal(newPwdLogin.status, 200);
@@ -236,7 +234,7 @@ async function main() {
     assert.ok(issuedRecoveryKey && issuedRecoveryKey.startsWith('BOSS-'));
 
     const forgotBadKey = await req('/api/auth/boss/forgot/reset', 'POST', {
-      account: 'boss_test_acct_01',
+      account: '3218884729',
       method: 'recovery_key',
       recoveryKey: 'BOSS-0000-0000-0000-0000',
       newPassword: 'ReRegisteredPwd!789',
@@ -244,7 +242,7 @@ async function main() {
     assert.equal(forgotBadKey.status, 401);
 
     const forgotOk = await req('/api/auth/boss/forgot/reset', 'POST', {
-      account: 'boss.test01@example.com',
+      account: '3218884729@qq.com',
       method: 'recovery_key',
       recoveryKey: issuedRecoveryKey,
       newPassword: 'ReRegisteredPwd!789',
@@ -254,7 +252,7 @@ async function main() {
     assert.ok(forgotOk.body.token);
 
     const loginAfterForgot = await req('/api/auth/boss/login', 'POST', {
-      account: 'boss_test_acct_01',
+      account: '3218884729',
       password: 'ReRegisteredPwd!789',
     });
     assert.equal(loginAfterForgot.status, 200);

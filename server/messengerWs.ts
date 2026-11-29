@@ -53,15 +53,8 @@ export function getOnlineWsUserIds(): string[] {
   return Array.from(clientsByUser.keys());
 }
 
-// 夫妻固定账号 00001/00002 的实时活动对无权查看者完全隐藏（与 HTTP 层 isHiddenFromViewer 口径一致）
-function visibleRecipientsForActor(recipientIds: string[], actorId?: string): string[] {
-  if (!actorId) return recipientIds;
-  return recipientIds.filter((uid) => uid === actorId || !store.isHiddenFromViewer(uid, actorId));
-}
-
-function getConversationTargetUserIds(conv: any, excludeUserId?: string, actorId?: string): string[] {
+function getConversationTargetUserIds(conv: any, excludeUserId?: string): string[] {
   if (!conv) return [];
-  const actor = actorId || excludeUserId;
   if (conv.type === 'global_channel' || conv.type === 'country_room') {
     const out: string[] = [];
     for (const uid of clientsByUser.keys()) {
@@ -69,12 +62,9 @@ function getConversationTargetUserIds(conv: any, excludeUserId?: string, actorId
       if (excludeUserId && store.isBlockedEither(uid, excludeUserId)) continue;
       out.push(uid);
     }
-    return visibleRecipientsForActor(out, actor);
+    return out;
   }
-  return visibleRecipientsForActor(
-    (conv.participantIds || []).filter((id: string) => id && id !== excludeUserId),
-    actor
-  );
+  return (conv.participantIds || []).filter((id: string) => id && id !== excludeUserId);
 }
 
 export function broadcastToUsers(userIds: string[], data: any, exceptDevice?: string) {
@@ -101,7 +91,7 @@ function broadcastPresence(userId: string) {
   // notify related users with privacy-masked state
   const friendIds = store.getFriendIds(userId);
   const convIds = store.getConversationsForUser(userId).filter(c => c.type === 'direct' || c.type === 'group').flatMap(c => c.participantIds || []);
-  const recipients = Array.from(new Set([...friendIds, ...convIds])).filter(id => id && id !== userId && !store.isHiddenFromViewer(id, userId));
+  const recipients = Array.from(new Set([...friendIds, ...convIds])).filter(id => id && id !== userId);
   for (const rid of recipients) {
     const masked = (store as any).getMaskedPresenceForViewer ? (store as any).getMaskedPresenceForViewer(rid, userId) : { isOnline: online, lastActiveAt: (user as any)?.lastActiveAt };
     broadcastToUsers([rid], { type: 'presence', userId, online: !!masked.isOnline, lastActiveAt: masked.lastActiveAt });
@@ -224,7 +214,7 @@ export function attachMessengerWs(wss: WebSocketServer) {
           broadcastToUsers([user.id], { type: 'notification_sync', unreadCount: store.getUnreadNotificationCount(user.id), conversationId: convId });
         }
         if (allowReceipt) {
-          broadcastToUsers(visibleRecipientsForActor(conv.participantIds||[], user.id), { type: 'read', conversationId: convId, userId: user.id, readAt: new Date().toISOString() });
+          broadcastToUsers(conv.participantIds||[], { type: 'read', conversationId: convId, userId: user.id, readAt: new Date().toISOString() });
         } else {
           // keep own devices in sync without exposing read receipt to others
           broadcastToUsers([user.id], { type: 'read', conversationId: convId, userId: user.id, readAt: new Date().toISOString(), selfOnly: true });
@@ -269,7 +259,6 @@ export function attachMessengerWs(wss: WebSocketServer) {
               : (conv.participantIds || []);
             for (const uid of notifyTargets) {
               if (uid === user.id) continue;
-              if (store.isHiddenFromViewer(uid, user.id)) continue; // fixed-couple activity hidden from ordinary members
               if (store.isBlockedEither(uid, user.id)) continue; // blocked: no notification from this actor
               if (isUserViewingConversation(uid, convId)) continue; // already open/chatting in this conversation
               const prefs = store.getNotificationPrefs(uid);
@@ -337,7 +326,7 @@ export function attachMessengerWs(wss: WebSocketServer) {
           });
           const conv = store.conversations.find(c => c.id === convId);
           if (conv && updated) {
-            broadcastToUsers(getConversationTargetUserIds(conv, undefined, user.id), {
+            broadcastToUsers(getConversationTargetUserIds(conv), {
               type: 'message_reaction',
               conversationId: convId,
               messageId: updated.id,
@@ -384,10 +373,9 @@ export function wsBroadcastConversationEvent(conversationId: string, event: any)
   const conv = store.conversations.find(c => c.id === conversationId);
   if (!conv) return;
   const senderId = event?.message?.senderId ? String(event.message.senderId) : undefined;
-  const rawIds: string[] = (conv.type === 'global_channel' || conv.type === 'country_room')
+  const baseIds: string[] = (conv.type === 'global_channel' || conv.type === 'country_room')
     ? Array.from(clientsByUser.keys()).filter((uid) => !senderId || !store.isBlockedEither(uid, senderId))
     : (conv.participantIds || []);
-  const baseIds = visibleRecipientsForActor(rawIds, senderId);
   // Re-check membership at delivery time (permissions may change while sockets stay open)
   for (const uid of baseIds) {
     try {

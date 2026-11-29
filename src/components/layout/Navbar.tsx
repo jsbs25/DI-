@@ -224,29 +224,33 @@ export const Navbar: React.FC<NavbarProps> = ({
   const headerSurface = pinkTheme
     ? 'border-b border-pink-300/35 bg-[#5c1f3d]/95 text-pink-50'
     : isGardenHome
-      ? 'border-b border-transparent bg-transparent text-[var(--i2-text)]'
-      : 'i2-glass border-b text-[var(--i2-text)]';
+      ? 'border-b border-transparent bg-transparent text-[#eef6ff]'
+      : 'border-b border-sky-900/12 dark:border-sky-300/18 bg-[#eaf3fd] dark:bg-[#061020] text-[#0b192c] dark:text-[#eef6ff]';
 
   const navItemHover = pinkTheme
     ? 'hover:bg-pink-300/[0.18] text-pink-50'
-    : 'hover:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]';
+    : isGardenHome
+      ? 'hover:bg-sky-300/[0.14] text-[#eef6ff]'
+      : 'hover:bg-sky-500/[0.1] dark:hover:bg-sky-300/[0.12] text-[#0b192c] dark:text-[#eef6ff]';
 
   const subtleBorderBtn = pinkTheme
     ? 'border-pink-300/35 bg-pink-400/18 text-pink-50 hover:bg-pink-400/28'
-    : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] hover:bg-[var(--i2-fill)]';
+    : isGardenHome
+      ? 'border-sky-300/22 bg-sky-400/12 text-[#eef6ff] hover:bg-sky-400/22'
+      : 'border-sky-900/14 dark:border-sky-300/20 bg-white/65 dark:bg-sky-400/10 text-[#0b192c] dark:text-[#eef6ff] hover:bg-white/85 dark:hover:bg-sky-400/18';
 
   return (
     <>
       {pushToast && (
-        <div className="i2-glass-strong fixed top-[calc(3.6rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
+        <div className="fixed top-[calc(3.6rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border border-sky-300/28 bg-[#061224]/88 px-3.5 py-2.5 text-xs text-sky-100 shadow-2xl backdrop-blur-2xl">
           {pushToast}
         </div>
       )}
-      {/* Unified Floating Clear-Glass Top Header Bar — single-row 3-zone grid */}
+      {/* Unified Floating Cool Glassmorphic Top Header Bar — single-row 3-zone grid */}
       <header
-        className={`eo-original-vars i2-vars-original fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
+        className={`eo-original-vars fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
       >
-        <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
+        <div className={`mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))] ${isGardenHome ? '[text-shadow:0_1px_6px_rgba(2,8,20,0.5)]' : ''}`}>
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
           <div className="flex min-w-0 items-center justify-self-start">
             {isGardenHome ? (
@@ -256,7 +260,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onSelectTab('globe');
                   window.dispatchEvent(new Event('one-garden-reset-view'));
                 }}
-                title={lang === 'zh' ? 'ONE 独一 主页' : 'ONE Home'}
+                title={lang === 'zh' ? 'EARTH ONE 主页' : 'EARTH ONE Home'}
                 className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-colors active:scale-[0.98] cursor-pointer shrink-0 ${navItemHover}`}
               >
                 <ParadiseBrandEmblem
@@ -264,10 +268,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   variant="medallion"
                   size={22}
                 />
-                <span className="qh-brand hidden sm:inline whitespace-nowrap text-[13px]">
-                  ONE
+                <span className="hidden sm:inline whitespace-nowrap text-[11.5px] font-semibold tracking-[0.15em]">
+                  EARTH ONE
                 </span>
-                <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
             ) : null}
           </div>
@@ -282,7 +285,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             ) : (
               <>
                 {SUBPAGE_TITLES[currentTab] && (
-                  <h1 className="qh-serif truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[var(--i2-text)]">
+                  <h1 className="truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[#0b192c] dark:text-[#eef6ff]">
                     {lang === 'ar'
                       ? SUBPAGE_TITLES[currentTab].ar
                       : lang === 'en'
@@ -313,13 +316,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`${isGardenHome ? 'hidden lg:flex' : 'hidden sm:flex'} h-8 items-center gap-1 px-2 text-[11px] font-medium tabular-nums opacity-85`}
               >
                 {batteryState.charging ? (
-                  <BatteryCharging className="h-4 w-4 text-[var(--i2-success)]" />
+                  <BatteryCharging className="h-4 w-4 text-cyan-400" />
                 ) : batteryState.level >= 70 ? (
-                  <BatteryFull className="h-4 w-4 text-[var(--i2-text-secondary)]" />
+                  <BatteryFull className="h-4 w-4 text-sky-400" />
                 ) : batteryState.level >= 25 ? (
                   <BatteryMedium className="h-4 w-4 opacity-80" />
                 ) : (
-                  <BatteryLow className="h-4 w-4 text-[var(--i2-danger)]" />
+                  <BatteryLow className="h-4 w-4 text-rose-400" />
                 )}
                 <span className="hidden md:inline">{batteryState.level}%</span>
               </div>
@@ -330,9 +333,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onOpenBossKeys}
                 title={lang === 'zh' ? 'Boss 钥匙码管理（生成 1月/2月/3月/1年解锁码）' : 'Boss Unlock Key Manager'}
-                className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-[var(--color-one-gold)] bg-[var(--color-one-gold-soft)] px-2.5 text-[11.5px] font-semibold text-[var(--color-one-gold)] transition hover:bg-[var(--i2-fill)] active:scale-[0.97] cursor-pointer shrink-0"
+                className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/16 px-2.5 text-[11.5px] font-semibold text-amber-700 dark:text-amber-200 transition hover:bg-amber-400/26 active:scale-[0.97] cursor-pointer shrink-0"
               >
-                <KeyRound className="h-3.5 w-3.5 text-[var(--color-one-gold)] shrink-0" />
+                <KeyRound className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
                 <span className="whitespace-nowrap">{lang === 'en' ? 'Keys' : '钥匙码'}</span>
               </button>
             )}
@@ -351,9 +354,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
                 {pushPerm === 'granted' ? (
-                  <BellRing className="h-4 w-4 text-[var(--i2-brand)]" />
+                  <BellRing className="h-4 w-4 text-sky-400" />
                 ) : (
-                  <Bell className="h-4 w-4 text-[var(--i2-text-secondary)]" />
+                  <Bell className="h-4 w-4 text-sky-300/85" />
                 )}
               </button>
             )}
@@ -366,7 +369,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-colors active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
-                {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-sky-300" /> : <Moon className="h-4 w-4 text-sky-600" />}
               </button>
             )}
 
@@ -382,7 +385,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="i2-glass-strong absolute right-0 z-[60] mt-2 w-40 rounded-2xl border py-1.5 text-[var(--i2-text)]">
+                <div role="menu" className="absolute right-0 z-[60] mt-2 w-40 rounded-2xl border border-sky-300/22 bg-[#eef6ff]/90 dark:bg-[#071326]/90 backdrop-blur-2xl py-1.5 shadow-2xl">
                   {languages.map(l => (
                     <button
                       key={l.code}
@@ -390,8 +393,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={() => { onSelectLang(l.code); setLangMenuOpen(false); }}
                       className={`flex w-full items-center gap-2 px-3 py-2 text-left text-xs cursor-pointer ${
                         lang === l.code
-                          ? 'text-[var(--i2-brand)] font-semibold'
-                          : 'text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)]'
+                          ? 'text-sky-600 dark:text-sky-300 font-semibold'
+                          : 'text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10'
                       }`}
                     >
                       <span>{l.flag}</span>
@@ -416,7 +419,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {companionEdition && !customAvatar ? (
                       <CompanionAvatar edition={companionEdition} size={28} phase="idle" />
                     ) : (
-                      <img src={displayAvatar} alt={currentUser.displayName} className="h-full w-full rounded-full object-cover ring-1 ring-[var(--i2-border-strong)]" />
+                      <img src={displayAvatar} alt={currentUser.displayName} className="h-full w-full rounded-full object-cover ring-1 ring-sky-300/35" />
                     )}
                   </span>
                   <span className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} max-w-[84px] truncate text-xs font-medium`}>
@@ -425,24 +428,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-65`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="i2-glass-strong absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border py-2 text-xs text-[var(--i2-text)]">
-                    <div className="mb-1 flex items-center gap-2.5 border-b border-[var(--i2-separator)] px-3.5 py-2.5">
+                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-sky-300/22 bg-[#eef6ff]/92 dark:bg-[#071326]/92 backdrop-blur-2xl py-2 text-xs shadow-2xl">
+                    <div className="mb-1 flex items-center gap-2.5 border-b border-sky-900/10 dark:border-sky-300/14 px-3.5 py-2.5">
                       {companionEdition && !customAvatar ? (
                         <CompanionAvatar edition={companionEdition} size={36} phase="idle" />
                       ) : (
-                        <img src={displayAvatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0 ring-1 ring-[var(--i2-border-strong)]" />
+                        <img src={displayAvatar} alt={currentUser.displayName} className="h-9 w-9 rounded-full object-cover shrink-0 ring-1 ring-sky-300/35" />
                       )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="block font-semibold text-[var(--i2-text)] truncate">{currentUser.displayName}</span>
+                          <span className="block font-semibold text-[#0b192c] dark:text-white truncate">{currentUser.displayName}</span>
                           {currentUser.isBoss && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-[var(--color-one-gold-soft)] border border-[var(--color-one-gold)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-one-gold)] shrink-0">
+                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 shrink-0">
                               <Crown className="w-2.5 h-2.5" />
                               BOSS
                             </span>
                           )}
                         </div>
-                        <span className="block text-[11px] font-mono text-[var(--i2-text-secondary)] truncate">
+                        <span className="block text-[11px] font-mono text-[#3d5675] dark:text-sky-200/75 truncate">
                           {currentUser.isBoss
                             ? 'BOSS · 主控账号'
                             : `NO. ${currentUser.memberNumber || currentUser.earthId || '00002'}${
@@ -459,40 +462,40 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <button
                         type="button"
                         onClick={() => { setUserDropdownOpen(false); onOpenBossKeys(); }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--color-one-gold)] font-semibold hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-amber-500 dark:text-amber-300 font-semibold hover:bg-amber-400/10 cursor-pointer"
                       >
                         <KeyRound className="h-4 w-4" />
                         <span>{lang === 'en' ? 'Boss Unlock Key Manager' : 'Boss 钥匙码管理（生成解锁码）'}</span>
                       </button>
                     )}
                     <PWAInstallButton lang={lang} variant="menu-item" onActionDone={() => setUserDropdownOpen(false)} />
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); void handleEnablePush(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
-                      <BellRing className="h-4 w-4 text-[var(--i2-brand)]" />
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); void handleEnablePush(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
+                      <BellRing className="h-4 w-4 text-sky-500 dark:text-sky-300" />
                       <span>{pushPerm === 'granted' ? (lang === 'zh' ? '后台来电/消息通知（测试）' : 'Test Background Alerts') : (lang === 'zh' ? '开启后台来电与消息推送' : 'Enable Push Alerts')}</span>
                     </button>
                     {onToggleTheme && (
-                      <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
-                        {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
+                      <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
+                        {theme === 'dark' ? <Sun className="h-4 w-4 text-sky-300" /> : <Moon className="h-4 w-4 text-sky-600" />}
                         <span>{theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Obsidian Dark Glass')}</span>
                       </button>
                     )}
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <UserIcon className="h-4 w-4" />
                       <span>{t.myProfile || 'Profile'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenOnboarding(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenOnboarding(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <MapPin className="h-4 w-4" />
                       <span>{lang === 'zh' ? '编辑个人坐标' : lang === 'ar' ? 'تعديل الموقع' : 'Edit Location'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onToggleLocationPrivacy(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
-                      {currentUser.location?.isPublic ? <Eye className="h-4 w-4 text-[var(--i2-success)]" /> : <EyeOff className="h-4 w-4 text-[var(--i2-text-tertiary)]" />}
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onToggleLocationPrivacy(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
+                      {currentUser.location?.isPublic ? <Eye className="h-4 w-4 text-cyan-500 dark:text-cyan-400" /> : <EyeOff className="h-4 w-4 text-slate-400" />}
                       <span>{currentUser.location?.isPublic ? t.locationPublic : t.locationPrivate}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenSecurity?.(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenSecurity?.(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[#0b192c] dark:text-slate-100 hover:bg-sky-500/10 cursor-pointer">
                       <ShieldCheck className="h-4 w-4" />
                       <span>{lang === 'zh' ? '账户、安全与系统健康' : 'Account, Security & Health'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onLogout(); }} className="mt-1 flex w-full items-center gap-2.5 border-t border-[var(--i2-separator)] px-3.5 py-2.5 text-[var(--i2-danger)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onLogout(); }} className="mt-1 flex w-full items-center gap-2.5 border-t border-sky-900/10 dark:border-sky-300/14 px-3.5 py-2.5 text-rose-500 dark:text-rose-400 hover:bg-sky-500/10 cursor-pointer">
                       <LogOut className="h-4 w-4" />
                       <span>{t.logOut || 'Log out'}</span>
                     </button>
@@ -503,7 +506,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="h-8 sm:h-9 whitespace-nowrap rounded-lg bg-[var(--i2-brand)] px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
+                className="h-8 sm:h-9 whitespace-nowrap rounded-lg bg-gradient-to-r from-sky-400 to-cyan-300 px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-slate-950 transition hover:brightness-110 cursor-pointer"
               >
                 {t.signIn || 'Sign in'}
               </button>

@@ -20,7 +20,14 @@ import {
   sendPartnerDelivery,
 } from '../partnerPresence.ts';
 import { answerWithLiveKnowledge } from '../liveKnowledge.ts';
-import { detectRemoteContainerBackend, remoteBrowserAct, remoteNetDiag, type RemoteBrowserAction } from '../agentWorkspace/remoteContainerRunner.ts';
+import {
+  detectRemoteContainerBackend,
+  remoteBrowserAct,
+  remoteContainerConfig,
+  remoteNetDiag,
+  type RemoteBrowserAction,
+} from '../agentWorkspace/remoteContainerRunner.ts';
+import { detectPlaywright, runPlaywrightActions, type PlaywrightAction } from '../agentBrowser/playwright.ts';
 import { ALLOWED_COMMANDS_SUMMARY, runCommand } from '../agentWorkspace/commandRunner.ts';
 import { WorkspaceError } from '../agentWorkspace/workspaceService.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
@@ -1125,12 +1132,54 @@ const handlers: Record<string, VoiceToolHandler> = {
   },
 
   vps_browser_act: async (args, ctx) => {
-    const url = String(args.url || '').trim();
+    let url = String(args.url || '').trim();
+    if (url && !/^https?:\/\//i.test(url) && /^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(url)) {
+      url = `https://${url}`;
+    }
     if (!/^https?:\/\//i.test(url)) return { ok: false, error: '需要给出 http/https 网址 url。' };
     if (!ctx.authUserId) return { ok: false, error: '真浏览器操作需要登录后使用（每用户独立浏览器数据，互不可见）。' };
-    const actions = Array.isArray(args.actions) ? (args.actions as RemoteBrowserAction[]) : [];
-    if (!actions.length) return { ok: false, error: '需要给出 actions 动作清单。' };
-    const r = await remoteBrowserAct(String(ctx.authUserId), url, actions);
+    const rawActions = Array.isArray(args.actions) ? (args.actions as RemoteBrowserAction[]) : [];
+    const actions: RemoteBrowserAction[] = rawActions.length > 0 ? rawActions : [{ type: 'extractText' }];
+    const timeoutRaw = Number(args.timeoutMs);
+    const timeoutMs =
+      Number.isFinite(timeoutRaw) && timeoutRaw > 0
+        ? Math.min(Math.max(Math.floor(timeoutRaw), 10_000), 55_000)
+        : 35_000;
+
+    // 若未配置远端 VPS（例如本地/预览环境），且本机已装好真 Chromium + Playwright，则直接用本机真浏览器跑；
+    // 若已配置 VPS 则严格走 VPS，绝不拿本机出口冒充云端 VPS。
+    if (!remoteContainerConfig().configured) {
+      const localCap = await detectPlaywright();
+      if (localCap.available) {
+        const pwActions: PlaywrightAction[] = [{ type: 'goto', url }];
+        for (const a of actions) {
+          if (a.type === 'click' && a.selector) pwActions.push({ type: 'click', selector: a.selector });
+          else if (a.type === 'fill' && a.selector) pwActions.push({ type: 'fill', selector: a.selector, value: String(a.value ?? '') });
+          else if (a.type === 'type' && a.selector) pwActions.push({ type: 'type', selector: a.selector, text: String(a.text ?? '') });
+          else if (a.type === 'press' && a.key) pwActions.push({ type: 'press', key: a.key });
+          else if (a.type === 'waitFor' && a.selector) pwActions.push({ type: 'waitFor', selector: a.selector });
+          else if (a.type === 'waitMs') pwActions.push({ type: 'waitMs', ms: a.ms });
+          else if (a.type === 'extractText') pwActions.push({ type: 'extractText', selector: a.selector });
+          else if (a.type === 'screenshot') pwActions.push({ type: 'screenshot' });
+          else if (a.type === 'download' && a.selector) pwActions.push({ type: 'download', selector: a.selector });
+        }
+        const localRes = await runPlaywrightActions(String(ctx.authUserId), pwActions, { timeoutMs });
+        if (!localRes.ok) return { ok: false, error: localRes.reason || '本机真浏览器操作失败。' };
+        const stepResults = (localRes.results || []).filter((x) => x.type !== 'goto');
+        const okCount = stepResults.filter((x) => x.ok).length;
+        const failCount = stepResults.length - okCount;
+        return {
+          ok: true,
+          engine: 'local-chromium',
+          title: localRes.title,
+          finalUrl: localRes.finalUrl || url,
+          results: stepResults.length > 0 ? stepResults : [{ type: 'goto', ok: true }],
+          summary: `真浏览器已打开 ${localRes.finalUrl || url}，${okCount} 个动作成功${failCount ? `、${failCount} 个失败` : ''}。`,
+        };
+      }
+    }
+
+    const r = await remoteBrowserAct(String(ctx.authUserId), url, actions, timeoutMs);
     if (!r.ok) return { ok: false, error: r.reason };
     const okCount = r.results.filter((x) => x.ok).length;
     const failCount = r.results.length - okCount;

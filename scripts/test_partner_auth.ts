@@ -42,12 +42,11 @@ async function main() {
       ...process.env,
       BOSS_PASSWORD: '',
       BOSS_RECOVERY_KEY: 'TestRecoveryKey12345',
-      EARTH_ONE_BOSS_ACCOUNT_ID: 'boss_test_acct_01',
-      EARTH_ONE_BOSS_EMAIL: 'boss.test01@example.com',
       EARTH_ONE_FIXED1_CODE: 'TESTCODE001',
       EARTH_ONE_FIXED2_CODE: 'TESTCODE002',
       EARTH_ONE_FIXED_PASSWORD: 'CouplePass123',
       PORT: String(port),
+      EARTH_ONE_TEST_PORT: String(port),
       EARTH_ONE_DATA_FILE: dataFile,
       EARTH_ONE_DATA_DIR: path.join(testDir, 'data'),
       EARTH_ONE_DISCOVERY_DB_FILE: path.join(testDir, 'discovery.db'),
@@ -119,14 +118,14 @@ async function main() {
 
     // 种子账号：Boss（恢复密钥重置密码后登录）→ 固定账号 00001/00002（env 码）→ 普通会员
     const bossReset = await request('/api/auth/boss/forgot/reset', 'POST', {
-      account: 'boss_test_acct_01',
+      account: '3218884729',
       method: 'recovery_key',
       recoveryKey: 'TestRecoveryKey12345',
       newPassword: 'BossPassw0rd!123',
     });
     assert.equal(bossReset.status, 200, `boss reset ${bossReset.status} ${JSON.stringify(bossReset.body)}`);
     const bossLogin = await request('/api/auth/boss/login', 'POST', {
-      account: 'boss_test_acct_01',
+      account: '3218884729',
       password: 'BossPassw0rd!123',
     });
     assert.equal(bossLogin.status, 200, `boss login ${bossLogin.status} ${JSON.stringify(bossLogin.body)}`);

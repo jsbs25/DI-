@@ -44,7 +44,7 @@ const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
 const REPO = String(process.env.ONE_VPS_AGENT_REPO || '/root/DI-').trim() || '/root/DI-';
 const IMAGE = String(process.env.ONE_VPS_AGENT_IMAGE || 'one-agent-workspace:latest').trim() || 'one-agent-workspace:latest';
 const DOCKER_BIN = String(process.env.ONE_VPS_AGENT_DOCKER_BIN || 'docker').trim() || 'docker';
-const AGENT_VERSION = '3';
+const AGENT_VERSION = '4';
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -190,7 +190,9 @@ function runDocker(dockerArgs, timeoutMs, containerName) {
 
     const timer = setTimeout(() => {
       timedOut = true;
-      if (containerName) spawnSync(DOCKER_BIN, ['kill', containerName], { timeout: 5_000 });
+      if (containerName) {
+        spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 5_000 });
+      }
       try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
     }, timeoutMs);
     timer.unref?.();
@@ -231,14 +233,37 @@ catch { ({ chromium } = require('/usr/local/lib/node_modules/playwright')); }
 const url = process.env.ONE_SHOT_URL;
 const mode = process.env.ONE_SHOT_MODE || 'screenshot';
 const outDir = process.env.ONE_SHOT_DIR || '/one-shot';
-const timeoutMs = Number(process.env.ONE_SHOT_TIMEOUT_MS || 30000);
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+const timeoutMs = Number(process.env.ONE_SHOT_TIMEOUT_MS || 25000);
+const browser = await chromium.launch({
+  args: [
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--disable-gpu',
+    '--disable-software-rasterizer',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-default-apps',
+    '--disable-sync',
+    '--metrics-recording-only',
+    '--mute-audio',
+    '--no-first-run',
+    '--renderer-process-limit=2',
+    '--disable-blink-features=AutomationControlled',
+  ],
+});
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(url, { waitUntil: 'load', timeout: timeoutMs });
+  const navTimeout = Math.min(timeoutMs, 22000);
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
+  } catch (navErr) {
+    const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
+    if (!hasBody) throw navErr;
+  }
+  await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
   const title = await page.title().catch(() => '');
   if (mode === 'screenshot') {
-    await page.screenshot({ path: outDir + '/out.png' });
+    await page.screenshot({ path: outDir + '/out.png', timeout: 12000 });
   } else {
     let html = await page.content();
     if (html.length > 5000000) html = html.slice(0, 5000000);
@@ -418,39 +443,67 @@ let chromium;
 try { ({ chromium } = require('playwright')); }
 catch { ({ chromium } = require('/usr/local/lib/node_modules/playwright')); }
 const spec = JSON.parse(fs.readFileSync('/one-shot/actions.json', 'utf8'));
-const timeoutMs = Number(process.env.ONE_ACT_TIMEOUT_MS || 60000);
+const timeoutMs = Number(process.env.ONE_ACT_TIMEOUT_MS || 35000);
 const profileDir = '/workspace/.browser-profile';
 fs.mkdirSync(profileDir, { recursive: true });
 fs.mkdirSync('/workspace/downloads', { recursive: true });
+// 清理上次容器被强杀/OOM 残留的 Chromium 锁文件，避免下一次 launchPersistentContext 永久卡死或崩溃
+for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'Lock']) {
+  try { fs.rmSync(path.join(profileDir, lockName), { force: true }); } catch {}
+}
 const ctx = await chromium.launchPersistentContext(profileDir, {
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  args: [
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--disable-gpu',
+    '--disable-software-rasterizer',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-default-apps',
+    '--disable-sync',
+    '--metrics-recording-only',
+    '--mute-audio',
+    '--no-first-run',
+    '--renderer-process-limit=2',
+    '--disable-blink-features=AutomationControlled',
+  ],
   viewport: { width: 1280, height: 900 },
   acceptDownloads: true,
 });
 const results = [];
 try {
   const page = ctx.pages()[0] || await ctx.newPage();
-  page.setDefaultTimeout(Math.min(timeoutMs, 30000));
-  await page.goto(spec.url, { waitUntil: 'load', timeout: timeoutMs });
+  const actionTimeout = Math.min(timeoutMs, 15000);
+  const navTimeout = Math.min(timeoutMs, 22000);
+  page.setDefaultTimeout(actionTimeout);
+  try {
+    await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
+  } catch (navErr) {
+    const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
+    if (!hasBody) throw navErr;
+  }
+  await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
   for (const a of spec.actions) {
     const t0 = Date.now();
     try {
-      if (a.type === 'click') { await page.click(a.selector); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'fill') { await page.fill(a.selector, a.value); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'type') { await page.type(a.selector, a.text); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'fill') { await page.fill(a.selector, a.value, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'type') { await page.type(a.selector, a.text, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'waitFor') { await page.waitForSelector(a.selector); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'waitFor') { await page.waitForSelector(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'waitMs') { await page.waitForTimeout(Math.min(Number(a.ms) || 1000, 10000)); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'extractText') {
-        const text = a.selector ? await page.textContent(a.selector) : await page.evaluate(() => document.body ? document.body.innerText : '');
-        results.push({ type: a.type, ok: true, ms: Date.now() - t0, text: String(text || '').slice(0, 8000) });
+        const text = a.selector
+          ? await page.textContent(a.selector, { timeout: actionTimeout })
+          : await page.evaluate(() => (document.body ? document.body.innerText : ''));
+        results.push({ type: a.type, ok: true, ms: Date.now() - t0, text: String(text || '').trim().slice(0, 8000) });
       }
       else if (a.type === 'screenshot') {
-        await page.screenshot({ path: '/one-shot/act.png' });
+        await page.screenshot({ path: '/one-shot/act.png', timeout: 12000 });
         results.push({ type: a.type, ok: true, ms: Date.now() - t0, screenshot: true });
       }
       else if (a.type === 'download') {
-        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: Math.min(timeoutMs, 30000) }), page.click(a.selector)]);
+        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: actionTimeout }), page.click(a.selector, { timeout: actionTimeout })]);
         const name = path.basename(dl.suggestedFilename() || 'download.bin').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'download.bin';
         const dest = '/workspace/downloads/' + name;
         await dl.saveAs(dest);
@@ -514,7 +567,7 @@ async function runBrowserAct(userId, url, actions, timeoutMs) {
       '--name', containerName,
       IMAGE, 'node', '/one-shot/act.mjs',
     ];
-    const outcome = await runDocker(dockerArgs, timeoutMs + 20_000, containerName);
+    const outcome = await runDocker(dockerArgs, timeoutMs + 10_000, containerName);
     const resultPath = path.join(shotDir, 'result.json');
     if (!fs.existsSync(resultPath)) {
       const detail = (outcome.stderr || outcome.stdout || '').slice(0, 800);
@@ -706,7 +759,7 @@ const server = http.createServer(async (req, res) => {
       if (runningBrowser >= MAX_BROWSER_CONCURRENT) {
         sendJson(res, 429, { ok: false, error: '真浏览器正忙（并发已满），稍后再试。' }); done(429); return;
       }
-      const timeoutMs = clampInt(body.timeoutMs, 60_000, 10_000, 180_000);
+      const timeoutMs = clampInt(body.timeoutMs, 35_000, 10_000, 90_000);
       runningBrowser += 1;
       try {
         const result = await runBrowserAct(userId, targetUrl, body.actions, timeoutMs);

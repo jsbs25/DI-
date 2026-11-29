@@ -25,16 +25,17 @@
 * 所有 lib_* 业务查询必须带 owner_id/user_id 过滤；本文件只管连接与表结构，
 * 查询层隔离在 search.ts / routes.ts（后续文件）强制执行。
 */
-import { DatabaseSync} from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 /* ---------------- 开关与路径 ---------------- */
 
-/** 总开关：2026-11-29 起默认开（Boss「都开了」定版），环境变量 ONE_LIBRARY_INTEL=0 可关回滚。 */
+/** 总开关：2026-11-29 起默认开（统一由 oneAiSwitches.ts 管理），环境变量 ONE_LIBRARY_INTEL=0 可关回滚。 */
 export function isLibraryIntelEnabled(): boolean {
-return process.env.ONE_LIBRARY_INTEL !== '0';
+  return isOneAiSwitchOn('ONE_LIBRARY_INTEL');
 }
 
 const DATA_DIR = path.resolve(process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'));

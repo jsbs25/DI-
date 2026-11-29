@@ -56,6 +56,7 @@ async function bootRound(
     ...process.env,
     NODE_ENV: 'production',
     PORT: String(port),
+    EARTH_ONE_TEST_PORT: String(port),
     EARTH_ONE_DATA_DIR: path.join(tmpRoot, 'server_data'),
     EARTH_ONE_DATA_FILE: path.join(tmpRoot, 'server_data.json'),
     EARTH_ONE_AI_DB_FILE: path.join(tmpRoot, 'one_ai.db'),

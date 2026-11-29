@@ -198,7 +198,7 @@ export function createParadiseCompanionWalker(
   const sneakerWhiteMat = mat({ color: '#f8fafc', roughness: 0.45 });
   const sneakerSoleMat = mat({ color: '#e2e8f0', roughness: 0.7 });
   const sneakerAccentMat = mat({
-    color: isXiaoxiao ? '#C4B998' : '#8A8172',
+    color: isXiaoxiao ? '#a78bfa' : '#3b82f6',
     roughness: 0.5,
   });
 
@@ -212,7 +212,7 @@ export function createParadiseCompanionWalker(
     roughness: 0.74,
   });
   const trouserMat = mat({
-    color: isXiaoxiao ? '#c4b5fd' : '#8A8172',
+    color: isXiaoxiao ? '#c4b5fd' : '#3b82f6',
     roughness: 0.78,
   });
   const headscarfMat = mat({ color: '#e8c484', roughness: 0.68 });

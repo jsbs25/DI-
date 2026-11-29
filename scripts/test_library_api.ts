@@ -59,7 +59,6 @@ async function main() {
         ...process.env,
         PORT: String(serverPort),
         EARTH_ONE_DATA_FILE: dataFile,
-        EARTH_ONE_PERSIST_DEBOUNCE_MS: '0',
         EARTH_ONE_SKIP_BOOK_HARVEST: 'true',
         EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED: 'true',
         EARTH_ONE_LIBRARY_ARCHIVE_ENABLED: 'false',

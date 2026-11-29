@@ -28,6 +28,10 @@ declare module 'playwright' {
     url(): string;
     waitForEvent(event: 'download', opts?: Record<string, unknown>): Promise<PwDownload>;
     waitForLoadState(state?: string, opts?: Record<string, unknown>): Promise<void>;
+    waitForSelector(selector: string, opts?: Record<string, unknown>): Promise<unknown>;
+    waitForTimeout(timeout: number): Promise<void>;
+    textContent(selector: string, opts?: Record<string, unknown>): Promise<string | null>;
+    setDefaultTimeout(timeout: number): void;
     accessibility: { snapshot(opts?: Record<string, unknown>): Promise<PwAccessibilityNode | null> };
     mouse: {
       click(x: number, y: number, opts?: Record<string, unknown>): Promise<void>;

@@ -269,11 +269,6 @@ export class OpenAiStandardAdapter implements IAiProviderAdapter {
       const decoder = new TextDecoder();
       let buffer = '';
       let sawContentOrTool = false;
-      // 流式工具调用 id 归一（2026-11-29 速度修复配套）：OpenAI 格式下只有首个
-      // tool_calls 分片带 id 与函数名，后续分片只有 index + 参数碎片。若后续分片
-      // 另造 id，路由层会把参数碎片拼到无名条目上被过滤掉，真实调用只剩空参数
-      // → 参数校验失败、工具永不执行。按 index 记住首见 id 并复用。
-      const toolCallIdByIndex = new Map<number, string>();
 
       while (true) {
         const { value, done } = await reader.read();
@@ -341,14 +336,10 @@ export class OpenAiStandardAdapter implements IAiProviderAdapter {
                   if (firstByteTimer) clearTimeout(firstByteTimer);
                 }
                 sawContentOrTool = true;
-                const tcIndex = typeof tc.index === 'number' ? tc.index : 0;
-                if (tc.id) toolCallIdByIndex.set(tcIndex, tc.id);
-                const resolvedToolCallId = tc.id || toolCallIdByIndex.get(tcIndex) || `tc_${tcIndex}`;
-                if (!toolCallIdByIndex.has(tcIndex)) toolCallIdByIndex.set(tcIndex, resolvedToolCallId);
                 yield {
                   type: 'tool_call',
                   toolCall: {
-                    id: resolvedToolCallId,
+                    id: tc.id || `tc_${tc.index ?? 0}`,
                     name: tc.function?.name || '',
                     argumentsJson: tc.function?.arguments || '',
                   },

@@ -48,6 +48,7 @@ import {
   acquireStreamLock,
   checkIdempotency,
   checkUserQuota,
+  clearIdempotencyInFlight,
   configureFirstRegisteredAdminResolver,
   isInternalEvalHeader,
   isOneAiAdmin,
@@ -3217,14 +3218,11 @@ app.post('/api/auth/email/change/confirm', async (req, res) => {
 
 function publicCallForUser(call: any, userId: string) {
   if (!call) return null;
-  // 夫妻固定账号 00001/00002 对无权查看者完全隐藏（与 HTTP 会话成员列表口径一致）：
-  // 普通会员看到的通话名单里不得出现 001/002 的 id/名字/头像。
-  const visibleIds = (call.participantIds || []).filter((id: string) => id === userId || !store.isHiddenFromViewer(userId, id));
-  const users = visibleIds.map((id: string) => {
+  const users = (call.participantIds || []).map((id: string) => {
     const u = store.users.find((x: any) => x.id === id);
     if (!u) return { id, displayName: id, username: id, avatar: '', isOnline: false };
     const pres = typeof (store as any).getMaskedPresenceForViewer === 'function'
-      ? (store as any).getMaskedPresenceForViewer(userId, id)
+      ? (store as any).getMaskedPresenceForViewer(id, userId)
       : { isOnline: !!(u as any).isOnline };
     return {
       id: u.id,
@@ -3253,8 +3251,8 @@ function publicCallForUser(call: any, userId: string) {
     unreadMissed,
     conversationId: call.conversationId || null,
     initiatorId: call.initiatorId,
-    participantIds: visibleIds,
-    participants: Object.fromEntries(Object.entries(call.participants || {}).filter(([pid]) => visibleIds.includes(pid))),
+    participantIds: call.participantIds || [],
+    participants: call.participants || {},
     users,
     status: call.status,
     createdAt: call.createdAt,
@@ -4850,7 +4848,7 @@ app.post('/api/conversations/:id/messages/:messageId/delete', async (req, res) =
     await store.mutate(async () => { msg = store.deleteMessageForUser(user.id, id, messageId); });
     res.json({ success: true, message: msg });
   } catch (e:any) {
-    const m = e?.message || 'Failed'; res.status(m==='Forbidden'?403:m==='Message not found'?404:400).json({ success:false, error:m });
+    const m = e?.message || 'Failed'; res.status(m==='Message not found'?404:400).json({ success:false, error:m });
   }
 });
 
@@ -5571,8 +5569,18 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   }
 
   // 流锁释放兜底（2026-11-29 流锁泄漏修复）：try 紧跟获取锁开启，保证 finally 必达；
-  // 客户端断开时也释放（release 幂等），下游 await 挂死不再把名额占满到进程结束。
-  res.on('close', () => streamLock.release());
+  // 客户端断开时也释放（release 幂等）并停掉心跳、清掉 inFlight 幂等锁，避免真浏览器慢响应被代理掐断后重试撞 409。
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  const stopHeartbeat = () => {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
+  res.on('close', () => {
+    stopHeartbeat();
+    streamLock.release();
+  });
   try {
 
   // 速度修复（2026-11-29）：服务端计时（进 done 载荷 + 日志）
@@ -5609,18 +5617,41 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const workspaceProfileParam = authUser?.id ? '' : (typeof rawProfileKey === 'string' ? rawProfileKey.trim() : '');
   const browserIntent = cleanAttachments.length === 0 ? detectWorkspaceBrowserIntent(userPrompt) : {};
 
-  // 流式请求先把 NDJSON 通道打开：调研阶段就能把「在搜什么/打开哪个页面」实时推给前端小浏览器
+  // 流式请求先把 NDJSON 通道打开：调研/真浏览器阶段持续发心跳保活（每 3.5s），防止 Cloudflare/Nginx/4G 空闲断流。
   const abortController = new AbortController();
+  const openNdjsonStream = () => {
+    if (!res.headersSent) {
+      res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders();
+    }
+    if (!heartbeatTimer && !res.writableEnded) {
+      heartbeatTimer = setInterval(() => {
+        if (res.writableEnded) {
+          stopHeartbeat();
+          return;
+        }
+        try {
+          res.write('{"ping":true}\n');
+        } catch {
+          stopHeartbeat();
+        }
+      }, 3500);
+      heartbeatTimer.unref?.();
+    }
+  };
   res.on('close', () => {
+    stopHeartbeat();
     if (!res.writableEnded) {
       abortController.abort();
+      clearIdempotencyInFlight(quota.subjectKey, cleanIdem);
     }
   });
   let emitProgress: ((p: TextResearchProgress) => void) | undefined;
   if (stream === true) {
-    res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.flushHeaders();
+    openNdjsonStream();
     emitProgress = (p) => {
       if (!res.writableEnded) res.write(`${JSON.stringify({ progress: p })}\n`);
     };
@@ -5714,9 +5745,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     }));
 
     if (shouldStream) {
-      if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-      if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
-      if (!res.headersSent) res.flushHeaders();
+      openNdjsonStream();
       res.write(`${JSON.stringify({ delta: cleanText })}\n`);
       res.write(
         `${JSON.stringify({
@@ -5776,9 +5805,19 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     );
     if (partnerIntent) {
       if (partnerIntent.needInfoReply) {
+        markIdempotencyFinished(quota.subjectKey, cleanIdem, {
+          reply: partnerIntent.needInfoReply,
+          tokens: Math.ceil(partnerIntent.needInfoReply.length / 2),
+          intent: ctx.intent.kind,
+        });
         return emitDirectAnswer(partnerIntent.needInfoReply, 'ONE AI');
       }
       const sent = sendPartnerDelivery((authUser as any)?.memberNumber || (authUser as any)?.earthId, partnerIntent);
+      markIdempotencyFinished(quota.subjectKey, cleanIdem, {
+        reply: sent.status,
+        tokens: Math.ceil(sent.status.length / 2),
+        intent: ctx.intent.kind,
+      });
       return emitDirectAnswer(sent.status, 'ONE AI');
     }
   }
@@ -6090,9 +6129,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       };
       console.info(`[ai-chat] path=agent totalMs=${Date.now() - chatStartedAt}`);
       if (shouldStream) {
-        if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-        if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
-        if (!res.headersSent) res.flushHeaders();
+        openNdjsonStream();
         if (!res.writableEnded) {
           res.write(`${JSON.stringify({ delta: cleanReply })}\n`);
           res.write(`${JSON.stringify({ done: true, ...agentPayload })}\n`);
@@ -6108,9 +6145,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   }
 
   if (shouldStream) {
-    if (!res.headersSent) res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-    if (!res.headersSent) res.setHeader('Cache-Control', 'no-cache, no-transform');
-    if (!res.headersSent) res.flushHeaders();
+    openNdjsonStream();
     let streamedText = '';
     try {
       const result = await runOneAiOrGateway((token) => {
@@ -6319,6 +6354,8 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   });
   return emitDirectAnswer(fallback.text, 'ONE AI');
   } finally {
+    stopHeartbeat();
+    clearIdempotencyInFlight(quota.subjectKey, cleanIdem);
     streamLock.release();
   }
 });

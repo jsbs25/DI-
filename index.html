@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="format-detection" content="telephone=no" />
-    <title>ONE 独一</title>
+    <title>ONE 独一 · 燃灯同学学习庭院</title>
     <meta name="description" content="独一·燃灯同学学习庭院：AI 伙伴、语言中心、图书馆、音乐与通讯中心，陪你读书学语言。" />
-    <meta name="theme-color" content="#0C0B0F" />
+    <meta name="theme-color" content="#050b16" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Ma+Shan+Zheng&family=Long+Cang&family=Playfair+Display:wght@500;600;700&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -17,16 +17,13 @@
     <script>
       (function () {
         try {
-          // 定版：默认明亮底，深色只作手动切换。v2 键一次性迁移：旧键（含旧版自动写入的 dark）不再决定默认，手动切过的 v2 值才尊重。
-          var saved = localStorage.getItem('earth-one-theme-v2');
-          var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
-          localStorage.setItem('earth-one-theme-v2', theme);
-          localStorage.setItem('earth-one-theme', theme);
+          var saved = localStorage.getItem('earth-one-theme');
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
           var isDark = theme === 'dark';
           var root = document.documentElement;
           root.classList.toggle('dark', isDark);
           root.style.colorScheme = theme;
-          var bg = isDark ? '#0C0B0F' : '#F7F8FA';
+          var bg = isDark ? '#050b16' : '#eef6fd';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);

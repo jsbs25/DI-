@@ -28,6 +28,7 @@ import path from 'node:path';
 import { getAgentBrowserTaskStore } from './browserTasks.ts';
 import { confinePath, ensureWorkspace, sanitizeUserId } from '../agentWorkspace/workspaceService.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import { findChromiumBinary } from './headless.ts';
 
 export interface PlaywrightCapability {
   available: boolean;
@@ -46,6 +47,8 @@ export interface PlaywrightActionResult {
   accessibility?: unknown;
   /** 下载落地的工作区相对路径（action=download 时） */
   downloadPath?: string;
+  /** 每步动作结构化结果（与 vps_browser_act 对齐） */
+  results?: Array<Record<string, unknown>>;
   finalUrl?: string;
   title?: string;
   durationMs: number;
@@ -55,8 +58,12 @@ export type PlaywrightAction =
   | { type: 'goto'; url: string }
   | { type: 'click'; selector: string }
   | { type: 'fill'; selector: string; value: string }
+  | { type: 'type'; selector: string; text: string }
   | { type: 'press'; selector?: string; key: string }
   | { type: 'scroll'; deltaY: number }
+  | { type: 'waitFor'; selector: string }
+  | { type: 'waitMs'; ms?: number }
+  | { type: 'extractText'; selector?: string }
   | { type: 'screenshot' }
   | { type: 'accessibility' }
   | { type: 'download'; selector: string }
@@ -105,6 +112,12 @@ export async function detectPlaywright(): Promise<PlaywrightCapability> {
     executablePath = pw.chromium.executablePath();
   } catch {
     executablePath = '';
+  }
+  if (!executablePath || !fs.existsSync(executablePath)) {
+    const fallbackBin = findChromiumBinary();
+    if (fallbackBin && fs.existsSync(fallbackBin)) {
+      executablePath = fallbackBin;
+    }
   }
   if (!executablePath || !fs.existsSync(executablePath)) {
     return {
@@ -168,7 +181,7 @@ export async function runPlaywrightActions(
 
   runningCount += 1;
   let browser: Awaited<ReturnType<PwModule['chromium']['launch']>> | null = null;
-  const result: PlaywrightActionResult = { ok: false, taskId: task.id, durationMs: 0 };
+  const result: PlaywrightActionResult = { ok: false, taskId: task.id, results: [], durationMs: 0 };
   try {
     const cdpUrl = (process.env.ONE_AGENT_BROWSER_CDP_URL || '').trim();
     browser = cdpUrl
@@ -177,7 +190,17 @@ export async function runPlaywrightActions(
         }).connectOverCDP(cdpUrl)
       : await pw.chromium.launch({
           headless: true,
-          args: ['--no-sandbox', '--disable-dev-shm-usage'],
+          ...(cap.executablePath ? { executablePath: cap.executablePath } : {}),
+          args: [
+            '--no-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-gpu',
+            '--disable-extensions',
+            '--disable-background-networking',
+            '--mute-audio',
+            '--renderer-process-limit=2',
+            '--disable-blink-features=AutomationControlled',
+          ],
         });
 
     const statePath = storageStatePath(userId);
@@ -187,6 +210,8 @@ export async function runPlaywrightActions(
       viewport: { width: 1280, height: 800 },
     });
     const page = await context.newPage();
+    const actionTimeout = Math.min(timeoutMs, 15_000);
+    page.setDefaultTimeout(actionTimeout);
 
     for (const action of actions) {
       const stepStart = Date.now();
@@ -194,35 +219,67 @@ export async function runPlaywrightActions(
         switch (action.type) {
           case 'goto': {
             const u = assertHttpUrl(action.url);
-            await page.goto(u.toString(), { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+            try {
+              await page.goto(u.toString(), { waitUntil: 'domcontentloaded', timeout: Math.min(timeoutMs, 22_000) });
+            } catch (navErr) {
+              const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
+              if (!hasBody) throw navErr;
+            }
+            await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
             result.finalUrl = page.url();
             result.title = await page.title().catch(() => '');
+            result.results!.push({ type: 'goto', ok: true, ms: Date.now() - stepStart, finalUrl: result.finalUrl, title: result.title });
             break;
           }
           case 'click':
-            await page.click(action.selector, { timeout: timeoutMs });
+            await page.click(action.selector, { timeout: actionTimeout });
+            result.results!.push({ type: 'click', ok: true, ms: Date.now() - stepStart });
             break;
           case 'fill':
-            await page.fill(action.selector, action.value, { timeout: timeoutMs });
+            await page.fill(action.selector, action.value, { timeout: actionTimeout });
+            result.results!.push({ type: 'fill', ok: true, ms: Date.now() - stepStart });
+            break;
+          case 'type':
+            await page.type(action.selector, action.text, { timeout: actionTimeout });
+            result.results!.push({ type: 'type', ok: true, ms: Date.now() - stepStart });
             break;
           case 'press':
             if (action.selector) await page.press(action.selector, action.key);
             else await page.keyboard.press(action.key);
+            result.results!.push({ type: 'press', ok: true, ms: Date.now() - stepStart });
             break;
           case 'scroll':
             await page.mouse.wheel(0, Number(action.deltaY) || 600);
+            result.results!.push({ type: 'scroll', ok: true, ms: Date.now() - stepStart });
             break;
+          case 'waitFor':
+            await page.waitForSelector(action.selector, { timeout: actionTimeout });
+            result.results!.push({ type: 'waitFor', ok: true, ms: Date.now() - stepStart });
+            break;
+          case 'waitMs':
+            await page.waitForTimeout(Math.min(Number(action.ms) || 1000, 10_000));
+            result.results!.push({ type: 'waitMs', ok: true, ms: Date.now() - stepStart });
+            break;
+          case 'extractText': {
+            const text = action.selector
+              ? await page.textContent(action.selector, { timeout: actionTimeout })
+              : await page.evaluate(() => (document.body ? document.body.innerText : ''));
+            result.results!.push({ type: 'extractText', ok: true, ms: Date.now() - stepStart, text: String(text || '').trim().slice(0, 8000) });
+            break;
+          }
           case 'screenshot': {
-            const buf = await page.screenshot({ type: 'png' });
+            const buf = await page.screenshot({ type: 'png', timeout: 12_000 });
             result.imageBase64 = Buffer.from(buf).toString('base64');
+            result.results!.push({ type: 'screenshot', ok: true, ms: Date.now() - stepStart, screenshot: true });
             break;
           }
           case 'accessibility':
             result.accessibility = await page.accessibility.snapshot();
+            result.results!.push({ type: 'accessibility', ok: true, ms: Date.now() - stepStart });
             break;
           case 'download': {
-            const downloadPromise = page.waitForEvent('download', { timeout: timeoutMs });
-            await page.click(action.selector, { timeout: timeoutMs });
+            const downloadPromise = page.waitForEvent('download', { timeout: actionTimeout });
+            await page.click(action.selector, { timeout: actionTimeout });
             const download = await downloadPromise;
             const wsDir = ensureWorkspace(userId);
             const rel = path.posix.join('downloads', download.suggestedFilename());
@@ -230,12 +287,15 @@ export async function runPlaywrightActions(
             fs.mkdirSync(path.dirname(abs), { recursive: true });
             await download.saveAs(abs);
             result.downloadPath = path.relative(wsDir, abs).split(path.sep).join('/');
+            const size = fs.existsSync(abs) ? fs.statSync(abs).size : 0;
+            result.results!.push({ type: 'download', ok: true, ms: Date.now() - stepStart, file: result.downloadPath, size });
             break;
           }
           case 'upload': {
             const abs = confinePath(userId, action.filePath);
             if (!fs.existsSync(abs)) throw new Error('ONE AI 没找到要上传的文件。');
             await page.setInputFiles(action.selector, abs);
+            result.results!.push({ type: 'upload', ok: true, ms: Date.now() - stepStart });
             break;
           }
         }
@@ -246,6 +306,7 @@ export async function runPlaywrightActions(
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        result.results!.push({ type: action.type, ok: false, ms: Date.now() - stepStart, error: message.slice(0, 300) });
         store.appendStep(task.id, {
           action: action.type,
           ok: false,

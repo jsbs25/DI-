@@ -40,7 +40,6 @@ async function runTestSuite() {
   originalDataFile = process.env.EARTH_ONE_DATA_FILE;
   testDataDir = fs.mkdtempSync(path.join(tmpdir(), 'earth-one-test-'));
   process.env.EARTH_ONE_DATA_FILE = path.join(testDataDir, 'server_data.json');
-  process.env.EARTH_ONE_PERSIST_DEBOUNCE_MS = '0'; // 本测试断言同步落盘语义，关防抖
   const { store } = await import('../server/store.ts');
 
   console.log('====================================================');

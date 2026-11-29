@@ -5,7 +5,6 @@ import { KnowledgePanel } from './intel/KnowledgePanel.tsx';
 import { StudyPanel } from './intel/StudyPanel.tsx';
 import { ResearchRoom } from './intel/ResearchRoom.tsx';
 import { libraryIntelApi } from './intel/api.ts';
-import { SelectionAiBar, type SelectionInfo } from './intel/SelectionAiBar.tsx';
 import {
   BookOpen,
   Search,
@@ -49,7 +48,7 @@ import {
   BookCopy,
   RefreshCw,
 } from 'lucide-react';
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
 import { EpubReader } from './EpubReader.tsx';
 import { AppleBookReader, type ReadingProgressDetail } from './AppleBookReader.tsx';
@@ -88,16 +87,12 @@ import {
   queuePendingProgressSync,
   type BookProgressRecord,
 } from '../../utils/readerPreferences.ts';
-import { convertPdfDocumentToEbook, convertPdfUrlToEbook, renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
-import { extractEpubArrayBufferToChapters, extractEpubUrlToChapters } from '../../utils/epubTextExtractor.ts';
+import { renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
 import { parseFileForInstantLibrary } from '../../utils/universalFileImporter.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
 
 
-// pdf.js legacy build: the modern build requires Uint8Array.prototype.toHex
-// (Chrome 140+/Safari 18.2+); legacy ships polyfills so PDF conversion and the
-// fallback viewer also work on older browsers/WebViews.
-GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
+GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
 interface DigitalLibraryProps {
   lang: Language;
@@ -472,10 +467,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // ---- Text selection & AI ----
-  // 智能书库阅读：当前阅读器对应的 library.db 文档 id（SelectionAiBar 解释/批注走智能书库接口）
-  const [intelReaderDocId, setIntelReaderDocId] = useState<string | null>(null);
-  const [intelSelection, setIntelSelection] = useState<SelectionInfo | null>(null);
-  const [intelAnchor, setIntelAnchor] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const [isAiExplaining, setIsAiExplaining] = useState(false);
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
@@ -985,9 +976,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           prev.map((x) => (x.id === item.id ? { ...x, onShelf: true, savedBookId: savedBook.id, pdfUrl: data.localPdfUrl || x.pdfUrl } : x))
         );
         if (openAfterSave) {
-          // 已入书架的书统一走 openReader（先拉服务端文字/转换进纸面阅读器，
-          // 转换不出文字才由 openReader 内部退回原版查看器兜底）。
-          await openReader(savedBook);
+          if (data.localPdfUrl || item.pdfUrl) {
+            setPdfReader({
+              url: data.localPdfUrl || item.pdfUrl,
+              title: savedBook.title,
+              sourceUrl: item.sourcePageUrl,
+              bookId: savedBook.id,
+              initialPage: data.shelfItem?.lastReadPage,
+            });
+          } else {
+            await openReader(savedBook);
+          }
         } else {
           setReaderNotice(`《${savedBook.title}》已下载 PDF 并加入「我的书架」。`);
         }
@@ -1142,18 +1141,61 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   }, []);
 
   const openReader = async (book: Book, overrideChapterIndex?: number) => {
-    // 统一阅读器：所有书先拉服务端分段文字进 AppleBookReader（整页纸面+跟手卷页+RTL）；
-    // EPUB 无服务端文字时才用 epub.js；原始 PDF 无服务端文字时先走整本转换管线转成章节
-    // 再进 AppleBookReader，PdfDocumentViewer 只作转换失败的最后兜底。
+    // EPUB books use epub.js; converted or native text books open directly in segmented AppleBookReader;
+    // raw unconverted PDFs open in PdfDocumentViewer with instant whole-book conversion & visual translation.
     const resolvedEpubUrl =
       book.epubUrl ||
       (book.formatType === 'epub' && book.externalReadUrl && /\.epub(\?|$)/i.test(book.externalReadUrl)
         ? book.externalReadUrl
         : undefined);
-    const pdfUrl =
-      getBookPdfUrl(book as any) ||
-      ((book as any).pdfUrl as string | undefined) ||
-      (book.formatType === 'pdf' ? (book as any).textUrl || book.externalReadUrl : null);
+    if (resolvedEpubUrl) {
+      const epubBook = book.epubUrl ? book : { ...book, epubUrl: resolvedEpubUrl };
+      if (!book.id.startsWith('local_') && !shelf.some((item) => item.bookId === book.id)) {
+        const serverItem = await fetchServerReadingProgress(book.id);
+        if (serverItem && mountedRef.current) {
+          setShelf((prev) =>
+            prev.some((i) => i.bookId === book.id)
+              ? prev.map((i) => (i.bookId === book.id ? { ...serverItem, book: epubBook } : i))
+              : [{ ...serverItem, book: epubBook }, ...prev]
+          );
+        }
+      }
+      setReaderSessionId((k) => k + 1);
+      setReadingEpub(epubBook);
+      await ensureShelfForReading(epubBook);
+      return;
+    }
+
+    const isElectronicTextBook =
+      (book.formatType === 'text' && !book.id.startsWith('daily_')) ||
+      (Array.isArray(book.chapters) && book.chapters.some((ch) => ch.content && ch.content.trim().length > 40));
+
+    if (!isElectronicTextBook) {
+      const pdf =
+        getBookPdfUrl(book as any) ||
+        ((book as any).pdfUrl as string | undefined) ||
+        (book.formatType === 'pdf' ? (book as any).textUrl || book.externalReadUrl : null);
+      if (pdf) {
+        const shelfItem = shelf.find(item => item.bookId === book.id) || (await fetchServerReadingProgress(book.id)) || undefined;
+        const localSaved = loadBookProgress(`book:${book.id}`);
+        const useLocalNewer =
+          localSaved?.pageNumber &&
+          localSaved.pageNumber >= 1 &&
+          isTimestampNewer(localSaved.updatedAt, shelfItem?.updatedAt);
+        const restoredPage = useLocalNewer
+          ? localSaved.pageNumber
+          : shelfItem?.lastReadPage || localSaved?.pageNumber;
+        setPdfReader({
+          url: pdf,
+          title: book.title,
+          sourceUrl: book.sourceUrl || book.externalReadUrl || pdf,
+          bookId: book.id,
+          initialPage: restoredPage,
+        });
+        await ensureShelfForReading(book);
+        return;
+      }
+    }
 
     // Attempt fast segmented initial load from server first (returns outline + first 40 segments + server reading progress)
     let targetBook = book;
@@ -1170,13 +1212,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         );
         if (segRes.ok) {
           const segData = await segRes.json();
-          // Guard: the server emits one (empty) segment per chapter even when
-          // chapter bodies are empty, so totalSegments > 0 alone would open a
-          // blank paper reader. Require real characters in the outline.
-          const outlineChars = Array.isArray(segData?.outline)
-            ? segData.outline.reduce((acc: number, o: any) => acc + (Number(o?.charCount) || 0), 0)
-            : 0;
-          if (segData?.success && Array.isArray(segData.outline) && segData.outline.length > 0 && Number(segData.totalSegments) > 0 && outlineChars > 0) {
+          if (segData?.success && Array.isArray(segData.outline) && segData.outline.length > 0 && Number(segData.totalSegments) > 0) {
             segOutline = segData.outline;
             segInitial = Array.isArray(segData.segments) ? segData.segments : [];
             segTotal = Number(segData.totalSegments) || segInitial.length;
@@ -1277,143 +1313,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setAnnotationNote('');
       return;
     }
-    // 无服务端文字的 EPUB：先提取正文文字进 AppleBookReader（与所有书同一个阅读器）；
-    // 提取失败（图片版/固定版式等）才退回 epub.js 阅读器兜底。
-    if (resolvedEpubUrl) {
-      setReaderNotice('正在把这本 EPUB 转成电子书，请稍等…');
-      try {
-        const extracted = await extractEpubUrlToChapters(resolvedEpubUrl, {
-          bookId: book.id.startsWith('local_') ? undefined : book.id,
-          fallbackTitle: book.title,
-          onProgress: (m) => { if (mountedRef.current) setReaderNotice(m); },
-        });
-        if (extracted.chapters.some((c) => c.content.trim().length > 40)) {
-          let convertedBook: Book | null = null;
-          if (!book.id.startsWith('local_') && !book.id.startsWith('daily_') && !book.id.startsWith('intel_')) {
-            try {
-              const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ebook-chapters`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
-                body: JSON.stringify({ chapters: extracted.chapters, language: extracted.language }),
-              });
-              const data = await res.json();
-              if (res.ok && data?.success && data.book) convertedBook = data.book as Book;
-            } catch { /* 保存失败也用本地章节直接读 */ }
-          }
-          if (!convertedBook) {
-            convertedBook = {
-              ...book,
-              formatType: 'text',
-              language: extracted.language,
-              chapters: extracted.chapters,
-            };
-          }
-          if (!mountedRef.current) return;
-          setReaderNotice(null);
-          setBooks((prev) =>
-            prev.some((b) => b.id === convertedBook!.id)
-              ? prev.map((b) => (b.id === convertedBook!.id ? convertedBook! : b))
-              : [convertedBook!, ...prev]
-          );
-          setShelf((prev) =>
-            prev.map((item) => (item.bookId === convertedBook!.id ? { ...item, book: convertedBook! } : item))
-          );
-          await openReader(convertedBook, overrideChapterIndex);
-          return;
-        }
-      } catch { /* 提取失败走下面的 epub.js 阅读器兜底 */ }
-      if (!mountedRef.current) return;
-      setReaderNotice(null);
-      const epubBook = book.epubUrl ? book : { ...book, epubUrl: resolvedEpubUrl };
-      if (!book.id.startsWith('local_') && !shelf.some((item) => item.bookId === book.id)) {
-        const serverItem = await fetchServerReadingProgress(book.id);
-        if (serverItem && mountedRef.current) {
-          setShelf((prev) =>
-            prev.some((i) => i.bookId === book.id)
-              ? prev.map((i) => (i.bookId === book.id ? { ...serverItem, book: epubBook } : i))
-              : [{ ...serverItem, book: epubBook }, ...prev]
-          );
-        }
-      }
-      setReaderSessionId((k) => k + 1);
-      setReadingEpub(epubBook);
-      await ensureShelfForReading(epubBook);
-      return;
-    }
-
-    // 无服务端文字的原始 PDF：先走整本转换管线转成章节，再进 AppleBookReader；
-    // 转换失败（扫描件无文字等）才退回 PdfDocumentViewer 兜底。
-    if (pdfUrl) {
-      setReaderNotice('正在把这本 PDF 转成电子书，请稍等…');
-      try {
-        const result = await convertPdfUrlToEbook(pdfUrl, book.title, {
-          maxAutoOcrPages: 20,
-          onProgress: (p) => { if (mountedRef.current) setReaderNotice(p.message); },
-        });
-        if (result.chapters.some((c) => c.content && c.content.trim().length > 40)) {
-          let convertedBook: Book | null = null;
-          if (!book.id.startsWith('local_') && !book.id.startsWith('daily_') && !book.id.startsWith('intel_')) {
-            try {
-              const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ebook-chapters`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
-                body: JSON.stringify({
-                  chapters: result.chapters,
-                  language: result.language,
-                  coverImageBase64: result.coverImage,
-                  pageCount: result.pageCount,
-                }),
-              });
-              const data = await res.json();
-              if (res.ok && data?.success && data.book) convertedBook = data.book as Book;
-            } catch { /* 保存失败也用本地章节直接读 */ }
-          }
-          if (!convertedBook) {
-            convertedBook = {
-              ...book,
-              formatType: 'text',
-              language: result.language,
-              coverImage: result.coverImage || book.coverImage,
-              chapters: result.chapters,
-            };
-          }
-          if (!mountedRef.current) return;
-          setReaderNotice(null);
-          setBooks((prev) =>
-            prev.some((b) => b.id === convertedBook!.id)
-              ? prev.map((b) => (b.id === convertedBook!.id ? convertedBook! : b))
-              : [convertedBook!, ...prev]
-          );
-          setShelf((prev) =>
-            prev.map((item) => (item.bookId === convertedBook!.id ? { ...item, book: convertedBook! } : item))
-          );
-          await openReader(convertedBook, overrideChapterIndex);
-          return;
-        }
-      } catch { /* 转换失败走下面的 PDF 查看器兜底 */ }
-      if (!mountedRef.current) return;
-      // 体面降级：说明为什么没进纸面阅读器（多为扫描件识别未成功），查看器里可点「整本转换」重试。
-      setReaderNotice('这本 PDF 没能转成电子书文字（多为扫描件且文字识别未成功），先用原版查看器打开；可在查看器里点「整本转换」重试，或逐页用 AI 讲解/翻译。');
-      const shelfItem = shelf.find(item => item.bookId === book.id) || (await fetchServerReadingProgress(book.id)) || undefined;
-      const localSaved = loadBookProgress(`book:${book.id}`);
-      const useLocalNewer =
-        localSaved?.pageNumber &&
-        localSaved.pageNumber >= 1 &&
-        isTimestampNewer(localSaved.updatedAt, shelfItem?.updatedAt);
-      const restoredPage = useLocalNewer
-        ? localSaved.pageNumber
-        : shelfItem?.lastReadPage || localSaved?.pageNumber;
-      setPdfReader({
-        url: pdfUrl,
-        title: book.title,
-        sourceUrl: book.sourceUrl || book.externalReadUrl || pdfUrl,
-        bookId: book.id,
-        initialPage: restoredPage,
-      });
-      await ensureShelfForReading(book);
-      return;
-    }
-
     const txt = typeof (book as any)?.textUrl === 'string' && /^https?:\/\//i.test((book as any).textUrl) ? (book as any).textUrl : null;
     if (txt) {
       const proxied = `/api/library/pdf-stream?url=${encodeURIComponent(txt)}&filename=${encodeURIComponent(book.title)}&ext=txt`;
@@ -1446,10 +1345,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   };
 
   // ONE LIBRARY INTELLIGENCE：智能书库点开一本书 → 桥接到现有阅读器。
-  // 两套编号（library.db doc id vs 旧 Book id）映射：第 4 批起先按 id/书名找旧书
-  // （找到走原有阅读链路）；找不到就直读 library.db 的章节+chunk 原文组装 Book
-  // 打开阅读器，智能书库新传的书也能打开原文。两种路径都记下 intelReaderDocId，
-  // 阅读时选中文字走 SelectionAiBar（智能书库解释接口）。
+  // 智能书库文档在独立的 library.db 里，阅读器只认旧书库的 Book；这里先按 id、再按书名
+  // 在当前已加载的书（书架 + 列表）里找对应书，找到就走现有 openReader（带章节定位），
+  // 找不到就如实提示，不假装打开。
   const openIntelDoc = async (docId: string, locator?: Record<string, unknown>) => {
     try {
       const doc = await libraryIntelApi.getDoc(docId);
@@ -1459,40 +1357,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const match =
         pool.find((b) => b.id === docId) ||
         (docTitle ? pool.find((b) => norm(b.title || '') === docTitle) : undefined);
-      const chapterIndex =
-        typeof locator?.chapterIndex === 'number' ? (locator.chapterIndex as number) : undefined;
       if (match) {
-        setIntelReaderDocId(docId);
+        const chapterIndex =
+          typeof locator?.chapterIndex === 'number' ? (locator.chapterIndex as number) : undefined;
         await openReader(match, chapterIndex);
-        return;
-      }
-      const content = await libraryIntelApi.getReaderContent(docId);
-      const chapters = content.chapters
-        .filter((c) => c.text.trim().length > 0)
-        .map((c) => ({ id: c.id, title: c.title || '正文', content: c.text }));
-      if (chapters.length === 0) {
+      } else {
         setReaderNotice(
-          doc.status === 'needs_ocr'
-            ? '这本书是扫描件，还没识别文字；在智能书库里点「识别文字」后就能打开原文。'
-            : '这本书还没有可读的正文（可能还在入库或入库失败），暂时打不开原文。'
+          '这本书在智能书库里，还没同步到阅读器，暂时打不开原文；可以在智能书库里提问、做卡片和研究。'
         );
-        return;
       }
-      const intelBook: Book = {
-        id: `intel_${docId}`,
-        title: content.document.title || doc.title || '未命名',
-        author: content.document.author || doc.author || '',
-        category: 'literature',
-        language: content.document.language || 'zh',
-        source: 'Open Access',
-        description: '',
-        readProgress: 0,
-        chapters,
-        formatType: 'text',
-        textAvailability: 'full_text',
-      };
-      setIntelReaderDocId(docId);
-      await openReader(intelBook, chapterIndex);
     } catch {
       setReaderNotice('打开这本书失败了，稍后再试。');
     }
@@ -1525,46 +1398,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     setReadingBook(null);
     setSegmentedReaderMeta(null);
     setIsAnnotationDrawerOpen(false);
-    setIntelReaderDocId(null);
-    setIntelSelection(null);
-    setIntelAnchor(null);
     revokeActiveBlobUrl();
   };
-
-  // 智能书库阅读：监听选区 → SelectionAiBar（解释/提问/高亮/笔记/卡片走智能书库接口）
-  useEffect(() => {
-    if (!readingBook || !intelReaderDocId) return;
-    let timer = 0;
-    const onSelectionChange = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const sel = window.getSelection();
-        const text = sel?.toString().trim() || '';
-        if (!sel || sel.isCollapsed || text.length < 2) {
-          setIntelSelection(null);
-          return;
-        }
-        try {
-          const rect = sel.getRangeAt(0).getBoundingClientRect();
-          setIntelAnchor({ x: rect.left + rect.width / 2, y: rect.top });
-        } catch {
-          setIntelAnchor(null);
-        }
-        const chapter = readingBook.chapters[activeChapterIndex];
-        setIntelSelection({
-          text: text.slice(0, 4000),
-          docId: intelReaderDocId,
-          chapterId: chapter?.id,
-          locator: { chapterIndex: activeChapterIndex },
-        });
-      }, 250);
-    };
-    document.addEventListener('selectionchange', onSelectionChange);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('selectionchange', onSelectionChange);
-    };
-  }, [readingBook, intelReaderDocId, activeChapterIndex]);
 
   useEffect(() => {
     if (!readingBook) return;
@@ -2005,22 +1840,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setBooks((prev) => [tempBook, ...prev.filter((b) => b.id !== tempId)]);
       setShelf((prev) => [optimisticShelfEntry, ...prev.filter((i) => i.bookId !== tempId)]);
 
-      // 统一阅读器：导入的 PDF / EPUB 也先转成文字章节进 AppleBookReader，
-      // 与正在读的书同一个阅读器、同一个样子；只有转换不出文字时才退回旧查看器兜底。
-      // (Previously PDF imports went straight to PdfDocumentViewer and EPUB
-      // imports straight to EpubReader, bypassing the unified reader entirely.)
-      let importChapters: Chapter[] = parsed.chapters;
-      let importCleanPages = 0;
-      let importPageCount = 0;
-      let importCover: string | undefined;
-      let importLang: string = parsed.detectedLanguage;
-      const openInPaperReader = (paperBook: Book) => {
-        setBooks((prev) => [paperBook, ...prev.filter((b) => b.id !== tempId && b.id !== paperBook.id)]);
-        setShelf((prev) => prev.map((i) => (i.bookId === tempId ? { ...i, book: paperBook } : i)));
+      // Launch the exact matching full-featured ONE AI reader IMMEDIATELY (zero network wait)
+      setReaderSessionId((k) => k + 1);
+      if (parsed.kind === 'pdf' && parsed.blobUrl) {
+        setReadingBook(null);
+        setReadingEpub(null);
+        setPdfReader({
+          url: parsed.blobUrl,
+          title: tempBook.title,
+          bookId: tempId,
+          initialPage: 1,
+        });
+      } else if (parsed.kind === 'epub' && parsed.blobUrl) {
+        setPdfReader(null);
+        setReadingBook(null);
+        setReadingEpub(tempBook);
+      } else {
         setPdfReader(null);
         setReadingEpub(null);
         setSegmentedReaderMeta(null);
-        setReadingBook(paperBook);
+        setReadingBook(tempBook);
         setActiveChapterIndex(0);
         setSelectedText('');
         setAiExplanation(null);
@@ -2030,128 +1869,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         setAiNoteSaved(false);
         setAiSaveMessage(null);
         setAnnotationNote('');
-      };
-
-      setReaderSessionId((k) => k + 1);
-      if (parsed.kind === 'pdf' && parsed.blobUrl) {
-        setPdfImportState({
-          filename: rawName,
-          stage: 'analyzing',
-          currentPage: 0,
-          totalPages: 0,
-          message: '正在把这本 PDF 转成电子书…',
-        });
-        let opened = false;
-        try {
-          const buf = await file.arrayBuffer();
-          const loadingTask = getDocument({
-            data: new Uint8Array(buf),
-            cMapUrl: '/pdfjs-assets/cmaps/',
-            cMapPacked: true,
-            standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
-            wasmUrl: '/pdfjs-assets/wasm/',
-            iccUrl: '/pdfjs-assets/iccs/',
-          });
-          const pdfDoc = await loadingTask.promise;
-          try {
-            importPageCount = pdfDoc.numPages || 0;
-            const result = await convertPdfDocumentToEbook(pdfDoc, tempBook.title, {
-              maxAutoOcrPages: 20,
-              onProgress: (p) => {
-                if (!mountedRef.current) return;
-                setPdfImportState({
-                  filename: rawName,
-                  stage: p.stage,
-                  currentPage: p.currentPage,
-                  totalPages: p.totalPages,
-                  message: p.message,
-                  coverPreview: importCover,
-                });
-              },
-            });
-            importCover = result.coverImage;
-            importCleanPages = result.cleanPages + result.ocrPages;
-            importLang = result.language;
-            if (result.chapters.some((c) => c.content && c.content.trim().length > 40)) {
-              importChapters = result.chapters;
-              openInPaperReader({
-                ...tempBook,
-                formatType: 'text',
-                language: result.language,
-                coverImage: result.coverImage || tempBook.coverImage,
-                chapters: result.chapters,
-              });
-              opened = true;
-            }
-          } finally {
-            void loadingTask.destroy().catch(() => {});
-          }
-        } catch {
-          // Conversion failure falls through to the original PDF viewer below.
-        }
-        setPdfImportState(null);
-        if (!opened) {
-          setReadingBook(null);
-          setReadingEpub(null);
-          setPdfReader({
-            url: parsed.blobUrl,
-            title: tempBook.title,
-            bookId: tempId,
-            initialPage: 1,
-          });
-          setReaderNotice('这本 PDF 没能转成电子书文字（多为扫描件且文字识别未成功），先用原版查看器打开；可在查看器里点「整本转换」重试。');
-        }
-      } else if (parsed.kind === 'epub' && parsed.blobUrl) {
-        setPdfImportState({
-          filename: rawName,
-          stage: 'reading',
-          currentPage: 0,
-          totalPages: 0,
-          message: '正在把这本 EPUB 转成电子书…',
-        });
-        let opened = false;
-        try {
-          const extracted = await extractEpubArrayBufferToChapters(
-            await file.arrayBuffer(),
-            tempBook.title,
-            (m) => {
-              if (!mountedRef.current) return;
-              setPdfImportState({ filename: rawName, stage: 'reading', currentPage: 0, totalPages: 0, message: m });
-            }
-          );
-          if (extracted.chapters.some((c) => c.content.trim().length > 40)) {
-            importChapters = extracted.chapters;
-            importLang = extracted.language;
-            openInPaperReader({
-              ...tempBook,
-              formatType: 'text',
-              language: extracted.language,
-              chapters: extracted.chapters,
-            });
-            opened = true;
-          }
-        } catch {
-          // Extraction failure falls through to the epub.js reader below.
-        }
-        setPdfImportState(null);
-        if (!opened) {
-          setPdfReader(null);
-          setReadingBook(null);
-          setReadingEpub(tempBook);
-        }
-      } else {
-        openInPaperReader(tempBook);
       }
 
-      // Persist to server bookshelf in the background without blocking or remounting the open reader.
-      // Converted chapters ride along so the server book has real text and the
-      // segments endpoint can serve it in the unified reader on every reopen.
+      // Persist to server bookshelf in the background without blocking or remounting the open reader
       void (async () => {
         try {
-          let coverImageBase64: string | undefined = importCover;
-          let pageCount = importPageCount || importChapters.length || 1;
+          let coverImageBase64: string | undefined;
+          let pageCount = parsed.chapters.length || 1;
 
-          if (parsed.kind === 'pdf' && !coverImageBase64) {
+          if (parsed.kind === 'pdf') {
             try {
               const buf = await file.arrayBuffer();
               const loadingTask = getDocument({
@@ -2176,7 +1902,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
           // Skip raw binary base64 upload if file exceeds 46MB (JSON 65MB limit); chapters/metadata still persist cleanly
           const canSendRawBase64 = file.size <= 46 * 1024 * 1024;
-          if (!canSendRawBase64 && importChapters.length === 0) {
+          if (!canSendRawBase64 && parsed.chapters.length === 0) {
             if (mountedRef.current) {
               setReaderNotice(`「${rawName}」已在本机秒开阅读（文件超过 46MB，暂仅本地直读，不上传原文件至云端）。`);
             }
@@ -2192,13 +1918,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               title: tempBook.title,
               author: tempBook.author,
               description: tempBook.description,
-              language: importLang,
+              language: parsed.detectedLanguage,
               category: tempBook.category,
               fileBase64,
-              chapters: importChapters,
+              chapters: parsed.chapters,
               coverImageBase64,
               pageCount,
-              cleanPages: importCleanPages > 0 ? importCleanPages : Math.max(1, importChapters.length || pageCount),
+              cleanPages: Math.max(1, parsed.chapters.length || pageCount),
             }),
           });
           const data = await res.json();
@@ -2392,10 +2118,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   // Render helpers
   // =========================================================================
   const readerBg = readerTheme === 'sepia'
-    ? 'bg-[#181512] text-[#E0D6C4]'
+    ? 'bg-[#181512] text-[#e0d6c4]'
     : readerTheme === 'light'
-    ? 'bg-[#FCF9F2] text-[#211D17]'
-    : 'bg-[#14110C] text-[#F5F3EE]';
+    ? 'bg-[#f5f1e8] text-[#2a2620]'
+    : 'bg-[#030713] text-slate-200';
 
   // =========================================================================
   // World-Class Reading Sanctuary State (Apple Books + Readwise + Literal)
@@ -2962,11 +2688,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     Boolean(ingestError);
 
   const glassSurface =
-    'i2-card bg-[var(--color-one-surface)] backdrop-blur-2xl border border-[var(--color-one-border)] shadow-[var(--shadow-one-sm)]';
+    'bg-[var(--color-one-surface)] backdrop-blur-2xl border border-[var(--color-one-border)] shadow-[var(--shadow-one-sm)]';
 
   return (
     <div
-      className="i2-page i2-mod i2-vars-original relative flex min-h-[100dvh] flex-1 flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
+      className="relative flex min-h-[100dvh] flex-1 flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDraggingFile) setIsDraggingFile(true);
@@ -2976,7 +2702,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       }}
       onDrop={handleDropPdf}
     >
-      {/* Quiet Heritage: no glow orbs — quiet bright ground only */}
+      {/* Subtle architectural frosted-glass atmospheric glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-0 overflow-hidden"
+      >
+        <div className="absolute -top-32 left-1/4 h-[420px] w-[540px] rounded-full bg-[var(--color-one-accent)]/[0.06] blur-3xl" />
+        <div className="absolute bottom-0 right-1/5 h-[360px] w-[460px] rounded-full bg-[var(--color-one-gold)]/[0.05] blur-3xl" />
+      </div>
 
       {/* Hidden native file input — accepts any document, ebook, code, archive, or binary file */}
       <input
@@ -2989,7 +2722,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ===================================================================== */}
       {/* REFINED APPLE-STYLE LIBRARY HEADER                                    */}
       {/* ===================================================================== */}
-      <header className="i2-page-header sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[var(--one-safe-top)]">
+      <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[var(--one-safe-top)]">
         <div className="mx-auto flex h-14 w-full max-w-5xl xl:max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           {/* Left: Back to Main Interface + Wordmark */}
           <div className="flex min-w-0 shrink-0 items-center gap-2.5">
@@ -3100,16 +2833,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* Live Whole-Book PDF Conversion Progress Banner */}
       {pdfImportState && (
         <div className="relative z-10 mx-auto mt-4 w-full max-w-5xl xl:max-w-6xl px-4 sm:px-6">
-          <div className={`i2-card i2-pressable flex items-start gap-4 rounded-2xl p-4 ${glassSurface}`}>
+          <div className={`flex items-start gap-4 rounded-2xl p-4 ${glassSurface}`}>
             {pdfImportState.coverPreview ? (
               <img
                 src={pdfImportState.coverPreview}
                 alt=""
-                className="i2-cover h-16 w-11 shrink-0 rounded-md border border-[var(--color-one-border)] object-cover"
+                className="h-16 w-11 shrink-0 rounded-md border border-[var(--color-one-border)] object-cover"
               />
             ) : (
               <div className="flex h-16 w-11 shrink-0 items-center justify-center rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-accent)]">
-                {pdfImportState.stage === 'error' ? <X className="h-4 w-4 text-[var(--i2-danger)]" /> : <Loader2 className="h-4 w-4 animate-spin" />}
+                {pdfImportState.stage === 'error' ? <X className="h-4 w-4 text-rose-500" /> : <Loader2 className="h-4 w-4 animate-spin" />}
               </div>
             )}
             <div className="min-w-0 flex-1">
@@ -3129,11 +2862,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </span>
                 ) : null}
               </div>
-              <p className={`mt-1 text-xs ${pdfImportState.stage === 'error' ? 'text-[var(--i2-danger)]' : 'text-[var(--color-one-text-muted)]'}`}>
+              <p className={`mt-1 text-xs ${pdfImportState.stage === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--color-one-text-muted)]'}`}>
                 {pdfImportState.error || pdfImportState.message}
               </p>
               {pdfImportState.stage !== 'error' && (
-                <div className="i2-progress mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+                <div className="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
                   <div
                     className="h-full bg-[var(--color-one-accent)] transition-all duration-300"
                     style={{
@@ -3153,9 +2886,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {readerNotice && (
         <div role="status" className="relative z-10 mx-auto mt-3 w-full max-w-5xl xl:max-w-6xl px-4 sm:px-6">
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
             <p className="leading-relaxed">
-              <span className="font-semibold text-[var(--i2-warning)]">阅读提示：</span>
+              <span className="font-semibold text-amber-700 dark:text-amber-300">阅读提示：</span>
               {readerNotice}
             </p>
             <button
@@ -3226,8 +2959,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             >
               {!isSearchingView && (
                 <div className="relative mb-8 text-center sm:mb-10">
-                  <div aria-hidden="true" className="qh-rule mx-auto mb-5 w-14" />
-                  <p className="qh-label">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-44 w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-35 blur-3xl"
+                    style={{
+                      background:
+                        'radial-gradient(ellipse at center, color-mix(in srgb, var(--color-one-accent) 26%, transparent), transparent 72%)',
+                    }}
+                  />
+                  <p className="text-[11px] font-medium uppercase tracking-[0.26em] text-[var(--color-one-text-dim)]">
                     PERSONAL ARCHIVE · AI READING
                   </p>
                   <h1 className="mt-3 font-serif text-[34px] font-semibold tracking-[-0.025em] text-[var(--color-one-text)] sm:text-[46px] sm:leading-[1.12]">
@@ -3705,7 +3445,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <h2 id="library-online-results-title" className="border-b border-[var(--color-one-border)] pb-2.5 text-[13px] font-medium text-[var(--color-one-text-muted)]">
                       全球书目
                     </h2>
-                    {ingestError && <div role="status" aria-live="polite" className="text-xs text-[var(--i2-danger)]">{ingestError}</div>}
+                    {ingestError && <div role="status" aria-live="polite" className="text-xs text-rose-600 dark:text-rose-400">{ingestError}</div>}
                     {isSearchingOnline ? (
                       <div role="status" aria-live="polite" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在查询全球书目…</div>
                     ) : (
@@ -3812,7 +3552,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="i2-empty py-16 text-center text-sm text-[var(--color-one-text-muted)]">该分类暂无书籍。</div>
+              <div className="py-16 text-center text-sm text-[var(--color-one-text-muted)]">该分类暂无书籍。</div>
             );
           })()}
         </div>
@@ -3962,7 +3702,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <button
                       type="button"
                       onClick={() => openReader(selectedBook)}
-                      className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-[#FFF8F0] transition hover:opacity-90"
+                      className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-white transition hover:opacity-90"
                     >
                       <BookOpen className="h-4 w-4" />
                       <span>{selectedBook.formatType === 'text' ? '立即精排阅读' : '立即打开阅读'}</span>
@@ -3975,7 +3715,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           setView('home');
                           void handleUnifiedSearch(selectedBook.title);
                         }}
-                        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-[#FFF8F0] transition hover:opacity-90"
+                        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-white transition hover:opacity-90"
                       >
                         <Search className="h-4 w-4" />
                         <span>全网检索全本 PDF / 电子版</span>
@@ -4018,7 +3758,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       onClick={() => addToShelf(selectedBook, 'favorite')}
                       className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] px-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] whitespace-nowrap"
                     >
-                      <Heart className="h-3.5 w-3.5 text-[var(--i2-danger)]" />
+                      <Heart className="h-3.5 w-3.5 text-rose-500" />
                       <span>收藏典籍</span>
                     </button>
                   </div>
@@ -4172,7 +3912,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           }}
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-[11px] font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] whitespace-nowrap"
                         >
-                          {copiedCitation ? <Check className="h-3.5 w-3.5 text-[var(--i2-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedCitation ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                           <span>{copiedCitation ? '已复制引文' : '复制标准引文'}</span>
                         </button>
                         <button
@@ -4265,7 +4005,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <button
                         type="submit"
                         disabled={!detailAiQuestion.trim()}
-                        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-[#FFF8F0] transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                       >
                         <Send className="h-3.5 w-3.5" />
                         <span>提问</span>
@@ -4274,7 +4014,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </form>
 
                   {detailAiError && (
-                    <p className="mt-2.5 text-xs text-[var(--i2-danger)]">{detailAiError}</p>
+                    <p className="mt-2.5 text-xs text-rose-500">{detailAiError}</p>
                   )}
 
                   {detailAiTurns.length > 0 && (
@@ -4571,7 +4311,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             await fetch(`/api/library/vocabulary/${encodeURIComponent(v.id)}`, { method: 'DELETE' }).catch(() => {});
                             setVocabItems((prev) => prev.filter((item) => item.id !== v.id));
                           }}
-                          className="cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] hover:text-[var(--i2-danger)]"
+                          className="cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] hover:text-rose-500"
                           title="删除生词"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -4640,7 +4380,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   setView('home');
                   void handleUnifiedSearch(q);
                 }}
-                className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-medium text-[#FFF8F0] transition hover:opacity-90 whitespace-nowrap"
+                className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-medium text-white transition hover:opacity-90 whitespace-nowrap"
               >
                 <Globe className="h-3.5 w-3.5" />
                 <span>站内并行检索 arXiv · Crossref · IA</span>
@@ -4732,7 +4472,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             setView('home');
                             void handleUnifiedSearch(lib.inAppQuery);
                           }}
-                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-3 text-[11px] font-medium text-[#FFF8F0] transition hover:opacity-90 whitespace-nowrap"
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-3 text-[11px] font-medium text-white transition hover:opacity-90 whitespace-nowrap"
                         >
                           <Search className="h-3 w-3" />
                           <span>站内联合检索</span>
@@ -4804,7 +4544,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <span
                       className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] ${
                         selected
-                          ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent)] text-[#FFF8F0]'
+                          ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent)] text-white'
                           : 'border-[var(--color-one-border-strong)] text-transparent'
                       }`}
                     >
@@ -4866,7 +4606,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 <button
                   type="submit"
                   disabled={!researchQuestion.trim() && researchBookIds.length === 0}
-                  className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-medium text-[#FFF8F0] transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>启动跨书对比研读</span>
@@ -4874,7 +4614,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               )}
             </form>
 
-            {researchError && <p className="mt-3 text-xs text-[var(--i2-danger)]">{researchError}</p>}
+            {researchError && <p className="mt-3 text-xs text-rose-500">{researchError}</p>}
 
             {(researchAnswer || researchLoading) && (
               <div className="mt-5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/50 p-5">
@@ -4893,7 +4633,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           }}
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] px-3 text-[11px] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]"
                         >
-                          {researchCopied ? <Check className="h-3.5 w-3.5 text-[var(--i2-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+                          {researchCopied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                           <span>{researchCopied ? '已复制研读报告' : '复制研究全文'}</span>
                         </button>
                         <button
@@ -4962,7 +4702,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             segmentedReaderMeta?.bookId === readingBook.id ? segmentedReaderMeta.totalSegments : undefined
           }
           onLoadSegments={
-            readingBook.id.startsWith('local_') || readingBook.id.startsWith('intel_')
+            readingBook.id.startsWith('local_')
               ? undefined
               : (offset, limit) => fetchBookSegmentsChunk(readingBook.id, offset, limit)
           }
@@ -4979,7 +4719,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               const idx = readingBook.chapters.findIndex((c) => c.id === chapterId);
               if (idx >= 0 && idx !== activeChapterIndex) setActiveChapterIndex(idx);
             }
-            if (!readingBook.id.startsWith('local_') && !readingBook.id.startsWith('intel_')) {
+            if (!readingBook.id.startsWith('local_')) {
               void saveProgress(progress, chapterId, detail);
             }
           }}
@@ -4988,28 +4728,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             getCompanionEdition(currentUser?.memberNumber) ??
             getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })())
           }
-        />
-      )}
-
-      {/* 智能书库选区 AI 工具条（第 4 批挂载）：选中文字 → 解释/提问/高亮/笔记/卡片 */}
-      {readingBook && intelReaderDocId && (
-        <SelectionAiBar
-          selection={intelSelection}
-          anchor={intelAnchor}
-          onClose={() => {
-            setIntelSelection(null);
-            window.getSelection()?.removeAllRanges();
-          }}
-          onSpeak={(text) => {
-            void speakExpressively({
-              text: text.slice(0, 1200),
-              lang: readingBook.language || 'zh',
-              module: 'library',
-              emotion: 'storyteller',
-              rate: 0.98,
-            });
-          }}
-          theme={readerTheme === 'dark' || readerTheme === 'focus' ? 'dark' : 'light'}
         />
       )}
 
@@ -5069,14 +4787,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <iframe
                 src={embed.url}
                 title={crawlReader.title}
-                className="min-h-0 flex-1 border-0 bg-[#FCF9F2]"
+                className="min-h-0 flex-1 border-0 bg-white"
                 referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
               />
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-[var(--color-one-text-muted)]">
                 <p>该来源暂不支持站内嵌入阅读，请使用官方来源打开。</p>
-                {crawlReader.sourceUrl && <a href={crawlReader.sourceUrl} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-[#FFF8F0]">打开官方来源</a>}
+                {crawlReader.sourceUrl && <a href={crawlReader.sourceUrl} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-white">打开官方来源</a>}
               </div>
             )}
           </div>
@@ -5101,7 +4819,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <iframe
             src={webReader.url}
             title={webReader.title}
-            className="min-h-0 flex-1 border-0 bg-[#FCF9F2]"
+            className="min-h-0 flex-1 border-0 bg-white"
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
           />
@@ -5161,12 +4879,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 // Tactile Book Cover Thumbnail with Authentic Spine & Archival Cloth Fallback
 // ===========================================================================
 const ARCHIVAL_COVER_PALETTES = [
-  { bg: '#3A352B', border: 'rgba(221,211,188,0.24)', accent: '#C6CCD5', text: '#F5F3EE', dim: 'rgba(245,243,238,0.6)' },
+  { bg: '#1E2D38', border: 'rgba(186,230,253,0.22)', accent: '#7DD3FC', text: '#F4F8FC', dim: 'rgba(244,248,252,0.58)' },
   { bg: '#273532', border: 'rgba(218,197,156,0.26)', accent: '#D9C296', text: '#F8F5EF', dim: 'rgba(248,245,239,0.58)' },
   { bg: '#2C2422', border: 'rgba(232,199,154,0.24)', accent: '#E4BE8B', text: '#FAF6F0', dim: 'rgba(250,246,240,0.58)' },
-  { bg: '#403A2E', border: 'rgba(237,230,214,0.24)', accent: '#AAB1BC', text: '#F7F2E8', dim: 'rgba(247,242,232,0.6)' },
-  { bg: '#332E24', border: 'rgba(221,211,188,0.22)', accent: '#D67B5C', text: '#F5F3EE', dim: 'rgba(245,243,238,0.58)' },
-  { bg: '#2E4029', border: 'rgba(196,212,178,0.24)', accent: '#A3BC8C', text: '#F4F9F5', dim: 'rgba(244,249,245,0.58)' },
+  { bg: '#1F2B40', border: 'rgba(147,197,253,0.24)', accent: '#93C5FD', text: '#F4F7FB', dim: 'rgba(244,247,251,0.58)' },
+  { bg: '#262535', border: 'rgba(196,181,253,0.22)', accent: '#C4B5FD', text: '#F6F5FA', dim: 'rgba(246,245,250,0.58)' },
+  { bg: '#213128', border: 'rgba(167,214,185,0.24)', accent: '#A7D6B9', text: '#F4F9F5', dim: 'rgba(244,249,245,0.58)' },
 ];
 
 function pickCoverPalette(title: string) {
@@ -5232,12 +4950,12 @@ function BookCoverThumb({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] shadow-[0_10px_28px_rgba(60,50,35,0.16)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] ${dims}`}
+      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] shadow-[0_10px_28px_rgba(8,18,38,0.16)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] ${dims}`}
       style={{ backgroundColor: pal.bg }}
     >
       {/* Tactile Apple Books spine crease & light edge */}
-      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-[rgba(33,29,23,0.35)] via-[#FFF8F0]/15 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-[#FFF8F0]/25" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-black/35 via-white/15 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-white/20" />
 
       {/* Subtle archival cloth under-layer while lazy-loading or if cover proxy returns 404 */}
       {(!loaded || stage === 'fallback' || !activeSrc) && (
@@ -5245,7 +4963,7 @@ function BookCoverThumb({
           dir={isAr ? 'rtl' : 'auto'}
           className={`flex h-full w-full flex-col justify-between text-left ${size === 'sm' ? 'p-1.5 pl-2.5' : 'p-4 pl-5'}`}
           style={{
-            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(20,17,12,0.94) 100%)`,
+            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(8,12,20,0.94) 100%)`,
           }}
         >
           <div className="flex items-center justify-between gap-1">
@@ -5257,7 +4975,7 @@ function BookCoverThumb({
             )}
           </div>
           <span
-            className={`qh-serif line-clamp-4 font-semibold leading-snug ${
+            className={`line-clamp-4 font-serif font-semibold leading-snug ${
               size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-lg' : 'text-[13px]'
             }`}
             style={{ color: pal.text }}
@@ -5329,7 +5047,7 @@ function BookCard({
     .join(' · ');
 
   return (
-    <div className="i2-pressable group flex w-full flex-col text-left">
+    <div className="group flex w-full flex-col text-left">
       <div className="relative w-full transition-transform duration-200 ease-out group-hover:-translate-y-1">
         <button
           type="button"
@@ -5353,14 +5071,14 @@ function BookCard({
               onQuickRead();
             }}
             aria-label={`立即开读《${book.title}》`}
-            className="i2-glass-strong absolute right-2 bottom-2 z-20 inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-visible:opacity-100 whitespace-nowrap"
+            className="absolute right-2 bottom-2 z-20 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-slate-950/82 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md backdrop-blur-md transition-opacity duration-200 hover:bg-[var(--color-one-accent)] group-hover:opacity-100 focus-visible:opacity-100 whitespace-nowrap"
           >
             <BookOpen className="h-3 w-3 shrink-0" />
             <span>开读</span>
           </button>
         )}
         {typeof progress === 'number' && progress > 0 && (
-          <div className="i2-progress mt-2 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+          <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
             <div className="h-full bg-[var(--color-one-accent)]" style={{ width: `${Math.min(100, progress)}%` }} />
           </div>
         )}

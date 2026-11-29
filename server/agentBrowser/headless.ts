@@ -64,15 +64,50 @@ const CANDIDATE_BINARIES = [
   '/usr/bin/google-chrome',
   '/usr/bin/google-chrome-stable',
   '/snap/bin/chromium',
+  '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell',
 ];
 
-function findChromiumBinary(): string | undefined {
+function findPlaywrightCachedChromium(): string | undefined {
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    '/ms-playwright',
+    path.join(process.env.HOME || '/root', '.cache', 'ms-playwright'),
+  ].filter((d): d is string => Boolean(d && fs.existsSync(d)));
+  for (const root of roots) {
+    try {
+      const entries = fs.readdirSync(root);
+      for (const name of entries) {
+        if (!/^chrom/i.test(name)) continue;
+        const candidates = [
+          path.join(root, name, 'chrome-linux', 'chrome'),
+          path.join(root, name, 'chrome-linux64', 'chrome'),
+          path.join(root, name, 'chrome-headless-shell-linux64', 'chrome-headless-shell'),
+          path.join(root, name, 'chrome-linux', 'headless_shell'),
+          path.join(root, name, 'chrome-headless-shell'),
+        ];
+        for (const cand of candidates) {
+          try {
+            fs.accessSync(cand, fs.constants.X_OK);
+            return cand;
+          } catch { /* continue */ }
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  return undefined;
+}
+
+export function findChromiumBinary(): string | undefined {
   const fromEnv = (process.env.CHROMIUM_PATH || '').trim();
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   for (const cand of CANDIDATE_BINARIES) {
     if (cand.startsWith('/')) {
-      if (fs.existsSync(cand)) return cand;
-      continue;
+      try {
+        fs.accessSync(cand, fs.constants.X_OK);
+        return cand;
+      } catch {
+        continue;
+      }
     }
     // PATH 查找：遍历 PATH 目录
     const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
@@ -84,7 +119,7 @@ function findChromiumBinary(): string | undefined {
       } catch { /* continue */ }
     }
   }
-  return undefined;
+  return findPlaywrightCachedChromium();
 }
 
 export function headlessEnabled(): boolean {

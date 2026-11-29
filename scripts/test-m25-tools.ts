@@ -1,7 +1,7 @@
 /**
  * 工具中心补齐 · 定向测试（不启完整服务）：
  * - 新工具登记（toolRegistry）+ 参数校验 + 分级/超时/配额
- * - 文字侧清单开关门（ONE_AI_TOOLBOX 关时新工具不出现、开时出现；语音全量对齐后 55 工具）
+ * - 文字侧清单开关门（ONE_AI_TOOLBOX 关时新工具不出现、开时出现；语音 27 工具不变）
  * - handler 直测：set_reminder（.ics 生成+坏时间拒绝）、download_file（有/无文件）、
  *   set_companion_avatar（现成图存档+store 记录+缺参拒绝）、generate_image_file（空描述拒绝+真调冒烟）
  * - Cloudflare 表单存取（打码不泄露、表单优先、未配置不启用）
@@ -13,15 +13,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 process.env.EARTH_ONE_DATA_DIR = '/tmp/m25-tools-data';
-// DATA_FILE 默认落在 DATA_DIR 上级（/tmp/server_data.json），旧运行残留的 Cloudflare
-// 假凭据会串进来；显式指到本测试目录并整目录清掉（2026-11-29 第2批⑧刷新）
-process.env.EARTH_ONE_DATA_FILE = '/tmp/m25-tools-data/server_data.json';
 fs.rmSync('/tmp/m25-tools-data', { recursive: true, force: true });
 delete process.env.CLOUDFLARE_API_TOKEN;
 delete process.env.CLOUDFLARE_ACCOUNT_ID;
-// 开关默认已全开（Boss 2026-11-28「都开了」），关状态必须显式写 '0'，删 env 不再等于关
-process.env.ONE_AI_TOOLBOX = '0';
-process.env.ONE_AI_TEACHER_DISTILL = '0';
+delete process.env.ONE_AI_TOOLBOX;
+delete process.env.ONE_AI_TEACHER_DISTILL;
 
 let pass = 0;
 let fail = 0;
@@ -44,8 +40,7 @@ console.log('[工具登记]');
 for (const name of NEW_TOOLS) {
   const def = reg.getToolDef(name);
   check(`${name} 已登记`, Boolean(def), def ? `executor=${def.executor} channels=${def.channels.join('/')}` : '');
-  // 语音全量补齐（PR #235）后四工具文字+语音双通道，不再是仅文字侧（2026-11-29 第2批⑧刷新）
-  check(`${name} 服务端执行+文字语音双通道`, Boolean(def && def.executor === 'server' && def.channels.includes('text') && def.channels.includes('voice')));
+  check(`${name} 服务端执行+仅文字侧`, Boolean(def && def.executor === 'server' && def.channels.includes('text') && !def.channels.includes('voice')));
 }
 check('generate_image_file 缺 prompt 被拦', reg.validateToolCallByName('generate_image_file', {}).ok === false);
 check('generate_image_file 合法参数通过', reg.validateToolCallByName('generate_image_file', { prompt: '一只猫', aspectRatio: '1:1' }).ok === true);
@@ -58,13 +53,7 @@ check('generate_image_file 写分级+60s 超时', reg.getToolDef('generate_image
 check('新工具均不需确认（无发送/删除/拨号）', NEW_TOOLS.every((n) => !reg.getToolDef(n)?.requiresConfirm && !reg.getToolDef(n)?.requiresConfirmFor));
 check('语音 generate_image 仍客户端执行（语音链路不变）', reg.getToolDef('generate_image')?.executor === 'client');
 check('语音 make_video 仍客户端执行（语音链路不变）', reg.getToolDef('make_video')?.executor === 'client');
-// 语音全量对齐后声明 55 个（原 31 手写 + 24 对齐，与 verify-tool-registry 口径一致）；
-// toGeminiDeclarations 受 TOOLBOX/DISTILL 开关影响，计数前先全开、测完恢复关
-process.env.ONE_AI_TOOLBOX = '1';
-process.env.ONE_AI_TEACHER_DISTILL = '1';
-check('语音声明 55 个（全量对齐后）', reg.toGeminiDeclarations('voice').length === 55, `count=${reg.toGeminiDeclarations('voice').length}`);
-process.env.ONE_AI_TOOLBOX = '0';
-process.env.ONE_AI_TEACHER_DISTILL = '0';
+check('语音声明仍 27 个', reg.toGeminiDeclarations('voice').length === 27, `count=${reg.toGeminiDeclarations('voice').length}`);
 check('make_video 说明写清非真文生视频', String(reg.getToolDef('make_video')?.description || '').includes('not true text-to-video'));
 
 // ---------- 开关门 / 回滚 ----------
@@ -77,7 +66,7 @@ process.env.ONE_AI_TOOLBOX = '1';
 const onNames = re.listTextAgentTools().map((d) => d.name);
 check('ONE_AI_TOOLBOX 开：新工具进清单', NEW_TOOLS.every((n) => onNames.includes(n)), `list=${onNames.length}`);
 check('ONE_AI_TOOLBOX 开：不带出里程碑⑤工具', ['github_read', 'workspace_files', 'memory_search'].every((n) => !onNames.includes(n)));
-process.env.ONE_AI_TOOLBOX = '0';
+delete process.env.ONE_AI_TOOLBOX;
 check('关回开关：清单恢复', NEW_TOOLS.every((n) => !re.listTextAgentTools().map((d) => d.name).includes(n)));
 
 // ---------- Cloudflare 表单（未配置不启用 + 打码） ----------
@@ -91,9 +80,7 @@ check('图片池状态 Cloudflare 未配置如实标 unconfigured', poolStatus.s
 
 // ---------- handler 直测 ----------
 console.log('[工具 handler]');
-// confirmed:true 按生产口径（语音通道 aiLiveWs 传 true；文字通道经确认门后同样传 true），
-// 否则 Sentinel 会把 write 分级工具拦成 needs_confirm（2026-11-29 第2批⑧刷新）
-const toolCtx: any = { uid: 'm25-tool-user', lang: 'zh', urlProfileKey: 'm25tooluser01', sessionId: 'm25-sess', confirmed: true, sendToClient: () => {} };
+const toolCtx: any = { uid: 'm25-tool-user', lang: 'zh', urlProfileKey: 'm25tooluser01', sessionId: 'm25-sess', sendToClient: () => {} };
 const wsDir = path.resolve(process.cwd(), 'data', 'ai-files', 'anon_m25tooluser01');
 
 // set_reminder
@@ -115,8 +102,7 @@ const w0 = await executeVoiceServerTool('workspace_files', { action: 'write', na
 check('前置：写入测试图', w0?.ok === true);
 const a1 = await executeVoiceServerTool('set_companion_avatar', { fileName: 'my-look.png' }, toolCtx);
 check('set_companion_avatar 现成图存档', a1?.ok === true && String(a1.fileName || '').startsWith('companion-avatar'), JSON.stringify(a1).slice(0, 160));
-// 第2批⑤事件名对齐后前端真会拉图校准上身，回包改如实说明已推送页面（2026-11-29 刷新）
-check('set_companion_avatar 回包如实说明已推送页面校准', String(a1?.note || '').includes('校准'));
+check('set_companion_avatar 回包如实说明显示待接入', String(a1?.note || '').includes('还没接入'));
 check('set_companion_avatar store 有记录', store.getCompanionAvatar('m25-tool-user')?.fileName === a1?.fileName);
 const a2 = await executeVoiceServerTool('set_companion_avatar', {}, toolCtx);
 check('set_companion_avatar 缺参拒绝', a2?.ok === false);

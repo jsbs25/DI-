@@ -1,19 +1,23 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, CreatorArticle, VideoItem, Community, Language } from './types/index.ts';
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 import { CommandPalette } from './components/layout/CommandPalette.tsx';
 import { DesktopSidebar } from './components/layout/DesktopSidebar.tsx';
-import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
+import { MobileTabBar } from './components/layout/MobileTabBar.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { LoveHomeLayer } from './components/love/LoveHomeLayer.tsx';
-import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
+import { getCompanionEdition } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
+import { UserProfileModal } from './components/profile/UserProfileModal.tsx';
 import { LuxuryAdBanner } from './components/commercial/LuxuryAdBanner.tsx';
+import { AuthModal } from './components/auth/AuthModal.tsx';
+import { OnboardingModal } from './components/auth/OnboardingModal.tsx';
+import { AccountSecurityModal } from './components/auth/AccountSecurityModal.tsx';
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
-import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
+import { ShieldCheck, Sparkles, Loader2, MessageCircle, X } from 'lucide-react';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
@@ -69,33 +73,11 @@ const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNet
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
 
-// Interface 2.0 阶段 5 性能：按需弹窗懒加载（首次打开才拉 chunk，之后常驻保状态）。
-// 常驻件保持急加载：LoginPage（未登录入口屏）、CommandPalette（自带 Cmd+K 监听）、
-// GlobalMessenger / HolographicAICompanion（常驻悬浮层）、CoupleCallOverlay（通话）。
-const UserProfileModal = lazyWithRetry(() => import('./components/profile/UserProfileModal.tsx').then(m => ({ default: m.UserProfileModal })));
-const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').then(m => ({ default: m.AuthModal })));
-const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
-const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
-
-// 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
-  <div className="min-h-[60dvh] w-full bg-[var(--color-one-bg)] px-4 pt-[calc(4.5rem+var(--one-safe-top,0px))]" aria-hidden="true">
-    <div className="mx-auto w-full max-w-[720px]">
-      <div className="i2-skeleton h-8 w-2/5" />
-      <div className="i2-skeleton mt-3 h-4 w-3/5" />
-      <div className="mt-6 grid grid-cols-2 gap-3">
-        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
-        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
-        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
-        <div className="i2-skeleton h-28" style={{ borderRadius: 'var(--i2-radius-card)' }} />
-      </div>
-      <div className="i2-skeleton mt-4 h-16 w-full" style={{ borderRadius: 'var(--i2-radius-card)' }} />
-    </div>
+  <div className="flex min-h-[60dvh] w-full items-center justify-center bg-[var(--color-one-bg)] text-[var(--color-one-text-muted)]">
+    <Loader2 className="h-5 w-5 animate-spin text-[var(--color-one-accent)]" />
   </div>
 );
-
-// 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
-const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'venus', 'video', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
   { resetKey: string; lang: Language; children: React.ReactNode },
@@ -135,11 +117,10 @@ export default function App() {
   const [lang, setLang] = useState<Language>('zh');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      // 定版：默认明亮底，深色只作手动切换。只认 v2 键（手动切换写入），旧键不再决定默认——一次性迁移回浅色。
-      const saved = localStorage.getItem('earth-one-theme-v2');
+      const saved = localStorage.getItem('earth-one-theme');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'light';
-    } catch { return 'light'; }
+      return 'dark';
+    } catch { return 'dark'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -148,12 +129,12 @@ export default function App() {
     const isPink = root.classList.contains('pink-theme');
     const bgColor = isPink
       ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#0C0B0F' : '#F7F8FA';
+      : theme === 'dark' ? '#050b16' : '#e8f1fb';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
-    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v2', theme); } catch {}
+    try { localStorage.setItem('earth-one-theme', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
 
@@ -185,12 +166,6 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showGlobeTools, setShowGlobeTools] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
-  // Interface 2.0 主页搜索入口：主页派发事件打开全局命令面板（复用现有搜索）
-  useEffect(() => {
-    const onOpenPalette = () => setCommandOpen(true);
-    window.addEventListener('one-open-command-palette', onOpenPalette);
-    return () => window.removeEventListener('one-open-command-palette', onOpenPalette);
-  }, []);
   const [immersive, setImmersive] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
@@ -200,17 +175,6 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   // 001/002 专属：拥有爱情的主界面（普通会员没有）
   const loveEdition = getCompanionEdition(currentUser?.memberNumber);
-  // 底部导航正中间的活 AI 形象（与原主页 OneHome 同一解析逻辑，阶段 3 提升到 App 常驻挂载）
-  const navCompanionEdition = useMemo(() => {
-    const exclusive = getCompanionEdition(currentUser?.memberNumber);
-    if (exclusive) return exclusive;
-    let gender: MemberCompanionGender | null = null;
-    try {
-      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
-      if (saved === 'boy' || saved === 'girl') gender = saved;
-    } catch { /* ignore */ }
-    return getMemberCompanionEdition(gender);
-  }, [currentUser?.memberNumber]);
   // 002 粉色范围定版：只有庭院主页（globe）的文字/界面是粉色；
   // 建筑原色、顶栏原色、点进功能页后全部恢复原来的颜色。
   // 粉色跟账号走（妻子 002），不跟伴侣形象走。
@@ -220,7 +184,7 @@ export default function App() {
     root.classList.toggle('pink-theme', isWifePinkTheme);
     const bgColor = isWifePinkTheme
       ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#0C0B0F' : '#F7F8FA';
+      : theme === 'dark' ? '#050b16' : '#e8f1fb';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -239,13 +203,6 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState(false);
-  // 阶段 5 懒加载门闩：弹窗首次打开后常驻挂载（与原急加载行为一致，仅推迟 chunk 拉取）
-  const [authModalMounted, setAuthModalMounted] = useState(false);
-  const [securityModalMounted, setSecurityModalMounted] = useState(false);
-  const [onboardingModalMounted, setOnboardingModalMounted] = useState(false);
-  useEffect(() => { if (isAuthModalOpen) setAuthModalMounted(true); }, [isAuthModalOpen]);
-  useEffect(() => { if (isSecurityModalOpen) setSecurityModalMounted(true); }, [isSecurityModalOpen]);
-  useEffect(() => { if (isOnboardingModalOpen) setOnboardingModalMounted(true); }, [isOnboardingModalOpen]);
   const [activeCountry, setActiveCountry] = useState<string | null>(null);
   const [profileModalUser, setProfileModalUser] = useState<User | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string>(() => {
@@ -305,55 +262,6 @@ export default function App() {
   const tabHistoryRef = useRef<string[]>([currentTab]);
   const currentTabRef = useRef<string>(currentTab);
   useEffect(() => { currentTabRef.current = currentTab; }, [currentTab]);
-
-  // ── 阶段 3：转场方向 + 滚动恢复 ──
-  // 方向：按 TAB_ORDER 比较新旧页签，向后走从右滑入、往回走从左滑入（只用 transform/opacity，尊重 reduced-motion 由 CSS 兜底）
-  const prevTabForFxRef = useRef<string>(currentTab);
-  const navDirectionRef = useRef<'i2-slide-in-right' | 'i2-slide-in-left'>('i2-slide-in-right');
-  if (prevTabForFxRef.current !== currentTab) {
-    const a = TAB_ORDER.indexOf(prevTabForFxRef.current);
-    const b = TAB_ORDER.indexOf(currentTab);
-    navDirectionRef.current = b >= a ? 'i2-slide-in-right' : 'i2-slide-in-left';
-    prevTabForFxRef.current = currentTab;
-  }
-  const pageEnterClass = navDirectionRef.current;
-  // 滚动恢复：普通滚动页按页签记住 window 滚动位置，返回时恢复；chat/aihub 是视口锁定工作区（内部滚动），不参与
-  const scrollPositionsRef = useRef<Map<string, number>>(new Map());
-  useEffect(() => {
-    try { window.history.scrollRestoration = 'manual'; } catch { /* ignore */ }
-    let raf = 0;
-    const onScroll = () => {
-      if (raf) return;
-      raf = window.requestAnimationFrame(() => {
-        raf = 0;
-        const tab = currentTabRef.current;
-        if (tab !== 'chat' && tab !== 'aihub') scrollPositionsRef.current.set(tab, window.scrollY);
-      });
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      if (raf) window.cancelAnimationFrame(raf);
-    };
-  }, []);
-  const prevTabForScrollRef = useRef<string>(currentTab);
-  useEffect(() => {
-    const prev = prevTabForScrollRef.current;
-    prevTabForScrollRef.current = currentTab;
-    if (prev === currentTab) return;
-    if (currentTab === 'chat' || currentTab === 'aihub') return;
-    const target = scrollPositionsRef.current.get(currentTab) ?? 0;
-    const restore = () => window.scrollTo(0, target);
-    const raf = window.requestAnimationFrame(restore);
-    // 懒加载模块内容高度稍后才撑开，再补一次（用户已开始滚动则不抢）
-    const timer = window.setTimeout(() => {
-      if (target > 0 && window.scrollY < target * 0.5) restore();
-    }, 320);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
-    };
-  }, [currentTab]);
   const mobileChatOpenRef = useRef<boolean>(mobileChatOpen);
   useEffect(() => { mobileChatOpenRef.current = mobileChatOpen; }, [mobileChatOpen]);
 
@@ -508,8 +416,6 @@ export default function App() {
       setIsMobileKeyboardOpen(kbOpen);
       const h = kbOpen && vv ? vv.height : Math.max(vv ? vv.height : 0, window.innerHeight);
       document.documentElement.style.setProperty('--one-vvh', `${Math.round(h)}px`);
-      document.documentElement.style.setProperty('--one-vv-top', `${Math.round(vv ? vv.offsetTop : 0)}px`);
-      document.documentElement.style.setProperty('--one-vv-left', `${Math.round(vv ? vv.offsetLeft : 0)}px`);
       updateSafeAreaFallback();
     };
     updateViewport();
@@ -530,12 +436,6 @@ export default function App() {
   const isViewportWorkspace = ['chat', 'aihub'].includes(currentTab);
   const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
-
-  // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
-  useEffect(() => {
-    document.documentElement.classList.toggle('one-viewport-locked', isViewportWorkspace);
-    return () => { document.documentElement.classList.remove('one-viewport-locked'); };
-  }, [isViewportWorkspace]);
 
   // 夫妻定制款互相感知：固定账号（00001/00002）定时上报当前活动，对方的 AI 可查询。
   useEffect(() => {
@@ -1032,15 +932,14 @@ export default function App() {
     );
   }
 
-  // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
-  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub';
-  // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
-  // chat/aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
-  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'chat';
+  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'globe' && currentTab !== 'aihub';
+  // 庭院主页自带底部导航（HomeBottomNav，中间是活 AI），主页时不再叠加全局 MobileTabBar，避免手机上出现两个导航栏
+  // 导航只留在主界面（庭院自带导航）；功能页内不再显示底部导航，避免挡住内容，靠左上角返回键回主页
+  const showMobileTabBar = false;
 
   return (
     <PlayerProvider>
-    <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+    <div className="min-h-[100dvh] w-full max-w-full bg-[var(--color-one-bg)] text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
 
       <DesktopSidebar
@@ -1053,7 +952,7 @@ export default function App() {
         wifeNames={currentUser?.memberNumber === '00002'}
       />
 
-      <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
+      <div className={showDesktopSidebar ? 'lg:pl-[72px]' : ''}>
       {currentTab !== 'library' && currentTab !== 'aihub' && (
         <Navbar
           currentTab={currentTab}
@@ -1146,7 +1045,7 @@ export default function App() {
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
-        className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
+        className={`relative w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'}`}
       >
         <WorkspaceErrorBoundary resetKey={currentTab} lang={lang}>
         <Suspense fallback={<WorkspaceFallback />}>
@@ -1173,7 +1072,6 @@ export default function App() {
             onQuickCall={handleQuickCall}
             onOpenConversation={handleOpenConversationFromHome}
             onOpenCallCenter={handleOpenCallCenterFromHome}
-            onSelectLang={setLang}
             immersive={immersive}
             onImmersiveChange={setImmersive}
             unreadCommCount={Math.max(
@@ -1185,12 +1083,12 @@ export default function App() {
         {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} />}
 
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
-        {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
+        {currentTab === 'venus' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
-            className="i2-modal-backdrop i2-fade-in fixed inset-0 z-[77] bg-slate-950/45"
+            className="fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
             aria-hidden="true"
           />
@@ -1210,7 +1108,7 @@ export default function App() {
           drawerMode={currentTab !== 'chat' && agentSnap.commDrawerOpen}
           workspaceClassName={
             currentTab !== 'chat' && agentSnap.commDrawerOpen
-              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
+              ? 'fixed inset-y-0 right-0 z-[78] w-full max-w-[420px] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
               : 'h-full w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
           quickAction={messengerQuickAction}
@@ -1226,13 +1124,13 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[#ffffff] text-[#111827] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? 'h-full w-full max-w-full bg-[#ffffff] text-[#111827]' : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} />
           </div>
         )}
         {hasOpenedLibrary && (
-        <div className={currentTab === 'library' ? `block ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'library'}>
-          <div className="min-h-[100dvh] w-full max-w-full pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col text-[var(--color-one-text)]">
+        <div className={currentTab === 'library' ? 'block' : 'hidden'} aria-hidden={currentTab !== 'library'}>
+          <div className="min-h-[100dvh] w-full max-w-full pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
             <DigitalLibrary
               lang={lang}
               currentUser={currentUser}
@@ -1292,7 +1190,7 @@ export default function App() {
         )}
         {false && currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
-          <div className={`w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+          <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]">
             <ArabicLearningHub
               lang={lang}
               onOpenLibrary={() => navigateToTab('library')}
@@ -1313,14 +1211,14 @@ export default function App() {
         )}
         {false && currentTab === 'crawler' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><CrawlerDashboard lang={lang} /></div>}
         {false && currentTab === 'creator' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CreatorHub articles={articles} onCreateArticle={handleCreateArticle} lang={lang} /></div>}
-        {currentTab === 'video' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] ${pageEnterClass}`}><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
+        {currentTab === 'video' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
         {false && currentTab === 'game' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><GameCenter currentUser={currentUser} lang={lang} /></div>}
         {false && currentTab === 'community' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CommunityList communities={communities} onToggleJoin={handleToggleJoinCommunity} lang={lang} /></div>}
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
-          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
-              <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
+          <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex items-center justify-center px-4">
+            <div className="max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
+              <h1 className="text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">Account &amp; Security</button>
@@ -1330,9 +1228,9 @@ export default function App() {
           </div>
         )}
         {currentTab === 'profile' && (
-          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
-              <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
+          <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex items-center justify-center px-4">
+            <div className="max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
+              <h1 className="text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
@@ -1342,9 +1240,9 @@ export default function App() {
           </div>
         )}
         {currentTab === 'call' && (
-          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
-              <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
+          <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex items-center justify-center px-4">
+            <div className="max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
+              <h1 className="text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 rounded-xl bg-[var(--color-one-accent)] text-white text-sm font-medium cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
@@ -1359,10 +1257,10 @@ export default function App() {
 
       {!isSpaceExperience && <div className="pb-[var(--one-safe-bottom)] md:pb-0"><LuxuryAdBanner lang={lang} /></div>}
 
-      {profileModalUser && <Suspense fallback={null}><UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} lang={lang} /></Suspense>}
-      {authModalMounted && <Suspense fallback={null}><AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} /></Suspense>}
-      {currentUser && securityModalMounted && <Suspense fallback={null}><AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} /></Suspense>}
-      {currentUser && onboardingModalMounted && <Suspense fallback={null}><OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} /></Suspense>}
+      {profileModalUser && <UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} lang={lang} />}
+      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} />
+      {currentUser && <AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} />}
+      {currentUser && <OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} />}
 
       {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示）。
           在 AI 中心时改由 CoupleChatPanel 渲染通话界面，这里不再同时渲染，避免两个窗口/两套按钮。 */}
@@ -1472,22 +1370,16 @@ export default function App() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
       )}
-      {/* 阶段 3：手机底部悬浮导航常驻（正中间活 AI）。002 粉色只在主页，专属叫法全站一致；功能页恢复原色 */}
-      {showMobileNav && (
-        <HomeBottomNav
-          lang={lang}
-          currentTab={currentTab}
-          onSelectTab={navigateToTab}
-          unreadCommCount={Math.max(
-            conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
-            unreadSummary.totalBadge
-          )}
-          pinkTheme={currentUser?.memberNumber === '00002' && currentTab === 'globe'}
-          wifeNames={currentUser?.memberNumber === '00002'}
-          companionEdition={navCompanionEdition}
-          onOpenAiChat={() => window.dispatchEvent(new CustomEvent('one-open-ai-chat'))}
-        />
-      )}
+      <MobileTabBar
+        currentTab={currentTab}
+        onSelectTab={navigateToTab}
+        lang={lang}
+        hidden={!showMobileTabBar || (isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
+        unreadCount={Math.max(
+          conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
+          unreadSummary.totalBadge
+        )}
+      />
     </div>
     </PlayerProvider>
   );

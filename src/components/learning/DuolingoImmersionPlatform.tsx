@@ -75,7 +75,7 @@ const IMMERSION_COURSES: LanguageCourse[] = [
     enName: 'English',
     code: 'EN',
     speechLang: 'en-US',
-    accentColor: 'var(--i2-brand)',
+    accentColor: '#0284c7',
     tutorGreetingZh: 'Hi! 我是你的英语沉浸导师。选一个场景，或直接用英文/中文和我对话练习。',
     tutorGreetingEn: "Hi! I'm your English Immersion Coach. Pick a scenario or message me to practice.",
     scenarios: [
@@ -227,7 +227,7 @@ const IMMERSION_COURSES: LanguageCourse[] = [
     enName: 'Mandarin Chinese',
     code: 'ZH',
     speechLang: 'zh-CN',
-    accentColor: 'var(--i2-success)',
+    accentColor: '#059669',
     tutorGreetingZh: '你好！我可以陪你练习汉语拼音、声调、日常地道表达与古今词汇。',
     tutorGreetingEn: 'Nǐ hǎo! Let us practice Mandarin tones, sentence flow, and everyday expressions.',
     scenarios: [
@@ -336,7 +336,7 @@ const IMMERSION_COURSES: LanguageCourse[] = [
     enName: 'Korean',
     code: 'KO',
     speechLang: 'ko-KR',
-    accentColor: 'var(--color-one-gold)',
+    accentColor: '#7c3aed',
     tutorGreetingZh: '안녕하세요! 我可以带你从敬语问候、韩文字母拼读到首尔日常交流实战。',
     tutorGreetingEn: "Annyeonghaseyo! Let's practice polite Korean, Hangul, and daily expressions.",
     scenarios: [
@@ -405,7 +405,7 @@ const IMMERSION_COURSES: LanguageCourse[] = [
     code: 'AR',
     speechLang: 'ar-SA',
     dir: 'rtl',
-    accentColor: 'var(--i2-warning)',
+    accentColor: '#d97706',
     tutorGreetingZh: 'السلام عليكم! 我是你的阿拉伯语导师，随时带读标准阿语、练习词根与日常对话。',
     tutorGreetingEn: 'As-salāmu ʿalaykum! Practice Modern Standard Arabic vocabulary, roots, and dialogue with me.',
     scenarios: [
@@ -515,7 +515,7 @@ const IMMERSION_COURSES: LanguageCourse[] = [
     enName: 'Spanish',
     code: 'ES',
     speechLang: 'es-ES',
-    accentColor: 'var(--i2-text-secondary)',
+    accentColor: '#0f766e',
     tutorGreetingZh: '¡Hola! 我是你的西班牙语沉浸陪练，一起来练习流利清晰的日常表达吧！',
     tutorGreetingEn: '¡Hola! Let us practice warm, expressive everyday Spanish together.',
     scenarios: [
@@ -591,7 +591,7 @@ const IMMERSION_COURSES: LanguageCourse[] = [
     enName: 'French',
     code: 'FR',
     speechLang: 'fr-FR',
-    accentColor: 'var(--i2-brand-hover)',
+    accentColor: '#4f46e5',
     tutorGreetingZh: 'Bonjour ! 我是你的法语连诵与口语教练，随时开始法式日常交流。',
     tutorGreetingEn: 'Bonjour ! Practice smooth French liaison, café etiquette, and natural phrasing.',
     scenarios: [
@@ -645,7 +645,7 @@ const IMMERSION_COURSES: LanguageCourse[] = [
     enName: 'Japanese',
     code: 'JA',
     speechLang: 'ja-JP',
-    accentColor: 'var(--i2-danger)',
+    accentColor: '#e11d48',
     tutorGreetingZh: 'こんにちは！我可以陪你练习敬语寒暄、五十音词组与东京日常会话。',
     tutorGreetingEn: 'Konnichiwa! Practice polite Japanese, travel phrases, and natural cadence with me.',
     scenarios: [
@@ -1123,7 +1123,7 @@ export const DuolingoImmersionPlatform: React.FC<{
     const pct = unitDone ? 100 : Math.round(((stepIdx + (checkState === 'correct' ? 1 : 0)) / totalSteps) * 100);
 
     return (
-      <div className="i2-card-elevated mx-auto max-w-3xl overflow-hidden">
+      <div className="one-surface-elevated mx-auto max-w-3xl overflow-hidden">
         <div className="flex items-center gap-4 border-b px-5 py-4" style={{ borderColor: 'var(--color-one-border)' }}>
           <button
             type="button"
@@ -1148,7 +1148,7 @@ export const DuolingoImmersionPlatform: React.FC<{
             />
           </div>
 
-          <div className="flex items-center gap-1.5 text-sm font-semibold tabular-nums text-[var(--i2-danger)]">
+          <div className="flex items-center gap-1.5 text-sm font-semibold tabular-nums text-rose-500">
             <Heart className="h-4 w-4 fill-current" />
             <span>{progress.hearts}</span>
           </div>
@@ -1159,14 +1159,14 @@ export const DuolingoImmersionPlatform: React.FC<{
             <div
               className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border"
               style={{
-                borderColor: 'color-mix(in srgb, var(--i2-success) 30%, transparent)',
-                background: 'color-mix(in srgb, var(--i2-success) 12%, transparent)',
+                borderColor: 'rgba(5, 150, 105, 0.3)',
+                background: 'rgba(5, 150, 105, 0.12)',
                 color: 'var(--color-one-success)',
               }}
             >
               <CheckCircle2 className="h-8 w-8" />
             </div>
-            <h3 className="qh-serif text-2xl font-semibold text-[color:var(--color-one-text)]">
+            <h3 className="text-2xl font-semibold text-[color:var(--color-one-text)]">
               {isZh ? '本单元沉浸通关！' : 'Unit Complete!'}
             </h3>
             <p className="mt-2 text-sm text-[color:var(--color-one-text-muted)] tabular-nums">
@@ -1187,7 +1187,7 @@ export const DuolingoImmersionPlatform: React.FC<{
             <div className="mb-1 text-xs font-medium text-[color:var(--color-one-text-dim)] tabular-nums">
               {course.nativeName} · {isZh ? `第 ${stepIdx + 1} / ${totalSteps} 题` : `Step ${stepIdx + 1} of ${totalSteps}`}
             </div>
-            <h3 className="qh-serif text-lg font-semibold leading-snug text-[color:var(--color-one-text)] sm:text-xl">
+            <h3 className="text-lg font-semibold leading-snug text-[color:var(--color-one-text)] sm:text-xl">
               {isZh ? currentChallenge.promptZh : currentChallenge.promptEn}
             </h3>
 
@@ -1233,7 +1233,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                           type="button"
                           disabled={checkState !== 'idle'}
                           onClick={() => setBuiltTiles((prev) => prev.filter((x) => x.key !== tile.key))}
-                          className="rounded-xl border bg-[color:var(--color-one-surface)] px-3.5 py-2 text-sm font-medium text-[color:var(--color-one-text)] shadow-2xs transition hover:border-[var(--i2-danger)]"
+                          className="rounded-xl border bg-[color:var(--color-one-surface)] px-3.5 py-2 text-sm font-medium text-[color:var(--color-one-text)] shadow-2xs transition hover:border-rose-400"
                           style={{ borderColor: 'var(--color-one-border)' }}
                         >
                           {tile.label}
@@ -1327,8 +1327,8 @@ export const DuolingoImmersionPlatform: React.FC<{
                     <button
                       type="button"
                       onClick={toggleSpeakChallengeMic}
-                      className={`inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition ${
-                        listeningSpeak ? 'bg-[var(--i2-danger)] hover:opacity-90' : 'bg-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]'
+                      className={`inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white transition ${
+                        listeningSpeak ? 'bg-rose-600 hover:bg-rose-500' : 'bg-sky-600 hover:bg-sky-500'
                       }`}
                     >
                       {listeningSpeak ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -1350,7 +1350,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                     </p>
                   )}
                   {speakHint && (
-                    <p className="mt-3 text-xs text-[var(--i2-warning)]">{speakHint}</p>
+                    <p className="mt-3 text-xs text-amber-400">{speakHint}</p>
                   )}
                 </div>
               )}
@@ -1377,7 +1377,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                       ((currentChallenge.kind === 'listen-choice' || currentChallenge.kind === 'context-choice') &&
                         !selectedChoice)
                     }
-                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--i2-success)] px-6 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 disabled:opacity-40"
+                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
                   >
                     <span>{isZh ? '检查答案' : 'Check'}</span>
                   </button>
@@ -1386,14 +1386,14 @@ export const DuolingoImmersionPlatform: React.FC<{
                 <div
                   className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
                     checkState === 'correct'
-                      ? 'border-[var(--i2-success)]/35 bg-[var(--i2-success)]/10'
-                      : 'border-[var(--i2-danger)]/35 bg-[var(--i2-danger)]/10'
+                      ? 'border-emerald-500/35 bg-emerald-500/10'
+                      : 'border-rose-500/35 bg-rose-500/10'
                   }`}
                 >
                   <div>
                     <div
                       className={`text-sm font-semibold ${
-                        checkState === 'correct' ? 'text-[var(--i2-success)]' : 'text-[var(--i2-danger)]'
+                        checkState === 'correct' ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'
                       }`}
                     >
                       {checkState === 'correct'
@@ -1411,8 +1411,8 @@ export const DuolingoImmersionPlatform: React.FC<{
                   <button
                     type="button"
                     onClick={advanceStep}
-                    className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-5 text-sm font-semibold text-[var(--i2-on-brand)] ${
-                      checkState === 'correct' ? 'bg-[var(--i2-success)] hover:opacity-90' : 'bg-[var(--i2-danger)] hover:opacity-90'
+                    className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-5 text-sm font-semibold text-white ${
+                      checkState === 'correct' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'
                     }`}
                   >
                     <span>
@@ -1442,14 +1442,14 @@ export const DuolingoImmersionPlatform: React.FC<{
   return (
     <div className="space-y-5">
       {/* Platform Overview Strip: Deployed 100% natively in Learning Center (Zero external redirects) */}
-      <div className="i2-card flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="one-surface flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
             <span>{isZh ? '多邻国 · 多语言沉浸学习系统' : 'Multi-Language Immersion Studio'}</span>
             <span aria-hidden="true">·</span>
             <span>{isZh ? '站内直连实训' : 'Native In-App Learning'}</span>
           </div>
-          <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+          <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
             {isZh
               ? `当前语种：${course.zhName} (${course.nativeName})`
               : `Active Course: ${course.enName} (${course.nativeName})`}
@@ -1463,15 +1463,15 @@ export const DuolingoImmersionPlatform: React.FC<{
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-4 text-sm font-semibold tabular-nums">
-            <span className="inline-flex items-center gap-1.5 text-[var(--i2-warning)]" title={isZh ? '连胜天数' : 'Streak'}>
+            <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400" title={isZh ? '连胜天数' : 'Streak'}>
               <Flame className="h-4 w-4" />
               {progress.streak}d
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[var(--i2-brand)]" title={isZh ? '经验值' : 'XP'}>
+            <span className="inline-flex items-center gap-1.5 text-sky-600 dark:text-sky-400" title={isZh ? '经验值' : 'XP'}>
               <Gem className="h-4 w-4" />
               {progress.xp} XP
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[var(--i2-danger)]" title={isZh ? '生命值' : 'Hearts'}>
+            <span className="inline-flex items-center gap-1.5 text-rose-500" title={isZh ? '生命值' : 'Hearts'}>
               <Heart className="h-4 w-4 fill-current" />
               {progress.hearts}
             </span>
@@ -1533,7 +1533,7 @@ export const DuolingoImmersionPlatform: React.FC<{
               }`}
             >
               <span
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-[var(--i2-on-brand)]"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white"
                 style={{ background: c.accentColor }}
               >
                 {c.code}
@@ -1558,8 +1558,8 @@ export const DuolingoImmersionPlatform: React.FC<{
             return (
               <article
                 key={unit.id}
-                className="i2-card flex flex-col justify-between p-5 transition hover:-translate-y-0.5"
-                style={{ borderColor: done ? 'color-mix(in srgb, var(--i2-success) 35%, transparent)' : 'var(--color-one-border)' }}
+                className="one-surface flex flex-col justify-between p-5 transition hover:-translate-y-0.5"
+                style={{ borderColor: done ? 'rgba(5, 150, 105, 0.35)' : 'var(--color-one-border)' }}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs text-[color:var(--color-one-text-dim)]">
@@ -1572,7 +1572,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                     </span>
                   </div>
 
-                  <h3 className="qh-serif mt-2.5 text-base font-semibold text-[color:var(--color-one-text)]">
+                  <h3 className="mt-2.5 text-base font-semibold text-[color:var(--color-one-text)]">
                     {isZh ? unit.titleZh : unit.titleEn}
                   </h3>
                   <p className="mt-1.5 text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -1589,8 +1589,8 @@ export const DuolingoImmersionPlatform: React.FC<{
                   onClick={() => startUnit(unit)}
                   className={`mt-5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition ${
                     done
-                      ? 'border border-[var(--i2-success)]/35 bg-[var(--i2-success)]/10 text-[var(--i2-success)] hover:bg-[var(--i2-success)]/15'
-                      : 'text-[var(--i2-on-brand)] hover:opacity-95'
+                      ? 'border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15'
+                      : 'text-white hover:opacity-95'
                   }`}
                   style={!done ? { background: course.accentColor } : undefined}
                 >
@@ -1603,10 +1603,10 @@ export const DuolingoImmersionPlatform: React.FC<{
         </div>
       ) : (
         /* Embedded DeepSeek Live Language Tutor */
-        <div className="i2-card-elevated overflow-hidden">
+        <div className="one-surface-elevated overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: 'var(--color-one-border)' }}>
             <div>
-              <h3 className="qh-serif text-base font-semibold text-[color:var(--color-one-text)]">
+              <h3 className="text-base font-semibold text-[color:var(--color-one-text)]">
                 {isZh ? `${course.zhName} ONE AI 沉浸对话陪练` : `${course.enName} ONE AI Live Coach`}
               </h3>
               <p className="mt-0.5 text-xs text-[color:var(--color-one-text-dim)]">
@@ -1636,7 +1636,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                   <div
                     className={`max-w-[86%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                       isUser
-                        ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                        ? 'bg-sky-600 text-white'
                         : 'border bg-[color:var(--color-one-surface-soft)] text-[color:var(--color-one-text)]'
                     }`}
                     style={!isUser ? { borderColor: 'var(--color-one-border)' } : undefined}
@@ -1669,7 +1669,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                 type="button"
                 onClick={toggleTutorMic}
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition ${
-                  tutorMicActive ? 'bg-[var(--i2-danger)]/15 text-[var(--i2-danger)]' : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                  tutorMicActive ? 'bg-rose-500/15 text-rose-500' : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                 }`}
                 title={isZh ? `用 ${course.nativeName} 语音输入` : `Speak in ${course.nativeName}`}
               >
@@ -1689,7 +1689,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                 type="button"
                 disabled={!tutorInput.trim() || tutorLoading}
                 onClick={() => void sendTutorPrompt()}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--i2-brand)] px-4 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-40 whitespace-nowrap"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-sky-600 px-4 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-40 whitespace-nowrap"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>{isZh ? '发送' : 'Send'}</span>
