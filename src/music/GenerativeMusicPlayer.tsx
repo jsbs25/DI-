@@ -140,7 +140,7 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
   const activeMeta = GENERATIVE_STYLES.find((s) => s.id === style);
 
   return (
-    <div className="mb-4 rounded-2xl border border-sky-300/30 bg-gradient-to-br from-sky-50/90 via-white/70 to-cyan-50/60 p-3.5 shadow-2xs dark:border-sky-300/20 dark:from-sky-500/10 dark:via-white/[0.04] dark:to-cyan-500/10 sm:p-4">
+    <div className="i2-card mb-4 rounded-2xl border border-sky-300/30 bg-gradient-to-br from-sky-50/90 via-white/70 to-cyan-50/60 p-3.5 shadow-2xs dark:border-sky-300/20 dark:from-sky-500/10 dark:via-white/[0.04] dark:to-cyan-500/10 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-600/10 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300">

@@ -1421,3 +1421,141 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
 
 /* 2026-11-29 deploy cache-bust: force new CSS asset hash to bypass poisoned empty-CSS cache */
 :root { --one-deploy-bust: 20261129; }
+
+  /* ==========================================================================
+   * One Interface 2.0 — Stage 4: module shells (visual only)
+   * Shared container/title/card/chip/input/list language for the five
+   * modules + Profile & Settings. Applied via .i2-mod wrapper + utilities;
+   * no business logic, data flow or tool behaviour is touched.
+   * ========================================================================== */
+  .i2-page {
+    background: var(--i2-bg);
+    color: var(--i2-text);
+    font-size: var(--i2-text-body-size);
+    line-height: var(--i2-text-body-leading);
+  }
+  .i2-page-header {
+    background: var(--i2-glass-bg);
+    backdrop-filter: blur(var(--i2-blur-md)) saturate(var(--i2-saturate));
+    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(var(--i2-saturate));
+    border-bottom: 1px solid var(--i2-separator);
+  }
+  .i2-section-title {
+    font-size: var(--i2-text-title3-size);
+    line-height: var(--i2-text-title3-leading);
+    font-weight: var(--i2-text-title3-weight);
+    letter-spacing: var(--i2-text-title3-tracking);
+    color: var(--i2-text);
+  }
+  .i2-section-subtitle {
+    font-size: var(--i2-text-footnote-size);
+    line-height: var(--i2-text-footnote-leading);
+    color: var(--i2-text-secondary);
+  }
+  .i2-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    border: 1px solid var(--i2-border);
+    background: var(--i2-fill-secondary);
+    color: var(--i2-text-secondary);
+    font-size: var(--i2-text-caption1-size);
+    line-height: var(--i2-text-caption1-leading);
+    font-weight: 500;
+    padding: 0.3rem 0.7rem;
+    transition: background var(--i2-dur-fast) var(--i2-ease-standard), color var(--i2-dur-fast) var(--i2-ease-standard);
+  }
+  .i2-chip[data-active="true"] {
+    background: var(--i2-brand-soft);
+    border-color: transparent;
+    color: var(--i2-brand);
+  }
+  .i2-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border-radius: var(--i2-radius-btn, 12px);
+    background: var(--i2-brand);
+    color: var(--i2-on-brand);
+    font-size: var(--i2-text-callout-size);
+    font-weight: 600;
+    padding: 0.55rem 1.1rem;
+    transition: background var(--i2-dur-fast) var(--i2-ease-standard), transform var(--i2-dur-fast) var(--i2-ease-standard);
+  }
+  .i2-btn:active { transform: scale(0.98); }
+  .i2-btn-ghost {
+    background: var(--i2-fill-secondary);
+    color: var(--i2-text);
+    border: 1px solid var(--i2-border);
+  }
+  .i2-input {
+    background: var(--i2-surface);
+    border: 1px solid var(--i2-border);
+    border-radius: var(--i2-radius-card);
+    color: var(--i2-text);
+    box-shadow: var(--i2-shadow-sm);
+  }
+  .i2-input:focus-within {
+    border-color: var(--i2-border-strong);
+    box-shadow: var(--i2-shadow-md);
+  }
+  .i2-list {
+    background: var(--i2-surface);
+    border: 1px solid var(--i2-border);
+    border-radius: var(--i2-radius-card-lg);
+    box-shadow: var(--i2-shadow-sm);
+    overflow: hidden;
+  }
+  .i2-list-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid var(--i2-separator);
+    transition: background var(--i2-dur-fast) var(--i2-ease-standard);
+  }
+  .i2-list-row:last-child { border-bottom: 0; }
+  .i2-empty {
+    text-align: center;
+    color: var(--i2-text-tertiary);
+    font-size: var(--i2-text-footnote-size);
+    line-height: var(--i2-text-footnote-leading);
+    padding: 2.25rem 1.25rem;
+  }
+  .i2-progress {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--i2-fill-secondary);
+    overflow: hidden;
+  }
+  .i2-progress > * {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--i2-brand);
+  }
+  .i2-cover {
+    border-radius: var(--i2-radius-sm);
+    box-shadow: var(--i2-shadow-sm);
+    object-fit: cover;
+  }
+  .i2-status-card {
+    background: var(--i2-glass-bg);
+    backdrop-filter: blur(var(--i2-blur-md)) saturate(var(--i2-saturate));
+    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(var(--i2-saturate));
+    border: 1px solid var(--i2-glass-border);
+    border-radius: var(--i2-radius-card);
+    box-shadow: var(--i2-shadow-sm);
+    font-size: var(--i2-text-footnote-size);
+    color: var(--i2-text-secondary);
+  }
+  /* Module shell scoping: unify card geometry inside each stage-4 module
+     without touching layout, data or behaviour. */
+  .i2-mod .i2-card,
+  .i2-mod .i2-card-elevated,
+  .i2-mod .i2-card-grouped { border-radius: var(--i2-radius-card-lg); }
+  @media (prefers-reduced-motion: reduce) {
+    .i2-btn, .i2-chip, .i2-list-row { transition: none; }
+    .i2-btn:active { transform: none; }
+  }

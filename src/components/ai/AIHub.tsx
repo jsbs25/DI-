@@ -2729,7 +2729,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           window.dispatchEvent(new CustomEvent('eo-audio-unlock'));
         } catch {}
       }}
-      className="flex h-full min-h-0 flex-col bg-[#ffffff] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[#111827]"
+      className="i2-page i2-mod i2-vars-original flex h-full min-h-0 flex-col bg-[#ffffff] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[#111827]"
       style={{
         ['--color-one-bg' as string]: '#ffffff',
         ['--color-one-surface' as string]: '#f7f7f9',
@@ -2771,7 +2771,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </button>
 
               {showHubMenu && (
-                <div className="absolute left-0 top-13 w-60 rounded-2xl bg-white p-2 shadow-[0_18px_48px_rgba(15,23,42,0.14)] ring-1 ring-black/[0.06]">
+                <div className="i2-glass-strong i2-scale-in absolute left-0 top-13 w-60 rounded-2xl bg-white p-2 shadow-[0_18px_48px_rgba(15,23,42,0.14)] ring-1 ring-black/[0.06]">
                   <div className="space-y-0.5">
                     <button
                       type="button"
@@ -3349,7 +3349,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   })}
 
                   {isLoading && !streamingMessageId && (
-                    <div className="inline-flex items-center gap-2 rounded-[22px] bg-[#ebebee] px-4 py-2.5 text-xs text-[#6b7280]">
+                    <div className="i2-status-card inline-flex items-center gap-2 rounded-[22px] bg-[#ebebee] px-4 py-2.5 text-xs text-[#6b7280]">
                       <WorkingDots className="text-[#111827]" />
                       <span>
                         {liveActionText ||
@@ -3360,7 +3360,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     </div>
                   )}
                   {workPanel && !workPanel.done && streamingMessageId && (
-                    <div className="inline-flex items-center gap-2 px-2 py-1 text-xs text-[#6b7280]">
+                    <div className="i2-status-card inline-flex items-center gap-2 px-3 py-1.5 text-xs text-[#6b7280]">
                       <WorkingDots className="text-[#0284c7]" />
                       <span className="truncate">{liveActionText || workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
                     </div>
@@ -3469,7 +3469,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
-            <div className="flex items-end gap-1.5 rounded-[28px] bg-[#f3f3f5] px-2.5 py-2 ring-1 ring-black/[0.05] transition-all focus-within:bg-white focus-within:shadow-[0_8px_28px_rgba(15,23,42,0.08)] focus-within:ring-black/[0.12]">
+            <div className="i2-input flex items-end gap-1.5 rounded-[28px] bg-[#f3f3f5] px-2.5 py-2 ring-1 ring-black/[0.05] transition-all focus-within:bg-white focus-within:shadow-[0_8px_28px_rgba(15,23,42,0.08)] focus-within:ring-black/[0.12]">
               <input
                 ref={fileInputRef}
                 type="file"

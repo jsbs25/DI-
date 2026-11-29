@@ -2688,11 +2688,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     Boolean(ingestError);
 
   const glassSurface =
-    'bg-[var(--color-one-surface)] backdrop-blur-2xl border border-[var(--color-one-border)] shadow-[var(--shadow-one-sm)]';
+    'i2-card bg-[var(--color-one-surface)] backdrop-blur-2xl border border-[var(--color-one-border)] shadow-[var(--shadow-one-sm)]';
 
   return (
     <div
-      className="relative flex min-h-[100dvh] flex-1 flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
+      className="i2-page i2-mod i2-vars-original relative flex min-h-[100dvh] flex-1 flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]"
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDraggingFile) setIsDraggingFile(true);
@@ -2722,7 +2722,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ===================================================================== */}
       {/* REFINED APPLE-STYLE LIBRARY HEADER                                    */}
       {/* ===================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[var(--one-safe-top)]">
+      <header className="i2-page-header sticky top-0 z-40 border-b border-[var(--color-one-border)]/75 bg-[var(--color-one-bg)]/82 backdrop-blur-2xl pt-[var(--one-safe-top)]">
         <div className="mx-auto flex h-14 w-full max-w-5xl xl:max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           {/* Left: Back to Main Interface + Wordmark */}
           <div className="flex min-w-0 shrink-0 items-center gap-2.5">
@@ -2833,12 +2833,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* Live Whole-Book PDF Conversion Progress Banner */}
       {pdfImportState && (
         <div className="relative z-10 mx-auto mt-4 w-full max-w-5xl xl:max-w-6xl px-4 sm:px-6">
-          <div className={`flex items-start gap-4 rounded-2xl p-4 ${glassSurface}`}>
+          <div className={`i2-card i2-pressable flex items-start gap-4 rounded-2xl p-4 ${glassSurface}`}>
             {pdfImportState.coverPreview ? (
               <img
                 src={pdfImportState.coverPreview}
                 alt=""
-                className="h-16 w-11 shrink-0 rounded-md border border-[var(--color-one-border)] object-cover"
+                className="i2-cover h-16 w-11 shrink-0 rounded-md border border-[var(--color-one-border)] object-cover"
               />
             ) : (
               <div className="flex h-16 w-11 shrink-0 items-center justify-center rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-accent)]">
@@ -2866,7 +2866,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 {pdfImportState.error || pdfImportState.message}
               </p>
               {pdfImportState.stage !== 'error' && (
-                <div className="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+                <div className="i2-progress mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
                   <div
                     className="h-full bg-[var(--color-one-accent)] transition-all duration-300"
                     style={{
@@ -3552,7 +3552,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="py-16 text-center text-sm text-[var(--color-one-text-muted)]">该分类暂无书籍。</div>
+              <div className="i2-empty py-16 text-center text-sm text-[var(--color-one-text-muted)]">该分类暂无书籍。</div>
             );
           })()}
         </div>
@@ -5047,7 +5047,7 @@ function BookCard({
     .join(' · ');
 
   return (
-    <div className="group flex w-full flex-col text-left">
+    <div className="i2-pressable group flex w-full flex-col text-left">
       <div className="relative w-full transition-transform duration-200 ease-out group-hover:-translate-y-1">
         <button
           type="button"
@@ -5071,14 +5071,14 @@ function BookCard({
               onQuickRead();
             }}
             aria-label={`立即开读《${book.title}》`}
-            className="absolute right-2 bottom-2 z-20 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-slate-950/82 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md backdrop-blur-md transition-opacity duration-200 hover:bg-[var(--color-one-accent)] group-hover:opacity-100 focus-visible:opacity-100 whitespace-nowrap"
+            className="i2-glass-strong absolute right-2 bottom-2 z-20 inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-visible:opacity-100 whitespace-nowrap"
           >
             <BookOpen className="h-3 w-3 shrink-0" />
             <span>开读</span>
           </button>
         )}
         {typeof progress === 'number' && progress > 0 && (
-          <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
+          <div className="i2-progress mt-2 h-[2px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
             <div className="h-full bg-[var(--color-one-accent)]" style={{ width: `${Math.min(100, progress)}%` }} />
           </div>
         )}

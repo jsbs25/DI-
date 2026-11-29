@@ -2861,8 +2861,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
   return (
     <div className={isVisible ? (workspaceClassName || 'w-full h-full min-h-0 flex flex-col') : 'hidden'} aria-hidden={!isVisible}>
-    <div className={drawerMode ? 'w-full h-full min-h-0 p-0' : 'w-full h-full min-h-0 p-0 sm:p-4 lg:p-5'}>
-      <div className={drawerMode ? 'h-full min-h-0 bg-[var(--color-one-surface)] overflow-hidden flex flex-col text-[var(--color-one-text)]' : 'mx-auto h-full min-h-0 max-w-[1440px] rounded-none sm:rounded-2xl border-0 sm:border border-[var(--color-one-border)] bg-[var(--color-one-surface)] overflow-hidden flex flex-col lg:flex-row text-[var(--color-one-text)]'}>
+    <div className={drawerMode ? 'i2-page i2-mod i2-vars-original w-full h-full min-h-0 p-0' : 'i2-page i2-mod i2-vars-original w-full h-full min-h-0 p-0 sm:p-4 lg:p-5'}>
+      <div className={drawerMode ? 'h-full min-h-0 bg-[var(--color-one-surface)] overflow-hidden flex flex-col text-[var(--color-one-text)]' : 'i2-card mx-auto h-full min-h-0 max-w-[1440px] rounded-none sm:rounded-2xl border-0 sm:border border-[var(--color-one-border)] bg-[var(--color-one-surface)] overflow-hidden flex flex-col lg:flex-row text-[var(--color-one-text)]'}>
       {/* Left rail / Contacts & Conversations */}
       <aside className={drawerMode ? `w-full border-b-0 bg-[var(--color-one-bg)] p-3.5 flex-col min-h-0 ${mobileShowChat ? 'hidden' : 'flex flex-1'}` : `w-full lg:w-[360px] xl:w-[390px] border-b lg:border-b-0 lg:border-r border-[var(--color-one-border)] bg-[var(--color-one-bg)]/60 p-3.5 sm:p-4 flex-col min-h-0 ${mobileShowChat ? "hidden lg:flex lg:shrink-0" : "flex flex-1 lg:flex-initial lg:shrink-0"}`}>
         {/* Clean Single-Row Masthead */}
@@ -3897,7 +3897,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
       {/* Create Group Modal */}
       {showCreateGroup && (
-        <div className="fixed inset-0 z-[75] bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setShowCreateGroup(false)}>
+        <div className="i2-modal-backdrop fixed inset-0 z-[75] bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setShowCreateGroup(false)}>
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 p-4 sm:p-5 space-y-4 max-h-[85vh] flex flex-col shadow-xl" onClick={e=>e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">创建群聊</h3>
@@ -3928,7 +3928,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
       {/* Group Detail Modal */}
       {showGroupPanel && activeConv?.type === 'group' && (
-        <div className="fixed inset-0 z-[75] bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setShowGroupPanel(false)}>
+        <div className="i2-modal-backdrop fixed inset-0 z-[75] bg-slate-900/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setShowGroupPanel(false)}>
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 p-4 sm:p-5 space-y-4 max-h-[85vh] overflow-y-auto shadow-xl" onClick={e=>e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">{groupDetail?.name || activeConv.name}</h3>
