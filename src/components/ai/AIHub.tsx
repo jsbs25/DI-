@@ -239,8 +239,8 @@ const FormattedMessageContent: React.FC<{
           const codeBody = firstNl > -1 ? inner.slice(firstNl + 1) : inner;
           const isHtmlOrJs = /^(html|htm|svg|js|javascript)$/i.test(codeLang);
           return (
-            <div key={idx} className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[#141c24] text-[#eef2f6]">
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-[#9aa8b8]">
+            <div key={idx} className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[#171410] text-[#f5f3ee]">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-[#b8ae97]">
                 <span className="font-mono">{codeLang || 'code'}</span>
                 <div className="flex items-center gap-1.5">
                   {onSaveCodeToComputer && (
@@ -272,9 +272,9 @@ const FormattedMessageContent: React.FC<{
                         setTimeout(() => setCopiedIdx(null), 1800);
                       } catch {}
                     }}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#cfd8e3] hover:bg-white/10 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#ede6d6] hover:bg-white/10 cursor-pointer"
                   >
-                    {copiedIdx === idx ? <Check className="h-3 w-3 text-[#52b798]" /> : <Copy className="h-3 w-3" />}
+                    {copiedIdx === idx ? <Check className="h-3 w-3 text-[#a3bc8c]" /> : <Copy className="h-3 w-3" />}
                     <span>{copiedIdx === idx ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
                   </button>
                 </div>
@@ -400,6 +400,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     };
     window.addEventListener(LIVE_ACTION_EVENT, onLiveAction as EventListener);
     return () => window.removeEventListener(LIVE_ACTION_EVENT, onLiveAction as EventListener);
+  }, []);
+  // 主页问候区聊天入口带过来的文字：挂载时读一次，填进输入框并聚焦（Boss 定版）
+  useEffect(() => {
+    try {
+      const prefill = sessionStorage.getItem('eo-aihub-prefill');
+      if (prefill !== null) {
+        sessionStorage.removeItem('eo-aihub-prefill');
+        if (prefill) setPromptInput(prefill);
+        window.setTimeout(() => inputRef.current?.focus(), 160);
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // 语音「思考中」：用户说完（转写到达）后模型还没出声时显示，出声/工具/轮次结束即清
   const [voiceThinking, setVoiceThinking] = useState(false);
@@ -2850,23 +2862,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           window.dispatchEvent(new CustomEvent('eo-audio-unlock'));
         } catch {}
       }}
-      className="i2-page i2-mod i2-vars-original flex h-full min-h-0 flex-col bg-[#ffffff] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[#111827]"
-      style={{
-        ['--color-one-bg' as string]: '#ffffff',
-        ['--color-one-surface' as string]: '#f7f7f9',
-        ['--color-one-surface-soft' as string]: '#ededf0',
-        ['--color-one-text' as string]: '#111827',
-        ['--color-one-text-muted' as string]: '#6b7280',
-        ['--color-one-text-dim' as string]: '#9ca3af',
-        ['--color-one-border' as string]: '#e5e7eb',
-        ['--color-one-border-strong' as string]: '#d1d5db',
-      }}
+      className="i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[var(--i2-text)]"
     >
       {/* Main Split Container: Pure White Muse Canvas on Left + On-Demand Mini Browser / Mini Computer on Right */}
       <div ref={splitContainerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Left Pane: Ultra-Clean Muse Chat & Clickable Live Voice Avatar */}
         <section
-          className={`relative flex min-h-0 min-w-0 flex-col bg-[#ffffff] transition-all ${
+          className={`relative flex min-h-0 min-w-0 flex-col bg-[var(--i2-bg)] transition-all ${
             workspaceOpen
               ? workspaceExpanded
                 ? 'hidden'
@@ -2883,24 +2885,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 onClick={() => setShowHubMenu((v) => !v)}
                 aria-label={isZh ? '打开工作台菜单' : 'Open menu'}
                 aria-expanded={showHubMenu}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#111827] shadow-[0_6px_22px_rgba(15,23,42,0.09)] ring-1 ring-black/[0.04] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer"
+                className="flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer"
               >
                 <span className="flex flex-col gap-[5px]" aria-hidden="true">
-                  <span className="block h-[2px] w-[15px] rounded-full bg-[#111827]" />
-                  <span className="block h-[2px] w-[15px] rounded-full bg-[#111827]" />
+                  <span className="block h-[2px] w-[15px] rounded-full bg-[var(--i2-text)]" />
+                  <span className="block h-[2px] w-[15px] rounded-full bg-[var(--i2-text)]" />
                 </span>
               </button>
 
               {showHubMenu && (
-                <div className="i2-glass-strong i2-scale-in absolute left-0 top-13 w-60 rounded-2xl bg-white p-2 shadow-[0_18px_48px_rgba(15,23,42,0.14)] ring-1 ring-black/[0.06]">
+                <div className="i2-glass-strong i2-scale-in absolute left-0 top-13 w-60 rounded-2xl p-2 shadow-[var(--i2-shadow-md)]">
                   <div className="space-y-0.5">
                     <button
                       type="button"
                       onClick={() => openWorkspaceTo('browser')}
                       className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer ${
                         workspaceOpen && workspaceTab === 'browser'
-                          ? 'bg-[#eff6ff] text-[#0284c7]'
-                          : 'text-[#111827] hover:bg-[#f4f4f6]'
+                          ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
+                          : 'text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)]'
                       }`}
                     >
                       <span className="inline-flex items-center gap-2.5">
@@ -2914,8 +2916,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       onClick={() => openWorkspaceTo('computer')}
                       className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer ${
                         workspaceOpen && workspaceTab === 'computer'
-                          ? 'bg-[#eff6ff] text-[#0284c7]'
-                          : 'text-[#111827] hover:bg-[#f4f4f6]'
+                          ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
+                          : 'text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)]'
                       }`}
                     >
                       <span className="inline-flex items-center gap-2.5">
@@ -2923,7 +2925,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         <span>{isZh ? '内置小电脑' : 'Mini Computer'}</span>
                       </span>
                       {workspaceFileCount > 0 && (
-                        <span className="font-mono text-[11px] text-[#6b7280] tabular-nums">{workspaceFileCount}</span>
+                        <span className="font-mono text-[11px] text-[var(--i2-text-secondary)] tabular-nums">{workspaceFileCount}</span>
                       )}
                     </button>
 
@@ -2933,20 +2935,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         setShowHubMenu(false);
                         setShowMemoryDrawer((v) => !v);
                       }}
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[#111827] hover:bg-[#f4f4f6] cursor-pointer"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
                     >
                       <span className="inline-flex items-center gap-2.5">
                         <Brain className="h-4 w-4 opacity-75" />
                         <span>{isZh ? '长期记忆' : 'Memory'}</span>
                       </span>
                       {memories.length > 0 && (
-                        <span className="font-mono text-[11px] text-[#6b7280] tabular-nums">{memories.length}</span>
+                        <span className="font-mono text-[11px] text-[var(--i2-text-secondary)] tabular-nums">{memories.length}</span>
                       )}
                     </button>
                   </div>
 
-                  <div className="my-1.5 border-t border-black/[0.06] pt-1.5">
-                    <div className="px-3 pb-1 text-[11px] font-medium text-[#9ca3af]">
+                  <div className="my-1.5 border-t border-[var(--i2-border)] pt-1.5">
+                    <div className="px-3 pb-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
                       {isZh ? '当前模式' : 'Mode'}
                     </div>
                     <div className="grid grid-cols-2 gap-1 px-1">
@@ -2962,8 +2964,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             }}
                             className={`rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors cursor-pointer ${
                               active
-                                ? 'bg-[#111827] text-white'
-                                : 'text-[#4b5563] hover:bg-[#f4f4f6]'
+                                ? 'bg-[var(--i2-gray-900)] text-white'
+                                : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
                             }`}
                           >
                             {m.label}
@@ -2973,14 +2975,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     </div>
                   </div>
 
-                  <div className="mt-1.5 space-y-0.5 border-t border-black/[0.06] pt-1.5">
+                  <div className="mt-1.5 space-y-0.5 border-t border-[var(--i2-border)] pt-1.5">
                     <button
                       type="button"
                       onClick={() => {
                         setShowHubMenu(false);
                         handleClearChat();
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#374151] hover:bg-[#f4f4f6] cursor-pointer"
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
                     >
                       <RotateCcw className="h-3.5 w-3.5 opacity-75" />
                       <span>{isZh ? '开启新对话' : 'New chat'}</span>
@@ -2992,7 +2994,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           setShowHubMenu(false);
                           setShowAdminConsole(true);
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#374151] hover:bg-[#f4f4f6] cursor-pointer"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5 opacity-75" />
                         <span>{isZh ? '管理控制台' : 'Admin Console'}</span>
@@ -3005,7 +3007,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           setShowHubMenu(false);
                           setShowAgentWorkspace(true);
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#374151] hover:bg-[#f4f4f6] cursor-pointer"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
                       >
                         <Bot className="h-3.5 w-3.5 opacity-75" />
                         <span>{isZh ? '自主智能体工作台' : 'Agent Workspace'}</span>
@@ -3018,7 +3020,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           setShowHubMenu(false);
                           onBack();
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[#6b7280] hover:bg-[#f4f4f6] cursor-pointer"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
                       >
                         <span className="w-3.5 text-center text-sm leading-none">‹</span>
                         <span>{isZh ? '返回庭院' : 'Back to garden'}</span>
@@ -3039,7 +3041,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   onBack();
                 }}
                 aria-label={isZh ? '返回主页' : 'Back to home'}
-                className="absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#111827] shadow-[0_6px_22px_rgba(15,23,42,0.09)] ring-1 ring-black/[0.04] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer sm:top-8"
+                className="absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer sm:top-8"
               >
                 <X className="h-[18px] w-[18px]" strokeWidth={2} />
               </button>
@@ -3066,9 +3068,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 {/* 头像框静止定版（第 3 批）：去掉随电平呼吸缩放的光环与语音开启时
                     108→152 的尺寸跳变——框安静不动，动的是角色本身（眨眼/口型/头部小动作）。 */}
                 <div
-                  className="relative overflow-hidden rounded-full bg-white"
+                  className="relative overflow-hidden rounded-full bg-[var(--i2-glass-bg-strong)]"
                   style={{
-                    boxShadow: '0 6px 20px rgba(15,23,42,0.08), inset 0 0 0 1px rgba(15,23,42,0.06)',
+                    boxShadow: 'var(--i2-shadow-sm), inset 0 0 0 1px var(--i2-border)',
                   }}
                 >
                   <CompanionAvatar
@@ -3126,7 +3128,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
             {/* Minimal Live Voice Controls (only shown while actively in a voice call) */}
             {liveVoiceActive && (
-              <div className="mt-2.5 flex items-center gap-2 rounded-full bg-[#f4f4f6] px-3 py-1 text-xs text-[#4b5563] ring-1 ring-black/[0.04]">
+              <div className="i2-glass mt-2.5 flex items-center gap-2 rounded-full px-3 py-1 text-xs text-[var(--i2-text-secondary)]">
                 {liveActionText ? (
                   <WorkingDots className="text-sky-500" />
                 ) : (
@@ -3161,7 +3163,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   <button
                     type="button"
                     onClick={() => stopLiveAiOutput(true)}
-                    className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[#111827] shadow-xs cursor-pointer"
+                    className="rounded-full bg-[var(--i2-surface-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-text)] shadow-xs cursor-pointer"
                   >
                     {isZh ? '打断' : 'Stop'}
                   </button>
@@ -3169,7 +3171,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 <button
                   type="button"
                   onClick={() => setLiveMuted((m) => !m)}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-white cursor-pointer"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                   title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音' : 'Mute')}
                 >
                   {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-rose-500" /> : <Volume2 className="h-3.5 w-3.5" />}
@@ -3177,7 +3179,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 <button
                   type="button"
                   onClick={stopHubLiveVoice}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-white hover:text-rose-500 cursor-pointer"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--i2-surface-elevated)] hover:text-rose-500 cursor-pointer"
                   title={isZh ? '结束通话' : 'End call'}
                 >
                   <X className="h-3.5 w-3.5" />
@@ -3192,12 +3194,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           {/* Memory Drawer (only shown when opened via '=' menu) */}
           {showMemoryDrawer && (
             <div className="mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5">
-              <div className="rounded-[22px] bg-[#f4f4f6] p-4 ring-1 ring-black/[0.04]">
+              <div className="i2-glass rounded-[22px] p-4">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#111827]">
+                  <span className="qh-serif text-xs font-semibold text-[var(--i2-text)]">
                     {isZh ? '长期记忆' : 'Persistent Memory'}
                   </span>
-                  <button type="button" onClick={() => setShowMemoryDrawer(false)} className="text-[#6b7280] hover:text-[#111827] cursor-pointer">
+                  <button type="button" onClick={() => setShowMemoryDrawer(false)} className="text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer">
                     <X className="h-4 w-4" />
                   </button>
                 </div>
@@ -3205,7 +3207,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   <select
                     value={newMemoryCategory}
                     onChange={(e) => setNewMemoryCategory(e.target.value as MemoryItem['category'])}
-                    className="h-8 rounded-xl bg-white px-2.5 text-xs text-[#111827] ring-1 ring-black/[0.06] outline-none"
+                    className="h-8 rounded-xl bg-[var(--i2-surface-elevated)] px-2.5 text-xs text-[var(--i2-text)] ring-1 ring-[var(--i2-border)] outline-none"
                   >
                     {(Object.keys(CATEGORY_LABELS) as MemoryItem['category'][]).map((cat) => (
                       <option key={cat} value={cat}>{isZh ? CATEGORY_LABELS[cat].zh : CATEGORY_LABELS[cat].en}</option>
@@ -3217,23 +3219,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     onChange={(e) => setNewMemoryText(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAddMemory(); } }}
                     placeholder={isZh ? '添加一条重要偏好或目标…' : 'Add a preference or goal…'}
-                    className="h-8 flex-1 rounded-xl bg-white px-3 text-xs text-[#111827] ring-1 ring-black/[0.06] outline-none focus:ring-[#111827]/25"
+                    className="h-8 flex-1 rounded-xl bg-[var(--i2-surface-elevated)] px-3 text-xs text-[var(--i2-text)] ring-1 ring-[var(--i2-border)] outline-none focus:ring-[var(--i2-border-strong)]"
                   />
-                  <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-8 items-center justify-center gap-1 rounded-xl bg-[#111827] px-3 text-xs font-medium text-white hover:bg-[#1f2937] cursor-pointer shrink-0">
+                  <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-8 items-center justify-center gap-1 rounded-xl bg-[var(--i2-gray-900)] px-3 text-xs font-medium text-white hover:bg-[var(--i2-gray-800)] cursor-pointer shrink-0">
                     <Plus className="h-3.5 w-3.5" />
                     <span>{isZh ? '保存' : 'Save'}</span>
                   </button>
                 </div>
                 {memoryLoading ? (
-                  <p className="text-xs text-[#6b7280]">{isZh ? '读取中…' : 'Loading…'}</p>
+                  <p className="text-xs text-[var(--i2-text-secondary)]">{isZh ? '读取中…' : 'Loading…'}</p>
                 ) : memories.length === 0 ? (
-                  <p className="text-xs text-[#6b7280]">{isZh ? '暂无长期记忆，对话中说“记住…”也会自动存进来。' : 'No saved memories yet.'}</p>
+                  <p className="text-xs text-[var(--i2-text-secondary)]">{isZh ? '暂无长期记忆，对话中说“记住…”也会自动存进来。' : 'No saved memories yet.'}</p>
                 ) : (
                   <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
                     {memories.map((m) => (
-                      <div key={m.id} className="flex items-start justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs ring-1 ring-black/[0.04]">
+                      <div key={m.id} className="flex items-start justify-between gap-2 rounded-xl bg-[var(--i2-surface-elevated)] px-3 py-2 text-xs ring-1 ring-[var(--i2-border)]">
                         <div className="min-w-0 flex-1">
-                          <span className="mr-2 text-[11px] font-medium text-[#6b7280]">
+                          <span className="mr-2 text-[11px] font-medium text-[var(--i2-text-secondary)]">
                             {isZh ? CATEGORY_LABELS[m.category]?.zh || m.category : CATEGORY_LABELS[m.category]?.en || m.category}
                           </span>
                           {editingMemoryId === m.id ? (
@@ -3242,18 +3244,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                 type="text"
                                 value={editingMemoryText}
                                 onChange={(e) => setEditingMemoryText(e.target.value)}
-                                className="h-7 flex-1 rounded-lg bg-[#f4f4f6] px-2 text-xs outline-none"
+                                className="h-7 flex-1 rounded-lg bg-[var(--i2-fill-secondary)] px-2 text-xs outline-none"
                               />
-                              <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-lg bg-[#111827] px-2.5 py-0.5 text-[11px] text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
-                              <button type="button" onClick={() => setEditingMemoryId(null)} className="text-[11px] text-[#6b7280] cursor-pointer">{isZh ? '取消' : 'Cancel'}</button>
+                              <button type="button" onClick={() => void handleSaveMemoryEdit(m.id)} className="rounded-lg bg-[var(--i2-gray-900)] px-2.5 py-0.5 text-[11px] text-white cursor-pointer">{isZh ? '保存' : 'Save'}</button>
+                              <button type="button" onClick={() => setEditingMemoryId(null)} className="text-[11px] text-[var(--i2-text-secondary)] cursor-pointer">{isZh ? '取消' : 'Cancel'}</button>
                             </div>
                           ) : (
-                            <span className="text-[#111827] break-words">{m.summary}</span>
+                            <span className="text-[var(--i2-text)] break-words">{m.summary}</span>
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                          <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[#9ca3af] hover:text-[#111827] cursor-pointer"><Edit3 className="h-3 w-3" /></button>
-                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[#9ca3af] hover:text-rose-500 cursor-pointer"><Trash2 className="h-3 w-3" /></button>
+                          <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"><Edit3 className="h-3 w-3" /></button>
+                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[var(--i2-text-tertiary)] hover:text-rose-500 cursor-pointer"><Trash2 className="h-3 w-3" /></button>
                         </div>
                       </div>
                     ))}
@@ -3274,11 +3276,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       setWorkspaceTab('browser');
                       setWorkspaceOpen(true);
                     }}
-                    className="flex flex-col items-start gap-1 rounded-xl border border-black/[0.06] bg-white px-3 py-2.5 text-left transition hover:border-black/15 hover:bg-[#f8fafc] cursor-pointer"
+                    className="i2-card flex flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                   >
-                    <Globe className="h-4 w-4 text-[#0284c7]" />
-                    <span className="text-[12.5px] font-semibold text-[#111827]">{isZh ? '打开任意网页' : 'Open Webpage'}</span>
-                    <span className="text-[11px] text-[#6b7280]">{isZh ? '内置全能浏览器' : 'Built-in browser'}</span>
+                    <Globe className="h-4 w-4 text-[var(--i2-brand)]" />
+                    <span className="text-[12.5px] font-semibold text-[var(--i2-text)]">{isZh ? '打开任意网页' : 'Open Webpage'}</span>
+                    <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '内置全能浏览器' : 'Built-in browser'}</span>
                   </button>
                   <button
                     type="button"
@@ -3288,11 +3290,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         true
                       )
                     }
-                    className="flex flex-col items-start gap-1 rounded-xl border border-black/[0.06] bg-white px-3 py-2.5 text-left transition hover:border-black/15 hover:bg-[#f8fafc] cursor-pointer"
+                    className="i2-card flex flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                   >
                     <Sparkles className="h-4 w-4 text-rose-500" />
-                    <span className="text-[12.5px] font-semibold text-[#111827]">{isZh ? '打开看视频' : 'Watch Videos'}</span>
-                    <span className="text-[11px] text-[#6b7280]">{isZh ? '站内直播 + 语音操控' : 'Play & control inline'}</span>
+                    <span className="text-[12.5px] font-semibold text-[var(--i2-text)]">{isZh ? '打开看视频' : 'Watch Videos'}</span>
+                    <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '站内直播 + 语音操控' : 'Play & control inline'}</span>
                   </button>
                   <button
                     type="button"
@@ -3301,11 +3303,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       setWorkspaceOpen(true);
                       window.dispatchEvent(new CustomEvent('one-ai-open-homework-helper'));
                     }}
-                    className="flex flex-col items-start gap-1 rounded-xl border border-black/[0.06] bg-white px-3 py-2.5 text-left transition hover:border-black/15 hover:bg-[#f8fafc] cursor-pointer"
+                    className="i2-card flex flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                   >
                     <Laptop className="h-4 w-4 text-emerald-600" />
-                    <span className="text-[12.5px] font-semibold text-[#111827]">{isZh ? '写/提交作业' : 'Submit Homework'}</span>
-                    <span className="text-[11px] text-[#6b7280]">{isZh ? '建档、查表、附档提交' : 'Draft & submit'}</span>
+                    <span className="text-[12.5px] font-semibold text-[var(--i2-text)]">{isZh ? '写/提交作业' : 'Submit Homework'}</span>
+                    <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '建档、查表、附档提交' : 'Draft & submit'}</span>
                   </button>
                 </div>
               )}
@@ -3319,7 +3321,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     if (isUser) {
                       return (
                         <div key={msg.id} className="flex justify-end">
-                          <div className="max-w-[84%] rounded-[22px] bg-[#e6f1ff] px-4 py-3 text-[15px] leading-[1.65] text-[#0f172a]">
+                          <div className="max-w-[84%] rounded-[22px] bg-[var(--i2-gray-900)] px-4 py-3 text-[15px] leading-[1.65] text-[var(--i2-gray-50)] shadow-[var(--i2-shadow-xs)]">
                             {Array.isArray(msg.images) && msg.images.length > 0 && (
                               <div className="mb-2 flex flex-wrap gap-2">
                                 {msg.images.map((src, i) => (
@@ -3336,24 +3338,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     return (
                       <div key={msg.id} className="group flex flex-col items-start space-y-2">
                         {thought && (
-                          <div className="w-full max-w-[92%] overflow-hidden rounded-2xl bg-[#f5f5f7] ring-1 ring-black/[0.04]">
+                          <div className="i2-glass w-full max-w-[92%] overflow-hidden rounded-2xl">
                             <button
                               type="button"
                               onClick={() => setExpandedThoughts((prev) => ({ ...prev, [msg.id]: !isThoughtOpen }))}
-                              className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[#6b7280] hover:text-[#111827] cursor-pointer"
+                              className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
                             >
                               <span>{isZh ? '思考过程' : 'Reasoning trace'}</span>
                               {isThoughtOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                             </button>
                             {isThoughtOpen && (
-                              <div className="max-h-52 overflow-y-auto border-t border-black/[0.05] px-4 py-2.5 font-mono text-xs leading-6 text-[#4b5563] whitespace-pre-wrap">
+                              <div className="max-h-52 overflow-y-auto border-t border-[var(--i2-separator)] px-4 py-2.5 font-mono text-xs leading-6 text-[var(--i2-text-secondary)] whitespace-pre-wrap">
                                 {thought}
                               </div>
                             )}
                           </div>
                         )}
 
-                        <div className="w-fit max-w-[92%] rounded-[26px] bg-[#ebebee] px-5 py-4 text-[15px] leading-[1.7] text-[#111827]">
+                        <div className="i2-glass w-fit max-w-[92%] rounded-[26px] px-5 py-4 text-[15px] leading-[1.7] text-[var(--i2-text)]">
                           <FormattedMessageContent
                             text={answer}
                             isZh={isZh}
@@ -3368,7 +3370,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   key={i}
                                   src={src.startsWith('/') ? apiUrl(src) : src}
                                   alt={isZh ? '生成的图片' : 'Generated image'}
-                                  className="max-h-64 w-auto max-w-full rounded-2xl object-contain ring-1 ring-black/[0.05]"
+                                  className="max-h-64 w-auto max-w-full rounded-2xl object-contain ring-1 ring-[var(--i2-border)]"
                                   loading="lazy"
                                 />
                               ))}
@@ -3377,10 +3379,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
                           {/* Created File Card */}
                           {msg.createdFile && (
-                            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-xs ring-1 ring-black/[0.05]">
+                            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-[var(--i2-surface-elevated)] px-3.5 py-2.5 text-xs ring-1 ring-[var(--i2-border)]">
                               <div className="flex min-w-0 items-center gap-2">
-                                <FileCode2 className="h-4 w-4 shrink-0 text-[#0284c7]" />
-                                <span className="truncate font-mono font-medium text-[#111827]">
+                                <FileCode2 className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
+                                <span className="truncate font-mono font-medium text-[var(--i2-text)]">
                                   {msg.createdFile.name}
                                 </span>
                               </div>
@@ -3392,7 +3394,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   setWorkspaceOpen(true);
                                   setWorkspaceTab('computer');
                                 }}
-                                className="shrink-0 rounded-full bg-[#111827] px-3 py-1 text-[11px] font-medium text-white hover:bg-[#1f2937] cursor-pointer"
+                                className="shrink-0 rounded-full bg-[var(--i2-gray-900)] px-3 py-1 text-[11px] font-medium text-white hover:bg-[var(--i2-gray-800)] cursor-pointer"
                               >
                                 {isZh ? '小电脑打开' : 'Open'}
                               </button>
@@ -3413,7 +3415,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                       })
                                     )
                                   }
-                                  className="w-24 shrink-0 overflow-hidden rounded-2xl bg-white text-left ring-1 ring-black/[0.05] hover:bg-[#f9fafb] cursor-pointer"
+                                  className="w-24 shrink-0 overflow-hidden rounded-2xl bg-[var(--i2-surface-elevated)] text-left ring-1 ring-[var(--i2-border)] hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                                 >
                                   {m.posterUrl ? (
                                     <img src={m.posterUrl} alt={m.title} loading="lazy" className="aspect-[2/3] w-full object-cover" />
@@ -3423,8 +3425,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                     </div>
                                   )}
                                   <div className="p-2">
-                                    <p className="line-clamp-1 text-[11px] font-semibold text-[#111827]">{m.title}</p>
-                                    <p className="text-[10px] text-[#6b7280]">
+                                    <p className="line-clamp-1 text-[11px] font-semibold text-[var(--i2-text)]">{m.title}</p>
+                                    <p className="text-[10px] text-[var(--i2-text-secondary)]">
                                       {m.year || '—'}{m.rating > 0 ? ` · ★${m.rating.toFixed(1)}` : ''}
                                     </p>
                                   </div>
@@ -3441,9 +3443,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   key={`${src.url}_${idx}`}
                                   type="button"
                                   onClick={() => void navigateMiniBrowser(src.url, true)}
-                                  className="flex w-full items-center gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs text-[#111827] ring-1 ring-black/[0.05] hover:bg-[#f9fafb] cursor-pointer"
+                                  className="flex w-full items-center gap-2 rounded-xl bg-[var(--i2-surface-elevated)] px-3 py-2 text-left text-xs text-[var(--i2-text)] ring-1 ring-[var(--i2-border)] hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                                 >
-                                  <Globe className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+                                  <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--i2-brand)]" />
                                   <span className="min-w-0 flex-1 truncate">{src.title || src.url}</span>
                                 </button>
                               ))}
@@ -3456,12 +3458,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         </div>
 
                         {/* Subtle Quiet Micro-Actions */}
-                        <div className="flex items-center gap-3 pl-2 text-[11px] text-[#9ca3af] opacity-80 transition-opacity group-hover:opacity-100">
-                          <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer">
-                            {copiedId === msg.id ? <Check className="h-3 w-3 text-[#0284c7]" /> : <Copy className="h-3 w-3" />}
+                        <div className="flex items-center gap-3 pl-2 text-[11px] text-[var(--i2-text-tertiary)] opacity-80 transition-opacity group-hover:opacity-100">
+                          <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer">
+                            {copiedId === msg.id ? <Check className="h-3 w-3 text-[var(--i2-brand)]" /> : <Copy className="h-3 w-3" />}
                             <span>{copiedId === msg.id ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
                           </button>
-                          <button type="button" onClick={() => void speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[#111827] cursor-pointer">
+                          <button type="button" onClick={() => void speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer">
                             <Volume2 className="h-3 w-3" />
                             <span>{isZh ? '朗读' : 'Speak'}</span>
                           </button>
@@ -3471,8 +3473,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   })}
 
                   {isLoading && !streamingMessageId && (
-                    <div className="i2-status-card inline-flex items-center gap-2 rounded-[22px] bg-[#ebebee] px-4 py-2.5 text-xs text-[#6b7280]">
-                      <WorkingDots className="text-[#111827]" />
+                    <div className="i2-status-card i2-glass inline-flex items-center gap-2 rounded-[22px] px-4 py-2.5 text-xs text-[var(--i2-text-secondary)]">
+                      <WorkingDots className="text-[var(--i2-text)]" />
                       <span>
                         {liveActionText ||
                           (workPanel && !workPanel.done
@@ -3482,8 +3484,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     </div>
                   )}
                   {workPanel && !workPanel.done && streamingMessageId && (
-                    <div className="i2-status-card inline-flex items-center gap-2 px-3 py-1.5 text-xs text-[#6b7280]">
-                      <WorkingDots className="text-[#0284c7]" />
+                    <div className="i2-status-card inline-flex items-center gap-2 px-3 py-1.5 text-xs text-[var(--i2-text-secondary)]">
+                      <WorkingDots className="text-[var(--i2-brand)]" />
                       <span className="truncate">{liveActionText || workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>
                     </div>
                   )}
@@ -3498,11 +3500,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     <div className={`${miniPortrait ? 'w-[min(300px,62vw)]' : 'w-full max-w-[560px]'} shrink-0`}>
                       <div
                         ref={miniBoxRef}
-                        className={`${miniPortrait ? 'aspect-[9/16]' : 'aspect-video'} w-full shrink-0 overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_6px_22px_rgba(15,23,42,0.08)]`}
+                        className={`${miniPortrait ? 'aspect-[9/16]' : 'aspect-video'} w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-black shadow-[var(--i2-shadow-sm)]`}
                       />
                       <div className="mt-1.5 flex items-start gap-2 px-0.5">
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-medium text-[#111827]">
+                          <span className="block truncate text-[13px] font-medium text-[var(--i2-text)]">
                             {browserActivity.kind === 'yt-video'
                               ? browserActivity.title || (browserActivity.platform === 'bilibili' ? (isZh ? 'B站视频' : 'Bilibili video') : isZh ? 'YouTube 视频' : 'YouTube video')
                               : browserActivity.kind === 'yt-search'
@@ -3511,7 +3513,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   : `Finding "${browserActivity.query || ''}" videos…`
                                 : browserActivity.url || (isZh ? '小浏览器' : 'Mini browser')}
                           </span>
-                          <span className="mt-0.5 block truncate text-[11px] text-[#6b7280]">
+                          <span className="mt-0.5 block truncate text-[11px] text-[var(--i2-text-secondary)]">
                             {browserActivity.kind === 'yt-video'
                               ? browserActivity.playerState === 1
                                 ? isZh
@@ -3539,7 +3541,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           type="button"
                           aria-label={isZh ? '关闭小浏览器' : 'Close mini browser'}
                           onClick={closeMiniBrowserFully}
-                          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#6b7280] hover:bg-black/[0.05] cursor-pointer"
+                          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -3556,15 +3558,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           <div className="mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 pb-4">
             {/* 里程碑③ 确认卡：对外动作等用户确认后才执行（与悬浮伙伴确认卡同款流程） */}
             {pendingTaskConfirm && (
-              <div className="mb-2 rounded-2xl border border-black/10 bg-white p-3 text-xs shadow-[0_8px_28px_rgba(15,23,42,0.08)]">
-                <div className="font-semibold text-[#111827] mb-1">{isZh ? '操作确认' : 'Confirm Action'}</div>
-                <div className="text-[11px] text-[#6b7280] leading-relaxed">{pendingTaskConfirm.summary}</div>
+              <div className="i2-glass-strong mb-2 rounded-2xl p-3 text-xs shadow-[var(--i2-shadow-md)]">
+                <div className="font-semibold text-[var(--i2-text)] mb-1">{isZh ? '操作确认' : 'Confirm Action'}</div>
+                <div className="text-[11px] text-[var(--i2-text-secondary)] leading-relaxed">{pendingTaskConfirm.summary}</div>
                 <div className="mt-2 flex items-center gap-1.5">
                   <button
                     type="button"
                     disabled={taskConfirmBusy}
                     onClick={() => void respondTaskConfirm('confirm')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#111827] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--i2-gray-900)] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer disabled:opacity-50"
                   >
                     <Check className="h-3 w-3" />
                     <span>{isZh ? '确认执行' : 'Confirm'}</span>
@@ -3573,7 +3575,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     type="button"
                     disabled={taskConfirmBusy}
                     onClick={() => void respondTaskConfirm('cancel')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-black/12 px-2.5 py-1 text-[11px] text-[#2b3b33] hover:bg-black/[0.05] cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--i2-border-strong)] px-2.5 py-1 text-[11px] text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer disabled:opacity-50"
                   >
                     <span>{isZh ? '取消' : 'Cancel'}</span>
                   </button>
@@ -3584,11 +3586,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <div className="mb-2 flex flex-wrap gap-2">
                 {attachedImages.map((src, idx) => (
                   <div key={idx} className="relative">
-                    <img src={src} alt="upload" className="h-12 w-12 rounded-xl object-cover ring-1 ring-black/10" />
+                    <img src={src} alt="upload" className="h-12 w-12 rounded-xl object-cover ring-1 ring-[var(--i2-border)]" />
                     <button
                       type="button"
                       onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
-                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#111827] text-white cursor-pointer"
+                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white cursor-pointer"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -3597,7 +3599,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
-            <div className="i2-input flex items-end gap-1.5 rounded-[28px] bg-[#f3f3f5] px-2.5 py-2 ring-1 ring-black/[0.05] transition-all focus-within:bg-white focus-within:shadow-[0_8px_28px_rgba(15,23,42,0.08)] focus-within:ring-black/[0.12]">
+            <div className="i2-input i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2 transition-all focus-within:shadow-[var(--i2-shadow-md)]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -3612,7 +3614,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6b7280] hover:bg-black/[0.05] hover:text-[#111827] cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
                 title={isZh ? '上传图片' : 'Attach image'}
               >
                 <ImagePlus className="h-4 w-4" />
@@ -3635,7 +3637,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   }
                 }}
                 placeholder={isZh ? `给 ${companionDisplayName} 发消息…` : `Message ${companionDisplayName}…`}
-                className="max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[#111827] placeholder:text-[#9ca3af] outline-none"
+                className="max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
 
               <button
@@ -3644,7 +3646,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
                   liveVoiceActive || isListening
                     ? 'bg-emerald-500/15 text-emerald-600'
-                    : 'text-[#6b7280] hover:bg-black/[0.05] hover:text-[#111827]'
+                    : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
                 title={liveVoiceActive ? (isZh ? '结束实时语音' : 'End live voice') : (isZh ? '实时语音对话' : 'Start live voice')}
               >
@@ -3655,7 +3657,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 <button
                   type="button"
                   onClick={handleAbort}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white hover:bg-[#374151] cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] cursor-pointer"
                   title={isZh ? '停止' : 'Stop'}
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
@@ -3665,7 +3667,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!promptInput.trim() && attachedImages.length === 0}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white hover:bg-[#1f2937] disabled:opacity-25 cursor-pointer transition-all"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] disabled:opacity-25 cursor-pointer transition-all"
                   title={isZh ? '发送' : 'Send'}
                 >
                   <ArrowUp className="h-4 w-4" />
@@ -3686,7 +3688,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 ? 'h-full w-full'
                 : 'h-full w-full lg:w-[52%] xl:w-[54%]'
               : browserActivity && miniBoxRect
-                ? `fixed z-20 overflow-hidden rounded-2xl border border-black/[0.06] bg-black shadow-[0_10px_30px_rgba(15,23,42,0.18)] ${miniBoxRect.visible ? '' : 'invisible'}`
+                ? `fixed z-20 overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-black shadow-[var(--i2-shadow-md)] ${miniBoxRect.visible ? '' : 'invisible'}`
                 : 'pointer-events-none absolute left-0 top-0 h-px w-px overflow-hidden opacity-0'
           }
           style={

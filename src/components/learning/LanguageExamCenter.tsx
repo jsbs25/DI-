@@ -254,7 +254,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         ? q.options[Number(item.userAnswer)] ?? item.userAnswer
         : item.userAnswer;
     return (
-      <div key={key} className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+      <div key={key} className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-4">
         <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
           <span>{SECTION_ZH[q.section]}</span>
           <span aria-hidden="true">·</span>
@@ -274,29 +274,29 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         {q.translit && <p className="mt-1 text-xs italic text-[color:var(--color-one-text-dim)]">{q.translit}</p>}
         {q.meaningZh && <p className="mt-1 text-xs text-[color:var(--color-one-text-dim)]">{q.meaningZh}</p>}
         <div className="mt-3 space-y-1.5 text-sm">
-          <p className="flex items-start gap-1.5 text-red-600 dark:text-red-300">
+          <p className="flex items-start gap-1.5 text-[var(--i2-danger)]">
             <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{zh ? '你的答案：' : 'Your answer: '}{userText || (zh ? '（未作答）' : '(blank)')}</span>
           </p>
-          <p className="flex items-start gap-1.5 text-emerald-600 dark:text-emerald-300">
+          <p className="flex items-start gap-1.5 text-[var(--i2-success)]">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{zh ? '正确答案：' : 'Correct: '}{correctText}</span>
           </p>
         </div>
-        {item.correctedAr && <ArabicText text={item.correctedAr} className="mt-2 text-[15px] text-emerald-700 dark:text-emerald-200" />}
+        {item.correctedAr && <ArabicText text={item.correctedAr} className="mt-2 text-[15px] text-[var(--i2-success)]" />}
         {item.commentZh && <p className="mt-2 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">{item.commentZh}</p>}
         {q.explanationZh && <p className="mt-2 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">{q.explanationZh}</p>}
         <button
           type="button"
           disabled={explainingId === key}
           onClick={() => void explainWrong(item, key)}
-          className="mt-3 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 text-xs font-medium text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+          className="mt-3 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-3.5 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
         >
           {explainingId === key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <GraduationCap className="h-3.5 w-3.5" />}
           {zh ? '让陪练讲解这道题' : 'Ask tutor to explain'}
         </button>
         {explanations[key] && (
-          <div className="mt-3 whitespace-pre-wrap rounded-xl bg-[var(--color-one-surface-muted,var(--color-one-surface))] p-3 text-sm leading-relaxed text-[color:var(--color-one-text)]">
+          <div className="mt-3 whitespace-pre-wrap rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3 text-sm leading-relaxed text-[color:var(--color-one-text)]">
             {explanations[key]}
           </div>
         )}
@@ -308,10 +308,10 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
   if (phase === 'setup' || phase === 'generating') {
     return (
       <div className="space-y-6">
-        <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6">
+        <div className="i2-card p-5 sm:p-6">
           <div className="flex items-center gap-2">
-            <BookOpenCheck className="h-5 w-5 text-sky-600 dark:text-cyan-300" />
-            <h2 className="text-lg font-semibold text-[color:var(--color-one-text)]">{zh ? '真实考试' : 'Real Exam'}</h2>
+            <BookOpenCheck className="h-5 w-5 text-[var(--i2-brand)]" />
+            <h2 className="qh-serif text-lg font-semibold text-[color:var(--color-one-text)]">{zh ? '真实考试' : 'Real Exam'}</h2>
           </div>
           <p className="mt-2 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
             {zh
@@ -320,16 +320,16 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
           </p>
 
           <div className="mt-5">
-            <p className="text-xs font-medium text-[color:var(--color-one-text-dim)]">{zh ? '考试语言' : 'Language'}</p>
+            <p className="qh-label">{zh ? '考试语言' : 'Language'}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <span className="inline-flex min-h-[40px] items-center rounded-xl bg-sky-600 px-4 text-sm font-medium text-white">{zh ? '阿拉伯语' : 'Arabic'}</span>
+              <span className="inline-flex min-h-[40px] items-center rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)]">{zh ? '阿拉伯语' : 'Arabic'}</span>
               <span className="inline-flex min-h-[40px] items-center rounded-xl border border-dashed border-[var(--color-one-border)] px-4 text-sm text-[color:var(--color-one-text-dim)]">{zh ? '英语（即将推出）' : 'English (soon)'}</span>
               <span className="inline-flex min-h-[40px] items-center rounded-xl border border-dashed border-[var(--color-one-border)] px-4 text-sm text-[color:var(--color-one-text-dim)]">{zh ? '法语（即将推出）' : 'French (soon)'}</span>
             </div>
           </div>
 
           <div className="mt-5">
-            <p className="text-xs font-medium text-[color:var(--color-one-text-dim)]">{zh ? '难度级别' : 'Level'}</p>
+            <p className="qh-label">{zh ? '难度级别' : 'Level'}</p>
             <div className="mt-2 grid gap-3 sm:grid-cols-3">
               {LEVELS.map((l) => (
                 <button
@@ -338,24 +338,24 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                   onClick={() => setLevel(l.id)}
                   className={`rounded-2xl border p-4 text-left transition cursor-pointer ${
                     level === l.id
-                      ? 'border-sky-500 bg-sky-50 dark:bg-sky-500/10'
-                      : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] hover:border-sky-300'
+                      ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)]'
+                      : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] hover:border-[var(--i2-brand)]'
                   }`}
                 >
-                  <span className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? l.zh : l.id}</span>
+                  <span className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? l.zh : l.id}</span>
                   <span className="mt-1 block text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">{l.syllabus}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {error && <p className="mt-4 text-sm text-red-600 dark:text-red-300">{error}</p>}
+          {error && <p className="mt-4 text-sm text-[var(--i2-danger)]">{error}</p>}
 
           <button
             type="button"
             disabled={phase === 'generating'}
             onClick={() => void startExam()}
-            className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 text-base font-semibold text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer sm:w-auto"
+            className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
           >
             {phase === 'generating' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}
             {phase === 'generating' ? (zh ? '正在出卷…' : 'Generating…') : zh ? '开始考试（随机出卷）' : 'Start exam'}
@@ -384,7 +384,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
 
         {wrongBook !== null && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题本（${wrongBook.length} 题）` : `Wrong book (${wrongBook.length})`}</h3>
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题本（${wrongBook.length} 题）` : `Wrong book (${wrongBook.length})`}</h3>
             {wrongBook.length === 0 ? (
               <p className="text-sm text-[color:var(--color-one-text-muted)]">{zh ? '还没有错题，先考一次试试。' : 'No wrong answers yet.'}</p>
             ) : (
@@ -394,12 +394,12 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         )}
 
         {history.length > 0 && (
-          <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5">
+          <div className="i2-card p-5">
             <div className="flex items-center gap-2">
               <History className="h-4 w-4 text-[color:var(--color-one-text-dim)]" />
-              <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '历史成绩' : 'History'}</h3>
+              <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '历史成绩' : 'History'}</h3>
             </div>
-            <ul className="mt-3 divide-y divide-[var(--color-one-border)]">
+            <ul className="mt-3 divide-y divide-[var(--i2-separator)]">
               {history.slice(0, 10).map((r) => (
                 <li key={r.id} className="flex items-center justify-between py-2.5 text-sm">
                   <span className="text-[color:var(--color-one-text-muted)]">
@@ -423,15 +423,15 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
     const pct = record.total > 0 ? Math.round((record.score / record.total) * 100) : 0;
     return (
       <div className="space-y-5">
-        <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 text-center">
-          <Trophy className="mx-auto h-8 w-8 text-amber-500" />
-          <p className="mt-2 text-3xl font-bold tabular-nums text-[color:var(--color-one-text)]">{record.score} / {record.total}</p>
+        <div className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-6 text-center">
+          <Trophy className="mx-auto h-8 w-8 text-[var(--i2-warning)]" />
+          <p className="qh-serif mt-2 text-3xl font-bold tabular-nums text-[color:var(--color-one-text)]">{record.score} / {record.total}</p>
           <p className="mt-1 text-sm text-[color:var(--color-one-text-muted)]">
             {zh ? `阿拉伯语 · ${LEVELS.find((l) => l.id === record.level)?.zh} · 用时 ${formatClock(record.durationSec)} · 得分率 ${pct}%` : `Arabic · ${record.level} · ${formatClock(record.durationSec)} · ${pct}%`}
           </p>
           <div className="mx-auto mt-4 grid max-w-md grid-cols-2 gap-3 text-left sm:grid-cols-4">
             {SECTION_ORDER.map((s) => (
-              <div key={s} className="rounded-xl bg-[var(--color-one-surface-muted,var(--color-one-surface))] p-3">
+              <div key={s} className="rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3">
                 <p className="text-xs text-[color:var(--color-one-text-dim)]">{SECTION_ZH[s]}</p>
                 <p className="mt-0.5 text-base font-semibold tabular-nums text-[color:var(--color-one-text)]">
                   {record.sectionScores[s].got} / {record.sectionScores[s].max}
@@ -440,7 +440,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
             ))}
           </div>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
-            <button type="button" onClick={() => { setPhase('setup'); setRecord(null); }} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 cursor-pointer">
+            <button type="button" onClick={() => { setPhase('setup'); setRecord(null); }} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] cursor-pointer">
               <RotateCcw className="h-4 w-4" />{zh ? '再考一次' : 'Retake'}
             </button>
           </div>
@@ -448,7 +448,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
 
         {(record.wrong?.length || 0) > 0 && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题解析（${record.wrong!.length} 题，已存入错题本）` : 'Review'}</h3>
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题解析（${record.wrong!.length} 题，已存入错题本）` : 'Review'}</h3>
             {record.wrong!.map((item, i) => renderWrongItem(item, `rep-${i}`))}
           </div>
         )}
@@ -460,10 +460,10 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
   if (!paper) return null;
   return (
     <div className="space-y-5">
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+      <div className="i2-glass sticky top-0 z-10 flex items-center justify-between gap-3 rounded-lg px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-medium text-[color:var(--color-one-text)]">
           <Clock3 className="h-4 w-4" />
-          <span className={`tabular-nums ${remainSec < 300 ? 'text-red-600 dark:text-red-300' : ''}`}>{formatClock(remainSec)}</span>
+          <span className={`tabular-nums ${remainSec < 300 ? 'text-[var(--i2-danger)]' : ''}`}>{formatClock(remainSec)}</span>
         </div>
         <span className="text-xs text-[color:var(--color-one-text-dim)]">
           {zh ? `已答 ${answeredCount} / ${paper.questions.length} 题 · 满分 ${paper.totalPoints}` : `${answeredCount} / ${paper.questions.length} answered`}
@@ -472,21 +472,21 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
           type="button"
           disabled={phase === 'submitting'}
           onClick={() => void submitExam()}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
         >
           {phase === 'submitting' ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />}
           {zh ? '交卷' : 'Submit'}
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {SECTION_ORDER.map((section) => {
         const qs = paper.questions.filter((q) => q.section === section);
         if (qs.length === 0) return null;
         return (
           <section key={section} className="space-y-3">
-            <h3 className="flex items-center gap-2 text-base font-semibold text-[color:var(--color-one-text)]">
+            <h3 className="qh-serif flex items-center gap-2 border-b border-[var(--i2-separator)] pb-2 text-base font-semibold text-[color:var(--color-one-text)]">
               {section === 'listening' ? <Headphones className="h-4 w-4" /> : section === 'writing' ? <PenLine className="h-4 w-4" /> : <BookOpenCheck className="h-4 w-4" />}
               {SECTION_ZH[section]}
               <span className="text-xs font-normal text-[color:var(--color-one-text-dim)]">{zh ? `共 ${qs.reduce((s, q) => s + q.points, 0)} 分` : ''}</span>
@@ -494,9 +494,9 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
             {qs.map((q, qi) => {
               const globalIdx = paper.questions.indexOf(q) + 1;
               return (
-                <div key={q.id} className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 sm:p-5">
+                <div key={q.id} className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-4 sm:p-5">
                   <p className="text-sm font-medium text-[color:var(--color-one-text)]">
-                    {globalIdx}. {q.promptZh}
+                    <span className="qh-index-no">{globalIdx}.</span> {q.promptZh}
                     <span className="ml-2 text-xs font-normal text-[color:var(--color-one-text-dim)]">{q.points} {zh ? '分' : 'pts'}</span>
                   </p>
 
@@ -504,7 +504,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                     <button
                       type="button"
                       onClick={() => playListening(q)}
-                      className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 cursor-pointer"
+                      className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] cursor-pointer"
                     >
                       {playingId === q.id ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                       {playingId === q.id ? (zh ? '停止' : 'Stop') : zh ? '播放听力（谷歌声音）' : 'Play audio'}
@@ -512,7 +512,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                   )}
 
                   {q.passageAr && (
-                    <div className="mt-3 rounded-xl bg-[var(--color-one-surface-muted,var(--color-one-surface))] p-3">
+                    <div className="mt-3 rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3">
                       <ArabicText text={q.passageAr} className="text-[16px] text-[color:var(--color-one-text)]" />
                     </div>
                   )}
@@ -530,8 +530,8 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                             onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: String(oi) }))}
                             className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-sm transition cursor-pointer ${
                               selected
-                                ? 'border-sky-500 bg-sky-50 font-medium text-[color:var(--color-one-text)] dark:bg-sky-500/10'
-                                : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-300'
+                                ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] font-medium text-[color:var(--color-one-text)]'
+                                : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)]'
                             } ${isArabicOpt ? 'font-arabic-ui text-right' : 'text-left'}`}
                             dir={isArabicOpt ? 'rtl' : 'ltr'}
                             style={isArabicOpt ? { lineHeight: 1.9 } : undefined}
@@ -549,7 +549,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                       value={answers[q.id] || ''}
                       onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
                       placeholder={zh ? '在这里输入答案' : 'Type your answer'}
-                      className="mt-3 min-h-[48px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+                      className="mt-3 min-h-[48px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
                     />
                   )}
 
@@ -559,7 +559,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                       onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
                       placeholder={zh ? '在这里用阿拉伯语作答' : 'Write in Arabic'}
                       rows={5}
-                      className="font-arabic-ui mt-3 w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 py-3 text-base text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+                      className="font-arabic-ui mt-3 w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 py-3 text-base text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
                       style={{ lineHeight: 1.9 }}
                     />
                   )}
@@ -574,7 +574,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         type="button"
         disabled={phase === 'submitting'}
         onClick={() => void submitExam()}
-        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 text-base font-semibold text-white hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
       >
         {phase === 'submitting' ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowLeft className="hidden h-5 w-5" />}
         {phase === 'submitting' ? (zh ? '正在批改…' : 'Grading…') : zh ? '交卷看成绩' : 'Submit & see score'}

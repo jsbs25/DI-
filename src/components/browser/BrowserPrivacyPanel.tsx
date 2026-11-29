@@ -102,18 +102,18 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
     .filter((key): key is Category => key !== 'localData' && Object.prototype.hasOwnProperty.call(result?.results, key));
 
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end bg-black/60 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="隐私与清除浏览数据" data-browser-privacy-panel>
+    <div className="fixed inset-0 z-[100] flex justify-end bg-[rgba(20,17,12,0.55)] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="隐私与清除浏览数据" data-browser-privacy-panel>
       <button type="button" aria-label="关闭隐私面板背景" onClick={onClose} disabled={pending} className="absolute inset-0 cursor-default disabled:cursor-wait" />
-      <section className="relative z-[1] flex h-full w-full max-w-2xl flex-col border-l border-white/10 bg-[rgba(10,14,20,0.98)] shadow-[0_30px_100px_rgba(0,0,0,0.5)]">
-        <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-5 sm:px-7 bg-white/[0.02]">
+      <section className="relative z-[1] flex h-full w-full max-w-2xl flex-col border-l border-[var(--i2-border)] i2-glass-strong shadow-[var(--i2-shadow-lg)]">
+        <header className="flex items-start justify-between gap-4 border-b border-[var(--i2-border)] px-5 py-5 sm:px-7 bg-[var(--i2-fill-secondary)]">
           <div>
-            <div className="flex items-center gap-2 text-cyan-200">
-              <ShieldAlert className="h-5 w-5 text-cyan-300" />
-              <h2 className="text-lg font-semibold text-white">隐私与清除浏览数据</h2>
+            <div className="flex items-center gap-2 text-[var(--i2-brand)]">
+              <ShieldAlert className="h-5 w-5 text-[var(--i2-brand)]" />
+              <h2 className="text-lg font-semibold text-[var(--i2-text)]">隐私与清除浏览数据</h2>
             </div>
-            <p className="mt-2 max-w-xl text-xs leading-relaxed text-slate-400">选择要清除的 Browser 本机数据。所有操作仅限当前设备，不会把已清除的数据发送到服务器。</p>
+            <p className="mt-2 max-w-xl text-xs leading-relaxed text-[var(--i2-text-tertiary)]">选择要清除的 Browser 本机数据。所有操作仅限当前设备，不会把已清除的数据发送到服务器。</p>
           </div>
-          <button type="button" onClick={onClose} disabled={pending} aria-label="关闭隐私面板" className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-white/[0.06] hover:text-white disabled:opacity-40">
+          <button type="button" onClick={onClose} disabled={pending} aria-label="关闭隐私面板" className="shrink-0 rounded-lg p-2 text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)] disabled:opacity-40">
             <X className="h-5 w-5" />
           </button>
         </header>
@@ -133,28 +133,28 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
             <>
               <section aria-labelledby="browser-privacy-items-heading">
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <h3 id="browser-privacy-items-heading" className="text-sm font-semibold text-slate-100">选择要清除的项目</h3>
-                  <button type="button" onClick={() => setSelection({ ...EMPTY_SELECTION })} disabled={pending || selectedCategories.length === 0} data-privacy-clear-selection className="rounded-md px-2 py-1 text-xs text-cyan-200 hover:bg-white/[0.05] disabled:opacity-40">清除选择</button>
+                  <h3 id="browser-privacy-items-heading" className="text-sm font-semibold text-[var(--i2-text)]">选择要清除的项目</h3>
+                  <button type="button" onClick={() => setSelection({ ...EMPTY_SELECTION })} disabled={pending || selectedCategories.length === 0} data-privacy-clear-selection className="rounded-md px-2 py-1 text-xs text-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] disabled:opacity-40">清除选择</button>
                 </div>
                 <div className="space-y-2">
                   {categories.map(category => {
                     const disabledReason = disabledReasons[category.key];
                     return (
-                      <label key={category.key} data-privacy-category-row={category.key} className={`flex gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3.5 ${disabledReason ? 'opacity-55' : 'hover:border-cyan-200/20'}`}>
+                      <label key={category.key} data-privacy-category-row={category.key} className={`flex gap-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-3.5 ${disabledReason ? 'opacity-55' : 'hover:border-[var(--i2-brand)]'}`}>
                         <input
                           type="checkbox"
                           checked={selection[category.key]}
                           disabled={pending || Boolean(disabledReason)}
                           onChange={event => setSelection(current => ({ ...current, [category.key]: event.target.checked }))}
                           data-privacy-category={category.key}
-                          className="mt-0.5 h-4 w-4 shrink-0 accent-cyan-300"
+                          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--i2-brand)]"
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                            <span className="text-sm font-medium text-slate-100">{category.label}</span>
-                            <span className="text-[11px] text-slate-400">{category.count}</span>
+                            <span className="text-sm font-medium text-[var(--i2-text)]">{category.label}</span>
+                            <span className="text-[11px] text-[var(--i2-text-tertiary)]">{category.count}</span>
                           </span>
-                          <span className="mt-1 block text-[11px] leading-relaxed text-slate-400">{category.detail}</span>
+                          <span className="mt-1 block text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">{category.detail}</span>
                           {disabledReason && <span className="mt-1 block text-[11px] text-amber-200">{disabledReason}</span>}
                         </span>
                       </label>
@@ -163,12 +163,12 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
                 </div>
               </section>
 
-              <section aria-labelledby="browser-privacy-time-heading" className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-4">
-                <label id="browser-privacy-time-heading" htmlFor="browser-privacy-time" className="block text-sm font-semibold text-slate-100">时间范围</label>
-                <select id="browser-privacy-time" value={timeRange} onChange={event => setTimeRange(event.target.value as TimeRange)} disabled={pending} data-privacy-time-range className="mt-3 min-h-10 w-full rounded-lg border border-white/10 bg-[#101b25] px-3 text-sm text-slate-100 focus:border-cyan-300/40 focus:outline-none">
+              <section aria-labelledby="browser-privacy-time-heading" className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4">
+                <label id="browser-privacy-time-heading" htmlFor="browser-privacy-time" className="block text-sm font-semibold text-[var(--i2-text)]">时间范围</label>
+                <select id="browser-privacy-time" value={timeRange} onChange={event => setTimeRange(event.target.value as TimeRange)} disabled={pending} data-privacy-time-range className="mt-3 min-h-10 w-full rounded-lg border border-[var(--i2-border)] i2-glass px-3 text-sm text-[var(--i2-text)] focus:border-[var(--i2-brand)] focus:outline-none">
                   {(Object.keys(TIME_RANGE_LABELS) as TimeRange[]).map(key => <option key={key} value={key}>{TIME_RANGE_LABELS[key]}</option>)}
                 </select>
-                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">时间范围只适用于浏览历史和下载历史记录。书签、启动恢复快照、站点权限与网站数据没有可安全使用的统一时间记录；选择后将清除该类别的全部内容。网站数据范围为当前 Browser 临时会话内所有网站，不支持按单站筛选。</p>
+                <p className="mt-2 text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">时间范围只适用于浏览历史和下载历史记录。书签、启动恢复快照、站点权限与网站数据没有可安全使用的统一时间记录；选择后将清除该类别的全部内容。网站数据范围为当前 Browser 临时会话内所有网站，不支持按单站筛选。</p>
               </section>
 
               <section className="rounded-xl border border-emerald-300/15 bg-emerald-300/[0.035] p-4 text-[11px] leading-relaxed text-emerald-50/80">
@@ -179,18 +179,18 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
             </>
           ) : (
             <section role="alertdialog" aria-modal="true" aria-label="确认清除浏览数据" data-browser-privacy-confirmation className="rounded-2xl border border-rose-300/20 bg-rose-950/20 p-5">
-              <h3 className="text-base font-semibold text-white">确认清除所选数据？</h3>
-              <p className="mt-2 text-xs leading-relaxed text-slate-300">将清除以下项目。{TIME_RANGE_LABELS[timeRange]}仅应用于浏览历史和下载历史记录；其他选中类别按其完整范围清除。</p>
+              <h3 className="text-base font-semibold text-[var(--i2-text)]">确认清除所选数据？</h3>
+              <p className="mt-2 text-xs leading-relaxed text-[var(--i2-text-secondary)]">将清除以下项目。{TIME_RANGE_LABELS[timeRange]}仅应用于浏览历史和下载历史记录；其他选中类别按其完整范围清除。</p>
               <ul className="mt-3 space-y-2">
                 {selectedCategories.map(key => {
                   const category = categories.find(item => item.key === key)!;
-                  return <li key={key} className="rounded-lg border border-white/[0.07] bg-black/20 px-3 py-2 text-xs text-slate-100"><span className="font-medium">{category.label}</span><span className="mt-1 block text-[11px] text-slate-400">{category.detail}</span></li>;
+                  return <li key={key} className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-3 py-2 text-xs text-[var(--i2-text)]"><span className="font-medium">{category.label}</span><span className="mt-1 block text-[11px] text-[var(--i2-text-tertiary)]">{category.detail}</span></li>;
                 })}
               </ul>
               <p className="mt-4 text-[11px] leading-relaxed text-emerald-100/80">下载文件和 PDF、Library、已归档文章、账号/应用数据及未选择项目均会保留。已清除的数据不会上传或同步到服务器。</p>
               <div className="mt-5 flex flex-wrap justify-end gap-2">
-                <button type="button" onClick={() => setConfirming(false)} disabled={pending} data-privacy-cancel className="min-h-10 rounded-lg border border-white/10 px-4 text-sm text-slate-200 hover:bg-white/[0.06] disabled:opacity-40">取消</button>
-                <button type="button" onClick={() => void handleClear()} disabled={pending || selectedCategories.length === 0} data-privacy-confirm className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-300/25 bg-rose-400/10 px-4 text-sm font-medium text-rose-100 hover:bg-rose-400/[0.18] disabled:cursor-wait disabled:opacity-50">
+                <button type="button" onClick={() => setConfirming(false)} disabled={pending} data-privacy-cancel className="min-h-10 rounded-lg border border-[var(--i2-border)] px-4 text-sm text-[var(--i2-text)] hover:bg-[var(--i2-fill)] disabled:opacity-40">取消</button>
+                <button type="button" onClick={() => void handleClear()} disabled={pending || selectedCategories.length === 0} data-privacy-confirm className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-300/25 bg-rose-400/10 px-4 text-sm font-medium text-[var(--i2-text)] hover:bg-rose-400/[0.18] disabled:cursor-wait disabled:opacity-50">
                   <Trash2 className="h-4 w-4" />{pending ? '正在清除…' : '确认并清除'}
                 </button>
               </div>
@@ -199,9 +199,9 @@ export const BrowserPrivacyPanel: React.FC<BrowserPrivacyPanelProps> = ({ counts
         </div>
 
         {!confirming && (
-          <footer className="flex items-center justify-between gap-3 border-t border-white/10 px-5 py-4 sm:px-7">
-            <span className="text-[11px] text-slate-500">已选择 {selectedCategories.length} 项</span>
-            <button type="button" onClick={() => { setResult(null); setConfirming(true); }} disabled={pending || selectedCategories.length === 0} data-privacy-review className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-300/20 bg-rose-300/[0.07] px-4 text-sm font-medium text-rose-100 transition hover:bg-rose-300/[0.13] disabled:cursor-not-allowed disabled:opacity-40">
+          <footer className="flex items-center justify-between gap-3 border-t border-[var(--i2-border)] px-5 py-4 sm:px-7">
+            <span className="text-[11px] text-[var(--i2-text-tertiary)]">已选择 {selectedCategories.length} 项</span>
+            <button type="button" onClick={() => { setResult(null); setConfirming(true); }} disabled={pending || selectedCategories.length === 0} data-privacy-review className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-300/20 bg-rose-300/[0.07] px-4 text-sm font-medium text-[var(--i2-text)] transition hover:bg-rose-300/[0.13] disabled:cursor-not-allowed disabled:opacity-40">
               查看并确认清除<ChevronRight className="h-4 w-4" />
             </button>
           </footer>

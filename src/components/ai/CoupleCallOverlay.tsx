@@ -65,13 +65,13 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
       style={{ top: 'calc(var(--one-safe-top, 0px) + 10px)' }}
       role="alert"
     >
-      <div className="rounded-3xl border border-pink-200/70 bg-[#fdf2f8]/95 px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.35)] backdrop-blur-md">
+      <div className="i2-glass-strong rounded-3xl px-3.5 py-3 shadow-[var(--i2-shadow-lg)]">
         {showVideo && (
           <div className="relative mb-2.5 overflow-hidden rounded-2xl bg-black aspect-[16/9]">
             {remoteVideoOn ? (
               <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
             ) : (
-              <div className="flex h-full w-full items-center justify-center bg-[#1f2937] px-4 text-center text-[12px] text-white/70">
+              <div className="flex h-full w-full items-center justify-center bg-[#14110c] px-4 text-center text-[12px] text-white/70">
                 {isZh ? `等${partner}开摄像头…` : 'Waiting for partner video…'}
               </div>
             )}
@@ -88,14 +88,14 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
         )}
         <div className="flex items-center gap-2.5">
           {edition && !showVideo && (
-            <span className="shrink-0 overflow-hidden rounded-full bg-white/80">
+            <span className="shrink-0 overflow-hidden rounded-full bg-[var(--i2-glass-bg-strong)]">
               {/* 通话中伙伴本身没在出声，不许假装说话（不说话一律闭嘴，2026-11-27 定版） */}
               <CompanionAvatar edition={edition} size={36} phase="idle" />
             </span>
           )}
           <div className="min-w-0 flex-1 text-left">
-            <div className="truncate text-[13.5px] font-semibold text-[#831843]">{title}</div>
-            {phase !== 'idle' && note && <div className="truncate text-[11.5px] text-[#9d174d]/80">{note}</div>}
+            <div className="truncate text-[13.5px] font-semibold text-[var(--i2-text)]">{title}</div>
+            {phase !== 'idle' && note && <div className="truncate text-[11.5px] text-[var(--i2-text-secondary)]">{note}</div>}
           </div>
           {phase === 'ringing' && (
             <span className="flex shrink-0 gap-2">
@@ -120,7 +120,7 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
               <button
                 type="button"
                 onClick={() => void call.toggleCamera()}
-                className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-2 text-[12px] font-medium text-[#111827] ring-1 ring-black/[0.08] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--i2-surface-elevated)] px-2.5 py-2 text-[12px] font-medium text-[var(--i2-text)] ring-1 ring-[var(--i2-border)] cursor-pointer"
                 aria-label={videoOn ? (isZh ? '关摄像头' : 'Camera off') : isZh ? '开摄像头' : 'Camera on'}
               >
                 {videoOn ? <VideoOff className="h-4 w-4 text-rose-500" /> : <Video className="h-4 w-4" />}
@@ -130,7 +130,7 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
                 <button
                   type="button"
                   onClick={call.toggleMute}
-                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-2 text-[12px] font-medium text-[#111827] ring-1 ring-black/[0.08] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--i2-surface-elevated)] px-2.5 py-2 text-[12px] font-medium text-[var(--i2-text)] ring-1 ring-[var(--i2-border)] cursor-pointer"
                   aria-label={muted ? (isZh ? '取消静音' : 'Unmute') : isZh ? '静音' : 'Mute'}
                 >
                   {muted ? <MicOff className="h-4 w-4 text-rose-500" /> : <Mic className="h-4 w-4" />}

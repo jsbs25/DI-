@@ -39,10 +39,10 @@ const STATUS_LABEL: Record<ResearchStatus, string> = {
 };
 
 const REPORT_COLUMNS: { key: 'facts' | 'opinions' | 'analysis' | 'inferences'; label: string; hint: string; cls: string }[] = [
-  { key: 'facts', label: '原文事实', hint: '书中明文记载', cls: 'text-sky-600 dark:text-sky-300' },
-  { key: 'opinions', label: '作者观点', hint: '作者的主张与判断', cls: 'text-violet-600 dark:text-violet-300' },
-  { key: 'analysis', label: 'AI 分析', hint: '基于原文的归纳比较', cls: 'text-teal-600 dark:text-teal-300' },
-  { key: 'inferences', label: '未证实推论', hint: '尚无原文直接证据，仅供参考', cls: 'text-amber-600 dark:text-amber-300' },
+  { key: 'facts', label: '原文事实', hint: '书中明文记载', cls: 'text-[var(--i2-brand)] dark:text-[#C6CCD5]' },
+  { key: 'opinions', label: '作者观点', hint: '作者的主张与判断', cls: 'text-[var(--i2-text-secondary)]' },
+  { key: 'analysis', label: 'AI 分析', hint: '基于原文的归纳比较', cls: 'text-[var(--i2-success)]' },
+  { key: 'inferences', label: '未证实推论', hint: '尚无原文直接证据，仅供参考', cls: 'text-[var(--i2-warning)] dark:text-[var(--i2-warning)]' },
 ];
 
 function CitationList({ citations, onOpenDoc }: { citations: Citation[]; onOpenDoc?: ResearchRoomProps['onOpenDoc'] }) {
@@ -52,13 +52,13 @@ function CitationList({ citations, onOpenDoc }: { citations: Citation[]; onOpenD
       {citations.map((c, i) => {
         const rtl = isRtlText(c.quote);
         return (
-          <figure key={`${c.chunkId ?? c.docId}-${i}`} className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
-            <figcaption className="text-[11px] font-medium text-sky-600 dark:text-sky-300">{formatCitationLine(c)}</figcaption>
-            <blockquote dir={rtl ? 'rtl' : 'ltr'} className={`mt-1 line-clamp-3 text-[12px] leading-relaxed text-slate-600 dark:text-slate-300 ${rtl ? ARABIC_TEXT_CLASS : ''}`}>
+          <figure key={`${c.chunkId ?? c.docId}-${i}`} className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-grouped)]/80 p-2.5 dark:border-[var(--i2-border)]">
+            <figcaption className="text-[11px] font-medium text-[var(--i2-brand)] dark:text-[#C6CCD5]">{formatCitationLine(c)}</figcaption>
+            <blockquote dir={rtl ? 'rtl' : 'ltr'} className={`mt-1 line-clamp-3 text-[12px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)] ${rtl ? ARABIC_TEXT_CLASS : ''}`}>
               「{c.quote}」
             </blockquote>
             {onOpenDoc && (
-              <button type="button" onClick={() => onOpenDoc(c.docId)} className="mt-1 text-[11px] font-medium text-sky-600 underline-offset-2 hover:underline dark:text-sky-300">
+              <button type="button" onClick={() => onOpenDoc(c.docId)} className="mt-1 text-[11px] font-medium text-[var(--i2-brand)] underline-offset-2 hover:underline dark:text-[#C6CCD5]">
                 打开原书
               </button>
             )}
@@ -72,9 +72,9 @@ function CitationList({ citations, onOpenDoc }: { citations: Citation[]; onOpenD
 function SectionBlock({ section, onOpenDoc }: { section: ResearchReportSection; onOpenDoc?: ResearchRoomProps['onOpenDoc'] }) {
   const rtl = isRtlText(section.body);
   return (
-    <div className="rounded-xl border border-slate-200/70 bg-white/70 p-3 dark:border-white/10 dark:bg-white/[0.03]">
+    <div className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3 dark:border-[var(--i2-border)]">
       {section.title && <h4 className="text-[13px] font-semibold">{section.title}</h4>}
-      <p dir={rtl ? 'rtl' : 'ltr'} className={`mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 ${rtl ? ARABIC_TEXT_CLASS : ''}`}>
+      <p dir={rtl ? 'rtl' : 'ltr'} className={`mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] ${rtl ? ARABIC_TEXT_CLASS : ''}`}>
         {section.body}
       </p>
       <CitationList citations={section.citations} onOpenDoc={onOpenDoc} />
@@ -212,9 +212,9 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
     }
   };
 
-  const surface = theme === 'dark' ? 'bg-[#0B1220] text-slate-100' : 'bg-[#F6F9FC] text-slate-900';
-  const card = 'rounded-2xl border border-slate-200/70 bg-white/85 dark:border-white/10 dark:bg-white/[0.04]';
-  const muted = 'text-slate-500 dark:text-slate-400';
+  const surface = theme === 'dark' ? 'bg-[#14110C] text-[#F5F3EE]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]';
+  const card = 'i2-card';
+  const muted = 'text-[var(--i2-text-tertiary)]';
   const running = current && (current.status === 'running' || current.status === 'queued');
 
   return (
@@ -226,15 +226,15 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
             <p className={`mt-0.5 text-[13px] ${muted}`}>选几本书，围绕一个主题跨书比较，得出带出处的报告。</p>
           </div>
           {onClose && (
-            <button type="button" onClick={onClose} aria-label="关闭" className="rounded-full border border-slate-200 bg-white/70 p-1.5 dark:border-white/10 dark:bg-white/5">
+            <button type="button" onClick={onClose} aria-label="关闭" className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1.5 dark:border-[var(--i2-border)]">
               <X className="h-4 w-4" />
             </button>
           )}
         </header>
 
-        {error && <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">{error}</p>}
+        {error && <p className="mb-4 rounded-2xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
         {notice && (
-          <p className="mb-4 flex items-center justify-between rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-200">
+          <p className="mb-4 flex items-center justify-between rounded-2xl border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
             {notice}
             <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
               <X className="h-4 w-4" />
@@ -247,18 +247,18 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
           <div className="space-y-4">
             <section className={`${card} p-4`} aria-label="新建研究">
               <h2 className="flex items-center gap-1.5 text-[14px] font-semibold">
-                <FlaskConical className="h-4 w-4 text-sky-500" /> 新建研究
+                <FlaskConical className="h-4 w-4 text-[var(--i2-brand)]" /> 新建研究
               </h2>
               <input
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="研究主题，如：比较三本书对「正义」的论述"
-                className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[14px] outline-none placeholder:text-slate-400 focus:border-sky-300 dark:border-white/10 dark:bg-white/5"
+                className="mt-3 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-2.5 text-[14px] outline-none placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--i2-brand)]/50 dark:border-[var(--i2-border)]"
               />
               <p className={`mt-3 text-[12px] font-medium ${muted}`}>选择书籍（可多选，已选 {selectedDocs.size}）</p>
               <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto pr-1">
                 {loading ? (
-                  <p className="flex items-center gap-2 py-4 text-[13px] text-slate-400">
+                  <p className="flex items-center gap-2 py-4 text-[13px] text-[var(--i2-text-tertiary)]">
                     <Loader2 className="h-4 w-4 animate-spin" /> 加载书架…
                   </p>
                 ) : docs.length === 0 ? (
@@ -267,18 +267,18 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                   docs.map((d) => {
                     const picked = selectedDocs.has(d.id);
                     return (
-                      <button key={d.id} type="button" onClick={() => toggleDoc(d.id)} className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-[13px] transition ${picked ? 'border-sky-400 bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-200' : 'border-slate-200 dark:border-white/10'}`} aria-pressed={picked}>
-                        <span className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-md border ${picked ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 dark:border-white/20'}`} style={{ height: 18, width: 18 }}>
+                      <button key={d.id} type="button" onClick={() => toggleDoc(d.id)} className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-[13px] transition ${picked ? 'border-[var(--i2-brand)]/50 bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]' : 'border-[var(--i2-border)] dark:border-[var(--i2-border)]'}`} aria-pressed={picked}>
+                        <span className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-md border ${picked ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'border-[var(--i2-border-strong)] dark:border-[var(--i2-border-strong)]'}`} style={{ height: 18, width: 18 }}>
                           {picked && <Check className="h-3 w-3" />}
                         </span>
                         <span className="min-w-0 flex-1 truncate">{d.title}</span>
-                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
                       </button>
                     );
                   })
                 )}
               </div>
-              <button type="button" disabled={busy} onClick={() => void create()} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-sky-500 py-2.5 text-[14px] font-medium text-white disabled:opacity-40">
+              <button type="button" disabled={busy} onClick={() => void create()} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-[var(--i2-brand)] py-2.5 text-[14px] font-medium text-[var(--i2-on-brand)] disabled:opacity-40">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} 开始研究
               </button>
             </section>
@@ -291,7 +291,7 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                 <ul className="mt-2 space-y-1.5">
                   {list.map((r) => (
                     <li key={r.id}>
-                      <button type="button" onClick={() => void openResearch(r.id)} className={`w-full rounded-xl px-3 py-2 text-left text-[13px] transition ${current?.id === r.id ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-200' : 'hover:bg-slate-50 dark:hover:bg-white/5'}`}>
+                      <button type="button" onClick={() => void openResearch(r.id)} className={`w-full rounded-xl px-3 py-2 text-left text-[13px] transition ${current?.id === r.id ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]' : 'hover:bg-[var(--i2-surface-grouped)]'}`}>
                         <span className="block truncate font-medium">{r.topic}</span>
                         <span className={`mt-0.5 block text-[11px] ${muted}`}>
                           {STATUS_LABEL[r.status]} · {formatDateTime(r.updatedAt)}
@@ -308,7 +308,7 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
           <section className={`${card} p-4 sm:p-5`} aria-label="研究详情">
             {!current ? (
               <div className="py-16 text-center">
-                <FlaskConical className="mx-auto h-9 w-9 text-slate-300" />
+                <FlaskConical className="mx-auto h-9 w-9 text-[var(--i2-text-tertiary)]" />
                 <p className="mt-3 text-[15px] font-medium">还没有打开的研究</p>
                 <p className={`mt-1 text-[13px] ${muted}`}>在左侧新建一个，或从历史里打开。</p>
               </div>
@@ -325,17 +325,17 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                   </div>
                   <div className="flex shrink-0 gap-1.5">
                     {running && (
-                      <button type="button" disabled={busy} onClick={() => void control('pause')} className="flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1.5 text-[12px] font-medium text-amber-600 dark:bg-amber-500/10 dark:text-amber-300 disabled:opacity-40">
+                      <button type="button" disabled={busy} onClick={() => void control('pause')} className="flex items-center gap-1 rounded-full bg-[rgba(176,122,46,0.08)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-warning)] dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)] disabled:opacity-40">
                         <Pause className="h-3.5 w-3.5" /> 暂停
                       </button>
                     )}
                     {current.status === 'paused' && (
-                      <button type="button" disabled={busy} onClick={() => void control('resume')} className="flex items-center gap-1 rounded-full bg-sky-50 px-3 py-1.5 text-[12px] font-medium text-sky-600 dark:bg-sky-500/10 dark:text-sky-300 disabled:opacity-40">
+                      <button type="button" disabled={busy} onClick={() => void control('resume')} className="flex items-center gap-1 rounded-full bg-[var(--i2-brand-soft)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5] disabled:opacity-40">
                         <Play className="h-3.5 w-3.5" /> 恢复
                       </button>
                     )}
                     {(running || current.status === 'paused') && (
-                      <button type="button" disabled={busy} onClick={() => void control('cancel')} className="flex items-center gap-1 rounded-full bg-red-50 px-3 py-1.5 text-[12px] font-medium text-red-600 dark:bg-red-500/10 dark:text-red-300 disabled:opacity-40">
+                      <button type="button" disabled={busy} onClick={() => void control('cancel')} className="flex items-center gap-1 rounded-full bg-[var(--i2-brand-soft)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5] disabled:opacity-40">
                         <Square className="h-3.5 w-3.5" /> 取消
                       </button>
                     )}
@@ -344,8 +344,8 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
 
                 {(running || current.status === 'paused') && (
                   <div className="mt-4">
-                    <div className="h-2 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
-                      <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${Math.max(2, Math.min(100, current.progress ?? 0))}%` }} />
+                    <div className="h-2 overflow-hidden rounded-full bg-[var(--i2-fill)]">
+                      <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${Math.max(2, Math.min(100, current.progress ?? 0))}%` }} />
                     </div>
                     <p className={`mt-1.5 text-[12px] ${muted}`}>
                       {current.status === 'paused' ? '已暂停，可随时恢复。' : '正在后台研究，关页面也会继续…'}
@@ -361,7 +361,7 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                 )}
 
                 {current.status === 'failed' && (
-                  <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                  <p className="mt-4 rounded-xl border border-red-200 bg-[var(--i2-brand-soft)] px-3 py-2.5 text-[13px] text-[var(--i2-brand)] dark:border-red-500/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
                     研究失败{current.error ? `：${current.error}` : ''}，可重新新建研究再试。
                   </p>
                 )}
@@ -392,7 +392,7 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                 )}
 
                 {current.status === 'done' && (
-                  <div className="mt-6 border-t border-slate-100 pt-4 dark:border-white/10">
+                  <div className="mt-6 border-t border-[var(--i2-separator)] pt-4 dark:border-[var(--i2-border)]">
                     <h3 className="text-[14px] font-semibold">继续追问</h3>
                     {followUps.length > 0 && (
                       <div className="mt-3 space-y-3">
@@ -400,9 +400,9 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                           <div key={i}>
                             <p className="text-[13px] font-medium">问：{f.question}</p>
                             {f.noEvidence ? (
-                              <p className="mt-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">{f.answer || '所选书中未找到相关依据。'}</p>
+                              <p className="mt-1 rounded-xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-3 py-2 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{f.answer || '所选书中未找到相关依据。'}</p>
                             ) : (
-                              <p dir={isRtlText(f.answer) ? 'rtl' : 'ltr'} className={`mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 ${isRtlText(f.answer) ? ARABIC_TEXT_CLASS : ''}`}>
+                              <p dir={isRtlText(f.answer) ? 'rtl' : 'ltr'} className={`mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] ${isRtlText(f.answer) ? ARABIC_TEXT_CLASS : ''}`}>
                                 {f.answer}
                               </p>
                             )}
@@ -417,9 +417,9 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                         onChange={(e) => setFollowUp(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && void askFollowUp()}
                         placeholder="就这份报告继续问…"
-                        className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-[14px] outline-none placeholder:text-slate-400 focus:border-sky-300 dark:border-white/10 dark:bg-white/5"
+                        className="flex-1 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-4 py-2.5 text-[14px] outline-none placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--i2-brand)]/50 dark:border-[var(--i2-border)]"
                       />
-                      <button type="button" disabled={busy || !followUp.trim()} onClick={() => void askFollowUp()} className="flex items-center gap-1 rounded-full bg-sky-500 px-4 py-2.5 text-[13px] font-medium text-white disabled:opacity-40">
+                      <button type="button" disabled={busy || !followUp.trim()} onClick={() => void askFollowUp()} className="flex items-center gap-1 rounded-full bg-[var(--i2-brand)] px-4 py-2.5 text-[13px] font-medium text-[var(--i2-on-brand)] disabled:opacity-40">
                         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} 追问
                       </button>
                     </div>

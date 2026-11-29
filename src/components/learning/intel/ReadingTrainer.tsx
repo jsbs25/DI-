@@ -145,7 +145,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
         </div>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
           {zh ? '阅读训练' : 'Reading'}
         </h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -155,12 +155,12 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
         </p>
       </header>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {/* 生成材料 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '生成阅读材料' : 'Generate'}>
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <Sparkles className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+      <section className="i2-card p-5" aria-label={zh ? '生成阅读材料' : 'Generate'}>
+        <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '生成阅读材料' : 'New passage'}
         </h3>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -169,13 +169,13 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder={zh ? '想读什么主题？例如：一天的生活（可留空）' : 'Topic, e.g. a day in my life (optional)'}
-            className="min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+            className="min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
           />
           <button
             type="button"
             disabled={generating}
             onClick={() => void generate()}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
           >
             {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <BookOpen className="h-4 w-4" />}
             {generating ? (zh ? '生成中…' : 'Generating…') : zh ? '生成短文' : 'Generate'}
@@ -186,7 +186,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
       {material && (
         <>
           {/* 计时条 */}
-          <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+          <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 i2-card px-4 py-3">
             <span className="flex items-center gap-1.5 text-sm font-medium text-[color:var(--color-one-text)]">
               <Clock3 className="h-4 w-4" />
               <span className="tabular-nums">{formatClock(elapsedSec)}</span>
@@ -199,20 +199,20 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
               <button
                 type="button"
                 onClick={finishReading}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 cursor-pointer"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] cursor-pointer"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {zh ? '读完了' : 'Finished'}
               </button>
             ) : (
-              <span className="text-xs text-emerald-600 dark:text-emerald-300">
+              <span className="text-xs text-[var(--i2-success)]">
                 {zh ? `阅读速度约 ${wpm} 词/分钟` : `About ${wpm} words per minute`}
               </span>
             )}
           </div>
 
           {/* 正文：点词分析 */}
-          <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6" aria-label={material.title}>
+          <section className="i2-card p-5 sm:p-6" aria-label={material.title}>
             <h3 dir={tp.dir} lang={tp.lang} className={`${tp.className} text-lg font-semibold text-[color:var(--color-one-text)]`} style={tp.style}>
               {material.title}
             </h3>
@@ -229,7 +229,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                         <span
                           key={ti}
                           onClick={() => void analyze(tok, s.text)}
-                          className="cursor-pointer rounded px-0.5 transition-colors hover:bg-sky-500/15"
+                          className="cursor-pointer rounded px-0.5 transition-colors hover:bg-[var(--i2-brand-hover)]/15"
                         >
                           {tok}
                         </span>
@@ -240,7 +240,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                     type="button"
                     onClick={() => speak(s.text)}
                     aria-label={zh ? `朗读第 ${si + 1} 句` : `Read sentence ${si + 1}`}
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] transition hover:border-sky-400/60 hover:text-[color:var(--color-one-text)] cursor-pointer"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] transition hover:border-[var(--i2-brand)] hover:text-[color:var(--color-one-text)] cursor-pointer"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
                   </button>
@@ -251,9 +251,9 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
 
           {/* 分析弹层 */}
           {(analyzing || analysis) && (
-            <section className="rounded-2xl border border-sky-400/50 bg-[var(--color-one-surface)] p-5" aria-label={zh ? '词句分析' : 'Analysis'}>
+            <section className="rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '词句分析' : 'Analysis'}>
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '分析' : 'Analysis'}</h3>
+                <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '分析' : 'Analysis'}</h3>
                 <button
                   type="button"
                   onClick={() => setAnalysis(null)}
@@ -283,7 +283,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                       <Volume2 className="h-3.5 w-3.5" />
                     </button>
                     {analysis.partOfSpeech && (
-                      <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">{analysis.partOfSpeech}</span>
+                      <span className="rounded-full bg-[var(--i2-brand-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-brand)]">{analysis.partOfSpeech}</span>
                     )}
                     {analysis.pronunciation && <span className="text-sm italic text-[color:var(--color-one-text-dim)]">{analysis.pronunciation}</span>}
                   </div>
@@ -311,8 +311,8 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                     onClick={() => void saveWord(analysis.text)}
                     className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium transition cursor-pointer ${
                       savedWord === analysis.text
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                        : 'border-sky-500/50 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300'
+                        ? 'border-[var(--i2-success)]/40 bg-[var(--i2-success)]/10 text-[var(--i2-success)]'
+                        : 'border-[var(--i2-brand)]/50 bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]/15'
                     }`}
                   >
                     {savingWord ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : savedWord === analysis.text ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
@@ -326,7 +326,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
           {/* 理解题 */}
           {questions.length > 0 && (
             <section className="space-y-3" aria-label={zh ? '理解题' : 'Comprehension'}>
-              <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+              <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
                 {zh ? '理解题' : 'Comprehension'}
                 {graded && (
                   <span className="ml-2 text-xs font-normal tabular-nums text-[color:var(--color-one-text-dim)]">
@@ -338,7 +338,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                 const picked = answers[q.id];
                 const isCorrect = picked !== undefined && Number(picked) === q.answerIndex;
                 return (
-                  <div key={q.id} className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+                  <div key={q.id} className="i2-card p-4">
                     <p className="text-sm font-medium text-[color:var(--color-one-text)]">
                       {qi + 1}. {q.promptZh}
                     </p>
@@ -358,12 +358,12 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                               lang={tp.lang}
                               className={`${tp.className} min-h-[44px] rounded-xl border px-3.5 py-2 text-sm transition cursor-pointer disabled:cursor-default ${
                                 showCorrect
-                                  ? 'border-emerald-500 bg-emerald-500/10 font-medium text-[color:var(--color-one-text)]'
+                                  ? 'border-[var(--i2-success)] bg-[var(--i2-success)]/10 font-medium text-[color:var(--color-one-text)]'
                                   : showWrong
-                                    ? 'border-rose-400 bg-rose-500/10 text-[color:var(--color-one-text)]'
+                                    ? 'border-[var(--i2-danger)] bg-[var(--i2-danger)]/10 text-[color:var(--color-one-text)]'
                                     : selected
-                                      ? 'border-sky-500 bg-sky-50 font-medium text-[color:var(--color-one-text)] dark:bg-sky-500/10'
-                                      : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-300'
+                                      ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] font-medium text-[color:var(--color-one-text)]'
+                                      : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)]'
                               }`}
                               style={tp.style}
                             >
@@ -374,7 +374,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                       </div>
                     )}
                     {graded && (
-                      <p className={`mt-2.5 flex items-start gap-1.5 text-sm ${isCorrect ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-600 dark:text-red-300'}`}>
+                      <p className={`mt-2.5 flex items-start gap-1.5 text-sm ${isCorrect ? 'text-[var(--i2-success)]' : 'text-[var(--i2-danger)]'}`}>
                         {isCorrect ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
                         <span>
                           {isCorrect ? (zh ? '答对了' : 'Correct') : zh ? '再看看原文' : 'Check the passage again'}
@@ -389,7 +389,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                 <button
                   type="button"
                   onClick={() => setGraded(true)}
-                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 text-sm font-semibold text-white transition hover:bg-sky-500 cursor-pointer sm:w-auto"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer sm:w-auto"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   {zh ? '看答案' : 'Check answers'}

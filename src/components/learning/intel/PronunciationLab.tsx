@@ -167,7 +167,7 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
         </div>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
           {zh ? '发音训练' : 'Pronunciation'}
         </h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -177,10 +177,10 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
         </p>
       </header>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {/* 目标句选择 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '目标句' : 'Target sentence'}>
+      <section className="i2-card p-5" aria-label={zh ? '目标句' : 'Target sentence'}>
         <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '选一句来练' : 'Pick a sentence'}</p>
         <div className="mt-2 space-y-2">
           {presets.map((s) => (
@@ -196,8 +196,8 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
               lang={tp.lang}
               className={`${tp.className} block min-h-[44px] w-full rounded-xl border px-3.5 py-2.5 text-[16px] transition cursor-pointer ${
                 target === s
-                  ? 'border-sky-500 bg-sky-50 text-[color:var(--color-one-text)] dark:bg-sky-500/10'
-                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-400/50'
+                  ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[color:var(--color-one-text)]'
+                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)]'
               }`}
               style={tp.style}
             >
@@ -213,7 +213,7 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
             dir={tp.dir}
             lang={tp.lang}
             placeholder={zh ? '或者输入你想练的句子' : 'Or type your own sentence'}
-            className={`${tp.className} min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-sky-500`}
+            className={`${tp.className} min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]`}
             style={tp.style}
           />
           <button
@@ -232,7 +232,7 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
       </section>
 
       {/* 示范 + 录音 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '练习' : 'Practice'}>
+      <section className="i2-card p-5" aria-label={zh ? '练习' : 'Practice'}>
         <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '目标句' : 'Target'}</p>
         <p dir={tp.dir} lang={tp.lang} className={`${tp.className} mt-2 text-[22px] text-[color:var(--color-one-text)]`} style={tp.style}>
           {target}
@@ -241,16 +241,16 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
           <button
             type="button"
             onClick={speakDemo}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-4 text-sm font-medium text-[color:var(--color-one-text)] transition hover:border-sky-400/60 cursor-pointer sm:flex-none"
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-4 text-sm font-medium text-[color:var(--color-one-text)] transition hover:border-[var(--i2-brand)] cursor-pointer sm:flex-none"
           >
-            <Volume2 className="h-4 w-4 text-sky-500" />
+            <Volume2 className="h-4 w-4 text-[var(--i2-brand)]" />
             {zh ? '听示范（谷歌声音）' : 'Model voice'}
           </button>
           <button
             type="button"
             onClick={toggleRecording}
-            className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white transition cursor-pointer sm:flex-none ${
-              recording ? 'bg-rose-600 hover:bg-rose-500' : 'bg-sky-600 hover:bg-sky-500'
+            className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-[var(--i2-on-brand)] transition cursor-pointer sm:flex-none ${
+              recording ? 'bg-[var(--i2-danger)] hover:opacity-90' : 'bg-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]'
             }`}
           >
             {recording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -259,17 +259,17 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
         </div>
 
         {unsupported && (
-          <p className="mt-3 text-xs leading-relaxed text-amber-600 dark:text-amber-400">
+          <p className="mt-3 text-xs leading-relaxed text-[var(--i2-warning)]">
             {zh ? '当前浏览器不支持实时语音识别，可以用「听示范」多听几遍、自己跟读。' : 'Speech recognition is unavailable in this browser. Use the model voice and shadow along.'}
           </p>
         )}
         {heardNothing && !recording && !transcript && (
-          <p className="mt-3 text-xs leading-relaxed text-amber-600 dark:text-amber-400">
+          <p className="mt-3 text-xs leading-relaxed text-[var(--i2-warning)]">
             {zh ? '没听清你刚才说的，这次不算分。靠近一点、声音大一点，再点「开口读」说一次吧。' : "I couldn't hear that clearly, so no score this time. Move closer and try again."}
           </p>
         )}
         {transcript && (
-          <div className="mt-4 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-3.5">
+          <div className="mt-4 rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3.5">
             <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '识别到你说的' : 'Recognized'}</p>
             <p dir={tp.dir} lang={tp.lang} className={`${tp.className} mt-1 text-[16px] text-[color:var(--color-one-text)]`} style={tp.style}>
               {transcript}
@@ -286,16 +286,16 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
 
       {/* 匹配度结果 */}
       {result && (
-        <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '结果' : 'Result'}>
+        <section className="i2-card p-5" aria-label={zh ? '结果' : 'Result'}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '识别匹配度' : 'Recognition match'}</h3>
-            <span className="text-3xl font-semibold tabular-nums text-sky-600 dark:text-sky-400">{result.matchScore}%</span>
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '识别匹配度' : 'Recognition match'}</h3>
+            <span className="text-3xl font-semibold tabular-nums text-[var(--i2-brand)]">{result.matchScore}%</span>
           </div>
           <p className="mt-1 text-xs text-[color:var(--color-one-text-dim)]">
             {zh ? '识别匹配度，不是音素级发音评分——分数高说明识别到的词和目标句对得上。' : 'Recognition match, not a phoneme-level pronunciation score.'}
           </p>
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={Math.max(0, Math.min(100, Math.round(result.matchScore)))} aria-valuemin={0} aria-valuemax={100} aria-label={zh ? '识别匹配度' : 'Match'}>
-            <div className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400" style={{ width: `${Math.max(0, Math.min(100, result.matchScore))}%` }} />
+            <div className="h-full rounded-full bg-[var(--i2-brand)]" style={{ width: `${Math.max(0, Math.min(100, result.matchScore))}%` }} />
           </div>
           {(result.wordResults?.length ?? 0) > 0 && (
             <div dir={tp.dir} className="mt-4 flex flex-wrap gap-1.5">
@@ -305,8 +305,8 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
                   lang={tp.lang}
                   className={`${tp.className} inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-sm ${
                     w.matched
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                      ? 'bg-[var(--i2-success)]/15 text-[var(--i2-success)]'
+                      : 'bg-[var(--i2-danger)]/12 text-[var(--i2-danger)]'
                   }`}
                   style={tp.style}
                 >
@@ -332,7 +332,7 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
               setTranscript('');
               setResult(null);
             }}
-            className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-sky-600 hover:underline dark:text-cyan-300 cursor-pointer"
+            className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             {zh ? '再读一遍' : 'Try again'}
@@ -342,8 +342,8 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
 
       {/* 阿拉伯语专项提示 */}
       {base === 'ar' && (
-        <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '发音提示' : 'Tips'}>
-          <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+        <section className="i2-card p-5" aria-label={zh ? '发音提示' : 'Tips'}>
+          <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
             {zh ? '阿拉伯语发音要点' : 'Arabic pronunciation tips'}
           </h3>
           <div className="mt-3 space-y-3">
@@ -360,8 +360,8 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
       {/* 进步记录（本轮练习） */}
       {records.length > 0 && (
         <section aria-label={zh ? '进步记录' : 'Progress'}>
-          <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-            <History className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+          <h3 className="qh-serif mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+            <History className="h-4 w-4 text-[var(--i2-brand)]" />
             {zh ? '本轮进步记录' : 'This session'}
             {bestScore !== undefined && (
               <span className="text-xs font-normal text-[color:var(--color-one-text-dim)]">
@@ -371,8 +371,8 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
           </h3>
           <ul className="space-y-2">
             {records.map((r, i) => (
-              <li key={i} className="flex items-center gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3.5">
-                <span className="shrink-0 text-base font-semibold tabular-nums text-sky-600 dark:text-sky-400">{r.score}%</span>
+              <li key={i} className="flex items-center gap-3 i2-card p-3.5">
+                <span className="shrink-0 text-base font-semibold tabular-nums text-[var(--i2-brand)]">{r.score}%</span>
                 <span dir={tp.dir} lang={tp.lang} className={`${tp.className} min-w-0 flex-1 truncate text-sm text-[color:var(--color-one-text)]`} style={tp.style}>
                   {r.target}
                 </span>

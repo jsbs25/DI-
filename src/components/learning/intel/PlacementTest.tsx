@@ -114,10 +114,10 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
   /* ---------------- 设置页 ---------------- */
   if (phase === 'setup' || phase === 'loading') {
     return (
-      <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8">
+      <div className="i2-card p-6 sm:p-8">
         <div className="flex items-center gap-2">
-          <GraduationCap className="h-5 w-5 text-sky-600 dark:text-cyan-300" />
-          <h2 className="text-lg font-semibold text-[color:var(--color-one-text)]">
+          <GraduationCap className="h-5 w-5 text-[var(--i2-brand)]" />
+          <h2 className="qh-serif text-lg font-semibold text-[color:var(--color-one-text)]">
             {zh ? '入学水平测试' : 'Placement Test'}
           </h2>
         </div>
@@ -129,12 +129,12 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
         <p className="mt-2 text-xs text-[color:var(--color-one-text-dim)]">
           {zh ? '这是学习参考分级，不是官方考试成绩。凭感觉答就行，不用查词典。' : 'This is a study reference level, not an official exam score. Just answer as best you can.'}
         </p>
-        {error && <p className="mt-4 text-sm text-red-600 dark:text-red-300">{error}</p>}
+        {error && <p className="mt-4 text-sm text-[var(--i2-danger)]">{error}</p>}
         <button
           type="button"
           disabled={phase === 'loading'}
           onClick={() => void start()}
-          className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 text-base font-semibold text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer sm:w-auto"
+          className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
         >
           {phase === 'loading' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}
           {phase === 'loading' ? (zh ? '正在出题…' : 'Preparing…') : zh ? '开始测试' : 'Start test'}
@@ -147,8 +147,8 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
   if (phase === 'result' && result) {
     return (
       <div className="space-y-5">
-        <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 text-center sm:p-8">
-          <Trophy className="mx-auto h-8 w-8 text-amber-500" />
+        <div className="i2-card p-6 text-center sm:p-8">
+          <Trophy className="mx-auto h-8 w-8 text-[var(--i2-warning)]" />
           <p className="mt-3 text-4xl font-bold tracking-tight text-[color:var(--color-one-text)]">
             {result.internalLevel || '—'}
           </p>
@@ -168,7 +168,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
                 <div key={k} className="flex items-center gap-3">
                   <span className="w-10 shrink-0 text-xs text-[color:var(--color-one-text-muted)]">{SKILL_LABEL_ZH[k]}</span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={SKILL_LABEL_ZH[k]}>
-                    <div className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400" style={{ width: `${pct}%` }} />
+                    <div className="h-full rounded-full bg-[var(--i2-brand)]" style={{ width: `${pct}%` }} />
                   </div>
                   <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[color:var(--color-one-text-dim)]">
                     {v === undefined ? '—' : pct}
@@ -184,7 +184,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
             <button
               type="button"
               onClick={onDone}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-sky-600 px-5 text-sm font-semibold text-white transition hover:bg-sky-500 cursor-pointer"
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
             >
               <CheckCircle2 className="h-4 w-4" />
               {zh ? '去学习首页' : 'Go to learning home'}
@@ -198,7 +198,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
   /* ---------------- 答题中 ---------------- */
   return (
     <div className="space-y-5">
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 i2-card px-4 py-3">
         <span className="text-sm font-medium text-[color:var(--color-one-text)]">
           {zh ? '入学测试' : 'Placement'}
         </span>
@@ -209,17 +209,17 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
           type="button"
           disabled={phase === 'submitting'}
           onClick={() => void submit()}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
         >
           {phase === 'submitting' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
           {zh ? '交卷' : 'Submit'}
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {questions.map((q, qi) => (
-        <div key={q.id} className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 sm:p-5">
+        <div key={q.id} className="i2-card p-4 sm:p-5">
           <p className="text-sm font-medium text-[color:var(--color-one-text)]">
             {qi + 1}. {q.promptZh}
             <span className="ml-2 text-xs font-normal text-[color:var(--color-one-text-dim)]">
@@ -235,7 +235,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
             <button
               type="button"
               onClick={() => playAudio(q)}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white hover:bg-sky-500 cursor-pointer"
+              className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] cursor-pointer"
             >
               {playingId === q.id ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               {playingId === q.id ? (zh ? '停止' : 'Stop') : zh ? '听一听（谷歌声音）' : 'Listen'}
@@ -256,8 +256,8 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
                     dir={rtl ? 'rtl' : 'ltr'}
                     className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-sm transition cursor-pointer ${
                       selected
-                        ? 'border-sky-500 bg-sky-50 font-medium text-[color:var(--color-one-text)] dark:bg-sky-500/10'
-                        : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-300'
+                        ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] font-medium text-[color:var(--color-one-text)]'
+                        : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)]'
                     } ${rtl ? `${p.className} text-right` : 'text-left'}`}
                     style={rtl ? p.style : undefined}
                   >
@@ -274,7 +274,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
               value={answers[q.id] || ''}
               onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
               placeholder={zh ? '在这里输入答案' : 'Type your answer'}
-              className="mt-3 min-h-[48px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+              className="mt-3 min-h-[48px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
             />
           )}
         </div>
@@ -284,7 +284,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
         type="button"
         disabled={phase === 'submitting'}
         onClick={() => void submit()}
-        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 text-base font-semibold text-white hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
       >
         {phase === 'submitting' ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
         {phase === 'submitting' ? (zh ? '正在评分…' : 'Scoring…') : zh ? '交卷看结果' : 'Submit & see result'}

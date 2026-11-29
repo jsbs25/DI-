@@ -1517,13 +1517,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
     : 'bg-sky-200/[0.08] text-sky-100 hover:bg-sky-300/[0.18]';
   const dockActiveCls = pinkTheme
     ? 'bg-gradient-to-r from-pink-400 to-rose-300 text-rose-950 font-semibold shadow-[0_0_16px_rgba(244,114,182,0.42)]'
-    : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(56,189,248,0.35)]';
+    : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(200,90,60,0.35)]';
   // 002 粉色范围定版：最上面顶栏（定位/温度那一层）不要粉色，恢复原来的颜色
   const topBarShellCls = isDayUi
     ? 'border-sky-300/24 bg-[#071426]/66 backdrop-blur-2xl text-sky-50 shadow-[0_14px_38px_rgba(3,10,24,0.38)]'
     : 'border-sky-300/20 bg-[#060f1e]/76 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,20,0.58)]';
   const topBarHoverCls = 'text-sky-50 hover:bg-sky-200/[0.12]';
-  const topBarActiveCls = 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(56,189,248,0.35)]';
+  const topBarActiveCls = 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(200,90,60,0.35)]';
 
   const handleSpatialAnchorClick = (anchor: SpatialAnchorDef) => {
     const el = stageRef.current;

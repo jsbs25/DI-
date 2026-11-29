@@ -4,7 +4,6 @@ import {
   GraduationCap,
   MessageCircle,
   Music,
-  Search,
   Sparkles,
   ClipboardList,
   ChevronRight,
@@ -20,6 +19,8 @@ import type {
   VideoItem,
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
+import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
 // 改为二维干净界面五区：问候/欢迎 → 五大功能卡 → 最近活动 → 学习总结 → 底部导航。
@@ -45,6 +46,7 @@ type Props = {
   immersive?: boolean;
   onImmersiveChange?: (v: boolean) => void;
   unreadCommCount?: number;
+  onSelectLang?: (lang: Language) => void;
 };
 
 function greetingForHour(hour: number, lang: Language): string {
@@ -73,7 +75,9 @@ export const OneHome: React.FC<Props> = ({
   onSelectTab,
   onOpenBook,
   onOpenConversation,
+  onOpenCallCenter,
   unreadCommCount,
+  onSelectLang,
 }) => {
   // 粉色跟账号走（妻子 002），不跟伴侣形象走
   const pinkTheme = currentUser?.memberNumber === '00002';
@@ -94,6 +98,88 @@ export const OneHome: React.FC<Props> = ({
   const isZh = lang !== 'en' && lang !== 'ar';
   const greeting = useMemo(() => greetingForHour(new Date().getHours(), lang), [lang]);
   const displayName = currentUser?.displayName || currentUser?.username || '';
+
+  // 主页问候区就是聊天入口（Boss 2026-11-29 定版）：活体伙伴站在问候语旁，
+  // 点伙伴/点输入框/一开始打字 → 顺滑进入 AI 中心对话，输入内容带过去。
+  const [companionEdition] = useConsistentCompanionEdition(
+    currentUser?.memberNumber,
+    Boolean(currentUser?.isBoss),
+  );
+  const companionName = isZh ? companionEdition.name : companionEdition.nameEn;
+  const [homeChatText, setHomeChatText] = useState('');
+  const homeChatOpenedRef = React.useRef(false);
+  const openAiChat = (text: string, withVoice = false) => {
+    if (homeChatOpenedRef.current) return;
+    homeChatOpenedRef.current = true;
+    try {
+      sessionStorage.setItem('eo-aihub-prefill', text);
+    } catch {}
+    window.dispatchEvent(new CustomEvent('one-open-ai-chat'));
+    if (withVoice) {
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'));
+      }, 350);
+    }
+  };
+
+  // 天气行（Boss 定版预览）：真实天气 /api/environment/weather（Open-Meteo），
+  // 定位优先已保存位置（与 3D 庭院同一 localStorage 键），否则浏览器时区（服务端按时区映射城市）。
+  const [weatherLine, setWeatherLine] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 9000);
+    (async () => {
+      try {
+        const params = new URLSearchParams();
+        try {
+          const raw = localStorage.getItem('earthone_live_location_v2');
+          if (raw) {
+            const saved = JSON.parse(raw);
+            if (saved?.city) params.set('city', String(saved.city));
+            else if (saved?.lat && saved?.lon) {
+              params.set('lat', String(saved.lat));
+              params.set('lon', String(saved.lon));
+            }
+          }
+        } catch {}
+        if (!params.has('city') && !params.has('lat')) {
+          try {
+            params.set('tz', Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Amman');
+          } catch {}
+        }
+        params.set('lang', lang === 'ar' ? 'en' : lang);
+        const res = await fetch(`/api/environment/weather?${params.toString()}`, { signal: ctrl.signal });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (!data || cancelled) return;
+        const temp = Math.round(Number(data.temperatureC));
+        if (!Number.isFinite(temp)) return;
+        const loc = String(data.locationName || '');
+        if (isZh) {
+          const city = loc.split(' · ').pop()?.trim() || loc;
+          const cond = String(data.conditionZh || '').trim();
+          setWeatherLine(cond ? `${city} · ${cond} · ${temp}°C` : `${city} · ${temp}°C`);
+        } else if (lang === 'ar') {
+          const city = loc.split(',')[0]?.trim() || loc;
+          setWeatherLine(`${city} · ${temp}°C`);
+        } else {
+          const city = loc.split(',')[0]?.trim() || loc;
+          const cond = String(data.conditionEn || '').trim();
+          setWeatherLine(cond ? `${city} · ${cond} · ${temp}°C` : `${city} · ${temp}°C`);
+        }
+      } catch {
+        // 天气取不到就不显示这一行，不编造
+      } finally {
+        window.clearTimeout(timer);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+      window.clearTimeout(timer);
+    };
+  }, [lang, isZh]);
 
   // 五大功能卡：真实入口直达现有模块（页签 id 与 HomeBottomNav/App 一致）
   const features = [
@@ -142,11 +228,22 @@ export const OneHome: React.FC<Props> = ({
   const accent = pinkTheme ? 'var(--i2-pink-strong)' : 'var(--i2-brand)';
   const accentSoft = pinkTheme ? 'var(--i2-pink-soft)' : 'var(--i2-brand-soft)';
 
+  // 晨光庭院日期（大号轻字 + 等宽数字）
+  const now = new Date();
+  const weekdayZh = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][now.getDay()];
+  const weekdayEn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][now.getDay()];
+  const dateSmall = isZh
+    ? `${now.getMonth() + 1} 月 · ${weekdayZh}`
+    : lang === 'ar'
+      ? `${now.getMonth() + 1}`
+      : `${weekdayEn} · ${now.getMonth() + 1}/${now.getFullYear()}`;
+  const roomClasses = ['qh-room-lib', 'qh-room-lang', 'qh-room-mus', 'qh-room-com'];
+
   return (
     <main
       className="relative min-h-[100dvh] w-full overflow-x-clip"
       style={{
-        background: pinkTheme ? 'var(--i2-pink-bg)' : 'var(--i2-bg)',
+        background: pinkTheme ? 'var(--i2-pink-bg)' : 'transparent',
         color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)',
       }}
     >
@@ -157,76 +254,161 @@ export const OneHome: React.FC<Props> = ({
           paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
         }}
       >
-        {/* ── 欢迎区：时间问候 + One / One world. One connection. ── */}
-        <section className="i2-fade-in pt-2 pb-6">
-          <p className="i2-text-subheadline" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-            {greeting}{displayName ? `，${displayName}` : ''}
+        {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
+        <div className="qh-meta i2-fade-in">
+          <span>ONE 独一</span>
+          <span>EST. 2026</span>
+          <span>安曼 AMMAN</span>
+        </div>
+        <section className="i2-fade-in pt-5 pb-2">
+          <div className="qh-bignum" style={{ color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
+            {now.getDate()}
+            <span className="qh-outline-num">.{now.getMonth() + 1}</span>
+            <small style={{ fontSize: '1rem', letterSpacing: '0.08em', marginLeft: '0.5rem', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-tertiary)' }}>{dateSmall}</small>
+          </div>
+          {weatherLine && <div className="qh-weather">{weatherLine}</div>}
+          <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
+            إِنَّ مَعَ الْعُسْرِ يُسْرًا
           </p>
-          <h1 className="i2-text-display mt-2" style={{ color: accent }}>One</h1>
-          <p className="i2-text-title3 mt-1" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-            One world. One connection.
+          <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
+            {isZh ? '困难与容易，确实相伴。' : lang === 'ar' ? '' : 'Indeed, with hardship comes ease.'}
           </p>
-          {/* 简洁搜索入口：复用全局命令面板 */}
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent('one-open-command-palette'))}
-            className="i2-glass i2-pressable mt-5 flex w-full items-center gap-2.5 rounded-full px-4 py-2.5 text-left cursor-pointer"
-            style={{ color: 'var(--i2-text-tertiary)' }}
-          >
-            <Search className="h-4 w-4 shrink-0" />
-            <span className="i2-text-subheadline">{isZh ? '搜索书、课程、音乐…' : lang === 'ar' ? 'ابحث…' : 'Search books, lessons, music…'}</span>
-          </button>
         </section>
 
-        {/* ── 五大功能卡 ── */}
-        <section className="i2-fade-in grid grid-cols-2 gap-3" aria-label={isZh ? '核心功能' : 'Core features'}>
-          {features.map((f, i) => {
-            const Icon = f.icon;
-            const wide = i === features.length - 1;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={f.action}
-                className={`i2-card i2-pressable flex flex-col items-start gap-3 p-4 text-left cursor-pointer ${wide ? 'col-span-2' : ''}`}
-                style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}
-              >
-                <span
-                  className="flex h-10 w-10 items-center justify-center rounded-full"
-                  style={{ background: accentSoft, color: accent }}
+        {/* ── 主人卡：活体伙伴站在问候语旁，问候区即聊天入口（Boss 定版） ── */}
+        <section className="i2-fade-in pt-4 pb-6">
+          <div className="i2-glass flex items-center gap-4 p-4" style={{ borderRadius: '24px' }}>
+            <button
+              type="button"
+              onClick={() => openAiChat('', true)}
+              aria-label={isZh ? `和${companionName}说话` : `Talk to ${companionName}`}
+              className="i2-pressable shrink-0 cursor-pointer rounded-full"
+            >
+              <CompanionAvatar edition={companionEdition} size={88} phase="idle" livePortrait />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h1 className="qh-serif" style={{ fontSize: '1.7rem', lineHeight: 1.3, color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
+                {greeting}{displayName ? <>，<span style={{ color: accent }}>{displayName}</span>。</> : '。'}
+              </h1>
+              <p className="i2-text-subheadline mt-1.5" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
+                {isZh
+                  ? `我是${companionName}。庭院里都给你备好了，想先从哪儿开始？`
+                  : lang === 'ar'
+                    ? `أنا ${companionName}. كل شيء جاهز في الحديقة، من أين نبدأ؟`
+                    : `I'm ${companionName}. Everything's ready in the courtyard — where shall we start?`}
+              </p>
+            </div>
+          </div>
+          {/* 笔锋分隔线 + 语言切换三颗药丸（切语言整套字体随之切换） */}
+          <div className="qh-brushline" aria-hidden="true" />
+          {onSelectLang && (
+            <div className="qh-langsw" role="group" aria-label={isZh ? '语言切换' : 'Language'}>
+              <button type="button" className={lang === 'zh' ? 'on' : ''} onClick={() => onSelectLang('zh')}>中文</button>
+              <button type="button" className={lang === 'ar' ? 'on' : ''} onClick={() => onSelectLang('ar')}>العربية</button>
+              <button type="button" className={lang === 'en' ? 'on' : ''} onClick={() => onSelectLang('en')}>English</button>
+            </div>
+          )}
+          {/* 唯一指令输入框（定版预览）：一点/一打字就顺滑变成 AI 中心聊天框，内容带过去 */}
+          <div
+            className="i2-glass mt-3 px-4 py-3.5"
+            style={{ borderRadius: '22px' }}
+          >
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--i2-text-secondary)' }} />
+              <input
+                type="text"
+                value={homeChatText}
+                onFocus={() => openAiChat(homeChatText)}
+                onChange={(e) => {
+                  setHomeChatText(e.target.value);
+                  if (e.target.value) openAiChat(e.target.value);
+                }}
+                placeholder={isZh ? '说一句话，剩下的交给我…' : lang === 'ar' ? 'قل جملة واحدة، والباقي عليّ…' : 'Say one thing — leave the rest to me…'}
+                aria-label={isZh ? '和 AI 伙伴聊天' : 'Chat with your AI companion'}
+                className="i2-text-subheadline min-w-0 flex-1 bg-transparent outline-none"
+                style={{ color: 'var(--i2-text)' }}
+              />
+            </div>
+            <div className="qh-command-acts">
+              <button type="button" onClick={() => openAiChat('')}>{isZh ? '查资料' : lang === 'ar' ? 'ابحث' : 'Research'}</button>
+              <button type="button" onClick={() => onSelectTab('arabic-learning')}>{isZh ? '学阿拉伯语' : lang === 'ar' ? 'تعلّم العربية' : 'Learn Arabic'}</button>
+              <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('one-open-command-palette'))}>{isZh ? '找本书' : lang === 'ar' ? 'ابحث عن كتاب' : 'Find a book'}</button>
+              <button type="button" onClick={() => onSelectTab('venus')}>{isZh ? '放首歌' : lang === 'ar' ? 'شغّل أغنية' : 'Play music'}</button>
+              <button type="button" onClick={() => (onOpenCallCenter ? onOpenCallCenter() : onSelectTab('chat'))}>{isZh ? '打电话' : lang === 'ar' ? 'اتصل' : 'Call'}</button>
+            </div>
+          </div>
+        </section>
+
+        {/* ── 庭院房间：大地色渐变房间卡 + 玻璃标签（借鉴参考图）+ 圆形玻璃快捷入口 ── */}
+        <section className="i2-fade-in" aria-label={isZh ? '核心功能' : 'Core features'}>
+          <div className="flex items-baseline gap-2.5 mb-3">
+            <span className="qh-index-no">01</span>
+            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>{isZh ? '庭院' : lang === 'ar' ? 'الفناء' : 'Courtyard'}</h2>
+            <span className="qh-en-label ml-auto">Rooms</span>
+          </div>
+          <hr className="qh-brush-rule mb-3" style={{ color: accent }} aria-hidden="true" />
+          <div className="grid grid-cols-2 gap-3">
+            {features.slice(0, 4).map((f, i) => {
+              const Icon = f.icon;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={f.action}
+                  className={`qh-room i2-pressable ${roomClasses[i]} flex min-h-[128px] flex-col justify-between p-3.5 cursor-pointer`}
                 >
-                  <Icon className="h-5 w-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="i2-text-headline block truncate">{f.title}</span>
-                  <span
-                    className="i2-text-footnote block truncate"
-                    style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}
-                  >
-                    {f.sub}
+                  <Icon className="h-5 w-5" style={{ position: 'relative', zIndex: 1, opacity: 0.9 }} />
+                  <span className="qh-room-label">
+                    <span className="i2-text-headline" style={{ fontWeight: 500, color: '#ffffff' }}>{f.title}</span>
+                    <span className="i2-text-footnote" style={{ color: 'rgba(255,255,255,0.88)' }}>{f.sub}</span>
                   </span>
-                </span>
-              </button>
-            );
-          })}
+                </button>
+              );
+            })}
+          </div>
+          {/* 圆形玻璃快捷入口 */}
+          <div className="mt-5 flex items-start justify-between px-1">
+            {[
+              { icon: BookOpen, label: isZh ? '晨读' : 'Read', action: () => onSelectTab('library') },
+              { icon: GraduationCap, label: isZh ? '专注' : 'Focus', action: () => onSelectTab('arabic-learning') },
+              { icon: Sparkles, label: isZh ? '问 AI' : 'Ask AI', action: () => openAiChat('') },
+              { icon: Music, label: isZh ? '放松' : 'Music', action: () => onSelectTab('venus') },
+              { icon: MessageCircle, label: isZh ? '晚安' : 'Chat', action: () => onSelectTab('chat') },
+            ].map((q) => {
+              const QIcon = q.icon;
+              return (
+                <button
+                  key={q.label}
+                  type="button"
+                  onClick={q.action}
+                  className="i2-pressable flex flex-col items-center gap-1.5 cursor-pointer"
+                >
+                  <span className="qh-quick-circle">
+                    <QIcon className="h-5 w-5" />
+                  </span>
+                  <span className="i2-text-caption1" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>{q.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </section>
 
         {/* ── 学习总结（现行定版玻璃牌入口，文字不变） ── */}
-        <section className="i2-fade-in mt-3">
+        <section className="i2-fade-in mt-5">
           <button
             type="button"
             onClick={() => setStudyBoardOpen(true)}
-            className="i2-glass i2-pressable flex w-full items-center gap-3 p-4 text-left cursor-pointer"
+            className="i2-glass i2-pressable flex w-full items-center gap-3.5 p-4 text-left cursor-pointer"
             style={{ borderRadius: 'var(--i2-radius-card)' }}
           >
             <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
-              style={{ background: accentSoft, color: accent }}
+              className="i2-glass flex h-10 w-10 shrink-0 items-center justify-center"
+              style={{ borderRadius: '12px', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}
             >
               <ClipboardList className="h-5 w-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="i2-text-headline block">{isZh ? '学习总结' : lang === 'ar' ? 'ملخص الدراسة' : 'Study Summary'}</span>
+              <span className="i2-text-headline block" style={{ fontWeight: 500 }}>{isZh ? '学习总结' : lang === 'ar' ? 'ملخص الدراسة' : 'Study Summary'}</span>
               <span
                 className="i2-text-footnote block"
                 style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}
@@ -239,8 +421,11 @@ export const OneHome: React.FC<Props> = ({
         </section>
 
         {/* ── 最近活动：最近通信（真实数据）；无数据时空状态，不编造 ── */}
-        <section className="i2-fade-in mt-7" aria-label={isZh ? '最近活动' : 'Recent activity'}>
-          <h2 className="i2-text-title3 mb-3">{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
+        <section className="i2-fade-in mt-8" aria-label={isZh ? '最近活动' : 'Recent activity'}>
+          <div className="flex items-baseline gap-2.5 mb-3">
+            <span className="qh-index-no">02</span>
+            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.08em' }}>{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
+          </div>
           {recentLoading && recentConversations.length === 0 ? (
             <div className="i2-card-grouped overflow-hidden" aria-hidden="true" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>
               {[0, 1, 2].map((i) => (
@@ -265,8 +450,8 @@ export const OneHome: React.FC<Props> = ({
                     style={i > 0 ? { borderTop: '1px solid var(--i2-separator)' } : undefined}
                   >
                     <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                      style={{ background: accentSoft, color: accent }}
+                      className="i2-glass flex h-9 w-9 shrink-0 items-center justify-center"
+                      style={{ borderRadius: '999px', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}
                     >
                       <MessageCircle className="h-4.5 w-4.5" />
                     </span>

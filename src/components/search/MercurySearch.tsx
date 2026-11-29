@@ -182,7 +182,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
 
   return (
     <div className="min-h-screen bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
-      <header className="border-b border-[var(--color-one-border)] bg-[var(--color-one-surface)]/85 px-4 py-6 backdrop-blur-xl sm:px-8">
+      <header className="i2-glass border-b border-[var(--i2-border)] px-4 py-6 sm:px-8">
         <div className="mx-auto max-w-4xl">
           <button
             type="button"
@@ -193,10 +193,10 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
             <span>{isZh ? '返回' : 'Back'}</span>
           </button>
 
-          <p className="text-[11px] font-medium tracking-[0.18em] uppercase text-[var(--color-one-accent)]">
+          <p className="qh-label text-[var(--i2-brand)]">
             ONE SEARCH
           </p>
-          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--color-one-text)] sm:text-4xl">
+          <h1 className="qh-serif mt-1.5 text-2xl font-semibold tracking-tight text-[var(--color-one-text)] sm:text-4xl">
             {isZh ? '全局搜索与 AI 直答' : 'Global Search & ONE AI'}
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--color-one-text-muted)]">
@@ -219,7 +219,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
               </div>
               <button
                 type="submit"
-                className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl bg-[var(--color-one-accent)] px-5 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl bg-[var(--i2-brand)] px-5 py-2 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90"
               >
                 {isZh ? '搜索' : 'Search'}
               </button>
@@ -287,7 +287,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
 
         {/* Unified ONE AI Instant Answer Card */}
         {submittedQuery && (aiLoading || aiAnswer) && (
-          <section className="rounded-[24px] border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-5 shadow-xs sm:p-6">
+          <section className="i2-card p-5 sm:p-6">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-one-accent)]">
                 <Sparkles className="h-4 w-4" />
@@ -337,11 +337,11 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
               </Section>
             )}
             {(category === 'all' || category === 'knowledge') && results.knowledge.length > 0 && (
-              <Section title={isZh ? '知识图谱' : 'Knowledge'} icon={<Network className="h-4 w-4 text-[var(--color-one-accent-gold)]" />}>
+              <Section title={isZh ? '知识图谱' : 'Knowledge'} icon={<Network className="h-4 w-4 text-[var(--color-one-gold)]" />}>
                 {results.knowledge.map((n) => (
                   <Row
                     key={n.id}
-                    icon={<Network className="h-4 w-4 text-[var(--color-one-accent-gold)]" />}
+                    icon={<Network className="h-4 w-4 text-[var(--color-one-gold)]" />}
                     title={n.title}
                     subtitle={n.titleEn || n.description}
                     onClick={() => onOpenKnowledge(n.id)}
@@ -428,8 +428,8 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
 };
 
 const Section: React.FC<{ title: string; icon: React.ReactNode; children: React.ReactNode }> = ({ title, icon, children }) => (
-  <section className="rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 shadow-xs sm:p-5">
-    <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--color-one-text)]">
+  <section className="i2-card p-4 sm:p-5">
+    <h2 className="qh-serif mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--color-one-text)]">
       {icon}
       {title}
     </h2>

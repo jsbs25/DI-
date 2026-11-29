@@ -84,38 +84,39 @@ export const DesktopSidebar: React.FC<Props> = ({
         title={collapsed ? label : undefined}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelectTab(item.tab)}
-        className={`group flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/50 ${
+        className={`group flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
           active
-            ? 'bg-sky-500/14 text-sky-300 border border-sky-400/25'
-            : 'text-slate-300/88 hover:bg-white/[0.04] hover:text-white border border-transparent'
+            ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)] border border-[var(--i2-border)]'
+            : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] border border-transparent'
         }`}
       >
-        <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-sky-300' : 'text-slate-400 group-hover:text-slate-200'}`} />
+        <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-[var(--i2-brand)]' : 'text-[var(--i2-text-tertiary)] group-hover:text-[var(--i2-text-secondary)]'}`} />
         {!collapsed && <span className="truncate">{label}</span>}
+        {active && !collapsed && <span aria-hidden="true" className="qh-seal ml-auto" />}
       </button>
     );
   };
 
   return (
     <aside
-      className={`hidden lg:flex fixed left-0 top-0 bottom-0 z-[54] flex-col border-r border-sky-300/12 bg-[#050b16]/84 backdrop-blur-2xl transition-[width] duration-200 ${
+      className={`i2-glass hidden lg:flex fixed left-0 top-0 bottom-0 z-[54] flex-col text-[var(--i2-text)] transition-[width] duration-200 ${
         collapsed ? 'w-[72px]' : 'w-[232px]'
       }`}
     >
-      <div className={`flex h-[calc(52px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-4'} border-b border-sky-300/10`}>
+      <div className={`flex h-[calc(52px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-4'} border-b border-[var(--i2-separator)]`}>
         <button type="button" onClick={() => onSelectTab('globe')} className="flex items-center gap-2 cursor-pointer">
           <ParadiseBrandEmblem surface="garden-night" variant="medallion" size={24} />
-          {!collapsed && <span className="text-[11px] font-semibold tracking-[0.18em] text-slate-100">EARTH ONE</span>}
+          {!collapsed && <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--i2-text)]">ONE</span>}
         </button>
         {!collapsed && (
-          <button type="button" onClick={onToggleCollapsed} className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-slate-200 cursor-pointer" title={lang === 'en' ? 'Collapse' : '收起'}>
+          <button type="button" onClick={onToggleCollapsed} className="rounded-lg p-1.5 text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer" title={lang === 'en' ? 'Collapse' : '收起'}>
             <PanelLeftClose className="h-4 w-4" />
           </button>
         )}
       </div>
       {collapsed && (
-        <div className="px-2 py-2 border-b border-sky-300/10">
-          <button type="button" onClick={onToggleCollapsed} className="mx-auto flex rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-slate-200 cursor-pointer" title={lang === 'en' ? 'Expand' : '展开'}>
+        <div className="px-2 py-2 border-b border-[var(--i2-separator)]">
+          <button type="button" onClick={onToggleCollapsed} className="mx-auto flex rounded-lg p-2 text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer" title={lang === 'en' ? 'Expand' : '展开'}>
             <PanelLeftOpen className="h-4 w-4" />
           </button>
         </div>
@@ -124,17 +125,17 @@ export const DesktopSidebar: React.FC<Props> = ({
         <div className="space-y-1">
           {renderItem(HOME_ITEM)}
         </div>
-        <div className="my-3 h-px bg-sky-300/10 mx-2" />
+        <div className="qh-rule my-3 mx-2" />
         <div className="space-y-1">
           {!collapsed && (
-            <div className="px-3 pb-1 pt-1 text-[10px] font-semibold tracking-[0.16em] text-slate-400/75 uppercase">
+            <div className="qh-label px-3 pb-1 pt-1">
               {lang === 'en' ? 'Spaces' : lang === 'ar' ? 'المساحات' : '空间'}
             </div>
           )}
           {CORE_ITEMS.map(renderItem)}
         </div>
       </nav>
-      <div className="border-t border-sky-300/10 px-2 py-2">
+      <div className="border-t border-[var(--i2-separator)] px-2 py-2">
         <div className="space-y-1">
           {ACCOUNT_ITEMS.map(renderItem)}
         </div>

@@ -42,20 +42,20 @@ export interface SelectionAiBarProps {
 
 const HIGHLIGHT_COLORS = [
   { id: 'yellow', label: '琥珀黄', dot: '#F7C948' },
-  { id: 'green', label: '青苔绿', dot: '#6FCF97' },
-  { id: 'blue', label: '湖蓝', dot: '#56CCF2' },
-  { id: 'pink', label: '蔷薇粉', dot: '#F48FB1' },
-  { id: 'purple', label: '鸢尾紫', dot: '#B39DDB' },
+  { id: 'green', label: '青苔绿', dot: '#7FA372' },
+  { id: 'blue', label: '湖蓝', dot: '#7A9BB5' },
+  { id: 'pink', label: '蔷薇粉', dot: '#E39BB4' },
+  { id: 'purple', label: '鸢尾紫', dot: '#A08BB5' },
 ];
 
 function CitationCard({ citation }: { citation: Citation }) {
   const rtl = isRtlText(citation.quote);
   return (
-    <figure className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-white/10 dark:bg-white/[0.04]">
-      <figcaption className="text-[11px] font-medium text-sky-600 dark:text-sky-300">{formatCitationLine(citation)}</figcaption>
+    <figure className="i2-card-grouped rounded-xl p-3">
+      <figcaption className="text-[11px] font-medium text-[var(--i2-brand)] dark:text-[#C6CCD5]">{formatCitationLine(citation)}</figcaption>
       <blockquote
         dir={rtl ? 'rtl' : 'ltr'}
-        className={`mt-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 ${rtl ? ARABIC_TEXT_CLASS : ''}`}
+        className={`mt-1.5 text-[13px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] ${rtl ? ARABIC_TEXT_CLASS : ''}`}
       >
         「{citation.quote}」
       </blockquote>
@@ -190,8 +190,8 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
 
   const chrome =
     theme === 'dark'
-      ? 'border-white/10 bg-[#101A2E]/95 text-slate-100'
-      : 'border-slate-200/80 bg-white/95 text-slate-800';
+      ? 'border-[rgba(255,255,255,0.14)] bg-[rgba(28,24,18,0.92)] text-[#F5F3EE]'
+      : 'i2-glass-strong text-[var(--i2-text)]';
 
   const selRtl = selection ? isRtlText(selection.text) : false;
 
@@ -199,8 +199,8 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
     <>
       {/* 选区工具条：仅在有选区时出现 */}
       {selection && (
-        <div style={barStyle} className={`flex items-center gap-0.5 rounded-full border p-1 shadow-[0_8px_28px_rgba(15,23,42,0.18)] backdrop-blur-md ${chrome}`} role="toolbar" aria-label="选区工具">
-          <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10">
+        <div style={barStyle} className={`flex items-center gap-0.5 rounded-full border p-1 shadow-[var(--i2-shadow-md)] backdrop-blur-md ${chrome}`} role="toolbar" aria-label="选区工具">
+          <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
             <Sparkles className="h-3.5 w-3.5" /> 解释
           </button>
           <button
@@ -209,12 +209,12 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
               setMode('ask');
               setDrawerOpen(true);
             }}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10"
+            className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10"
           >
             <MessageCircleQuestion className="h-3.5 w-3.5" /> 提问
           </button>
           <div className="relative">
-            <button type="button" onClick={() => setColorOpen((v) => !v)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10" aria-expanded={colorOpen}>
+            <button type="button" onClick={() => setColorOpen((v) => !v)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10" aria-expanded={colorOpen}>
               <Bookmark className="h-3.5 w-3.5" /> 高亮
             </button>
             {colorOpen && (
@@ -225,13 +225,13 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
               </div>
             )}
           </div>
-          <button type="button" onClick={() => setNoteOpen((v) => !v)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10" aria-expanded={noteOpen}>
+          <button type="button" onClick={() => setNoteOpen((v) => !v)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10" aria-expanded={noteOpen}>
             <NotebookPen className="h-3.5 w-3.5" /> 笔记
           </button>
-          <button type="button" onClick={() => void makeCard()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/10">
+          <button type="button" onClick={() => void makeCard()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
             <Layers className="h-3.5 w-3.5" /> 卡片
           </button>
-          <button type="button" onClick={onClose} aria-label="关闭工具条" className="rounded-full p-1.5 text-slate-400 transition hover:text-slate-600">
+          <button type="button" onClick={onClose} aria-label="关闭工具条" className="rounded-full p-1.5 text-[var(--i2-text-tertiary)] transition hover:text-[var(--i2-text-secondary)]">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -240,7 +240,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
       {/* 笔记输入：紧贴工具条上方的小卡片 */}
       {selection && noteOpen && (
         <div className={`fixed bottom-[calc(env(safe-area-inset-bottom)+140px)] left-1/2 z-[61] w-[min(92vw,420px)] -translate-x-1/2 rounded-2xl border p-3 shadow-xl backdrop-blur-md ${chrome}`}>
-          <p dir={selRtl ? 'rtl' : 'ltr'} className={`line-clamp-2 text-[12px] text-slate-500 dark:text-slate-400 ${selRtl ? ARABIC_TEXT_CLASS : ''}`}>
+          <p dir={selRtl ? 'rtl' : 'ltr'} className={`line-clamp-2 text-[12px] text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-tertiary)] ${selRtl ? ARABIC_TEXT_CLASS : ''}`}>
             「{selection.text}」
           </p>
           <textarea
@@ -248,13 +248,13 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
             onChange={(e) => setNote(e.target.value)}
             placeholder="写下你的笔记…"
             rows={3}
-            className="mt-2 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-sky-300 dark:border-white/10 dark:bg-white/5"
+            className="mt-2 w-full resize-none rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-2 text-[14px] outline-none focus:border-[var(--i2-brand)]/50 dark:border-[var(--i2-border)]"
           />
           <div className="mt-2 flex justify-end gap-2">
-            <button type="button" onClick={() => setNoteOpen(false)} className="rounded-full px-3 py-1.5 text-[13px] text-slate-500">
+            <button type="button" onClick={() => setNoteOpen(false)} className="rounded-full px-3 py-1.5 text-[13px] text-[var(--i2-text-tertiary)]">
               取消
             </button>
-            <button type="button" onClick={() => void saveNote()} className="rounded-full bg-sky-500 px-4 py-1.5 text-[13px] font-medium text-white">
+            <button type="button" onClick={() => void saveNote()} className="rounded-full bg-[var(--i2-brand)] px-4 py-1.5 text-[13px] font-medium text-[var(--i2-on-brand)]">
               保存笔记
             </button>
           </div>
@@ -264,15 +264,15 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
       {/* AI 侧边抽屉：按需出现，移动端为底部抽屉 */}
       {drawerOpen && (
         <div className="fixed inset-0 z-[70]" role="dialog" aria-label="AI 伴读">
-          <button type="button" aria-label="关闭" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
+          <button type="button" aria-label="关闭" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-[rgba(33,29,23,0.32)] backdrop-blur-[2px]" />
           <aside
             className={`absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl sm:left-auto sm:top-0 sm:h-full sm:max-h-none sm:w-[400px] sm:rounded-none sm:border-l sm:border-t-0 ${chrome}`}
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 text-[15px] font-semibold">
-                <HelpCircle className="h-4 w-4 text-sky-500" /> {mode === 'explain' ? '解释这段' : '向这本书提问'}
+                <HelpCircle className="h-4 w-4 text-[var(--i2-brand)]" /> {mode === 'explain' ? '解释这段' : '向这本书提问'}
               </h3>
-              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="关闭抽屉" className="rounded-full p-1.5 text-slate-400 hover:text-slate-600">
+              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="关闭抽屉" className="rounded-full p-1.5 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text-secondary)]">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -280,7 +280,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
             {selection && (
               <blockquote
                 dir={selRtl ? 'rtl' : 'ltr'}
-                className={`mb-3 line-clamp-4 rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-600 dark:bg-white/[0.04] dark:text-slate-300 ${selRtl ? ARABIC_TEXT_CLASS : ''}`}
+                className={`mb-3 line-clamp-4 rounded-xl bg-[var(--i2-surface-grouped)] p-3 text-[13px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)] ${selRtl ? ARABIC_TEXT_CLASS : ''}`}
               >
                 「{selection.text}」
               </blockquote>
@@ -293,25 +293,25 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
                   onChange={(e) => setQuestion(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && void runAsk()}
                   placeholder="针对这段或这本书提问…"
-                  className="flex-1 rounded-full border border-slate-200 bg-white px-4 py-2 text-[14px] outline-none focus:border-sky-300 dark:border-white/10 dark:bg-white/5"
+                  className="flex-1 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-4 py-2 text-[14px] outline-none focus:border-[var(--i2-brand)]/50 dark:border-[var(--i2-border)]"
                 />
-                <button type="button" onClick={() => void runAsk()} disabled={busy || !question.trim()} className="flex items-center gap-1 rounded-full bg-sky-500 px-4 py-2 text-[13px] font-medium text-white disabled:opacity-40">
+                <button type="button" onClick={() => void runAsk()} disabled={busy || !question.trim()} className="flex items-center gap-1 rounded-full bg-[var(--i2-brand)] px-4 py-2 text-[13px] font-medium text-[var(--i2-on-brand)] disabled:opacity-40">
                   <Send className="h-3.5 w-3.5" /> 问
                 </button>
               </div>
             )}
 
             {busy && (
-              <p className="flex items-center gap-2 py-6 text-[13px] text-slate-500">
+              <p className="flex items-center gap-2 py-6 text-[13px] text-[var(--i2-text-tertiary)]">
                 <Loader2 className="h-4 w-4 animate-spin" /> 正在查书中原文…
               </p>
             )}
-            {error && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">{error}</p>}
+            {error && <p className="rounded-xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-3 py-2 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
 
             {answer && !busy && (
               <div>
                 {answer.noEvidence || !answer.grounded ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-[13px] leading-relaxed text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+                  <div className="rounded-xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-3 py-3 text-[13px] leading-relaxed text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">
                     {answer.answer || '书中未找到相关依据，无法基于原文回答。'}
                   </div>
                 ) : (
@@ -320,7 +320,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
                       {answer.answer}
                     </p>
                     {onSpeak && (
-                      <button type="button" onClick={() => onSpeak(answer.answer)} className="mt-2 flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 text-[12px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-200">
+                      <button type="button" onClick={() => onSpeak(answer.answer)} className="mt-2 flex items-center gap-1 rounded-full bg-[var(--i2-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]">
                         <Volume2 className="h-3.5 w-3.5" /> 朗读
                       </button>
                     )}
@@ -328,7 +328,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
                 )}
                 {answer.citations.length > 0 && (
                   <div className="mt-4">
-                    <h4 className="mb-2 text-[12px] font-medium text-slate-500 dark:text-slate-400">依据原文</h4>
+                    <h4 className="mb-2 text-[12px] font-medium text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-tertiary)]">依据原文</h4>
                     <div className="space-y-2">
                       {answer.citations.map((c, i) => (
                         <CitationCard key={`${c.chunkId ?? c.docId}-${i}`} citation={c} />
@@ -343,7 +343,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
       )}
 
       {toast && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+24px)] left-1/2 z-[80] -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-2 text-[13px] text-white shadow-lg dark:bg-white/90 dark:text-slate-900" role="status">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+24px)] left-1/2 z-[80] -translate-x-1/2 rounded-full bg-[var(--i2-text)] px-4 py-2 text-[13px] text-[var(--i2-bg)] shadow-lg" role="status">
           {toast}
         </div>
       )}

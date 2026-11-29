@@ -142,7 +142,7 @@ export const CleanReadingProse: React.FC<CleanReadingProseProps> = ({
           return (
             <h4
               key={idx}
-              className={`${idx === 0 ? 'mt-0' : compact ? 'pt-1.5' : 'pt-2.5'} text-[12px] font-semibold tracking-[0.06em]`}
+              className={`${idx === 0 ? 'mt-0' : compact ? 'pt-1.5' : 'pt-2.5'} qh-serif text-[12.5px] font-semibold tracking-[0.04em]`}
               style={accentColor ? { color: accentColor } : undefined}
             >
               {block.text}

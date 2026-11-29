@@ -56,7 +56,7 @@ function SkillBar({ label, value }: { label: string; value?: number }) {
     <div className="flex items-center gap-3">
       <span className="w-10 shrink-0 text-xs text-[color:var(--color-one-text-muted)]">{label}</span>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-        <div className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all" style={{ width: `${pct}%` }} />
+        <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${pct}%` }} />
       </div>
       <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[color:var(--color-one-text-dim)]">{value === undefined ? '—' : pct}</span>
     </div>
@@ -143,7 +143,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
         </div>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
           {zh ? '学习首页' : 'Learning Home'}
         </h2>
         {profile?.internalLevel && (
@@ -157,13 +157,13 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
         )}
       </header>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {/* 无档案：引导入学测试 */}
       {!profile && (
-        <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 text-center sm:p-8">
-          <GraduationCap className="mx-auto h-8 w-8 text-sky-600 dark:text-cyan-300" />
-          <h3 className="mt-3 text-base font-semibold text-[color:var(--color-one-text)]">
+        <section className="i2-card p-6 text-center sm:p-8">
+          <GraduationCap className="mx-auto h-8 w-8 text-[var(--i2-brand)]" />
+          <h3 className="qh-serif mt-3 text-base font-semibold text-[color:var(--color-one-text)]">
             {zh ? '先做一次入学测试' : 'Start with a placement test'}
           </h3>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -174,7 +174,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
           <button
             type="button"
             onClick={() => go('placement')}
-            className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-sky-600 px-5 text-sm font-semibold text-white transition hover:bg-sky-500 cursor-pointer"
+            className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
           >
             {zh ? '开始入学测试' : 'Start placement test'}
             <ArrowRight className="h-4 w-4" />
@@ -186,7 +186,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
         <>
           {/* 今日目标 + 待复习 */}
           <section className="grid gap-3 sm:grid-cols-2" aria-label={zh ? '今日目标' : 'Today'}>
-            <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5">
+            <div className="i2-card p-5">
               <p className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
                 <Target className="h-3.5 w-3.5" />
                 {zh ? '今日目标' : "Today's goal"}
@@ -200,13 +200,13 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
               <button
                 type="button"
                 onClick={() => go('path')}
-                className="mt-3 inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-sky-600 hover:underline dark:text-cyan-300 cursor-pointer"
+                className="mt-3 inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
               >
                 {zh ? '看学习路线' : 'View learning path'}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
-            <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5">
+            <div className="i2-card p-5">
               <p className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
                 <Layers className="h-3.5 w-3.5" />
                 {zh ? '待复习词汇' : 'Words due'}
@@ -218,7 +218,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
               <button
                 type="button"
                 onClick={() => go('vocabulary')}
-                className="mt-2 inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-sky-600 hover:underline dark:text-cyan-300 cursor-pointer"
+                className="mt-2 inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
               >
                 {zh ? '开始复习' : 'Start review'}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -227,16 +227,16 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
           </section>
 
           {/* 学习进度：七项技能 */}
-          <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '学习进度' : 'Progress'}>
+          <section className="i2-card p-5" aria-label={zh ? '学习进度' : 'Progress'}>
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-                <CalendarCheck className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+              <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+                <CalendarCheck className="h-4 w-4 text-[var(--i2-brand)]" />
                 {zh ? '学习进度' : 'Progress'}
               </h3>
               <button
                 type="button"
                 onClick={() => go('archive')}
-                className="inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-sky-600 hover:underline dark:text-cyan-300 cursor-pointer"
+                className="inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
               >
                 {zh ? '学习档案' : 'Archive'}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -263,9 +263,9 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
           </section>
 
           {/* ONE AI 教师建议 */}
-          <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '教师建议' : 'Teacher advice'}>
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-              <Sparkles className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+          <section className="i2-card p-5" aria-label={zh ? '教师建议' : 'Teacher advice'}>
+            <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+              <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
               {zh ? 'ONE AI 教师建议' : 'ONE AI teacher advice'}
             </h3>
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -296,9 +296,9 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
                   key={item.view}
                   type="button"
                   onClick={() => go(item.view)}
-                  className="flex min-h-[64px] items-center gap-2.5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 text-left text-sm font-medium text-[color:var(--color-one-text)] transition hover:border-sky-400/50 cursor-pointer"
+                  className="flex min-h-[64px] items-center gap-2.5 i2-card px-4 text-left text-sm font-medium text-[color:var(--color-one-text)] transition hover:border-[var(--i2-brand)] cursor-pointer"
                 >
-                  <Icon className="h-4 w-4 shrink-0 text-sky-600 dark:text-cyan-300" />
+                  <Icon className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
                   <span>{zh ? item.zh : item.en}</span>
                 </button>
               );

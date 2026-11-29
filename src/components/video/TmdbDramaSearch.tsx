@@ -113,9 +113,9 @@ const TMDB_LOGO_URL =
   'https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg';
 
 export const TmdbAttribution: React.FC<{ isZh: boolean }> = ({ isZh }) => (
-  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 i2-glass rounded-2xl px-4 py-3">
     <img src={TMDB_LOGO_URL} alt="TMDB" className="h-4 w-auto shrink-0" loading="lazy" />
-    <p className="text-[11px] leading-relaxed text-[var(--color-one-text-muted)]">
+    <p className="text-[11px] leading-relaxed text-[var(--i2-text-secondary)]">
       This product uses the TMDB API but is not endorsed or certified by TMDB.
       {isZh
         ? ' 本站搜剧数据由 TMDB 提供，未获 TMDB 背书或认证；播放平台信息由 JustWatch 提供，剧集补充信息由 TVmaze 提供；经典老片来自 Internet Archive 公版/CC 馆藏，站内播放均使用各平台官方嵌入播放器。'
@@ -462,7 +462,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
       {/* Search */}
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -470,7 +470,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
               if (e.key === 'Enter') void handleSearch();
             }}
             placeholder={isZh ? '搜电视剧、电影片名，如：繁花、流浪地球…' : 'Search TV shows & movies…'}
-            className="h-10 w-full rounded-full border border-slate-200 bg-white pl-10 pr-9 text-base sm:text-sm text-slate-900 outline-none focus:border-sky-500 dark:border-white/15 dark:bg-white/5 dark:text-white"
+            className="i2-input h-10 w-full rounded-full pl-10 pr-9 text-base sm:text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
           />
           {query && (
             <button
@@ -479,7 +479,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                 setResults([]);
                 setSearched(false);
               }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text-secondary)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -488,7 +488,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         <button
           onClick={() => void handleSearch()}
           disabled={searching}
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-sky-600 px-5 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50 dark:bg-white dark:text-slate-900"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--i2-brand)] px-5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-50"
         >
           {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
           <span>{isZh ? '搜剧' : 'Search'}</span>
@@ -499,7 +499,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
             className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition ${
               showFavorites
                 ? 'bg-rose-500 text-white hover:bg-rose-400'
-                : 'border border-slate-200 bg-white text-slate-700 hover:border-rose-300 hover:text-rose-600 dark:border-white/15 dark:bg-white/5 dark:text-white'
+                : 'i2-glass text-[var(--i2-text)] hover:text-[var(--i2-danger)]'
             }`}
           >
             <Heart className={`h-3.5 w-3.5 ${showFavorites ? 'fill-current' : ''}`} />
@@ -522,7 +522,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
             {favorites.map((fav) => (
               <div
                 key={fav.id}
-                className="group relative flex flex-col overflow-hidden rounded-[20px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-left shadow-[var(--shadow-one-sm)]"
+                className="i2-card group relative flex flex-col overflow-hidden rounded-[20px] text-left"
               >
                 <button
                   type="button"
@@ -542,11 +542,11 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                   }
                   className="flex cursor-pointer flex-col text-left"
                 >
-                  <div className="relative aspect-[2/3] overflow-hidden bg-slate-900">
+                  <div className="relative aspect-[2/3] overflow-hidden bg-[var(--i2-surface-sunken)]">
                     {fav.posterUrl ? (
                       <img src={fav.posterUrl} alt={fav.title} loading="lazy" className="h-full w-full object-cover" />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-slate-500">
+                      <div className="flex h-full w-full items-center justify-center text-[var(--i2-text-tertiary)]">
                         {fav.mediaType === 'tv' ? <Tv className="h-8 w-8" /> : <Clapperboard className="h-8 w-8" />}
                       </div>
                     )}
@@ -558,8 +558,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                     )}
                   </div>
                   <div className="space-y-0.5 p-3">
-                    <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-white">{fav.title}</h3>
-                    <p className="text-[11px] text-[var(--color-one-text-muted)]">{fav.year || '—'}</p>
+                    <h3 className="line-clamp-1 text-sm font-semibold text-[var(--i2-text)]">{fav.title}</h3>
+                    <p className="text-[11px] text-[var(--i2-text-secondary)]">{fav.year || '—'}</p>
                   </div>
                 </button>
                 <button
@@ -574,7 +574,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
             ))}
           </div>
         ) : (
-          <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-14 text-center text-sm text-[var(--color-one-text-muted)]">
+          <div className="rounded-[24px] border border-dashed border-[var(--i2-border-strong)] bg-[var(--i2-surface)] py-14 text-center text-sm text-[var(--i2-text-secondary)]">
             {isZh ? '还没有收藏。搜到喜欢的片子，点详情右上角的爱心收藏。' : 'No favorites yet. Tap the heart in a title detail to save it.'}
           </div>
         ))}
@@ -587,9 +587,9 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
               key={`${item.mediaType}-${item.id}`}
               type="button"
               onClick={() => void openDetail(item)}
-              className="group flex cursor-pointer flex-col overflow-hidden rounded-[20px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-left shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)]"
+              className="i2-card group flex cursor-pointer flex-col overflow-hidden rounded-[20px] text-left transition hover:border-[var(--i2-border-strong)]"
             >
-              <div className="relative aspect-[2/3] overflow-hidden bg-slate-900">
+              <div className="relative aspect-[2/3] overflow-hidden bg-[var(--i2-surface-sunken)]">
                 {item.posterUrl ? (
                   <img
                     src={item.posterUrl}
@@ -598,7 +598,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-slate-500">
+                  <div className="flex h-full w-full items-center justify-center text-[var(--i2-text-tertiary)]">
                     {item.mediaType === 'tv' ? <Tv className="h-8 w-8" /> : <Clapperboard className="h-8 w-8" />}
                   </div>
                 )}
@@ -613,8 +613,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                 )}
               </div>
               <div className="space-y-0.5 p-3">
-                <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-white">{item.title}</h3>
-                <p className="text-[11px] text-[var(--color-one-text-muted)]">
+                <h3 className="line-clamp-1 text-sm font-semibold text-[var(--i2-text)]">{item.title}</h3>
+                <p className="text-[11px] text-[var(--i2-text-secondary)]">
                   {item.year || '—'}
                   {item.originalTitle && item.originalTitle !== item.title ? ` · ${item.originalTitle}` : ''}
                 </p>
@@ -626,7 +626,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         !showFavorites &&
         searched &&
         !searching && (
-          <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-sm text-[var(--color-one-text-muted)]">
+          <div className="rounded-[24px] border border-dashed border-[var(--i2-border-strong)] bg-[var(--i2-surface)] py-16 text-center text-sm text-[var(--i2-text-secondary)]">
             {isZh ? '没搜到这部作品，换个片名试试。' : 'No titles matched. Try another name.'}
           </div>
         )
@@ -637,15 +637,15 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
         <div className="space-y-8">
           <div>
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              <h2 className="qh-serif text-base font-semibold text-[var(--i2-text)]">
                 {isZh ? '每日推荐' : 'Daily Picks'}
               </h2>
               {dailyDate && (
-                <span className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-one-text-muted)]">
+                <span className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--i2-text-secondary)]">
                   {dailyDate}
                 </span>
               )}
-              {dailyLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+              {dailyLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--i2-text-tertiary)]" />}
             </div>
             {daily.length > 0 ? (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
@@ -654,9 +654,9 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                     key={`daily-${item.mediaType}-${item.id}`}
                     type="button"
                     onClick={() => void openDetail(item)}
-                    className="group flex cursor-pointer flex-col overflow-hidden rounded-[20px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-left shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)]"
+                    className="i2-card group flex cursor-pointer flex-col overflow-hidden rounded-[20px] text-left transition hover:border-[var(--i2-border-strong)]"
                   >
-                    <div className="relative aspect-[2/3] overflow-hidden bg-slate-900">
+                    <div className="relative aspect-[2/3] overflow-hidden bg-[var(--i2-surface-sunken)]">
                       {item.posterUrl ? (
                         <img
                           src={item.posterUrl}
@@ -665,7 +665,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center text-slate-500">
+                        <div className="flex h-full w-full items-center justify-center text-[var(--i2-text-tertiary)]">
                           {item.mediaType === 'tv' ? <Tv className="h-8 w-8" /> : <Clapperboard className="h-8 w-8" />}
                         </div>
                       )}
@@ -686,8 +686,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                       )}
                     </div>
                     <div className="space-y-0.5 p-3">
-                      <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-white">{item.title}</h3>
-                      <p className="text-[11px] text-[var(--color-one-text-muted)]">
+                      <h3 className="line-clamp-1 text-sm font-semibold text-[var(--i2-text)]">{item.title}</h3>
+                      <p className="text-[11px] text-[var(--i2-text-secondary)]">
                         {item.year || '—'}
                         {item.originalTitle && item.originalTitle !== item.title ? ` · ${item.originalTitle}` : ''}
                       </p>
@@ -697,7 +697,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
               </div>
             ) : (
               !dailyLoading && (
-                <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-10 text-center text-sm text-[var(--color-one-text-muted)]">
+                <div className="rounded-[24px] border border-dashed border-[var(--i2-border-strong)] bg-[var(--i2-surface)] py-10 text-center text-sm text-[var(--i2-text-secondary)]">
                   {isZh
                     ? '输入片名搜剧：出海报、简介和选集，站内能播的直接播。'
                     : 'Search a title to see posters, synopsis and episodes.'}
@@ -710,10 +710,10 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
           {classics.length > 0 && (
             <div>
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                <h2 className="qh-serif text-base font-semibold text-[var(--i2-text)]">
                   {isZh ? '经典老片' : 'Classic Films'}
                 </h2>
-                <span className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-one-text-muted)]">
+                <span className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--i2-text-secondary)]">
                   Internet Archive · {isZh ? '公版/CC · 站内直接播' : 'Public domain / CC'}
                 </span>
               </div>
@@ -723,9 +723,9 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                     key={vid.id}
                     type="button"
                     onClick={() => onPlayVideo(vid)}
-                    className="group flex cursor-pointer flex-col overflow-hidden rounded-[20px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-left shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)]"
+                    className="i2-card group flex cursor-pointer flex-col overflow-hidden rounded-[20px] text-left transition hover:border-[var(--i2-border-strong)]"
                   >
-                    <div className="relative aspect-[4/3] overflow-hidden bg-slate-900">
+                    <div className="relative aspect-[4/3] overflow-hidden bg-[var(--i2-surface-sunken)]">
                       <img
                         src={vid.thumbnailUrl}
                         alt={vid.title}
@@ -745,8 +745,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                       )}
                     </div>
                     <div className="space-y-0.5 p-3">
-                      <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-white">{vid.title}</h3>
-                      <p className="text-[11px] text-[var(--color-one-text-muted)]">
+                      <h3 className="line-clamp-1 text-sm font-semibold text-[var(--i2-text)]">{vid.title}</h3>
+                      <p className="text-[11px] text-[var(--i2-text-secondary)]">
                         {(vid as any).archiveYear || ''}
                         {(vid as any).archiveLicense ? ` · ${(vid as any).archiveLicense}` : ''}
                       </p>
@@ -763,10 +763,10 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
       {/* Detail modal */}
       {(detail || detailLoading) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-3 sm:p-4 backdrop-blur-md">
-          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[24px] border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(24,20,15,0.6)] p-3 sm:p-4 backdrop-blur-md">
+          <div className="i2-card-elevated max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[24px] shadow-2xl">
             {detailLoading || !detail ? (
-              <div className="flex items-center justify-center gap-2 py-24 text-sm text-[var(--color-one-text-muted)]">
+              <div className="flex items-center justify-center gap-2 py-24 text-sm text-[var(--i2-text-secondary)]">
                 <Loader2 className="h-5 w-5 animate-spin" />
                 {isZh ? '正在加载详情…' : 'Loading details…'}
               </div>
@@ -776,7 +776,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                   {detail.backdropUrl ? (
                     <img src={detail.backdropUrl} alt={detail.title} className="aspect-video w-full object-cover" />
                   ) : (
-                    <div className="aspect-video w-full bg-slate-900" />
+                    <div className="aspect-video w-full bg-[var(--i2-surface-sunken)]" />
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
                   {favEnabled && (
@@ -813,7 +813,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                       />
                     )}
                     <div className="min-w-0 text-white">
-                      <h2 className="text-xl font-semibold leading-tight drop-shadow">{detail.title}</h2>
+                      <h2 className="qh-serif text-xl font-semibold leading-tight drop-shadow">{detail.title}</h2>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/85">
                         <span>{detail.mediaType === 'tv' ? (isZh ? '剧集' : 'TV Series') : isZh ? '电影' : 'Movie'}</span>
                         {detail.year && <span>· {detail.year}</span>}
@@ -853,29 +853,29 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                   )}
 
                   {detail.overview && (
-                    <p className="text-sm leading-relaxed text-[var(--color-one-text-muted)]">{detail.overview}</p>
+                    <p className="text-sm leading-relaxed text-[var(--i2-text-secondary)]">{detail.overview}</p>
                   )}
 
                   {detail.cast.length > 0 && (
                     <div>
-                      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-one-text-dim)]">
+                      <h3 className="mb-2 qh-label">
                         {isZh ? '演员' : 'Cast'}
                       </h3>
                       <div className="flex flex-wrap gap-2">
                         {detail.cast.map((c, i) => (
                           <span
                             key={`${c.name}-${i}`}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] py-1 pl-1 pr-2.5 text-xs text-[var(--color-one-text)]"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] py-1 pl-1 pr-2.5 text-xs text-[var(--i2-text)]"
                           >
                             {c.profileUrl ? (
                               <img src={c.profileUrl} alt={c.name} className="h-5 w-5 rounded-full object-cover" loading="lazy" />
                             ) : (
-                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-300 text-[10px] font-semibold text-slate-700 dark:bg-white/15 dark:text-white">
+                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--i2-fill)] text-[10px] font-semibold text-[var(--i2-text-secondary)]">
                                 {c.name.slice(0, 1)}
                               </span>
                             )}
                             {c.name}
-                            {c.character ? <span className="text-[var(--color-one-text-dim)]">· {c.character}</span> : null}
+                            {c.character ? <span className="text-[var(--i2-text-tertiary)]">· {c.character}</span> : null}
                           </span>
                         ))}
                       </div>
@@ -884,7 +884,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
                   {detail.mediaType === 'tv' && detail.seasons.length > 0 && (
                     <div>
-                      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-one-text-dim)]">
+                      <h3 className="mb-2 qh-label">
                         {isZh ? '选集' : 'Episodes'}
                       </h3>
                       <div className="mb-3 flex flex-wrap gap-1.5">
@@ -894,8 +894,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                             onClick={() => setSeason(s.seasonNumber)}
                             className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
                               season === s.seasonNumber
-                                ? 'bg-sky-600 text-white dark:bg-sky-500'
-                                : 'border border-slate-200 bg-white text-slate-600 hover:border-sky-300 dark:border-white/10 dark:bg-white/5 dark:text-slate-300'
+                                ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                                : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-brand)]'
                             }`}
                           >
                             {isZh ? `第${s.seasonNumber}季` : `Season ${s.seasonNumber}`}
@@ -904,7 +904,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                         ))}
                       </div>
                       {episodesLoading ? (
-                        <div className="flex items-center gap-2 py-4 text-xs text-[var(--color-one-text-muted)]">
+                        <div className="flex items-center gap-2 py-4 text-xs text-[var(--i2-text-secondary)]">
                           <Loader2 className="h-4 w-4 animate-spin" />
                           {isZh ? '正在加载剧集…' : 'Loading episodes…'}
                         </div>
@@ -914,21 +914,21 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                             <button
                               key={ep.episodeNumber}
                               onClick={() => playEpisode(ep)}
-                              className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-2.5 text-left transition hover:border-sky-400/50"
+                              className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2.5 text-left transition hover:border-[var(--i2-brand)]"
                             >
                               {ep.stillUrl ? (
                                 <img src={ep.stillUrl} alt={ep.name} className="h-12 w-20 shrink-0 rounded-lg object-cover" loading="lazy" />
                               ) : (
-                                <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-slate-200 text-slate-500 dark:bg-white/10">
+                                <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-[var(--i2-surface-sunken)] text-[var(--i2-text-tertiary)]">
                                   <Play className="h-4 w-4" />
                                 </span>
                               )}
                               <span className="min-w-0">
-                                <span className="block truncate text-xs font-semibold text-[var(--color-one-text)]">
+                                <span className="block truncate text-xs font-semibold text-[var(--i2-text)]">
                                   {isZh ? `第${ep.episodeNumber}集` : `Episode ${ep.episodeNumber}`}
                                   {ep.name ? ` · ${ep.name}` : ''}
                                 </span>
-                                <span className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--color-one-text-muted)]">
+                                <span className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--i2-text-secondary)]">
                                   {ep.airDate && (
                                     <>
                                       <CalendarDays className="h-3 w-3" /> {ep.airDate}
@@ -937,7 +937,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                                   {ep.runtime ? <span>· {ep.runtime} {isZh ? '分钟' : 'min'}</span> : null}
                                 </span>
                                 {ep.overview && (
-                                  <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--color-one-text-muted)]">{ep.overview}</span>
+                                  <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--i2-text-secondary)]">{ep.overview}</span>
                                 )}
                               </span>
                             </button>
@@ -949,12 +949,12 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
                   {/* Playable sources / watch providers */}
                   <div>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-one-text-dim)]">
+                    <h3 className="mb-2 qh-label">
                       {isZh ? '站内播放' : 'Watch In-App'}
                       {playableLabel && detail.mediaType === 'tv' ? ` · ${playableLabel}` : ''}
                     </h3>
                     {playableLoading ? (
-                      <div className="flex items-center gap-2 py-3 text-xs text-[var(--color-one-text-muted)]">
+                      <div className="flex items-center gap-2 py-3 text-xs text-[var(--i2-text-secondary)]">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         {isZh ? '正在找站内可播的正版源…' : 'Looking for playable sources…'}
                       </div>
@@ -964,7 +964,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                           <button
                             key={vid.id}
                             onClick={() => onPlayVideo(vid)}
-                            className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-2.5 text-left transition hover:border-sky-400/50"
+                            className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2.5 text-left transition hover:border-[var(--i2-brand)]"
                           >
                             <span className="relative shrink-0">
                               <img
@@ -981,8 +981,8 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                               </span>
                             </span>
                             <span className="min-w-0">
-                              <span className="block truncate text-xs font-semibold text-[var(--color-one-text)]">{vid.title}</span>
-                              <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-one-text-muted)]">
+                              <span className="block truncate text-xs font-semibold text-[var(--i2-text)]">{vid.title}</span>
+                              <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--i2-text-secondary)]">
                                 <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                                   {vid.sourceLabel || vid.source || vid.providerName || ''}
                                 </span>
@@ -993,7 +993,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                         ))}
                       </div>
                     ) : playableChecked ? (
-                      <p className="text-xs text-[var(--color-one-text-muted)]">
+                      <p className="text-xs text-[var(--i2-text-secondary)]">
                         {detail.mediaType === 'tv' && !playableLabel
                           ? isZh
                             ? '点上面任意一集，找站内可播的正版源。'
@@ -1003,7 +1003,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                             : 'No trusted in-app source for this title yet (official Bilibili/YouTube or public-domain archive only). See "Where to Watch" below.'}
                       </p>
                     ) : (
-                      <p className="text-xs text-[var(--color-one-text-muted)]">
+                      <p className="text-xs text-[var(--i2-text-secondary)]">
                         {isZh ? '点任意一集，找站内可播的正版源。' : 'Pick an episode to find playable sources.'}
                       </p>
                     )}
@@ -1011,7 +1011,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
 
                   {providerGroups.length > 0 && (
                     <div>
-                      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-one-text-dim)]">
+                      <h3 className="mb-2 qh-label">
                         {isZh ? '在哪里看' : 'Where to Watch'}
                         {detail.watchProviders?.region
                           ? ` · ${isZh ? WATCH_REGION_LABELS[detail.watchProviders.region] || detail.watchProviders.region : detail.watchProviders.region}`
@@ -1020,11 +1020,11 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                       <div className="space-y-2">
                         {providerGroups.map((g) => (
                           <div key={g.key} className="flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-medium text-[var(--color-one-text-dim)]">{isZh ? g.zh : g.en}</span>
+                            <span className="text-[11px] font-medium text-[var(--i2-text-tertiary)]">{isZh ? g.zh : g.en}</span>
                             {g.items.map((p) => (
                               <span
                                 key={p.name}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] py-1 pl-1 pr-2.5 text-xs text-[var(--color-one-text)]"
+                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] py-1 pl-1 pr-2.5 text-xs text-[var(--i2-text)]"
                               >
                                 {p.logoUrl && <img src={p.logoUrl} alt={p.name} className="h-5 w-5 rounded-full object-cover" loading="lazy" />}
                                 {p.name}
@@ -1037,7 +1037,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({ lang, region, 
                             href={detail.watchProviders.link}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-brand)] hover:underline"
                           >
                             <ExternalLink className="h-3 w-3" />
                             {isZh ? '查看全部正版观看方式（TMDB）' : 'All official ways to watch (TMDB)'}

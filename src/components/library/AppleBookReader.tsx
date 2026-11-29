@@ -104,7 +104,7 @@ const DEFAULT_PREFS: AppleReaderPrefs = {
   maxWidth: 740,
   textAlign: 'justify',
   customTextColor: null,
-  customBgColor: '#F4F8FC',
+  customBgColor: '#FCF9F2',
   layout: 'spread',
   readingDirection: 'auto',
   focusRuler: false,
@@ -146,16 +146,16 @@ const THEME_TOKENS: Record<
 > = {
   glass: {
     label: '冰晶玻璃',
-    bg: '#040915',
-    pageBg: 'rgba(11, 21, 39, 0.78)',
-    chromeBg: 'rgba(7, 17, 34, 0.74)',
-    popoverBg: 'rgba(8, 19, 38, 0.86)',
-    ink: '#EAF4FF',
-    muted: '#90ACC9',
-    border: 'rgba(125, 211, 252, 0.22)',
-    accent: '#38BDF8',
-    swatch: '#0D1E38',
-    swatchRing: '#38BDF8',
+    bg: '#14110C',
+    pageBg: 'rgba(33, 29, 23, 0.82)',
+    chromeBg: 'rgba(20, 17, 12, 0.78)',
+    popoverBg: 'rgba(28, 24, 18, 0.9)',
+    ink: '#F5F3EE',
+    muted: '#B8AE97',
+    border: 'rgba(255, 255, 255, 0.14)',
+    accent: '#C6CCD5',
+    swatch: '#211D17',
+    swatchRing: '#C6CCD5',
     isDark: true,
     isGlass: true,
     paperTexture: PAPER_TEXTURE_DARK,
@@ -163,16 +163,16 @@ const THEME_TOKENS: Record<
   },
   original: {
     label: '原始白',
-    bg: '#EEF4FA',
-    pageBg: '#FFFFFF',
-    chromeBg: 'rgba(244, 250, 255, 0.78)',
-    popoverBg: 'rgba(248, 252, 255, 0.88)',
-    ink: '#0F172A',
-    muted: '#5B6B80',
-    border: 'rgba(14, 165, 233, 0.20)',
-    accent: '#0284C7',
-    swatch: '#FFFFFF',
-    swatchRing: '#CBD5E1',
+    bg: '#F3EDE0',
+    pageBg: '#FCF9F2',
+    chromeBg: 'rgba(251, 248, 241, 0.82)',
+    popoverBg: 'rgba(253, 251, 246, 0.92)',
+    ink: '#211D17',
+    muted: '#6E6552',
+    border: 'rgba(33, 29, 23, 0.12)',
+    accent: '#2B2B2E',
+    swatch: '#FCF9F2',
+    swatchRing: '#DDD3BC',
     isDark: false,
     paperTexture: PAPER_TEXTURE_LIGHT,
     paperBlend: 'multiply',
@@ -181,12 +181,12 @@ const THEME_TOKENS: Record<
     label: '典籍纸张',
     bg: '#EDE6D8',
     pageBg: '#FCF9F2',
-    chromeBg: 'rgba(248, 251, 255, 0.78)',
-    popoverBg: 'rgba(250, 252, 255, 0.88)',
-    ink: '#1B1713',
-    muted: '#6E6354',
-    border: 'rgba(148, 163, 184, 0.30)',
-    accent: '#0284C7',
+    chromeBg: 'rgba(251, 248, 241, 0.82)',
+    popoverBg: 'rgba(253, 251, 246, 0.92)',
+    ink: '#211D17',
+    muted: '#6E6552',
+    border: 'rgba(33, 29, 23, 0.12)',
+    accent: '#2B2B2E',
     swatch: '#FCF9F2',
     swatchRing: '#D4C7AF',
     isDark: false,
@@ -197,12 +197,12 @@ const THEME_TOKENS: Record<
     label: '纸韵暖',
     bg: '#E8DEC8',
     pageBg: '#F1E9D6',
-    chromeBg: 'rgba(245, 249, 253, 0.78)',
-    popoverBg: 'rgba(249, 251, 254, 0.88)',
+    chromeBg: 'rgba(248, 244, 234, 0.82)',
+    popoverBg: 'rgba(252, 249, 242, 0.92)',
     ink: '#2E261C',
     muted: '#6F6558',
-    border: 'rgba(148, 163, 184, 0.30)',
-    accent: '#0284C7',
+    border: 'rgba(46, 38, 28, 0.14)',
+    accent: '#2B2B2E',
     swatch: '#F1E9D6',
     swatchRing: '#C6B496',
     isDark: false,
@@ -211,48 +211,48 @@ const THEME_TOKENS: Record<
   },
   calm: {
     label: '沉静灰',
-    bg: '#161B26',
-    pageBg: '#1F2736',
-    chromeBg: 'rgba(15, 23, 38, 0.76)',
-    popoverBg: 'rgba(18, 28, 46, 0.86)',
-    ink: '#E8EFF8',
-    muted: '#94A6BE',
-    border: 'rgba(148, 184, 224, 0.20)',
-    accent: '#38BDF8',
-    swatch: '#273142',
-    swatchRing: '#64748B',
+    bg: '#1B1812',
+    pageBg: '#28241D',
+    chromeBg: 'rgba(27, 24, 18, 0.8)',
+    popoverBg: 'rgba(35, 31, 24, 0.9)',
+    ink: '#F0EBE0',
+    muted: '#A99E83',
+    border: 'rgba(255, 255, 255, 0.12)',
+    accent: '#C6CCD5',
+    swatch: '#332E24',
+    swatchRing: '#6E6552',
     isDark: true,
     paperTexture: PAPER_TEXTURE_DARK,
     paperBlend: 'screen',
   },
   midnight: {
     label: '深邃夜',
-    bg: '#020611',
-    pageBg: '#091120',
-    chromeBg: 'rgba(6, 13, 27, 0.78)',
-    popoverBg: 'rgba(9, 18, 34, 0.88)',
-    ink: '#E2EDF8',
-    muted: '#849BB5',
-    border: 'rgba(125, 211, 252, 0.18)',
-    accent: '#38BDF8',
-    swatch: '#091120',
-    swatchRing: '#334155',
+    bg: '#100E0A',
+    pageBg: '#1B1812',
+    chromeBg: 'rgba(16, 14, 10, 0.82)',
+    popoverBg: 'rgba(24, 21, 15, 0.92)',
+    ink: '#EDE8DC',
+    muted: '#9C9178',
+    border: 'rgba(255, 255, 255, 0.12)',
+    accent: '#C6CCD5',
+    swatch: '#1B1812',
+    swatchRing: '#4A4436',
     isDark: true,
     paperTexture: PAPER_TEXTURE_DARK,
     paperBlend: 'screen',
   },
   custom: {
     label: '自定义',
-    bg: '#EDF3F9',
-    pageBg: '#F4F8FC',
-    chromeBg: 'rgba(244, 250, 255, 0.78)',
-    popoverBg: 'rgba(248, 252, 255, 0.88)',
-    ink: '#0F172A',
-    muted: '#5B6B80',
-    border: 'rgba(14, 165, 233, 0.22)',
-    accent: '#0284C7',
-    swatch: '#DCEBF7',
-    swatchRing: '#7DD3FC',
+    bg: '#F3EDE0',
+    pageBg: '#FCF9F2',
+    chromeBg: 'rgba(251, 248, 241, 0.82)',
+    popoverBg: 'rgba(253, 251, 246, 0.92)',
+    ink: '#211D17',
+    muted: '#6E6552',
+    border: 'rgba(33, 29, 23, 0.12)',
+    accent: '#2B2B2E',
+    swatch: '#F1E9D6',
+    swatchRing: '#AAB1BC',
     isDark: false,
     paperTexture: PAPER_TEXTURE_LIGHT,
     paperBlend: 'multiply',
@@ -325,10 +325,10 @@ function isArabicAppleFont(font: AppleFontId): boolean {
 
 const HIGHLIGHT_SWATCHES: Array<{ id: HighlightColor; label: string; dot: string; lightBg: string; darkBg: string }> = [
   { id: 'yellow', label: '琥珀黄', dot: '#F7C948', lightBg: 'rgba(252, 224, 120, 0.48)', darkBg: 'rgba(234, 179, 8, 0.30)' },
-  { id: 'green', label: '青苔绿', dot: '#6FCF97', lightBg: 'rgba(134, 226, 168, 0.42)', darkBg: 'rgba(34, 197, 94, 0.28)' },
-  { id: 'blue', label: '晴空蓝', dot: '#60A5FA', lightBg: 'rgba(147, 197, 253, 0.45)', darkBg: 'rgba(59, 130, 246, 0.30)' },
-  { id: 'pink', label: '樱花粉', dot: '#F472B6', lightBg: 'rgba(249, 168, 212, 0.45)', darkBg: 'rgba(236, 72, 153, 0.30)' },
-  { id: 'purple', label: '暮霞紫', dot: '#C084FC', lightBg: 'rgba(216, 180, 254, 0.45)', darkBg: 'rgba(168, 85, 247, 0.30)' },
+  { id: 'green', label: '青苔绿', dot: '#7FA372', lightBg: 'rgba(163, 188, 140, 0.42)', darkBg: 'rgba(127, 163, 114, 0.3)' },
+  { id: 'blue', label: '晴空蓝', dot: '#7A9BB5', lightBg: 'rgba(167, 190, 205, 0.42)', darkBg: 'rgba(138,129,114, 0.30)' },
+  { id: 'pink', label: '樱花粉', dot: '#E39BB4', lightBg: 'rgba(240, 191, 210, 0.45)', darkBg: 'rgba(227, 155, 180, 0.3)' },
+  { id: 'purple', label: '暮霞紫', dot: '#A08BB5', lightBg: 'rgba(201, 184, 215, 0.42)', darkBg: 'rgba(160, 139, 181, 0.3)' },
 ];
 
 interface PaginatedPage {
@@ -2890,7 +2890,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           className="my-1 overflow-hidden rounded-xl border text-left font-sans"
           style={{
             borderColor: theme.border,
-            backgroundColor: theme.isDark ? 'rgba(2, 6, 23, 0.52)' : 'rgba(15, 23, 42, 0.04)',
+            backgroundColor: theme.isDark ? 'rgba(16, 14, 10, 0.55)' : 'rgba(33, 29, 23, 0.05)',
           }}
         >
           {langTag && (
@@ -3155,11 +3155,11 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             <div className="flex items-center gap-1.5">
               {pageTr?.loading ? (
                 <>
-                  <Loader2 className="h-3 w-3 animate-spin text-[#0284c7]" />
+                  <Loader2 className="h-3 w-3 animate-spin text-[var(--i2-brand)]" />
                   <span>{isZh ? `正在逐段精确翻译第 ${pageNumLabel} 页…` : `Translating page ${pageNumLabel}…`}</span>
                 </>
               ) : pageTr?.error ? (
-                <span className="text-rose-500">{pageTr.error}</span>
+                <span className="text-[var(--i2-danger)]">{pageTr.error}</span>
               ) : (
                 <span className="tabular-nums">
                   {isZh
@@ -3177,7 +3177,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   className="rounded px-1.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer whitespace-nowrap"
                   style={
                     precisionTargetLang === tl
-                      ? { backgroundColor: theme.accent, color: '#ffffff' }
+                      ? { backgroundColor: theme.accent, color: '#FFF8F0' }
                       : { color: theme.muted }
                   }
                 >
@@ -3320,14 +3320,14 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}` }}
               onClick={(e) => e.stopPropagation()}
             >
-              <CheckCircle2 className="mx-auto mb-2 h-7 w-7 text-sky-400" />
+              <CheckCircle2 className="mx-auto mb-2 h-7 w-7 text-[var(--i2-brand)]" />
               <div className="text-sm font-semibold">{isZh ? '全书已读完' : 'Finished Reading'}</div>
               <button
                 type="button"
                 onClick={() => {
                   handleCloseWithSummary();
                 }}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold text-[var(--i2-on-brand)] cursor-pointer"
                 style={{ backgroundColor: theme.accent }}
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -3360,7 +3360,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       style={{
         backgroundColor: theme.bg,
         backgroundImage: theme.isGlass
-          ? 'radial-gradient(ellipse 80% 55% at 20% 0%, rgba(56, 189, 248, 0.16), transparent 60%), radial-gradient(ellipse 70% 50% at 85% 100%, rgba(99, 102, 241, 0.14), transparent 60%)'
+          ? 'radial-gradient(ellipse 80% 55% at 20% 0%, rgba(198,204,213, 0.16), transparent 60%), radial-gradient(ellipse 70% 50% at 85% 100%, rgba(138,129,114, 0.14), transparent 60%)'
           : undefined,
         color: theme.ink,
       }}
@@ -3443,7 +3443,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 ? {
                     backgroundColor: theme.accent,
                     borderColor: theme.accent,
-                    color: '#ffffff',
+                    color: '#FFF8F0',
                   }
                 : {
                     backgroundColor: theme.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
@@ -3466,7 +3466,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 void handleExplainCurrentPage();
               }
             }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-3 text-xs font-semibold text-slate-950 shadow-sm shadow-sky-500/20 transition hover:brightness-110 cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--i2-brand)] px-3 text-xs font-semibold text-[var(--i2-on-brand)] shadow-sm transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
             title={isZh ? 'AI 分析本页大意与讲解思路' : 'AI explain current page'}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -3497,7 +3497,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             className="inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-medium transition-opacity hover:opacity-80 cursor-pointer"
             style={{
               backgroundColor: isSpeaking ? theme.accent : 'transparent',
-              color: isSpeaking ? '#041225' : theme.ink,
+              color: isSpeaking ? '#FFF8F0' : theme.ink,
             }}
             title={isSpeaking ? (isZh ? '停止朗读' : 'Stop listening') : isZh ? '真人语音朗读本页' : 'Read aloud'}
           >
@@ -3519,7 +3519,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             }}
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-opacity hover:opacity-75 cursor-pointer"
             style={{
-              backgroundColor: searchOpen ? (theme.isDark ? 'rgba(56,189,248,0.16)' : 'rgba(2,132,199,0.10)') : 'transparent',
+              backgroundColor: searchOpen ? (theme.isDark ? 'rgba(198,204,213,0.16)' : 'rgba(178,58,38,0.10)') : 'transparent',
               color: theme.ink,
             }}
             title={isZh ? '书内搜索' : 'Search in book'}
@@ -3535,7 +3535,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             }}
             className="inline-flex h-9 items-center justify-center rounded-xl px-2.5 text-sm font-serif font-semibold tracking-tight transition-opacity hover:opacity-75 cursor-pointer"
             style={{
-              backgroundColor: appearanceOpen ? (theme.isDark ? 'rgba(56,189,248,0.16)' : 'rgba(2,132,199,0.10)') : 'transparent',
+              backgroundColor: appearanceOpen ? (theme.isDark ? 'rgba(198,204,213,0.16)' : 'rgba(178,58,38,0.10)') : 'transparent',
               color: theme.ink,
             }}
             title={isZh ? '字体、主题与排版' : 'Themes & Settings'}
@@ -3547,10 +3547,10 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             type="button"
             onClick={() => void toggleBookmark()}
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-transform active:scale-95 cursor-pointer"
-            style={{ color: activeBookmark ? '#F43F5E' : theme.ink }}
+            style={{ color: activeBookmark ? theme.accent : theme.ink }}
             title={activeBookmark ? (isZh ? '取消本页书签' : 'Remove bookmark') : isZh ? '添加书签' : 'Bookmark page'}
           >
-            <Bookmark className="h-4 w-4" fill={activeBookmark ? '#F43F5E' : 'none'} />
+            <Bookmark className="h-4 w-4" fill={activeBookmark ? theme.accent : 'none'} />
           </button>
 
           <button
@@ -4126,8 +4126,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                       style={{
                         backgroundColor: active
                           ? theme.isDark
-                            ? 'rgba(56,189,248,0.16)'
-                            : 'rgba(2,132,199,0.10)'
+                            ? 'rgba(198,204,213,0.16)'
+                            : 'rgba(178,58,38,0.10)'
                           : 'transparent',
                         color: active ? theme.accent : theme.ink,
                         fontWeight: active ? 600 : 400,
@@ -4164,7 +4164,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                           className="min-w-0 flex-1 text-left cursor-pointer"
                         >
                           <div className="flex items-center gap-1.5 text-xs font-semibold">
-                            <Bookmark className="h-3 w-3 shrink-0 text-[#F43F5E]" fill="#F43F5E" />
+                            <Bookmark className="h-3 w-3 shrink-0 text-[var(--i2-brand)]" fill="currentColor" />
                             <span className="truncate">{bm.selectedText.replace(/^书签：/, '')}</span>
                           </div>
                           {bm.note && (
@@ -4282,8 +4282,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 borderTop: `1px solid ${theme.accent}55`,
                 borderBottom: `1px solid ${theme.accent}55`,
                 background: theme.isDark
-                  ? 'linear-gradient(180deg, rgba(56,189,248,0.08), rgba(56,189,248,0.03), rgba(56,189,248,0.08))'
-                  : 'linear-gradient(180deg, rgba(2,132,199,0.08), rgba(2,132,199,0.02), rgba(2,132,199,0.08))',
+                  ? 'linear-gradient(180deg, rgba(198,204,213,0.08), rgba(198,204,213,0.03), rgba(198,204,213,0.08))'
+                  : 'linear-gradient(180deg, rgba(178,58,38,0.08), rgba(178,58,38,0.02), rgba(178,58,38,0.08))',
               }}
             />
           )}
@@ -4432,7 +4432,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   onClick={() => {
                     handleCloseWithSummary();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full px-5 py-2 font-semibold text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full px-5 py-2 font-semibold text-[var(--i2-on-brand)] cursor-pointer"
                   style={{ backgroundColor: theme.accent }}
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -4599,7 +4599,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                                 setPageIndex(0);
                               }}
                               className="mt-4 inline-flex items-center gap-1 rounded-full px-4 py-2 text-xs font-medium cursor-pointer"
-                              style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
+                              style={{ backgroundColor: theme.accent, color: '#FFF8F0' }}
                             >
                               <span>{isZh ? '进入下一章' : 'Next Chapter'}</span>
                               <ChevronRight className="h-3.5 w-3.5" />
@@ -4611,7 +4611,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                                 handleCloseWithSummary();
                               }}
                               className="mt-4 inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold cursor-pointer"
-                              style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
+                              style={{ backgroundColor: theme.accent, color: '#FFF8F0' }}
                             >
                               <ChevronLeft className="h-4 w-4" />
                               <span>{isZh ? '返回书架' : 'Back to Library'}</span>
@@ -4748,7 +4748,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleExplainCurrentPage(undefined, selectedText)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-2.5 py-1.5 text-xs font-semibold text-slate-950 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-xl bg-[var(--i2-brand)] px-2.5 py-1.5 text-xs font-semibold text-[var(--i2-on-brand)] cursor-pointer"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>{isZh ? 'AI 精讲' : 'Deep Explain'}</span>
@@ -4789,7 +4789,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                       type="button"
                       onClick={() => void handleSaveHighlight(activeHighlightColor, noteDraft, aiAnswer || undefined)}
                       className="rounded-xl px-3.5 py-1.5 text-xs font-medium cursor-pointer"
-                      style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
+                      style={{ backgroundColor: theme.accent, color: '#FFF8F0' }}
                     >
                       {isZh ? '保存批注' : 'Save Note'}
                     </button>
@@ -4910,7 +4910,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   onClick={() => void handleAskCompanion()}
                   disabled={aiLoading || !companionQuestion.trim()}
                   className="shrink-0 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer transition hover:opacity-85 disabled:opacity-40"
-                  style={{ backgroundColor: theme.accent, color: '#041225' }}
+                  style={{ backgroundColor: theme.accent, color: '#FFF8F0' }}
                 >
                   {isZh ? '问伙伴' : 'Ask'}
                 </button>
@@ -4936,12 +4936,12 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-bold">{lookupEntry?.word || lookupWord}</span>
                     {lookupEntry?.cefrLevel && (
-                      <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-300">
+                      <span className="rounded-md bg-[var(--i2-brand-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--i2-brand)] dark:text-[#C6CCD5]">
                         {lookupEntry.cefrLevel}
                       </span>
                     )}
                     {lookupEntry?.partOfSpeech && (
-                      <span className="rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-700 dark:text-cyan-300">
+                      <span className="rounded-md bg-[rgba(176,122,46,0.12)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--i2-warning)] dark:text-[var(--i2-warning)]">
                         {lookupEntry.partOfSpeech}
                       </span>
                     )}
@@ -4989,11 +4989,11 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               <div className="mt-2.5 text-xs leading-relaxed">
                 {lookupLoading ? (
                   <div className="flex items-center gap-2 py-3" style={{ color: theme.muted }}>
-                    <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--i2-brand)]" />
                     <span>{isZh ? `AI 正在查询「${lookupWord}」…` : `Looking up "${lookupWord}"…`}</span>
                   </div>
                 ) : lookupError ? (
-                  <div className="text-rose-500">{lookupError}</div>
+                  <div className="text-[var(--i2-danger)]">{lookupError}</div>
                 ) : lookupEntry ? (
                   <div className="space-y-2">
                     {lookupEntry.lemma && lookupEntry.lemma !== lookupEntry.word && (
@@ -5003,7 +5003,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                       </div>
                     )}
                     <div>
-                      <span className="font-semibold text-sky-600 dark:text-sky-400">
+                      <span className="font-semibold text-[var(--i2-brand)] dark:text-[var(--i2-brand)]">
                         {isZh ? '释义：' : 'Meaning: '}
                       </span>
                       <span>{lookupEntry.meaning}</span>
@@ -5053,7 +5053,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleExplainCurrentPage(`请结合本页讲解词条「${lookupWord}」以及所在段落的含义。`)}
-                  className="inline-flex items-center gap-1 font-semibold text-sky-500 hover:underline dark:text-sky-400 cursor-pointer"
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--i2-brand)] hover:underline dark:text-[var(--i2-brand)] cursor-pointer"
                 >
                   <Sparkles className="h-3 w-3" />
                   <span>{isZh ? 'AI 精讲本页' : 'Explain page'}</span>
@@ -5096,9 +5096,9 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           {/* Subtle Frosted Toast */}
           {statusToast && (
             <div
-              className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-sky-300/25 px-4 py-1.5 text-xs font-medium text-sky-50 shadow-xl backdrop-blur-2xl"
+              className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-[var(--i2-brand)]/30 px-4 py-1.5 text-xs font-medium text-[var(--i2-text)] shadow-xl backdrop-blur-2xl"
               style={{
-                backgroundColor: 'rgba(8, 20, 40, 0.86)',
+                backgroundColor: 'rgba(28, 24, 18, 0.9)',
               }}
             >
               {statusToast}
@@ -5193,7 +5193,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     className="cursor-pointer rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap transition"
                     style={{
                       backgroundColor: pageAiTab === t.id ? theme.accent : 'transparent',
-                      color: pageAiTab === t.id ? '#041225' : theme.muted,
+                      color: pageAiTab === t.id ? '#FFF8F0' : theme.muted,
                     }}
                   >
                     {t.label}
@@ -5302,7 +5302,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
                 {/* Error Notice */}
                 {pageAiError && (
-                  <div className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-500">
+                  <div className="mb-3 rounded-xl border border-[var(--i2-danger)]/30 bg-[var(--i2-brand-soft)] p-3 text-[var(--i2-danger)]">
                     <div>{pageAiError}</div>
                   </div>
                 )}
@@ -5527,7 +5527,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     <button
                       type="submit"
                       disabled={pageAiLoading || !pageAiQuestion.trim()}
-                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 cursor-pointer hover:brightness-110 disabled:opacity-40"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--i2-brand)] text-[var(--i2-on-brand)] cursor-pointer hover:bg-[var(--i2-brand-hover)] disabled:opacity-40"
                     >
                       <Send className="h-3.5 w-3.5" />
                     </button>
@@ -5653,7 +5653,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 onClick={() => {
                   handleCloseWithSummary();
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-400 px-3 py-1 text-[11px] font-semibold text-slate-950 cursor-pointer shrink-0 hover:brightness-110"
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--i2-brand)] px-3 py-1 text-[11px] font-semibold text-[var(--i2-on-brand)] cursor-pointer shrink-0 hover:bg-[var(--i2-brand-hover)]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 <span>{isZh ? '读完返回' : 'Finish'}</span>

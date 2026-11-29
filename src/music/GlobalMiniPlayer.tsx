@@ -118,8 +118,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
       aria-label={lang === 'zh' ? '正在播放音乐' : 'Now Playing'}
     >
       <div
-        className="i2-glass-nav relative overflow-hidden rounded-2xl border border-sky-300/22 bg-[#071120]/76 text-slate-100 shadow-[0_14px_38px_rgba(2,8,20,0.58)] backdrop-blur-2xl"
-        style={{ WebkitBackdropFilter: 'blur(22px)' }}
+        className="i2-glass-nav relative overflow-hidden rounded-2xl border text-[var(--i2-text)]"
       >
         <div className="flex items-center gap-2.5 px-3 py-2">
           <button
@@ -128,7 +127,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
             className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer group"
             title={lang === 'zh' ? '返回音乐中心' : 'Open Music'}
           >
-            <div className="i2-cover relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-sky-300/25 bg-sky-950/60">
+            <div className="i2-cover relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)]">
               {currentTrack.coverUrl ? (
                 <img
                   src={currentTrack.coverUrl}
@@ -137,17 +136,17 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="flex h-full w-full items-center justify-center text-sky-300">
+                <div className="flex h-full w-full items-center justify-center bg-[var(--i2-play)] text-white">
                   <Disc3 className={`h-4 w-4 ${effectivePlaying ? 'animate-spin' : ''}`} />
                 </div>
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-semibold text-white group-hover:text-sky-200 transition-colors">
+              <div className="truncate text-xs font-semibold text-[var(--i2-text)] group-hover:text-[var(--i2-brand)] transition-colors">
                 {currentTrack.title}
               </div>
-              <div className="truncate text-[11px] text-sky-200/70">
-                {currentTrack.artist || (lang === 'zh' ? 'EARTH ONE 音乐' : 'EARTH ONE Music')}
+              <div className="truncate text-[11px] text-[var(--i2-text-secondary)]">
+                {currentTrack.artist || (lang === 'zh' ? 'ONE 独一 音乐' : 'ONE Music')}
               </div>
             </div>
           </button>
@@ -157,7 +156,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
               type="button"
               onClick={handleToggle}
               aria-label={effectivePlaying ? 'Pause' : 'Play'}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-300/30 bg-sky-400/20 text-sky-100 hover:bg-sky-400/30 transition-colors cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:bg-[var(--i2-fill)] transition-colors cursor-pointer"
             >
               {effectivePlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />}
             </button>
@@ -165,7 +164,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
               type="button"
               onClick={playNext}
               aria-label="Next track"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] transition-colors cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)] transition-colors cursor-pointer"
             >
               <SkipForward className="h-3.5 w-3.5" />
             </button>
@@ -173,16 +172,16 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
               type="button"
               onClick={stopPlayback}
               aria-label="Stop music"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] transition-colors cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
 
-        <div className="i2-progress h-[2px] w-full bg-white/10">
+        <div className="i2-progress h-[2px] w-full">
           <div
-            className="h-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-[width] duration-300"
+            className="h-full transition-[width] duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>

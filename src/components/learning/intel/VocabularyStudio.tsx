@@ -127,7 +127,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
   const renderCardBack = (c: VocabCard) => (
     <div className="mt-5 space-y-3 text-left">
       <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-        {c.pos && <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-medium text-sky-700 dark:text-sky-300">{c.pos}</span>}
+        {c.pos && <span className="rounded-full bg-[var(--i2-brand-soft)] px-2 py-0.5 font-medium text-[var(--i2-brand)]">{c.pos}</span>}
         {c.pronunciation && <span className="italic">{c.pronunciation}</span>}
         <span>{MASTERY_LABEL_ZH[c.masteryState] || c.masteryState}</span>
       </div>
@@ -137,7 +137,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
           {c.examples!.slice(0, 2).map((ex, i) => {
             const e = exampleText(ex);
             return (
-              <div key={i} className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-3">
+              <div key={i} className="rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3">
                 <p dir={tp.dir} lang={tp.lang} className={`${tp.className} text-[16px] text-[color:var(--color-one-text)]`} style={tp.style}>
                   {e.target}
                 </p>
@@ -182,7 +182,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
         </div>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
           {zh ? '词汇记忆' : 'Vocabulary'}
         </h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -192,12 +192,12 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
         </p>
       </header>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {/* 掌握状态统计 */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-5" aria-label={zh ? '掌握状态' : 'Mastery stats'}>
         {statItems.map((s) => (
-          <div key={s.label} className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+          <div key={s.label} className="i2-card p-4">
             <p className="text-xs text-[color:var(--color-one-text-dim)]">{s.label}</p>
             <p className="mt-1 text-2xl font-semibold tabular-nums text-[color:var(--color-one-text)]">{s.value ?? '—'}</p>
           </div>
@@ -211,17 +211,17 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
           {zh ? '正在加载今日卡片…' : 'Loading today’s cards…'}
         </div>
       ) : queue.length === 0 ? (
-        <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 text-center sm:p-8">
-          <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" />
-          <h3 className="mt-3 text-base font-semibold text-[color:var(--color-one-text)]">{zh ? '今天没有待复习的词' : 'Nothing due today'}</h3>
+        <section className="i2-card p-6 text-center sm:p-8">
+          <CheckCircle2 className="mx-auto h-8 w-8 text-[var(--i2-success)]" />
+          <h3 className="qh-serif mt-3 text-base font-semibold text-[color:var(--color-one-text)]">{zh ? '今天没有待复习的词' : 'Nothing due today'}</h3>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
             {zh ? '可以在下面收藏新词，明天会按记忆曲线排进复习。' : 'Save a new word below; it will be scheduled for review.'}
           </p>
         </section>
       ) : done ? (
-        <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 text-center sm:p-8">
-          <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" />
-          <h3 className="mt-3 text-base font-semibold text-[color:var(--color-one-text)]">{zh ? '本轮复习完成' : 'Review complete'}</h3>
+        <section className="i2-card p-6 text-center sm:p-8">
+          <CheckCircle2 className="mx-auto h-8 w-8 text-[var(--i2-success)]" />
+          <h3 className="qh-serif mt-3 text-base font-semibold text-[color:var(--color-one-text)]">{zh ? '本轮复习完成' : 'Review complete'}</h3>
           <p className="mt-2 text-sm text-[color:var(--color-one-text-muted)]">
             {zh ? `这一轮复习了 ${reviewed} 个词，下次复习时间已按你的自评排好。` : `You reviewed ${reviewed} words. Next reviews are scheduled.`}
           </p>
@@ -235,7 +235,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
           </button>
         </section>
       ) : card ? (
-        <section className="mx-auto max-w-xl rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]" aria-label={zh ? '复习卡片' : 'Flashcard'}>
+        <section className="mx-auto max-w-xl i2-card" aria-label={zh ? '复习卡片' : 'Flashcard'}>
           <div className="flex items-center justify-between border-b border-[var(--color-one-border)] px-5 py-3.5">
             <span className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text-muted)]">
               <Layers className="h-3.5 w-3.5" />
@@ -255,7 +255,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
                 type="button"
                 onClick={() => speakWord(card.word)}
                 aria-label={zh ? '听发音' : 'Listen'}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] transition hover:border-sky-400/60 hover:text-[color:var(--color-one-text)] cursor-pointer"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] transition hover:border-[var(--i2-brand)] hover:text-[color:var(--color-one-text)] cursor-pointer"
               >
                 <Volume2 className="h-4 w-4" />
               </button>
@@ -266,7 +266,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
               <button
                 type="button"
                 onClick={() => setFlipped(true)}
-                className="mt-7 rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-500 cursor-pointer"
+                className="mt-7 rounded-xl bg-[var(--i2-brand)] px-5 py-2.5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
               >
                 {zh ? '翻卡看意思' : 'Flip to reveal'}
               </button>
@@ -285,10 +285,10 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
                       onClick={() => void review(q.value)}
                       className={`min-h-11 rounded-xl border px-1 py-2 text-xs font-medium transition hover:opacity-90 disabled:opacity-60 cursor-pointer ${
                         q.value <= 1
-                          ? 'border-rose-300/60 bg-rose-500/10 text-rose-700 dark:border-rose-400/30 dark:text-rose-300'
+                          ? 'border-[var(--i2-danger)]/60 bg-[var(--i2-danger)]/10 text-[var(--i2-danger)]'
                           : q.value <= 3
-                            ? 'border-sky-300/60 bg-sky-500/10 text-sky-700 dark:border-sky-400/30 dark:text-sky-300'
-                            : 'border-teal-300/60 bg-teal-500/10 text-teal-700 dark:border-teal-400/30 dark:text-teal-300'
+                            ? 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
+                            : 'border-[var(--i2-success)]/60 bg-[var(--i2-success)]/10 text-[var(--i2-success)]'
                       }`}
                     >
                       <span className="block text-sm font-semibold tabular-nums">{q.value}</span>
@@ -309,9 +309,9 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
       ) : null}
 
       {/* 收藏新词 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '收藏新词' : 'Save a word'}>
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <Plus className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+      <section className="i2-card p-5" aria-label={zh ? '收藏新词' : 'Save a word'}>
+        <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <Plus className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '收藏新词' : 'Save a new word'}
         </h3>
         <p className="mt-1.5 text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -328,22 +328,22 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
             dir={tp.dir}
             lang={tp.lang}
             placeholder={zh ? '输入要收藏的词' : 'Word to save'}
-            className={`${tp.className} min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-sky-500`}
+            className={`${tp.className} min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]`}
             style={tp.style}
           />
           <button
             type="button"
             disabled={saving || !newWord.trim()}
             onClick={() => void saveWord()}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             {saving ? (zh ? '收藏中…' : 'Saving…') : zh ? '收藏' : 'Save'}
           </button>
         </div>
         {savedCard && (
-          <div className="mt-4 rounded-xl border border-emerald-400/40 bg-emerald-500/5 p-4">
-            <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+          <div className="mt-4 rounded-xl border border-[var(--i2-success)]/40 bg-[var(--i2-success)]/5 p-4">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--i2-success)]">
               <CheckCircle2 className="h-4 w-4" />
               {zh ? '已收藏，已排进复习' : 'Saved and scheduled'}
             </p>

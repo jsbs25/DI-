@@ -137,8 +137,8 @@ export default function App() {
     try {
       const saved = localStorage.getItem('earth-one-theme');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'dark';
-    } catch { return 'dark'; }
+      return 'light';
+    } catch { return 'light'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -147,7 +147,7 @@ export default function App() {
     const isPink = root.classList.contains('pink-theme');
     const bgColor = isPink
       ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#050b16' : '#e8f1fb';
+      : theme === 'dark' ? '#0C0B0F' : '#F7F8FA';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -219,7 +219,7 @@ export default function App() {
     root.classList.toggle('pink-theme', isWifePinkTheme);
     const bgColor = isWifePinkTheme
       ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#050b16' : '#e8f1fb';
+      : theme === 'dark' ? '#0C0B0F' : '#F7F8FA';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -1039,7 +1039,7 @@ export default function App() {
 
   return (
     <PlayerProvider>
-    <div className="min-h-[100dvh] w-full max-w-full bg-[var(--color-one-bg)] text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+    <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
 
       <DesktopSidebar
@@ -1172,6 +1172,7 @@ export default function App() {
             onQuickCall={handleQuickCall}
             onOpenConversation={handleOpenConversationFromHome}
             onOpenCallCenter={handleOpenCallCenterFromHome}
+            onSelectLang={setLang}
             immersive={immersive}
             onImmersiveChange={setImmersive}
             unreadCommCount={Math.max(
@@ -1183,7 +1184,7 @@ export default function App() {
         {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} />}
 
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
-        {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
+        {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
@@ -1230,7 +1231,7 @@ export default function App() {
         )}
         {hasOpenedLibrary && (
         <div className={currentTab === 'library' ? `block ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'library'}>
-          <div className="min-h-[100dvh] w-full max-w-full pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+          <div className="min-h-[100dvh] w-full max-w-full pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col text-[var(--color-one-text)]">
             <DigitalLibrary
               lang={lang}
               currentUser={currentUser}
@@ -1290,7 +1291,7 @@ export default function App() {
         )}
         {false && currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
-          <div className={`w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+          <div className={`w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <ArabicLearningHub
               lang={lang}
               onOpenLibrary={() => navigateToTab('library')}

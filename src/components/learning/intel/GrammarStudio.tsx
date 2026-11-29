@@ -129,12 +129,12 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
 
         <header className="border-b border-[var(--color-one-border)] pb-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">{selected.title}</h2>
+            <h2 className="qh-serif text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">{selected.title}</h2>
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                 selected.register === 'dialect'
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                  ? 'bg-[var(--i2-warning)]/15 text-[var(--i2-warning)]'
+                  : 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
               }`}
             >
               {registerLabel(selected.register, zh)}
@@ -151,17 +151,17 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
             </p>
           )}
           {selected.register === 'dialect' && (
-            <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+            <p className="mt-2 text-xs text-[var(--i2-warning)]">
               {zh ? '注意：这是方言用法，和现代标准阿拉伯语（MSA）不同，考试与正式场合请用标准语。' : 'Note: dialect usage — different from MSA. Use MSA in exams and formal settings.'}
             </p>
           )}
         </header>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+        {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
-        <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '讲解' : 'Explanation'}>
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-            <GraduationCap className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+        <section className="i2-card p-5" aria-label={zh ? '讲解' : 'Explanation'}>
+          <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+            <GraduationCap className="h-4 w-4 text-[var(--i2-brand)]" />
             {zh ? '讲解' : 'Explanation'}
           </h3>
           {explainLoading ? (
@@ -176,7 +176,7 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
                 <div className="mt-4 space-y-2">
                   <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '例句' : 'Examples'}</p>
                   {explain.examples!.map((ex, i) => (
-                    <div key={i} className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-3.5">
+                    <div key={i} className="rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3.5">
                       <p dir={tp.dir} lang={tp.lang} className={`${tp.className} text-[17px] text-[color:var(--color-one-text)]`} style={tp.style}>
                         {ex.target}
                       </p>
@@ -194,17 +194,17 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
           )}
         </section>
 
-        <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '练习' : 'Practice'}>
+        <section className="i2-card p-5" aria-label={zh ? '练习' : 'Practice'}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-              <PenLine className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+            <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+              <PenLine className="h-4 w-4 text-[var(--i2-brand)]" />
               {zh ? '练习' : 'Practice'}
             </h3>
             <button
               type="button"
               disabled={exerciseLoading}
               onClick={() => void generateExercise()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-xs font-medium text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
             >
               {exerciseLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               {exercise ? (zh ? '再来一组' : 'New set') : zh ? '生成练习' : 'Generate'}
@@ -238,8 +238,8 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
                               lang={tp.lang}
                               className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-sm transition cursor-pointer ${tp.className} ${
                                 isSelected
-                                  ? 'border-sky-500 bg-sky-50 font-medium text-[color:var(--color-one-text)] dark:bg-sky-500/10'
-                                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-300'
+                                  ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] font-medium text-[color:var(--color-one-text)]'
+                                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)]'
                               }`}
                               style={tp.style}
                             >
@@ -256,13 +256,13 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
                         placeholder={zh ? '输入你的答案' : 'Your answer'}
                         dir={tp.dir}
                         lang={tp.lang}
-                        className={`${tp.className} mt-3 min-h-[48px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-sky-500`}
+                        className={`${tp.className} mt-3 min-h-[48px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-base text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]`}
                         style={tp.style}
                       />
                     )}
                     {g && (
                       <div className="mt-3 space-y-1.5">
-                        <p className={`flex items-start gap-1.5 text-sm ${g.correct ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-600 dark:text-red-300'}`}>
+                        <p className={`flex items-start gap-1.5 text-sm ${g.correct ? 'text-[var(--i2-success)]' : 'text-[var(--i2-danger)]'}`}>
                           {g.correct ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
                           <span>
                             {g.correct ? (zh ? '答对了' : 'Correct') : zh ? `正确答案：${g.correctAnswer ?? ''}` : `Correct answer: ${g.correctAnswer ?? ''}`}
@@ -283,7 +283,7 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
                 type="button"
                 disabled={grading}
                 onClick={() => void gradeExercise()}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer sm:w-auto"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
               >
                 {grading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 {grading ? (zh ? '批改中…' : 'Grading…') : zh ? '交卷批改' : 'Grade'}
@@ -304,7 +304,7 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
         </div>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
           {zh ? '语法系统' : 'Grammar'}
         </h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -314,18 +314,18 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
         </p>
       </header>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {/* 掌握进度 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '掌握进度' : 'Mastery'}>
+      <section className="i2-card p-5" aria-label={zh ? '掌握进度' : 'Mastery'}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '掌握进度' : 'Mastery'}</h3>
+          <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '掌握进度' : 'Mastery'}</h3>
           <span className="text-xs tabular-nums text-[color:var(--color-one-text-dim)]">
             {zh ? `已掌握 ${masteredCount} / ${topics.length} 个主题 · ${progressPct}%` : `${masteredCount} / ${topics.length} · ${progressPct}%`}
           </span>
         </div>
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label={zh ? '掌握进度' : 'Mastery'}>
-          <div className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all" style={{ width: `${progressPct}%` }} />
+          <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${progressPct}%` }} />
         </div>
       </section>
 
@@ -345,8 +345,8 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
             onClick={() => setRegisterFilter(f.id)}
             className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-medium transition cursor-pointer ${
               registerFilter === f.id
-                ? 'border-sky-500 bg-sky-600 text-white'
-                : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-400/50'
+                ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)]'
             }`}
           >
             {zh ? f.zh : f.en}
@@ -360,7 +360,7 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
           {zh ? '加载中…' : 'Loading…'}
         </div>
       ) : filtered.length === 0 ? (
-        <p className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 text-sm text-[color:var(--color-one-text-muted)]">
+        <p className="i2-card p-5 text-sm text-[color:var(--color-one-text-muted)]">
           {zh ? '这个分类下还没有语法主题。' : 'No topics in this category yet.'}
         </p>
       ) : (
@@ -370,15 +370,15 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
               key={t.id}
               type="button"
               onClick={() => void openTopic(t)}
-              className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 text-left transition hover:border-sky-400/50 cursor-pointer"
+              className="i2-card p-4 text-left transition hover:border-[var(--i2-brand)] cursor-pointer"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-[color:var(--color-one-text)]">{t.title}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                     t.register === 'dialect'
-                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                      : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                      ? 'bg-[var(--i2-warning)]/15 text-[var(--i2-warning)]'
+                      : 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                   }`}
                 >
                   {registerLabel(t.register, zh)}

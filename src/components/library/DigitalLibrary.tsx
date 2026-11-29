@@ -2187,10 +2187,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   // Render helpers
   // =========================================================================
   const readerBg = readerTheme === 'sepia'
-    ? 'bg-[#181512] text-[#e0d6c4]'
+    ? 'bg-[#181512] text-[#E0D6C4]'
     : readerTheme === 'light'
-    ? 'bg-[#f5f1e8] text-[#2a2620]'
-    : 'bg-[#030713] text-slate-200';
+    ? 'bg-[#FCF9F2] text-[#211D17]'
+    : 'bg-[#14110C] text-[#F5F3EE]';
 
   // =========================================================================
   // World-Class Reading Sanctuary State (Apple Books + Readwise + Literal)
@@ -2771,14 +2771,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       }}
       onDrop={handleDropPdf}
     >
-      {/* Subtle architectural frosted-glass atmospheric glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-0 overflow-hidden"
-      >
-        <div className="absolute -top-32 left-1/4 h-[420px] w-[540px] rounded-full bg-[var(--color-one-accent)]/[0.06] blur-3xl" />
-        <div className="absolute bottom-0 right-1/5 h-[360px] w-[460px] rounded-full bg-[var(--color-one-gold)]/[0.05] blur-3xl" />
-      </div>
+      {/* Quiet Heritage: no glow orbs — quiet bright ground only */}
 
       {/* Hidden native file input — accepts any document, ebook, code, archive, or binary file */}
       <input
@@ -2911,7 +2904,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               />
             ) : (
               <div className="flex h-16 w-11 shrink-0 items-center justify-center rounded-md border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-accent)]">
-                {pdfImportState.stage === 'error' ? <X className="h-4 w-4 text-rose-500" /> : <Loader2 className="h-4 w-4 animate-spin" />}
+                {pdfImportState.stage === 'error' ? <X className="h-4 w-4 text-[var(--i2-danger)]" /> : <Loader2 className="h-4 w-4 animate-spin" />}
               </div>
             )}
             <div className="min-w-0 flex-1">
@@ -2931,7 +2924,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </span>
                 ) : null}
               </div>
-              <p className={`mt-1 text-xs ${pdfImportState.stage === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-[var(--color-one-text-muted)]'}`}>
+              <p className={`mt-1 text-xs ${pdfImportState.stage === 'error' ? 'text-[var(--i2-danger)]' : 'text-[var(--color-one-text-muted)]'}`}>
                 {pdfImportState.error || pdfImportState.message}
               </p>
               {pdfImportState.stage !== 'error' && (
@@ -2955,9 +2948,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {readerNotice && (
         <div role="status" className="relative z-10 mx-auto mt-3 w-full max-w-5xl xl:max-w-6xl px-4 sm:px-6">
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-xs text-[var(--color-one-text)] backdrop-blur-xl">
             <p className="leading-relaxed">
-              <span className="font-semibold text-amber-700 dark:text-amber-300">阅读提示：</span>
+              <span className="font-semibold text-[var(--i2-warning)]">阅读提示：</span>
               {readerNotice}
             </p>
             <button
@@ -3028,15 +3021,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             >
               {!isSearchingView && (
                 <div className="relative mb-8 text-center sm:mb-10">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-44 w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-35 blur-3xl"
-                    style={{
-                      background:
-                        'radial-gradient(ellipse at center, color-mix(in srgb, var(--color-one-accent) 26%, transparent), transparent 72%)',
-                    }}
-                  />
-                  <p className="text-[11px] font-medium uppercase tracking-[0.26em] text-[var(--color-one-text-dim)]">
+                  <div aria-hidden="true" className="qh-rule mx-auto mb-5 w-14" />
+                  <p className="qh-label">
                     PERSONAL ARCHIVE · AI READING
                   </p>
                   <h1 className="mt-3 font-serif text-[34px] font-semibold tracking-[-0.025em] text-[var(--color-one-text)] sm:text-[46px] sm:leading-[1.12]">
@@ -3514,7 +3500,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <h2 id="library-online-results-title" className="border-b border-[var(--color-one-border)] pb-2.5 text-[13px] font-medium text-[var(--color-one-text-muted)]">
                       全球书目
                     </h2>
-                    {ingestError && <div role="status" aria-live="polite" className="text-xs text-rose-600 dark:text-rose-400">{ingestError}</div>}
+                    {ingestError && <div role="status" aria-live="polite" className="text-xs text-[var(--i2-danger)]">{ingestError}</div>}
                     {isSearchingOnline ? (
                       <div role="status" aria-live="polite" className="py-6 text-center text-xs text-[var(--color-one-text-muted)]">正在查询全球书目…</div>
                     ) : (
@@ -3771,7 +3757,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <button
                       type="button"
                       onClick={() => openReader(selectedBook)}
-                      className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-white transition hover:opacity-90"
+                      className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-[#FFF8F0] transition hover:opacity-90"
                     >
                       <BookOpen className="h-4 w-4" />
                       <span>{selectedBook.formatType === 'text' ? '立即精排阅读' : '立即打开阅读'}</span>
@@ -3784,7 +3770,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           setView('home');
                           void handleUnifiedSearch(selectedBook.title);
                         }}
-                        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-white transition hover:opacity-90"
+                        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--color-one-accent)] text-sm font-medium text-[#FFF8F0] transition hover:opacity-90"
                       >
                         <Search className="h-4 w-4" />
                         <span>全网检索全本 PDF / 电子版</span>
@@ -3827,7 +3813,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       onClick={() => addToShelf(selectedBook, 'favorite')}
                       className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-soft)] px-2 text-xs font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] whitespace-nowrap"
                     >
-                      <Heart className="h-3.5 w-3.5 text-rose-500" />
+                      <Heart className="h-3.5 w-3.5 text-[var(--i2-danger)]" />
                       <span>收藏典籍</span>
                     </button>
                   </div>
@@ -3981,7 +3967,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           }}
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border-strong)] px-3 text-[11px] font-medium text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] whitespace-nowrap"
                         >
-                          {copiedCitation ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedCitation ? <Check className="h-3.5 w-3.5 text-[var(--i2-success)]" /> : <Copy className="h-3.5 w-3.5" />}
                           <span>{copiedCitation ? '已复制引文' : '复制标准引文'}</span>
                         </button>
                         <button
@@ -4074,7 +4060,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <button
                         type="submit"
                         disabled={!detailAiQuestion.trim()}
-                        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-3.5 text-xs font-medium text-[#FFF8F0] transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                       >
                         <Send className="h-3.5 w-3.5" />
                         <span>提问</span>
@@ -4083,7 +4069,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </form>
 
                   {detailAiError && (
-                    <p className="mt-2.5 text-xs text-rose-500">{detailAiError}</p>
+                    <p className="mt-2.5 text-xs text-[var(--i2-danger)]">{detailAiError}</p>
                   )}
 
                   {detailAiTurns.length > 0 && (
@@ -4380,7 +4366,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             await fetch(`/api/library/vocabulary/${encodeURIComponent(v.id)}`, { method: 'DELETE' }).catch(() => {});
                             setVocabItems((prev) => prev.filter((item) => item.id !== v.id));
                           }}
-                          className="cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] hover:text-rose-500"
+                          className="cursor-pointer rounded-lg p-1.5 text-[var(--color-one-text-dim)] hover:text-[var(--i2-danger)]"
                           title="删除生词"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -4449,7 +4435,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   setView('home');
                   void handleUnifiedSearch(q);
                 }}
-                className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-medium text-white transition hover:opacity-90 whitespace-nowrap"
+                className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-medium text-[#FFF8F0] transition hover:opacity-90 whitespace-nowrap"
               >
                 <Globe className="h-3.5 w-3.5" />
                 <span>站内并行检索 arXiv · Crossref · IA</span>
@@ -4541,7 +4527,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             setView('home');
                             void handleUnifiedSearch(lib.inAppQuery);
                           }}
-                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-3 text-[11px] font-medium text-white transition hover:opacity-90 whitespace-nowrap"
+                          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-[var(--color-one-accent)] px-3 text-[11px] font-medium text-[#FFF8F0] transition hover:opacity-90 whitespace-nowrap"
                         >
                           <Search className="h-3 w-3" />
                           <span>站内联合检索</span>
@@ -4613,7 +4599,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <span
                       className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] ${
                         selected
-                          ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent)] text-white'
+                          ? 'border-[var(--color-one-accent)] bg-[var(--color-one-accent)] text-[#FFF8F0]'
                           : 'border-[var(--color-one-border-strong)] text-transparent'
                       }`}
                     >
@@ -4675,7 +4661,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 <button
                   type="submit"
                   disabled={!researchQuestion.trim() && researchBookIds.length === 0}
-                  className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-medium text-white transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-medium text-[#FFF8F0] transition hover:opacity-90 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>启动跨书对比研读</span>
@@ -4683,7 +4669,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               )}
             </form>
 
-            {researchError && <p className="mt-3 text-xs text-rose-500">{researchError}</p>}
+            {researchError && <p className="mt-3 text-xs text-[var(--i2-danger)]">{researchError}</p>}
 
             {(researchAnswer || researchLoading) && (
               <div className="mt-5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/50 p-5">
@@ -4702,7 +4688,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           }}
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] px-3 text-[11px] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]"
                         >
-                          {researchCopied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                          {researchCopied ? <Check className="h-3.5 w-3.5 text-[var(--i2-success)]" /> : <Copy className="h-3.5 w-3.5" />}
                           <span>{researchCopied ? '已复制研读报告' : '复制研究全文'}</span>
                         </button>
                         <button
@@ -4878,14 +4864,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <iframe
                 src={embed.url}
                 title={crawlReader.title}
-                className="min-h-0 flex-1 border-0 bg-white"
+                className="min-h-0 flex-1 border-0 bg-[#FCF9F2]"
                 referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
               />
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-[var(--color-one-text-muted)]">
                 <p>该来源暂不支持站内嵌入阅读，请使用官方来源打开。</p>
-                {crawlReader.sourceUrl && <a href={crawlReader.sourceUrl} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-white">打开官方来源</a>}
+                {crawlReader.sourceUrl && <a href={crawlReader.sourceUrl} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-[#FFF8F0]">打开官方来源</a>}
               </div>
             )}
           </div>
@@ -4910,7 +4896,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <iframe
             src={webReader.url}
             title={webReader.title}
-            className="min-h-0 flex-1 border-0 bg-white"
+            className="min-h-0 flex-1 border-0 bg-[#FCF9F2]"
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
           />
@@ -4970,12 +4956,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 // Tactile Book Cover Thumbnail with Authentic Spine & Archival Cloth Fallback
 // ===========================================================================
 const ARCHIVAL_COVER_PALETTES = [
-  { bg: '#1E2D38', border: 'rgba(186,230,253,0.22)', accent: '#7DD3FC', text: '#F4F8FC', dim: 'rgba(244,248,252,0.58)' },
+  { bg: '#3A352B', border: 'rgba(221,211,188,0.24)', accent: '#C6CCD5', text: '#F5F3EE', dim: 'rgba(245,243,238,0.6)' },
   { bg: '#273532', border: 'rgba(218,197,156,0.26)', accent: '#D9C296', text: '#F8F5EF', dim: 'rgba(248,245,239,0.58)' },
   { bg: '#2C2422', border: 'rgba(232,199,154,0.24)', accent: '#E4BE8B', text: '#FAF6F0', dim: 'rgba(250,246,240,0.58)' },
-  { bg: '#1F2B40', border: 'rgba(147,197,253,0.24)', accent: '#93C5FD', text: '#F4F7FB', dim: 'rgba(244,247,251,0.58)' },
-  { bg: '#262535', border: 'rgba(196,181,253,0.22)', accent: '#C4B5FD', text: '#F6F5FA', dim: 'rgba(246,245,250,0.58)' },
-  { bg: '#213128', border: 'rgba(167,214,185,0.24)', accent: '#A7D6B9', text: '#F4F9F5', dim: 'rgba(244,249,245,0.58)' },
+  { bg: '#403A2E', border: 'rgba(237,230,214,0.24)', accent: '#AAB1BC', text: '#F7F2E8', dim: 'rgba(247,242,232,0.6)' },
+  { bg: '#332E24', border: 'rgba(221,211,188,0.22)', accent: '#D67B5C', text: '#F5F3EE', dim: 'rgba(245,243,238,0.58)' },
+  { bg: '#2E4029', border: 'rgba(196,212,178,0.24)', accent: '#A3BC8C', text: '#F4F9F5', dim: 'rgba(244,249,245,0.58)' },
 ];
 
 function pickCoverPalette(title: string) {
@@ -5041,12 +5027,12 @@ function BookCoverThumb({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] shadow-[0_10px_28px_rgba(8,18,38,0.16)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] ${dims}`}
+      className={`relative shrink-0 overflow-hidden border border-[var(--color-one-border)] shadow-[0_10px_28px_rgba(60,50,35,0.16)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] ${dims}`}
       style={{ backgroundColor: pal.bg }}
     >
       {/* Tactile Apple Books spine crease & light edge */}
-      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-black/35 via-white/15 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-white/20" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-[rgba(33,29,23,0.35)] via-[#FFF8F0]/15 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-[#FFF8F0]/25" />
 
       {/* Subtle archival cloth under-layer while lazy-loading or if cover proxy returns 404 */}
       {(!loaded || stage === 'fallback' || !activeSrc) && (
@@ -5054,7 +5040,7 @@ function BookCoverThumb({
           dir={isAr ? 'rtl' : 'auto'}
           className={`flex h-full w-full flex-col justify-between text-left ${size === 'sm' ? 'p-1.5 pl-2.5' : 'p-4 pl-5'}`}
           style={{
-            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(8,12,20,0.94) 100%)`,
+            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(20,17,12,0.94) 100%)`,
           }}
         >
           <div className="flex items-center justify-between gap-1">
@@ -5066,7 +5052,7 @@ function BookCoverThumb({
             )}
           </div>
           <span
-            className={`line-clamp-4 font-serif font-semibold leading-snug ${
+            className={`qh-serif line-clamp-4 font-semibold leading-snug ${
               size === 'sm' ? 'text-[9px]' : size === 'lg' ? 'text-lg' : 'text-[13px]'
             }`}
             style={{ color: pal.text }}

@@ -31,10 +31,10 @@ export interface StudyPanelProps {
 }
 
 const GRADES: { id: CardGrade; label: string; hint: string; cls: string }[] = [
-  { id: 'again', label: '不会', hint: '很快再出现', cls: 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-300' },
-  { id: 'hard', label: '模糊', hint: '短间隔复习', cls: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300' },
-  { id: 'good', label: '记得', hint: '正常间隔', cls: 'bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300' },
-  { id: 'easy', label: '熟练', hint: '长间隔', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300' },
+  { id: 'again', label: '不会', hint: '很快再出现', cls: 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]' },
+  { id: 'hard', label: '模糊', hint: '短间隔复习', cls: 'bg-[rgba(176,122,46,0.08)] text-[var(--i2-warning)] dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]' },
+  { id: 'good', label: '记得', hint: '正常间隔', cls: 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]' },
+  { id: 'easy', label: '熟练', hint: '长间隔', cls: 'bg-[rgba(74,103,65,0.1)] text-[var(--i2-success)]' },
 ];
 
 function RtlBlock({ text, className = '' }: { text: string; className?: string }) {
@@ -183,9 +183,9 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
     return quiz.questions.length ? Math.round((answered / quiz.questions.length) * 100) : 0;
   }, [quiz, answers]);
 
-  const surface = theme === 'dark' ? 'bg-[#0B1220] text-slate-100' : 'bg-[#F6F9FC] text-slate-900';
-  const card = 'rounded-2xl border border-slate-200/70 bg-white/85 dark:border-white/10 dark:bg-white/[0.04]';
-  const muted = 'text-slate-500 dark:text-slate-400';
+  const surface = theme === 'dark' ? 'bg-[#14110C] text-[#F5F3EE]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]';
+  const card = 'i2-card';
+  const muted = 'text-[var(--i2-text-tertiary)]';
 
   return (
     <div className={`min-h-full ${surface}`}>
@@ -196,15 +196,15 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
             <p className={`mt-0.5 text-[13px] ${muted}`}>卡片复习、测验与阅读计划，把读过的变成记住的。</p>
           </div>
           {onClose && (
-            <button type="button" onClick={onClose} aria-label="关闭" className="rounded-full border border-slate-200 bg-white/70 p-1.5 dark:border-white/10 dark:bg-white/5">
+            <button type="button" onClick={onClose} aria-label="关闭" className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1.5 dark:border-[var(--i2-border)]">
               <X className="h-4 w-4" />
             </button>
           )}
         </header>
 
-        {error && <p className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">{error}</p>}
+        {error && <p className="mb-4 rounded-2xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
         {notice && (
-          <p className="mb-4 flex items-center justify-between rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-200">
+          <p className="mb-4 flex items-center justify-between rounded-2xl border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
             {notice}
             <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
               <X className="h-4 w-4" />
@@ -215,24 +215,24 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
         {/* 掌握度 + 提醒状态 */}
         <section className="mb-4 grid gap-3 sm:grid-cols-4" aria-label="掌握度">
           <div className={`${card} p-3.5`}>
-            <p className="flex items-center gap-1 text-[12px] font-medium"><AlarmClock className="h-3.5 w-3.5 text-amber-500" /> 待复习</p>
+            <p className="flex items-center gap-1 text-[12px] font-medium"><AlarmClock className="h-3.5 w-3.5 text-[var(--i2-warning)]" /> 待复习</p>
             <p className="mt-1 text-[20px] font-semibold">{dueCount} <span className={`text-[12px] font-normal ${muted}`}>张卡片</span></p>
             <p className={`text-[11px] ${muted}`}>{dueCount > 0 ? '今天有卡片到期，复习完会清零' : '今天没有到期卡片'}</p>
           </div>
           <div className={`${card} p-3.5`}>
-            <p className="flex items-center gap-1 text-[12px] font-medium"><Target className="h-3.5 w-3.5 text-sky-500" /> 已掌握</p>
+            <p className="flex items-center gap-1 text-[12px] font-medium"><Target className="h-3.5 w-3.5 text-[var(--i2-brand)]" /> 已掌握</p>
             <p className="mt-1 text-[20px] font-semibold">{mastery?.masteredCards ?? 0}<span className={`text-[12px] font-normal ${muted}`}> / {mastery?.totalCards ?? 0}</span></p>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
-              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${mastery && mastery.totalCards > 0 ? Math.round((mastery.masteredCards / mastery.totalCards) * 100) : 0}%` }} />
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--i2-fill)]">
+              <div className="h-full rounded-full bg-[var(--i2-success)]" style={{ width: `${mastery && mastery.totalCards > 0 ? Math.round((mastery.masteredCards / mastery.totalCards) * 100) : 0}%` }} />
             </div>
           </div>
           <div className={`${card} p-3.5`}>
-            <p className="flex items-center gap-1 text-[12px] font-medium"><ClipboardList className="h-3.5 w-3.5 text-sky-500" /> 测验</p>
+            <p className="flex items-center gap-1 text-[12px] font-medium"><ClipboardList className="h-3.5 w-3.5 text-[var(--i2-brand)]" /> 测验</p>
             <p className="mt-1 text-[20px] font-semibold">{mastery && mastery.quizCount > 0 ? Math.round(mastery.averageScore) : '—'}<span className={`text-[12px] font-normal ${muted}`}> 平均分</span></p>
             <p className={`text-[11px] ${muted}`}>共 {mastery?.quizCount ?? 0} 次</p>
           </div>
           <div className={`${card} p-3.5`}>
-            <p className="flex items-center gap-1 text-[12px] font-medium"><GraduationCap className="h-3.5 w-3.5 text-sky-500" /> 坚持</p>
+            <p className="flex items-center gap-1 text-[12px] font-medium"><GraduationCap className="h-3.5 w-3.5 text-[var(--i2-brand)]" /> 坚持</p>
             <p className="mt-1 text-[20px] font-semibold">{mastery?.streakDays ?? 0}<span className={`text-[12px] font-normal ${muted}`}> 天</span></p>
             <p className={`text-[11px] ${muted}`}>连续阅读天数</p>
           </div>
@@ -246,24 +246,24 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
               { id: 'plan', label: '阅读计划', icon: CalendarClock },
             ] as const
           ).map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium ${tab === t.id ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'}`}>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium ${tab === t.id ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'bg-[var(--i2-fill)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]'}`}>
               <t.icon className="h-3.5 w-3.5" /> {t.label}
             </button>
           ))}
         </div>
 
         {loading ? (
-          <p className="flex items-center justify-center py-16 text-slate-400">
+          <p className="flex items-center justify-center py-16 text-[var(--i2-text-tertiary)]">
             <Loader2 className="mr-2 h-5 w-5 animate-spin" /> 加载学习数据…
           </p>
         ) : tab === 'cards' ? (
           <section aria-label="卡片复习">
             {!currentCard ? (
               <div className={`${card} px-4 py-12 text-center`}>
-                <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
+                <CheckCircle2 className="mx-auto h-8 w-8 text-[var(--i2-success)]" />
                 <p className="mt-3 text-[15px] font-medium">{reviewed > 0 ? '本轮复习完成' : '暂无到期卡片'}</p>
                 <p className={`mt-1 text-[13px] ${muted}`}>{reviewed > 0 ? `本轮复习了 ${reviewed} 张，做得很好。` : '在阅读时选中文字「做卡片」，或在整本书上生成卡片后会出现在这里。'}</p>
-                <button type="button" onClick={() => void load()} className="mt-4 inline-flex items-center gap-1 rounded-full bg-slate-100 px-4 py-2 text-[13px] font-medium dark:bg-white/10">
+                <button type="button" onClick={() => void load()} className="mt-4 inline-flex items-center gap-1 rounded-full bg-[var(--i2-fill)] px-4 py-2 text-[13px] font-medium">
                   <RotateCcw className="h-3.5 w-3.5" /> 刷新
                 </button>
               </div>
@@ -302,10 +302,10 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
           <section aria-label="测验">
             {!quiz ? (
               <div className={`${card} px-4 py-10 text-center`}>
-                <ClipboardList className="mx-auto h-8 w-8 text-slate-300" />
+                <ClipboardList className="mx-auto h-8 w-8 text-[var(--i2-text-tertiary)]" />
                 <p className="mt-3 text-[15px] font-medium">用这本书测一测自己</p>
                 <p className={`mx-auto mt-1 max-w-sm text-[13px] ${muted}`}>题目由服务端基于书中原文生成，交卷后给出分数与逐题解析。</p>
-                <button type="button" disabled={busy} onClick={() => void startQuiz()} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-sky-500 px-5 py-2.5 text-[14px] font-medium text-white disabled:opacity-40">
+                <button type="button" disabled={busy} onClick={() => void startQuiz()} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--i2-brand)] px-5 py-2.5 text-[14px] font-medium text-[var(--i2-on-brand)] disabled:opacity-40">
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />} 开始测验
                 </button>
               </div>
@@ -313,7 +313,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
               <div>
                 <div className="mb-3 flex items-center justify-between text-[12px]">
                   <span className={muted}>{submitted ? '已交卷' : `已答 ${quizProgress}%`}</span>
-                  {submitted && typeof quiz.score === 'number' && <span className="text-[14px] font-semibold text-sky-600 dark:text-sky-300">得分 {Math.round(quiz.score)} 分</span>}
+                  {submitted && typeof quiz.score === 'number' && <span className="text-[14px] font-semibold text-[var(--i2-brand)] dark:text-[#C6CCD5]">得分 {Math.round(quiz.score)} 分</span>}
                 </div>
                 <ol className="space-y-3">
                   {quiz.questions.map((q, qi) => {
@@ -340,7 +340,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
                                       return { ...prev, [q.id]: opt };
                                     })
                                   }
-                                  className={`block w-full rounded-xl border px-3 py-2 text-left text-[13px] transition ${picked ? 'border-sky-400 bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-200' : 'border-slate-200 dark:border-white/10'}`}
+                                  className={`block w-full rounded-xl border px-3 py-2 text-left text-[13px] transition ${picked ? 'border-[var(--i2-brand)]/50 bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]' : 'border-[var(--i2-border)] dark:border-[var(--i2-border)]'}`}
                                 >
                                   <RtlBlock text={opt} className="text-[13px]" />
                                 </button>
@@ -353,17 +353,17 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
                             disabled={submitted}
                             onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
                             placeholder="输入你的答案…"
-                            className="mt-2.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-sky-300 disabled:opacity-70 dark:border-white/10 dark:bg-white/5"
+                            className="mt-2.5 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-2 text-[14px] outline-none focus:border-[var(--i2-brand)]/50 disabled:opacity-70 dark:border-[var(--i2-border)]"
                           />
                         )}
                         {submitted && (
-                          <div className="mt-3 border-t border-slate-100 pt-2.5 dark:border-white/10">
-                            <p className={`flex items-center gap-1 text-[13px] font-medium ${correct ? 'text-emerald-600 dark:text-emerald-300' : 'text-red-500 dark:text-red-300'}`}>
+                          <div className="mt-3 border-t border-[var(--i2-separator)] pt-2.5 dark:border-[var(--i2-border)]">
+                            <p className={`flex items-center gap-1 text-[13px] font-medium ${correct ? 'text-[var(--i2-success)]' : 'text-[var(--i2-danger)]'}`}>
                               {correct ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
                               {correct ? '答对了' : `正确答案：${Array.isArray(q.correctAnswer) ? q.correctAnswer.join('、') : q.correctAnswer ?? ''}`}
                             </p>
-                            {q.explanation && <RtlBlock text={q.explanation} className="mt-1 text-[13px] text-slate-600 dark:text-slate-300" />}
-                            {q.citation && <p className="mt-1.5 text-[11px] text-sky-600 dark:text-sky-300">{formatCitationLine(q.citation)}</p>}
+                            {q.explanation && <RtlBlock text={q.explanation} className="mt-1 text-[13px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]" />}
+                            {q.citation && <p className="mt-1.5 text-[11px] text-[var(--i2-brand)] dark:text-[#C6CCD5]">{formatCitationLine(q.citation)}</p>}
                           </div>
                         )}
                       </li>
@@ -371,11 +371,11 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
                   })}
                 </ol>
                 {!submitted ? (
-                  <button type="button" disabled={busy} onClick={() => void submitQuiz()} className="mt-4 w-full rounded-full bg-sky-500 py-3 text-[15px] font-medium text-white disabled:opacity-40">
+                  <button type="button" disabled={busy} onClick={() => void submitQuiz()} className="mt-4 w-full rounded-full bg-[var(--i2-brand)] py-3 text-[15px] font-medium text-[var(--i2-on-brand)] disabled:opacity-40">
                     {busy ? '正在判分…' : '交卷'}
                   </button>
                 ) : (
-                  <button type="button" onClick={() => setQuiz(null)} className="mt-4 w-full rounded-full bg-slate-100 py-3 text-[14px] font-medium dark:bg-white/10">
+                  <button type="button" onClick={() => setQuiz(null)} className="mt-4 w-full rounded-full bg-[var(--i2-fill)] py-3 text-[14px] font-medium">
                     再来一次
                   </button>
                 )}
@@ -389,7 +389,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
                 <label className="text-[12px]">
                   <span className={muted}>选择书籍</span>
-                  <select value={planForm.docId} onChange={(e) => setPlanForm({ ...planForm, docId: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[13px] dark:border-white/10 dark:bg-slate-900">
+                  <select value={planForm.docId} onChange={(e) => setPlanForm({ ...planForm, docId: e.target.value })} className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2 py-2 text-[13px] dark:border-[var(--i2-border)] dark:bg-[var(--i2-bg-tertiary)]">
                     <option value="">请选择</option>
                     {docs.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -400,14 +400,14 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
                 </label>
                 <label className="text-[12px]">
                   <span className={muted}>每天分钟数</span>
-                  <input type="number" min={5} max={300} value={planForm.dailyMinutes} onChange={(e) => setPlanForm({ ...planForm, dailyMinutes: Number(e.target.value) })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] dark:border-white/10 dark:bg-slate-900" />
+                  <input type="number" min={5} max={300} value={planForm.dailyMinutes} onChange={(e) => setPlanForm({ ...planForm, dailyMinutes: Number(e.target.value) })} className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-2 text-[13px] dark:border-[var(--i2-border)] dark:bg-[var(--i2-bg-tertiary)]" />
                 </label>
                 <label className="text-[12px]">
                   <span className={muted}>目标日期（可选）</span>
-                  <input type="date" value={planForm.targetDate} onChange={(e) => setPlanForm({ ...planForm, targetDate: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] dark:border-white/10 dark:bg-slate-900" />
+                  <input type="date" value={planForm.targetDate} onChange={(e) => setPlanForm({ ...planForm, targetDate: e.target.value })} className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-2 text-[13px] dark:border-[var(--i2-border)] dark:bg-[var(--i2-bg-tertiary)]" />
                 </label>
               </div>
-              <button type="button" disabled={busy} onClick={() => void createPlan()} className="mt-3 rounded-full bg-sky-500 px-5 py-2 text-[13px] font-medium text-white disabled:opacity-40">
+              <button type="button" disabled={busy} onClick={() => void createPlan()} className="mt-3 rounded-full bg-[var(--i2-brand)] px-5 py-2 text-[13px] font-medium text-[var(--i2-on-brand)] disabled:opacity-40">
                 创建计划
               </button>
             </div>
@@ -418,7 +418,7 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
               <ul className="space-y-2.5">
                 {plans.map((plan) => (
                   <li key={plan.id} className={`${card} flex items-center gap-3 p-3.5`}>
-                    <BookOpen className="h-5 w-5 shrink-0 text-sky-500" />
+                    <BookOpen className="h-5 w-5 shrink-0 text-[var(--i2-brand)]" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[14px] font-medium">{plan.docTitle || '一本书'}</p>
                       <p className={`text-[12px] ${muted}`}>
@@ -427,18 +427,18 @@ export const StudyPanel: React.FC<StudyPanelProps> = ({ docId, onClose, onOpenDo
                         {plan.status === 'paused' && ' · 已暂停'}
                         {plan.status === 'done' && ' · 已完成'}
                       </p>
-                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10">
-                        <div className="h-full rounded-full bg-sky-500" style={{ width: `${Math.max(0, Math.min(100, plan.currentPercent))}%` }} />
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--i2-fill)]">
+                        <div className="h-full rounded-full bg-[var(--i2-brand)]" style={{ width: `${Math.max(0, Math.min(100, plan.currentPercent))}%` }} />
                       </div>
                     </div>
                     <div className="flex shrink-0 gap-1.5">
                       {onOpenDoc && (
-                        <button type="button" onClick={() => onOpenDoc(plan.docId)} className="rounded-full bg-sky-50 px-3 py-1.5 text-[12px] font-medium text-sky-600 dark:bg-sky-500/10 dark:text-sky-300">
+                        <button type="button" onClick={() => onOpenDoc(plan.docId)} className="rounded-full bg-[var(--i2-brand-soft)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
                           去读
                         </button>
                       )}
                       {plan.status !== 'done' && (
-                        <button type="button" onClick={() => void togglePlan(plan)} className="rounded-full bg-slate-100 px-3 py-1.5 text-[12px] font-medium dark:bg-white/10">
+                        <button type="button" onClick={() => void togglePlan(plan)} className="rounded-full bg-[var(--i2-fill)] px-3 py-1.5 text-[12px] font-medium">
                           {plan.status === 'active' ? '暂停' : '恢复'}
                         </button>
                       )}

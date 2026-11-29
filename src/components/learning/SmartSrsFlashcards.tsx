@@ -651,7 +651,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                   : isZh ? '正在连接账号…' : 'Connecting…'}
             </span>
           </div>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+          <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
             {isZh ? '智能记忆卡片与生词本' : 'Smart SRS Flashcards & Vocabulary Deck'}
           </h2>
         </div>
@@ -661,16 +661,16 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             type="button"
             onClick={() => void syncFromLibraryVocab()}
             disabled={syncingLibrary}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 text-xs font-medium text-[color:var(--color-one-text)] transition hover:border-sky-400/60 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 text-xs font-medium text-[color:var(--color-one-text)] transition hover:border-[var(--i2-brand)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
-            {syncingLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" /> : <RefreshCw className="h-3.5 w-3.5 text-sky-500" />}
+            {syncingLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--i2-brand)]" /> : <RefreshCw className="h-3.5 w-3.5 text-[var(--i2-brand)]" />}
             <span>{isZh ? '同步账号生词' : 'Sync Account Vocab'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowAddForm((v) => !v)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 text-xs font-medium text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-3.5 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>{isZh ? '新建词卡' : 'Add Card'}</span>
@@ -679,7 +679,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
       </div>
 
       {syncNotice && (
-        <div className="flex items-center justify-between rounded-xl border border-sky-400/30 bg-sky-500/8 px-3.5 py-2 text-xs text-sky-700 dark:text-sky-300">
+        <div className="flex items-center justify-between rounded-xl border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] px-3.5 py-2 text-xs text-[var(--i2-brand)]">
           <span>{syncNotice}</span>
           <button type="button" onClick={() => setSyncNotice('')} className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer">
             <X className="h-3.5 w-3.5" />
@@ -691,10 +691,10 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
       {showAddForm && (
         <form
           onSubmit={handleCreateCard}
-          className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 space-y-4"
+          className="i2-card p-5 space-y-4"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
               {isZh ? '添加自定义记忆卡片' : 'Create Custom Flashcard'}
             </h3>
             <button type="button" onClick={() => setShowAddForm(false)} className="p-1 opacity-60 hover:opacity-100 cursor-pointer">
@@ -711,13 +711,13 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
               placeholder={isZh ? '正面：单词 / 短语 / 阿语词条 *' : 'Front: word or phrase *'}
               dir="auto"
               required
-              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
             />
             <input
               value={newPhonetic}
               onChange={(e) => setNewPhonetic(e.target.value)}
               placeholder={isZh ? '音标 / 罗马音注音（可选）' : 'IPA / Phonetic (optional)'}
-              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
             />
             <select
               value={newLang}
@@ -736,14 +736,14 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
               onChange={(e) => setNewBack(e.target.value)}
               placeholder={isZh ? '背面：精准释义 *' : 'Back: definition *'}
               required
-              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
             />
             <input
               value={newExample}
               onChange={(e) => setNewExample(e.target.value)}
               placeholder={isZh ? '地道例句（可选）' : 'Example sentence (optional)'}
               dir="auto"
-              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+              className="rounded-xl border border-[var(--color-one-border)] bg-transparent px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -756,7 +756,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 py-2 text-xs font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] cursor-pointer"
             >
               <Check className="h-3.5 w-3.5" />
               <span>{isZh ? '加入复习队列' : 'Save to Deck'}</span>
@@ -784,7 +784,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
               }}
               className={`pb-1 font-medium whitespace-nowrap transition-colors cursor-pointer border-b-2 ${
                 deckFilter === tab.id
-                  ? 'border-sky-500 text-[color:var(--color-one-text)]'
+                  ? 'border-[var(--i2-brand)] text-[color:var(--color-one-text)]'
                   : 'border-transparent text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
               }`}
             >
@@ -798,7 +798,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             type="button"
             onClick={() => setMode('review')}
             className={`rounded-lg px-3 py-1.5 font-medium transition cursor-pointer whitespace-nowrap ${
-              mode === 'review' ? 'bg-sky-600 text-white' : 'text-[color:var(--color-one-text-muted)]'
+              mode === 'review' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'text-[color:var(--color-one-text-muted)]'
             }`}
           >
             {isZh ? '卡片复习' : 'Study Mode'}
@@ -807,7 +807,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             type="button"
             onClick={() => setMode('browse')}
             className={`rounded-lg px-3 py-1.5 font-medium transition cursor-pointer whitespace-nowrap ${
-              mode === 'browse' ? 'bg-sky-600 text-white' : 'text-[color:var(--color-one-text-muted)]'
+              mode === 'browse' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'text-[color:var(--color-one-text-muted)]'
             }`}
           >
             {isZh ? '词库总览' : 'All Cards'}
@@ -819,10 +819,10 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
       {mode === 'review' && (
         <div className="mx-auto max-w-2xl">
           {!activeCard ? (
-            <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-6 py-12 text-center space-y-4">
-              <CheckCircle2 className="mx-auto h-9 w-9 text-emerald-500" />
+            <div className="i2-card px-6 py-12 text-center space-y-4">
+              <CheckCircle2 className="mx-auto h-9 w-9 text-[var(--i2-success)]" />
               <div>
-                <h3 className="text-lg font-semibold text-[color:var(--color-one-text)]">
+                <h3 className="qh-serif text-lg font-semibold text-[color:var(--color-one-text)]">
                   {isZh ? '本组记忆卡片已全部完成' : 'All due cards reviewed'}
                 </h3>
                 <p className="mt-1 text-sm text-[color:var(--color-one-text-muted)]">
@@ -843,7 +843,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                 <button
                   type="button"
                   onClick={() => setMode('browse')}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-600 px-4 text-xs font-medium text-white hover:bg-sky-500 cursor-pointer"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-xs font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] cursor-pointer"
                 >
                   <Layers className="h-3.5 w-3.5" />
                   <span>{isZh ? '浏览全部词库' : 'Browse Deck'}</span>
@@ -870,7 +870,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') setFlipped((v) => !v);
                 }}
-                className="relative min-h-[300px] rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 flex flex-col justify-between transition hover:border-sky-400/50 cursor-pointer select-none shadow-sm"
+                className="relative min-h-[300px] i2-card p-6 sm:p-8 flex flex-col justify-between transition hover:border-[var(--i2-brand)] cursor-pointer select-none shadow-sm"
               >
                 <div className="flex items-center justify-between text-xs text-[color:var(--color-one-text-dim)]">
                   <span>
@@ -883,9 +883,9 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                       e.stopPropagation();
                       speakCard(activeCard);
                     }}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-3 text-xs font-medium text-[color:var(--color-one-text)] hover:border-sky-400/60 cursor-pointer"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-3 text-xs font-medium text-[color:var(--color-one-text)] hover:border-[var(--i2-brand)] cursor-pointer"
                   >
-                    <Volume2 className="h-3.5 w-3.5 text-sky-500" />
+                    <Volume2 className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
                     <span>{isZh ? '听发音' : 'Listen'}</span>
                   </button>
                 </div>
@@ -907,7 +907,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                     {activeCard.front}
                   </div>
                   {activeCard.phonetic && (
-                    <div className="font-mono text-sm text-sky-600 dark:text-sky-400">
+                    <div className="font-mono text-sm text-[var(--i2-brand)]">
                       {activeCard.phonetic}
                     </div>
                   )}
@@ -940,7 +940,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                 <button
                   type="button"
                   onClick={() => setFlipped(true)}
-                  className="w-full min-h-[46px] rounded-xl bg-sky-600 text-sm font-semibold text-white transition hover:bg-sky-500 cursor-pointer"
+                  className="w-full min-h-[46px] rounded-xl bg-[var(--i2-brand)] text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
                 >
                   {isZh ? '显示答案 (Space)' : 'Reveal Answer (Space)'}
                 </button>
@@ -951,25 +951,25 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                       id: 'again' as const,
                       keyHint: '1',
                       label: isZh ? '忘记' : 'Again',
-                      cls: 'border-rose-400/40 bg-rose-500/8 text-rose-700 dark:text-rose-300 hover:bg-rose-500/15',
+                      cls: 'border-[var(--i2-danger)]/40 bg-[var(--i2-danger)]/8 text-[var(--i2-danger)] hover:bg-[var(--i2-danger)]/15',
                     },
                     {
                       id: 'hard' as const,
                       keyHint: '2',
                       label: isZh ? '模糊' : 'Hard',
-                      cls: 'border-amber-400/40 bg-amber-500/8 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15',
+                      cls: 'border-[var(--i2-warning)]/40 bg-[var(--i2-warning)]/8 text-[var(--i2-warning)] hover:bg-[var(--i2-warning)]/15',
                     },
                     {
                       id: 'good' as const,
                       keyHint: '3',
                       label: isZh ? '记住' : 'Good',
-                      cls: 'border-sky-400/45 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/18',
+                      cls: 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]/18',
                     },
                     {
                       id: 'easy' as const,
                       keyHint: '4',
                       label: isZh ? '熟练' : 'Easy',
-                      cls: 'border-emerald-400/40 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15',
+                      cls: 'border-[var(--i2-success)]/40 bg-[var(--i2-success)]/8 text-[var(--i2-success)] hover:bg-[var(--i2-success)]/15',
                     },
                   ]).map((btn) => (
                     <button
@@ -1001,7 +1001,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             return (
               <div
                 key={card.id}
-                className="flex flex-col justify-between rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 space-y-2.5"
+                className="flex flex-col justify-between i2-card p-4 space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -1013,7 +1013,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                       {card.front}
                     </div>
                     {card.phonetic && (
-                      <div className="mt-0.5 font-mono text-[11px] text-sky-600 dark:text-sky-400">
+                      <div className="mt-0.5 font-mono text-[11px] text-[var(--i2-brand)]">
                         {card.phonetic}
                       </div>
                     )}
@@ -1037,7 +1037,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                           });
                         }
                       }}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-rose-500/10 text-[color:var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--i2-danger)]/10 text-[color:var(--color-one-text-dim)] hover:text-[var(--i2-danger)] cursor-pointer"
                       title={isZh ? '删除词卡' : 'Delete card'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1058,7 +1058,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                     {card.lang.toUpperCase()}
                     {card.bookTitle ? ` · ${card.bookTitle}` : ''}
                   </span>
-                  <span className={isDue ? 'text-sky-600 dark:text-sky-400 font-medium' : ''}>
+                  <span className={isDue ? 'text-[var(--i2-brand)] font-medium' : ''}>
                     {isDue
                       ? isZh
                         ? '待复习'

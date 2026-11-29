@@ -731,31 +731,31 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
 
   const shellCls =
     variant === 'embedded'
-      ? 'w-full rounded-2xl border border-sky-900/12 bg-white/75 backdrop-blur-2xl text-slate-900 shadow-[0_12px_36px_rgba(2,12,27,0.12)] dark:border-sky-300/20 dark:bg-slate-950/70 dark:text-slate-100'
+      ? 'i2-glass w-full rounded-2xl text-[var(--i2-text)]'
       : isDay
-        ? 'border-sky-900/15 bg-[#f4f9ff]/80 backdrop-blur-2xl text-slate-900 shadow-[0_18px_48px_rgba(2,18,40,0.18)]'
-        : 'border-sky-300/22 bg-[#071326]/78 backdrop-blur-2xl text-slate-100 shadow-[0_20px_54px_rgba(2,6,18,0.62)]';
+        ? 'border-[rgba(33,29,23,0.14)] bg-[#f7f8fa]/80 backdrop-blur-2xl text-[#211d17] shadow-[0_18px_48px_rgba(110,90,55,0.18)]'
+        : 'border-[rgba(255,255,255,0.22)] bg-[#14110c]/78 backdrop-blur-2xl text-[#f5f3ee] shadow-[0_20px_54px_rgba(0,0,0,0.55)]';
 
   const cardCls =
     variant === 'embedded'
-      ? 'border-sky-900/10 bg-sky-50/55 dark:border-sky-300/16 dark:bg-slate-900/55'
+      ? 'border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)]'
       : isDay
-        ? 'border-sky-900/12 bg-white/70'
-        : 'border-sky-300/16 bg-sky-950/35';
+        ? 'border-[rgba(33,29,23,0.12)] bg-[#f7f8fa]/70'
+        : 'border-[rgba(255,255,255,0.16)] bg-[#211d17]/35';
 
   const pillCls =
     variant === 'embedded'
-      ? 'bg-sky-950/[0.05] text-slate-700 hover:bg-sky-950/[0.1] dark:bg-white/[0.08] dark:text-slate-200 dark:hover:bg-white/[0.14]'
+      ? 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)]'
       : isDay
-        ? 'bg-sky-950/[0.06] text-slate-800 hover:bg-sky-950/[0.12]'
-        : 'bg-white/[0.08] text-slate-200 hover:bg-white/[0.15]';
+        ? 'bg-[rgba(33,29,23,0.06)] text-[#4a4436] hover:bg-[rgba(33,29,23,0.12)]'
+        : 'bg-[rgba(255,255,255,0.08)] text-[#f5f3ee] hover:bg-[rgba(255,255,255,0.15)]';
 
   const activePillCls =
     variant === 'embedded'
-      ? 'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 shadow-[0_4px_16px_rgba(56,189,248,0.35)]'
+      ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)]'
       : isDay
-        ? 'bg-gradient-to-r from-sky-600 to-cyan-500 text-white shadow-[0_4px_14px_rgba(2,132,199,0.28)]'
-        : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-[0_4px_16px_rgba(56,189,248,0.35)]';
+        ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)]'
+        : 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)]';
 
   const wrapperClass =
     variant === 'garden-drawer'
@@ -765,16 +765,16 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
   return (
     <section className={wrapperClass} data-testid="live-language-studio">
       {/* Top Studio Header */}
-      <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDay ? 'border-black/10' : 'border-white/12'}`}>
+      <div className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${isDay ? 'border-[rgba(33,29,23,0.1)]' : 'border-[rgba(255,255,255,0.12)]'}`}>
         <div className="flex items-center gap-2 min-w-0">
           <img
             src="/assets/spirit/one-butterfly-avatar.jpg"
             alt={snap.aiName}
             referrerPolicy="no-referrer"
-            className="h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-black/10 dark:ring-white/20"
+            className="h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-[var(--i2-border-strong)]"
           />
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold tracking-tight truncate">
+            <h3 className="qh-serif text-sm font-semibold tracking-tight truncate">
               {isZh ? 'AI 实景口语 · 智能出题 · ONE 画室' : 'Live Language & ONE Art Studio'}
             </h3>
           </div>
@@ -792,7 +792,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
       </div>
 
       {/* Mode Switcher Tabs */}
-      <div className={`grid grid-cols-3 gap-1 border-b p-2 ${isDay ? 'border-black/8' : 'border-white/10'}`}>
+      <div className={`grid grid-cols-3 gap-1 border-b p-2 ${isDay ? 'border-[rgba(33,29,23,0.08)]' : 'border-[rgba(255,255,255,0.1)]'}`}>
         <button
           type="button"
           onClick={() => setActiveTab('roleplay')}
@@ -827,7 +827,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
 
       {/* Language & Difficulty Bar (shown for Roleplay & Quiz) */}
       {activeTab !== 'image_pool' && (
-        <div className={`flex flex-wrap items-center justify-between gap-1.5 border-b px-3 py-2 ${isDay ? 'border-black/8' : 'border-white/10'}`}>
+        <div className={`flex flex-wrap items-center justify-between gap-1.5 border-b px-3 py-2 ${isDay ? 'border-[rgba(33,29,23,0.08)]' : 'border-[rgba(255,255,255,0.1)]'}`}>
           <div className="flex flex-wrap items-center gap-1">
             {LANGUAGES.map((l) => (
               <button
@@ -869,7 +869,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
       {activeTab === 'roleplay' && (
         <div className="flex flex-1 min-h-0 flex-col">
           {/* Scenario Picker Strip */}
-          <div className={`border-b px-3 py-2 ${isDay ? 'border-black/8' : 'border-white/10'}`}>
+          <div className={`border-b px-3 py-2 ${isDay ? 'border-[rgba(33,29,23,0.08)]' : 'border-[rgba(255,255,255,0.1)]'}`}>
             <div className="grid grid-cols-4 gap-1">
               {SCENARIOS.map((sc) => (
                 <button
@@ -915,13 +915,13 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
 
           {/* Active Missions Bar */}
           {missions.length > 0 && (
-            <div className={`flex flex-wrap items-center gap-1.5 border-b px-3 py-1.5 text-[10px] ${isDay ? 'border-black/8' : 'border-white/10'}`}>
+            <div className={`flex flex-wrap items-center gap-1.5 border-b px-3 py-1.5 text-[10px] ${isDay ? 'border-[rgba(33,29,23,0.08)]' : 'border-[rgba(255,255,255,0.1)]'}`}>
               {missions.map((m) => (
                 <span
                   key={m.id}
                   className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
                     m.completed
-                      ? 'bg-emerald-600/18 text-emerald-700 dark:text-emerald-300 font-semibold'
+                      ? 'bg-[var(--i2-success)]/18 text-[var(--i2-success)] font-semibold'
                       : 'opacity-70'
                   }`}
                 >
@@ -958,8 +958,8 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                     className={`rounded-xl border p-2.5 text-xs ${
                       m.role === 'user'
                         ? isDay
-                          ? 'border-sky-500/25 bg-sky-500/12'
-                          : 'border-sky-300/25 bg-sky-400/16'
+                          ? 'border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)]'
+                          : 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)]'
                         : cardCls
                     }`}
                   >
@@ -1031,7 +1031,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
             )}
 
             {roleplayError && (
-              <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
+              <div className="rounded-xl border border-[var(--i2-danger)]/30 bg-[var(--i2-danger)]/10 px-3 py-2 text-xs text-[var(--i2-danger)]">
                 {roleplayError}
               </div>
             )}
@@ -1105,7 +1105,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
           </div>
 
           {/* Bottom Controls: Instant Rescue + Scene Illustration + Mic + Text Input */}
-          <div className={`border-t p-2.5 space-y-2 ${isDay ? 'border-black/10' : 'border-white/12'}`}>
+          <div className={`border-t p-2.5 space-y-2 ${isDay ? 'border-[rgba(33,29,23,0.1)]' : 'border-[rgba(255,255,255,0.12)]'}`}>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -1138,7 +1138,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                 type="button"
                 onClick={() => toggleSpeechCapture('roleplay')}
                 className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors ${
-                  listeningField === 'roleplay' ? 'bg-rose-600 text-white' : activePillCls
+                  listeningField === 'roleplay' ? 'bg-[var(--i2-danger)] text-[var(--i2-on-brand)]' : activePillCls
                 }`}
                 title={`按住/点击开口说${langMeta.labelZh}`}
               >
@@ -1209,7 +1209,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
           </div>
 
           {quizError && (
-            <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
+            <div className="rounded-xl border border-[var(--i2-danger)]/30 bg-[var(--i2-danger)]/10 px-3 py-2 text-xs text-[var(--i2-danger)]">
               {quizError}
             </div>
           )}
@@ -1315,7 +1315,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                       type="button"
                       onClick={() => toggleSpeechCapture('quiz_speak')}
                       className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold cursor-pointer ${
-                        listeningField === 'quiz_speak' ? 'bg-rose-600 text-white' : activePillCls
+                        listeningField === 'quiz_speak' ? 'bg-[var(--i2-danger)] text-[var(--i2-on-brand)]' : activePillCls
                       }`}
                     >
                       {listeningField === 'quiz_speak' ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -1333,7 +1333,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                     </button>
                   </div>
                   {spokenAttempt && (
-                    <div className="rounded-lg border border-black/10 p-2 text-xs">
+                    <div className="rounded-lg border border-[var(--i2-separator)] p-2 text-xs">
                       <div>识别到：{spokenAttempt}</div>
                       {spokenScore !== null && (
                         <div className="mt-1 font-semibold">
@@ -1350,8 +1350,8 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                     const isRight = opt.trim().toLowerCase() === currentQuestion.correctAnswer.trim().toLowerCase();
                     let optCls = pillCls;
                     if (isAnswered) {
-                      if (isRight) optCls = 'bg-emerald-600 text-white';
-                      else if (isPicked) optCls = 'bg-rose-600 text-white';
+                      if (isRight) optCls = 'bg-[var(--i2-success)] text-[var(--i2-on-brand)]';
+                      else if (isPicked) optCls = 'bg-[var(--i2-danger)] text-[var(--i2-on-brand)]';
                     }
                     return (
                       <button
@@ -1379,7 +1379,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
 
               {/* Explanation & Next */}
               {isAnswered && (
-                <div className="space-y-2 border-t border-black/10 pt-2.5 text-xs">
+                <div className="space-y-2 border-t border-[var(--i2-separator)] pt-2.5 text-xs">
                   <div>
                     <span className="font-semibold">解析：</span>
                     <span className="opacity-85">{currentQuestion.explanationZh}</span>
@@ -1471,7 +1471,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
             </div>
 
             {imageError && (
-              <div className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-300">
+              <div className="rounded-lg border border-[var(--i2-danger)]/30 bg-[var(--i2-danger)]/10 px-2.5 py-1.5 text-[11px] text-[var(--i2-danger)]">
                 {imageError}
               </div>
             )}

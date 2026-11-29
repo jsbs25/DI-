@@ -182,7 +182,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
         </div>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
           {zh ? '听力训练' : 'Listening'}
         </h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -192,12 +192,12 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
         </p>
       </header>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {/* 生成新材料 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '生成新材料' : 'Generate'}>
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <Sparkles className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+      <section className="i2-card p-5" aria-label={zh ? '生成新材料' : 'Generate'}>
+        <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '生成新材料' : 'New material'}
         </h3>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -208,8 +208,8 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
               onClick={() => setKind(k.id)}
               className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-medium transition cursor-pointer ${
                 kind === k.id
-                  ? 'border-sky-500 bg-sky-600 text-white'
-                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-400/50'
+                  ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                  : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)]'
               }`}
             >
               {zh ? k.zh : k.en}
@@ -222,13 +222,13 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder={zh ? '想听什么主题？例如：在市场买东西（可留空）' : 'Topic, e.g. shopping at a market (optional)'}
-            className="min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+            className="min-h-[44px] flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
           />
           <button
             type="button"
             disabled={generating}
             onClick={() => void generate()}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
           >
             {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {generating ? (zh ? '生成中…' : 'Generating…') : zh ? '生成材料' : 'Generate'}
@@ -238,8 +238,8 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
 
       {/* 材料列表 */}
       <section aria-label={zh ? '听力材料' : 'Materials'}>
-        <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <Headphones className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+        <h3 className="qh-serif mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <Headphones className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '听力材料' : 'Materials'}
           <span className="text-xs font-normal tabular-nums text-[color:var(--color-one-text-dim)]">{materials.length}</span>
         </h3>
@@ -249,7 +249,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
             {zh ? '加载中…' : 'Loading…'}
           </div>
         ) : materials.length === 0 ? (
-          <p className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 text-sm text-[color:var(--color-one-text-muted)]">
+          <p className="i2-card p-5 text-sm text-[color:var(--color-one-text-muted)]">
             {zh ? '还没有听力材料，先在上面生成一篇。' : 'No materials yet. Generate one above.'}
           </p>
         ) : (
@@ -263,12 +263,12 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
                   onClick={() => setActive(m)}
                   className={`min-h-[44px] shrink-0 rounded-xl border px-3.5 text-left text-xs font-medium transition cursor-pointer ${
                     isActive
-                      ? 'border-sky-500 bg-sky-600 text-white'
-                      : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[color:var(--color-one-text)] hover:border-sky-400/50'
+                      ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                      : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[color:var(--color-one-text)] hover:border-[var(--i2-brand)]'
                   }`}
                 >
                   <span className="block max-w-[180px] truncate">{m.title}</span>
-                  <span className={`mt-0.5 block text-[11px] ${isActive ? 'text-sky-100' : 'text-[color:var(--color-one-text-dim)]'}`}>
+                  <span className={`mt-0.5 block text-[11px] ${isActive ? 'text-[var(--i2-brand)]' : 'text-[color:var(--color-one-text-dim)]'}`}>
                     {m.sentences.length} {zh ? '句' : 'sentences'}
                     {m.createdAt && ` · ${formatDateTime(m.createdAt)}`}
                   </span>
@@ -282,12 +282,12 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
       {/* 播放器 + 逐句 + 听写 */}
       {active && (
         <section className="space-y-4" aria-label={active.title}>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 i2-card px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={togglePlayAll}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-sky-600 px-4 text-xs font-semibold text-white transition hover:bg-sky-500 cursor-pointer"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
               >
                 {playingAll ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 <span>{playingAll ? (zh ? '暂停连播' : 'Pause') : zh ? '整篇听' : 'Play all'}</span>
@@ -303,7 +303,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
                     }}
                     className={`rounded-lg px-2.5 py-1.5 font-medium transition cursor-pointer ${
                       speed === o.id
-                        ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300'
+                        ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                         : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                     }`}
                   >
@@ -316,7 +316,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
                 onClick={() => setLoopSentence((v) => !v)}
                 className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition cursor-pointer ${
                   loopSentence
-                    ? 'border-sky-500 bg-sky-500/15 text-sky-600 dark:text-sky-300'
+                    ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                     : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                 }`}
                 aria-pressed={loopSentence}
@@ -347,7 +347,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
                 <div
                   key={`${active.id}-${i}`}
                   className={`rounded-2xl border p-4 transition ${
-                    isSelected ? 'border-sky-500/60 bg-[var(--color-one-surface)]' : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)]'
+                    isSelected ? 'border-[var(--i2-brand)]/60 bg-[var(--color-one-surface)]' : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)]'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -357,8 +357,8 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
                       aria-label={zh ? `播放第 ${i + 1} 句` : `Play sentence ${i + 1}`}
                       className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
                         isPlayingThis
-                          ? 'border-sky-500 bg-sky-600 text-white'
-                          : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-400/60 hover:text-[color:var(--color-one-text)]'
+                          ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                          : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)] hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
                       {isPlayingThis ? <Pause className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
@@ -383,7 +383,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
                         onChange={(e) => setDictation((prev) => ({ ...prev, [String(i)]: e.target.value }))}
                         onFocus={() => setActiveIdx(i)}
                         placeholder={zh ? '听写：把这句写下来' : 'Dictation: write what you hear'}
-                        className="mt-3 min-h-[44px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] outline-none focus:border-sky-500"
+                        className="mt-3 min-h-[44px] w-full rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] outline-none focus:border-[var(--i2-brand)]"
                       />
                     </div>
                   </div>
@@ -396,17 +396,17 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
             type="button"
             disabled={submitting}
             onClick={() => void submitDictation()}
-            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-60 cursor-pointer sm:w-auto"
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
             {submitting ? (zh ? '批改中…' : 'Grading…') : zh ? '交听写看评分' : 'Submit dictation'}
           </button>
 
           {dictResult && (
-            <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '听写评分' : 'Dictation result'}>
+            <div className="i2-card p-5" aria-label={zh ? '听写评分' : 'Dictation result'}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '听写评分' : 'Score'}</h3>
-                <span className="text-2xl font-semibold tabular-nums text-sky-600 dark:text-sky-400">{dictResult.score}</span>
+                <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '听写评分' : 'Score'}</h3>
+                <span className="text-2xl font-semibold tabular-nums text-[var(--i2-brand)]">{dictResult.score}</span>
               </div>
               {dictResult.feedback && (
                 <p className="mt-2 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">{dictResult.feedback}</p>
@@ -415,12 +415,12 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
                 <div className="mt-4 space-y-2.5">
                   <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '错误分析' : 'Error analysis'}</p>
                   {dictResult.errors!.map((e, i) => (
-                    <div key={i} className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-3.5">
-                      <p className="flex items-start gap-1.5 text-sm text-red-600 dark:text-red-300">
+                    <div key={i} className="rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3.5">
+                      <p className="flex items-start gap-1.5 text-sm text-[var(--i2-danger)]">
                         <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
                         <span>{zh ? '你写的：' : 'You wrote: '}{e.got || (zh ? '（没写）' : '(blank)')}</span>
                       </p>
-                      <p className="mt-1 flex items-start gap-1.5 text-sm text-emerald-600 dark:text-emerald-300">
+                      <p className="mt-1 flex items-start gap-1.5 text-sm text-[var(--i2-success)]">
                         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                         <span dir={tp.dir} lang={tp.lang} className={tp.className} style={tp.style}>
                           {e.expected}

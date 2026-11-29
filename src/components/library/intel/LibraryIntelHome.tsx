@@ -82,7 +82,7 @@ const SORT_OPTIONS: { id: NonNullable<ListDocsQuery['sort']>; label: string }[] 
 function DocTitle({ doc, className = '' }: { doc: LibDocument; className?: string }) {
   const rtl = isRtlLanguageCode(doc.language) || isRtlText(doc.title);
   return (
-    <span dir={rtl ? 'rtl' : 'ltr'} className={`${rtl ? 'leading-[1.9]' : ''} ${className}`}>
+    <span dir={rtl ? 'rtl' : 'ltr'} className={`${rtl ? 'leading-[1.9]' : 'qh-serif'} ${className}`}>
       {doc.title}
     </span>
   );
@@ -91,8 +91,8 @@ function DocTitle({ doc, className = '' }: { doc: LibDocument; className?: strin
 function ProgressBar({ percent }: { percent: number }) {
   const pct = Math.max(0, Math.min(100, Math.round(percent || 0)));
   return (
-    <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10" aria-label={`已读 ${pct}%`}>
-      <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${pct}%` }} />
+    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--i2-fill)]" aria-label={`已读 ${pct}%`}>
+      <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -293,12 +293,9 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
     }
   };
 
-  const surface =
-    theme === 'dark'
-      ? 'bg-[#0B1220] text-slate-100'
-      : 'bg-gradient-to-b from-[#F6F9FC] to-white text-slate-900';
-  const card = 'rounded-2xl border border-slate-200/70 bg-white/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-white/10 dark:bg-white/[0.04]';
-  const muted = 'text-slate-500 dark:text-slate-400';
+  const surface = theme === 'dark' ? 'bg-[#14110C] text-[#F5F3EE]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]';
+  const card = 'i2-card';
+  const muted = 'text-[var(--i2-text-tertiary)]';
 
   return (
     <div className={`min-h-full ${surface}`} dir="ltr">
@@ -306,7 +303,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         {/* 头部 */}
         <header className="mb-6 flex items-end justify-between gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-tight">我的书库</h1>
+            <h1 className="qh-serif text-[24px] font-semibold tracking-tight">我的书库</h1>
             <p className={`mt-1 text-[13px] ${muted}`}>安静读书，智能在侧。</p>
           </div>
           <div className="flex shrink-0 gap-2">
@@ -314,7 +311,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
               type="button"
               disabled={uploading}
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1 rounded-full bg-sky-500 px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-50"
+              className="flex items-center gap-1 rounded-full bg-[var(--i2-brand)] px-3 py-1.5 text-[13px] font-medium text-[var(--i2-on-brand)] disabled:opacity-50"
             >
               {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
               {uploading ? '传书中…' : '传一本书'}
@@ -331,12 +328,12 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
               }}
             />
             {onOpenKnowledge && (
-              <button type="button" onClick={onOpenKnowledge} className="rounded-full border border-slate-200 bg-white/70 px-3 py-1.5 text-[13px] font-medium dark:border-white/10 dark:bg-white/5">
+              <button type="button" onClick={onOpenKnowledge} className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-[13px] font-medium dark:border-[var(--i2-border)]">
                 知识
               </button>
             )}
             {onOpenStudy && (
-              <button type="button" onClick={onOpenStudy} className="rounded-full border border-slate-200 bg-white/70 px-3 py-1.5 text-[13px] font-medium dark:border-white/10 dark:bg-white/5">
+              <button type="button" onClick={onOpenStudy} className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-[13px] font-medium dark:border-[var(--i2-border)]">
                 复习
               </button>
             )}
@@ -344,12 +341,12 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         </header>
 
         {error && (
-          <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+          <div className="mb-4 rounded-2xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">
             {error}
           </div>
         )}
         {notice && (
-          <div className="mb-4 flex items-center justify-between rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-200">
+          <div className="mb-4 flex items-center justify-between rounded-2xl border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
             <span>{notice}</span>
             <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
               <X className="h-4 w-4" />
@@ -361,7 +358,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         {overview && overview.nextSteps.length > 0 && (
           <section className={`${card} mb-5 px-4 py-3`} aria-label="下一步推荐">
             <div className="flex items-start gap-2.5">
-              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium">下一步</p>
                 {overview.nextSteps.slice(0, 2).map((step, i) => (
@@ -370,7 +367,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                     type="button"
                     disabled={!step.docId}
                     onClick={() => step.docId && onOpenDoc?.(step.docId)}
-                    className="mt-1 block text-left text-[13px] leading-relaxed text-slate-600 underline-offset-2 hover:underline disabled:no-underline dark:text-slate-300"
+                    className="mt-1 block text-left text-[13px] leading-relaxed text-[var(--i2-text-secondary)] underline-offset-2 hover:underline disabled:no-underline dark:text-[var(--i2-text-tertiary)]"
                   >
                     {step.text}
                     {step.reason && <span className={muted}> —— {step.reason}</span>}
@@ -385,7 +382,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         {overview && overview.continueReading.length > 0 && (
           <section className="mb-6" aria-label="继续阅读">
             <h2 className="mb-3 flex items-center gap-1.5 text-[15px] font-semibold">
-              <BookOpen className="h-4 w-4 text-sky-500" /> 继续阅读
+              <BookOpen className="h-4 w-4 text-[var(--i2-brand)]" /> 继续阅读
             </h2>
             <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
               {overview.continueReading.map((doc) => (
@@ -414,10 +411,10 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         <section className="mb-6 grid gap-3 sm:grid-cols-3" aria-label="学习概览">
           <div className={`${card} p-4`}>
             <p className="flex items-center gap-1.5 text-[13px] font-medium">
-              <GraduationCap className="h-4 w-4 text-sky-500" /> 学习进度
+              <GraduationCap className="h-4 w-4 text-[var(--i2-brand)]" /> 学习进度
             </p>
             {overview ? (
-              <div className="mt-2 space-y-1 text-[13px] text-slate-600 dark:text-slate-300">
+              <div className="mt-2 space-y-1 text-[13px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]">
                 <p>待复习卡片 {overview.mastery.dueCards} 张</p>
                 <p>已掌握 {overview.mastery.masteredCards} / {overview.mastery.totalCards} 张</p>
                 <p>测验平均 {overview.mastery.quizCount > 0 ? `${Math.round(overview.mastery.averageScore)} 分` : '暂无'}</p>
@@ -428,10 +425,10 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
           </div>
           <div className={`${card} p-4`}>
             <p className="flex items-center gap-1.5 text-[13px] font-medium">
-              <CalendarClock className="h-4 w-4 text-sky-500" /> 阅读计划
+              <CalendarClock className="h-4 w-4 text-[var(--i2-brand)]" /> 阅读计划
             </p>
             {overview && overview.plans.length > 0 ? (
-              <ul className="mt-2 space-y-1.5 text-[13px] text-slate-600 dark:text-slate-300">
+              <ul className="mt-2 space-y-1.5 text-[13px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]">
                 {overview.plans.slice(0, 3).map((plan) => (
                   <li key={plan.id} className="truncate">
                     {plan.docTitle || '一本书'} · 每天 {plan.dailyMinutes} 分钟 · {Math.round(plan.currentPercent)}%
@@ -444,14 +441,14 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
           </div>
           <button type="button" onClick={() => onOpenResearch?.()} className={`${card} p-4 text-left transition hover:shadow-md`}>
             <p className="flex items-center gap-1.5 text-[13px] font-medium">
-              <Microscope className="h-4 w-4 text-sky-500" /> 最近研究
+              <Microscope className="h-4 w-4 text-[var(--i2-brand)]" /> 最近研究
             </p>
             {overview && overview.recentResearch.length > 0 ? (
-              <ul className="mt-2 space-y-1.5 text-[13px] text-slate-600 dark:text-slate-300">
+              <ul className="mt-2 space-y-1.5 text-[13px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]">
                 {overview.recentResearch.slice(0, 3).map((r) => (
                   <li key={r.id} className="flex items-center justify-between gap-2">
                     <span className="truncate">{r.topic}</span>
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
                   </li>
                 ))}
               </ul>
@@ -465,7 +462,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         <section aria-label="书架">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">
-              <Layers className="h-4 w-4 text-sky-500" /> 书架
+              <Layers className="h-4 w-4 text-[var(--i2-brand)]" /> 书架
               <span className={`text-[12px] font-normal ${muted}`}>{total} 本</span>
             </h2>
             <button
@@ -474,7 +471,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                 setBatchMode((v) => !v);
                 setSelected(new Set());
               }}
-              className="rounded-full border border-slate-200 bg-white/70 px-3 py-1.5 text-[12px] font-medium dark:border-white/10 dark:bg-white/5"
+              className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-[12px] font-medium dark:border-[var(--i2-border)]"
             >
               {batchMode ? '退出批量' : '批量管理'}
             </button>
@@ -482,18 +479,18 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
 
           <div className="mb-3 flex gap-2">
             <label className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索书名、作者…"
-                className="w-full rounded-full border border-slate-200 bg-white/80 py-2.5 pl-9 pr-4 text-[14px] outline-none placeholder:text-slate-400 focus:border-sky-300 dark:border-white/10 dark:bg-white/5"
+                className="w-full rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] py-2.5 pl-9 pr-4 text-[14px] outline-none placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--i2-brand)]/50 dark:border-[var(--i2-border)]"
               />
             </label>
             <button
               type="button"
               onClick={() => setFilterOpen((v) => !v)}
-              className="flex items-center gap-1 rounded-full border border-slate-200 bg-white/70 px-3 text-[13px] dark:border-white/10 dark:bg-white/5"
+              className="flex items-center gap-1 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-[13px] dark:border-[var(--i2-border)]"
               aria-expanded={filterOpen}
             >
               <SlidersHorizontal className="h-4 w-4" /> 筛选
@@ -510,8 +507,8 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                 onClick={() => setStatusTab(tab.id)}
                 className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium transition ${
                   statusTab === tab.id
-                    ? 'bg-sky-500 text-white'
-                    : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                    ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                    : 'bg-[var(--i2-fill)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]'
                 }`}
               >
                 {tab.label}
@@ -526,7 +523,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[13px] dark:border-white/10 dark:bg-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2 py-2 text-[13px] dark:border-[var(--i2-border)] dark:bg-[var(--i2-bg-tertiary)]"
                 >
                   <option value="">全部分类</option>
                   {categories.map((c) => (
@@ -541,7 +538,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                 <select
                   value={tag}
                   onChange={(e) => setTag(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[13px] dark:border-white/10 dark:bg-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2 py-2 text-[13px] dark:border-[var(--i2-border)] dark:bg-[var(--i2-bg-tertiary)]"
                 >
                   <option value="">全部标签</option>
                   {tags.map((t) => (
@@ -556,7 +553,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value as NonNullable<ListDocsQuery['sort']>)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-[13px] dark:border-white/10 dark:bg-slate-900"
+                  className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2 py-2 text-[13px] dark:border-[var(--i2-border)] dark:bg-[var(--i2-bg-tertiary)]"
                 >
                   {SORT_OPTIONS.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -571,10 +568,10 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
           {batchMode && (
             <div className={`${card} mb-4 flex flex-wrap items-center gap-2 p-3 text-[13px]`}>
               <span className={muted}>已选 {selected.size} 本</span>
-              <button type="button" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('set_status', { readingStatus: 'finished' })} className="rounded-full bg-slate-100 px-3 py-1.5 dark:bg-white/10 disabled:opacity-40">
+              <button type="button" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('set_status', { readingStatus: 'finished' })} className="rounded-full bg-[var(--i2-fill)] px-3 py-1.5 disabled:opacity-40">
                 标为已读完
               </button>
-              <button type="button" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('set_status', { readingStatus: 'want_to_read' })} className="rounded-full bg-slate-100 px-3 py-1.5 dark:bg-white/10 disabled:opacity-40">
+              <button type="button" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('set_status', { readingStatus: 'want_to_read' })} className="rounded-full bg-[var(--i2-fill)] px-3 py-1.5 disabled:opacity-40">
                 标为想读
               </button>
               <button
@@ -584,39 +581,40 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                   const t = window.prompt('输入要添加的标签');
                   if (t?.trim()) void runBatch('tag', { tag: t.trim() });
                 }}
-                className="flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 dark:bg-white/10 disabled:opacity-40"
+                className="flex items-center gap-1 rounded-full bg-[var(--i2-fill)] px-3 py-1.5 disabled:opacity-40"
               >
                 <Tag className="h-3.5 w-3.5" /> 加标签
               </button>
-              <button type="button" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('delete')} className="rounded-full bg-red-50 px-3 py-1.5 text-red-600 dark:bg-red-500/10 dark:text-red-300 disabled:opacity-40">
+              <button type="button" disabled={batchBusy || selected.size === 0} onClick={() => void runBatch('delete')} className="rounded-full bg-[var(--i2-brand-soft)] px-3 py-1.5 text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5] disabled:opacity-40">
                 删除
               </button>
-              {batchBusy && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+              {batchBusy && <Loader2 className="h-4 w-4 animate-spin text-[var(--i2-text-tertiary)]" />}
             </div>
           )}
 
           {loading ? (
-            <div className="flex items-center justify-center py-16 text-slate-400">
+            <div className="flex items-center justify-center py-16 text-[var(--i2-text-tertiary)]">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" /> 加载书架…
             </div>
           ) : docs.length === 0 ? (
             <div className={`${card} px-4 py-12 text-center`}>
-              <BookOpen className="mx-auto h-8 w-8 text-slate-300" />
+              <BookOpen className="mx-auto h-8 w-8 text-[var(--i2-text-tertiary)]" />
               <p className="mt-3 text-[14px] font-medium">这里还没有书</p>
               <p className={`mt-1 text-[13px] ${muted}`}>导入或搜索书籍后，会出现在这里。</p>
             </div>
           ) : (
             <ul className="grid gap-2.5 sm:grid-cols-2">
-              {docs.map((doc) => {
+              {docs.map((doc, docIdx) => {
                 const checked = selected.has(doc.id);
                 return (
                   <li key={doc.id} className={`${card} flex flex-wrap items-start gap-3 p-3.5`}>
+                    <span className="qh-index-no mt-0.5 shrink-0 tabular-nums" aria-hidden="true">{String(docIdx + 1).padStart(2, '0')}</span>
                     {batchMode && (
                       <button
                         type="button"
                         onClick={() => toggleSelect(doc.id)}
                         aria-label={checked ? '取消选择' : '选择'}
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${checked ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 dark:border-white/20'}`}
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${checked ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'border-[var(--i2-border-strong)] dark:border-[var(--i2-border-strong)]'}`}
                       >
                         {checked && <Check className="h-3.5 w-3.5" />}
                       </button>
@@ -636,14 +634,14 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                       {(doc.tags ?? []).length > 0 && (
                         <p className="mt-1.5 flex flex-wrap gap-1">
                           {(doc.tags ?? []).slice(0, 4).map((t) => (
-                            <span key={t} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                            <span key={t} className="rounded-full bg-[var(--i2-fill)] px-2 py-0.5 text-[11px] text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-tertiary)]">
                               {t}
                             </span>
                           ))}
                         </p>
                       )}
                       {doc.status !== 'ready' && doc.status !== 'needs_ocr' && (
-                        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-300">
+                        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-[var(--i2-warning)] dark:text-[var(--i2-warning)]">
                           <Clock className="h-3 w-3" />
                           {doc.status === 'failed'
                             ? '处理失败，可重新导入'
@@ -655,14 +653,14 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                     </button>
                     {doc.status === 'needs_ocr' && !batchMode && (
                       <div className="flex w-full items-center justify-between gap-2 pl-0">
-                        <p className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-300">
+                        <p className="flex items-center gap-1 text-[11px] text-[var(--i2-warning)] dark:text-[var(--i2-warning)]">
                           <ScanText className="h-3 w-3" /> 扫描件，还没识别文字
                         </p>
                         <button
                           type="button"
                           disabled={ocrBusyId === doc.id}
                           onClick={() => void handleTriggerOcr(doc.id)}
-                          className="flex shrink-0 items-center gap-1 rounded-full bg-sky-500 px-3 py-1 text-[12px] font-medium text-white disabled:opacity-50"
+                          className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--i2-brand)] px-3 py-1 text-[12px] font-medium text-[var(--i2-on-brand)] disabled:opacity-50"
                         >
                           {ocrBusyId === doc.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanText className="h-3 w-3" />}
                           识别文字

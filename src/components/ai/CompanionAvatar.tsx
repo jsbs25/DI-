@@ -575,10 +575,10 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         height: size,
         ...(showCircularFrame
           ? {
-              // 单层圆圈纯白底（用户定版 2026-11-28）：不要彩色状态圈、不要渐变，
+              // 单层圆圈清透玻璃底（Quiet Heritage 外壳改造）：不要彩色状态圈、不要渐变，
               // 只留一层极淡中性描边和柔和投影，安静稳定。
-              boxShadow: '0 4px 14px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(15,23,42,0.08)',
-              background: '#ffffff',
+              boxShadow: '0 0 0 2px var(--i2-glass-highlight), var(--i2-shadow-md), inset 0 0 0 1px var(--i2-border)',
+              background: 'var(--i2-glass-bg-strong)',
             }
           : {}),
       }}
@@ -637,7 +637,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           useLivePortraitCanvas && activeFaceRig ? (
             /* 干活形态：侧身看电脑图走活体画布，手在键盘上自然打字、头随节奏轻动，
                整个人连贯活着（用户 2026-11-28 20:57 定版），不再是静止图片 */
-            <span className="relative block h-full w-full bg-white">
+            <span className="relative block h-full w-full bg-[var(--i2-glass-bg-strong)]">
               <LivePortraitCanvas
                 edition={edition}
                 faceRig={activeFaceRig}
@@ -657,7 +657,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             </span>
           ) : (
             /* 小尺寸兜底：一张干净的侧身看电脑图，绝不与正面图叠影 */
-            <span className="relative block h-full w-full overflow-hidden bg-white">
+            <span className="relative block h-full w-full overflow-hidden bg-[var(--i2-glass-bg-strong)]">
               <img
                 src={edition.activitySrcs.study}
                 alt={edition.name}
@@ -684,7 +684,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           </span>
         ) : useLivePortraitCanvas && activeFaceRig ? (
           /* 正面聊天/聆听/说话：单一 3D 活体画布，零多图叠加 */
-          <span className="relative block h-full w-full bg-white">
+          <span className="relative block h-full w-full bg-[var(--i2-glass-bg-strong)]">
             <LivePortraitCanvas
               edition={edition}
               faceRig={activeFaceRig}

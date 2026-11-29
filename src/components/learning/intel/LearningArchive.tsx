@@ -37,7 +37,7 @@ function SkillBar({ label, value }: { label: string; value?: number }) {
     <div className="flex items-center gap-3">
       <span className="w-10 shrink-0 text-xs text-[color:var(--color-one-text-muted)]">{label}</span>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-        <div className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all" style={{ width: `${pct}%` }} />
+        <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${pct}%` }} />
       </div>
       <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[color:var(--color-one-text-dim)]">{value === undefined ? '—' : pct}</span>
     </div>
@@ -62,11 +62,11 @@ function ProgressChart({ points, zh }: { points: { label: string; value: number 
           const isLast = i === points.length - 1;
           return (
             <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${p.label} · ${p.value}`}>
-              <span className={`text-[10px] tabular-nums ${isLast ? 'font-semibold text-sky-600 dark:text-sky-300' : 'text-[color:var(--color-one-text-dim)]'}`}>
+              <span className={`text-[10px] tabular-nums ${isLast ? 'font-semibold text-[var(--i2-brand)]' : 'text-[color:var(--color-one-text-dim)]'}`}>
                 {p.value}
               </span>
               <div
-                className={`w-full rounded-t-md ${isLast ? 'bg-gradient-to-t from-sky-500 to-cyan-400' : 'bg-sky-500/35'}`}
+                className={`w-full rounded-t-md ${isLast ? 'bg-[var(--i2-brand)]' : 'bg-[var(--i2-brand-soft)]'}`}
                 style={{ height: `${h}%` }}
               />
               <span className="w-full truncate text-center text-[10px] text-[color:var(--color-one-text-dim)]">{p.label}</span>
@@ -153,7 +153,7 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
         </div>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
           {zh ? '学习档案' : 'Learning Archive'}
         </h2>
         {internalLevel && (
@@ -174,12 +174,12 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
         )}
       </header>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
       {/* 七项技能分 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '七项技能' : 'Skills'}>
-        <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <GraduationCap className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+      <section className="i2-card p-5" aria-label={zh ? '七项技能' : 'Skills'}>
+        <h3 className="qh-serif mb-4 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <GraduationCap className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '七项技能分' : 'Seven skills'}
         </h3>
         <div className="space-y-2.5">
@@ -202,9 +202,9 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
       </section>
 
       {/* 进步曲线 */}
-      <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '进步曲线' : 'Progress'}>
-        <h3 className="mb-4 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <TrendingUp className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+      <section className="i2-card p-5" aria-label={zh ? '进步曲线' : 'Progress'}>
+        <h3 className="qh-serif mb-4 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <TrendingUp className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '进步曲线' : 'Progress'}
         </h3>
         <ProgressChart points={chartPoints} zh={zh} />
@@ -212,17 +212,17 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
 
       {/* 评估历史 */}
       <section aria-label={zh ? '评估历史' : 'Assessment history'}>
-        <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <History className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+        <h3 className="qh-serif mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <History className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '评估历史' : 'Assessment history'}
           <span className="text-xs font-normal tabular-nums text-[color:var(--color-one-text-dim)]">{sortedHistory.length}</span>
         </h3>
         {sortedHistory.length === 0 ? (
-          <p className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 text-sm text-[color:var(--color-one-text-muted)]">
+          <p className="i2-card p-5 text-sm text-[color:var(--color-one-text-muted)]">
             {zh ? '还没有评估记录。' : 'No assessments yet.'}
           </p>
         ) : (
-          <ul className="divide-y divide-[var(--color-one-border)] rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-5">
+          <ul className="divide-y divide-[var(--i2-separator)] i2-card px-5">
             {[...sortedHistory].reverse().slice(0, 10).map((h) => {
               const vals = SKILL_KEYS.map((k) => h.skillScores?.[k]).filter((v): v is number => typeof v === 'number');
               const avg = vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : undefined;
@@ -240,38 +240,38 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
 
       {/* 常犯错误 Top */}
       <section aria-label={zh ? '常犯错误' : 'Common errors'}>
-        <h3 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <AlertTriangle className="h-4 w-4 text-sky-600 dark:text-cyan-300" />
+        <h3 className="qh-serif mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <AlertTriangle className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '常犯错误' : 'Common errors'}
         </h3>
         {(overview?.topErrors?.length ?? 0) === 0 ? (
-          <p className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 text-sm text-[color:var(--color-one-text-muted)]">
+          <p className="i2-card p-5 text-sm text-[color:var(--color-one-text-muted)]">
             {zh ? '还没有记录到常犯错误。多练几次，ONE AI 会把反复错的地方记下来帮你补。' : 'No recurring errors recorded yet. Practice more and ONE AI will track them for you.'}
           </p>
         ) : (
           <div className="space-y-2.5">
             {overview!.topErrors.slice(0, 10).map((e, i) => (
-              <div key={e.id || i} className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+              <div key={e.id || i} className="i2-card p-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
                   <span className="font-semibold tabular-nums text-[color:var(--color-one-text-muted)]">#{i + 1}</span>
                   {e.category && (
-                    <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-medium text-sky-700 dark:text-sky-300">{e.category}</span>
+                    <span className="rounded-full bg-[var(--i2-brand-soft)] px-2 py-0.5 font-medium text-[var(--i2-brand)]">{e.category}</span>
                   )}
                   {e.skill && <span>{SKILL_LABEL_ZH[e.skill as SkillKey] || e.skill}</span>}
                   {e.count !== undefined && <span className="tabular-nums">{zh ? `错了 ${e.count} 次` : `${e.count} times`}</span>}
                   {e.resolved && (
-                    <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-300">
+                    <span className="flex items-center gap-1 text-[var(--i2-success)]">
                       <CheckCircle2 className="h-3 w-3" />
                       {zh ? '已解决' : 'Resolved'}
                     </span>
                   )}
                 </div>
-                <p className="mt-2 flex items-start gap-1.5 text-sm text-red-600 dark:text-red-300">
+                <p className="mt-2 flex items-start gap-1.5 text-sm text-[var(--i2-danger)]">
                   <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span dir={tp.dir} lang={tp.lang} className={tp.className} style={tp.style}>{e.original}</span>
                 </p>
                 {e.corrected && (
-                  <p className="mt-1 flex items-start gap-1.5 text-sm text-emerald-600 dark:text-emerald-300">
+                  <p className="mt-1 flex items-start gap-1.5 text-sm text-[var(--i2-success)]">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                     <span dir={tp.dir} lang={tp.lang} className={tp.className} style={tp.style}>{e.corrected}</span>
                   </p>
