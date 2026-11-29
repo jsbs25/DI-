@@ -211,6 +211,7 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   device_action: '操作设备',
   messaging_and_calls: '通讯操作',
   github_read: '查 GitHub 仓库',
+  github_write: '往 GitHub 仓库提交代码开 PR',
   workspace_files: '管理工作区文件',
   memory_search: '检索长期记忆',
   generate_image_file: '生成图片存文件',
@@ -695,7 +696,10 @@ async function runAgentTaskInner(
     const needsConfirm = Boolean(def.requiresConfirm || def.requiresConfirmFor?.(call.args));
     if (needsConfirm && !opts?.bypassConfirm) {
       const confirmToken = `cfm_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}`;
-      const summary = `${toolLabel(call.name)}（${argsSummary.slice(0, 80)}）`;
+      // 摘要上限 300：普通工具的 JSON 摘要本就 ≤120 字不受影响；带文件清单的
+      // 工具（github_write）摘要是可读的「分支+提交说明+文件清单」，要留足长度
+      // 让用户确认时看清改哪些文件。
+      const summary = `${toolLabel(call.name)}（${argsSummary.slice(0, 300)}）`;
       try {
         oneAiDb.createPendingConfirmation({
           confirmToken,

@@ -62,6 +62,247 @@ export type CreateBranchAndPrResult =
   | { ok: true; branch: string; prNumber: number; prUrl: string; committedFiles: string[] }
   | { ok: false; reason: string };
 
+/** AI 工具 github_write 的写入限额（防滥用；与 createBranchAndPr 的 20 文件上限一致） */
+export const GITHUB_WRITE_MAX_FILES = 20;
+export const GITHUB_WRITE_MAX_FILE_BYTES = 256 * 1024;
+export const GITHUB_WRITE_MAX_TOTAL_BYTES = 1024 * 1024;
+
+export interface GithubWriteContext {
+  isBoss: boolean;
+  confirm: boolean;
+  tokenFn?: GithubTokenFn;
+  fetchFn?: typeof fetch;
+  repo?: string;
+  baseBranch?: string;
+}
+
+export type GithubWriteResult<T> = ({ ok: true } & T) | { ok: false; reason: string };
+
+interface GithubApiResponse {
+  status: number;
+  ok: boolean;
+  data: any;
+}
+
+/** ref 路径按段编码：分支名里的 / 不能整体 encode 成 %2F（GitHub 按路径段解析 ref） */
+function refPath(branch: string): string {
+  return branch.split('/').map(encodeURIComponent).join('/');
+}
+
+function makeGithubApi(token: string, fetchFn: typeof fetch) {
+  return async (method: string, apiPath: string, body?: unknown): Promise<GithubApiResponse> => {
+    const res = await fetchFn(`https://api.github.com${apiPath}`, {
+      method,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'User-Agent': 'ONE-AI-agent-developer',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20000),
+    });
+    const data: any = await res.json().catch(() => null);
+    return { status: res.status, ok: res.ok, data };
+  };
+}
+
+/**
+ * 四重门（与 createBranchAndPr 同顺序同文案）：开关 → 确认 → Boss 身份 → token。
+ * 通过时返回 token；任一不满足返回中文拒绝原因，绝不假装成功。
+ */
+async function checkWriteGates(
+  ctx: GithubWriteContext
+): Promise<{ ok: true; token: string } | { ok: false; reason: string }> {
+  if (!isGithubWriteEnabled()) {
+    return {
+      ok: false,
+      reason: 'GitHub 写开关 ONE_AGENT_DEVELOPER_GITHUB_WRITE 未开启，ONE AI 只能做本地提案，不能推送 GitHub。',
+    };
+  }
+  if (ctx.confirm !== true) {
+    return { ok: false, reason: '缺少确认（confirm 必须为 true），ONE AI 不会擅自推送 GitHub。' };
+  }
+  if (ctx.isBoss !== true) {
+    return { ok: false, reason: '只有 Boss 本人可以批准 GitHub 写操作。' };
+  }
+  const token = await getGithubToken(ctx.tokenFn);
+  if (!token) {
+    return {
+      ok: false,
+      reason: '未配置 GitHub token（请在 Boss 后台 GitHub 表单填写），ONE AI 无法推送，已诚实降级为本地提案。',
+    };
+  }
+  return { ok: true, token };
+}
+
+/** 写入类请求被 GitHub 拒绝时的诚实文案：401/403 多为令牌无写权限，必须明说 */
+function writeDeniedReason(status: number, what: string): string {
+  if (status === 401 || status === 403) {
+    return `${what}被 GitHub 拒绝（HTTP ${status}）：Boss 后台填的令牌没有写入权限（需要带 Contents 和 Pull requests 写权限的令牌），没有推送成功。`;
+  }
+  return `${what}失败（HTTP ${status}），未做任何推送。`;
+}
+
+function validateWriteFiles(files: GithubPrFile[]): string | null {
+  if (!Array.isArray(files) || files.length === 0) return '没有要提交的文件。';
+  if (files.length > GITHUB_WRITE_MAX_FILES) return `单次最多提交 ${GITHUB_WRITE_MAX_FILES} 个文件，请拆分。`;
+  let total = 0;
+  for (const f of files) {
+    const err = validateFilePath(f.path);
+    if (err) return err;
+    if (typeof f.content !== 'string') return `文件内容缺失：${f.path}`;
+    const bytes = Buffer.byteLength(f.content, 'utf8');
+    if (bytes > GITHUB_WRITE_MAX_FILE_BYTES) {
+      return `文件 ${f.path} 太大（${bytes} 字节），单文件上限 ${GITHUB_WRITE_MAX_FILE_BYTES} 字节。`;
+    }
+    total += bytes;
+  }
+  if (total > GITHUB_WRITE_MAX_TOTAL_BYTES) {
+    return `本次提交总大小 ${total} 字节超过上限 ${GITHUB_WRITE_MAX_TOTAL_BYTES} 字节，请拆分。`;
+  }
+  return null;
+}
+
+/** 只建功能分支（从 base 分支最新提交分出；绝不碰 main 本身） */
+export async function createGithubBranch(
+  input: { branchName: string },
+  ctx: GithubWriteContext
+): Promise<GithubWriteResult<{ branch: string; baseSha: string }>> {
+  const gates = await checkWriteGates(ctx);
+  if (!gates.ok) return gates;
+  const branchError = validateBranchName(input.branchName);
+  if (branchError) return { ok: false, reason: branchError };
+  const branch = input.branchName.trim();
+  const repo = (ctx.repo || DEFAULT_GITHUB_REPO).trim();
+  const baseBranch = (ctx.baseBranch || DEFAULT_BASE_BRANCH).trim();
+  const api = makeGithubApi(gates.token, ctx.fetchFn || fetch);
+  try {
+    const refRes = await api('GET', `/repos/${repo}/git/ref/heads/${refPath(baseBranch)}`);
+    if (!refRes.ok || !refRes.data?.object?.sha) {
+      return { ok: false, reason: `读取 ${baseBranch} 分支失败（HTTP ${refRes.status}），未做任何推送。` };
+    }
+    const baseSha = String(refRes.data.object.sha);
+    const branchRes = await api('POST', `/repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: baseSha });
+    if (!branchRes.ok) {
+      if (branchRes.status === 422) {
+        return { ok: false, reason: `分支 ${branch} 已经存在了，不重复创建。` };
+      }
+      return { ok: false, reason: writeDeniedReason(branchRes.status, `创建分支 ${branch}`) };
+    }
+    return { ok: true, branch, baseSha };
+  } catch (err: any) {
+    return { ok: false, reason: `GitHub 请求异常：${err?.message || '网络不可达'}，未确认推送结果。` };
+  }
+}
+
+/**
+ * 把多个文件一次提交到已有功能分支（Git Trees API：取分支头 → 建 tree → 建 commit → 非强制更新 ref）。
+ * 一个提交包含全部文件；绝不 force push，绝不写 main（分支名校验已挡）。
+ */
+export async function commitFilesToBranch(
+  input: { branchName: string; files: GithubPrFile[]; message: string },
+  ctx: GithubWriteContext
+): Promise<GithubWriteResult<{ branch: string; commitSha: string; committedFiles: string[] }>> {
+  const gates = await checkWriteGates(ctx);
+  if (!gates.ok) return gates;
+  const branchError = validateBranchName(input.branchName);
+  if (branchError) return { ok: false, reason: branchError };
+  const branch = input.branchName.trim();
+  const message = (input.message || '').trim();
+  if (!message) return { ok: false, reason: '提交说明不能为空。' };
+  const filesError = validateWriteFiles(input.files);
+  if (filesError) return { ok: false, reason: filesError };
+  const repo = (ctx.repo || DEFAULT_GITHUB_REPO).trim();
+  const api = makeGithubApi(gates.token, ctx.fetchFn || fetch);
+  const cleanFiles = input.files.map((f) => ({
+    path: f.path.trim().replace(/\\/g, '/').replace(/^\/+/, ''),
+    content: f.content,
+  }));
+  try {
+    const refRes = await api('GET', `/repos/${repo}/git/ref/heads/${refPath(branch)}`);
+    if (refRes.status === 404) {
+      return { ok: false, reason: `分支 ${branch} 不存在，请先建分支再提交。` };
+    }
+    if (!refRes.ok || !refRes.data?.object?.sha) {
+      return { ok: false, reason: `读取分支 ${branch} 失败（HTTP ${refRes.status}），未做任何推送。` };
+    }
+    const headSha = String(refRes.data.object.sha);
+    const commitRes = await api('GET', `/repos/${repo}/git/commits/${encodeURIComponent(headSha)}`);
+    const baseTreeSha = String(commitRes.data?.tree?.sha || '');
+    if (!commitRes.ok || !baseTreeSha) {
+      return { ok: false, reason: `读取分支 ${branch} 的提交树失败（HTTP ${commitRes.status}），未做任何推送。` };
+    }
+    const treeRes = await api('POST', `/repos/${repo}/git/trees`, {
+      base_tree: baseTreeSha,
+      tree: cleanFiles.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })),
+    });
+    if (!treeRes.ok || !treeRes.data?.sha) {
+      return { ok: false, reason: writeDeniedReason(treeRes.status, '创建提交树') };
+    }
+    const newCommitRes = await api('POST', `/repos/${repo}/git/commits`, {
+      message: message.slice(0, 500),
+      tree: String(treeRes.data.sha),
+      parents: [headSha],
+    });
+    if (!newCommitRes.ok || !newCommitRes.data?.sha) {
+      return { ok: false, reason: writeDeniedReason(newCommitRes.status, '创建提交') };
+    }
+    const commitSha = String(newCommitRes.data.sha);
+    const updateRes = await api('PATCH', `/repos/${repo}/git/refs/heads/${refPath(branch)}`, {
+      sha: commitSha,
+      force: false,
+    });
+    if (!updateRes.ok) {
+      return {
+        ok: false,
+        reason: `提交已创建（${commitSha.slice(0, 10)}）但更新分支 ${branch} 失败（HTTP ${updateRes.status}），分支没有前进。`,
+      };
+    }
+    return { ok: true, branch, commitSha, committedFiles: cleanFiles.map((f) => f.path) };
+  } catch (err: any) {
+    return { ok: false, reason: `GitHub 请求异常：${err?.message || '网络不可达'}，未确认推送结果。` };
+  }
+}
+
+/** 为已有功能分支开 PR（到此为止；绝不合并，合并永远由 Boss 在 GitHub 上手动决定） */
+export async function createGithubPullRequest(
+  input: { branchName: string; title: string; body?: string },
+  ctx: GithubWriteContext
+): Promise<GithubWriteResult<{ branch: string; prNumber: number; prUrl: string }>> {
+  const gates = await checkWriteGates(ctx);
+  if (!gates.ok) return gates;
+  const branchError = validateBranchName(input.branchName);
+  if (branchError) return { ok: false, reason: branchError };
+  const branch = input.branchName.trim();
+  const title = (input.title || '').trim();
+  if (!title) return { ok: false, reason: 'PR 标题不能为空。' };
+  const repo = (ctx.repo || DEFAULT_GITHUB_REPO).trim();
+  const baseBranch = (ctx.baseBranch || DEFAULT_BASE_BRANCH).trim();
+  const api = makeGithubApi(gates.token, ctx.fetchFn || fetch);
+  try {
+    const prRes = await api('POST', `/repos/${repo}/pulls`, {
+      title,
+      body: (input.body || '').slice(0, 8000),
+      head: branch,
+      base: baseBranch,
+    });
+    if (!prRes.ok || !prRes.data?.html_url) {
+      if (prRes.status === 422) {
+        return {
+          ok: false,
+          reason: `开 PR 被 GitHub 拒绝（HTTP 422）：可能分支 ${branch} 和 ${baseBranch} 之间没有新提交，或已经有同名 PR 了。`,
+        };
+      }
+      return { ok: false, reason: writeDeniedReason(prRes.status, '开 PR') };
+    }
+    return { ok: true, branch, prNumber: Number(prRes.data.number || 0), prUrl: String(prRes.data.html_url) };
+  } catch (err: any) {
+    return { ok: false, reason: `GitHub 请求异常：${err?.message || '网络不可达'}，未确认推送结果。` };
+  }
+}
+
 function validateBranchName(name: string): string | null {
   const clean = (name || '').trim();
   if (!clean) return '分支名不能为空。';

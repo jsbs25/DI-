@@ -260,6 +260,35 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     source: 'agent-orchestrator',
   },
   {
+    name: 'github_write',
+    description:
+      '往 GitHub 仓库 jsbs25/DI- 写代码（仅 Boss 级会话可用，每次执行前系统会先请用户确认文件清单和提交说明）。只能：建新分支、把文件一次提交到分支、开 PR。绝不能直接改 main、绝不能合并 PR、绝不能删分支。改代码前先用 github_read 读现有文件再改；改完把 PR 链接和改了什么如实告诉用户；不许声称已合并/已上线（合并永远等 Boss 在 GitHub 上手动决定）。action：create_branch（只建分支）/ commit_files（把 files 一次提交到 branch，需 message）/ create_pr（为 branch 开 PR，需 title）/ create_branch_and_pr（建分支+提交+开 PR 一步到位，需 branch、files、title，可选 message/body）。没配写权限令牌或被 GitHub 拒绝时工具会如实报错，不许编造成功。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: 'create_branch / commit_files / create_pr / create_branch_and_pr' },
+        branch: { type: 'string', description: '功能分支名（不能是 main），如 feat/fix-login' },
+        files: {
+          type: 'array',
+          description: 'commit_files / create_branch_and_pr 时要提交的文件清单（最多 20 个）：[{path: 仓库内相对路径, content: 文件完整内容}]',
+          items: { type: 'object' },
+        },
+        message: { type: 'string', description: '提交说明（commit_files 必填；create_branch_and_pr 不填则用 title）' },
+        title: { type: 'string', description: 'PR 标题（create_pr / create_branch_and_pr 必填）' },
+        body: { type: 'string', description: '可选：PR 说明正文（改了什么、为什么改）' },
+      },
+      required: ['action', 'branch'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'external',
+    requiresConfirm: true,
+    timeoutMs: 60000,
+    quotaCost: 2,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
     name: 'workspace_files',
     description:
       '管理 ONE AI 小电脑工作区里的文件：list 列出文件、read 读文件内容、write 写/改文件、delete 删文件（删除会先请用户确认）。只能操作当前用户自己的工作区文件。',
