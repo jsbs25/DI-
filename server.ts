@@ -5103,7 +5103,8 @@ app.post(['/api/ai/agent/task/:id/cancel', '/api/one-ai/agent/task/:id/cancel'],
 
 app.get(['/api/ai/quota', '/api/one-ai/quota', '/api/one-ai/status'], (req, res) => {
   const sessionUser = getSessionUser(req);
-  const quota = checkUserQuota(sessionUser, req.ip || 'unknown');
+  // 审查第 6 批⑥：查额度本身不计 RPM（只读用量，不消耗 60s 窗口）
+  const quota = checkUserQuota(sessionUser, req.ip || 'unknown', { consumeRpm: false });
   res.json({
     success: true,
     tier: quota.userTier,
@@ -5206,10 +5207,13 @@ app.post('/api/ai/memory-identity', (req, res) => {
   // 匿名旧记忆迁移（2026-11-28 语义记忆开）：前端带上旧 profileKey 时，
   // 按旧口径规范化成 anon_<key> 作令牌 uid，旧记忆原地续用、不搬数据。
   // 认领信任级别与旧自报 profileKey 相同（key 为随机字符串）；认领后身份由签名令牌锁定。
+  // 认领收紧（审查第 6 批①，问题 #36）：只认领足够长的随机 key（前端生成格式
+  // eo_<时间36进制>_<8位随机> 约 19 位）；过短的自报 key 一律不认领、改为新分配
+  // 匿名编号，防靠猜短 key 冒领他人记忆空间。已有前端 key 长度不受影响。
   const rawProfileKey = typeof (req.body as any)?.profileKey === 'string' ? String((req.body as any).profileKey) : '';
   const cleanKey = rawProfileKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
   const legacyAnonId =
-    cleanKey && cleanKey !== 'default' && cleanKey !== 'guest'
+    cleanKey && cleanKey.length >= 8 && cleanKey !== 'default' && cleanKey !== 'guest'
       ? cleanKey.startsWith('anon_')
         ? cleanKey
         : `anon_${cleanKey}`

@@ -375,6 +375,38 @@ reason: string;
 }
 
 /**
+* 隐私过滤（审查第 6 批③，问题 #35）：知识条目是全局共享、会注入所有人的提示词，
+* 深度答案/纠错轨迹若回显了私密上下文（个人身份、亲属信息、账号凭证、联系方式、
+* 「根据你之前说的」类记忆回显），一旦入选就等于把某人的私密信息广播给所有人。
+* 命中任一模式即整条不入选（不做脱敏后入选，避免脱敏不净的残留风险）。
+* 只用通用模式，不写任何具体人名/地名（仓库公开）。返回命中的类别标签（不含原文），
+* 未命中返回 null。纯函数，可定向测。
+*/
+const PRIVATE_CONTEXT_PATTERNS: Array<{ re: RegExp; label: string }> = [
+{ re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, label: '邮箱地址'},
+{ re: /(?<!\d)1[3-9]\d{9}(?!\d)/, label: '手机号'},
+{ re: /(?<!\d)\d{17}[\dXx](?![\dXx])/, label: '身份证号'},
+{ re: /(?<!\d)\d{15,}(?!\d)/, label: '长数字串（疑似账号/卡号）'},
+{ re: /(密码|钥匙码|解锁码|验证码|口令|密钥|api[_-]?key|access[_-]?token|secret)\s*[:：是为]\s*[^\s，。；,;]{4,}/i, label: '凭证类信息'},
+{ re: /(会员编号|用户编号|账号|账户|帐号)\s*[:：是为]\s*[A-Za-z0-9_-]{3,}/, label: '账号信息'},
+{ re: /(你|您|我)(的)?(账号|密码|邮箱|手机号|电话号码|住址|家庭住址|钥匙码|解锁码|会员编号|身份证)/, label: '个人账号/联系方式回显'},
+{ re: /(你|您|我)(住在|出生在|出生于|家住|老家在|老家是|来自)/, label: '个人背景回显'},
+{ re: /(你|您|我)(的)?(妻子|老婆|丈夫|老公|家人|父母|妈妈|爸爸|孩子|儿子|女儿)(叫|名叫|是叫|的名字|的生日|的电话|的邮箱|的账号)/, label: '亲属私密信息回显'},
+{ re: /(根据|按照|按)(你|您)(的)?(记忆|之前|上次|刚才|先前)(说|告诉|提到|讲)/, label: '记忆回显'},
+{ re: /(你|您)(之前|上次|刚才|先前)(说过|告诉我|提到过|讲过)/, label: '记忆回显'},
+{ re: /记得(你|您)(说|是|的|住|叫)/, label: '记忆回显'},
+];
+
+export function detectPrivateContextEcho(text: string): string | null {
+const raw = String(text || '');
+if (!raw) return null;
+for (const { re, label} of PRIVATE_CONTEXT_PATTERNS) {
+if (re.test(raw)) return label;
+}
+return null;
+}
+
+/**
 * 入选门（纯函数，可定向测）：只有三类能入选——
 * 1) 评测满分（source=eval 且 score>=100）
 * 2) 裁判选优且验证通过（source=task 且 judgeSelected 且 verified）
@@ -425,6 +457,11 @@ if (!gate.eligible) return { stored: false, reason: gate.reason};
 const question = String(input.question || '').trim();
 const bestAnswer = String(input.bestAnswer || '').trim();
 if (!question || bestAnswer.length < 20) return { stored: false, reason: '问题为空或答案太短，不沉淀'};
+const topic = String(input.topic || '').trim() || question.slice(0, 40);
+// 隐私过滤（审查第 6 批③）：题目/答案/主题任一含私密上下文回显 → 整条不入选，
+// 防全局知识表把某人的私密信息注入所有人的提示词。
+const privacyHit = detectPrivateContextEcho(`${topic}\n${question}\n${bestAnswer}`);
+if (privacyHit) return { stored: false, reason: `含私密上下文（${privacyHit}），不沉淀（隐私过滤）`};
 try {
 const score = Math.max(0, Math.min(100, Number(input.score) || 0));
 const existing = oneAiDb.findKnowledgeByQuestion(question);
@@ -433,7 +470,7 @@ return { stored: false, reason: '同题已有不低于本次分数的条目，�
 }
 if (existing) oneAiDb.retireKnowledgeEntry(existing.id);
 const entry = oneAiDb.insertKnowledgeEntry({
-topic: String(input.topic || '').trim() || question.slice(0, 40),
+topic,
 question,
 bestAnswer,
 source: input.source,
@@ -477,7 +514,12 @@ return stored;
 export function searchKnowledgeForContext(query: string, limit = 3): KnowledgeEntryRecord[] {
 if (!isTeacherDistillEnabled()) return [];
 try {
-return oneAiDb.searchKnowledgeEntriesSemantic(query, limit);
+const entries = oneAiDb.searchKnowledgeEntriesSemantic(query, limit);
+// 隐私过滤兜底（审查第 6 批③）：过滤上线前已沉淀的条目若含私密上下文回显，
+// 注入时直接剔除，不进任何人的提示词。
+return entries.filter(
+(e) => !detectPrivateContextEcho(`${e.topic || ''}\n${e.question || ''}\n${e.bestAnswer || ''}`)
+);
 } catch {
 return [];
 }

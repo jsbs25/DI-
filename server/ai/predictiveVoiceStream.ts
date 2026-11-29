@@ -398,7 +398,8 @@ function startClausePipelinedGeneration(params: {
   void (async () => {
     const ai = getGeminiClient();
     if (!ai) {
-      pipeline.error = 'Gemini client not configured';
+      // 审查第 6 批②：该错误会经 tutor_stream_error 发到客户端，只用 ONE AI 口径
+      pipeline.error = 'ONE AI 语音核心暂未就绪，请稍后重试。';
       pipeline.textDone = true;
       pipeline.audioDone = true;
       pipeline.onError?.(pipeline.error);
