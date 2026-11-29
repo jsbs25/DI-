@@ -256,7 +256,7 @@
     /* Color — text */
     --i2-text: #1d1d1f;
     --i2-text-secondary: #6e6e73;
-    --i2-text-tertiary: #86868b;
+    --i2-text-tertiary: #6f6f74;
     --i2-text-quaternary: #aeaeb2;
     /* Color — brand */
     --i2-brand: #0071e3;
@@ -385,10 +385,10 @@
     --i2-pink-shadow-md: 0 4px 12px rgba(190, 24, 93, 0.07), 0 12px 32px rgba(190, 24, 93, 0.1);
     --i2-pink-shadow-lg: 0 8px 24px rgba(190, 24, 93, 0.08), 0 24px 56px rgba(190, 24, 93, 0.12);
     /* Motion — durations & easings */
-    --i2-dur-instant: 100ms;
+    --i2-dur-instant: 120ms;
     --i2-dur-fast: 200ms;
     --i2-dur-base: 300ms;
-    --i2-dur-slow: 450ms;
+    --i2-dur-slow: 350ms;
     --i2-dur-slower: 600ms;
     --i2-ease-standard: cubic-bezier(0.28, 0.11, 0.32, 1);
     --i2-ease-decelerate: cubic-bezier(0, 0, 0.2, 1);
@@ -1074,7 +1074,7 @@ html.dark .eo-original-vars {
     --i2-surface-grouped: #f2f2f7;
     --i2-text: #1d1d1f;
     --i2-text-secondary: #6e6e73;
-    --i2-text-tertiary: #86868b;
+    --i2-text-tertiary: #6f6f74;
     --i2-text-quaternary: #aeaeb2;
     --i2-brand: #0071e3;
     --i2-brand-hover: #0077ed;
@@ -1180,6 +1180,17 @@ html.dark .eo-original-vars {
       transform: none;
     }
   }
+}
+
+/* ONE NEXT §13 可访问性：键盘焦点可见（按钮/链接/可交互元素统一焦点环） */
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible,
+[role='tab']:focus-visible,
+[role='menuitem']:focus-visible,
+[tabindex]:not(input):not(textarea):not(select):focus-visible {
+  outline: 2px solid var(--i2-brand, #0071e3);
+  outline-offset: 2px;
 }
 
 /* Respect motion-sensitive settings without removing static status indicators. */

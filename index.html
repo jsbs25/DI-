@@ -18,7 +18,7 @@
       (function () {
         try {
           var saved = localStorage.getItem('earth-one-theme');
-          var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
           var isDark = theme === 'dark';
           var root = document.documentElement;
           root.classList.toggle('dark', isDark);

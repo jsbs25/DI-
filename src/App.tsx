@@ -20,6 +20,7 @@ import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
 import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
+import { OneToaster } from './components/ui/OneUi.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
 import { PlayerProvider } from './music/PlayerContext.tsx';
 import { GlobalMiniPlayer } from './music/GlobalMiniPlayer.tsx';
@@ -133,8 +134,9 @@ export default function App() {
     try {
       const saved = localStorage.getItem('earth-one-theme');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'dark';
-    } catch { return 'dark'; }
+      // Boss 2026-11-29 定版「明亮起来」：无保存偏好时默认明亮外观，深色可切换
+      return 'light';
+    } catch { return 'light'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -1131,6 +1133,7 @@ export default function App() {
       )}
 
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} wifeNames={currentUser?.memberNumber === '00002'} />
+      <OneToaster />
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}

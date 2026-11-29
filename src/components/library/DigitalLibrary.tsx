@@ -5,7 +5,6 @@ import { KnowledgePanel } from './intel/KnowledgePanel.tsx';
 import { StudyPanel } from './intel/StudyPanel.tsx';
 import { ResearchRoom } from './intel/ResearchRoom.tsx';
 import { libraryIntelApi } from './intel/api.ts';
-import { SelectionAiBar, type SelectionInfo } from './intel/SelectionAiBar.tsx';
 import {
   BookOpen,
   Search,
@@ -468,10 +467,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // ---- Text selection & AI ----
-  // 智能书库阅读：当前阅读器对应的 library.db 文档 id（SelectionAiBar 解释/批注走智能书库接口）
-  const [intelReaderDocId, setIntelReaderDocId] = useState<string | null>(null);
-  const [intelSelection, setIntelSelection] = useState<SelectionInfo | null>(null);
-  const [intelAnchor, setIntelAnchor] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const [isAiExplaining, setIsAiExplaining] = useState(false);
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
@@ -1350,10 +1345,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   };
 
   // ONE LIBRARY INTELLIGENCE：智能书库点开一本书 → 桥接到现有阅读器。
-  // 两套编号（library.db doc id vs 旧 Book id）映射：第 4 批起先按 id/书名找旧书
-  // （找到走原有阅读链路）；找不到就直读 library.db 的章节+chunk 原文组装 Book
-  // 打开阅读器，智能书库新传的书也能打开原文。两种路径都记下 intelReaderDocId，
-  // 阅读时选中文字走 SelectionAiBar（智能书库解释接口）。
+  // 智能书库文档在独立的 library.db 里，阅读器只认旧书库的 Book；这里先按 id、再按书名
+  // 在当前已加载的书（书架 + 列表）里找对应书，找到就走现有 openReader（带章节定位），
+  // 找不到就如实提示，不假装打开。
   const openIntelDoc = async (docId: string, locator?: Record<string, unknown>) => {
     try {
       const doc = await libraryIntelApi.getDoc(docId);
@@ -1363,40 +1357,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const match =
         pool.find((b) => b.id === docId) ||
         (docTitle ? pool.find((b) => norm(b.title || '') === docTitle) : undefined);
-      const chapterIndex =
-        typeof locator?.chapterIndex === 'number' ? (locator.chapterIndex as number) : undefined;
       if (match) {
-        setIntelReaderDocId(docId);
+        const chapterIndex =
+          typeof locator?.chapterIndex === 'number' ? (locator.chapterIndex as number) : undefined;
         await openReader(match, chapterIndex);
-        return;
-      }
-      const content = await libraryIntelApi.getReaderContent(docId);
-      const chapters = content.chapters
-        .filter((c) => c.text.trim().length > 0)
-        .map((c) => ({ id: c.id, title: c.title || '正文', content: c.text }));
-      if (chapters.length === 0) {
+      } else {
         setReaderNotice(
-          doc.status === 'needs_ocr'
-            ? '这本书是扫描件，还没识别文字；在智能书库里点「识别文字」后就能打开原文。'
-            : '这本书还没有可读的正文（可能还在入库或入库失败），暂时打不开原文。'
+          '这本书在智能书库里，还没同步到阅读器，暂时打不开原文；可以在智能书库里提问、做卡片和研究。'
         );
-        return;
       }
-      const intelBook: Book = {
-        id: `intel_${docId}`,
-        title: content.document.title || doc.title || '未命名',
-        author: content.document.author || doc.author || '',
-        category: 'literature',
-        language: content.document.language || 'zh',
-        source: 'Open Access',
-        description: '',
-        readProgress: 0,
-        chapters,
-        formatType: 'text',
-        textAvailability: 'full_text',
-      };
-      setIntelReaderDocId(docId);
-      await openReader(intelBook, chapterIndex);
     } catch {
       setReaderNotice('打开这本书失败了，稍后再试。');
     }
@@ -1429,46 +1398,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     setReadingBook(null);
     setSegmentedReaderMeta(null);
     setIsAnnotationDrawerOpen(false);
-    setIntelReaderDocId(null);
-    setIntelSelection(null);
-    setIntelAnchor(null);
     revokeActiveBlobUrl();
   };
-
-  // 智能书库阅读：监听选区 → SelectionAiBar（解释/提问/高亮/笔记/卡片走智能书库接口）
-  useEffect(() => {
-    if (!readingBook || !intelReaderDocId) return;
-    let timer = 0;
-    const onSelectionChange = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const sel = window.getSelection();
-        const text = sel?.toString().trim() || '';
-        if (!sel || sel.isCollapsed || text.length < 2) {
-          setIntelSelection(null);
-          return;
-        }
-        try {
-          const rect = sel.getRangeAt(0).getBoundingClientRect();
-          setIntelAnchor({ x: rect.left + rect.width / 2, y: rect.top });
-        } catch {
-          setIntelAnchor(null);
-        }
-        const chapter = readingBook.chapters[activeChapterIndex];
-        setIntelSelection({
-          text: text.slice(0, 4000),
-          docId: intelReaderDocId,
-          chapterId: chapter?.id,
-          locator: { chapterIndex: activeChapterIndex },
-        });
-      }, 250);
-    };
-    document.addEventListener('selectionchange', onSelectionChange);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('selectionchange', onSelectionChange);
-    };
-  }, [readingBook, intelReaderDocId, activeChapterIndex]);
 
   useEffect(() => {
     if (!readingBook) return;
@@ -4771,7 +4702,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             segmentedReaderMeta?.bookId === readingBook.id ? segmentedReaderMeta.totalSegments : undefined
           }
           onLoadSegments={
-            readingBook.id.startsWith('local_') || readingBook.id.startsWith('intel_')
+            readingBook.id.startsWith('local_')
               ? undefined
               : (offset, limit) => fetchBookSegmentsChunk(readingBook.id, offset, limit)
           }
@@ -4788,7 +4719,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               const idx = readingBook.chapters.findIndex((c) => c.id === chapterId);
               if (idx >= 0 && idx !== activeChapterIndex) setActiveChapterIndex(idx);
             }
-            if (!readingBook.id.startsWith('local_') && !readingBook.id.startsWith('intel_')) {
+            if (!readingBook.id.startsWith('local_')) {
               void saveProgress(progress, chapterId, detail);
             }
           }}
@@ -4797,28 +4728,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             getCompanionEdition(currentUser?.memberNumber) ??
             getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })())
           }
-        />
-      )}
-
-      {/* 智能书库选区 AI 工具条（第 4 批挂载）：选中文字 → 解释/提问/高亮/笔记/卡片 */}
-      {readingBook && intelReaderDocId && (
-        <SelectionAiBar
-          selection={intelSelection}
-          anchor={intelAnchor}
-          onClose={() => {
-            setIntelSelection(null);
-            window.getSelection()?.removeAllRanges();
-          }}
-          onSpeak={(text) => {
-            void speakExpressively({
-              text: text.slice(0, 1200),
-              lang: readingBook.language || 'zh',
-              module: 'library',
-              emotion: 'storyteller',
-              rate: 0.98,
-            });
-          }}
-          theme={readerTheme === 'dark' || readerTheme === 'focus' ? 'dark' : 'light'}
         />
       )}
 
@@ -4969,13 +4878,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 // ===========================================================================
 // Tactile Book Cover Thumbnail with Authentic Spine & Archival Cloth Fallback
 // ===========================================================================
+// 明亮排版式封面（Boss 2026-11-29「明亮起来」+ 高级感）：暖纸面 + 深墨字 + 克制单点缀
 const ARCHIVAL_COVER_PALETTES = [
-  { bg: '#1E2D38', border: 'rgba(186,230,253,0.22)', accent: '#7DD3FC', text: '#F4F8FC', dim: 'rgba(244,248,252,0.58)' },
-  { bg: '#273532', border: 'rgba(218,197,156,0.26)', accent: '#D9C296', text: '#F8F5EF', dim: 'rgba(248,245,239,0.58)' },
-  { bg: '#2C2422', border: 'rgba(232,199,154,0.24)', accent: '#E4BE8B', text: '#FAF6F0', dim: 'rgba(250,246,240,0.58)' },
-  { bg: '#1F2B40', border: 'rgba(147,197,253,0.24)', accent: '#93C5FD', text: '#F4F7FB', dim: 'rgba(244,247,251,0.58)' },
-  { bg: '#262535', border: 'rgba(196,181,253,0.22)', accent: '#C4B5FD', text: '#F6F5FA', dim: 'rgba(246,245,250,0.58)' },
-  { bg: '#213128', border: 'rgba(167,214,185,0.24)', accent: '#A7D6B9', text: '#F4F9F5', dim: 'rgba(244,249,245,0.58)' },
+  { bg: '#F6F1E7', border: 'rgba(33,29,23,0.14)', accent: '#B23A26', text: '#211D17', dim: 'rgba(33,29,23,0.55)' },
+  { bg: '#F3F0E9', border: 'rgba(33,29,23,0.12)', accent: '#8A7A5B', text: '#211D17', dim: 'rgba(33,29,23,0.55)' },
+  { bg: '#EFEDE8', border: 'rgba(33,29,23,0.12)', accent: '#5B6570', text: '#1D2126', dim: 'rgba(29,33,38,0.55)' },
+  { bg: '#F7F3EC', border: 'rgba(33,29,23,0.12)', accent: '#7A5C3E', text: '#241D14', dim: 'rgba(36,29,20,0.55)' },
+  { bg: '#F2F0EC', border: 'rgba(33,29,23,0.12)', accent: '#4E5D53', text: '#1C2420', dim: 'rgba(28,36,32,0.55)' },
+  { bg: '#F5F1EA', border: 'rgba(33,29,23,0.12)', accent: '#6B4F5E', text: '#231B20', dim: 'rgba(35,27,32,0.55)' },
 ];
 
 function pickCoverPalette(title: string) {
@@ -5045,7 +4955,7 @@ function BookCoverThumb({
       style={{ backgroundColor: pal.bg }}
     >
       {/* Tactile Apple Books spine crease & light edge */}
-      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-black/35 via-white/15 to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-[9px] bg-gradient-to-r from-black/12 via-white/40 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-white/20" />
 
       {/* Subtle archival cloth under-layer while lazy-loading or if cover proxy returns 404 */}
@@ -5054,7 +4964,7 @@ function BookCoverThumb({
           dir={isAr ? 'rtl' : 'auto'}
           className={`flex h-full w-full flex-col justify-between text-left ${size === 'sm' ? 'p-1.5 pl-2.5' : 'p-4 pl-5'}`}
           style={{
-            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(8,12,20,0.94) 100%)`,
+            background: `linear-gradient(155deg, ${pal.bg} 0%, rgba(255,255,255,0.55) 55%, ${pal.bg} 100%)`,
           }}
         >
           <div className="flex items-center justify-between gap-1">
