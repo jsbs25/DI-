@@ -189,6 +189,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [livekitSettings, setLivekitSettings] = useState({ url: '', apiKey: '', apiSecret: '', hasApiKey: false, hasApiSecret: false, configured: false });
   const [vpsAgentSettings, setVpsAgentSettings] = useState({ url: '', secret: '', hasSecret: false, configured: false, healthReason: '' });
   const [savingVpsAgentSettings, setSavingVpsAgentSettings] = useState(false);
+  const [githubSettings, setGithubSettings] = useState({ token: '', hasToken: false, configured: false });
+  const [savingGithubSettings, setSavingGithubSettings] = useState(false);
   const [savingLivekitSettings, setSavingLivekitSettings] = useState(false);
   const [cloudflareImageSettings, setCloudflareImageSettings] = useState({ apiToken: '', accountId: '', hasApiToken: false, configured: false });
   const [savingCloudflareImageSettings, setSavingCloudflareImageSettings] = useState(false);
@@ -284,6 +286,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const vares = await fetch('/api/boss/vps-agent-settings');
           const vadata = await vares.json().catch(() => ({}));
           if (vares.ok && vadata?.success && vadata.settings) setVpsAgentSettings((prev) => ({ ...prev, url: vadata.settings.url || '', hasSecret: Boolean(vadata.settings.hasSecret), configured: Boolean(vadata.settings.configured), healthReason: vadata.settings.health?.reason || '' }));
+          const ghres = await fetch('/api/boss/github-settings');
+          const ghdata = await ghres.json().catch(() => ({}));
+          if (ghres.ok && ghdata?.success && ghdata.settings) setGithubSettings((prev) => ({ ...prev, hasToken: Boolean(ghdata.settings.hasToken), configured: Boolean(ghdata.settings.configured) }));
           const cfres = await fetch('/api/boss/cloudflare-image-settings');
           const cfdata = await cfres.json().catch(() => ({}));
           if (cfres.ok && cfdata?.success && cfdata.settings) setCloudflareImageSettings((prev) => ({ ...prev, accountId: cfdata.settings.accountId || '', hasApiToken: Boolean(cfdata.settings.hasApiToken), configured: Boolean(cfdata.settings.configured) }));
@@ -655,6 +660,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingVpsAgentSettings(false);
+    }
+  };
+
+  const handleSaveGithubSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingGithubSettings) return;
+    setSavingGithubSettings(true);
+    try {
+      const res = await fetch('/api/boss/github-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: githubSettings.token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setGithubSettings((prev) => ({ ...prev, token: '', hasToken: Boolean(data.settings?.hasToken), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('GitHub 令牌已保存。', 'GitHub token saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingGithubSettings(false);
     }
   };
 
@@ -1597,6 +1626,25 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingVpsAgentSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingVpsAgentSettings ? L('保存中…', 'Saving…') : L('保存 VPS 容器服务设置', 'Save VPS Agent Settings')}
+                  </button>
+                </form>
+
+                {/* GitHub Token Settings */}
+                <form onSubmit={handleSaveGithubSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('GitHub 令牌', 'GitHub Token')}{githubSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('网站 AI 查仓库、写代码（建分支/提交/开 PR）用。只读令牌只能查不能写；要让 AI 能写代码，令牌需要带写入权限：GitHub 网页 → 头像菜单 Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token，只勾选 DI- 这一个仓库，Permissions 里 Contents 和 Pull requests 都选 Read and write，生成后把令牌复制填到下面保存。令牌只存在服务器上，不会进代码仓库，也不会显示在页面上；不要把令牌发到聊天里。AI 写代码只能开 PR，永远不会直接改 main、不会自己合并。', 'Token for the site AI to read the repo and write code (branch/commit/PR). A read-only token can only read; for writing, create a Fine-grained token scoped to the DI- repo only with Contents and Pull requests set to Read and write. Secrets stay on the server only.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('GitHub 令牌', 'GitHub Token')}{githubSettings.hasToken ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={githubSettings.token} onChange={(e) => setGithubSettings({ ...githubSettings, token: e.target.value })} placeholder={L('在 GitHub 生成的那串令牌', 'Token generated on GitHub')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingGithubSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingGithubSettings ? L('保存中…', 'Saving…') : L('保存 GitHub 令牌', 'Save GitHub Token')}
                   </button>
                 </form>
 

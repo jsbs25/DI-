@@ -20,7 +20,9 @@ import {
   sendPartnerDelivery,
 } from '../partnerPresence.ts';
 import { answerWithLiveKnowledge } from '../liveKnowledge.ts';
-import { remoteBrowserAct, remoteNetDiag, type RemoteBrowserAction } from '../agentWorkspace/remoteContainerRunner.ts';
+import { detectRemoteContainerBackend, remoteBrowserAct, remoteNetDiag, type RemoteBrowserAction } from '../agentWorkspace/remoteContainerRunner.ts';
+import { ALLOWED_COMMANDS_SUMMARY, runCommand } from '../agentWorkspace/commandRunner.ts';
+import { WorkspaceError } from '../agentWorkspace/workspaceService.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
@@ -40,6 +42,18 @@ import {
 } from './personaState.ts';
 import { isSemanticMemoryEnabled } from './semanticMemory.ts';
 import { fetchRealEnvironmentWeather } from '../environmentWeather.ts';
+import {
+  commitFilesToBranch,
+  createGithubBranch,
+  createGithubPullRequest,
+  DEFAULT_GITHUB_REPO,
+  GITHUB_WRITE_MAX_FILES,
+  GITHUB_WRITE_MAX_FILE_BYTES,
+  GITHUB_WRITE_MAX_TOTAL_BYTES,
+  type GithubPrFile,
+} from '../agentDeveloper/githubFlow.ts';
+import { recordAudit } from '../agentSecurity/audit.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 
@@ -691,6 +705,137 @@ const handlers: Record<string, VoiceToolHandler> = {
     }
   },
 
+  // ---- GitHub 写入（仅 Boss 级会话；确认门由 agentExecutor 把守，走到这里即已确认）----
+  // 红线：只建分支/提交/开 PR，绝不推 main、绝不合并、绝不删分支；仓库白名单写死
+  // DEFAULT_GITHUB_REPO；每次动作写安全审计（recordAudit，脱敏截断，绝不记 token）。
+  github_write: async (args, ctx) => {
+    const auditGithubWrite = (detail: Record<string, unknown>, result: string) => {
+      try {
+        recordAudit({
+          userId: ctx.authUserId ?? ctx.uid ?? null,
+          action: 'github_write',
+          target: DEFAULT_GITHUB_REPO,
+          detail,
+          result,
+        });
+      } catch {
+        // 审计只写不读，写失败绝不影响工具执行
+      }
+    };
+    if (!isOneAiSwitchOn('ONE_GITHUB_WRITE')) {
+      return { ok: false, error: 'GitHub 写入工具开关 ONE_GITHUB_WRITE 未开启，不能写仓库。' };
+    }
+    // Boss 级会话：Boss 后台登录用户，或固定账号 001。普通会员/访客一律拒绝。
+    const authUser = ctx.authUserId ? store.users.find((u) => u.id === ctx.authUserId) : undefined;
+    const bossLevel = (ctx.isBoss ?? (authUser ? isBossUser(authUser) : false)) || ctx.memberNumber === '00001';
+    if (!bossLevel) {
+      auditGithubWrite({ action: String(args.action || ''), branch: String(args.branch || '') }, 'denied_not_boss');
+      return { ok: false, error: 'GitHub 写入只有 Boss 本人（Boss 账号或 001 账号）能用，当前账号没有这个权限，没有做任何推送。' };
+    }
+    // 仓库白名单：只允许 DEFAULT_GITHUB_REPO，模型传别的仓库一律拒绝
+    const repoArg = String((args as any).repo || '').trim();
+    if (repoArg && repoArg !== DEFAULT_GITHUB_REPO) {
+      return { ok: false, error: `只允许操作仓库 ${DEFAULT_GITHUB_REPO}，不能写 ${repoArg}。` };
+    }
+    const action = String(args.action || '').trim().toLowerCase();
+    if (!['create_branch', 'commit_files', 'create_pr', 'create_branch_and_pr'].includes(action)) {
+      return { ok: false, error: 'action 只能是 create_branch / commit_files / create_pr / create_branch_and_pr。' };
+    }
+    const branch = String(args.branch || '').trim();
+    if (!branch) return { ok: false, error: '需要给出功能分支名 branch（不能是 main）。' };
+    const files: GithubPrFile[] = Array.isArray(args.files)
+      ? (args.files as any[]).map((f) => ({ path: String(f?.path || ''), content: typeof f?.content === 'string' ? f.content : '' }))
+      : [];
+    const message = String(args.message || '').trim();
+    const title = String(args.title || '').trim();
+    const body = String(args.body || '').trim();
+    if ((action === 'commit_files' || action === 'create_branch_and_pr') && files.length === 0) {
+      return { ok: false, error: '需要给出要提交的文件清单 files（每项含 path 和 content）。' };
+    }
+    if (files.length > GITHUB_WRITE_MAX_FILES) {
+      return { ok: false, error: `单次最多提交 ${GITHUB_WRITE_MAX_FILES} 个文件，请拆分。` };
+    }
+    let totalBytes = 0;
+    for (const f of files) {
+      const bytes = Buffer.byteLength(f.content, 'utf8');
+      if (bytes > GITHUB_WRITE_MAX_FILE_BYTES) {
+        return { ok: false, error: `文件 ${f.path} 太大（${bytes} 字节），单文件上限 ${GITHUB_WRITE_MAX_FILE_BYTES} 字节。` };
+      }
+      totalBytes += bytes;
+    }
+    if (totalBytes > GITHUB_WRITE_MAX_TOTAL_BYTES) {
+      return { ok: false, error: `本次提交总大小 ${totalBytes} 字节超过上限 ${GITHUB_WRITE_MAX_TOTAL_BYTES} 字节，请拆分。` };
+    }
+    if (action === 'commit_files' && !message) return { ok: false, error: 'commit_files 需要给出提交说明 message。' };
+    if ((action === 'create_pr' || action === 'create_branch_and_pr') && !title) {
+      return { ok: false, error: '开 PR 需要给出标题 title。' };
+    }
+
+    const writeCtx = { isBoss: true, confirm: ctx.confirmed === true, repo: DEFAULT_GITHUB_REPO };
+    const filePaths = files.map((f) => f.path);
+    const fail = (reason: string, extra?: Record<string, unknown>) => {
+      auditGithubWrite({ action, branch, files: filePaths, message: message || title, ...extra }, 'failed');
+      return { ok: false, error: reason };
+    };
+
+    if (action === 'create_branch') {
+      const r = await createGithubBranch({ branchName: branch }, writeCtx);
+      if (!r.ok) return fail(r.reason);
+      auditGithubWrite({ action, branch, baseSha: r.baseSha }, 'ok');
+      return { ok: true, action, repo: DEFAULT_GITHUB_REPO, branch, summary: `已在 ${DEFAULT_GITHUB_REPO} 建好分支 ${branch}（从 main 最新提交分出）。` };
+    }
+    if (action === 'commit_files') {
+      const r = await commitFilesToBranch({ branchName: branch, files, message }, writeCtx);
+      if (!r.ok) return fail(r.reason);
+      auditGithubWrite({ action, branch, files: r.committedFiles, message, commitSha: r.commitSha }, 'ok');
+      return {
+        ok: true,
+        action,
+        repo: DEFAULT_GITHUB_REPO,
+        branch,
+        commitSha: r.commitSha,
+        committedFiles: r.committedFiles,
+        summary: `已把 ${r.committedFiles.length} 个文件一次提交到分支 ${branch}（提交 ${r.commitSha.slice(0, 10)}）：${r.committedFiles.join('、')}。还没开 PR、更没合并。`,
+      };
+    }
+    if (action === 'create_pr') {
+      const r = await createGithubPullRequest({ branchName: branch, title, body }, writeCtx);
+      if (!r.ok) return fail(r.reason);
+      auditGithubWrite({ action, branch, title, prNumber: r.prNumber, prUrl: r.prUrl }, 'ok');
+      return {
+        ok: true,
+        action,
+        repo: DEFAULT_GITHUB_REPO,
+        branch,
+        prNumber: r.prNumber,
+        prUrl: r.prUrl,
+        summary: `已开 PR #${r.prNumber}：${r.prUrl}（分支 ${branch} → main）。PR 还没合并，等 Boss 在 GitHub 上决定。`,
+      };
+    }
+    // create_branch_and_pr：建分支 → 一次提交 → 开 PR（任一步失败如实停住说明）
+    const branchRes = await createGithubBranch({ branchName: branch }, writeCtx);
+    if (!branchRes.ok && !/已经存在/.test(branchRes.reason)) return fail(branchRes.reason);
+    const commitRes = await commitFilesToBranch({ branchName: branch, files, message: message || title }, writeCtx);
+    if (!commitRes.ok) return fail(commitRes.reason, { branchCreated: branchRes.ok });
+    const prRes = await createGithubPullRequest({ branchName: branch, title, body }, writeCtx);
+    if (!prRes.ok) return fail(prRes.reason, { commitSha: commitRes.commitSha });
+    auditGithubWrite(
+      { action, branch, files: commitRes.committedFiles, message: message || title, commitSha: commitRes.commitSha, prNumber: prRes.prNumber, prUrl: prRes.prUrl },
+      'ok'
+    );
+    return {
+      ok: true,
+      action,
+      repo: DEFAULT_GITHUB_REPO,
+      branch,
+      commitSha: commitRes.commitSha,
+      committedFiles: commitRes.committedFiles,
+      prNumber: prRes.prNumber,
+      prUrl: prRes.prUrl,
+      summary: `已建分支 ${branch}、提交 ${commitRes.committedFiles.length} 个文件（${commitRes.committedFiles.join('、')}）、开好 PR #${prRes.prNumber}：${prRes.prUrl}。PR 还没合并，等 Boss 在 GitHub 上决定。`,
+    };
+  },
+
   workspace_files: async (args, ctx) => {
     const action = String(args.action || '').trim().toLowerCase();
     if (!['list', 'read', 'write', 'delete'].includes(action)) {
@@ -995,6 +1140,53 @@ const handlers: Record<string, VoiceToolHandler> = {
       results: r.results,
       summary: `真浏览器已打开 ${r.finalUrl || url}，${okCount} 个动作成功${failCount ? `、${failCount} 个失败` : ''}${downloads.length ? `；已下载 ${downloads.join('、')} 到你的工作区 downloads/` : ''}。`,
     };
+  },
+
+  vps_run_command: async (args, ctx) => {
+    const cmd = String(args.cmd || '').trim();
+    if (!cmd) return { ok: false, error: '运行命令需要给出 cmd（命令名，如 date / uname / ls）。' };
+    if (!ctx.authUserId) return { ok: false, error: '云端电脑运行命令需要登录后使用（每用户独立工作区，互不可见）。' };
+    const cmdArgs = Array.isArray(args.args) ? args.args.map((a) => String(a)) : [];
+    // 云端电脑（VPS 远程容器）没连上就如实报错，绝不拿网站服务器的进程围栏结果冒充云端输出
+    const backendStatus = await detectRemoteContainerBackend();
+    if (!backendStatus.available) {
+      return { ok: false, error: `云端电脑没连上，命令没有执行：${backendStatus.reason}` };
+    }
+    const timeoutRaw = Number(args.timeoutMs);
+    const timeoutMs =
+      Number.isFinite(timeoutRaw) && timeoutRaw > 0
+        ? Math.min(Math.max(Math.floor(timeoutRaw), 1000), 120_000)
+        : 30_000;
+    try {
+      const r = await runCommand(String(ctx.authUserId), { cmd, args: cmdArgs, timeoutMs });
+      const backendLabel =
+        r.backend === 'remote'
+          ? 'VPS 云端容器'
+          : r.backend === 'container'
+            ? '本机容器'
+            : '网站服务器进程围栏（VPS 中途断开，隔离级别降级，结果仍真实）';
+      const outParts: string[] = [];
+      if (r.stdout) outParts.push(`stdout：${r.stdout.slice(0, 1200)}`);
+      if (r.stderr) outParts.push(`stderr：${r.stderr.slice(0, 600)}`);
+      return {
+        ok: true,
+        exitCode: r.exitCode,
+        stdout: r.stdout.slice(0, 4000),
+        stderr: r.stderr.slice(0, 2000),
+        backend: r.backend,
+        timedOut: r.timedOut === true,
+        truncated: r.truncated,
+        durationMs: r.durationMs,
+        summary: `已在${backendLabel}运行 ${cmd}${cmdArgs.length ? ` ${cmdArgs.join(' ')}` : ''}（退出码 ${r.exitCode ?? '无'}，${r.durationMs}ms${r.timedOut ? '，已超时' : ''}）。${outParts.join('\n') || '（无输出）'}`,
+      };
+    } catch (err) {
+      if (err instanceof WorkspaceError) {
+        const allowedNote =
+          err.code === 'COMMAND_FORBIDDEN' ? `允许清单：${ALLOWED_COMMANDS_SUMMARY.join('；')}` : '';
+        return { ok: false, error: allowedNote ? `${err.message} ${allowedNote}` : err.message };
+      }
+      return { ok: false, error: '云端命令执行失败（服务异常），命令没有跑完。' };
+    }
   },
 };
 
