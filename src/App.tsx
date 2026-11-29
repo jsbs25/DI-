@@ -166,6 +166,12 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showGlobeTools, setShowGlobeTools] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  // Interface 2.0 主页搜索入口：主页派发事件打开全局命令面板（复用现有搜索）
+  useEffect(() => {
+    const onOpenPalette = () => setCommandOpen(true);
+    window.addEventListener('one-open-command-palette', onOpenPalette);
+    return () => window.removeEventListener('one-open-command-palette', onOpenPalette);
+  }, []);
   const [immersive, setImmersive] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
