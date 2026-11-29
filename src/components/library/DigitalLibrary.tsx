@@ -52,7 +52,8 @@ import {
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
 import { EpubReader } from './EpubReader.tsx';
-import { AppleBookReader, type ReadingProgressDetail } from './AppleBookReader.tsx';
+import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
+import { BookProgressBlock, MyLibraryView, ReadNowSection } from './one/OneLibraryViews.tsx';
 
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 import { PdfDocumentViewer } from '../browser/PdfDocumentViewer.tsx';
@@ -314,6 +315,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   quickAction,
   headerCommSlot,
 }) => {
+  const isZh = lang !== 'en';
   // ---- View routing ----
   const [view, setView] = useState<'home' | 'category' | 'exhibition' | 'detail' | 'shelf' | 'vocab' | 'research' | 'admin' | 'intel'>('home');
   // ONE LIBRARY INTELLIGENCE 子视图：智能首页 / 知识 / 学习 / 研究室
@@ -1972,7 +1974,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   // Opens immediately in <150ms for PDF, EPUB, Word, HTML, CSV, Code, Archives & Binaries,
   // then persists cleanly to the bookshelf in the background without blocking or remounting.
   // =========================================================================
-  const handleImportLocalFile = useCallback(async (file: File) => {
+  const handleImportLocalFile = useCallback(async (file: File, opts?: { silent?: boolean }) => {
     if (!file) return;
     const rawName = file.name || '未命名文件';
     setReaderNotice(null);
@@ -2017,6 +2019,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const openInPaperReader = (paperBook: Book) => {
         setBooks((prev) => [paperBook, ...prev.filter((b) => b.id !== tempId && b.id !== paperBook.id)]);
         setShelf((prev) => prev.map((i) => (i.bookId === tempId ? { ...i, book: paperBook } : i)));
+        if (opts?.silent) return;
         setPdfReader(null);
         setReadingEpub(null);
         setSegmentedReaderMeta(null);
@@ -2090,7 +2093,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           // Conversion failure falls through to the original PDF viewer below.
         }
         setPdfImportState(null);
-        if (!opened) {
+        if (!opened && !opts?.silent) {
           setReadingBook(null);
           setReadingEpub(null);
           setPdfReader({
@@ -2134,7 +2137,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           // Extraction failure falls through to the epub.js reader below.
         }
         setPdfImportState(null);
-        if (!opened) {
+        if (!opened && !opts?.silent) {
           setPdfReader(null);
           setReadingBook(null);
           setReadingEpub(tempBook);
@@ -2254,17 +2257,92 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     }
   }, [currentUser?.id]);
 
+  // ONE Library rebuild: multi-file import queue (sequential, per-file status, retry, duplicate skip)
+  type ImportQueueItem = {
+    id: string;
+    file: File;
+    name: string;
+    status: 'waiting' | 'importing' | 'done' | 'failed' | 'duplicate';
+    error?: string;
+  };
+  const [importQueue, setImportQueue] = useState<ImportQueueItem[]>([]);
+  const importQueueRef = useRef<ImportQueueItem[]>([]);
+  const importRunningRef = useRef(false);
+
+  const runImportQueue = useCallback(async () => {
+    if (importRunningRef.current) return;
+    importRunningRef.current = true;
+    try {
+      for (;;) {
+        const next = importQueueRef.current.find((i) => i.status === 'waiting');
+        if (!next) break;
+        const update = (patch: Partial<ImportQueueItem>) => {
+          importQueueRef.current = importQueueRef.current.map((i) => (i.id === next.id ? { ...i, ...patch } : i));
+          setImportQueue(importQueueRef.current);
+        };
+        update({ status: 'importing' });
+        try {
+          await handleImportLocalFile(next.file, { silent: true });
+          update({ status: 'done' });
+        } catch (err: any) {
+          update({ status: 'failed', error: err?.message || '导入失败' });
+        }
+      }
+    } finally {
+      importRunningRef.current = false;
+    }
+  }, [handleImportLocalFile]);
+
+  const enqueueImports = useCallback(
+    (files: File[]) => {
+      if (files.length === 0) return;
+      if (files.length === 1) {
+        void handleImportLocalFile(files[0]);
+        return;
+      }
+      const existingTitles = new Set(
+        books.map((b) => (b.title || '').trim().toLowerCase()).filter(Boolean)
+      );
+      const items: ImportQueueItem[] = files.map((file, idx) => {
+        const derivedTitle = file.name.replace(/\.[^.]+$/, '').trim().toLowerCase();
+        const dup = derivedTitle.length > 1 && existingTitles.has(derivedTitle);
+        return {
+          id: `imp_${Date.now()}_${idx}`,
+          file,
+          name: file.name,
+          status: dup ? 'duplicate' : 'waiting',
+          error: dup ? '已在书库中，已跳过' : undefined,
+        };
+      });
+      importQueueRef.current = [...importQueueRef.current, ...items];
+      setImportQueue(importQueueRef.current);
+      void runImportQueue();
+    },
+    [books, handleImportLocalFile, runImportQueue]
+  );
+
+  const retryImportItem = useCallback(
+    (id: string) => {
+      importQueueRef.current = importQueueRef.current.map((i) =>
+        i.id === id ? { ...i, status: 'waiting', error: undefined } : i
+      );
+      setImportQueue(importQueueRef.current);
+      void runImportQueue();
+    },
+    [runImportQueue]
+  );
+
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (file) void handleImportLocalFile(file);
+    if (files.length > 0) enqueueImports(files);
   };
 
   const handleDropPdf = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDraggingFile(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) void handleImportLocalFile(file);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length > 0) enqueueImports(files);
   };
 
   // =========================================================================
@@ -2982,9 +3060,75 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         onChange={handleFileInputChange}
         className="hidden"
       />
+
+      {/* ONE Library rebuild: multi-file import queue panel */}
+      {importQueue.length > 0 && (
+        <div className="fixed inset-x-3 bottom-3 z-[70] mx-auto max-w-md rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface-elevated)] shadow-[0_18px_50px_rgba(0,0,0,0.22)] sm:inset-x-auto sm:right-5 sm:mx-0 sm:w-[380px]">
+          <div className="flex items-center justify-between border-b border-[var(--color-one-border)] px-4 py-2.5">
+            <span className="text-[13px] font-medium text-[var(--color-one-text)]">
+              正在导入书籍（{importQueue.filter((i) => i.status === 'done').length}/{importQueue.length}）
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                importQueueRef.current = importQueueRef.current.filter(
+                  (i) => i.status === 'waiting' || i.status === 'importing'
+                );
+                setImportQueue(importQueueRef.current);
+              }}
+              className="cursor-pointer text-[12px] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]"
+            >
+              清除已完成
+            </button>
+          </div>
+          <ul className="max-h-56 divide-y divide-[var(--color-one-border)] overflow-y-auto px-4">
+            {importQueue.map((item) => (
+              <li key={item.id} className="flex items-center gap-2.5 py-2.5">
+                <span
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px]"
+                  style={{
+                    backgroundColor:
+                      item.status === 'done'
+                        ? 'rgba(46,139,87,0.14)'
+                        : item.status === 'failed'
+                          ? 'rgba(190,60,60,0.12)'
+                          : 'var(--color-one-accent-soft)',
+                    color:
+                      item.status === 'done' ? '#2E8B57' : item.status === 'failed' ? '#BE3C3C' : 'var(--color-one-accent)',
+                  }}
+                >
+                  {item.status === 'done' ? '✓' : item.status === 'failed' ? '!' : item.status === 'duplicate' ? '–' : '…'}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12.5px] text-[var(--color-one-text)]">{item.name}</p>
+                  <p className="text-[11px] text-[var(--color-one-text-muted)]">
+                    {item.status === 'waiting'
+                      ? '排队中…'
+                      : item.status === 'importing'
+                        ? '正在转换并入库…'
+                        : item.status === 'done'
+                          ? '已加入书库'
+                          : item.error || '失败'}
+                  </p>
+                </div>
+                {item.status === 'failed' && (
+                  <button
+                    type="button"
+                    onClick={() => retryImportItem(item.id)}
+                    className="shrink-0 cursor-pointer rounded-full border border-[var(--color-one-border-strong)] px-2.5 py-1 text-[11px] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)]"
+                  >
+                    重试
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* ===================================================================== */}
       {/* REFINED APPLE-STYLE LIBRARY HEADER                                    */}
@@ -3325,86 +3469,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             {!isSearchingView && (
               <div className="mx-auto mt-12 w-full max-w-4xl space-y-10 sm:mt-14">
                 {/* 1. Personal Reading Desk (Strictly the user's own active/saved books, zero recommendations) */}
-                {personalDeskItems.length > 0 && (
-                  <section aria-label="我的书桌">
-                    <div className="mb-4 flex items-end justify-between border-b border-[var(--color-one-border)]/70 pb-3">
-                      <div>
-                        <p className="text-[10.5px] font-medium uppercase tracking-[0.2em] text-[var(--color-one-text-dim)]">
-                          READING DESK
-                        </p>
-                        <h2 className="mt-0.5 font-serif text-[20px] font-semibold tracking-tight text-[var(--color-one-text)]">
-                          正在阅读
-                        </h2>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setView('shelf')}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium text-[var(--color-one-text-muted)] transition hover:text-[var(--color-one-text)]"
-                      >
-                        <span>查看书架</span>
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      {personalDeskItems.map((item) => {
-                        const isAr = /[\u0600-\u06FF]/.test(item.title || '');
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => {
-                              if (item.book) {
-                                void openShelfBook(item.book);
-                              } else if (item.sourceUrl) {
-                                setPdfReader({ url: item.sourceUrl, title: item.title, sourceUrl: item.sourceUrl });
-                              } else {
-                                setView('shelf');
-                              }
-                            }}
-                            className={`group flex cursor-pointer items-center gap-4 rounded-[22px] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--color-one-border-strong)] hover:shadow-[0_14px_34px_rgba(0,0,0,0.08)] ${glassSurface}`}
-                          >
-                            <div className="shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
-                              <BookCoverThumb
-                                src={item.coverImage}
-                                title={item.title}
-                                author={item.author}
-                                size="sm"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <h3
-                                dir={isAr ? 'rtl' : 'auto'}
-                                className="line-clamp-1 font-serif text-[15.5px] font-semibold text-[var(--color-one-text)]"
-                              >
-                                {item.title}
-                              </h3>
-                              {item.author && (
-                                <p className="mt-0.5 truncate text-[12px] text-[var(--color-one-text-muted)]">
-                                  {item.author}
-                                </p>
-                              )}
-                              <div className="mt-3">
-                                <div className="flex items-center justify-between text-[11px] text-[var(--color-one-text-dim)]">
-                                  <span>{item.subtitle}</span>
-                                  <span className="font-medium text-[var(--color-one-text)] opacity-80 transition group-hover:opacity-100">
-                                    继续阅读 →
-                                  </span>
-                                </div>
-                                <div className="mt-1.5 h-[2.5px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
-                                  <div
-                                    className="h-full rounded-full bg-[var(--color-one-text)] transition-all"
-                                    style={{ width: `${Math.max(4, item.progressPct)}%` }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
+                {/* Read Now: Continue Reading / Recently Imported / My Library (ONE Library rebuild) */}
+                <ReadNowSection
+                  continueItems={personalDeskItems}
+                  recentBooks={books.filter((b) => /^book_(epub|pdf|txt|doc|md)/.test(b.id)).slice(0, 6)}
+                  libraryBooks={shelf.filter((i) => Boolean(i.book)).map((i) => i.book!)}
+                  onOpenBook={(b) => void openReader(b)}
+                  onOpenDetail={(b) => {
+                    setSelectedBook(b);
+                    setView('detail');
+                  }}
+                  onImport={() => fileInputRef.current?.click()}
+                  onSeeAllLibrary={() => setView('shelf')}
+                  isZh={isZh}
+                />
 
                 {/* 2. Two-Card Apple Bento Craft Utility Dock (Zero recommendations, zero noisy counts) */}
                 <section aria-label="书库工具" className="grid grid-cols-1 gap-4 md:grid-cols-12">
@@ -4060,6 +4138,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         : '加入跨书对比研究'}
                     </span>
                   </button>
+                  {(() => {
+                    const entry = shelf.find((i) => i.bookId === selectedBook.id);
+                    return (
+                      <BookProgressBlock
+                        book={selectedBook}
+                        progress={entry?.progress || 0}
+                        lastReadPage={entry?.lastReadPage}
+                        totalPages={entry?.totalPages}
+                        isZh={isZh}
+                      />
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -4422,90 +4512,22 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* SHELF VIEW — Literal.club Status Tabs + Personal Glass Bookshelf      */}
       {/* ===================================================================== */}
       {view === 'shelf' && (
-        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
-          <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--color-one-border)] pb-3">
-            <div className="flex items-center gap-5 overflow-x-auto text-xs no-scrollbar">
-              {SHELF_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setShelfTab(tab.id)}
-                  className={`relative shrink-0 cursor-pointer pb-1 font-medium transition-colors whitespace-nowrap ${
-                    shelfTab === tab.id
-                      ? 'text-[var(--color-one-text)]'
-                      : 'text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
-                  }`}
-                >
-                  {tab.label}
-                  {shelfTab === tab.id && <span className="absolute inset-x-0 -bottom-[13px] h-[2px] bg-[var(--color-one-accent)]" />}
-                </button>
-              ))}
-            </div>
-            <span className="font-mono text-[11px] tabular-nums text-[var(--color-one-text-dim)]">
-              {shelfBooks.length} 本典籍
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {/* Tactile Book-Shaped Universal Importer Card */}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="group flex w-full cursor-pointer flex-col text-left focus-visible:outline-none"
-            >
-              <div className={`flex aspect-[2/3] w-full flex-col items-center justify-center gap-2.5 rounded-xl border-dashed p-4 text-center transition group-hover:-translate-y-0.5 group-hover:border-[var(--color-one-accent)] ${glassSurface}`}>
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--color-one-accent-soft)] text-[var(--color-one-accent)]">
-                  <Upload className="h-4 w-4" />
-                </div>
-                <div className="text-xs font-medium text-[var(--color-one-text)]">导入本地书籍</div>
-                <div className="text-[11px] leading-relaxed text-[var(--color-one-text-dim)]">一进来即秒开 · 全本 ONE AI</div>
-              </div>
-              <span className="mt-2.5 text-[13px] font-medium text-[var(--color-one-accent)]">+ 添加书籍 / PDF / 文档</span>
-              <span className="mt-0.5 text-[11px] text-[var(--color-one-text-dim)]">PDF · EPUB · Word · 代码 · 任意格式</span>
-            </button>
-
-            {shelfBooks.map((item) => {
-              const localPdf = getBookPdfUrl(item.book as any);
-              const isElectronic =
-                item.book.formatType === 'text' ||
-                (Array.isArray(item.book.chapters) && item.book.chapters.some((c) => c.content?.trim()));
-              return (
-                <div key={item.id} className="flex flex-col">
-                  <BookCard
-                    book={item.book}
-                    progress={item.progress}
-                    formatHint={isElectronic ? '电子版' : localPdf ? 'PDF' : undefined}
-                    onClick={() => openShelfBook(item.book)}
-                  />
-                  {localPdf && (
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--color-one-text-muted)]">
-                      <button
-                        type="button"
-                        onClick={() => openShelfBook(item.book)}
-                        className="cursor-pointer font-medium text-[var(--color-one-accent)] hover:underline"
-                      >
-                        {isElectronic ? '精排阅读' : '打开阅读'}
-                      </button>
-                      <a
-                        href={localPdf.includes('?') ? `${localPdf}&download=1` : `${localPdf}?download=1&filename=${encodeURIComponent(item.book.title)}`}
-                        download
-                        className="hover:text-[var(--color-one-text)]"
-                        title="下载原始 PDF"
-                      >
-                        原件 ↓
-                      </a>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <MyLibraryView
+          items={shelfBooks.filter((i): i is BookShelfItem & { book: Book } => Boolean(i.book))}
+          tabs={SHELF_TABS}
+          activeTab={shelfTab}
+          onTabChange={(tab) => setShelfTab(tab)}
+          onOpenBook={(b) => void openReader(b)}
+          onOpenDetail={(b) => {
+            setSelectedBook(b);
+            setView('detail');
+          }}
+          onImport={() => fileInputRef.current?.click()}
+          getPdfUrl={(b) => getBookPdfUrl(b)}
+          isZh={isZh}
+        />
       )}
 
-      {/* ===================================================================== */}
-      {/* PERSONAL VOCABULARY & HIGHLIGHTS BANK VIEW (Readwise Style)          */}
-      {/* ===================================================================== */}
       {view === 'vocab' && (
         <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-8 sm:px-8">
           <div className="mb-6 flex items-center justify-between border-b border-[var(--color-one-border)] pb-4">
@@ -4938,7 +4960,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* ===================================================================== */}
       {/* 伴侣只有一个：打开书时他改坐书页上边缘陪读（点他分析这一页），悬浮入口同时藏起来 */}
       {readingBook && activeChapter && (
-        <AppleBookReader
+        <OneBookReader
           key={`apple_reader_${readerSessionId}`}
           book={readingBook}
           lang={lang}
@@ -5192,7 +5214,7 @@ function isSlowBlockedCoverHost(url?: string): boolean {
   return /images\.unsplash\.com|source\.unsplash\.com/i.test(url);
 }
 
-function BookCoverThumb({
+export function BookCoverThumb({
   src,
   title,
   author,
@@ -5315,7 +5337,7 @@ function BookCoverThumb({
 // ===========================================================================
 // Book Card (Apple Books × Literal.club Editorial Gallery Proportion)
 // ===========================================================================
-function BookCard({
+export function BookCard({
   book,
   onClick,
   onQuickRead,
