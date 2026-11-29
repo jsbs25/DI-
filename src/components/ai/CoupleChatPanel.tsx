@@ -295,7 +295,7 @@ export const CoupleChatPanel: React.FC<{ memberNumber?: string; isZh: boolean }>
                 if (e.key === 'Enter') sendChatMsg();
               }}
               placeholder={isZh ? `跟${partnerLabel}说点什么…` : 'Type a message…'}
-              className="min-w-0 flex-1 rounded-full bg-white px-3 py-2 text-[13px] text-[#111827] ring-1 ring-black/[0.06] outline-none"
+              className="min-w-0 flex-1 rounded-full bg-white px-3 py-2 text-[16px] sm:text-[13px] text-[#111827] ring-1 ring-black/[0.06] outline-none"
             />
             <button
               type="button"

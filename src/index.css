@@ -339,6 +339,25 @@ html.dark .eo-original-vars {
   body.keyboard-open {
     overscroll-behavior: contain;
   }
+  /* AI中心/通讯中心工作区：锁文档滚动，容器钉在可视视口上跟随键盘，iOS 再滚窗口也滚不走它 */
+  @media (max-width: 1023px) {
+    html.one-viewport-locked, html.one-viewport-locked body {
+      overflow: hidden;
+      height: 100%;
+      overscroll-behavior: none;
+    }
+  }
+  .one-workspace-fixed {
+    position: fixed;
+    top: var(--one-vv-top, 0px);
+    left: var(--one-vv-left, 0px);
+    right: 0;
+  }
+  @media (min-width: 1024px) {
+    .one-workspace-fixed {
+      position: relative;
+    }
+  }
   html {
     background-color: var(--color-one-bg);
   }

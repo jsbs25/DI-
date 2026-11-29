@@ -3357,7 +3357,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   }
                 }}
                 placeholder={isZh ? `给 ${companionDisplayName} 发消息…` : `Message ${companionDisplayName}…`}
-                className="max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[15px] text-[#111827] placeholder:text-[#9ca3af] outline-none"
+                className="max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[#111827] placeholder:text-[#9ca3af] outline-none"
               />
 
               <button
