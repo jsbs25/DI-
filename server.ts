@@ -464,11 +464,27 @@ function resolveAppUrl(req?: express.Request): string {
 
 // Simple in-memory sliding-window rate limiter for auth endpoints (brute-force
 // mitigation). Keyed by client IP so repeated failed logins are throttled.
+// 每小时检查稳定性深查（2026-11-29）：authAttempts 此前 key 只增不删且无上限，
+// otp-login/email-verify 的 key 含邮箱，攻击者可用海量不同邮箱把 Map 撑大（缓慢泄漏）。
+// 与 oauthStates/第 5 批同口径：周期清扫过期条目 + 条数上限（超限先清过期、再淘汰最旧）。
 const authAttempts = new Map<string, { count: number; resetAt: number }>();
+const AUTH_ATTEMPTS_MAX = 5000;
+function pruneAuthAttempts() {
+  const now = Date.now();
+  for (const [k, v] of authAttempts) if (v.resetAt <= now) authAttempts.delete(k);
+}
+setInterval(pruneAuthAttempts, 5 * 60 * 1000).unref?.();
 function checkAuthRateLimit(key: string, limit = 10, windowMs = 15 * 60 * 1000): boolean {
   const now = Date.now();
   const entry = authAttempts.get(key);
   if (!entry || entry.resetAt <= now) {
+    if (!entry && authAttempts.size >= AUTH_ATTEMPTS_MAX) {
+      pruneAuthAttempts();
+      if (authAttempts.size >= AUTH_ATTEMPTS_MAX) {
+        const oldest = authAttempts.keys().next().value;
+        if (oldest !== undefined) authAttempts.delete(oldest);
+      }
+    }
     authAttempts.set(key, { count: 1, resetAt: now + windowMs });
     return true;
   }
