@@ -23,6 +23,7 @@ type AIMemoryRecord,
 type MemoryCategory,
 type MemoryStatus,
 } from '../ai/memoryStore.ts';
+import { isSemanticMemoryEnabled} from '../ai/semanticMemory.ts';
 
 export interface MemoryListQuery {
 q?: string;
@@ -158,10 +159,18 @@ function cleanUserId(userId: string): string {
 return (userId || 'guest').trim() || 'guest';
 }
 
+// 共享 guest 桶隔离（审查第 6 批①）：语义记忆开时落到 'guest' 说明无有效身份
+// （未登录且无签名令牌），管理面直查 SQL 也不得读写共享桶，与 memoryStore 的
+// upsert/recall/list 守卫同口径；开关关时保持旧行为（回滚演练依据）。
+function isGuestBucketBlocked(uid: string): boolean {
+return uid === 'guest' && isSemanticMemoryEnabled();
+}
+
 function listMemories(userId: string, query: MemoryListQuery = {}): MemoryListResult {
 const uid = cleanUserId(userId);
 const page = Math.max(1, Math.floor(query.page || 1));
 const pageSize = Math.max(1, Math.min(200, Math.floor(query.pageSize || 50)));
+if (isGuestBucketBlocked(uid)) return { items: [], total: 0, page, pageSize};
 const conditions: string[] = ['user_id =?'];
 const params: any[] = [uid];
 const status = query.status || 'active';
@@ -193,11 +202,13 @@ return { items: rows.map(mapRow), total, page, pageSize};
 }
 
 function updateMemory(userId: string, id: string, patch: MemoryUpdatePatch): AIMemoryRecord | null {
+if (isGuestBucketBlocked(cleanUserId(userId))) return null;
 // 走公开方法：自带用户隔离、卫生门槛与 FTS 同步
 return store.updateMemory(cleanUserId(userId), id, patch);
 }
 
 function deleteMemory(userId: string, id: string): boolean {
+if (isGuestBucketBlocked(cleanUserId(userId))) return false;
 // 软删：置 archived（不走 store.deleteMemory 的硬删），保留审计痕迹
 const updated = store.updateMemory(cleanUserId(userId), id, { status: 'archived'});
 return updated!== null;
@@ -205,6 +216,9 @@ return updated!== null;
 
 function exportMemories(userId: string): MemoryExportResult {
 const uid = cleanUserId(userId);
+if (isGuestBucketBlocked(uid)) {
+return { userId: uid, exportedAt: new Date().toISOString(), count: 0, memories: []};
+}
 const rows = getDb()
 .prepare('SELECT * FROM ai_memories WHERE user_id =? ORDER BY created_at ASC')
 .all(uid);
@@ -220,6 +234,17 @@ const uid = cleanUserId(userId);
 const dryRun = opts.dryRun!== false; // 默认只报告，正式跑需显式 dryRun:false
 const threshold =
 typeof opts.threshold === 'number' && opts.threshold > 0 && opts.threshold <= 1? opts.threshold: 0.72;
+if (isGuestBucketBlocked(uid)) {
+return {
+userId: uid,
+dryRun,
+threshold,
+scanned: 0,
+groups: [],
+supersededCount: 0,
+ranAt: new Date().toISOString(),
+};
+}
 const conn = getDb();
 const rows = conn
 .prepare(`SELECT * FROM ai_memories WHERE user_id =? AND status = 'active' ORDER BY importance DESC, updated_at DESC`)
@@ -286,6 +311,7 @@ ranAt: new Date().toISOString(),
 
 function getStats(userId: string): MemoryStats {
 const uid = cleanUserId(userId);
+if (isGuestBucketBlocked(uid)) return { userId: uid, total: 0, byStatus: {}, byCategory: {}};
 const conn = getDb();
 const statusRows = conn
 .prepare('SELECT status, COUNT(*) AS cnt FROM ai_memories WHERE user_id =? GROUP BY status')

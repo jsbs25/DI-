@@ -201,29 +201,43 @@ export function acquireStreamLock(subjectKey: string, tier: UserTier): { ok: boo
   };
 }
 
-export function checkUserQuota(user: User | undefined | null, clientIp: string): QuotaCheckResult {
+export function checkUserQuota(
+  user: User | undefined | null,
+  clientIp: string,
+  options?: { consumeRpm?: boolean }
+): QuotaCheckResult {
   const userTier = resolveUserTier(user);
   const subjectKey = user ? `user:${user.id}` : `guest:${clientIp || 'unknown'}`;
   const limits = TIER_LIMITS[userTier];
+  // 审查第 6 批⑥：查额度本身不消耗 RPM（/api/ai/quota 等状态查询传 consumeRpm:false，
+  // 只读当前用量、不往 60s 窗口记账；真实 AI 请求不传该选项，行为与改动前一致）。
+  const consumeRpm = options?.consumeRpm !== false;
 
   // Check 60s RPM burst
   const now = Date.now();
   const timestamps = (rpmWindow.get(subjectKey) || []).filter((ts) => now - ts < 60_000);
   if (timestamps.length >= limits.rpm) {
     rpmWindow.set(subjectKey, timestamps);
-    return {
-      allowed: false,
-      userTier,
-      subjectKey,
-      requestsToday: 0,
-      dailyRequestLimit: limits.dailyRequests,
-      tokensToday: 0,
-      dailyTokenLimit: limits.dailyTokens,
-      reason: '请求过于频繁，请稍等几秒再试。',
-    };
+    if (consumeRpm) {
+      return {
+        allowed: false,
+        userTier,
+        subjectKey,
+        requestsToday: 0,
+        dailyRequestLimit: limits.dailyRequests,
+        tokensToday: 0,
+        dailyTokenLimit: limits.dailyTokens,
+        reason: '请求过于频繁，请稍等几秒再试。',
+      };
+    }
+    // 只读查询：RPM 已满也如实回报真实用量（allowed 仍按下方日额度口径判定，
+    // 状态页只展示计数、不据此拦截，拦截仍发生在真实请求路径）。
+  } else if (consumeRpm) {
+    timestamps.push(now);
+    rpmWindow.set(subjectKey, timestamps);
+  } else {
+    rpmWindow.set(subjectKey, timestamps);
   }
-  timestamps.push(now);
-  rpmWindow.set(subjectKey, timestamps);
 
   const usage = oneAiDb.getUserDailyUsageCount(subjectKey);
   if (usage.requestsToday >= limits.dailyRequests || usage.tokensToday >= limits.dailyTokens) {
