@@ -29,7 +29,8 @@ export interface ListeningMaterial {
   kind: string;
   title: string;
   sentences: ListeningSentence[];
-  source: 'ai' | 'builtin';
+  /** ai=AI 生成；builtin=内置降级；library=图书馆原文转化落库（libraryBridge） */
+  source: 'ai' | 'builtin' | 'library';
   /** ISO 时间字符串（与 lang_listening_material.created_at 同格式） */
   createdAt: string;
 }
@@ -148,7 +149,7 @@ function insertMaterial(
   kind: string,
   title: string,
   sentences: ListeningSentence[],
-  source: 'ai' | 'builtin'
+  source: 'ai' | 'builtin' | 'library'
 ): ListeningMaterial {
   const material: ListeningMaterial = {
     id: newLangId('lis'),
@@ -166,6 +167,34 @@ function insertMaterial(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(material.id, userId, lang, level, kind, title, JSON.stringify(sentences), source, material.createdAt);
   return material;
+}
+
+/**
+ * 把现成句子落成听力材料（图书馆桥 libraryBridge 用，审查 #28）：
+ * 句子来自书中原文，没有转写/译文时如实留空，不编造。
+ * 返回落库材料（含 id）；无有效句子或未登录返回 null，调用方据此如实标 persisted=false。
+ */
+export function saveListeningMaterial(input: {
+  userId: string;
+  lang: string;
+  level?: string;
+  kind?: string;
+  title: string;
+  sentences: string[];
+  source?: string;
+}): ListeningMaterial | null {
+  const userId = String(input.userId || '').trim();
+  const clean = (Array.isArray(input.sentences) ? input.sentences : [])
+    .map((s) => String(s || '').trim())
+    .filter((s) => s.length >= 2)
+    .slice(0, 50);
+  if (!userId || clean.length === 0) return null;
+  const lang = normalizeStudyLang(input.lang);
+  const level = VALID_LEVELS.has(String(input.level || '').toUpperCase()) ? String(input.level).toUpperCase() : 'A2';
+  const kind = String(input.kind || 'sentences').trim().slice(0, 40) || 'sentences';
+  const title = String(input.title || '听力材料').trim().slice(0, 200) || '听力材料';
+  const sentences: ListeningSentence[] = clean.map((text) => ({ text, translit: '', translationZh: '' }));
+  return insertMaterial(userId, lang, level, kind, title, sentences, 'library');
 }
 
 /**
@@ -257,7 +286,7 @@ export function getMaterial(userId: string, materialId: string): ListeningMateri
     kind: String(row.kind || ''),
     title: String(row.title || ''),
     sentences: Array.isArray(sentences) ? sentences : [],
-    source: row.source === 'builtin' ? 'builtin' : 'ai',
+    source: row.source === 'builtin' ? 'builtin' : row.source === 'library' ? 'library' : 'ai',
     createdAt: String(row.created_at || ''),
   };
 }
@@ -287,7 +316,7 @@ export function listMaterials(userId: string, lang?: string, limit = 30): Listen
       kind: String(row.kind || ''),
       title: String(row.title || ''),
       sentences: Array.isArray(sentences) ? sentences : [],
-      source: row.source === 'builtin' ? ('builtin' as const) : ('ai' as const),
+      source: row.source === 'builtin' ? ('builtin' as const) : row.source === 'library' ? ('library' as const) : ('ai' as const),
       createdAt: String(row.created_at || ''),
     };
   });

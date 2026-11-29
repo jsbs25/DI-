@@ -541,9 +541,23 @@ export const languageIntelApi = {
   }) => post<GrammarExerciseResult>('/grammar/exercise', input),
 
   // 词汇记忆（服务端 SRS）
-  saveVocabulary: async (input: { targetLang: string; word: string; context?: string }): Promise<VocabCard> => {
+  saveVocabulary: async (input: {
+    targetLang: string;
+    word: string;
+    context?: string;
+    definition?: string;
+    pronunciation?: string;
+    example?: string;
+  }): Promise<VocabCard> => {
     const r = await post<Record<string, unknown>>('/vocabulary/save', input);
     return camelizeRow<VocabCard>(pick(r, 'card'));
+  },
+  listVocabulary: async (lang?: string, limit = 200): Promise<VocabCard[]> => {
+    const qs = new URLSearchParams();
+    if (lang) qs.set('lang', lang);
+    qs.set('limit', String(limit));
+    const r = await get<Record<string, unknown>>(`/vocabulary/list?${qs.toString()}`);
+    return camelizeList<VocabCard>(pick(r, 'cards', 'items'));
   },
   getDueVocabulary: async (lang?: string): Promise<{ cards: VocabCard[]; stats?: VocabularyStats }> => {
     const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
@@ -557,6 +571,8 @@ export const languageIntelApi = {
     const r = await post<Record<string, unknown>>('/vocabulary/review', input);
     return camelizeRow<VocabCard>(pick(r, 'card'));
   },
+  deleteVocabulary: (cardId: string) =>
+    request<{ deleted: boolean }>(`/vocabulary/${encodeURIComponent(cardId)}`, { method: 'DELETE' }),
 
   // 能力评估总览
   getAssessmentOverview: async (lang?: string): Promise<AssessmentOverview> => {

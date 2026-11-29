@@ -73,8 +73,9 @@ export interface MountLibraryIntelDeps {
    * 传 null 表示不接线，POST /documents 返回 501，不建孤儿行）。
    */
   ingest?: ((input: LibraryIngestInput) => Promise<LibraryIngestResult>) | null;
-  /** fileRef → 服务端文件路径（现有上传通道的落盘约定由协调人注入；未注入时 fileRef 上传返回 501） */
-  resolveFilePath?: (fileRef: string) => string | null;
+  /** fileRef → 服务端文件路径（现有上传通道的落盘约定由协调人注入；未注入时 fileRef 上传返回 501）。
+   *  userId 供注入方校验文件归属（只允许用户自己的文件区，防目录穿越与越权读他人文件）。 */
+  resolveFilePath?: (fileRef: string, userId?: string) => string | null;
 }
 
 export interface LibraryIntelHandles {

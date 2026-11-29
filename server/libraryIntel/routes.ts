@@ -16,6 +16,7 @@
  *   未注入 resolver 或定位不到 → 501，不假装已入库。
  * ingest 未接线（deps.ingest 缺省）时 POST /documents 返回 501，不建孤儿行。
  */
+import fs from 'node:fs';
 import type { Express, Request, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -25,6 +26,7 @@ import {
   isLibraryIntelEnabled,
   newLibId,
   nowIso,
+  setDocumentStatus,
   type DocFormat,
   type DocVisibility,
   type LibAnnotation,
@@ -59,6 +61,9 @@ import {
 import type { Knowledge } from './knowledge.ts';
 import type { Learning } from './learning.ts';
 import type { Research } from './research.ts';
+import { parsePdf } from './ingest.ts';
+import { renderPdfPages } from './pdfRender.ts';
+import { ocrDocumentPages, OCR_LANGUAGES, MAX_OCR_PAGES_PER_DOC, type OcrLanguage } from './ocr.ts';
 
 export interface LibraryIntelServices {
   readingAi: ReadingAi;
@@ -75,8 +80,9 @@ export interface LibraryIntelRoutesDeps {
   services: LibraryIntelServices;
   /** 入库（index.ts 接 A 的 ingestDocument；缺省时 POST /documents 返回 501） */
   ingest?: (input: LibraryIngestInput) => Promise<LibraryIngestResult>;
-  /** fileRef → 服务端文件路径（现有上传通道落盘约定；未注入时 fileRef 上传返回 501） */
-  resolveFilePath?: (fileRef: string) => string | null;
+  /** fileRef → 服务端文件路径（现有上传通道落盘约定；未注入时 fileRef 上传返回 501）。
+   *  第二参 userId 供注入方校验归属（只允许用户自己的文件区）。 */
+  resolveFilePath?: (fileRef: string, userId?: string) => string | null;
 }
 
 const FORMATS: DocFormat[] = ['epub', 'pdf', 'docx', 'md', 'txt', 'html', 'unknown'];
@@ -206,7 +212,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
       ingestInput.buffer = Buffer.from(contentText, 'utf-8');
       ingestInput.fileName = `${title}.${ext}`;
     } else if (fileRef) {
-      const filePath = deps.resolveFilePath ? deps.resolveFilePath(fileRef) : null;
+      const filePath = deps.resolveFilePath ? deps.resolveFilePath(fileRef, user.id) : null;
       if (!filePath) {
         res.status(501).json({
           success: false,
@@ -327,7 +333,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
       res.status(501).json({ success: false, error: '入库管线或文件定位未接通，暂时不能重跑。' });
       return;
     }
-    const filePath = deps.resolveFilePath(doc.file_ref);
+    const filePath = deps.resolveFilePath(doc.file_ref, user.id);
     if (!filePath) {
       res.status(501).json({ success: false, error: '原文件不在约定目录，找不到文件重跑入库。' });
       return;
@@ -370,6 +376,133 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
       .prepare('SELECT * FROM lib_chapters WHERE doc_id = ? ORDER BY idx ASC')
       .all(r.value.id);
     res.json({ success: true, chapters });
+  });
+
+  /**
+   * 阅读器直读（第 4 批，审查 #10）：章节 + chunk 原文一次返回，
+   * 前端据此组装 Book 打开现有阅读器，不再靠书名猜旧书库编号。
+   */
+  app.get('/api/library-intel/documents/:id/reader-content', (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const r = loadReadableDocument(db, user.id, String(req.params.id || ''));
+    if (!r.ok) {
+      res.status(r.status).json({ success: false, error: r.error });
+      return;
+    }
+    const chapters = db
+      .prepare('SELECT * FROM lib_chapters WHERE doc_id = ? ORDER BY idx ASC')
+      .all(r.value.id) as Array<{ id: string; idx: number; title: string; page_start: number | null; page_end: number | null }>;
+    const chunkRows = db
+      .prepare('SELECT chapter_id, text FROM lib_chunks WHERE doc_id = ? ORDER BY idx ASC')
+      .all(r.value.id) as Array<{ chapter_id: string | null; text: string }>;
+    const byChapter = new Map<string, string[]>();
+    const orphan: string[] = [];
+    for (const c of chunkRows) {
+      if (c.chapter_id) {
+        const arr = byChapter.get(c.chapter_id) || [];
+        arr.push(c.text);
+        byChapter.set(c.chapter_id, arr);
+      } else {
+        orphan.push(c.text);
+      }
+    }
+    const out = chapters.map((ch) => ({
+      id: ch.id,
+      idx: ch.idx,
+      title: ch.title,
+      pageStart: ch.page_start,
+      pageEnd: ch.page_end,
+      text: (byChapter.get(ch.id) || []).join('\n\n'),
+    }));
+    if (orphan.length > 0 && out.length === 0) {
+      out.push({ id: 'all', idx: 0, title: '正文', pageStart: null, pageEnd: null, text: orphan.join('\n\n') });
+    }
+    res.json({ success: true, document: r.value, chapters: out });
+  });
+
+  /**
+   * OCR 触发（第 4 批接线，审查 #10）：扫描 PDF 无文本层页 → 页图渲染 → Tesseract 识别回填。
+   * 只限 owner、只限 PDF；原文件经 resolveFilePath 从用户自己的文件区定位。
+   * 后台串行跑（ocr.ts 全局单 worker 队列），接口立即返回 202，前端轮询文档状态：
+   * ocr_running → ready（识别完成）/ needs_ocr（引擎不可用，可重试）/ failed（留痕）。
+   */
+  app.post('/api/library-intel/documents/:id/ocr', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!checkOrigin(req, res)) return;
+    const r = loadOwnedDocument(db, user.id, String(req.params.id || ''));
+    if (!r.ok) {
+      res.status(r.status).json({ success: false, error: r.error });
+      return;
+    }
+    const doc = r.value;
+    if (doc.format !== 'pdf') {
+      res.status(422).json({ success: false, error: '只有 PDF 扫描件需要识别文字，这本书不是 PDF。' });
+      return;
+    }
+    if (doc.status === 'ocr_running') {
+      res.status(409).json({ success: false, error: '这本书正在识别文字，等它跑完再看。' });
+      return;
+    }
+    if (doc.status !== 'needs_ocr' && doc.status !== 'ready') {
+      res.status(409).json({ success: false, error: `当前状态（${doc.status}）不能识别文字。` });
+      return;
+    }
+    if (!deps.resolveFilePath) {
+      res.status(501).json({ success: false, error: '文件定位未接通，暂时不能识别。' });
+      return;
+    }
+    const filePath = deps.resolveFilePath(doc.file_ref, user.id);
+    if (!filePath) {
+      res.status(422).json({
+        success: false,
+        error: '原文件不在服务器上（可能只存了粘贴文本），无法识别扫描页；请重新上传这本 PDF。',
+      });
+      return;
+    }
+    const b = body(req);
+    const requested = Array.isArray(b.languages) ? b.languages.map((x) => String(x)) : [];
+    let languages = requested.filter((l): l is OcrLanguage => (OCR_LANGUAGES as string[]).includes(l));
+    if (languages.length === 0) {
+      // 按书名粗判语言：阿拉伯书名 → ara+eng；中文书名 → chi_sim+eng；其余 eng+chi_sim
+      languages = /[\u0600-\u06FF]/.test(doc.title)
+        ? ['ara', 'eng']
+        : /[\u4E00-\u9FFF]/.test(doc.title)
+          ? ['chi_sim', 'eng']
+          : ['eng', 'chi_sim'];
+    }
+    const docId = doc.id;
+    const userId = user.id;
+    setDocumentStatus(db, docId, 'ocr_running');
+    void (async () => {
+      try {
+        const buffer = fs.readFileSync(filePath);
+        const parsed = await parsePdf(buffer);
+        const emptyPages = parsed.emptyPages.slice(0, MAX_OCR_PAGES_PER_DOC);
+        if (emptyPages.length === 0) {
+          setDocumentStatus(db, docId, 'ready');
+          return;
+        }
+        const { pageImages } = await renderPdfPages(buffer, emptyPages);
+        if (pageImages.size === 0) {
+          setDocumentStatus(db, docId, 'needs_ocr', 'PDF 页图渲染没有产出图片');
+          return;
+        }
+        await ocrDocumentPages(db, { userId, docId, pageImages, languages });
+      } catch (err) {
+        // 引擎/渲染不可用：保持 needs_ocr 可重试，不假装处理中；其余失败留痕 failed
+        const message = err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500);
+        const cur = getDocument(db, docId);
+        if (cur && cur.status === 'ocr_running') {
+          // 渲染/解析阶段失败（含 PdfRenderUnavailableError）：回 needs_ocr 可重试，错误留痕
+          setDocumentStatus(db, docId, 'needs_ocr', message);
+        }
+      }
+    })();
+    res.status(202).json({ success: true, status: 'ocr_running', docId, languages });
   });
 
   /* ---------------- 搜索与问答 ---------------- */

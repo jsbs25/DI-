@@ -67,7 +67,7 @@ const camelizeList = <T,>(rows: unknown): T[] => (Array.isArray(rows) ? rows.map
 
 export type DocFormat = 'epub' | 'pdf' | 'docx' | 'md' | 'txt' | 'html' | 'unknown';
 export type DocVisibility = 'private' | 'shared' | 'public';
-export type DocStatus = 'pending' | 'parsing' | 'indexing' | 'ready' | 'failed';
+export type DocStatus = 'pending' | 'parsing' | 'chunking' | 'indexing' | 'embedding' | 'needs_ocr' | 'ocr_running' | 'ready' | 'failed';
 export type ReadingStatus = 'want_to_read' | 'reading' | 'finished' | 'favorite' | 'none';
 
 export interface LibDocument {
@@ -341,6 +341,38 @@ export const libraryIntelApi = {
     const r = await get<{ chapters?: unknown[] }>(`/documents/${encodeURIComponent(docId)}/chapters`);
     return { items: camelizeList<LibChapter>(r.chapters) };
   },
+  /** 传一本书入库：contentText 直传，或 fileRef 引用已上传文件（/api/messenger/upload 的附件 id） */
+  createDoc: async (input: {
+    title: string;
+    author?: string;
+    format?: string;
+    contentText?: string;
+    fileRef?: string;
+    fileName?: string;
+  }): Promise<{ document: LibDocument; notice?: string }> => {
+    const r = await post<{ document?: unknown; notice?: string }>('/documents', input);
+    return { document: camelizeRow<LibDocument>(r.document), notice: r.notice };
+  },
+  /** 阅读器直读：章节 + chunk 原文（智能书库新书打开原文用，不再靠书名猜旧编号） */
+  getReaderContent: async (
+    docId: string,
+  ): Promise<{ document: LibDocument; chapters: Array<{ id: string; idx: number; title: string; text: string }> }> => {
+    const r = await get<{ document?: unknown; chapters?: Array<Record<string, unknown>> }>(
+      `/documents/${encodeURIComponent(docId)}/reader-content`,
+    );
+    return {
+      document: camelizeRow<LibDocument>(r.document),
+      chapters: (r.chapters ?? []).map((c) => ({
+        id: String(c.id ?? ''),
+        idx: Number(c.idx ?? 0),
+        title: String(c.title ?? ''),
+        text: String(c.text ?? ''),
+      })),
+    };
+  },
+  /** 扫描 PDF 识别文字（后台跑，202 返回；前端轮询文档状态） */
+  triggerOcr: (docId: string, languages?: string[]) =>
+    post<{ status: string }>(`/documents/${encodeURIComponent(docId)}/ocr`, { languages }),
   updateDocMeta: async (docId: string, p: Partial<Pick<LibDocument, 'title' | 'author' | 'category' | 'tags' | 'visibility'>>): Promise<LibDocument> => {
     const r = await patch<{ document?: unknown }>(`/documents/${encodeURIComponent(docId)}`, p);
     return camelizeRow<LibDocument>(r.document);

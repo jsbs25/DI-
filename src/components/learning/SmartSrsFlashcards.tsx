@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
+import { languageIntelApi, type VocabCard as ServerVocabCard } from './intel/api.ts';
 
 export type FlashcardLang = 'en' | 'ar' | 'es' | 'fr';
 
@@ -25,7 +26,7 @@ export interface SrsFlashcard {
   back: string;
   example?: string;
   lang: FlashcardLang;
-  source: 'starter' | 'library' | 'custom';
+  source: 'starter' | 'library' | 'custom' | 'server';
   bookTitle?: string;
   // SM-2 state
   repetitions: number;
@@ -39,6 +40,70 @@ type SrsRating = 'again' | 'hard' | 'good' | 'easy';
 
 const SRS_STORAGE_KEY = 'earth_one_srs_flashcards_v1';
 const SRS_DAILY_STATS_KEY = 'earth_one_srs_daily_v1';
+/** 第 4 批双生词合并：登录后以服务端 SRS 为准，localStorage 降级为缓存/访客本地卡组 */
+const SRS_MIGRATED_KEY = 'earth_one_srs_migrated_v1';
+const SRS_PENDING_REVIEWS_KEY = 'earth_one_srs_pending_reviews_v1';
+const RATING_TO_QUALITY: Record<SrsRating, number> = { again: 1, hard: 3, good: 4, easy: 5 };
+
+function isServerCard(card: SrsFlashcard): boolean {
+  return card.id.startsWith('voc_');
+}
+
+function mapServerCard(c: ServerVocabCard): SrsFlashcard {
+  const rawLang = String((c as { targetLang?: string }).targetLang || (c as { lang?: string }).lang || 'en');
+  const lang: FlashcardLang = (['en', 'ar', 'es', 'fr'] as string[]).includes(rawLang) ? (rawLang as FlashcardLang) : 'en';
+  const ex0 = Array.isArray(c.examples) ? c.examples[0] : undefined;
+  const example =
+    typeof ex0 === 'string'
+      ? ex0
+      : ex0 && typeof ex0 === 'object'
+        ? String((ex0 as { targetText?: string; target?: string }).targetText || (ex0 as { target?: string }).target || '')
+        : '';
+  const dueMs = c.dueAt ? Date.parse(c.dueAt) : NaN;
+  return {
+    id: c.id,
+    front: c.word,
+    phonetic: c.pronunciation || undefined,
+    back: c.definition || '（释义待补）',
+    example: example || undefined,
+    lang,
+    source: 'server',
+    repetitions: c.repetitions ?? 0,
+    intervalDays: c.intervalDays ?? 0,
+    easeFactor: c.easeFactor ?? 2.5,
+    dueAt: Number.isFinite(dueMs) ? dueMs : Date.now(),
+    lastReviewedAt: c.lastReviewedAt ? Date.parse(c.lastReviewedAt) || undefined : undefined,
+  };
+}
+
+function starterFlashcards(): SrsFlashcard[] {
+  const now = Date.now();
+  return STARTER_CARDS.map((c) => ({
+    ...c,
+    repetitions: 0,
+    intervalDays: 0,
+    easeFactor: 2.5,
+    dueAt: now,
+  }));
+}
+
+function loadPendingReviews(): Array<{ cardId: string; quality: number }> {
+  try {
+    const raw = window.localStorage.getItem(SRS_PENDING_REVIEWS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((p) => p && typeof p.cardId === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function queuePendingReview(cardId: string, quality: number): void {
+  try {
+    const list = loadPendingReviews();
+    list.push({ cardId, quality });
+    window.localStorage.setItem(SRS_PENDING_REVIEWS_KEY, JSON.stringify(list.slice(-200)));
+  } catch {}
+}
 
 const STARTER_CARDS: Array<Omit<SrsFlashcard, 'repetitions' | 'intervalDays' | 'easeFactor' | 'dueAt'>> = [
   {
@@ -266,15 +331,27 @@ export function addCardToGlobalSrsDeck(input: {
   try {
     window.localStorage.setItem(SRS_STORAGE_KEY, JSON.stringify([card, ...existing]));
     window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
-    return true;
   } catch {
     return false;
   }
+  // 第 4 批：已登录时同步存到服务端 SRS（失败不影响本地卡组，下次打开闪卡会迁移）
+  void languageIntelApi
+    .saveVocabulary({
+      targetLang: card.lang,
+      word: card.front,
+      definition: card.back,
+      pronunciation: card.phonetic,
+      example: card.example,
+    })
+    .catch(() => {});
+  return true;
 }
 
 export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
   const isZh = lang === 'zh';
   const [cards, setCards] = useState<SrsFlashcard[]>(loadCards);
+  // server=已登录且服务端 SRS 已接管（本地为缓存）；local=访客/离线本地卡组
+  const [serverMode, setServerMode] = useState<'unknown' | 'server' | 'local'>('unknown');
   const [deckFilter, setDeckFilter] = useState<'all' | 'due' | 'library' | 'en' | 'ar'>('all');
   const [mode, setMode] = useState<'review' | 'browse'>('review');
   const [flipped, setFlipped] = useState(false);
@@ -287,70 +364,125 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
   const [newExample, setNewExample] = useState('');
   const [newLang, setNewLang] = useState<FlashcardLang>('en');
 
+  const lastWrittenCardsRef = React.useRef('');
   useEffect(() => {
     try {
-      window.localStorage.setItem(SRS_STORAGE_KEY, JSON.stringify(cards));
+      const json = JSON.stringify(cards);
+      lastWrittenCardsRef.current = json;
+      window.localStorage.setItem(SRS_STORAGE_KEY, json);
       window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
     } catch {}
   }, [cards]);
 
   useEffect(() => {
     const onExternalUpdate = () => {
+      // 自己刚写的内容不重复载入（防写入→事件→重载→再写入的死循环）
+      try {
+        const raw = window.localStorage.getItem(SRS_STORAGE_KEY) || '';
+        if (raw && raw === lastWrittenCardsRef.current) return;
+      } catch {}
       setCards(loadCards());
     };
     window.addEventListener('earthone-srs-updated', onExternalUpdate);
     return () => window.removeEventListener('earthone-srs-updated', onExternalUpdate);
   }, []);
 
+  // 第 4 批：登录后服务端 SRS 接管。首次接管时把本地非示例卡迁移上服务端（带原释义），
+  // 之后服务端为准、本地只作缓存；未登录/离线保持本地卡组（访客模式）。
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const serverCards = await languageIntelApi.listVocabulary(undefined, 300);
+        if (cancelled) return;
+        // 重放离线期间排队的复习评分
+        const pending = loadPendingReviews();
+        if (pending.length > 0) {
+          const remaining: Array<{ cardId: string; quality: number }> = [];
+          for (const p of pending) {
+            try {
+              await languageIntelApi.reviewVocabulary({ cardId: p.cardId, quality: p.quality });
+            } catch {
+              remaining.push(p);
+            }
+          }
+          try {
+            window.localStorage.setItem(SRS_PENDING_REVIEWS_KEY, JSON.stringify(remaining));
+          } catch {}
+        }
+        // 一次性迁移：本地卡（非示例）不在服务端的，带原释义上传
+        let migrated = 0;
+        try {
+          if (!window.localStorage.getItem(SRS_MIGRATED_KEY)) {
+            const onServer = new Set(serverCards.map((c) => `${String((c as { targetLang?: string }).targetLang || '')}:${c.word.trim().toLowerCase()}`));
+            for (const local of loadCards()) {
+              if (local.source === 'starter' || isServerCard(local)) continue;
+              if (onServer.has(`${local.lang}:${local.front.trim().toLowerCase()}`)) continue;
+              try {
+                const saved = await languageIntelApi.saveVocabulary({
+                  targetLang: local.lang,
+                  word: local.front,
+                  definition: local.back,
+                  pronunciation: local.phonetic,
+                  example: local.example,
+                });
+                serverCards.push(saved);
+                migrated += 1;
+              } catch {}
+            }
+            window.localStorage.setItem(SRS_MIGRATED_KEY, '1');
+          }
+        } catch {}
+        if (cancelled) return;
+        const mapped = serverCards.map(mapServerCard);
+        const serverFronts = new Set(mapped.map((c) => `${c.lang}:${c.front.trim().toLowerCase()}`));
+        const starters = starterFlashcards().filter(
+          (c) => !serverFronts.has(`${c.lang}:${c.front.trim().toLowerCase()}`),
+        );
+        setCards([...mapped, ...starters]);
+        setServerMode('server');
+        if (migrated > 0) {
+          setSyncNotice(
+            isZh
+              ? `已把这台设备上的 ${migrated} 张生词卡存到你的账号里，换设备也能复习。`
+              : `Saved ${migrated} local cards to your account.`,
+          );
+        }
+      } catch {
+        if (!cancelled) setServerMode('local');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 第 4 批：原「同步图书馆生词」接口不存在（/api/library/vocabulary 无此路由）；
+  // 改为从服务端 SRS 刷新账号生词（阅读查词收藏的词也在同一服务端卡组里）。
   const syncFromLibraryVocab = useCallback(async () => {
     setSyncingLibrary(true);
     setSyncNotice('');
     try {
-      const res = await fetch('/api/library/vocabulary');
-      const data = await res.json();
-      if (data?.success && Array.isArray(data.items)) {
-        let added = 0;
-        const now = Date.now();
-        setCards((prev) => {
-          const existingSet = new Set(prev.map((c) => c.front.trim().toLowerCase()));
-          const incoming: SrsFlashcard[] = [];
-          for (const item of data.items) {
-            const word = String(item.word || '').trim();
-            const meaning = String(item.meaning || '').trim();
-            if (!word || !meaning || existingSet.has(word.toLowerCase())) continue;
-            existingSet.add(word.toLowerCase());
-            added += 1;
-            incoming.push({
-              id: `lib_${item.id || Math.random().toString(36).slice(2, 8)}`,
-              front: word,
-              phonetic: item.reading ? String(item.reading) : undefined,
-              back: meaning,
-              example: item.example ? String(item.example) : undefined,
-              lang: detectLang(word),
-              source: 'library',
-              bookTitle: item.bookTitle ? String(item.bookTitle) : undefined,
-              repetitions: 0,
-              intervalDays: 0,
-              easeFactor: 2.5,
-              dueAt: now,
-            });
-          }
-          return incoming.length > 0 ? [...incoming, ...prev] : prev;
-        });
-        setSyncNotice(
-          added > 0
-            ? isZh
-              ? `已从图书馆生词本同步 ${added} 个新词卡`
-              : `Synced ${added} new words from Library`
-            : isZh
-              ? '图书馆生词已全部同步至记忆卡组'
-              : 'Library vocabulary is already up to date'
+      const serverCards = await languageIntelApi.listVocabulary(undefined, 300);
+      const mapped = serverCards.map(mapServerCard);
+      setCards((prev) => {
+        const serverFronts = new Set(mapped.map((c) => `${c.lang}:${c.front.trim().toLowerCase()}`));
+        const localOnly = prev.filter(
+          (c) => !isServerCard(c) && !serverFronts.has(`${c.lang}:${c.front.trim().toLowerCase()}`),
         );
-      } else {
-        setSyncNotice(isZh ? '图书馆暂无可同步生词，阅读查词后点击保存即可自动加入' : 'No saved Library words yet');
-      }
+        return [...mapped, ...localOnly];
+      });
+      setServerMode('server');
+      setSyncNotice(
+        isZh ? `已同步账号生词，共 ${mapped.length} 张卡。` : `Synced ${mapped.length} cards from your account.`,
+      );
     } catch {
-      setSyncNotice(isZh ? '暂无法连接生词本接口，本地卡组可正常复习' : 'Offline — local cards ready');
+      setSyncNotice(
+        isZh
+          ? '还没登录或网络不通，生词先存在这台设备上；登录后会自动存到账号。'
+          : 'Not signed in or offline — cards stay on this device for now.',
+      );
     } finally {
       setSyncingLibrary(false);
     }
@@ -360,7 +492,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
   const filteredCards = useMemo(() => {
     return cards.filter((c) => {
       if (deckFilter === 'due') return c.dueAt <= now;
-      if (deckFilter === 'library') return c.source === 'library';
+      if (deckFilter === 'library') return c.source === 'library' || c.source === 'server';
       if (deckFilter === 'en') return c.lang === 'en';
       if (deckFilter === 'ar') return c.lang === 'ar';
       return true;
@@ -393,6 +525,18 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
       setCards((prev) => prev.map((c) => (c.id === activeCard.id ? updated : c)));
       recordTodayReview();
       setFlipped(false);
+      // 服务端卡：评分同步到服务端 SRS（服务端调度为准，回来覆盖本地乐观值）；
+      // 失败排队，下次打开时重放，不丢复习记录。
+      if (isServerCard(activeCard)) {
+        const quality = RATING_TO_QUALITY[rating];
+        void languageIntelApi
+          .reviewVocabulary({ cardId: activeCard.id, quality })
+          .then((saved) => {
+            const mapped = mapServerCard(saved);
+            setCards((prev) => prev.map((c) => (c.id === mapped.id ? mapped : c)));
+          })
+          .catch(() => queuePendingReview(activeCard.id, quality));
+      }
     },
     [activeCard]
   );
@@ -424,25 +568,61 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
   const handleCreateCard = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFront.trim() || !newBack.trim()) return;
-    const card: SrsFlashcard = {
-      id: `custom_${Date.now()}`,
-      front: newFront.trim(),
-      phonetic: newPhonetic.trim() || undefined,
-      back: newBack.trim(),
-      example: newExample.trim() || undefined,
-      lang: newLang,
-      source: 'custom',
-      repetitions: 0,
-      intervalDays: 0,
-      easeFactor: 2.5,
-      dueAt: Date.now(),
-    };
-    setCards((prev) => [card, ...prev]);
+    const front = newFront.trim();
+    const back = newBack.trim();
+    const phonetic = newPhonetic.trim() || undefined;
+    const example = newExample.trim() || undefined;
+    const langChoice = newLang;
     setNewFront('');
     setNewPhonetic('');
     setNewBack('');
     setNewExample('');
     setShowAddForm(false);
+    if (serverMode === 'server') {
+      // 已登录：建到服务端 SRS（带自己写的释义，不走 AI 富化改写）
+      void languageIntelApi
+        .saveVocabulary({ targetLang: langChoice, word: front, definition: back, pronunciation: phonetic, example })
+        .then((saved) => {
+          const mapped = mapServerCard(saved);
+          setCards((prev) => [mapped, ...prev.filter((c) => c.id !== mapped.id)]);
+        })
+        .catch(() => {
+          setCards((prev) => [
+            {
+              id: `custom_${Date.now()}`,
+              front,
+              phonetic,
+              back,
+              example,
+              lang: langChoice,
+              source: 'custom' as const,
+              repetitions: 0,
+              intervalDays: 0,
+              easeFactor: 2.5,
+              dueAt: Date.now(),
+            },
+            ...prev,
+          ]);
+          setSyncNotice(isZh ? '网络不通，先存在这台设备上，登录同步时再传。' : 'Offline — saved on this device for now.');
+        });
+      return;
+    }
+    setCards((prev) => [
+      {
+        id: `custom_${Date.now()}`,
+        front,
+        phonetic,
+        back,
+        example,
+        lang: langChoice,
+        source: 'custom' as const,
+        repetitions: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        dueAt: Date.now(),
+      },
+      ...prev,
+    ]);
   };
 
   const resetAllDueForPractice = () => {
@@ -462,6 +642,14 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             <span className="tabular-nums">
               {isZh ? `待复习 ${totalDue} · 已掌握 ${masteredCount} / ${cards.length}` : `${totalDue} due · ${masteredCount}/${cards.length} mastered`}
             </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {serverMode === 'server'
+                ? isZh ? '生词存在账号里' : 'Saved to your account'
+                : serverMode === 'local'
+                  ? isZh ? '生词只在这台设备（登录后存账号）' : 'On this device only'
+                  : isZh ? '正在连接账号…' : 'Connecting…'}
+            </span>
           </div>
           <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
             {isZh ? '智能记忆卡片与生词本' : 'Smart SRS Flashcards & Vocabulary Deck'}
@@ -476,7 +664,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3.5 text-xs font-medium text-[color:var(--color-one-text)] transition hover:border-sky-400/60 cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             {syncingLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" /> : <RefreshCw className="h-3.5 w-3.5 text-sky-500" />}
-            <span>{isZh ? '同步图书馆生词' : 'Sync Library Vocab'}</span>
+            <span>{isZh ? '同步账号生词' : 'Sync Account Vocab'}</span>
           </button>
 
           <button
@@ -841,7 +1029,14 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCards((prev) => prev.filter((c) => c.id !== card.id))}
+                      onClick={() => {
+                        setCards((prev) => prev.filter((c) => c.id !== card.id));
+                        if (isServerCard(card)) {
+                          void languageIntelApi.deleteVocabulary(card.id).catch(() => {
+                            setSyncNotice(isZh ? '这张卡在账号里没删掉，联网后再试。' : 'Could not delete from account.');
+                          });
+                        }
+                      }}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-rose-500/10 text-[color:var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
                       title={isZh ? '删除词卡' : 'Delete card'}
                     >
