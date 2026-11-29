@@ -73,6 +73,10 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次，Boss「全部提交上去/都开了」）：
   // 语言智能新系统默认开；env ONE_LANGUAGE_INTEL=0 关回滚（关时 languageIntel 不挂载路由）。
   ONE_LANGUAGE_INTEL: true,
+  // ONE READING ENGINE（2026-11-29 批次，Boss「上线」+「开始」批准合并部署并开开关）：
+  // 统一 AI 阅读核心默认开；env ONE_READING_ENGINE=0 强关回滚（关时 /api/reading-engine/* 全 404、
+  // 前端保持现行选区菜单，零行为变化）。
+  ONE_READING_ENGINE: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

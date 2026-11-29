@@ -9,16 +9,22 @@
 // RTL：选中文本与引用摘录若为阿拉伯语，自动 dir=rtl + Naskh 字体行高 1.9。
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, HelpCircle, Layers, Loader2, MessageCircleQuestion, NotebookPen, Send, Sparkles, Volume2, X } from 'lucide-react';
+import { Bookmark, BookOpenCheck, HelpCircle, Languages, Layers, Loader2, MessageCircleQuestion, NotebookPen, Pause, Play, Send, Sparkles, Volume2, X } from 'lucide-react';
 import {
   ARABIC_TEXT_CLASS,
   errorMessage,
   formatCitationLine,
   isRtlText,
   libraryIntelApi,
+  readingEngineApi,
+  readingEngineEnabled,
+  type ArabicAnalysis,
   type AskAnswer,
   type Citation,
+  type ExplainMode,
+  type TranslateResult,
 } from './api.ts';
+import { isWordSelection, splitSentences } from '../../../utils/sentenceSplit.ts';
 
 export interface SelectionInfo {
   text: string;
@@ -35,6 +41,10 @@ export interface SelectionAiBarProps {
   onClose?: () => void;
   /** 朗读回调：上层注入现有谷歌声音链路 speakExpressively */
   onSpeak?: (text: string) => void;
+  /** 逐句朗读回调（ONE READING ENGINE §3H）：返回 Promise 以便逐句排队；不注入时逐句播放退化为 onSpeak */
+  speakText?: (text: string, opts?: { rate?: number }) => Promise<boolean>;
+  /** 用户语言（讲解/翻译目标语言，缺省 zh） */
+  userLang?: string;
   /** 高亮回调：阅读器侧已有高亮体系时可注入；不注入则走 library-intel 批注接口 */
   onHighlight?: (selection: SelectionInfo, color: string) => void;
   theme?: 'light' | 'dark';
@@ -63,9 +73,22 @@ function CitationCard({ citation }: { citation: Citation }) {
   );
 }
 
-export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, anchor, onClose, onSpeak, onHighlight, theme = 'light' }) => {
+const EXPLAIN_MODES: Array<{ id: ExplainMode; label: string }> = [
+  { id: 'simple', label: '通俗' },
+  { id: 'detailed', label: '详细' },
+  { id: 'concept', label: '概念' },
+  { id: 'historical', label: '历史' },
+  { id: 'cultural', label: '文化' },
+  { id: 'academic', label: '学术' },
+  { id: 'examples', label: '举例' },
+  { id: 'summary', label: '摘要' },
+];
+
+type DrawerMode = 'explain' | 'ask' | 'translate' | 'arabic' | 'summary';
+
+export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, anchor, onClose, onSpeak, speakText, userLang = 'zh', onHighlight, theme = 'light' }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [mode, setMode] = useState<'explain' | 'ask'>('explain');
+  const [mode, setMode] = useState<DrawerMode>('explain');
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<AskAnswer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,6 +98,27 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
   const [colorOpen, setColorOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number>(0);
+
+  /* ---- ONE READING ENGINE（开关关时以下状态不生效，界面与现行一致） ---- */
+  const [reEnabled, setReEnabled] = useState(false);
+  const [explainMode, setExplainMode] = useState<ExplainMode>('simple');
+  const [translateResult, setTranslateResult] = useState<TranslateResult | null>(null);
+  const [arabicResult, setArabicResult] = useState<ArabicAnalysis | null>(null);
+  const [ttsSentences, setTtsSentences] = useState<string[]>([]);
+  const [ttsIndex, setTtsIndex] = useState(-1);
+  const [ttsPlaying, setTtsPlaying] = useState(false);
+  const [ttsRate, setTtsRate] = useState(1);
+  const ttsStopRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    void readingEngineEnabled().then((on) => {
+      if (alive) setReEnabled(on);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -90,17 +134,99 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
     }
   }, [selection]);
 
-  const runExplain = useCallback(async () => {
+  const runExplain = useCallback(
+    async (modeOverride?: ExplainMode) => {
+      if (!selection) return;
+      setMode('explain');
+      setDrawerOpen(true);
+      setBusy(true);
+      setError(null);
+      setAnswer(null);
+      setTranslateResult(null);
+      setArabicResult(null);
+      try {
+        if (reEnabled) {
+          const res = await readingEngineApi.explain(selection.docId, selection.text, {
+            mode: modeOverride ?? explainMode,
+            position: { chapterId: selection.chapterId, locator: selection.locator },
+            lang: userLang,
+          });
+          setAnswer(res);
+        } else {
+          const res = await libraryIntelApi.explainSelection(selection.docId, selection.text, {
+            chapterId: selection.chapterId,
+            locator: selection.locator,
+          });
+          setAnswer(res);
+        }
+      } catch (err) {
+        setError(errorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [selection, reEnabled, explainMode, userLang],
+  );
+
+  const runTranslate = useCallback(async () => {
     if (!selection) return;
-    setMode('explain');
+    setMode('translate');
     setDrawerOpen(true);
     setBusy(true);
     setError(null);
     setAnswer(null);
+    setArabicResult(null);
     try {
-      const res = await libraryIntelApi.explainSelection(selection.docId, selection.text, {
+      const res = await readingEngineApi.translate(selection.text, {
+        docId: selection.docId,
+        targetLang: userLang,
+        compare: true,
+        lang: userLang,
+      });
+      setTranslateResult(res);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [selection, userLang]);
+
+  const runArabic = useCallback(async () => {
+    if (!selection) return;
+    setMode('arabic');
+    setDrawerOpen(true);
+    setBusy(true);
+    setError(null);
+    setAnswer(null);
+    setTranslateResult(null);
+    try {
+      const res = await readingEngineApi.arabicAnalyze(selection.text, {
+        docId: selection.docId,
+        lang: userLang,
+      });
+      setArabicResult(res);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [selection, userLang]);
+
+  const runSummary = useCallback(async () => {
+    if (!selection) return;
+    setMode('summary');
+    setDrawerOpen(true);
+    setBusy(true);
+    setError(null);
+    setAnswer(null);
+    setTranslateResult(null);
+    setArabicResult(null);
+    try {
+      const res = await readingEngineApi.summarize(selection.docId, {
+        scope: 'paragraph',
+        selection: selection.text,
         chapterId: selection.chapterId,
-        locator: selection.locator,
+        lang: userLang,
       });
       setAnswer(res);
     } catch (err) {
@@ -108,7 +234,56 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
     } finally {
       setBusy(false);
     }
-  }, [selection]);
+  }, [selection, userLang]);
+
+  const saveAnswerAsKnowledge = useCallback(async () => {
+    if (!selection || !answer?.answer) return;
+    try {
+      await readingEngineApi.saveKnowledge({
+        sourceType: 'ai_explanation',
+        title: selection.text.slice(0, 60),
+        body: answer.answer,
+        docId: selection.docId,
+        chapterId: selection.chapterId,
+        quote: selection.text.slice(0, 2000),
+        lang: userLang,
+      });
+      showToast('已存入阅读知识（AI 讲解，未确认；可在知识页确认）。');
+    } catch (err) {
+      showToast(errorMessage(err));
+    }
+  }, [selection, answer, userLang, showToast]);
+
+  /* 逐句朗读：把文本切句后依次播放，高亮当前句，可暂停/续播/调速 */
+  const playSentences = useCallback(
+    async (text: string) => {
+      const sentences = splitSentences(text);
+      if (sentences.length === 0) return;
+      setTtsSentences(sentences);
+      ttsStopRef.current = false;
+      setTtsPlaying(true);
+      for (let i = 0; i < sentences.length; i += 1) {
+        if (ttsStopRef.current) break;
+        setTtsIndex(i);
+        if (speakText) {
+          await speakText(sentences[i], { rate: ttsRate });
+        } else if (onSpeak) {
+          onSpeak(sentences[i]);
+          // 无 Promise 链路时按字数估时等待，避免句子叠播
+          await new Promise((r) => window.setTimeout(r, Math.min(12000, 900 + sentences[i].length * 160)));
+        }
+      }
+      setTtsPlaying(false);
+      setTtsIndex(-1);
+    },
+    [speakText, onSpeak, ttsRate],
+  );
+
+  const stopSentences = useCallback(() => {
+    ttsStopRef.current = true;
+    setTtsPlaying(false);
+    setTtsIndex(-1);
+  }, []);
 
   const runAsk = useCallback(async () => {
     if (!selection || !question.trim()) return;
@@ -199,20 +374,60 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
     <>
       {/* 选区工具条：仅在有选区时出现 */}
       {selection && (
-        <div style={barStyle} className={`flex items-center gap-0.5 rounded-full border p-1 shadow-[var(--i2-shadow-md)] backdrop-blur-md ${chrome}`} role="toolbar" aria-label="选区工具">
-          <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
-            <Sparkles className="h-3.5 w-3.5" /> 解释
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('ask');
-              setDrawerOpen(true);
-            }}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10"
-          >
-            <MessageCircleQuestion className="h-3.5 w-3.5" /> 提问
-          </button>
+        <div style={barStyle} className={`flex max-w-[96vw] flex-wrap items-center justify-center gap-0.5 rounded-full border p-1 shadow-[var(--i2-shadow-md)] backdrop-blur-md ${chrome}`} role="toolbar" aria-label="选区工具">
+          {reEnabled && isWordSelection(selection.text) ? (
+            <>
+              {/* 选词菜单（§4）：翻译 / 讲解 / 发音 / 词典 / 保存 */}
+              <button type="button" onClick={() => void runTranslate()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                <Languages className="h-3.5 w-3.5" /> 翻译
+              </button>
+              <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                <Sparkles className="h-3.5 w-3.5" /> 讲解
+              </button>
+              <button type="button" onClick={() => onSpeak?.(selection.text)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                <Volume2 className="h-3.5 w-3.5" /> 发音
+              </button>
+              <button type="button" onClick={() => void runTranslate()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                <BookOpenCheck className="h-3.5 w-3.5" /> 词典
+              </button>
+              <button type="button" onClick={() => void saveHighlight('yellow')} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                <Bookmark className="h-3.5 w-3.5" /> 保存
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                <Sparkles className="h-3.5 w-3.5" /> {reEnabled ? '讲解' : '解释'}
+              </button>
+              {reEnabled && (
+                <>
+                  <button type="button" onClick={() => void runTranslate()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                    <Languages className="h-3.5 w-3.5" /> 翻译
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (isRtlText(selection.text) ? void runArabic() : void runExplain('concept'))}
+                    className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10"
+                  >
+                    <BookOpenCheck className="h-3.5 w-3.5" /> 分析
+                  </button>
+                  <button type="button" onClick={() => void runSummary()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
+                    <Layers className="h-3.5 w-3.5" /> 摘要
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('ask');
+                  setDrawerOpen(true);
+                }}
+                className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10"
+              >
+                <MessageCircleQuestion className="h-3.5 w-3.5" /> {reEnabled ? '问 ONE' : '提问'}
+              </button>
+            </>
+          )}
           <div className="relative">
             <button type="button" onClick={() => setColorOpen((v) => !v)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10" aria-expanded={colorOpen}>
               <Bookmark className="h-3.5 w-3.5" /> 高亮
@@ -270,7 +485,16 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 text-[15px] font-semibold">
-                <HelpCircle className="h-4 w-4 text-[var(--i2-brand)]" /> {mode === 'explain' ? '解释这段' : '向这本书提问'}
+                <HelpCircle className="h-4 w-4 text-[var(--i2-brand)]" />{' '}
+                {mode === 'explain'
+                  ? '解释这段'
+                  : mode === 'translate'
+                    ? '翻译'
+                    : mode === 'arabic'
+                      ? '阿拉伯语分析'
+                      : mode === 'summary'
+                        ? '摘要'
+                        : '向这本书提问'}
               </h3>
               <button type="button" onClick={() => setDrawerOpen(false)} aria-label="关闭抽屉" className="rounded-full p-1.5 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text-secondary)]">
                 <X className="h-4 w-4" />
@@ -284,6 +508,28 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
               >
                 「{selection.text}」
               </blockquote>
+            )}
+
+            {reEnabled && mode === 'explain' && (
+              <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="讲解方式">
+                {EXPLAIN_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setExplainMode(m.id);
+                      void runExplain(m.id);
+                    }}
+                    className={`rounded-full px-3 py-1 text-[12px] font-medium transition ${
+                      explainMode === m.id
+                        ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                        : 'bg-[var(--i2-fill)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-brand)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             )}
 
             {mode === 'ask' && (
@@ -308,6 +554,80 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
             )}
             {error && <p className="rounded-xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-3 py-2 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
 
+            {translateResult && !busy && (
+              <div>
+                <p dir={isRtlText(translateResult.translation) ? 'rtl' : 'ltr'} className={`whitespace-pre-wrap text-[14px] leading-relaxed ${isRtlText(translateResult.translation) ? ARABIC_TEXT_CLASS : ''}`}>
+                  {translateResult.translation}
+                </p>
+                {translateResult.alternative && (
+                  <div className="mt-3 rounded-xl bg-[var(--i2-surface-grouped)] p-3">
+                    <p className="mb-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">备选译文</p>
+                    <p dir={isRtlText(translateResult.alternative) ? 'rtl' : 'ltr'} className={`whitespace-pre-wrap text-[13px] leading-relaxed ${isRtlText(translateResult.alternative) ? ARABIC_TEXT_CLASS : ''}`}>
+                      {translateResult.alternative}
+                    </p>
+                  </div>
+                )}
+                {translateResult.idioms.length > 0 && (
+                  <div className="mt-3">
+                    <h4 className="mb-2 text-[12px] font-medium text-[var(--i2-text-tertiary)]">习语解释</h4>
+                    <ul className="space-y-1.5">
+                      {translateResult.idioms.map((it, i) => (
+                        <li key={i} className="text-[13px] leading-relaxed">
+                          <span className="font-medium">{it.phrase}</span>：{it.explanation}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <p className="mt-3 text-[11px] text-[var(--i2-text-tertiary)]">{translateResult.notice}</p>
+              </div>
+            )}
+
+            {arabicResult && !busy && (
+              <div>
+                <p className="mb-2 text-[12px] text-[var(--i2-text-tertiary)]">
+                  语域：{arabicResult.register === 'classical' ? '古典阿拉伯语' : arabicResult.register === 'mixed' ? '古典/现代混合' : '现代标准阿拉伯语'}
+                </p>
+                {arabicResult.words.length > 0 && (
+                  <ul className="space-y-2">
+                    {arabicResult.words.map((w, i) => (
+                      <li key={i} className="rounded-xl bg-[var(--i2-surface-grouped)] p-3 text-[13px] leading-relaxed">
+                        <span dir="rtl" className={`text-[15px] font-semibold ${ARABIC_TEXT_CLASS}`}>{w.word}</span>
+                        {w.meaning && <span> · {w.meaning}</span>}
+                        {w.root && <div>词根：<span dir="rtl" className={ARABIC_TEXT_CLASS}>{w.root}</span></div>}
+                        {w.morphology && <div>词法：{w.morphology}</div>}
+                        {w.conjugation && <div>变位：{w.conjugation}</div>}
+                        {w.nounForm && <div>名词形式：{w.nounForm}</div>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {arabicResult.irab && (
+                  <div className="mt-3">
+                    <h4 className="mb-1 text-[12px] font-medium text-[var(--i2-text-tertiary)]">إعراب</h4>
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{arabicResult.irab}</p>
+                  </div>
+                )}
+                {arabicResult.sentenceStructure && (
+                  <div className="mt-3">
+                    <h4 className="mb-1 text-[12px] font-medium text-[var(--i2-text-tertiary)]">句子结构</h4>
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{arabicResult.sentenceStructure}</p>
+                  </div>
+                )}
+                {arabicResult.examples.length > 0 && (
+                  <div className="mt-3">
+                    <h4 className="mb-1 text-[12px] font-medium text-[var(--i2-text-tertiary)]">例句（AI 所造）</h4>
+                    {arabicResult.examples.map((e, i) => (
+                      <p key={i} className="mb-1 text-[13px] leading-relaxed">
+                        <span dir="rtl" className={ARABIC_TEXT_CLASS}>{e.ar}</span> — {e.translation}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-3 text-[11px] text-[var(--i2-text-tertiary)]">{arabicResult.notice}</p>
+              </div>
+            )}
+
             {answer && !busy && (
               <div>
                 {answer.noEvidence || !answer.grounded ? (
@@ -319,10 +639,50 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
                     <p dir={isRtlText(answer.answer) ? 'rtl' : 'ltr'} className={`whitespace-pre-wrap text-[14px] leading-relaxed ${isRtlText(answer.answer) ? ARABIC_TEXT_CLASS : ''}`}>
                       {answer.answer}
                     </p>
-                    {onSpeak && (
-                      <button type="button" onClick={() => onSpeak(answer.answer)} className="mt-2 flex items-center gap-1 rounded-full bg-[var(--i2-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]">
-                        <Volume2 className="h-3.5 w-3.5" /> 朗读
-                      </button>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {onSpeak && (
+                        <button type="button" onClick={() => onSpeak(answer.answer)} className="flex items-center gap-1 rounded-full bg-[var(--i2-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]">
+                          <Volume2 className="h-3.5 w-3.5" /> 朗读
+                        </button>
+                      )}
+                      {reEnabled && (speakText || onSpeak) && (
+                        <button
+                          type="button"
+                          onClick={() => (ttsPlaying ? stopSentences() : void playSentences(answer.answer))}
+                          className="flex items-center gap-1 rounded-full bg-[var(--i2-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]"
+                        >
+                          {ttsPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />} 逐句朗读
+                        </button>
+                      )}
+                      {reEnabled && (
+                        <button type="button" onClick={() => void saveAnswerAsKnowledge()} className="flex items-center gap-1 rounded-full bg-[var(--i2-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]">
+                          <NotebookPen className="h-3.5 w-3.5" /> 存为笔记
+                        </button>
+                      )}
+                    </div>
+                    {reEnabled && ttsSentences.length > 0 && (
+                      <div className="mt-3 rounded-xl bg-[var(--i2-surface-grouped)] p-3">
+                        <div className="mb-2 flex items-center gap-2 text-[12px] text-[var(--i2-text-tertiary)]">
+                          <span>语速</span>
+                          {[0.8, 1, 1.25].map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setTtsRate(r)}
+                              className={`rounded-full px-2 py-0.5 ${ttsRate === r ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'bg-[var(--i2-fill)]'}`}
+                            >
+                              {r}×
+                            </button>
+                          ))}
+                        </div>
+                        <p dir={isRtlText(ttsSentences.join('')) ? 'rtl' : 'ltr'} className={`text-[13px] leading-relaxed ${isRtlText(ttsSentences.join('')) ? ARABIC_TEXT_CLASS : ''}`}>
+                          {ttsSentences.map((s, i) => (
+                            <span key={i} className={i === ttsIndex ? 'rounded bg-[var(--i2-brand-soft)] px-0.5 font-medium' : ''}>
+                              {s}
+                            </span>
+                          ))}
+                        </p>
+                      </div>
                     )}
                   </>
                 )}

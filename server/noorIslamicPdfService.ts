@@ -315,6 +315,16 @@ function mapIslamHouseItemType(rawType: string | undefined, fallback: IslamicCon
 }
 
 const islamHouseCache = new Map<string, { expiresAt: number; totalItems: number; items: IslamicPdfBookItem[] }>();
+const ISLAM_HOUSE_CACHE_MAX = 200;
+// 审查第 5 批④：缓存条数上限（超限淘汰最旧条目，Map 按插入序）
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (!map.has(key) && map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
 
 async function fetchIslamHousePage(
   category: IslamicContentCategory,
@@ -413,11 +423,11 @@ async function fetchIslamHousePage(
     });
   }
 
-  islamHouseCache.set(cacheKey, {
+  setBoundedCache(islamHouseCache, cacheKey, {
     expiresAt: Date.now() + 10 * 60 * 1000,
     totalItems,
     items,
-  });
+  }, ISLAM_HOUSE_CACHE_MAX);
 
   return { items, totalItems };
 }
@@ -1483,6 +1493,17 @@ export function registerNoorIslamicLibraryRoutes(
 ): void {
   fs.mkdirSync(PDF_VAULT_DIR, { recursive: true });
 
+  // 每小时检查修复（图书馆深查）：写全站书单/落盘文件/耗 AI 的接口必须登录，
+  // 此前访客可直接上传文件注入公开目录、改写任意书章节、触发目录刷新与 AI 调用。
+  const requireLibrarySessionUser = (req: Request, res: Response): User | null => {
+    const user = getSessionUser?.(req);
+    if (!user) {
+      res.status(401).json({ success: false, error: '请先登录。' });
+      return null;
+    }
+    return user;
+  };
+
   // Daily AI-Rotated Library Catalog (50+ real-cover books/discipline + distinct daily exhibitions)
   app.get('/api/library/daily-catalog', async (_req: Request, res: Response) => {
     try {
@@ -1535,7 +1556,8 @@ export function registerNoorIslamicLibraryRoutes(
     }
   });
 
-  app.post('/api/library/daily-catalog/refresh', async (_req: Request, res: Response) => {
+  app.post('/api/library/daily-catalog/refresh', async (req: Request, res: Response) => {
+    if (!requireLibrarySessionUser(req, res)) return;
     try {
       const fresh = await refreshDailyLibraryCatalog(store, true);
       return res.json({ success: true, ...fresh });
@@ -1902,7 +1924,9 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 3. Download PDF or Full-Text Book Directly into Website Vault & Automatically Add to "我的书架"
   const handleSaveToBookshelf = async (req: Request, res: Response) => {
-    const userId = resolveShelfUserId(req);
+    const sessionUser = requireLibrarySessionUser(req, res);
+    if (!sessionUser) return;
+    const userId = sessionUser.id;
     const {
       pdfUrl,
       textUrl,
@@ -2164,7 +2188,9 @@ export function registerNoorIslamicLibraryRoutes(
   // 4. Upload Local PDF / Markdown (.md) / Text (.txt) directly into Website Bookshelf
   //    Supports pre-converted full-book electronic chapters + cover thumbnail so users never click page-by-page!
   const handleLocalBookUpload = (req: Request, res: Response) => {
-    const userId = resolveShelfUserId(req);
+    const sessionUser = requireLibrarySessionUser(req, res);
+    if (!sessionUser) return;
+    const userId = sessionUser.id;
     const {
       title,
       author,
@@ -2377,6 +2403,26 @@ export function registerNoorIslamicLibraryRoutes(
         fs.writeFileSync(path.join(EPUB_VAULT_DIR, storedFilename), buf);
         const localUrl = `/api/library/local-epubs/${storedFilename}`;
 
+        // Persist client-extracted EPUB text chapters when supplied so the
+        // segments endpoint can serve this book in the unified paper reader
+        // on every reopen (previously EPUB uploads always stored chapters: []).
+        const epubChapters = Array.isArray(incomingChapters)
+          ? incomingChapters
+              .filter((c: any) => c && typeof c.content === 'string' && c.content.trim().length > 0)
+              .slice(0, 300)
+              .map((c: any, idx: number) => ({
+                id: typeof c.id === 'string' && c.id.trim() ? c.id.trim().slice(0, 64) : `ch_${idx + 1}`,
+                title: sanitizeImportedChapterTitle(
+                  typeof c.title === 'string' ? c.title.slice(0, 140) : '',
+                  `第 ${idx + 1} 章`
+                ),
+                content: sanitizeImportedBookText(String(c.content), { preserveBlankLines: true }),
+              }))
+              .filter((c) => c.content.length > 0)
+          : [];
+        const epubChars = epubChapters.reduce((acc, c) => acc + c.content.length, 0);
+        const hasEpubText = epubChapters.length > 0 && epubChars >= 120;
+
         const newBook: Book = {
           id: `book_epub_${hash}`,
           title: derivedTitle.slice(0, 180),
@@ -2387,12 +2433,14 @@ export function registerNoorIslamicLibraryRoutes(
           source: 'Open Access',
           externalReadUrl: localUrl,
           epubUrl: localUrl,
-          formatType: 'epub',
-          textAvailability: 'metadata_only',
+          formatType: hasEpubText ? 'text' : 'epub',
+          textAvailability: hasEpubText ? 'full_text' : 'metadata_only',
           coverImage: coverUrl,
-          description: `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
+          description: hasEpubText
+            ? `已导入本地 EPUB 并提取正文（共 ${epubChapters.length} 章），可在纸面阅读器中打开并保存阅读进度。`
+            : `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
           readProgress: 0,
-          chapters: [],
+          chapters: hasEpubText ? epubChapters : [],
         };
 
         const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
@@ -2445,7 +2493,12 @@ export function registerNoorIslamicLibraryRoutes(
             ? cleanPagesNum >= Math.ceil(totalPagesNum * 0.7)
             : sanitizedChapters.length >= Math.min(3, Math.ceil(totalPagesNum / 15))));
 
-      const finalChapters = hasFullEbookChapters ? sanitizedChapters : [];
+      // Store converted chapters even when coverage is partial (mixed
+      // text+scanned books): dropping them forced a full re-conversion on
+      // every open and usually landed back in the old PDF viewer. The
+      // hasFullEbookChapters flag still drives formatType/description wording.
+      const convertedChars = sanitizedChapters.reduce((acc, c) => acc + c.content.length, 0);
+      const finalChapters = hasFullEbookChapters || convertedChars >= 800 ? sanitizedChapters : [];
 
       const newBook: Book = {
         id: `book_pdf_${hash}`,
@@ -2490,6 +2543,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 4b. Persist whole-book converted electronic chapters back onto an existing PDF book
   app.post('/api/library/books/:id/ebook-chapters', (req: Request, res: Response) => {
+    if (!requireLibrarySessionUser(req, res)) return;
     const book = store.books.find((b: Book) => b.id === req.params.id);
     if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
 
@@ -2593,6 +2647,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 6. AI Page Tutor ("读到这一页不会讲，让 AI 分析这一页怎么讲") — supports both PDF text & scanned image pages!
   app.post('/api/library/ai/explain-page', async (req: Request, res: Response) => {
+    if (!requireLibrarySessionUser(req, res)) return;
     const { title, bookTitle, pageNumber, pageText, passage, text, pageImageBase64, question, lang } = req.body || {};
     const resolvedTitle = String(title || bookTitle || '原版书籍').slice(0, 140);
     const rawText = typeof pageText === 'string' ? pageText : typeof passage === 'string' ? passage : typeof text === 'string' ? text : '';
@@ -2637,6 +2692,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 7. Instant Tap-Any-Word Authoritative Dictionary Lookup (剑桥/牛津双解 · 真人英美音标发音 · CEFR · 语境义 · 例句)
   app.post('/api/library/ai/lookup-word', async (req: Request, res: Response) => {
+    if (!requireLibrarySessionUser(req, res)) return;
     const { word, contextSentence, bookTitle, lang } = req.body || {};
     const cleanWord = typeof word === 'string' ? word.trim().slice(0, 80) : '';
     if (!cleanWord) {
@@ -2777,6 +2833,7 @@ export function registerNoorIslamicLibraryRoutes(
     'Fast book OCR. Output ONLY exact text in reading order. Prefix major headings "## ", subheadings "### ". Blank line between paragraphs. No commentary.';
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
+    if (!requireLibrarySessionUser(req, res)) return;
     const { pageImageBase64, pageNumber, bookTitle, language } = req.body || {};
     if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
       return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
@@ -2815,6 +2872,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 8b. Streaming Ultra-Fast Vision OCR (SSE) — renders first paragraph in < 1s while streaming the rest
   app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
+    if (!requireLibrarySessionUser(req, res)) return;
     const { pageImageBase64, pageNumber, bookTitle, language } = req.body || {};
     if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
       return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
@@ -3711,7 +3769,9 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   app.post('/api/library/vocabulary', (req: Request, res: Response) => {
-    const userId = resolveShelfUserId(req);
+    const sessionUser = requireLibrarySessionUser(req, res);
+    if (!sessionUser) return;
+    const userId = sessionUser.id;
     const { word, lemma, reading, partOfSpeech, root, meaning, usage, contextSentence, example, bookId, bookTitle } = req.body || {};
     const cleanWord = String(word || '').trim().slice(0, 100);
     const cleanMeaning = String(meaning || '').trim().slice(0, 800);
@@ -3745,7 +3805,9 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   app.delete('/api/library/vocabulary/:id', (req: Request, res: Response) => {
-    const userId = resolveShelfUserId(req);
+    const sessionUser = requireLibrarySessionUser(req, res);
+    if (!sessionUser) return;
+    const userId = sessionUser.id;
     const targetId = String(req.params.id || '').trim();
     const all = readVocabBank();
     const next = all.filter((v) => !(v.id === targetId && (v.userId === userId || v.userId === 'guest')));
@@ -3765,7 +3827,9 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   app.delete('/api/library/session-summaries/:id', (req: Request, res: Response) => {
-    const userId = resolveShelfUserId(req);
+    const sessionUser = requireLibrarySessionUser(req, res);
+    if (!sessionUser) return;
+    const userId = sessionUser.id;
     const targetId = String(req.params.id || '').trim();
     const all = readSessionSummaries();
     const next = all.filter((s) => !(s.id === targetId && (s.userId === userId || s.userId === 'guest')));
@@ -3774,7 +3838,9 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   app.post('/api/library/ai/session-summary', async (req: Request, res: Response) => {
-    const userId = resolveShelfUserId(req);
+    const sessionUser = requireLibrarySessionUser(req, res);
+    if (!sessionUser) return;
+    const userId = sessionUser.id;
     const {
       bookId,
       bookTitle,

@@ -5,6 +5,7 @@ import { KnowledgePanel } from './intel/KnowledgePanel.tsx';
 import { StudyPanel } from './intel/StudyPanel.tsx';
 import { ResearchRoom } from './intel/ResearchRoom.tsx';
 import { libraryIntelApi } from './intel/api.ts';
+import { SelectionAiBar, type SelectionInfo } from './intel/SelectionAiBar.tsx';
 import {
   BookOpen,
   Search,
@@ -467,6 +468,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // ---- Text selection & AI ----
+  // 智能书库阅读：当前阅读器对应的 library.db 文档 id（SelectionAiBar 解释/批注走智能书库接口）
+  const [intelReaderDocId, setIntelReaderDocId] = useState<string | null>(null);
+  const [intelSelection, setIntelSelection] = useState<SelectionInfo | null>(null);
+  const [intelAnchor, setIntelAnchor] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const [isAiExplaining, setIsAiExplaining] = useState(false);
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
@@ -1360,6 +1365,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       if (match) {
         const chapterIndex =
           typeof locator?.chapterIndex === 'number' ? (locator.chapterIndex as number) : undefined;
+        // 记下 intelReaderDocId，阅读时选中文字走 SelectionAiBar（智能书库解释接口）
+        setIntelReaderDocId(docId);
         await openReader(match, chapterIndex);
       } else {
         setReaderNotice(
@@ -1398,8 +1405,46 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     setReadingBook(null);
     setSegmentedReaderMeta(null);
     setIsAnnotationDrawerOpen(false);
+    setIntelReaderDocId(null);
+    setIntelSelection(null);
+    setIntelAnchor(null);
     revokeActiveBlobUrl();
   };
+
+  // 智能书库阅读：监听选区 → SelectionAiBar（解释/提问/高亮/笔记/卡片走智能书库接口）
+  useEffect(() => {
+    if (!readingBook || !intelReaderDocId) return;
+    let timer = 0;
+    const onSelectionChange = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const sel = window.getSelection();
+        const text = sel?.toString().trim() || '';
+        if (!sel || sel.isCollapsed || text.length < 2) {
+          setIntelSelection(null);
+          return;
+        }
+        try {
+          const rect = sel.getRangeAt(0).getBoundingClientRect();
+          setIntelAnchor({ x: rect.left + rect.width / 2, y: rect.top });
+        } catch {
+          setIntelAnchor(null);
+        }
+        const chapter = readingBook.chapters[activeChapterIndex];
+        setIntelSelection({
+          text: text.slice(0, 4000),
+          docId: intelReaderDocId,
+          chapterId: chapter?.id,
+          locator: { chapterIndex: activeChapterIndex },
+        });
+      }, 250);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+  }, [readingBook, intelReaderDocId, activeChapterIndex]);
 
   useEffect(() => {
     if (!readingBook) return;
@@ -4728,6 +4773,38 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             getCompanionEdition(currentUser?.memberNumber) ??
             getMemberCompanionEdition((() => { try { return localStorage.getItem('eo-member-companion-gender') as MemberCompanionGender | null; } catch { return null; } })())
           }
+        />
+      )}
+
+      {/* 智能书库选区 AI 工具条（第 4 批挂载）：选中文字 → 解释/提问/高亮/笔记/卡片 */}
+      {readingBook && intelReaderDocId && (
+        <SelectionAiBar
+          selection={intelSelection}
+          anchor={intelAnchor}
+          onClose={() => {
+            setIntelSelection(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+          onSpeak={(text) => {
+            void speakExpressively({
+              text: text.slice(0, 1200),
+              lang: readingBook.language || 'zh',
+              module: 'library',
+              emotion: 'storyteller',
+              rate: 0.98,
+            });
+          }}
+          speakText={async (text, opts) =>
+            speakExpressively({
+              text: text.slice(0, 1200),
+              lang: readingBook.language || 'zh',
+              module: 'library',
+              emotion: 'storyteller',
+              rate: (opts?.rate ?? 1) * 0.98,
+            })
+          }
+          userLang={readingBook.language || 'zh'}
+          theme={readerTheme === 'dark' || readerTheme === 'focus' ? 'dark' : 'light'}
         />
       )}
 

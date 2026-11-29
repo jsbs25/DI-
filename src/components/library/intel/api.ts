@@ -591,3 +591,184 @@ export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return '请求失败，请稍后再试。';
 }
+
+/* ---------------- ONE READING ENGINE（/api/reading-engine/*，开关 ONE_READING_ENGINE） ----------------
+ * 开关关时服务端 404 { error: 'disabled' }；status 接口恒可查，前端据此决定是否启用新菜单，
+ * 关时保持现行 SelectionAiBar 行为（零变化）。 */
+
+export const READING_ENGINE_BASE = '/api/reading-engine';
+
+async function reRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${READING_ENGINE_BASE}${path}`, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    ...init,
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const body = (data ?? {}) as { error?: string; message?: string; code?: string };
+    throw new LibraryIntelApiError(body.error || body.message || `请求失败（${res.status}）`, res.status, body.code);
+  }
+  return data as T;
+}
+
+const reGet = <T,>(path: string) => reRequest<T>(path, { method: 'GET' });
+const rePost = <T,>(path: string, body?: unknown) =>
+  reRequest<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+const reDel = <T,>(path: string) => reRequest<T>(path, { method: 'DELETE' });
+
+export type ExplainMode = 'simple' | 'detailed' | 'concept' | 'historical' | 'cultural' | 'academic' | 'examples' | 'summary';
+
+export interface ReadingPositionPayload {
+  chapterId?: string;
+  chapterIndex?: number;
+  page?: number;
+  percent?: number;
+  locator?: Record<string, unknown>;
+}
+
+export interface ExplainResult extends AskAnswer {
+  mode: ExplainMode;
+  selectionVerified: boolean;
+}
+
+export interface TranslateResult {
+  original: string;
+  translation: string;
+  alternative: string | null;
+  idioms: Array<{ phrase: string; explanation: string }>;
+  level: string;
+  targetLang: string;
+  notice: string;
+}
+
+export interface ArabicAnalysis {
+  original: string;
+  register: string;
+  words: Array<{ word: string; root: string; morphology: string; conjugation: string; nounForm: string; meaning: string }>;
+  irab: string;
+  sentenceStructure: string;
+  vocab: Array<{ word: string; meaning: string }>;
+  examples: Array<{ ar: string; translation: string }>;
+  notice: string;
+}
+
+export interface ReadingKnowledgeItem {
+  id: string;
+  sourceType: string;
+  title: string;
+  body: string;
+  docId?: string;
+  chapterId?: string;
+  chunkId?: string;
+  quote: string;
+  lang: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+let readingEngineStatusCache: Promise<boolean> | null = null;
+
+/** 开关状态（模块级缓存一次；失败按关处理，保持现行行为）。 */
+export function readingEngineEnabled(): Promise<boolean> {
+  if (!readingEngineStatusCache) {
+    readingEngineStatusCache = reGet<{ enabled?: boolean }>('/status')
+      .then((r) => Boolean(r.enabled))
+      .catch(() => false);
+  }
+  return readingEngineStatusCache;
+}
+
+export const readingEngineApi = {
+  status: () => reGet<{ enabled: boolean }>('/status'),
+  explain: (
+    docId: string,
+    selection: string,
+    opts?: { mode?: ExplainMode; position?: ReadingPositionPayload; lang?: string },
+  ) => rePost<ExplainResult>(`/documents/${encodeURIComponent(docId)}/explain`, { selection, ...opts }),
+  translate: (text: string, opts?: { level?: string; targetLang?: string; compare?: boolean; docId?: string; lang?: string }) =>
+    rePost<TranslateResult>('/translate', { text, ...opts }),
+  arabicAnalyze: (text: string, opts?: { docId?: string; lang?: string }) =>
+    rePost<ArabicAnalysis>('/arabic-analyze', { text, ...opts }),
+  ask: (
+    docId: string,
+    question: string,
+    opts?: { selection?: string; position?: ReadingPositionPayload; lang?: string },
+  ) => rePost<AskAnswer>(`/documents/${encodeURIComponent(docId)}/ask`, { question, ...opts }),
+  summarize: (
+    docId: string,
+    opts: {
+      scope: 'paragraph' | 'page' | 'chapter' | 'book' | 'arguments' | 'compare';
+      selection?: string;
+      chapterId?: string;
+      otherChapterId?: string;
+      page?: number;
+      lang?: string;
+    },
+  ) => rePost<AskAnswer & { scope: string }>(`/documents/${encodeURIComponent(docId)}/summarize`, opts),
+  vocab: (docId: string, opts?: { selection?: string; chapterId?: string; lang?: string }) =>
+    rePost<{ items: Array<{ word: string; meaning: string; example: string }>; notice: string }>(
+      `/documents/${encodeURIComponent(docId)}/vocab`,
+      opts ?? {},
+    ),
+  learnQuestions: (docId: string, opts?: { chapterId?: string; difficulty?: string; lang?: string }) =>
+    rePost<{
+      questions: Array<{ q: string; type: string; choices: string[]; answer: string; explanation: string; chunkId: string }>;
+      citations: Citation[];
+      notice: string;
+    }>(`/documents/${encodeURIComponent(docId)}/learn/questions`, opts ?? {}),
+  gaps: (docId?: string) =>
+    reGet<{
+      dueCards: number;
+      totalCards: number;
+      weakCards: number;
+      quizzesTaken: number;
+      recentQuizAvg: number | null;
+      gaps: string[];
+      notice: string;
+    }>(`/learn/gaps${docId ? `?docId=${encodeURIComponent(docId)}` : ''}`),
+  nextSteps: (docId: string, lang?: string) =>
+    reGet<{ advice: string; stats: Record<string, unknown>; notice: string }>(
+      `/documents/${encodeURIComponent(docId)}/next-steps${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`,
+    ),
+  saveKnowledge: async (input: {
+    sourceType?: string;
+    title: string;
+    body?: string;
+    docId?: string;
+    chapterId?: string;
+    chunkId?: string;
+    quote?: string;
+    lang?: string;
+  }): Promise<ReadingKnowledgeItem> => {
+    const r = await rePost<Record<string, unknown>>('/knowledge', input);
+    return camelizeRow<ReadingKnowledgeItem>(r);
+  },
+  listKnowledge: async (opts?: { sourceType?: string; docId?: string; limit?: number }): Promise<{ items: ReadingKnowledgeItem[]; total: number }> => {
+    const params = new URLSearchParams();
+    if (opts?.sourceType) params.set('sourceType', opts.sourceType);
+    if (opts?.docId) params.set('docId', opts.docId);
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    const r = await reGet<{ items?: unknown[]; total?: number }>(`/knowledge${qs ? `?${qs}` : ''}`);
+    return { items: camelizeList<ReadingKnowledgeItem>(r.items), total: Number(r.total ?? 0) };
+  },
+  confirmKnowledge: async (id: string): Promise<ReadingKnowledgeItem> => {
+    const r = await rePost<Record<string, unknown>>(`/knowledge/${encodeURIComponent(id)}/confirm`, {});
+    return camelizeRow<ReadingKnowledgeItem>(r);
+  },
+  deleteKnowledge: (id: string) => reDel<{ deleted: boolean }>(`/knowledge/${encodeURIComponent(id)}`),
+  crossBook: (concept: string) =>
+    reGet<{
+      concept: string;
+      byBook: Array<{ docId: string; docTitle: string; hits: SearchHit[] }>;
+      knowledge: ReadingKnowledgeItem[];
+      notice: string;
+    }>(`/cross-book?concept=${encodeURIComponent(concept)}`),
+};
