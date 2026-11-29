@@ -315,6 +315,16 @@ function mapIslamHouseItemType(rawType: string | undefined, fallback: IslamicCon
 }
 
 const islamHouseCache = new Map<string, { expiresAt: number; totalItems: number; items: IslamicPdfBookItem[] }>();
+const ISLAM_HOUSE_CACHE_MAX = 200;
+// 审查第 5 批④：缓存条数上限（超限淘汰最旧条目，Map 按插入序）
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (!map.has(key) && map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
 
 async function fetchIslamHousePage(
   category: IslamicContentCategory,
@@ -413,11 +423,11 @@ async function fetchIslamHousePage(
     });
   }
 
-  islamHouseCache.set(cacheKey, {
+  setBoundedCache(islamHouseCache, cacheKey, {
     expiresAt: Date.now() + 10 * 60 * 1000,
     totalItems,
     items,
-  });
+  }, ISLAM_HOUSE_CACHE_MAX);
 
   return { items, totalItems };
 }

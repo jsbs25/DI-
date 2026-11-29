@@ -456,6 +456,8 @@ function startClausePipelinedGeneration(params: {
           task.notify?.();
           task.notify = undefined;
         },
+      }).catch(() => {
+        // 单句 TTS 失败静默跳过该句，不让 rejection 冒泡成游离 Promise（审查第 5 批②）
       }).finally(() => {
         task.done = true;
         task.notify?.();

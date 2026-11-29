@@ -2398,6 +2398,13 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       await session.connect({
         url: info.url,
         token: info.token,
+        tokenExpiresInSec: info.expiresInSec,
+        refreshToken: async () => {
+          try {
+            const t = await callApi.token(call.id);
+            return t?.token ? { token: t.token, url: t.url, expiresInSec: t.expiresInSec } : null;
+          } catch { return null; }
+        },
         roomName: info.roomName || call.roomName,
         callId: call.id,
         selfUserId: currentUser?.id,

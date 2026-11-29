@@ -187,6 +187,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [mailSettings, setMailSettings] = useState({ smtpUser: '', smtpPass: '', hasSmtpPass: false, configured: false });
   const [savingMailSettings, setSavingMailSettings] = useState(false);
   const [livekitSettings, setLivekitSettings] = useState({ url: '', apiKey: '', apiSecret: '', hasApiKey: false, hasApiSecret: false, configured: false });
+  const [livekitUsage, setLivekitUsage] = useState<{ month: string; estimatedMinutes: number; limitMinutes: number; percentUsed: number; level: string; callCount: number; note: string } | null>(null);
   const [vpsAgentSettings, setVpsAgentSettings] = useState({ url: '', secret: '', hasSecret: false, configured: false, healthReason: '' });
   const [savingVpsAgentSettings, setSavingVpsAgentSettings] = useState(false);
   const [githubSettings, setGithubSettings] = useState({ token: '', hasToken: false, configured: false });
@@ -285,6 +286,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const lkres = await fetch('/api/boss/livekit-settings');
           const lkdata = await lkres.json().catch(() => ({}));
           if (lkres.ok && lkdata?.success && lkdata.settings) setLivekitSettings((prev) => ({ ...prev, url: lkdata.settings.url || '', hasApiKey: Boolean(lkdata.settings.hasApiKey), hasApiSecret: Boolean(lkdata.settings.hasApiSecret), configured: Boolean(lkdata.settings.configured) }));
+          if (lkres.ok && lkdata?.success && lkdata.usage) setLivekitUsage(lkdata.usage);
           const vares = await fetch('/api/boss/vps-agent-settings');
           const vadata = await vares.json().catch(() => ({}));
           if (vares.ok && vadata?.success && vadata.settings) setVpsAgentSettings((prev) => ({ ...prev, url: vadata.settings.url || '', hasSecret: Boolean(vadata.settings.hasSecret), configured: Boolean(vadata.settings.configured), healthReason: vadata.settings.health?.reason || '' }));
@@ -1627,6 +1629,12 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                       </label>
                     </div>
                   </div>
+                  {livekitUsage ? (
+                    <div className={`rounded-lg border px-3 py-2 text-xs ${livekitUsage.level === 'critical' ? 'border-red-500/50 text-red-500' : livekitUsage.level === 'warn' ? 'border-amber-500/50 text-amber-600' : `${t.subtext}`}`}>
+                      {L(`本月通话用量估算：已用约 ${livekitUsage.estimatedMinutes} / ${livekitUsage.limitMinutes} 分钟（${livekitUsage.percentUsed}%），共 ${livekitUsage.callCount} 通。${livekitUsage.level === 'critical' ? '已接近免费上限，通话可能被限流！' : livekitUsage.level === 'warn' ? '已接近免费上限，请留意。' : ''}${livekitUsage.note}`,
+                        `This month (est.): ${livekitUsage.estimatedMinutes} / ${livekitUsage.limitMinutes} min (${livekitUsage.percentUsed}%), ${livekitUsage.callCount} calls. ${livekitUsage.note}`)}
+                    </div>
+                  ) : null}
                   <button type="submit" disabled={savingLivekitSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingLivekitSettings ? L('保存中…', 'Saving…') : L('保存通话服务设置', 'Save LiveKit Settings')}
                   </button>

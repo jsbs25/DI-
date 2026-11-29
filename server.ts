@@ -193,7 +193,7 @@ import {
   getCoupleCallIceServers,
 } from './server/coupleVoiceCall.ts';
 import { addCall, getCallById, listCallsForUser, ensureCallsArray } from './server/calls/index.ts';
-import { createCallRecord, acceptCall as acceptCallRecord, rejectCall as rejectCallRecord, cancelCall as cancelCallRecord, endCall as endCallRecord, leaveCall as leaveCallRecord, getActiveCallForUser, issueMediaToken, markActive, markReconnecting, canIssueMediaToken, isActiveCallStatus, cleanupStaleCalls, cleanupStaleCallsDetailed, getCommunicationCapabilities, setLivekitConfigOverride } from './server/calls/service.ts';
+import { createCallRecord, acceptCall as acceptCallRecord, rejectCall as rejectCallRecord, cancelCall as cancelCallRecord, endCall as endCallRecord, leaveCall as leaveCallRecord, getActiveCallForUser, issueMediaToken, markActive, markReconnecting, canIssueMediaToken, isActiveCallStatus, cleanupStaleCalls, cleanupStaleCallsDetailed, getCommunicationCapabilities, setLivekitConfigOverride, estimateLivekitUsageThisMonth } from './server/calls/service.ts';
 import { pushCallSignal, listCallSignalsForUser, clearCallSignals } from './server/calls/signals.ts';
 import {
   findNetworkNodeById,
@@ -293,13 +293,9 @@ process.on('uncaughtException', (err) => {
 });
 
 const app = express();
-const isAiStudioRuntime = Boolean(process.env.K_SERVICE && process.env.K_SERVICE.startsWith('ais-'));
-const PORT =
-  process.env.NODE_ENV !== 'production' || isAiStudioRuntime
-    ? 3000
-    : process.env.PORT
-      ? parseInt(process.env.PORT, 10)
-      : 3000;
+// PORT 环境变量优先（审查第 5 批⑦）：回归测试 harness 以随机 PORT 启动，
+// 此前 dev 强制 3000 使 harness 永远等不到就绪。未设 PORT 时默认 3000。
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 startEventLoopMonitor();
 
 if (process.env.NODE_ENV === 'production' || process.env.TRUST_PROXY === '1' || process.env.EARTH_ONE_SERVE_DIST === 'true') {
@@ -1401,7 +1397,8 @@ app.post('/api/boss/mail-settings', async (req, res) => {
 app.get('/api/boss/livekit-settings', (req, res) => {
   const boss = requireBossUser(req, res);
   if (!boss) return;
-  res.json({ success: true, settings: store.getLivekitSettingsMasked() });
+  // 审查第 5 批⑥：附带本月 LiveKit 用量估算（5000 分钟/月免费上限预警，本地估算口径）
+  res.json({ success: true, settings: store.getLivekitSettingsMasked(), usage: estimateLivekitUsageThisMonth(store.calls || []) });
 });
 
 app.post('/api/boss/livekit-settings', async (req, res) => {
@@ -2250,12 +2247,12 @@ app.get('/api/auth/wechat/callback', async (req, res) => {
   if (!ok) return res.redirect(`${appUrl}/?auth_error=wechat_state`);
   if (!code || !process.env.WECHAT_APP_ID || !process.env.WECHAT_APP_SECRET) return res.redirect(`${appUrl}/?auth_error=wechat_config`);
   try {
-    const tokenRes = await fetch(`https://api.weixin.qq.com/sns/oauth2/access_token?appid=${encodeURIComponent(process.env.WECHAT_APP_ID)}&secret=${encodeURIComponent(process.env.WECHAT_APP_SECRET)}&code=${encodeURIComponent(code)}&grant_type=authorization_code`);
+    const tokenRes = await fetch(`https://api.weixin.qq.com/sns/oauth2/access_token?appid=${encodeURIComponent(process.env.WECHAT_APP_ID)}&secret=${encodeURIComponent(process.env.WECHAT_APP_SECRET)}&code=${encodeURIComponent(code)}&grant_type=authorization_code`, { signal: AbortSignal.timeout(10000) });
     const tokenJson: any = await tokenRes.json().catch(()=> ({}));
     if (!tokenRes.ok || !tokenJson.access_token || !tokenJson.openid) return res.redirect(`${appUrl}/?auth_error=wechat_token`);
     let profile: any = {};
     try {
-      const infoRes = await fetch(`https://api.weixin.qq.com/sns/userinfo?access_token=${encodeURIComponent(tokenJson.access_token)}&openid=${encodeURIComponent(tokenJson.openid)}`);
+      const infoRes = await fetch(`https://api.weixin.qq.com/sns/userinfo?access_token=${encodeURIComponent(tokenJson.access_token)}&openid=${encodeURIComponent(tokenJson.openid)}`, { signal: AbortSignal.timeout(10000) });
       profile = await infoRes.json().catch(()=> ({}));
     } catch {}
     const providerUserId = String(tokenJson.openid || tokenJson.unionid || '');
@@ -2589,14 +2586,16 @@ app.get('/api/auth/google/callback', async (req, res) => {
         client_secret: googleCfg.clientSecret,
         redirect_uri: redirectUri,
         grant_type: 'authorization_code'
-      })
+      }),
+      signal: AbortSignal.timeout(10000)
     });
     const tokenJson: any = await tokenRes.json();
     if (!tokenRes.ok || !tokenJson.access_token) {
       return res.redirect(`${appUrl}/?auth_error=google_token`);
     }
     const infoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-      headers: { Authorization: `Bearer ${tokenJson.access_token}` }
+      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+      signal: AbortSignal.timeout(10000)
     });
     const info: any = await infoRes.json();
     if (!infoRes.ok || !info.sub) {
