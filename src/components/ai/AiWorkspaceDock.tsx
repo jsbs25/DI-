@@ -883,8 +883,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     setShowBlankHint(false);
     window.clearTimeout(blankHintTimerRef.current);
     window.clearTimeout(loadTimeoutRef.current);
-    // 兜底：若页面超过 12 秒仍未触发 onLoad，自动切换「阅读模式」先让用户看到正文
-    // （2026-11-29 定版：不再只弹提示等用户点）；同一地址只自动切一次，
+    // 兜底：若页面超过 6 秒仍未触发 onLoad，自动切换「阅读模式」先让用户看到正文
+    // （2026-11-29 定版：不再只弹提示等用户点；同日加速：12 秒→6 秒，服务端已并行竞速，
+    // 6 秒还没出正文基本是被盾/慢站，切阅读模式更快）；同一地址只自动切一次，
     // 阅读模式仍加载不出来时再显示空白提示。
     if (browserUrl && !getYouTubeEmbedUrl(browserUrl) && !getBilibiliEmbedUrl(browserUrl) && getVideoSearchIntent(browserUrl) === null) {
       loadTimeoutRef.current = window.setTimeout(() => {
@@ -898,7 +899,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           setShowBlankHint(true);
           setIframeLoading(false);
         }
-      }, 12000);
+      }, 6000);
     }
     return () => window.clearTimeout(loadTimeoutRef.current);
   }, [browserUrl, iframeReloadKey, activeBrowserTab?.viewMode, activeBrowserTab?.uaMode, updateActiveTab, isZh]);
@@ -3017,10 +3018,28 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   onTouchEnd={onGestureTouchEnd}
                 />
                 {iframeLoading && (
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-white/90 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
-                    <WorkingDots className="text-[#0284c7]" />
-                    <span className="truncate">{isZh ? `正在打开 ${shortHostLabel(browserUrl)} …` : `Opening ${shortHostLabel(browserUrl)}…`}</span>
-                  </div>
+                  <>
+                    {/* 骨架屏：页面正文到达前先出框架（标题条+正文行），体感更快；正文一到立刻消失 */}
+                    <div className="pointer-events-none absolute inset-0 z-[5] bg-[var(--color-one-surface)] px-5 pt-14" aria-hidden="true">
+                      <div className="mx-auto max-w-[640px] animate-pulse">
+                        <div className="h-3 w-24 rounded bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-3 h-6 w-4/5 rounded bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-2 h-6 w-3/5 rounded bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-5 h-36 w-full rounded-xl bg-[var(--color-one-surface-soft)]" />
+                        <div className="mt-5 space-y-2.5">
+                          <div className="h-3.5 w-full rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-11/12 rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-full rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-4/5 rounded bg-[var(--color-one-surface-soft)]" />
+                          <div className="h-3.5 w-2/3 rounded bg-[var(--color-one-surface-soft)]" />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="pointer-events-none absolute inset-x-0 top-0 z-[6] flex items-center justify-center gap-2 bg-white/90 px-3 py-2 text-xs text-[#374151] backdrop-blur-sm">
+                      <WorkingDots className="text-[#0284c7]" />
+                      <span className="truncate">{isZh ? `正在打开 ${shortHostLabel(browserUrl)} …` : `Opening ${shortHostLabel(browserUrl)}…`}</span>
+                    </div>
+                  </>
                 )}
                 {browserNotice && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center px-3">
