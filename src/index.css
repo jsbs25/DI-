@@ -1054,6 +1054,13 @@ html.dark .eo-original-vars {
     transform: scale(0.98);
   }
 
+  /* Modal / drawer backdrop — soft blur behind the panel (Stage 3).
+     Pair with .i2-fade-in on the backdrop and .i2-scale-in on the panel. */
+  .i2-modal-backdrop {
+    backdrop-filter: blur(10px) saturate(var(--i2-saturate));
+    -webkit-backdrop-filter: blur(10px) saturate(var(--i2-saturate));
+  }
+
   /* 002 scope guard: reset Interface 2.0 vars to original (non-pink) colors.
      Mirrors .eo-original-vars for the new token set — for the top bar and
      feature pages, which must keep original colors under the 002 account. */

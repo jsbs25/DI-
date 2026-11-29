@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   GraduationCap,
@@ -19,9 +19,7 @@ import type {
   User,
   VideoItem,
 } from '../../types/index.ts';
-import { HomeBottomNav } from './HomeBottomNav.tsx';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
-import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from '../ai/companionEditions.ts';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
 // 改为二维干净界面五区：问候/欢迎 → 五大功能卡 → 最近活动 → 学习总结 → 底部导航。
@@ -75,21 +73,21 @@ export const OneHome: React.FC<Props> = ({
   onSelectTab,
   onOpenBook,
   onOpenConversation,
-  immersive = false,
   unreadCommCount,
 }) => {
-  const companionEdition = getCompanionEdition(currentUser?.memberNumber);
   // 粉色跟账号走（妻子 002），不跟伴侣形象走
   const pinkTheme = currentUser?.memberNumber === '00002';
-  const plaqueCompanion = companionEdition ?? (() => {
-    let gender: MemberCompanionGender | null = null;
-    try {
-      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
-      if (saved === 'boy' || saved === 'girl') gender = saved;
-    } catch { /* ignore */ }
-    return getMemberCompanionEdition(gender);
-  })();
   const [studyBoardOpen, setStudyBoardOpen] = useState(false);
+  // 最近活动骨架屏：会话数据到达前先占位，超时后落到空状态（不编造数据）
+  const [recentLoading, setRecentLoading] = useState(true);
+  useEffect(() => {
+    if (conversations.length > 0) {
+      setRecentLoading(false);
+      return;
+    }
+    const t = window.setTimeout(() => setRecentLoading(false), 1200);
+    return () => window.clearTimeout(t);
+  }, [conversations.length]);
   const convUnread = conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0);
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
 
@@ -243,7 +241,17 @@ export const OneHome: React.FC<Props> = ({
         {/* ── 最近活动：最近通信（真实数据）；无数据时空状态，不编造 ── */}
         <section className="i2-fade-in mt-7" aria-label={isZh ? '最近活动' : 'Recent activity'}>
           <h2 className="i2-text-title3 mb-3">{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
-          {recentConversations.length > 0 ? (
+          {recentLoading && recentConversations.length === 0 ? (
+            <div className="i2-card-grouped overflow-hidden" aria-hidden="true" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex items-center gap-3 px-4 py-3" style={i > 0 ? { borderTop: '1px solid var(--i2-separator)' } : undefined}>
+                  <span className="i2-skeleton h-9 w-9 shrink-0" style={{ borderRadius: '999px' }} />
+                  <span className="i2-skeleton h-4 flex-1" />
+                  <span className="i2-skeleton h-4 w-10 shrink-0" />
+                </div>
+              ))}
+            </div>
+          ) : recentConversations.length > 0 ? (
             <div className="i2-card-grouped overflow-hidden" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>
               {recentConversations.map((c, i) => {
                 const name = (c as { title?: string }).title || (c as { name?: string }).name || (isZh ? '会话' : 'Conversation');
@@ -294,17 +302,7 @@ export const OneHome: React.FC<Props> = ({
         onOpenBook={onOpenBook}
         chatMode={false}
       />
-      {!immersive && (
-        <HomeBottomNav
-          lang={lang}
-          currentTab="globe"
-          onSelectTab={onSelectTab}
-          unreadCommCount={badgeCount}
-          pinkTheme={pinkTheme}
-          companionEdition={plaqueCompanion}
-          onOpenAiChat={() => window.dispatchEvent(new CustomEvent('one-open-ai-chat'))}
-        />
-      )}
+      {/* 底部导航已提升为全站常驻（App 统一挂载 HomeBottomNav，阶段 3），主页不再单独渲染 */}
     </main>
   );
 };

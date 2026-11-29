@@ -105,10 +105,11 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
       ? Math.min(100, Math.max(0, (state.positionSec / state.durationSec) * 100))
       : 0;
 
-  const bottomOffsetClass =
-    currentTab === 'globe'
-      ? 'bottom-[calc(4.9rem+env(safe-area-inset-bottom))] sm:bottom-[calc(5.2rem+env(safe-area-inset-bottom))]'
-      : 'bottom-[calc(4.6rem+env(safe-area-inset-bottom))] md:bottom-5';
+  // 阶段 3：手机底部导航常驻后，迷你播放器在所有有导航的页签都抬到导航上方；桌面无底部导航，贴底
+  const navVisibleTabs = ['globe', 'library', 'arabic-learning', 'venus', 'video', 'settings', 'profile', 'call'];
+  const bottomOffsetClass = navVisibleTabs.includes(currentTab)
+    ? 'bottom-[calc(4.9rem+env(safe-area-inset-bottom))] sm:bottom-[calc(5.2rem+env(safe-area-inset-bottom))] lg:bottom-5'
+    : 'bottom-[calc(4.6rem+env(safe-area-inset-bottom))] lg:bottom-5';
 
   return (
     <div
