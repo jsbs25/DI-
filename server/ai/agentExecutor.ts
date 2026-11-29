@@ -447,7 +447,7 @@ async function runAgentTaskInner(
     emit: (e: AgentStepEvent) => void;
   }
 ): Promise<AgentRunResult> {
-  const { taskId, existingTask, resumed, startedAt, maxSteps, deadlineMs, emit } = env;
+  let { taskId, existingTask, resumed, startedAt, maxSteps, deadlineMs, emit } = env;
 
   const toolDefs = listTextAgentTools(input.memberNumber, input.allowedTools);
   const toolSpecs = toUnifiedToolSpecs(toolDefs);
@@ -817,6 +817,16 @@ async function runAgentTaskInner(
       toolArgs: Record<string, unknown>
     ): Promise<{ result: Record<string, unknown>; auditedByExecutor: boolean; startedMs: number }> => {
       const toolDef = getToolDef(toolName) as ToolDef;
+      // 慢工具（云端真浏览器/诊断/命令）合法耗时可达一两分钟：
+      // 执行前若剩余时限不够「工具预算+30 秒收尾」，把本轮时限延到够用（上限 300 秒），
+      // 避免整轮 90 秒总时限把正在干活的工具中途掐断、用户只看到「正在思考」。
+      if (toolName === 'vps_browser_act' || toolName === 'vps_net_diag' || toolName === 'vps_run_command') {
+        const toolBudgetMs = Math.max(toolDef.timeoutMs || 0, 90_000);
+        const neededMs = Date.now() - startedAt + toolBudgetMs + 30_000;
+        if (neededMs > deadlineMs) {
+          deadlineMs = Math.min(300_000, neededMs);
+        }
+      }
       const startedMs = Date.now();
       // 本地测试注入：必失败 / 假完成（仅环境变量显式设置时生效）
       if (testFailTools.has(toolName)) {
@@ -1148,13 +1158,24 @@ async function runAgentTaskInner(
   // 总时限硬顶：单次决策最长约 35 秒，只靠步间检查会超支；
   // 任务级信号在 deadline+20s 兜底中断决策/收尾调用，避免请求无限挂起。
   const taskController = new AbortController();
-  const taskTimer = setTimeout(() => taskController.abort(), deadlineMs + 20_000);
+  // 动态硬顶：慢工具会延长 deadlineMs，定时器到期时复查，未真超时则重装，不提前 abort
+  let taskTimer: ReturnType<typeof setTimeout>;
+  const armTaskTimer = () => {
+    const remainMs = deadlineMs + 20_000 - (Date.now() - startedAt);
+    taskTimer = setTimeout(() => {
+      if (Date.now() - startedAt > deadlineMs + 20_000) taskController.abort();
+      else armTaskTimer();
+    }, Math.max(1_000, remainMs));
+  };
+  armTaskTimer();
   const onOuterAbort = () => taskController.abort();
   if (input.signal) {
     if (input.signal.aborted) taskController.abort();
     else input.signal.addEventListener('abort', onOuterAbort, { once: true });
   }
   const taskSignal = taskController.signal;
+  // 任务级取消信号接进工具上下文：慢工具（真浏览器）被掐断时真断开下游 fetch
+  voiceCtx.signal = taskSignal;
   const cleanupTaskTimer = () => {
     clearTimeout(taskTimer);
     if (input.signal) input.signal.removeEventListener('abort', onOuterAbort);

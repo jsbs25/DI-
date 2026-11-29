@@ -33,6 +33,8 @@ export interface RemoteBackendStatus {
   reason: string;
   docker?: boolean;
   image?: boolean;
+  /** VPS agent 版本号（/health 带回；旧版 agent 没有此字段时为 undefined） */
+  agentVersion?: string;
   /** 最近一次真浏览器操作结果（VPS agent /health 带回或网站侧缓存；健康探测只查 Docker+镜像，
    *  Chromium 能不能真启动要看这个——2026-11-29 假 IP 事件后补） */
   lastBrowserAct?: { ok: boolean; at: string; error?: string } | null;
@@ -103,7 +105,9 @@ async function vpsFetch(
     return { status: res.status, json };
   } catch (err) {
     if (timedOut) {
-      throw new Error(`目标网页或 VPS 响应超时（>${Math.round(timeoutMs / 1000)} 秒）`);
+      const timeoutErr = new Error(`目标网页或 VPS 响应超时（>${Math.round(timeoutMs / 1000)} 秒）`) as Error & { errorKind?: string };
+      timeoutErr.errorKind = 'timeout';
+      throw timeoutErr;
     }
     throw err;
   } finally {
@@ -146,6 +150,7 @@ async function probeRemote(): Promise<RemoteBackendStatus> {
     }
     const docker = Boolean(json.docker);
     const image = Boolean(json.image);
+    const agentVersion = typeof json.agentVersion === 'string' && json.agentVersion ? json.agentVersion : undefined;
     // VPS agent 新版 /health 带最近一次真浏览器结果；旧版没有就用网站侧缓存兜底
     const agentLastAct =
       json.lastBrowserAct && typeof json.lastBrowserAct === 'object'
@@ -157,7 +162,7 @@ async function probeRemote(): Promise<RemoteBackendStatus> {
         : null;
     const lastBrowserAct = agentLastAct || lastBrowserOutcome;
     if (!docker || !image) {
-      return { available: false, configured: true, docker, image, lastBrowserAct, reason: 'VPS 已连通但 Docker 或工作空间镜像未就绪，容器不可用。' };
+      return { available: false, configured: true, docker, image, agentVersion, lastBrowserAct, reason: 'VPS 已连通但 Docker 或工作空间镜像未就绪，容器不可用。' };
     }
     const recentActFailed =
       lastBrowserAct && !lastBrowserAct.ok && Date.now() - Date.parse(lastBrowserAct.at || '') < 10 * 60_000;
@@ -166,10 +171,11 @@ async function probeRemote(): Promise<RemoteBackendStatus> {
       configured: true,
       docker,
       image,
+      agentVersion,
       lastBrowserAct,
       reason: recentActFailed
         ? `VPS 容器服务可用，但真浏览器最近一次操作失败（${lastBrowserAct?.error || '原因未知'}），Chromium 可能起不来。`
-        : 'VPS 容器服务可用。',
+        : `VPS 容器服务可用${agentVersion ? `（agent v${agentVersion}）` : '（agent 版本未知，可能是旧版）'}。`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -355,7 +361,11 @@ export async function remoteBrowserAct(
     );
     if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），真浏览器操作不可用。' };
     if (status !== 200 || !json?.ok) {
-      const reason = typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器操作失败（HTTP ${status}）。`;
+      const baseReason = typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器操作失败（HTTP ${status}）。`;
+      const reason =
+        json?.errorKind === 'timeout'
+          ? `真浏览器打开网页超时（冷启动或页面太慢）：${baseReason}`
+          : baseReason;
       recordBrowserOutcome(false, reason);
       return { ok: false, reason };
     }
@@ -370,8 +380,9 @@ export async function remoteBrowserAct(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    const reason = /超时/.test(msg)
-      ? `真浏览器打开网页超时（${msg}），请稍后重试或换个网页。`
+    const isTimeout = (err as { errorKind?: string } | null)?.errorKind === 'timeout' || /超时/.test(msg);
+    const reason = isTimeout
+      ? `真浏览器打开网页超时（${msg}），多半是冷启动慢，请稍后重试或换个网页。`
       : `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器操作不可用。`;
     recordBrowserOutcome(false, reason);
     return { ok: false, reason };
