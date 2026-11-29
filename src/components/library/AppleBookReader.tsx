@@ -645,6 +645,8 @@ export interface AppleBookReaderProps {
   ) => void;
   onAnnotationsChange?: (annotations: BookAnnotation[]) => void;
   companionEdition?: CompanionEdition;
+  /** Round 1B：引用跳转请求（点 AI 回答的引用卡 → 跳回原文段）；nonce 变化触发 */
+  citationJumpRequest?: { chapterId?: string; quote: string; nonce: number } | null;
 }
 
 export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
@@ -664,6 +666,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
   onSaveProgress,
   onAnnotationsChange,
   companionEdition,
+  citationJumpRequest,
 }) => {
   const isZh = lang === 'zh';
   const [prefs, setPrefs] = useState<AppleReaderPrefs>(loadPrefs);
@@ -1599,6 +1602,102 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     setJumpBackPoint(null);
     flashToast(isZh ? '已返回跳转前位置' : 'Returned to previous spot');
   }, [jumpBackPoint, effectiveLayout, scrollToSegmentIndex, flashToast, isZh]);
+
+  // Round 1B：引用跳转——点 AI 回答的引用卡，跳回原文段。
+  // 两段式：先在已加载段里按引文找；找不到则拉取引文所在章节的段，加载后重试；
+  // 章节段全加载仍找不到时退到跳章节。跳转前记返回点（复用 jumpBackPoint）。
+  const citationJumpStateRef = useRef<{ nonce: number; stage: 'init' | 'loading' | 'done' }>({ nonce: 0, stage: 'done' });
+  useEffect(() => {
+    if (!citationJumpRequest) return;
+    const state = citationJumpStateRef.current;
+    if (state.nonce !== citationJumpRequest.nonce) {
+      state.nonce = citationJumpRequest.nonce;
+      state.stage = 'init';
+    }
+    if (state.stage === 'done') return;
+
+    const needle = String(citationJumpRequest.quote || '').replace(/\s+/g, '').slice(0, 40);
+    const findInRange = (start: number, end: number): number => {
+      if (!needle) return -1;
+      for (let i = start; i < end; i++) {
+        const seg = getSegmentAt(i);
+        if (seg && seg.text.replace(/\s+/g, '').includes(needle)) return i;
+      }
+      return -1;
+    };
+    const scrollToFound = (idx: number) => {
+      if (effectiveLayout === 'scroll') {
+        scrollToSegmentIndex(idx, 'smooth');
+      } else {
+        const seg = getSegmentAt(idx);
+        if (seg) setChapterIndex(seg.chapterIndex);
+        scrollToSegmentIndex(idx, 'auto');
+      }
+      flashToast(isZh ? '已跳到引用原文' : 'Jumped to the cited passage');
+      state.stage = 'done';
+    };
+
+    if (state.stage === 'init') {
+      recordJumpBack();
+      const found = findInRange(0, totalSegmentCount);
+      if (found >= 0) {
+        scrollToFound(found);
+        return;
+      }
+      const entry = citationJumpRequest.chapterId
+        ? effectiveOutline.find((o) => o.id === citationJumpRequest.chapterId)
+        : undefined;
+      if (entry) {
+        state.stage = 'loading';
+        void requestSegmentsAround(entry.startSegmentIndex, Math.max(40, entry.segmentCount));
+        return;
+      }
+      flashToast(isZh ? '没找到引用位置' : 'Cited passage not found');
+      state.stage = 'done';
+      return;
+    }
+
+    // stage === 'loading'：章节段陆续到达后重试
+    const entry = citationJumpRequest.chapterId
+      ? effectiveOutline.find((o) => o.id === citationJumpRequest.chapterId)
+      : undefined;
+    if (!entry) {
+      state.stage = 'done';
+      return;
+    }
+    const start = entry.startSegmentIndex;
+    const end = start + Math.max(1, entry.segmentCount);
+    const found = findInRange(start, end);
+    if (found >= 0) {
+      scrollToFound(found);
+      return;
+    }
+    let allLoaded = true;
+    for (let i = start; i < end; i++) {
+      if (!getSegmentAt(i)) {
+        allLoaded = false;
+        break;
+      }
+    }
+    if (allLoaded) {
+      jumpToChapter(entry.index);
+      flashToast(isZh ? '已跳到引用所在章节' : 'Jumped to the cited chapter');
+      state.stage = 'done';
+    }
+  }, [
+    citationJumpRequest,
+    segmentsByIndex,
+    getSegmentAt,
+    effectiveOutline,
+    totalSegmentCount,
+    requestSegmentsAround,
+    scrollToSegmentIndex,
+    jumpToChapter,
+    recordJumpBack,
+    flashToast,
+    effectiveLayout,
+    isZh,
+  ]);
 
   const handleCopyQuoteWithCitation = useCallback(async () => {
     const clean = selectedText.trim();

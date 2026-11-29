@@ -92,6 +92,8 @@ export interface OneBookReaderProps {
   ) => void;
   onAnnotationsChange?: (annotations: BookAnnotation[]) => void;
   companionEdition?: CompanionEdition;
+  /** Round 1B：引用跳转请求（点 AI 回答的引用卡 → 跳回原文段）；nonce 变化触发 */
+  citationJumpRequest?: { chapterId?: string; quote: string; nonce: number } | null;
 }
 
 type ReaderThemeId = 'paper' | 'sepia' | 'dark';
@@ -169,6 +171,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   onSaveProgress,
   onAnnotationsChange,
   companionEdition,
+  citationJumpRequest,
 }) => {
   const isZh = lang === 'zh';
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadPrefs);
@@ -476,6 +479,125 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       goToChapter(chapterIndex - 1, true);
     }
   }, [prefs.mode, clampedPageIndex, chapterIndex, goToChapter]);
+
+  // ---- Round 1B：引用跳转（点 AI 回答引用卡 → 跳回原文段） -------------------
+  // 先在已加载段里按引文找；找不到则加载引文所在章节，段到达后重试；
+  // 章节全加载仍找不到时退到跳章节。分页模式靠 anchorSegRef 定位页，
+  // 滚动模式靠 data-seg-index 元素 scrollIntoView。
+  const citationJumpRef = useRef<{ nonce: number; stage: 'init' | 'loading' | 'done'; chapterIdx: number }>({
+    nonce: 0,
+    stage: 'done',
+    chapterIdx: -1,
+  });
+  const pendingScrollSegRef = useRef<number | null>(null);
+
+  const performCitationJump = useCallback(
+    (segIndex: number) => {
+      const ch = chapterIndexForSegment(outline, segIndex);
+      if (prefs.mode === 'paged') {
+        anchorSegRef.current = segIndex;
+        setChapterIndex(ch);
+        setPageIndex(0);
+      } else {
+        setScrollChapters((prev) => (prev.includes(ch) ? prev : [...prev, ch].sort((a, b) => a - b)));
+        setChapterIndex(ch);
+        pendingScrollSegRef.current = segIndex;
+      }
+      setToast(isZh ? '已跳到引用原文' : 'Jumped to the cited passage');
+    },
+    [outline, prefs.mode, isZh],
+  );
+
+  useEffect(() => {
+    if (!citationJumpRequest) return;
+    const state = citationJumpRef.current;
+    if (state.nonce !== citationJumpRequest.nonce) {
+      state.nonce = citationJumpRequest.nonce;
+      state.stage = 'init';
+      state.chapterIdx = -1;
+    }
+    if (state.stage === 'done') return;
+
+    const needle = String(citationJumpRequest.quote || '').replace(/\s+/g, '').slice(0, 40);
+    const findSeg = (from: number, to: number): number => {
+      if (!needle) return -1;
+      for (let i = from; i < to; i++) {
+        const seg = segmentsByIndex.get(i);
+        if (seg && seg.text.replace(/\s+/g, '').includes(needle)) return i;
+      }
+      return -1;
+    };
+
+    if (state.stage === 'init') {
+      const found = findSeg(0, totalSegments);
+      if (found >= 0) {
+        performCitationJump(found);
+        state.stage = 'done';
+        return;
+      }
+      const entry = citationJumpRequest.chapterId
+        ? outline.find((o) => o.id === citationJumpRequest.chapterId)
+        : undefined;
+      if (entry) {
+        state.chapterIdx = entry.index;
+        state.stage = 'loading';
+        void ensureChapter(entry.index);
+        return;
+      }
+      setToast(isZh ? '没找到引用位置' : 'Cited passage not found');
+      state.stage = 'done';
+      return;
+    }
+
+    // loading：等章节段到达后重试
+    const entry = outline[state.chapterIdx];
+    if (!entry) {
+      state.stage = 'done';
+      return;
+    }
+    const found = findSeg(entry.startSegmentIndex, entry.startSegmentIndex + Math.max(1, entry.segmentCount));
+    if (found >= 0) {
+      performCitationJump(found);
+      state.stage = 'done';
+      return;
+    }
+    if (chapterLoaded(entry.index)) {
+      goToChapter(entry.index);
+      setToast(isZh ? '已跳到引用所在章节' : 'Jumped to the cited chapter');
+      state.stage = 'done';
+    }
+  }, [
+    citationJumpRequest,
+    segmentsByIndex,
+    totalSegments,
+    outline,
+    ensureChapter,
+    chapterLoaded,
+    goToChapter,
+    performCitationJump,
+    isZh,
+  ]);
+
+  // 滚动模式：目标段渲染出来后滚到它（章节刚加入流时等几帧）
+  useEffect(() => {
+    if (prefs.mode !== 'scroll' || pendingScrollSegRef.current === null) return;
+    const target = pendingScrollSegRef.current;
+    let frames = 0;
+    let raf = 0;
+    const tryScroll = () => {
+      const el = scrollRef.current?.querySelector<HTMLElement>(`[data-seg-index="${target}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        pendingScrollSegRef.current = null;
+        return;
+      }
+      frames += 1;
+      if (frames < 30) raf = window.requestAnimationFrame(tryScroll);
+      else pendingScrollSegRef.current = null;
+    };
+    raf = window.requestAnimationFrame(tryScroll);
+    return () => window.cancelAnimationFrame(raf);
+  }, [prefs.mode, segmentsByIndex, scrollChapters]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

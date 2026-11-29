@@ -47,6 +47,8 @@ export interface SelectionAiBarProps {
   userLang?: string;
   /** 高亮回调：阅读器侧已有高亮体系时可注入；不注入则走 library-intel 批注接口 */
   onHighlight?: (selection: SelectionInfo, color: string) => void;
+  /** Round 1B：点引用卡跳回原文位置（阅读器侧实现滚动定位）；不注入时引用卡不可点 */
+  onCitationJump?: (citation: Citation) => void;
   theme?: 'light' | 'dark';
 }
 
@@ -58,17 +60,35 @@ const HIGHLIGHT_COLORS = [
   { id: 'purple', label: '鸢尾紫', dot: '#A08BB5' },
 ];
 
-function CitationCard({ citation }: { citation: Citation }) {
+function CitationCard({ citation, onJump }: { citation: Citation; onJump?: (citation: Citation) => void }) {
   const rtl = isRtlText(citation.quote);
-  return (
-    <figure className="i2-card-grouped rounded-xl p-3">
-      <figcaption className="text-[11px] font-medium text-[var(--i2-brand)] dark:text-[#C6CCD5]">{formatCitationLine(citation)}</figcaption>
+  const body = (
+    <>
+      <figcaption className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--i2-brand)] dark:text-[#C6CCD5]">
+        <span>{formatCitationLine(citation)}</span>
+        {onJump && <span className="shrink-0 text-[var(--i2-text-tertiary)]">跳到原文 →</span>}
+      </figcaption>
       <blockquote
         dir={rtl ? 'rtl' : 'ltr'}
         className={`mt-1.5 text-[13px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] ${rtl ? ARABIC_TEXT_CLASS : ''}`}
       >
         「{citation.quote}」
       </blockquote>
+    </>
+  );
+  if (!onJump) {
+    return <figure className="i2-card-grouped rounded-xl p-3">{body}</figure>;
+  }
+  return (
+    <figure className="i2-card-grouped rounded-xl">
+      <button
+        type="button"
+        onClick={() => onJump(citation)}
+        className="block w-full cursor-pointer p-3 text-left transition hover:bg-[var(--i2-fill)]/40"
+        aria-label={`跳到原文：${formatCitationLine(citation)}`}
+      >
+        {body}
+      </button>
     </figure>
   );
 }
@@ -86,7 +106,7 @@ const EXPLAIN_MODES: Array<{ id: ExplainMode; label: string }> = [
 
 type DrawerMode = 'explain' | 'ask' | 'translate' | 'arabic' | 'summary';
 
-export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, anchor, onClose, onSpeak, speakText, userLang = 'zh', onHighlight, theme = 'light' }) => {
+export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, anchor, onClose, onSpeak, speakText, userLang = 'zh', onHighlight, onCitationJump, theme = 'light' }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mode, setMode] = useState<DrawerMode>('explain');
   const [question, setQuestion] = useState('');
@@ -686,12 +706,23 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
                     )}
                   </>
                 )}
+                {typeof answer.citationCoverage === 'number' && (
+                  <p className="mt-3 text-[11px] text-[var(--i2-text-tertiary)]">
+                    引用覆盖率 {Math.round(answer.citationCoverage * 100)}%
+                    {typeof answer.verifiedQuotes === 'number' && answer.verifiedQuotes > 0
+                      ? ` · 引文已逐字核验 ${answer.verifiedQuotes} 处`
+                      : ''}
+                    {typeof answer.droppedQuotes === 'number' && answer.droppedQuotes > 0
+                      ? ` · 已剔除无法核验引文 ${answer.droppedQuotes} 处`
+                      : ''}
+                  </p>
+                )}
                 {answer.citations.length > 0 && (
                   <div className="mt-4">
                     <h4 className="mb-2 text-[12px] font-medium text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-tertiary)]">依据原文</h4>
                     <div className="space-y-2">
                       {answer.citations.map((c, i) => (
-                        <CitationCard key={`${c.chunkId ?? c.docId}-${i}`} citation={c} />
+                        <CitationCard key={`${c.chunkId ?? c.docId}-${i}`} citation={c} onJump={onCitationJump} />
                       ))}
                     </div>
                   </div>

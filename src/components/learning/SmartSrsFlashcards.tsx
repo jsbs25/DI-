@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
-import { languageIntelApi, type VocabCard as ServerVocabCard } from './intel/api.ts';
+import { languageIntelApi, type FsrsPreview, type VocabCard as ServerVocabCard } from './intel/api.ts';
 
 export type FlashcardLang = 'en' | 'ar' | 'es' | 'fr';
 
@@ -34,6 +34,8 @@ export interface SrsFlashcard {
   easeFactor: number;
   dueAt: number;
   lastReviewedAt?: number;
+  /** Round 1B：服务端 FSRS 四档间隔预览（服务端卡才有；按钮标签优先用它） */
+  preview?: FsrsPreview | null;
 }
 
 type SrsRating = 'again' | 'hard' | 'good' | 'easy';
@@ -73,6 +75,7 @@ function mapServerCard(c: ServerVocabCard): SrsFlashcard {
     easeFactor: c.easeFactor ?? 2.5,
     dueAt: Number.isFinite(dueMs) ? dueMs : Date.now(),
     lastReviewedAt: c.lastReviewedAt ? Date.parse(c.lastReviewedAt) || undefined : undefined,
+    preview: c.preview ?? null,
   };
 }
 
@@ -240,6 +243,16 @@ function scheduleSm2(card: SrsFlashcard, rating: SrsRating, now: number): SrsFla
 }
 
 function previewIntervalLabel(card: SrsFlashcard, rating: SrsRating, isZh: boolean): string {
+  // Round 1B：服务端卡优先用 FSRS 预览标签（与服务端调度一致）
+  const serverLabel = card.preview?.[rating]?.label;
+  if (serverLabel) {
+    if (isZh) return serverLabel;
+    const num = serverLabel.match(/[\d.]+/)?.[0] ?? '';
+    if (serverLabel.includes('分钟')) return `${num}m`;
+    if (serverLabel.includes('小时')) return `${num}h`;
+    if (serverLabel.includes('天')) return `${num}d`;
+    return serverLabel;
+  }
   const next = scheduleSm2(card, rating, 0);
   if (next.intervalDays === 0) return isZh ? '10 分钟' : '10m';
   if (next.intervalDays === 1) return isZh ? '1 天' : '1d';

@@ -8,8 +8,8 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  assembleCitations,
   buildGroundedPrompt,
+  generateGuardedAnswer,
   libFail,
   loadReadableDocument,
   type AskAnswer,
@@ -140,27 +140,24 @@ export function createReadingEngineCore(deps: ReadingEngineDeps) {
       };
     }
     const { prompt, systemInstruction } = buildGroundedPrompt(hits, question, lang);
-    const res = await runModel({
-      prompt: extraPrompt ? `${extraPrompt}\n\n${prompt}` : prompt,
+    // Round 1B：统一走引用守卫生成（逐句引用 + 引文 verbatim 校验 + 覆盖率门禁）
+    const r = await generateGuardedAnswer(
+      runModel,
+      hits,
+      extraPrompt ? `${extraPrompt}\n\n${prompt}` : prompt,
       systemInstruction,
-      mode: 'library',
-      speed: 'fast',
-      maxTokens: 2048,
-      temperature: 0.4,
-    });
-    if (!res.success || !res.content.trim()) {
-      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，请稍后再试。');
-    }
-    const { citations, droppedRefs } = assembleCitations(res.content, hits);
+    );
+    if (!r.ok) return r;
     return {
       ok: true,
       value: {
-        answer: res.content.trim(),
-        citations,
-        grounded: true,
-        notice:
-          `依据检索到的 ${hits.length} 段原文生成，不代表已分析全书。` +
-          (droppedRefs > 0 ? ` 回答中有 ${droppedRefs} 处引用编号不在证据内，已丢弃。` : ''),
+        answer: r.value.answer,
+        citations: r.value.citations,
+        grounded: r.value.grounded,
+        notice: [`依据检索到的 ${hits.length} 段原文生成，不代表已分析全书。`, ...r.value.noticeParts].join(' '),
+        citationCoverage: r.value.citationCoverage,
+        verifiedQuotes: r.value.verifiedQuotes,
+        droppedQuotes: r.value.droppedQuotes,
       },
     };
   }

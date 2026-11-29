@@ -122,6 +122,10 @@ export interface LangVocabCardRow {
   wrong_count: number;
   last_reviewed_at: string | null;
   created_at: string;
+  /** FSRS 状态 JSON（v2 增量列，见 fsrs.ts）；空串 = 尚未迁移，走 SM-2 转换。 */
+  fsrs_json?: string;
+  /** 当前调度器：'sm2' | 'fsrs'（v2 增量列）。 */
+  scheduler?: string;
 }
 
 export interface LangErrorLogRow {
@@ -135,6 +139,10 @@ export interface LangErrorLogRow {
   category: string;
   occurred_at: string;
   resolved: number; // 0 未解决 / 1 已解决
+  /** FSRS 状态 JSON（v2 增量列，错题复习调度用，见 reviewQueue.ts）。 */
+  fsrs_json?: string;
+  /** 错题下次复习到期时间（v2 增量列）；NULL = 尚未排期，未解决时视为立即到期。 */
+  due_at?: string | null;
 }
 
 export interface LangWritingRecordRow {
@@ -280,7 +288,7 @@ export function closeLanguageDb(): void {
 
 /* ---------------- 建表（architecture.md 13 张表） ---------------- */
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 function initTables(db: DatabaseSync): void {
   db.exec(`
@@ -473,13 +481,35 @@ CREATE INDEX IF NOT EXISTS idx_lang_event_user ON lang_study_event(user_id, targ
 
 /* ---------------- 迁移（只加不删，幂等） ---------------- */
 
+/** 表是否已有某列（增量迁移幂等判定用）。 */
+function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return rows.some((r) => r.name === column);
+}
+
 function migrate(db: DatabaseSync): void {
   const row = db
     .prepare("SELECT value FROM lang_schema_meta WHERE key = 'schema_version'")
     .get() as { value?: string } | undefined;
   const current = row?.value ? Number(row.value) : 0;
-  if (current < 1) {
-    // v1：首版表结构即 initTables 全量；此处仅落版本号
+  if (current < 2) {
+    // v2（Round 1B）：FSRS 调度增量列，只加列不改旧列、不删数据。
+    // - lang_vocab_card.fsrs_json / scheduler：生词卡 FSRS 状态与当前调度器；
+    // - lang_error_log.fsrs_json / due_at：错题 FSRS 复习排期。
+    // 旧卡 fsrs_json 为空串，首次复习时由 fsrsFromSm2 近似转换（保留 due_at）。
+    if (!hasColumn(db, 'lang_vocab_card', 'fsrs_json')) {
+      db.exec("ALTER TABLE lang_vocab_card ADD COLUMN fsrs_json TEXT NOT NULL DEFAULT ''");
+    }
+    if (!hasColumn(db, 'lang_vocab_card', 'scheduler')) {
+      db.exec("ALTER TABLE lang_vocab_card ADD COLUMN scheduler TEXT NOT NULL DEFAULT 'sm2'");
+    }
+    if (!hasColumn(db, 'lang_error_log', 'fsrs_json')) {
+      db.exec("ALTER TABLE lang_error_log ADD COLUMN fsrs_json TEXT NOT NULL DEFAULT ''");
+    }
+    if (!hasColumn(db, 'lang_error_log', 'due_at')) {
+      db.exec('ALTER TABLE lang_error_log ADD COLUMN due_at TEXT');
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_lang_error_due ON lang_error_log(user_id, target_lang, resolved, due_at)');
     db.prepare(
       "INSERT INTO lang_schema_meta(key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     ).run(String(SCHEMA_VERSION));

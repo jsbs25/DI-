@@ -46,6 +46,7 @@ import { GrammarStudio } from './intel/GrammarStudio.tsx';
 import { VocabularyStudio } from './intel/VocabularyStudio.tsx';
 import { PronunciationLab } from './intel/PronunciationLab.tsx';
 import { ReadingTrainer } from './intel/ReadingTrainer.tsx';
+import { TodayReviewQueue } from './intel/TodayReviewQueue.tsx';
 import { LearningArchive } from './intel/LearningArchive.tsx';
 import type { LearningAgentAction } from '../../agent/agentClient.ts';
 
@@ -680,6 +681,9 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
             {intelView === 'vocabulary' && <VocabularyStudio lang={lang} />}
             {intelView === 'pronunciation' && <PronunciationLab lang={lang} />}
             {intelView === 'reading' && <ReadingTrainer lang={lang} />}
+            {intelView === 'review' && (
+              <TodayReviewQueue lang={lang} onOpenFlashcards={() => setMainTab('flashcards')} />
+            )}
             {intelView === 'archive' && <LearningArchive lang={lang} />}
           </div>
         )}
