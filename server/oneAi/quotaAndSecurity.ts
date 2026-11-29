@@ -141,24 +141,53 @@ export function getTierPolicy(tier: UserTier) {
 
 // Sliding 60s RPM window + Active concurrent stream lock per user/IP
 const rpmWindow = new Map<string, number[]>();
-const activeStreams = new Map<string, number>();
+// 流锁槽位存获取时间戳数组（2026-11-29 流锁泄漏修复）：
+// 挂死/异常请求若没走到 release，槽位靠 TTL 惰性回收 + 周期清扫自动释放，
+// 不再把用户锁死到进程重启。TTL 约 10 分钟，远超单轮正常回复时长。
+const STREAM_LOCK_TTL_MS = 10 * 60 * 1000;
+const activeStreams = new Map<string, number[]>();
+
+function pruneExpiredStreamSlots(subjectKey: string, now: number): number[] {
+  const slots = activeStreams.get(subjectKey);
+  if (!slots || slots.length === 0) return [];
+  const alive = slots.filter((ts) => now - ts < STREAM_LOCK_TTL_MS);
+  if (alive.length === 0) activeStreams.delete(subjectKey);
+  else if (alive.length !== slots.length) activeStreams.set(subjectKey, alive);
+  return alive;
+}
+
+// 周期清扫过期槽位（unref，不阻止进程退出）
+const streamLockSweepTimer = setInterval(() => {
+  const now = Date.now();
+  for (const key of [...activeStreams.keys()]) pruneExpiredStreamSlots(key, now);
+}, 60 * 1000);
+streamLockSweepTimer.unref?.();
+
+// 启动时显式清全部残留（锁只在内存里，新进程本为空，此处为显式兜底）
+export function resetStreamLocks(): void {
+  activeStreams.clear();
+}
 
 export function acquireStreamLock(subjectKey: string, tier: UserTier): { ok: boolean; release: () => void } {
   const maxConcurrent = tier === 'admin' ? 10 : tier === 'pro' ? 5 : 3;
-  const current = activeStreams.get(subjectKey) || 0;
-  if (current >= maxConcurrent) {
+  const now = Date.now();
+  const alive = pruneExpiredStreamSlots(subjectKey, now);
+  if (alive.length >= maxConcurrent) {
     return { ok: false, release: () => {} };
   }
-  activeStreams.set(subjectKey, current + 1);
+  alive.push(now);
+  activeStreams.set(subjectKey, alive);
   let released = false;
   return {
     ok: true,
     release: () => {
       if (released) return;
       released = true;
-      const cur = activeStreams.get(subjectKey) || 0;
-      if (cur <= 1) activeStreams.delete(subjectKey);
-      else activeStreams.set(subjectKey, cur - 1);
+      const slots = activeStreams.get(subjectKey);
+      if (!slots) return;
+      const idx = slots.indexOf(now);
+      if (idx >= 0) slots.splice(idx, 1);
+      if (slots.length === 0) activeStreams.delete(subjectKey);
     },
   };
 }

@@ -56,6 +56,7 @@ import {
   markIdempotencyFinished,
   markIdempotencyStarted,
   requireAdminMiddleware,
+  resetStreamLocks,
 } from './server/oneAi/quotaAndSecurity.ts';
 import type { PrivacyMode, UnifiedContentPart, UnifiedMessage } from './server/oneAi/types.ts';
 import { getGeminiClient, getGeminiLiveClient, getGeminiTtsClient } from './server/geminiClient.ts';
@@ -5483,6 +5484,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     return res.status(429).json({ success: false, error: '已有正在进行的回复流，请等待当前回答完成。' });
   }
 
+  // 流锁释放兜底（2026-11-29 流锁泄漏修复）：try 紧跟获取锁开启，保证 finally 必达；
+  // 客户端断开时也释放（release 幂等），下游 await 挂死不再把名额占满到进程结束。
+  res.on('close', () => streamLock.release());
+  try {
+
   const resolvedPrivacy: PrivacyMode | undefined =
     privacyMode === 'strict_zdr' || privacyMode === 'no_training' || privacyMode === 'standard'
       ? privacyMode
@@ -5600,7 +5606,6 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   };
 
   markIdempotencyStarted(quota.subjectKey, cleanIdem);
-  try {
   const emitDirectAnswer = (rawReplyText: string, modelLabel: string) => {
     const extracted = extractAndSaveAiCreatedFile(rawReplyText, workspaceScope?.dir || null, workspaceProfileParam);
     const cleanText = stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply || extracted.cleanedText.trim();
@@ -11169,6 +11174,8 @@ app.get('/api/search/global', (req, res) => {
 // 9. VITE SPA MIDDLEWARE / PRODUCTION STATIC SERVING
 // -------------------------------------------------------------
 async function startServer() {
+  // 流锁启动清残留（2026-11-29 流锁泄漏修复）：锁只在内存里，新进程本为空，显式清一次兜底。
+  resetStreamLocks();
   const httpServer = http.createServer(app);
 
   // ONE LIBRARY INTELLIGENCE：智能图书馆挂载（ONE_LIBRARY_INTEL 开关控制；
