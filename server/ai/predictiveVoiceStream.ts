@@ -535,7 +535,15 @@ function startClausePipelinedGeneration(params: {
       wakeDrainer();
       await drainPromise;
     }
-  })();
+  })().catch((err) => {
+    // 兜底：try 之前的准备代码或 finally 里的 await 出错时也不能变成未处理拒绝
+    if (!abortController.signal.aborted && err?.name !== 'AbortError') {
+      pipeline.error = err instanceof Error ? err.message : 'Streaming tutor generation failed';
+      pipeline.textDone = true;
+      pipeline.audioDone = true;
+      pipeline.onError?.(pipeline.error);
+    }
+  });
 
   return pipeline;
 }

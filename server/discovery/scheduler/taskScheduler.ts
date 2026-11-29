@@ -118,13 +118,13 @@ export async function runRssSync(): Promise<{ sourcesProcessed: number; itemsCol
 export function startDiscoveryScheduler() {
   // Sync RSS every 2 hours
   const rssTimer = setInterval(() => {
-    void runRssSync();
+    void runRssSync().catch((err) => console.warn('[RssScheduler] Sync error:', err));
   }, 2 * 60 * 60 * 1000);
   rssTimer.unref?.();
 
   // Validate link health every 4 hours
   const healthTimer = setInterval(() => {
-    void runLinkHealthCheck(20);
+    void runLinkHealthCheck(20).catch((err) => console.warn('[HealthScheduler] Check error:', err));
   }, 4 * 60 * 60 * 1000);
   healthTimer.unref?.();
 }
