@@ -180,7 +180,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "browser_and_search",
-    "description": "Open the built-in web browser (in-site mini browser) to SHOW a search page or visit a URL in front of the user. IMPORTANT: this returns NO page content and NO search results to you — you learn nothing from it. When you need actual facts, answers, or sources to tell the user, use web_research instead; use this only when the user wants to SEE a page opened in the mini browser.",
+    "description": "Open the built-in web browser (in-site mini browser) to SHOW a search page or visit a URL in front of the user. IMPORTANT: this returns NO page content and NO search results to you — you learn nothing from it. When you need actual facts, answers, or sources to tell the user, use web_research instead; use this only when the user wants to SEE a page opened in the mini browser. This mini browser is only for showing pages to the user inside the chat — it is NOT the real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants you to operate a page autonomously in the cloud and report its real content, use vps_browser_act instead, never this.",
     "paramsSchema": {
       "type": "object",
       "properties": {
@@ -438,7 +438,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "web_agent",
-    "description": "Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials.",
+    "description": "Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials. Note: this is server-side session/fetch work, NOT the real Chromium (no JS rendering). When the user explicitly wants the real Chromium （真浏览器/云端浏览器/你的浏览器） or asks you to open a page and report its real content/IP/title verbatim, use vps_browser_act instead — never substitute this for the real browser.",
     "paramsSchema": {
       "type": "object",
       "properties": {
@@ -454,7 +454,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "open_browser",
-    "description": "Open the built-in browser inside the AI Center and show a web page to the user (they can browse it right there). Use when the user asks to open/show a website or page.",
+    "description": "Open the built-in MINI browser inside the AI Center and show a web page to the user (they can browse it right there in the chat). Use when the user asks to open/show a website or page for THEM to look at. This is only for showing pages to the user — it is NOT your real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants YOU to open a page in the cloud and report back its real content/IP/title, use vps_browser_act instead, never this.",
     "paramsSchema": {
       "type": "object",
       "properties": {

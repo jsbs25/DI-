@@ -1332,6 +1332,13 @@ export function parseInstantAgentAction(
   if (isConversationalHypotheticalOrQuestion(raw, history)) return null;
   const lower = raw.toLowerCase();
 
+  // 真浏览器守卫（2026-11-29 Boss 定版）：用户明确说「真浏览器/云端浏览器/你的浏览器」时，
+  // 确定性预路由绝不能抢先开小浏览器——返回 null 交给模型/执行引擎走 vps_browser_act
+  // （云端真 Chromium）。没说真浏览器时行为与改动前一致（小浏览器照常）。
+  if (/真浏览器|云端浏览器|你的浏览器|云端真浏览器|真\s*chromium|cloud\s*browser|real\s*browser/i.test(raw)) {
+    return null;
+  }
+
   if (
     /停止播放|停止放歌|停止音乐|别放了|别播了|别放歌|别唱了|关掉音乐|关闭音乐|关闭播放|关了音乐|把音乐关|把歌关|把音乐停|把歌停|停一下|不听了|不要听了|暂停播放|暂停音乐|stop playing|stop music|stop the music|turn off music|pause music|^pause$/i.test(
       raw

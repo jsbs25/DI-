@@ -205,6 +205,13 @@ const extractedTexts = items
 if (extractedTexts.length > 0) {
 parts.push(`页面提取文本（真实内容，引用时必须原样）：\n${extractedTexts.join('\n---\n')}`);
 }
+// 图书馆检索结果（search_library）：quote 是书中原文引用，必须喂回模型，否则只剩一句「找到 N 段」
+const libraryQuotes = items
+.filter((h) => typeof h?.quote === 'string' && String(h.quote).trim())
+.map((h) => `《${String(h.docTitle || '')}》${h.chapterTitle ? ` ${String(h.chapterTitle)}` : ''}${h.page ? ` p.${String(h.page)}` : ''}：「${String(h.quote).trim().slice(0, 300)}」`);
+if (libraryQuotes.length > 0) {
+parts.push(`书中原文引用：\n${libraryQuotes.slice(0, 4).join('\n')}`);
+}
 const failedActions = items.filter((h) => h?.ok === false && typeof h?.error === 'string');
 if (failedActions.length > 0) {
 parts.push(`失败的动作：${failedActions.map((h) => `${String(h.type || '动作')}（${String(h.error).slice(0, 120)}）`).join('；')}`);
@@ -231,6 +238,57 @@ parts.push(`影视结果：\n${lines.join('\n')}`);
 }
 if (typeof r.fileName === 'string' && r.fileName) parts.push(`文件已创建：${r.fileName}`);
 if (typeof r.note === 'string' && r.note) parts.push(r.note);
+// 文件正文（workspace_files read / github_read file）：模型看不到正文就会盲改/编造，必须喂回（截断保命）
+if (typeof r.content === 'string' && r.content.trim()) {
+parts.push(`文件正文（真实内容${r.truncated === true ? '，过长已截断' : ''}）：\n${r.content.trim().slice(0, 2000)}`);
+}
+// 云端命令真实输出（vps_run_command）：summary 已带截断版，这里再给足量原文供原样引用
+if (typeof r.stdout === 'string' && r.stdout.trim()) {
+parts.push(`命令 stdout（真实输出，引用必须原样）：\n${r.stdout.trim().slice(0, 1500)}`);
+}
+if (typeof r.stderr === 'string' && r.stderr.trim()) {
+parts.push(`命令 stderr：${r.stderr.trim().slice(0, 400)}`);
+}
+if (typeof r.downloadUrl === 'string' && r.downloadUrl) parts.push(`下载链接：${r.downloadUrl}`);
+// 图书馆章节原文（read_section）与学习卡片（make_study_cards）与引用出处（ask_book citations）
+if (Array.isArray(r.sections) && r.sections.length > 0) {
+const secs = (r.sections as Array<Record<string, unknown>>)
+.map((s) => `${s.chapterTitle ? `【${String(s.chapterTitle)}】` : ''}${String(s.text || '').trim().slice(0, 600)}`)
+.filter(Boolean);
+if (secs.length > 0) parts.push(`章节原文：\n${secs.join('\n---\n').slice(0, 1800)}`);
+}
+if (Array.isArray(r.cards) && r.cards.length > 0) {
+const cards = (r.cards as Array<Record<string, unknown>>)
+.slice(0, 6)
+.map((c, i) => `${i + 1}. ${String(c.front || '').slice(0, 120)} → ${String(c.back || '').slice(0, 160)}`);
+parts.push(`学习卡片（共 ${String(r.cardCount ?? r.cards.length)} 张）：\n${cards.join('\n')}`);
+}
+if (Array.isArray(r.citations) && r.citations.length > 0) {
+const cites = (r.citations as Array<Record<string, unknown>>)
+.slice(0, 4)
+.map((c) => `《${String(c.docTitle || '')}》${c.chapterTitle ? ` ${String(c.chapterTitle)}` : ''}${c.page ? ` p.${String(c.page)}` : ''}${c.quote ? `：「${String(c.quote).trim().slice(0, 200)}」` : ''}`);
+parts.push(`引用出处：\n${cites.join('\n')}`);
+}
+// 兜底：仍有未覆盖的实质字段（语言档案/生词/任务、github 提交/PR 清单等）时补一段有界 JSON，
+// 防止「工具真跑了、模型却只看到一句 summary」再次发生
+const COVERED_KEYS = new Set([
+'ok', 'error', 'answer', 'summary', 'pageText', 'title', 'finalUrl', 'results', 'movies',
+'fileName', 'note', 'content', 'stdout', 'stderr', 'exitCode', 'downloadUrl', 'sections',
+'cards', 'citations', 'grounded', 'docTitle', 'cardCount', 'truncated', 'backend',
+'timedOut', 'durationMs', 'action', 'repo', 'path', 'size', 'branch', 'commitSha',
+'committedFiles', 'prNumber', 'prUrl', 'fullName', 'description', 'defaultBranch',
+'stars', 'forks', 'openIssues', 'updatedAt', 'url', 'diag',
+]);
+const rest: Record<string, unknown> = {};
+for (const [k, v] of Object.entries(r)) {
+if (COVERED_KEYS.has(k) || v === undefined || v === null || v === '') continue;
+rest[k] = v;
+}
+if (Object.keys(rest).length > 0) {
+try {
+parts.push(`其他结果字段：${JSON.stringify(rest).slice(0, 1000)}`);
+} catch {}
+}
 if (parts.length <= 2) {
 try {
 parts.push(JSON.stringify(r).slice(0, 1200));

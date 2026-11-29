@@ -22,13 +22,32 @@ const ctx: VoiceToolContext = {
   sendToClient: (p) => sent.push(p),
 };
 
-// 回滚演练场景 1：开关关（默认）→ 声明回手写数组（同一引用）
-delete process.env.ONE_AI_TOOL_REGISTRY;
-check('回滚① 关开关声明=手写数组', getVoiceToolDeclarations() === AI_COMPANION_TOOLS);
-// 开关开 → 注册表生成（深比较已在 verify-tool-registry 覆盖，这里只查数量与首尾）
+// 回滚演练场景 1：开关关 → 声明以手写数组打头（同一批对象、顺序不变），
+// 2026-11-29 语音全量对齐后回退路径同样从注册表补上对齐工具（语音不丢工具）
+process.env.ONE_AI_TOOL_REGISTRY = '0';
+const fallback = getVoiceToolDeclarations();
+check(
+  '回滚① 关开关声明以手写数组打头',
+  fallback.length >= AI_COMPANION_TOOLS.length &&
+    AI_COMPANION_TOOLS.every((t, i) => fallback[i] === t)
+);
+check(
+  '回滚①b 关开关语音仍含对齐工具',
+  ['vps_run_command', 'vps_browser_act', 'github_write'].every((n) => fallback.some((t) => t.name === n))
+);
+// 开关开 → 注册表生成（深比较已在 verify-tool-registry 覆盖，这里只查数量与关键工具）
 process.env.ONE_AI_TOOL_REGISTRY = '1';
 const gen = getVoiceToolDeclarations();
-check('开关开声明由注册表生成', gen.length === 27 && gen[0].name === 'set_companion_emotion' && gen[26].name === 'generate_image');
+check(
+  '开关开声明由注册表生成',
+  gen[0].name === 'set_companion_emotion' &&
+    gen.some((t) => t.name === 'generate_image') &&
+    gen.some((t) => t.name === 'vps_run_command') &&
+    gen.some((t) => t.name === 'vps_browser_act') &&
+    gen.some((t) => t.name === 'github_write') &&
+    gen.length === AI_COMPANION_TOOLS.length + 24,
+  `${gen.length} vs ${AI_COMPANION_TOOLS.length}+24`
+);
 delete process.env.ONE_AI_TOOL_REGISTRY;
 
 // 回滚演练场景 2：服务端工具经执行器回包形状与迁移前一致

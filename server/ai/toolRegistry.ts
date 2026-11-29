@@ -14,8 +14,10 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
 import { VOICE_TOOL_SCHEMAS } from './voiceToolSchemas.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
-import { LIBRARY_INTEL_TOOL_DEFS } from '../libraryIntel/tools.ts';
-import { LANGUAGE_INTEL_TOOL_DEFS } from '../languageIntel/tools.ts';
+import { LIBRARY_INTEL_TOOL_DEFS, LIBRARY_INTEL_TOOL_NAMES } from '../libraryIntel/tools.ts';
+import { LANGUAGE_INTEL_TOOL_DEFS, LANGUAGE_INTEL_TOOL_NAMES } from '../languageIntel/tools.ts';
+import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
+import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 
 export interface ToolJsonSchema {
   type?: string;
@@ -225,16 +227,20 @@ export const CLIENT_ACTION_DEFS: ToolDef[] = [
 const clientActionMap = new Map(CLIENT_ACTION_DEFS.map((d) => [d.name, d]));
 
 /**
- * 里程碑⑤ 新增工具（文字侧专用，不进语音声明）：
+ * 里程碑⑤ 新增工具（2026-11-29 Boss 下令「把所有的工具接入语音」后，文字+语音双通道）：
  * - github_read：只读查 GitHub 仓库/提交/PR/文件，token 走 Boss 后台表单（store.githubSettings），无 token 走公开 API 低限额并在结果注明。
  * - workspace_files：站内工作区文件增删改查，补齐 /api/ai/files + create_file 的缺口；delete 走确认门。
  * - memory_search：长期记忆检索（先接关键词/FTS5 召回，mode=semantic 预留接口、当前回退关键词并注明）。
- * 三者均由 ONE_AI_TEACHER_DISTILL 开关控制是否出现在文字侧工具清单（reasoningEngine.listTextAgentTools），默认关。
+ * 三者均由 ONE_AI_TEACHER_DISTILL 开关控制是否出现在工具清单（文字侧 reasoningEngine.listTextAgentTools、
+ * 语音侧 toGeminiDeclarations 同口径过滤），默认开。
  *
  * 工具中心补齐（同表后四项）：generate_image_file（服务端直连生图存文件）、
  * set_companion_avatar（伙伴自换形象存档）、set_reminder（.ics 日历提醒文件）、
- * download_file（工作区文件下载链接）。四者由 ONE_AI_TOOLBOX 开关控制，默认关；
- * 语音侧 generate_image/make_video 仍是客户端执行（页面图片池/浏览器合成），本轮不改语音链路。
+ * download_file（工作区文件下载链接）。四者由 ONE_AI_TOOLBOX 开关控制，默认开；
+ * 语音侧 generate_image/make_video 仍是客户端执行（页面图片池/浏览器合成），与 generate_image_file 并存。
+ *
+ * 语音执行：handler 与文字侧共用 toolExecutor.ts 的 handlers 表（executeVoiceServerTool），
+ * 语音 WS 链路在 aiLiveWs.ts 做口头确认门（github_write / workspace_files delete）与结果回传包装。
  */
 export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   {
@@ -252,7 +258,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['repo'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'read',
     timeoutMs: 15000,
     quotaCost: 1,
@@ -280,7 +286,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['action', 'branch'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'external',
     requiresConfirm: true,
     timeoutMs: 60000,
@@ -302,7 +308,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['action'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'write',
     requiresConfirmFor: (args) => String(args?.action || '') === 'delete',
     timeoutMs: 10000,
@@ -324,7 +330,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['query'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'read',
     timeoutMs: 8000,
     quotaCost: 1,
@@ -346,7 +352,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['prompt'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'write',
     timeoutMs: 60000,
     quotaCost: 2,
@@ -366,7 +372,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: [],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'write',
     timeoutMs: 60000,
     quotaCost: 2,
@@ -388,7 +394,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['title', 'startISO'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'write',
     timeoutMs: 10000,
     quotaCost: 1,
@@ -407,7 +413,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['name'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'read',
     timeoutMs: 8000,
     quotaCost: 1,
@@ -428,7 +434,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['host'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'read',
     timeoutMs: 90000,
     quotaCost: 1,
@@ -438,7 +444,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   {
     name: 'vps_browser_act',
     description:
-      '用 VPS 上的真浏览器（Chromium）打开网页并自主操作：actions 里依次写 click/fill/type/press/waitFor/waitMs/extractText/screenshot/download（1–20 个）。每用户独立浏览器 profile（在自己工作区卷里），下载文件存到自己卷的 downloads/ 目录。VPS 未连通时如实报错。',
+      '用云端真浏览器（VPS 容器里的真 Chromium，不是聊天里的小浏览器）打开网页并自主操作：actions 里依次写 click/fill/type/press/waitFor/waitMs/extractText/screenshot/download（1–20 个）。用户说「真浏览器/云端浏览器/你的浏览器」时必须用这个工具，绝不能用 open_browser/browser_and_search 代替（那是给用户在聊天里看页面的小浏览器，出口和页面都不是一回事）。需要把页面内容/IP/标题原样告诉用户时用 extractText 动作读真实文本再原样引用，绝不编造。每用户独立浏览器 profile（在自己工作区卷里），下载文件存到自己卷的 downloads/ 目录。VPS 未连通或打开失败时如实报错，绝不编造页面内容。',
     paramsSchema: {
       type: 'object',
       properties: {
@@ -452,7 +458,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['url', 'actions'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'write',
     timeoutMs: 120000,
     quotaCost: 2,
@@ -477,7 +483,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
       required: ['cmd'],
     },
     executor: 'server',
-    channels: ['text'],
+    channels: ['text', 'voice'],
     sideEffect: 'write',
     timeoutMs: 90000,
     quotaCost: 1,
@@ -497,8 +503,27 @@ export function getToolDef(name: string): ToolDef | undefined {
 }
 
 export function isServerVoiceTool(name: string): boolean {
-  const def = voiceToolMap.get(name);
-  return Boolean(def && def.executor === 'server' && def.enabled);
+  const def = voiceToolMap.get(name) || textOnlyToolMap.get(name);
+  return Boolean(def && def.executor === 'server' && def.enabled && def.channels.includes('voice'));
+}
+
+/**
+ * 语音对齐工具的开关过滤（与 reasoningEngine.listTextAgentTools 同口径）：
+ * 文字侧清单里随开关出现的工具，语音声明里也随同一开关出现/消失，
+ * 保证「文字通道有的，语音都有；文字关掉的，语音也关」。
+ */
+const VOICE_TEACHER_DISTILL_TOOLS = new Set(['github_read', 'workspace_files', 'memory_search']);
+const VOICE_TOOLBOX_TOOLS = new Set(['generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file']);
+const VOICE_VPS_TOOLS = new Set(['vps_net_diag', 'vps_browser_act', 'vps_run_command']);
+
+export function isAlignedToolSwitchOn(name: string): boolean {
+  if (VOICE_TEACHER_DISTILL_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
+  if (name === 'github_write') return isOneAiSwitchOn('ONE_GITHUB_WRITE');
+  if (VOICE_TOOLBOX_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TOOLBOX');
+  if (VOICE_VPS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
+  if ((LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLibraryIntelEnabled();
+  if ((LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLanguageIntelEnabled();
+  return true;
 }
 
 export function listTools(channel?: ToolChannel): ToolDef[] {
@@ -551,9 +576,25 @@ function toGeminiSchema(schema: ToolJsonSchema): Record<string, unknown> {
   return out;
 }
 
-/** 由注册表生成 Gemini FunctionDeclaration[]（与手写数组逐字一致，由 verify 脚本 diff 核对） */
+/**
+ * 由注册表生成 Gemini FunctionDeclaration[]。
+ * 原 31 个语音工具与手写数组逐字一致（verify 脚本 diff 核对）；2026-11-29 起
+ * 语音通道再并入 TEXT_ONLY_TOOL_DEFS 里 channels 含 voice 的服务端工具
+ * （vps 三工具、github_read/write、workspace_files、memory_search、工具中心四件、
+ * 图书馆 6、语言 7），按与文字侧同口径的开关过滤（isAlignedToolSwitchOn）。
+ * 同名去重：语音 def 优先（与 getToolDef 优先级一致）。
+ */
 export function toGeminiDeclarations(channel: ToolChannel = 'voice'): FunctionDeclaration[] {
-  return VOICE_TOOL_DEFS.filter((d) => d.enabled && d.channels.includes(channel)).map(
+  const seen = new Set<string>();
+  const defs: ToolDef[] = [];
+  for (const d of [...VOICE_TOOL_DEFS, ...TEXT_ONLY_TOOL_DEFS]) {
+    if (seen.has(d.name)) continue;
+    if (!d.enabled || !d.channels.includes(channel)) continue;
+    if (channel === 'voice' && !voiceToolMap.has(d.name) && !isAlignedToolSwitchOn(d.name)) continue;
+    seen.add(d.name);
+    defs.push(d);
+  }
+  return defs.map(
     (d) =>
       ({
         name: d.name,
