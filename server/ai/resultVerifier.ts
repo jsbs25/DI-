@@ -363,6 +363,10 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   if (/(查到了|已经查|我查了|查阅了|来源如下|查到的(是|结果))/.test(t)) {
     if (!hasPass(['web_research', 'lookup_live_knowledge', 'github_read'])) return '回复声称已查到资料，但没有查资料步骤通过核对';
   }
+  // 云端命令：声称已在云端电脑运行命令/给出运行输出，必须有 vps_run_command 步骤通过核对
+  if (/(已运行|运行了|已执行|执行了|跑了|运行结果如下|输出如下|命令输出|云端电脑.*(运行|执行))/.test(t)) {
+    if (!hasPass(['vps_run_command'])) return '回复声称已在云端电脑运行命令，但没有云端命令步骤通过核对';
+  }
   // 笼统完成：声称全办完了但一个通过的步骤都没有
   if (/(办完了|都做完了|全部完成|都搞定了|三件事.*(都|全).*(完|好)|都办好了)/.test(t)) {
     if (!checks.some((c) => c.pass)) return '回复声称全部办完，但没有任何步骤通过核对';
@@ -393,7 +397,7 @@ export function appendUnconfirmedNoteIfNeeded(reply: string, conclusion: VerifyC
   const modelGaps = conclusion.modelCheck && !conclusion.modelCheck.achieved ? conclusion.modelCheck.gaps : [];
   if (failed.length === 0 && modelGaps.length === 0) return text;
   if (/未确认|还没.{0,4}确认|没能确认|未能确认|没查到|没有查到|未查到|还没查到|未完成|没做完/.test(text)) return text;
-  const claimsDone = /(已保存|已发送|已完成|已创建|查到了|保存好了|发送成功|创建成功|办完了|都做完了|放上了|放起来了|画好了|画了一张|记住了|记下了|存进.*记忆|写进.*记忆|已经.*(放|播放).*(歌|音乐)|图.*(已|已经).*(画|生成)|已经画)/.test(text);
+  const claimsDone = /(已保存|已发送|已完成|已创建|查到了|保存好了|发送成功|创建成功|办完了|都做完了|放上了|放起来了|画好了|画了一张|记住了|记下了|存进.*记忆|写进.*记忆|已经.*(放|播放).*(歌|音乐)|图.*(已|已经).*(画|生成)|已经画|已运行|运行了|已执行|执行了|命令输出)/.test(text);
   if (!claimsDone && failed.length === 0) return text;
   const parts: string[] = [];
   if (failed.length > 0) {

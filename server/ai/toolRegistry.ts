@@ -430,6 +430,31 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  {
+    name: 'vps_run_command',
+    description:
+      '在云端电脑（VPS 远程容器）里真的运行一条命令，并把真实输出（stdout/stderr/退出码）返回。用户让你在云端电脑/容器/终端里运行命令、或问云端电脑的时间、系统信息、工作区文件时用这个工具，不要用查资料工具代替，更不许编造输出。允许清单：date（如 date +%s）、uname -a、whoami、hostname、pwd、ls、cat <裸文件名>、node <工作区 .js/.mjs 文件>、npm --version、npm run test|build|lint、npx tsc --noEmit、git 只读子命令、python3 --version。不在清单的命令会被拒绝并如实报错；云端电脑没连上时也会如实报错。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        cmd: { type: 'string', description: '命令名，如 date / uname / ls / cat / node / git（只写命令本身，不要带参数）' },
+        args: {
+          type: 'array',
+          description: '参数数组（每个参数一个字符串），如 ["+%s"]、["-a"]；没有参数就传空数组 []',
+          items: { type: 'string' },
+        },
+        timeoutMs: { type: 'number', description: '可选：超时毫秒，默认 30000，上限 120000' },
+      },
+      required: ['cmd'],
+    },
+    executor: 'server',
+    channels: ['text'],
+    sideEffect: 'write',
+    timeoutMs: 90000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制是否出现在文字侧清单）----
   ...LIBRARY_INTEL_TOOL_DEFS,
   // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----

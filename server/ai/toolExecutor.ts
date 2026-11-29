@@ -20,7 +20,9 @@ import {
   sendPartnerDelivery,
 } from '../partnerPresence.ts';
 import { answerWithLiveKnowledge } from '../liveKnowledge.ts';
-import { remoteBrowserAct, remoteNetDiag, type RemoteBrowserAction } from '../agentWorkspace/remoteContainerRunner.ts';
+import { detectRemoteContainerBackend, remoteBrowserAct, remoteNetDiag, type RemoteBrowserAction } from '../agentWorkspace/remoteContainerRunner.ts';
+import { ALLOWED_COMMANDS_SUMMARY, runCommand } from '../agentWorkspace/commandRunner.ts';
+import { WorkspaceError } from '../agentWorkspace/workspaceService.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
@@ -995,6 +997,53 @@ const handlers: Record<string, VoiceToolHandler> = {
       results: r.results,
       summary: `真浏览器已打开 ${r.finalUrl || url}，${okCount} 个动作成功${failCount ? `、${failCount} 个失败` : ''}${downloads.length ? `；已下载 ${downloads.join('、')} 到你的工作区 downloads/` : ''}。`,
     };
+  },
+
+  vps_run_command: async (args, ctx) => {
+    const cmd = String(args.cmd || '').trim();
+    if (!cmd) return { ok: false, error: '运行命令需要给出 cmd（命令名，如 date / uname / ls）。' };
+    if (!ctx.authUserId) return { ok: false, error: '云端电脑运行命令需要登录后使用（每用户独立工作区，互不可见）。' };
+    const cmdArgs = Array.isArray(args.args) ? args.args.map((a) => String(a)) : [];
+    // 云端电脑（VPS 远程容器）没连上就如实报错，绝不拿网站服务器的进程围栏结果冒充云端输出
+    const backendStatus = await detectRemoteContainerBackend();
+    if (!backendStatus.available) {
+      return { ok: false, error: `云端电脑没连上，命令没有执行：${backendStatus.reason}` };
+    }
+    const timeoutRaw = Number(args.timeoutMs);
+    const timeoutMs =
+      Number.isFinite(timeoutRaw) && timeoutRaw > 0
+        ? Math.min(Math.max(Math.floor(timeoutRaw), 1000), 120_000)
+        : 30_000;
+    try {
+      const r = await runCommand(String(ctx.authUserId), { cmd, args: cmdArgs, timeoutMs });
+      const backendLabel =
+        r.backend === 'remote'
+          ? 'VPS 云端容器'
+          : r.backend === 'container'
+            ? '本机容器'
+            : '网站服务器进程围栏（VPS 中途断开，隔离级别降级，结果仍真实）';
+      const outParts: string[] = [];
+      if (r.stdout) outParts.push(`stdout：${r.stdout.slice(0, 1200)}`);
+      if (r.stderr) outParts.push(`stderr：${r.stderr.slice(0, 600)}`);
+      return {
+        ok: true,
+        exitCode: r.exitCode,
+        stdout: r.stdout.slice(0, 4000),
+        stderr: r.stderr.slice(0, 2000),
+        backend: r.backend,
+        timedOut: r.timedOut === true,
+        truncated: r.truncated,
+        durationMs: r.durationMs,
+        summary: `已在${backendLabel}运行 ${cmd}${cmdArgs.length ? ` ${cmdArgs.join(' ')}` : ''}（退出码 ${r.exitCode ?? '无'}，${r.durationMs}ms${r.timedOut ? '，已超时' : ''}）。${outParts.join('\n') || '（无输出）'}`,
+      };
+    } catch (err) {
+      if (err instanceof WorkspaceError) {
+        const allowedNote =
+          err.code === 'COMMAND_FORBIDDEN' ? `允许清单：${ALLOWED_COMMANDS_SUMMARY.join('；')}` : '';
+        return { ok: false, error: allowedNote ? `${err.message} ${allowedNote}` : err.message };
+      }
+      return { ok: false, error: '云端命令执行失败（服务异常），命令没有跑完。' };
+    }
   },
 };
 

@@ -6,7 +6,8 @@
  * - 只允许白名单命令，spawn 数组参数，绝不走 shell 字符串（shell: false）
  * - 白名单：node（仅运行工作区内 .js/.mjs 文件）、npm（仅 run test|build|lint
  *   与 --version）、npx tsc --noEmit、git（仅 status|log|diff|branch
- *   --show-current 只读子命令）、python3 --version
+ *   --show-current 只读子命令）、python3 --version、只读信息命令
+ *   date/uname/whoami/hostname/pwd/ls/cat（严格参数形态，见 isAllowedCommand）
  * - 环境变量只透传 PATH / HOME（指向工作区）/ LANG，绝不透传任何密钥类 env
  * - 超时默认 60s、上限 300s；输出上限 256KB（截断并注明）；cwd 锁定工作区；
  *   进程组 kill（detached + kill(-pid)）；node 进程 V8 老生代内存封顶
@@ -58,6 +59,8 @@ export interface RunCommandResult {
   jobId: string;
   timedOut?: boolean;
   signal?: string | null;
+  /** 实际执行后端（remote=VPS 远程容器，container=本机容器，process=进程围栏）；回退时如实标 process */
+  backend?: 'remote' | 'container' | 'process';
 }
 
 export interface WorkspaceJobRecord {
@@ -161,6 +164,37 @@ export function isAllowedCommand(cmd: string, args: string[]): boolean {
     case 'python3': {
       return args.length === 1 && args[0] === '--version';
     }
+    case 'date': {
+      // 只读时间显示：允许 -u/--utc/-R/--rfc-email 与 +格式串（格式串只允许字母数字与 %:_./-）
+      return args.every(
+        (a) => a === '-u' || a === '--utc' || a === '-R' || a === '--rfc-email' || /^\+[A-Za-z0-9%:_.\/-]+$/.test(a)
+      );
+    }
+    case 'uname': {
+      // 只读系统信息：短开关组合或长开关，禁止其它参数
+      return args.every(
+        (a) =>
+          /^-[asnrvmpio]+$/.test(a) ||
+          ['--all', '--sysname', '--nodename', '--release', '--version', '--machine', '--processor', '--hardware-platform', '--operating-system'].includes(a)
+      );
+    }
+    case 'whoami':
+    case 'hostname':
+    case 'pwd': {
+      return args.length === 0;
+    }
+    case 'ls': {
+      // 只读列目录：只允许 -l/-a/-h/-1 组合开关与裸文件名（无路径分隔符、无 ..）
+      return args.every(
+        (a) => /^-[lah1]+$/.test(a) || (!a.startsWith('-') && !a.includes('/') && !a.includes('\\') && !a.includes('..'))
+      );
+    }
+    case 'cat': {
+      // 只读看文件：恰好一个裸文件名（无路径分隔符、无 ..，不以 - 开头）
+      if (args.length !== 1) return false;
+      const target = args[0];
+      return Boolean(target) && !target.startsWith('-') && !target.includes('/') && !target.includes('\\') && !target.includes('..');
+    }
     default:
       return false;
   }
@@ -177,6 +211,11 @@ export const ALLOWED_COMMANDS_SUMMARY: string[] = [
   'git diff [--stat|--shortstat|--name-only|--name-status|--cached|--staged]',
   'git branch --show-current',
   'python3 --version',
+  'date [-u|--utc|-R|--rfc-email|+格式（如 +%s)]',
+  'uname [-a|-s|-n|-r|-v|-m|-p|-i|-o 组合或长开关]',
+  'whoami | hostname | pwd',
+  'ls [-l|-a|-h|-1] [裸文件名]',
+  'cat <裸文件名>',
 ];
 
 /* ---------------- 审计 DB（node:sqlite 自开连接，只建一张表） ---------------- */
@@ -411,6 +450,10 @@ export async function runCommand(
   // 容器隔离后端（Boss 2026-11-28 22:27 授权）：ONE_AGENT_WORKSPACE_BACKEND=container
   // 且本机 Docker+镜像可用时走一次性加固容器；否则回退进程围栏（诚实降级）。
   const backend = workspaceBackend();
+  // 实际执行后端（回退时如实改标 process，调用方据此向用户说明隔离级别）
+  let actualBackend: 'remote' | 'container' | 'process' = 'process';
+  if (backend === 'remote') actualBackend = 'remote';
+  else if (backend === 'container') actualBackend = 'container';
   const containerArgv: string[] =
     cmd === 'node'
       ? [
@@ -509,6 +552,7 @@ export async function runCommand(
         outcome = await runRemoteContainerCommand(userId, containerArgv, timeoutMs);
       } catch {
         // VPS 临时连不上：诚实回退进程围栏（结果仍真实，只是隔离级别降级）
+        actualBackend = 'process';
         outcome = await runProcess();
       }
     } else if (backend === 'container') {
@@ -546,6 +590,7 @@ export async function runCommand(
       jobId,
       timedOut: outcome.timedOut,
       signal: outcome.signal,
+      backend: actualBackend,
     };
   } finally {
     const left = (runningByUser.get(safeUser) || 1) - 1;
