@@ -217,6 +217,58 @@ export function verifyToolResult(
       }
       return { pass: false, evidence: '未确认作业草稿保存或外部提交结果' };
     }
+    case 'vps_run_command': {
+      // 云端命令：必须真有 stdout/stderr 字段与退出码证据，空壳成功不算过
+      // （2026-11-29 假日期事件：模型在工具失败后编造 epoch，核对层必须先把空结果拦下）
+      const hasStdoutField = typeof result.stdout === 'string';
+      const stdoutText = hasStdoutField ? String(result.stdout).trim() : '';
+      const stderrText = typeof result.stderr === 'string' ? String(result.stderr).trim() : '';
+      const hasExitCode = typeof result.exitCode === 'number';
+      if (!hasStdoutField) {
+        return { pass: false, evidence: '云端命令称成功但没有 stdout 字段，输出未确认' };
+      }
+      if (!stdoutText && !stderrText && !hasExitCode) {
+        return { pass: false, evidence: '云端命令称成功但 stdout/stderr 均为空且无退出码，输出未确认' };
+      }
+      return {
+        pass: true,
+        evidence: `云端命令有真实输出（退出码 ${hasExitCode ? String(result.exitCode) : '无'}，stdout ${stdoutText.length} 字符）`,
+      };
+    }
+    case 'vps_browser_act': {
+      // 真浏览器：必须有动作结果数组且至少一个动作成功，空 results 不算过
+      const results = Array.isArray(result.results) ? (result.results as Array<Record<string, unknown>>) : [];
+      if (results.length === 0) {
+        return { pass: false, evidence: '真浏览器称成功但没有动作结果，页面内容未确认' };
+      }
+      const okCount = results.filter((r) => r?.ok === true).length;
+      if (okCount === 0) {
+        return { pass: false, evidence: '真浏览器动作全部失败，页面内容未确认' };
+      }
+      const extracted = results.filter((r) => hasNonEmptyString(r?.text)).length;
+      return {
+        pass: true,
+        evidence: `真浏览器 ${okCount}/${results.length} 个动作成功${extracted ? `，提取到 ${extracted} 段页面文本` : ''}`,
+      };
+    }
+    case 'vps_net_diag': {
+      // 网络诊断：必须有 diag 实质字段（解析/证书/HTTP/出口 IP 至少一项），只有「无结果」不算过
+      const diag = (result.diag && typeof result.diag === 'object' ? result.diag : null) as Record<string, unknown> | null;
+      if (!diag) {
+        return { pass: false, evidence: '网络诊断称成功但没有诊断数据，结果未确认' };
+      }
+      const hasSubstance =
+        (Array.isArray(diag.lookup) && diag.lookup.length > 0) ||
+        Boolean(diag.tls) ||
+        Boolean(diag.http) ||
+        hasNonEmptyString(diag.egressIp) ||
+        hasNonEmptyString(diag.lookupError) ||
+        hasNonEmptyString(diag.tlsError) ||
+        hasNonEmptyString(diag.httpError);
+      return hasSubstance
+        ? { pass: true, evidence: '网络诊断有实质数据' }
+        : { pass: false, evidence: '网络诊断数据为空，结果未确认' };
+    }
     default:
       if (result.dispatched === true) {
         return { pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' };
@@ -367,6 +419,15 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   if (/(已运行|运行了|已执行|执行了|跑了|运行结果如下|输出如下|命令输出|云端电脑.*(运行|执行))/.test(t)) {
     if (!hasPass(['vps_run_command'])) return '回复声称已在云端电脑运行命令，但没有云端命令步骤通过核对';
   }
+  // 真浏览器：声称已用真浏览器打开/访问网页、或断言页面标题/内容，必须有 vps_browser_act 步骤通过核对
+  if (/((真浏览器|云端浏览器|云端真浏览器).{0,16}(打开|访问|查|看|转|已|成功))|(浏览器(已经|已)?(打开|访问)了)|(打开(了|过).{0,12}(网页|页面))|(页面.{0,8}(标题|大标题)是)/.test(t)) {
+    if (!hasPass(['vps_browser_act'])) return '回复声称已用真浏览器打开网页，但没有真浏览器步骤通过核对';
+  }
+  // 出口 IP / 时间戳断言：回复给出具体 IP 或 epoch 数值并归因于云端环境，必须有 vps_* 步骤通过核对
+  // （2026-11-29 假 IP/假日期事件：只给数字不带「已运行」字样时旧规则不触发，这里补上）
+  if (/(出口\s*IP|云端.{0,8}IP|时间戳|epoch)/i.test(t) && extractVpsEvidenceTokens(t).length > 0) {
+    if (!hasPass(['vps_run_command', 'vps_browser_act', 'vps_net_diag'])) return '回复给出了云端 IP/时间戳数值，但没有云端工具步骤通过核对';
+  }
   // GitHub 写入：声称已提交/已开 PR/已合并，必须有 github_write 步骤通过核对；
   // 且 github_write 永远不合并，声称「已合并/已上线」即使有提交步骤也属夸大——
   // 这里统一要求有通过步骤，无步骤一律判无证据（合并声称另有提示词铁律禁止）。
@@ -411,4 +472,108 @@ export function appendUnconfirmedNoteIfNeeded(reply: string, conclusion: VerifyC
   }
   if (modelGaps.length > 0) parts.push(`还差：${modelGaps.join('、')}`);
   return `${text}\n（补充说明：${parts.join('，')}，先按未确认处理，你说一声我再接着核对。）`;
+}
+
+/* ---------------- 云端工具内容级守卫（2026-11-29 假 IP/假日期事件后补） ----------------
+ * 背景：模型在 vps_* 工具失败后编造了出口 IP 与 epoch 日期，旧核对只看「有没有通过步骤」，
+ * 从不把回复里的数字/IP 与工具真输出对照。本守卫在收尾时做内容级对照：
+ * - 回复里的 IPv4 / epoch 令牌必须能在 vps_* 步骤的真实结果摘要中找到；
+ * - vps_* 全部失败时，若回复带令牌或声称成功 → 整段换成由错误信息拼成的诚实收尾；
+ * - 有成功步骤但令牌对不上 → 换成引用真实结果的诚实收尾，错数字不许留在回复里。
+ */
+
+export const VPS_TOOL_NAMES = ['vps_run_command', 'vps_browser_act', 'vps_net_diag'] as const;
+
+const VPS_TOOL_LABELS: Record<string, string> = {
+  vps_run_command: '在云端电脑运行命令',
+  vps_browser_act: '用云端真浏览器操作网页',
+  vps_net_diag: '在云端电脑做网络诊断',
+};
+
+/** 提取文本中的 IPv4 地址与 epoch 秒令牌（10 位、16–19 开头，约 2020–2033 年） */
+export function extractVpsEvidenceTokens(text: string): string[] {
+  const t = String(text || '');
+  const found = new Set<string>();
+  for (const m of t.matchAll(/\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g)) {
+    found.add(m[0]);
+  }
+  for (const m of t.matchAll(/\b1[6-9]\d{8}\b/g)) {
+    found.add(m[0]);
+  }
+  return [...found];
+}
+
+/** 回复中出现、但在工具真实输出里找不到的令牌（找不到 = 无证据数值） */
+export function findUnverifiedVpsTokens(replyText: string, evidenceText: string): string[] {
+  const evidence = String(evidenceText || '');
+  return extractVpsEvidenceTokens(replyText).filter((tok) => !evidence.includes(tok));
+}
+
+export interface VpsStepLike {
+  tool: string;
+  ok: boolean;
+  resultSummary: string;
+}
+
+/** 从步骤结果摘要里抽错误要点（summarizeToolResultForModel 格式：…错误：<原因>） */
+function vpsErrorGist(resultSummary: string): string {
+  const s = String(resultSummary || '').replace(/\s+/g, ' ').trim();
+  const m = s.match(/错误：(.{1,240})/);
+  if (m) return m[1].trim();
+  return s.slice(0, 240);
+}
+
+/** 从成功步骤摘要里抽可引用要点（去掉「工具 X 的执行结果（成功）：」前缀） */
+function vpsSuccessGist(resultSummary: string): string {
+  const s = String(resultSummary || '').trim();
+  return s.replace(/^工具\s*\S+\s*的执行结果（成功）：\s*/, '').slice(0, 900);
+}
+
+/**
+ * 云端工具收尾守卫：对照回复令牌与 vps_* 步骤真实输出，必要时整段换成诚实收尾。
+ * 无 vps_* 步骤时原样返回（不影响普通聊天）。
+ */
+export function guardVpsReply(
+  replyText: string,
+  steps: VpsStepLike[]
+): { reply: string; replaced: boolean; evidence?: string } {
+  const reply = String(replyText || '');
+  const vpsSteps = (steps || []).filter((s) => (VPS_TOOL_NAMES as readonly string[]).includes(s.tool));
+  if (vpsSteps.length === 0 || !reply.trim()) return { reply, replaced: false };
+
+  const okSteps = vpsSteps.filter((s) => s.ok);
+  const failedSteps = vpsSteps.filter((s) => !s.ok);
+  const evidenceText = vpsSteps.map((s) => s.resultSummary || '').join('\n');
+  const unverified = findUnverifiedVpsTokens(reply, evidenceText);
+
+  if (okSteps.length === 0) {
+    // 全部失败：回复带无证据令牌或声称成功 → 由错误信息拼诚实收尾，不许自由发挥数值
+    const claimsSuccess =
+      /(已运行|运行了|已执行|执行了|已打开|打开了|已访问|访问了|出口\s*IP|时间戳|输出如下|运行结果|活干完了|干完了)/.test(reply);
+    if (unverified.length === 0 && !claimsSuccess) return { reply, replaced: false };
+    const lines = failedSteps.map(
+      (s) => `${VPS_TOOL_LABELS[s.tool] || s.tool}没成功：${vpsErrorGist(s.resultSummary)}`
+    );
+    return {
+      reply: `这一步没成功，我没拿到真实结果。${lines.join('；')}。等云端电脑恢复后，你再让我试一次。`,
+      replaced: true,
+      evidence: `云端工具全部失败，回复含无证据数值或成功声称（令牌：${unverified.join('、') || '无'}），已换成诚实收尾`,
+    };
+  }
+
+  if (unverified.length > 0) {
+    // 有成功步骤但回复里的数值对不上真输出 → 引用真实结果重写收尾
+    const gists = okSteps.map((s) => vpsSuccessGist(s.resultSummary)).filter(Boolean);
+    const failNote =
+      failedSteps.length > 0
+        ? `\n（另外${failedSteps.map((s) => VPS_TOOL_LABELS[s.tool] || s.tool).join('、')}没成功：${failedSteps.map((s) => vpsErrorGist(s.resultSummary)).join('；')}）`
+        : '';
+    return {
+      reply: `我把工具返回的真实结果原样发你：\n${gists.join('\n')}${failNote}`,
+      replaced: true,
+      evidence: `回复中的数值（${unverified.join('、')}）在云端工具真实输出中找不到，已换成引用真实结果的收尾`,
+    };
+  }
+
+  return { reply, replaced: false };
 }

@@ -113,6 +113,28 @@ export function parseSafePublicUrlSync(
   }
 }
 
+/**
+ * DNS 解析缓存（60 秒 TTL，上限 512 条）：小浏览器每个子资源都要过一次安全校验，
+ * 无缓存时同一域名几十个资源各查一遍 DNS，白白拖慢首屏。缓存只存解析结果，
+ * 每次命中仍逐条过 isBlockedIpOrHost 校验，安全口径不变。
+ */
+const DNS_CACHE_TTL_MS = 60_000;
+const DNS_CACHE_MAX = 512;
+const dnsCache = new Map<string, { records: Array<{ address: string; family: number }>; expiresAt: number }>();
+
+async function lookupWithCache(hostname: string): Promise<Array<{ address: string; family: number }>> {
+  const now = Date.now();
+  const hit = dnsCache.get(hostname);
+  if (hit && hit.expiresAt > now) return hit.records;
+  const records = await dns.lookup(hostname, { all: true, verbatim: true });
+  if (dnsCache.size >= DNS_CACHE_MAX) {
+    const oldest = dnsCache.keys().next().value;
+    if (oldest !== undefined) dnsCache.delete(oldest);
+  }
+  dnsCache.set(hostname, { records, expiresAt: now + DNS_CACHE_TTL_MS });
+  return records;
+}
+
 export async function assertSafePublicUrl(
   rawUrl: unknown,
   opts?: { allowHttp?: boolean; maxLength?: number }
@@ -132,7 +154,7 @@ export async function assertSafePublicUrl(
 
   let records: Array<{ address: string; family: number }>;
   try {
-    records = await dns.lookup(hostname, { all: true, verbatim: true });
+    records = await lookupWithCache(hostname);
   } catch {
     throw new Error('Unable to resolve target hostname');
   }
@@ -243,7 +265,11 @@ export async function safePublicFetch(
   throw new Error('Too many redirects');
 }
 
-export async function readResponseBufferWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
+export async function readResponseBufferWithLimit(
+  response: Response,
+  maxBytes: number,
+  timeoutMs = 20_000
+): Promise<Buffer> {
   const contentLength = Number(response.headers.get('content-length') || 0);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     try { await response.body?.cancel(); } catch {}
@@ -255,8 +281,29 @@ export async function readResponseBufferWithLimit(response: Response, maxBytes: 
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  // 正文总截止时间：safePublicFetch 的计时只管到响应头，正文涓流/卡住时旧实现无限挂起
+  // （小浏览器永久白屏的头号机制，2026-11-29 诊断确认）。到点取消读取并抛错，走上层兜底。
+  const deadlineAt = Date.now() + Math.max(1_000, timeoutMs);
   while (true) {
-    const { done, value } = await reader.read();
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 0) {
+      try { await reader.cancel(); } catch {}
+      throw new Error('Upstream response body read timed out');
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Upstream response body read timed out')), remaining);
+    });
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await Promise.race([reader.read(), timedOut]);
+    } catch (err) {
+      try { await reader.cancel(); } catch {}
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    const { done, value } = chunk;
     if (done) break;
     if (!value) continue;
     total += value.byteLength;

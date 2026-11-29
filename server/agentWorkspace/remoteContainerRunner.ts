@@ -33,6 +33,9 @@ export interface RemoteBackendStatus {
   reason: string;
   docker?: boolean;
   image?: boolean;
+  /** 最近一次真浏览器操作结果（VPS agent /health 带回或网站侧缓存；健康探测只查 Docker+镜像，
+   *  Chromium 能不能真启动要看这个——2026-11-29 假 IP 事件后补） */
+  lastBrowserAct?: { ok: boolean; at: string; error?: string } | null;
 }
 
 let configOverride: { url: string; secret: string } | null = null;
@@ -101,6 +104,18 @@ let cachedAt = 0;
 const STATUS_TTL_MS = 30_000;
 let probeInFlight: Promise<RemoteBackendStatus> | null = null;
 
+/** 网站侧缓存的最近一次真浏览器操作结果（act/截图/快照任一都算 Chromium 实跑证据） */
+let lastBrowserOutcome: { ok: boolean; at: string; error?: string } | null = null;
+
+function recordBrowserOutcome(ok: boolean, error?: string): void {
+  lastBrowserOutcome = { ok, at: new Date().toISOString(), ...(error ? { error: error.slice(0, 300) } : {}) };
+}
+
+/** 最近一次真浏览器操作结果（供健康状态/诊断读取；从未操作过返回 null） */
+export function lastRemoteBrowserOutcome(): { ok: boolean; at: string; error?: string } | null {
+  return lastBrowserOutcome;
+}
+
 async function probeRemote(): Promise<RemoteBackendStatus> {
   const cfg = remoteContainerConfig();
   if (!cfg.configured) {
@@ -116,10 +131,31 @@ async function probeRemote(): Promise<RemoteBackendStatus> {
     }
     const docker = Boolean(json.docker);
     const image = Boolean(json.image);
+    // VPS agent 新版 /health 带最近一次真浏览器结果；旧版没有就用网站侧缓存兜底
+    const agentLastAct =
+      json.lastBrowserAct && typeof json.lastBrowserAct === 'object'
+        ? {
+            ok: Boolean(json.lastBrowserAct.ok),
+            at: String(json.lastBrowserAct.at || ''),
+            error: typeof json.lastBrowserAct.error === 'string' ? json.lastBrowserAct.error : undefined,
+          }
+        : null;
+    const lastBrowserAct = agentLastAct || lastBrowserOutcome;
     if (!docker || !image) {
-      return { available: false, configured: true, docker, image, reason: 'VPS 已连通但 Docker 或工作空间镜像未就绪，容器不可用。' };
+      return { available: false, configured: true, docker, image, lastBrowserAct, reason: 'VPS 已连通但 Docker 或工作空间镜像未就绪，容器不可用。' };
     }
-    return { available: true, configured: true, docker, image, reason: 'VPS 容器服务可用。' };
+    const recentActFailed =
+      lastBrowserAct && !lastBrowserAct.ok && Date.now() - Date.parse(lastBrowserAct.at || '') < 10 * 60_000;
+    return {
+      available: true,
+      configured: true,
+      docker,
+      image,
+      lastBrowserAct,
+      reason: recentActFailed
+        ? `VPS 容器服务可用，但真浏览器最近一次操作失败（${lastBrowserAct?.error || '原因未知'}），Chromium 可能起不来。`
+        : 'VPS 容器服务可用。',
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { available: false, configured: true, reason: `VPS 未连通（连接失败：${msg.slice(0, 120)}）。` };
@@ -208,8 +244,11 @@ async function remoteBrowserCall(pathName: string, url: string, timeoutMs: numbe
     const { status, json } = await vpsFetch(pathName, { method: 'POST', body: { url, timeoutMs } }, timeoutMs + 20_000);
     if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），真浏览器不可用。' };
     if (status !== 200 || !json?.ok) {
-      return { ok: false, reason: typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器失败（HTTP ${status}）。` };
+      const reason = typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器失败（HTTP ${status}）。`;
+      recordBrowserOutcome(false, reason);
+      return { ok: false, reason };
     }
+    recordBrowserOutcome(true);
     return {
       ok: true,
       imageBase64: typeof json.imageBase64 === 'string' ? json.imageBase64 : undefined,
@@ -219,7 +258,9 @@ async function remoteBrowserCall(pathName: string, url: string, timeoutMs: numbe
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, reason: `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器不可用。` };
+    const reason = `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器不可用。`;
+    recordBrowserOutcome(false, reason);
+    return { ok: false, reason };
   }
 }
 
@@ -293,8 +334,11 @@ export async function remoteBrowserAct(
     const { status, json } = await vpsFetch('/browser/act', { method: 'POST', body: { userId, url, actions, timeoutMs } }, timeoutMs + 20_000);
     if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），真浏览器操作不可用。' };
     if (status !== 200 || !json?.ok) {
-      return { ok: false, reason: typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器操作失败（HTTP ${status}）。` };
+      const reason = typeof json?.error === 'string' && json.error ? json.error : `VPS 真浏览器操作失败（HTTP ${status}）。`;
+      recordBrowserOutcome(false, reason);
+      return { ok: false, reason };
     }
+    recordBrowserOutcome(true);
     return {
       ok: true,
       title: typeof json.title === 'string' ? json.title : undefined,
@@ -305,6 +349,8 @@ export async function remoteBrowserAct(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, reason: `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器操作不可用。` };
+    const reason = `VPS 未连通（连接失败：${msg.slice(0, 120)}），真浏览器操作不可用。`;
+    recordBrowserOutcome(false, reason);
+    return { ok: false, reason };
   }
 }

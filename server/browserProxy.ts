@@ -374,6 +374,7 @@ async function tryBuildInteractiveReaderHtml(
   token: string | undefined,
   uaMode: BrowserUaMode,
   autoTriggeredReason?: string,
+  budgetMs?: number,
 ): Promise<string | null> {
   let title = '';
   let author = '';
@@ -410,7 +411,8 @@ async function tryBuildInteractiveReaderHtml(
     try {
       const readerMirrorUrl = `https://r.jina.ai/${targetUrl}`;
       const { response: rResp } = await safePublicFetch(readerMirrorUrl, {
-        timeoutMs: 11000,
+        // 受调用方总预算约束：预算快耗尽时不再给 Reader 镜像留满 11 秒
+        timeoutMs: Math.max(3_000, Math.min(11_000, budgetMs ?? 11_000)),
         maxRedirects: 4,
         headers: {
           'User-Agent': DESKTOP_CHROME_UA,
@@ -419,7 +421,7 @@ async function tryBuildInteractiveReaderHtml(
         },
       });
       if (rResp.ok) {
-        const buf = await readResponseBufferWithLimit(rResp, 1024 * 1024);
+        const buf = await readResponseBufferWithLimit(rResp, 1024 * 1024, 12_000);
         const md = buf.toString('utf8').trim();
         if (md.length >= 80 && !looksLikeChallengePage(md)) {
           const titleMatch = md.match(/^Title:\s*(.+)$/m);
@@ -1819,10 +1821,13 @@ function guessContentType(url: string, upstreamType: string): string {
 // 真浏览器层兜底（对接点预埋）：主文档与阅读模式都失败时，若服务端真浏览器可用
 // （detectHeadless 为真，需 Chromium 二进制 + 开关 ONE_AGENT_BROWSER_HEADLESS），
 // 用真渲染快照出页；当前生产环境不可用，默认走不到，不假装可用。
-async function tryHeadlessSnapshotPage(target: string, proxyPath: string, token: string | undefined, uaMode: BrowserUaMode): Promise<string | null> {
+async function tryHeadlessSnapshotPage(target: string, proxyPath: string, token: string | undefined, uaMode: BrowserUaMode, budgetMs?: number): Promise<string | null> {
   try {
     if (!detectHeadless().available) return null;
-    const result = await headlessRenderSnapshot(target, { timeoutMs: 20000 });
+    // 受调用方总预算约束：预算不足 5 秒不再启动真渲染（冷启动本身就要数秒）
+    const effectiveTimeout = Math.min(20_000, budgetMs ?? 20_000);
+    if (effectiveTimeout < 5_000) return null;
+    const result = await headlessRenderSnapshot(target, { timeoutMs: effectiveTimeout });
     if (!result.available || !result.snapshot) return null;
     const snap = result.snapshot;
     const linkItems = (snap.links || [])
@@ -1906,6 +1911,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         proxyToken,
         uaMode,
         '当前为纯净阅读视图，屏蔽广告与弹窗干扰',
+        20_000,
       );
       if (readerHtml) {
         res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
@@ -1967,11 +1973,16 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
 
     let upstreamSetCookies: string[] = [];
     const fetchStartedAt = Date.now();
+    // 单请求总时间预算（2026-11-29 小浏览器白屏诊断）：直连→换 UA 重试→阅读模式→真渲染
+    // 串行兜底旧实现最坏 45–60 秒才有响应。预算 25 秒封顶：每次抓取超时按剩余预算收紧，
+    // 预算不足 4 秒时跳过后续兜底直接出错误页，不再无限转圈。
+    const PROXY_TOTAL_BUDGET_MS = 25_000;
+    const budgetLeftMs = () => PROXY_TOTAL_BUDGET_MS - (Date.now() - fetchStartedAt);
     const doFetch = async (fetchUrl: string, modeUa: BrowserUaMode, timeoutMs = 14000) => {
       const parsed = new URL(fetchUrl);
       const headers = buildBrowserHeaders(parsed, modeUa, isLikelySubresource, cookieHeader, postContentType, method === 'GET' ? rangeHeader : '');
       return safePublicFetch(fetchUrl, {
-        timeoutMs,
+        timeoutMs: Math.max(3_000, Math.min(timeoutMs, budgetLeftMs())),
         maxRedirects: 8,
         method,
         body: postBody,
@@ -2043,7 +2054,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         let bodyText = '';
         if (isHtml || ctype.includes('text/')) {
           try {
-            bodyText = decodeHtmlBuffer(await readResponseBufferWithLimit(upstream, 512 * 1024), ctype);
+            bodyText = decodeHtmlBuffer(await readResponseBufferWithLimit(upstream, 512 * 1024, 10_000), ctype);
           } catch {}
         } else {
           try { await upstream.body?.cancel(); } catch {}
@@ -2058,13 +2069,14 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         }
 
         // Tier 3 自动容错：对被盾/403/429/503 拦住的页面，自动转极速交互阅读模式，让用户直接看到正文！
-        if (method === 'GET' && status !== 404 && status !== 410) {
+        if (method === 'GET' && status !== 404 && status !== 410 && budgetLeftMs() > 4_000) {
           const readerHtml = await tryBuildInteractiveReaderHtml(
             target,
             deps.proxyPath,
             proxyToken,
             effectiveUa,
             '该网站限制了直接嵌入，已自动开启极速交互阅读模式',
+            budgetLeftMs(),
           );
           if (readerHtml) {
             res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
@@ -2080,7 +2092,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         }
         recordBrowserOutcome(parsedTarget.hostname, effectiveUa, 'live', { ok: false, failureKind: failure.kind });
         // 真浏览器兜底（对接点）：阅读模式也失败时，若服务端真浏览器可用则出真渲染快照页
-        const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, effectiveUa);
+        const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, effectiveUa, budgetLeftMs());
         if (headlessPage) {
           res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
           return res.status(200).type('text/html; charset=utf-8').send(headlessPage);
@@ -2098,17 +2110,21 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         // 200 但实际返回的是验证码/人机盾页面：先尝试 Tier 3 极速交互阅读模式，确保用户仍能打开看内容！
         if (looksLikeChallengePage(html) && html.length < 70000 && method === 'GET' && !isLikelySubresource) {
           recordBrowserOutcome(parsedTarget.hostname, effectiveUa, 'live', { ok: false, failureKind: 'blocked' });
-          const readerHtml = await tryBuildInteractiveReaderHtml(
-            target,
-            deps.proxyPath,
-            proxyToken,
-            effectiveUa,
-            '目标网站触发了人机验证，已自动切换为极速纯净阅读模式',
-          );
+          const readerHtml =
+            budgetLeftMs() > 4_000
+              ? await tryBuildInteractiveReaderHtml(
+                  target,
+                  deps.proxyPath,
+                  proxyToken,
+                  effectiveUa,
+                  '目标网站触发了人机验证，已自动切换为极速纯净阅读模式',
+                  budgetLeftMs(),
+                )
+              : null;
           if (readerHtml) {
             return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
           }
-          const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, effectiveUa);
+          const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, effectiveUa, budgetLeftMs());
           if (headlessPage) {
             return res.status(200).type('text/html; charset=utf-8').send(headlessPage);
           }
@@ -2191,20 +2207,21 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
         );
         return res.status(502).send('');
       }
-      // 网络/超时异常时也尝试极速阅读兜底
-      if (method === 'GET') {
+      // 网络/超时异常时也尝试极速阅读兜底（总预算不足 4 秒时直接出错误页，不再叠加等待）
+      if (method === 'GET' && budgetLeftMs() > 4_000) {
         const readerHtml = await tryBuildInteractiveReaderHtml(
           target,
           deps.proxyPath,
           proxyToken,
           uaMode,
           '直连较慢，已自动启用极速纯净阅读模式',
+          budgetLeftMs(),
         );
         if (readerHtml) {
           res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
           return res.status(200).type('text/html; charset=utf-8').send(readerHtml);
         }
-        const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, uaMode);
+        const headlessPage = await tryHeadlessSnapshotPage(target, deps.proxyPath, proxyToken, uaMode, budgetLeftMs());
         if (headlessPage) {
           res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups allow-presentation');
           return res.status(200).type('text/html; charset=utf-8').send(headlessPage);

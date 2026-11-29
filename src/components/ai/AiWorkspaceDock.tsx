@@ -519,6 +519,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   const summarizeRef = useRef<() => Promise<void>>(async () => {});
   const loadTimeoutRef = useRef(0);
+  // 加载超时自动切阅读模式的防重复标记（同一地址+重载轮次只自动切一次）
+  const autoReaderSwitchRef = useRef<Set<string>>(new Set());
   const autoReadRef = useRef('');
 
   // Flagship multi-tab, view mode, UA mode, zoom, bookmarks, and Homework Submitter state
@@ -881,15 +883,25 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     setShowBlankHint(false);
     window.clearTimeout(blankHintTimerRef.current);
     window.clearTimeout(loadTimeoutRef.current);
-    // 兜底：若页面超过 12 秒仍未触发 onLoad，自动提示切换「阅读模式」或「重新加载」
+    // 兜底：若页面超过 12 秒仍未触发 onLoad，自动切换「阅读模式」先让用户看到正文
+    // （2026-11-29 定版：不再只弹提示等用户点）；同一地址只自动切一次，
+    // 阅读模式仍加载不出来时再显示空白提示。
     if (browserUrl && !getYouTubeEmbedUrl(browserUrl) && !getBilibiliEmbedUrl(browserUrl) && getVideoSearchIntent(browserUrl) === null) {
       loadTimeoutRef.current = window.setTimeout(() => {
-        setShowBlankHint(true);
-        setIframeLoading(false);
+        const switchKey = `${browserUrl}|${iframeReloadKey}`;
+        if (activeBrowserTab?.viewMode !== 'reader' && !autoReaderSwitchRef.current.has(switchKey)) {
+          autoReaderSwitchRef.current.add(switchKey);
+          updateActiveTab({ viewMode: 'reader' });
+          setBrowserNotice(isZh ? '页面加载较慢，已自动切换到阅读模式' : 'Slow page — switched to reader mode');
+          setIframeLoading(false);
+        } else {
+          setShowBlankHint(true);
+          setIframeLoading(false);
+        }
       }, 12000);
     }
     return () => window.clearTimeout(loadTimeoutRef.current);
-  }, [browserUrl, iframeReloadKey, activeBrowserTab?.viewMode, activeBrowserTab?.uaMode]);
+  }, [browserUrl, iframeReloadKey, activeBrowserTab?.viewMode, activeBrowserTab?.uaMode, updateActiveTab, isZh]);
 
   const ytEmbedUrl = browserUrl ? getYouTubeEmbedUrl(browserUrl) : null;
   const ytEmbedUrlRef = useRef<string | null>(null);

@@ -69,6 +69,7 @@ import {
   appendUnconfirmedNoteIfNeeded,
   applyClaimCheck,
   buildEvidencePromptSection,
+  guardVpsReply,
   isDeepTaskForVerify,
   isVerifierEnabled,
   runModelSelfCheck,
@@ -1148,7 +1149,7 @@ async function runAgentTaskInner(
   // 强制再决策一次并把"先调工具"写进步骤摘要，避免模型只动嘴不执行
   let nudgedNoTool = 0;
   const ACTION_REQUEST_RE =
-    /((放|播放|来一首|听).{0,8}(歌|音乐))|(画.{0,10}(图|画))|(生成.{0,6}(图|图片))|(查一下|查查|搜一下|帮我查|查.{0,6}天气)|(记住|记下来)|(存.{0,4}(文件|下来)|建.{0,4}文件)|(分.{0,4}步|先.{1,20}再.{1,20}(最后|然后))|((运行|执行).{0,12}(命令|date|uname|ls|cat))|((云端电脑|容器|终端).{0,12}(运行|执行|跑|命令))/;
+    /((放|播放|来一首|听).{0,8}(歌|音乐))|(画.{0,10}(图|画))|(生成.{0,6}(图|图片))|(查一下|查查|搜一下|帮我查|查.{0,6}天气)|(记住|记下来)|(存.{0,4}(文件|下来)|建.{0,4}文件)|(分.{0,4}步|先.{1,20}再.{1,20}(最后|然后))|((运行|执行).{0,12}(命令|date|uname|ls|cat))|((云端电脑|容器|终端).{0,12}(运行|执行|跑|命令))|((真浏览器|云端浏览器|云端真浏览器|你的浏览器).{0,20}(打开|访问|查|看|转))|((打开|访问).{0,24}(把|并把).{0,20}(原样|发给我|告诉我))|((云端电脑|容器).{0,12}(打开|访问).{0,12}(网页|页面|网站))/;
   const startStepNo = steps.length + 1;
 
   // 首字节事件：首轮决策可能耗时十几秒，先发一个 started 事件让流式通道立刻有数据，
@@ -1182,7 +1183,7 @@ async function runAgentTaskInner(
         stepSummaries: [
           ...steps.map(buildStepSummary),
           ...(nudgedNoTool > 0
-            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行，请先调用对应工具（放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command），拿到真实结果后再回答，绝不能没执行就声称已完成。']
+            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行，请先调用对应工具（放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command、用云端真浏览器打开网页用 vps_browser_act），拿到真实结果后再回答，绝不能没执行就声称已完成，更不能编造 IP、时间戳、页面标题等数值。']
             : []),
         ],
         planSummary: plan
@@ -1597,10 +1598,25 @@ async function runAgentTaskInner(
     }
   }
 
-  const rawReply =
+  let rawReply =
     stoppedReason === 'confirm_required' && confirmRequest
       ? `这一步需要你确认后我才能继续：${confirmRequest.summary}。我先停在这里，你确认了我就接着办。`
       : composeHonestClose({ steps, reason: stoppedReason, plan, modelText: finalText });
+  // 云端工具内容级守卫（2026-11-29 假 IP/假日期事件）：回复里的 IP/epoch 令牌必须能在
+  // vps_* 步骤真实输出中找到；对不上或工具全失败却声称成功 → 整段换诚实收尾，错数字不留。
+  if (stoppedReason !== 'confirm_required') {
+    const guarded = guardVpsReply(rawReply, steps);
+    if (guarded.replaced) {
+      rawReply = guarded.reply;
+      const gap = guarded.evidence || '云端工具回复内容核对未通过';
+      verification = {
+        ...verification,
+        verified: false,
+        checks: [...verification.checks, { step: 0, tool: '(vps-content)', pass: false, evidence: gap }],
+        gaps: [...verification.gaps, gap],
+      };
+    }
+  }
   // 里程碑④：声称核对（没调工具就声称存好了/发了也算假完成）+ 无证据宣称降级为"未确认"
   if (stoppedReason !== 'confirm_required') {
     verification = applyClaimCheck(verification, rawReply);
