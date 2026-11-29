@@ -416,6 +416,8 @@ export default function App() {
       setIsMobileKeyboardOpen(kbOpen);
       const h = kbOpen && vv ? vv.height : Math.max(vv ? vv.height : 0, window.innerHeight);
       document.documentElement.style.setProperty('--one-vvh', `${Math.round(h)}px`);
+      document.documentElement.style.setProperty('--one-vv-top', `${Math.round(vv ? vv.offsetTop : 0)}px`);
+      document.documentElement.style.setProperty('--one-vv-left', `${Math.round(vv ? vv.offsetLeft : 0)}px`);
       updateSafeAreaFallback();
     };
     updateViewport();
@@ -436,6 +438,12 @@ export default function App() {
   const isViewportWorkspace = ['chat', 'aihub'].includes(currentTab);
   const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
+
+  // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
+  useEffect(() => {
+    document.documentElement.classList.toggle('one-viewport-locked', isViewportWorkspace);
+    return () => { document.documentElement.classList.remove('one-viewport-locked'); };
+  }, [isViewportWorkspace]);
 
   // 夫妻定制款互相感知：固定账号（00001/00002）定时上报当前活动，对方的 AI 可查询。
   useEffect(() => {
@@ -1045,7 +1053,7 @@ export default function App() {
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
-        className={`relative w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'}`}
+        className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
       >
         <WorkspaceErrorBoundary resetKey={currentTab} lang={lang}>
         <Suspense fallback={<WorkspaceFallback />}>
@@ -1108,7 +1116,7 @@ export default function App() {
           drawerMode={currentTab !== 'chat' && agentSnap.commDrawerOpen}
           workspaceClassName={
             currentTab !== 'chat' && agentSnap.commDrawerOpen
-              ? 'fixed inset-y-0 right-0 z-[78] w-full max-w-[420px] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
+              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
               : 'h-full w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
           quickAction={messengerQuickAction}
