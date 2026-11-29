@@ -966,7 +966,7 @@ async function generateStructuredJson<T>(opts: {
   });
   if (sawQuotaError) {
     throw new LanguageCoachQuotaError(
-      '当前 Gemini 免费配额已达上限（429），请稍候 1 分钟再试，或在 Settings > Secrets 中切换已启用计费的 API Key。'
+      'ONE AI 语言教练当前额度已达上限，请稍候 1 分钟再试。'
     );
   }
   throw new Error('语言教练响应繁忙，请再试一次。');
