@@ -761,6 +761,28 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
   animation: apple-page-in-prev 185ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* 阅读器仿真翻页（Apple Books 式进度驱动卷页）：静止时页面保持活 DOM，
+   翻页时才渲染卷页层；折痕跟手、页背透印、过中线判定都在组件里驱动 */
+.reader-curl-scene {
+  perspective: 1700px;
+  perspective-origin: 50% 42%;
+}
+
+.reader-curl-leaf {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.reader-curl-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+
+.reader-curl-back {
+  transform: rotateY(180deg);
+}
+
 /* 小浏览器搜索结果逐条出现 */
 @keyframes eo-result-in {
   0% {
