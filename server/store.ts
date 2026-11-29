@@ -4384,6 +4384,8 @@ class DataStore {
   }
 
   deleteMessageForUser(userId: string, conversationId: string, messageId: string) {
+    const conv = this.conversations.find(c => c.id === conversationId);
+    if (!conv || !this.canAccessConversation(userId, conv)) throw new Error('Forbidden');
     const msg = this.messages.find(m => m.id === messageId && m.conversationId === conversationId);
     if (!msg) throw new Error('Message not found');
     msg.deletedFor = Array.from(new Set([...(msg.deletedFor||[]), userId]));
