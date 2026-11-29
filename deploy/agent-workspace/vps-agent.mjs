@@ -1,19 +1,26 @@
 #!/usr/bin/env node
 /**
- * ONE VPS Agent · 网站服务端 ↔ VPS 容器对接服务（Boss 2026-11-29 02:09 授权）
+ * ONE VPS Agent v5 · 网站服务端 ↔ VPS 容器对接服务（真浏览器暖机版）
  *
- * 跑在装有 Docker 的 VPS 上（犹他 Cloudzy），给网站服务端提供远程容器能力：
- * - POST /exec             在一次性加固容器里执行白名单命令（参数与网站侧
- *                          containerRunner.buildDockerRunArgs 对齐：只读根、
- *                          cap-drop ALL、seccomp、非 root、资源封顶、无网络、
- *                          每用户命名卷 one-ws-<用户编号>）
- * - POST /browser/screenshot  真浏览器截图（镜像内 Playwright + Chromium）
- * - POST /browser/snapshot    真渲染后返回页面 HTML（网站侧再提取快照）
- * - POST /browser/act         真浏览器自主操作（点击/填写/按键/提取文本/下载，
- *                             每用户独立持久 profile 存在各自工作区卷里）
- * - POST /netdiag             容器内网络诊断（DNS/TLS/连通性/出口 IP，固定脚本）
- * - GET  /health           健康检查（Docker / 镜像是否就绪）
- * - GET  /                 无鉴权存活探针（只回一句固定文字，不泄任何信息）
+ * 相对 v4 的改动（2026-11-29 真浏览器审查后）：
+ * - 真浏览器 /browser/act 改**常驻暖机**：每用户一个常驻容器 + 常驻 Chromium
+ *   （单槽：换用户自动停旧容器保内存；空闲 10 分钟自动停）。
+ *   冷启动（建容器+Chromium 启动）只付第一次，后续操作只剩开页+动作。
+ *   暖机起不来时自动回退 v4 的一次性容器路径，不假装成功。
+ * - 纯读文本的动作（无 screenshot/download）自动屏蔽图片/媒体/字体加载，
+ *   更快、更省内存。
+ * - 浏览器并发改短排队（等 20 秒）不再立刻 429。
+ * - 超时错误带 errorKind:'timeout'，与断线/忙碌分开，网站侧据此如实话术。
+ * - /health 带 warmBrowser 状态（暖机是否在跑、空闲多久）。
+ *
+ * 其余接口与 v4 一致：
+ * - POST /exec             一次性加固容器执行白名单命令
+ * - POST /browser/screenshot  真浏览器截图（一次性容器）
+ * - POST /browser/snapshot    真渲染后返回页面 HTML（一次性容器）
+ * - POST /browser/act         真浏览器自主操作（暖机优先，回退一次性）
+ * - POST /netdiag             容器内网络诊断（固定脚本）
+ * - GET  /health              健康检查（签名）
+ * - GET  /                    无鉴权存活探针（只回一句固定文字）
  *
  * 鉴权：HMAC-SHA256 签名。请求头 X-One-Timestamp（unix 秒）+
  * X-One-Signature = HMAC(secret, `${timestamp}.${原始请求体}`) 的 hex。
@@ -21,7 +28,7 @@
  * 绝不进代码仓库、绝不写日志；密钥本身不经过网络传输。
  *
  * 零 npm 依赖（node:http / child_process / crypto / fs），宿主机装个
- * nodejs 就能跑。并发：exec ≤2、browser ≤1（VPS 只有 1GB 内存，防拖垮）。
+ * nodejs 就能跑。并发：exec ≤2、browser 串行（暖机单槽 + 排队）。
  * 内存封顶按 1GB 小机钳制：exec ≤768MB、browser 768MB。
  *
  * 环境变量：
@@ -30,6 +37,7 @@
  * - ONE_VPS_AGENT_REPO（仓库在 VPS 上的路径，默认 /root/DI-，用于找 seccomp.json）
  * - ONE_VPS_AGENT_IMAGE（默认 one-agent-workspace:latest）
  * - ONE_VPS_AGENT_DOCKER_BIN（默认 docker）
+ * - ONE_VPS_WARM_IDLE_MS（暖机空闲自动停，默认 600000=10 分钟）
  */
 
 import http from 'node:http';
@@ -44,7 +52,8 @@ const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
 const REPO = String(process.env.ONE_VPS_AGENT_REPO || '/root/DI-').trim() || '/root/DI-';
 const IMAGE = String(process.env.ONE_VPS_AGENT_IMAGE || 'one-agent-workspace:latest').trim() || 'one-agent-workspace:latest';
 const DOCKER_BIN = String(process.env.ONE_VPS_AGENT_DOCKER_BIN || 'docker').trim() || 'docker';
-const AGENT_VERSION = '4';
+const WARM_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_IDLE_MS || 600_000) || 600_000);
+const AGENT_VERSION = '5';
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -57,17 +66,20 @@ const MAX_OUTPUT_BYTES = 256 * 1024;
 const TRUNCATION_NOTE = '\n[ONE AI 提示：输出过长，已截断]';
 const MAX_HTML_BYTES = 5_000_000;
 const MAX_EXEC_CONCURRENT = 2;
-const MAX_BROWSER_CONCURRENT = 1;
+const BROWSER_QUEUE_WAIT_MS = 20_000;
 const EXEC_MEMORY_CAP_MB = 768; // VPS 只有 1GB，钳制防 OOM
 const BROWSER_MEMORY_MB = 768;
 const ALLOWED_EXEC_BINS = new Set(['node', 'npm', 'npx', 'git', 'python3']);
 const SIGNATURE_SKEW_SECONDS = 300;
 
 let runningExec = 0;
-let runningBrowser = 0;
 
 function log(...args) {
   console.log(new Date().toISOString(), ...args);
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
 }
 
 /** 与网站侧 workspaceService.sanitizeUserId 同一规则（卷名必须一致） */
@@ -221,7 +233,63 @@ function runDocker(dockerArgs, timeoutMs, containerName) {
   });
 }
 
-/* ---------------- 真浏览器一次性脚本（镜像内 Playwright） ---------------- */
+/** docker exec 专用：超时只杀 exec 客户端，绝不 rm 暖机容器 */
+function runDockerExec(containerName, argv, timeoutMs) {
+  return new Promise((resolve) => {
+    let stdoutBuf = Buffer.alloc(0);
+    let stderrBuf = Buffer.alloc(0);
+    let timedOut = false;
+    let settled = false;
+    const child = spawn(DOCKER_BIN, ['exec', containerName, ...argv], { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    const finish = (exitCode, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        exitCode,
+        signal,
+        stdout: stdoutBuf.toString('utf8'),
+        stderr: stderrBuf.toString('utf8'),
+        timedOut,
+      });
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on('data', (chunk) => { if (stdoutBuf.length < MAX_OUTPUT_BYTES) stdoutBuf = Buffer.concat([stdoutBuf, chunk]); });
+    child.stderr?.on('data', (chunk) => { if (stderrBuf.length < MAX_OUTPUT_BYTES) stderrBuf = Buffer.concat([stderrBuf, chunk]); });
+    child.on('error', (err) => {
+      stderrBuf = Buffer.concat([stderrBuf, Buffer.from(`docker exec 失败：${err.message}`, 'utf8')]);
+      finish(null, null);
+    });
+    child.on('close', (code, signal) => finish(code, signal));
+  });
+}
+
+/* ---------------- 浏览器串行槽（短排队，不再立刻 429） ---------------- */
+
+let browserChain = Promise.resolve();
+
+async function withBrowserSlot(fn) {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const prev = browserChain;
+  browserChain = prev.then(() => gate);
+  const gotSlot = await Promise.race([prev.then(() => true), sleep(BROWSER_QUEUE_WAIT_MS).then(() => false)]);
+  if (!gotSlot) {
+    release();
+    return { busy: true };
+  }
+  try {
+    return { value: await fn() };
+  } finally {
+    release();
+  }
+}
+
+/* ---------------- 真浏览器一次性脚本（镜像内 Playwright，v4 原样保留作回退） ---------------- */
 
 const BROWSER_SCRIPT = `
 import { createRequire } from 'node:module';
@@ -288,8 +356,6 @@ async function runBrowserShot(url, mode, timeoutMs) {
       '--security-opt', 'no-new-privileges:true',
       '--user', '10001:10001',
       '--memory', `${BROWSER_MEMORY_MB}m`,
-      // swap 上限放宽到 2 倍内存：宿主机有 swap 时 Chromium 峰值可借 swap 不被 OOM 杀；
-      // 宿主机无 swap 时此参数无实际效果，不影响现有行为
       '--memory-swap', `${BROWSER_MEMORY_MB * 2}m`,
       '--cpus', '1',
       '--pids-limit', '256',
@@ -308,9 +374,11 @@ async function runBrowserShot(url, mode, timeoutMs) {
     const outcome = await runDocker(dockerArgs, timeoutMs + 20_000, containerName);
     if (outcome.exitCode !== 0) {
       const detail = (outcome.stderr || outcome.stdout || '').slice(0, 800);
-      const error = `真浏览器执行失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`;
+      const error = outcome.timedOut
+        ? `真浏览器执行超时（>${Math.round((timeoutMs + 20_000) / 1000)} 秒，冷启动或页面太慢）`
+        : `真浏览器执行失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`;
       recordBrowserAct(false, error);
-      return { ok: false, error };
+      return { ok: false, ...(outcome.timedOut ? { errorKind: 'timeout' } : {}), error };
     }
     let meta = {};
     try { meta = JSON.parse(fs.readFileSync(path.join(shotDir, 'meta.json'), 'utf8')); } catch { /* meta 可缺 */ }
@@ -426,13 +494,19 @@ async function runNetDiag(host, url, timeoutMs) {
       try { return { ok: true, diag: JSON.parse(fs.readFileSync(diagPath, 'utf8')) }; } catch { /* 落到下面 */ }
     }
     const detail = (outcome.stderr || outcome.stdout || '').slice(0, 300);
-    return { ok: false, error: `网络诊断执行失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}` };
+    return {
+      ok: false,
+      ...(outcome.timedOut ? { errorKind: 'timeout' } : {}),
+      error: outcome.timedOut
+        ? `网络诊断超时（>${Math.round((timeoutMs + 15_000) / 1000)} 秒）`
+        : `网络诊断执行失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`,
+    };
   } finally {
     try { fs.rmSync(shotDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
 
-/* ---------------- 真浏览器自主操作（每用户独立持久 profile） ---------------- */
+/* ---------------- 真浏览器自主操作（v4 一次性路径，保留作回退） ---------------- */
 
 const ACT_SCRIPT = `
 import { createRequire } from 'node:module';
@@ -447,7 +521,6 @@ const timeoutMs = Number(process.env.ONE_ACT_TIMEOUT_MS || 35000);
 const profileDir = '/workspace/.browser-profile';
 fs.mkdirSync(profileDir, { recursive: true });
 fs.mkdirSync('/workspace/downloads', { recursive: true });
-// 清理上次容器被强杀/OOM 残留的 Chromium 锁文件，避免下一次 launchPersistentContext 永久卡死或崩溃
 for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'Lock']) {
   try { fs.rmSync(path.join(profileDir, lockName), { force: true }); } catch {}
 }
@@ -536,7 +609,7 @@ function validateActions(actions) {
   return null;
 }
 
-async function runBrowserAct(userId, url, actions, timeoutMs) {
+async function runBrowserActOneShot(userId, url, actions, timeoutMs) {
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-act-'));
   const containerName = `one-vps-act-${randomUUID().slice(0, 8)}`;
   try {
@@ -550,8 +623,6 @@ async function runBrowserAct(userId, url, actions, timeoutMs) {
       '--security-opt', 'no-new-privileges:true',
       '--user', '10001:10001',
       '--memory', `${BROWSER_MEMORY_MB}m`,
-      // swap 上限放宽到 2 倍内存：宿主机有 swap 时 Chromium 峰值可借 swap 不被 OOM 杀；
-      // 宿主机无 swap 时此参数无实际效果，不影响现有行为
       '--memory-swap', `${BROWSER_MEMORY_MB * 2}m`,
       '--cpus', '1',
       '--pids-limit', '256',
@@ -571,9 +642,11 @@ async function runBrowserAct(userId, url, actions, timeoutMs) {
     const resultPath = path.join(shotDir, 'result.json');
     if (!fs.existsSync(resultPath)) {
       const detail = (outcome.stderr || outcome.stdout || '').slice(0, 800);
-      const error = `真浏览器操作失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`;
+      const error = outcome.timedOut
+        ? `真浏览器操作超时（>${Math.round((timeoutMs + 10_000) / 1000)} 秒，冷启动或页面太慢）`
+        : `真浏览器操作失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`;
       recordBrowserAct(false, error);
-      return { ok: false, error };
+      return { ok: false, ...(outcome.timedOut ? { errorKind: 'timeout' } : {}), error };
     }
     let parsed;
     try { parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8')); } catch { recordBrowserAct(false, '真浏览器操作结果解析失败。'); return { ok: false, error: '真浏览器操作结果解析失败。' }; }
@@ -588,6 +661,331 @@ async function runBrowserAct(userId, url, actions, timeoutMs) {
     return out;
   } finally {
     try { fs.rmSync(shotDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+/* ---------------- 暖机真浏览器（v5 新增：常驻容器 + 常驻 Chromium） ---------------- */
+
+const WARM_SERVER_SCRIPT = `
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); }
+catch { ({ chromium } = require('/usr/local/lib/node_modules/playwright')); }
+const PROFILE_DIR = '/workspace/.browser-profile';
+const LAUNCH_ARGS = [
+  '--no-sandbox',
+  '--disable-dev-shm-usage',
+  '--disable-gpu',
+  '--disable-software-rasterizer',
+  '--disable-extensions',
+  '--disable-background-networking',
+  '--disable-default-apps',
+  '--disable-sync',
+  '--metrics-recording-only',
+  '--mute-audio',
+  '--no-first-run',
+  '--renderer-process-limit=2',
+  '--disable-blink-features=AutomationControlled',
+];
+let ctx = null;
+let chain = Promise.resolve();
+let lastActAt = null;
+
+async function ensureContext() {
+  if (ctx) return ctx;
+  fs.mkdirSync(PROFILE_DIR, { recursive: true });
+  fs.mkdirSync('/workspace/downloads', { recursive: true });
+  for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'Lock']) {
+    try { fs.rmSync(path.join(PROFILE_DIR, lockName), { force: true }); } catch {}
+  }
+  ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
+    args: LAUNCH_ARGS,
+    viewport: { width: 1280, height: 900 },
+    acceptDownloads: true,
+  });
+  ctx.on('close', () => { ctx = null; });
+  return ctx;
+}
+
+async function runAct(spec) {
+  const timeoutMs = Number(spec.timeoutMs || 60000);
+  const context = await ensureContext();
+  const page = await context.newPage();
+  const results = [];
+  let imageBase64;
+  try {
+    const actionTimeout = Math.min(timeoutMs, 15000);
+    const navTimeout = Math.min(timeoutMs, 25000);
+    page.setDefaultTimeout(actionTimeout);
+    // 纯读文本（无截图/下载）时屏蔽图片/媒体/字体：更快、更省内存
+    const textOnly = !spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download');
+    if (textOnly) {
+      await page.route('**/*', (route) => {
+        const t = route.request().resourceType();
+        if (t === 'image' || t === 'media' || t === 'font') return route.abort();
+        return route.continue();
+      });
+    }
+    try {
+      await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
+    } catch (navErr) {
+      const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
+      if (!hasBody) throw navErr;
+    }
+    await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
+    for (const a of spec.actions) {
+      const t0 = Date.now();
+      try {
+        if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'fill') { await page.fill(a.selector, a.value, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'type') { await page.type(a.selector, a.text, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'waitFor') { await page.waitForSelector(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'waitMs') { await page.waitForTimeout(Math.min(Number(a.ms) || 1000, 10000)); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'extractText') {
+          const text = a.selector
+            ? await page.textContent(a.selector, { timeout: actionTimeout })
+            : await page.evaluate(() => (document.body ? document.body.innerText : ''));
+          results.push({ type: a.type, ok: true, ms: Date.now() - t0, text: String(text || '').trim().slice(0, 8000) });
+        }
+        else if (a.type === 'screenshot') {
+          const buf = await page.screenshot({ timeout: 12000 });
+          if (buf.length <= 4 * 1024 * 1024) imageBase64 = buf.toString('base64');
+          results.push({ type: a.type, ok: true, ms: Date.now() - t0, screenshot: true, ...(imageBase64 ? {} : { screenshotNote: '截图过大，未回传。' }) });
+        }
+        else if (a.type === 'download') {
+          const [dl] = await Promise.all([page.waitForEvent('download', { timeout: actionTimeout }), page.click(a.selector, { timeout: actionTimeout })]);
+          const name = path.basename(dl.suggestedFilename() || 'download.bin').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'download.bin';
+          const dest = '/workspace/downloads/' + name;
+          await dl.saveAs(dest);
+          const size = fs.statSync(dest).size;
+          results.push({ type: a.type, ok: true, ms: Date.now() - t0, file: 'downloads/' + name, size });
+        }
+        else { results.push({ type: a.type, ok: false, error: '未知动作类型' }); }
+      } catch (e) {
+        results.push({ type: a.type, ok: false, ms: Date.now() - t0, error: String(e && e.message || e).slice(0, 300) });
+      }
+    }
+    lastActAt = new Date().toISOString();
+    return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, ...(imageBase64 ? { imageBase64 } : {}) };
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+const server = http.createServer((req, res) => {
+  const send = (status, obj) => {
+    const body = JSON.stringify(obj);
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
+    res.end(body);
+  };
+  if (req.method === 'GET' && req.url === '/health') {
+    send(200, { ok: true, browserLaunched: Boolean(ctx), lastActAt });
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/shutdown') {
+    send(200, { ok: true });
+    setTimeout(async () => {
+      try { if (ctx) await ctx.close(); } catch {}
+      process.exit(0);
+    }, 100);
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/act') {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 1024 * 1024) req.destroy(); else chunks.push(c); });
+    req.on('end', () => {
+      let spec;
+      try { spec = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { send(400, { ok: false, error: 'bad json' }); return; }
+      const run = chain.then(() => runAct(spec));
+      chain = run.catch(() => {});
+      run.then((out) => send(200, { ok: true, ...out })).catch((e) => send(500, { ok: false, error: String(e && e.message || e).slice(0, 500) }));
+    });
+    return;
+  }
+  send(404, { ok: false, error: 'not found' });
+});
+server.listen(9222, '127.0.0.1', () => console.log('warm browser server up'));
+`;
+
+const WARM_CLIENT_SCRIPT = `
+import fs from 'node:fs';
+const spec = JSON.parse(fs.readFileSync('/one-shot/actions.json', 'utf8'));
+const timeoutMs = Number(spec.timeoutMs || 60000);
+try {
+  const r = await fetch('http://127.0.0.1:9222/act', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(spec),
+    signal: AbortSignal.timeout(timeoutMs + 10000),
+  });
+  const json = await r.json().catch(() => ({}));
+  fs.writeFileSync('/one-shot/result.json', JSON.stringify(json), 'utf8');
+  if (!r.ok || !json.ok) process.exitCode = 1;
+} catch (e) {
+  fs.writeFileSync('/one-shot/result.json', JSON.stringify({ ok: false, error: String(e && e.message || e).slice(0, 500) }), 'utf8');
+  process.exitCode = 1;
+}
+`;
+
+let warmSlot = null; // { userId, containerName, dir, lastUsed }
+
+function warmContainerName(userId) {
+  return `one-ws-browser-${sanitizeUserId(userId)}`;
+}
+
+function warmHealthy(containerName) {
+  const r = spawnSync(DOCKER_BIN, ['exec', containerName, 'curl', '-s', '-m', '3', 'http://127.0.0.1:9222/health'], {
+    encoding: 'utf8',
+    timeout: 8_000,
+  });
+  return !r.error && r.status === 0 && String(r.stdout || '').includes('"ok":true');
+}
+
+async function stopWarm() {
+  if (!warmSlot) return;
+  const slot = warmSlot;
+  warmSlot = null;
+  try {
+    spawnSync(DOCKER_BIN, ['exec', slot.containerName, 'curl', '-s', '-m', '3', '-X', 'POST', 'http://127.0.0.1:9222/shutdown'], { timeout: 6_000 });
+  } catch { /* ignore */ }
+  try { spawnSync(DOCKER_BIN, ['stop', '-t', '5', slot.containerName], { timeout: 15_000 }); } catch { /* ignore */ }
+  try { spawnSync(DOCKER_BIN, ['rm', '-f', slot.containerName], { timeout: 10_000 }); } catch { /* ignore */ }
+  try { fs.rmSync(slot.dir, { recursive: true, force: true }); } catch { /* ignore */ }
+  log('warm browser stopped', slot.containerName);
+}
+
+async function ensureWarm(userId) {
+  const containerName = warmContainerName(userId);
+  if (warmSlot && warmSlot.userId === userId && warmSlot.containerName === containerName) {
+    if (warmHealthy(containerName)) {
+      warmSlot.lastUsed = Date.now();
+      return warmSlot;
+    }
+    await stopWarm();
+  } else if (warmSlot) {
+    // 单槽：换用户先停旧暖机，保 1GB 内存
+    await stopWarm();
+  }
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-warm-'));
+  const ioDir = path.join(dir, 'io');
+  fs.mkdirSync(ioDir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'server.mjs'), WARM_SERVER_SCRIPT, 'utf8');
+  fs.writeFileSync(path.join(dir, 'client.mjs'), WARM_CLIENT_SCRIPT, 'utf8');
+
+  spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
+  const runArgs = [
+    'run', '-d',
+    '--name', containerName,
+    '--read-only',
+    '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
+    '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges:true',
+    '--user', '10001:10001',
+    '--memory', `${BROWSER_MEMORY_MB}m`,
+    '--memory-swap', `${BROWSER_MEMORY_MB * 2}m`,
+    '--cpus', '1',
+    '--pids-limit', '256',
+    '--shm-size', '256m',
+    '--network', 'bridge',
+    '-v', `${dir}:/browser-server:ro`,
+    '-v', `${ioDir}:/one-shot`,
+    '-v', `${userVolumeName(userId)}:/workspace`,
+    '-w', '/workspace',
+    '-e', 'HOME=/workspace',
+    '-e', 'LANG=C.UTF-8',
+    '-e', 'PLAYWRIGHT_BROWSERS_PATH=/ms-playwright',
+  ];
+  const seccomp = seccompPath();
+  if (fs.existsSync(seccomp)) runArgs.push('--security-opt', `seccomp=${seccomp}`);
+  runArgs.push(IMAGE, 'sleep', 'infinity');
+
+  const run = spawnSync(DOCKER_BIN, runArgs, { encoding: 'utf8', timeout: 30_000 });
+  if (run.error || run.status !== 0) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    throw new Error(`暖机容器启动失败：${String(run.stderr || run.error?.message || '未知').slice(0, 300)}`);
+  }
+  const exec = spawnSync(DOCKER_BIN, ['exec', '-d', containerName, 'node', '/browser-server/server.mjs'], { encoding: 'utf8', timeout: 10_000 });
+  if (exec.error || exec.status !== 0) {
+    spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    throw new Error(`暖机浏览器服务启动失败：${String(exec.stderr || exec.error?.message || '未知').slice(0, 300)}`);
+  }
+  // 等服务健康（Node 启动很快；Chromium 在第一次 act 时才拉起）
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (warmHealthy(containerName)) break;
+    await sleep(1_000);
+  }
+  if (!warmHealthy(containerName)) {
+    spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    throw new Error('暖机浏览器服务 30 秒内未就绪。');
+  }
+  warmSlot = { userId, containerName, dir, lastUsed: Date.now() };
+  log('warm browser up', containerName);
+  return warmSlot;
+}
+
+// 空闲回收：暖机空闲超过 WARM_IDLE_MS 自动停，省内存
+setInterval(() => {
+  if (warmSlot && Date.now() - warmSlot.lastUsed > WARM_IDLE_MS) {
+    void stopWarm();
+  }
+}, 60_000).unref?.();
+
+async function runBrowserActWarm(userId, url, actions, timeoutMs) {
+  const slot = await ensureWarm(userId);
+  const ioDir = path.join(slot.dir, 'io');
+  const resultPath = path.join(ioDir, 'result.json');
+  try { fs.rmSync(resultPath, { force: true }); } catch { /* ignore */ }
+  fs.writeFileSync(path.join(ioDir, 'actions.json'), JSON.stringify({ url, actions, timeoutMs }), 'utf8');
+  const outcome = await runDockerExec(slot.containerName, ['node', '/browser-server/client.mjs'], timeoutMs + 15_000);
+  slot.lastUsed = Date.now();
+  if (!fs.existsSync(resultPath)) {
+    const detail = (outcome.stderr || outcome.stdout || '').slice(0, 800);
+    const error = outcome.timedOut
+      ? `真浏览器操作超时（>${Math.round((timeoutMs + 15_000) / 1000)} 秒）`
+      : `暖机真浏览器操作失败（退出码 ${outcome.exitCode ?? '未知'}）${detail ? `：${detail}` : ''}`;
+    recordBrowserAct(false, error);
+    return { ok: false, ...(outcome.timedOut ? { errorKind: 'timeout' } : {}), error };
+  }
+  let parsed;
+  try { parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8')); } catch {
+    recordBrowserAct(false, '暖机真浏览器操作结果解析失败。');
+    return { ok: false, error: '暖机真浏览器操作结果解析失败。' };
+  }
+  if (!parsed.ok) {
+    const error = `暖机真浏览器操作失败：${String(parsed.error || '未知').slice(0, 500)}`;
+    recordBrowserAct(false, error);
+    return { ok: false, error };
+  }
+  recordBrowserAct(true);
+  return {
+    ok: true,
+    title: parsed.title || '',
+    finalUrl: parsed.finalUrl || url,
+    results: Array.isArray(parsed.results) ? parsed.results : [],
+    ...(parsed.imageBase64 ? { imageBase64: parsed.imageBase64 } : {}),
+  };
+}
+
+async function runBrowserAct(userId, url, actions, timeoutMs) {
+  try {
+    return await runBrowserActWarm(userId, url, actions, timeoutMs);
+  } catch (warmErr) {
+    // 暖机起不来：如实回退一次性路径，不假装暖机成功
+    const msg = warmErr instanceof Error ? warmErr.message : String(warmErr);
+    log('warm browser unavailable, fallback to one-shot:', msg.slice(0, 200));
+    const out = await runBrowserActOneShot(userId, url, actions, timeoutMs);
+    if (!out.ok) out.error = `${out.error}（暖机亦不可用：${msg.slice(0, 200)}）`;
+    return out;
   }
 }
 
@@ -639,7 +1037,15 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && urlPath === '/health') {
       const d = detectDocker();
-      sendJson(res, 200, { ok: true, agentVersion: AGENT_VERSION, docker: d.docker, image: d.image, dockerVersion: d.version, lastBrowserAct });
+      sendJson(res, 200, {
+        ok: true,
+        agentVersion: AGENT_VERSION,
+        docker: d.docker,
+        image: d.image,
+        dockerVersion: d.version,
+        lastBrowserAct,
+        warmBrowser: warmSlot ? { active: true, idleMs: Date.now() - warmSlot.lastUsed } : { active: false },
+      });
       done(200);
       return;
     }
@@ -691,19 +1097,15 @@ const server = http.createServer(async (req, res) => {
         done(503);
         return;
       }
-      if (runningBrowser >= MAX_BROWSER_CONCURRENT) {
-        sendJson(res, 429, { ok: false, error: '真浏览器正忙（并发已满），稍后再试。' }); done(429); return;
-      }
       const timeoutMs = clampInt(body.timeoutMs, 30_000, 5_000, 120_000);
       const mode = urlPath === '/browser/screenshot' ? 'screenshot' : 'snapshot';
-      runningBrowser += 1;
-      try {
-        const result = await runBrowserShot(targetUrl, mode, timeoutMs);
-        sendJson(res, result.ok ? 200 : 502, result);
-        done(result.ok ? 200 : 502);
-      } finally {
-        runningBrowser -= 1;
+      const slot = await withBrowserSlot(() => runBrowserShot(targetUrl, mode, timeoutMs));
+      if (slot.busy) {
+        sendJson(res, 429, { ok: false, error: '真浏览器正忙（排队超时），稍后再试。' }); done(429); return;
       }
+      const result = slot.value;
+      sendJson(res, result.ok ? 200 : 502, result);
+      done(result.ok ? 200 : 502);
       return;
     }
 
@@ -756,18 +1158,14 @@ const server = http.createServer(async (req, res) => {
         done(503);
         return;
       }
-      if (runningBrowser >= MAX_BROWSER_CONCURRENT) {
-        sendJson(res, 429, { ok: false, error: '真浏览器正忙（并发已满），稍后再试。' }); done(429); return;
+      const timeoutMs = clampInt(body.timeoutMs, 60_000, 10_000, 90_000);
+      const slot = await withBrowserSlot(() => runBrowserAct(userId, targetUrl, body.actions, timeoutMs));
+      if (slot.busy) {
+        sendJson(res, 429, { ok: false, error: '真浏览器正忙（排队超时），稍后再试。' }); done(429); return;
       }
-      const timeoutMs = clampInt(body.timeoutMs, 35_000, 10_000, 90_000);
-      runningBrowser += 1;
-      try {
-        const result = await runBrowserAct(userId, targetUrl, body.actions, timeoutMs);
-        sendJson(res, result.ok ? 200 : 502, result);
-        done(result.ok ? 200 : 502);
-      } finally {
-        runningBrowser -= 1;
-      }
+      const result = slot.value;
+      sendJson(res, result.ok ? 200 : 502, result);
+      done(result.ok ? 200 : 502);
       return;
     }
 
@@ -781,5 +1179,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  log(`ONE VPS Agent 已启动，端口 ${PORT}，镜像 ${IMAGE}${SECRET ? '' : '（警告：ONE_VPS_AGENT_SECRET 未设置，鉴权接口将返回 503）'}`);
+  log(`ONE VPS Agent v${AGENT_VERSION} 已启动，端口 ${PORT}，镜像 ${IMAGE}${SECRET ? '' : '（警告：ONE_VPS_AGENT_SECRET 未设置，鉴权接口将返回 503）'}`);
 });
