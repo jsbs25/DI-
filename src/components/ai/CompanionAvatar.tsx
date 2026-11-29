@@ -129,6 +129,22 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   // 嘴部连续形变层（用户定版 2026-11-28 17:06）：大张帧只露嘴部一小块
   // （椭圆羽化遮罩），每帧按口型参数连续缩放，不再整帧叠加淡入淡出。
   const mouthLayerRef = useRef<HTMLImageElement | null>(null);
+  // 降耗（2026-11-29 手机发烫深查）：AI 中心切走后本组件仍挂载（display:none），
+  // 此前三条 rAF 循环照常空转算口型/头部；与 LivePortraitCanvas 同口径——不在
+  // 视口或页面隐藏时跳过逐帧计算与 DOM 写入，恢复可见自动续跑，画面不变。
+  const rootRef = useRef<HTMLSpanElement | null>(null);
+  const avatarInViewRef = useRef(true);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => { avatarInViewRef.current = entries.some((e) => e.isIntersecting); },
+      { threshold: 0.01 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const avatarPaused = () => document.hidden || !avatarInViewRef.current;
   const [imgFailed, setImgFailed] = useState(false);
   const [face, setFace] = useState<FaceFrame>('neutral');
   const [actFrame, setActFrame] = useState(0);
@@ -169,7 +185,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     // 走路四步循环（左脚-并拢-右脚-并拢）像真人迈步；跳舞双帧
     const ms = behavior === 'walking' ? 220 : 380;
     const total = behavior === 'walking' ? 4 : 2;
-    const t = window.setInterval(() => setActFrame((f) => (f + 1) % total), ms);
+    const t = window.setInterval(() => { if (!avatarPaused()) setActFrame((f) => (f + 1) % total); }, ms);
     return () => window.clearInterval(t);
   }, [behaviorActive, behavior]);
 
@@ -312,6 +328,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       };
       const frame = (ts: number) => {
         if (!alive) return;
+        if (avatarPaused()) { lastTs = 0; raf = window.requestAnimationFrame(frame); return; }
         // 降耗（Boss 2026-11-29 手机发烫）：说话口型封顶 ~60fps，120Hz 屏不跑满；
         // dt 按真绘制帧间隔算，平滑时间语义不变，口型不降档
         if (lastTs && ts - lastTs < 15) {
@@ -450,6 +467,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     let lastDrawTs = 0;
     const frame = (ts: number) => {
       if (!alive) return;
+      if (avatarPaused()) { raf = window.requestAnimationFrame(frame); return; }
       // 降耗：头部小动作说话 ~60fps / 空闲 ~25fps（慢正弦摆动，时间基计算跳帧无感）
       const minInterval = speaking ? 15 : 40;
       if (lastDrawTs && ts - lastDrawTs < minInterval) {
@@ -510,6 +528,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     let lastOp = -1;
     const frame = (ts: number) => {
       if (!alive) return;
+      if (avatarPaused()) { lastTs = 0; raf = window.requestAnimationFrame(frame); return; }
       // 降耗：空闲微笑 ~20fps 足够（300ms 平滑时间常数，dt 按真绘制帧算）
       if (lastTs && ts - lastTs < 50) {
         raf = window.requestAnimationFrame(frame);
@@ -569,6 +588,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
 
   return (
     <span
+      ref={rootRef}
       className={`relative inline-flex shrink-0 items-center justify-center ${showCircularFrame ? 'overflow-hidden rounded-full' : ''}`}
       style={{
         width: size,

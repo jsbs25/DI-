@@ -1,17 +1,25 @@
-import {
+import type {
   Room,
-  RoomEvent,
-  Track,
   ConnectionState,
-  type RemoteParticipant,
-  type RemoteTrack,
-  type RemoteTrackPublication,
-  type Participant,
-  createLocalAudioTrack,
-  createLocalVideoTrack,
-  VideoPresets,
-  type LocalTrack,
+  RemoteParticipant,
+  RemoteTrack,
+  RemoteTrackPublication,
+  Participant,
+  LocalTrack,
 } from 'livekit-client';
+
+// 首屏降载（2026-11-29 前端性能深查）：livekit-client 约 540KB，此前经
+// GlobalMessenger→本文件静态导入被 Vite 预加载到每个访客的首屏；改为通话
+// 真正建立时才动态加载，首页不再下载通话库。类型仍静态引用（编译期擦除，
+// 不产生运行时 chunk）。Track.Source / ConnectionState 是字符串枚举，连接
+// 建立后的同步路径直接用字面量（与枚举值一致），不为读枚举提前加载整库。
+type LiveKitModule = typeof import('livekit-client');
+let liveKitModulePromise: Promise<LiveKitModule> | null = null;
+function loadLiveKit(): Promise<LiveKitModule> {
+  if (!liveKitModulePromise) liveKitModulePromise = import('livekit-client');
+  return liveKitModulePromise;
+}
+const LK_SOURCE = { Microphone: 'microphone', Camera: 'camera', ScreenShare: 'screen_share' } as const;
 
 export type CallMediaPhase = 'idle' | 'acquiring' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'failed' | 'blocked';
 export type CallVideoQuality = 'uhd2k' | 'hd1080' | 'hd720' | 'sd480';
@@ -730,10 +738,11 @@ function trackToMedia(t: any): MediaStreamTrack | null {
 }
 
 function mapLiveKitPresetResolution(quality: CallVideoQuality) {
-  if (quality === 'uhd2k') return VideoPresets.h1440.resolution;
-  if (quality === 'hd1080') return VideoPresets.h1080.resolution;
+  // 与 LiveKit VideoPresets 同值（h1440/h1080/h720），写字面量避免为读预设提前加载整库
+  if (quality === 'uhd2k') return { width: 2560, height: 1440 };
+  if (quality === 'hd1080') return { width: 1920, height: 1080 };
   if (quality === 'sd480') return { width: 854, height: 480, frameRate: 24 };
-  return VideoPresets.h720.resolution;
+  return { width: 1280, height: 720 };
 }
 
 export class LiveKitCallSession implements ICallMediaSession {
@@ -789,13 +798,13 @@ export class LiveKitCallSession implements ICallMediaSession {
       const subscribed = pub.isSubscribed !== false;
       const muted = !!pub.isMuted;
       const mt = trackToMedia(pub.track || pub);
-      if (src === Track.Source.Microphone || src === 'microphone') {
+      if (src === LK_SOURCE.Microphone) {
         audioEnabled = subscribed && !muted && !!(mt || pub.track);
         if (mt) audioTrack = mt;
-      } else if (src === Track.Source.Camera || src === 'camera') {
+      } else if (src === LK_SOURCE.Camera) {
         videoEnabled = subscribed && !muted && !!(mt || pub.track);
         if (mt) videoTrack = mt;
-      } else if (src === Track.Source.ScreenShare || src === 'screen_share' || src === 'screenShare') {
+      } else if (src === LK_SOURCE.ScreenShare || src === 'screenShare') {
         screenShareEnabled = subscribed && !muted && !!(mt || pub.track);
         if (mt) screenTrack = mt;
       }
@@ -858,8 +867,8 @@ export class LiveKitCallSession implements ICallMediaSession {
     let hasLocalAudio = false;
 
     try {
-      const camPub = room.localParticipant?.getTrackPublication?.(Track.Source.Camera);
-      const micPub = room.localParticipant?.getTrackPublication?.(Track.Source.Microphone);
+      const camPub = room.localParticipant?.getTrackPublication?.(LK_SOURCE.Camera as any);
+      const micPub = room.localParticipant?.getTrackPublication?.(LK_SOURCE.Microphone as any);
       hasLocalAudio = !!micPub?.track && !micPub?.isMuted;
 
       // 弱网时调大远端音频抖动缓冲，减少断续感；正常时恢复默认
@@ -966,7 +975,7 @@ export class LiveKitCallSession implements ICallMediaSession {
     this.emit({
       audioStats: {
         localLevel: hasLocalAudio ? 18 : 0,
-        iceState: room.state === ConnectionState.Connected ? 'connected' : 'connecting',
+        iceState: (room.state as string) === 'connected' ? 'connected' : 'connecting',
         bytesSent,
         bytesReceived,
         usingRelay: false,
@@ -1026,6 +1035,8 @@ export class LiveKitCallSession implements ICallMediaSession {
     };
     this.emit();
 
+    // 通话库按需加载（见文件头）：首次建连才下载 livekit-client，之后走缓存
+    const { Room, RoomEvent, ConnectionState, createLocalAudioTrack, createLocalVideoTrack, VideoPresets } = await loadLiveKit();
     const room = new Room({
       adaptiveStream: true,
       dynacast: true,
@@ -1200,7 +1211,7 @@ export class LiveKitCallSession implements ICallMediaSession {
   private async applyWeakNetworkVideoPolicy(room: Room, weak: boolean) {
     try {
       const lp: any = room.localParticipant;
-      const pub = lp.getTrackPublication ? lp.getTrackPublication(Track.Source.Camera) : null;
+      const pub = lp.getTrackPublication ? lp.getTrackPublication(LK_SOURCE.Camera) : null;
       const track: any = pub?.track;
       if (!track) return;
       if (weak && !this.autoPausedVideo && !track.isMuted) {
@@ -1224,7 +1235,7 @@ export class LiveKitCallSession implements ICallMediaSession {
       const pubs = Array.from(room.localParticipant.videoTrackPublications?.values?.() || []) as any[];
       for (const pub of pubs) {
         const mediaTrack: MediaStreamTrack | undefined = pub?.track?.mediaStreamTrack;
-        const isScreen = pub?.source === Track.Source.ScreenShare;
+        const isScreen = pub?.source === LK_SOURCE.ScreenShare;
         if (mediaTrack && typeof mediaTrack.applyConstraints === 'function' && !isScreen) {
           await mediaTrack.applyConstraints({
             width: { ideal: p.width },
@@ -1255,7 +1266,7 @@ export class LiveKitCallSession implements ICallMediaSession {
       await room.localParticipant.setMicrophoneEnabled(enabled);
       if (enabled) {
         // 重新申请成功：清掉权限错误，并校验降噪/回声消除是否真生效
-        const pub: any = room.localParticipant.getTrackPublication?.(Track.Source.Microphone);
+        const pub: any = room.localParticipant.getTrackPublication?.(LK_SOURCE.Microphone as any);
         const mt: MediaStreamTrack | undefined = pub?.track?.mediaStreamTrack;
         if (mt) {
           applyAudioTrackSpeechHint(mt);
@@ -1284,7 +1295,7 @@ export class LiveKitCallSession implements ICallMediaSession {
     const room = this.room; if (!room) return;
     try {
       const lp: any = room.localParticipant;
-      const pub = lp.getTrackPublication ? lp.getTrackPublication(Track.Source.Camera) : null;
+      const pub = lp.getTrackPublication ? lp.getTrackPublication(LK_SOURCE.Camera) : null;
       const track: any = pub?.track;
       if (track?.switchCamera) {
         const facing = track.getSettings?.().facingMode === 'environment' ? 'user' : 'environment';
@@ -1293,6 +1304,7 @@ export class LiveKitCallSession implements ICallMediaSession {
         const facing = track.getSettings?.().facingMode === 'environment' ? 'user' : 'environment';
         await track.restartTrack({ facingMode: facing });
       } else if (typeof lp.switchActiveDevice === 'function') {
+        const { Room } = await loadLiveKit();
         const devices = await Room.getLocalDevices('videoinput');
         if (devices && devices.length > 1) {
           const current = pub?.track?.mediaStreamTrack?.getSettings?.().deviceId;
