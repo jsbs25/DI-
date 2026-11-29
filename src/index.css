@@ -205,8 +205,8 @@
     --color-one-surface-soft: rgba(255, 255, 255, 0.28);
     --color-one-surface-elevated: rgba(255, 255, 255, 0.62);
     --color-one-text: #211d17;
-    --color-one-text-muted: #57503f;
-    --color-one-text-dim: #8a8172;
+    --color-one-text-muted: #453e30;
+    --color-one-text-dim: #6e6552;
     --color-one-accent: #b23a26;
     --color-one-accent-soft: rgba(178, 58, 38, 0.09);
     --color-one-gold: #7e8691;
@@ -269,8 +269,8 @@
     --i2-gray-950: #14110c;
     /* Color — text */
     --i2-text: #211d17;
-    --i2-text-secondary: #57503f;
-    --i2-text-tertiary: #8a8172;
+    --i2-text-secondary: #453e30;
+    --i2-text-tertiary: #6e6552;
     --i2-text-quaternary: #b8ae97;
     /* Color — brand (cinnabar, restrained) */
     --i2-brand: #2b2b2e;
@@ -311,10 +311,10 @@
     --i2-glass-highlight: rgba(255, 255, 255, 0.9);
     --i2-pink-glass-bg: rgba(255, 241, 246, 0.78);
     /* Blur */
-    --i2-blur-sm: 8px;
-    --i2-blur-md: 16px;
-    --i2-blur-lg: 24px;
-    --i2-blur-nav: 20px;
+    --i2-blur-sm: 6px;
+    --i2-blur-md: 12px;
+    --i2-blur-lg: 18px;
+    --i2-blur-nav: 16px;
     --i2-saturate: 180%;
     /* Typography — font stacks */
     --i2-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
@@ -640,8 +640,8 @@ html.dark.pink-theme {
   --color-one-surface-soft: rgba(255, 255, 255, 0.28);
   --color-one-surface-elevated: rgba(255, 255, 255, 0.62);
   --color-one-text: #211d17;
-  --color-one-text-muted: #57503f;
-  --color-one-text-dim: #8a8172;
+  --color-one-text-muted: #453e30;
+  --color-one-text-dim: #6e6552;
   --color-one-accent: #b23a26;
   --color-one-accent-soft: rgba(178, 58, 38, 0.09);
   --color-one-gold: #7e8691;
@@ -901,15 +901,15 @@ html.dark .eo-original-vars {
   /* ONE Clear Glass — 清透玻璃 + 镜面扫光层（115° 扫光 + 155° 斜射高光 + 整圈亮边，Boss 再升级定版） */
   .eo-glass {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.08) 32%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.22) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.16) 45%, rgba(255, 255, 255, 0.34)), var(--color-one-surface);
-    backdrop-filter: blur(20px) saturate(180%) brightness(1.06);
-    -webkit-backdrop-filter: blur(20px) saturate(180%) brightness(1.06);
+    backdrop-filter: blur(14px) saturate(180%) brightness(1.06);
+    -webkit-backdrop-filter: blur(14px) saturate(180%) brightness(1.06);
     border: 1px solid rgba(255, 255, 255, 0.75);
     box-shadow: 0 20px 44px rgba(90, 100, 118, 0.16), inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(255, 255, 255, 0.45), inset 1px 0 0 rgba(255, 255, 255, 0.55), inset -1px 0 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 1px 0 0 rgba(214, 226, 244, 0.65), inset -1px 0 0 rgba(244, 232, 238, 0.5);
   }
   .eo-glass-strong {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.1) 32%, rgba(255, 255, 255, 0.03) 55%, rgba(255, 255, 255, 0.26) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.22) 45%, rgba(255, 255, 255, 0.42)), var(--color-one-surface-elevated);
-    backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
-    -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
+    backdrop-filter: blur(18px) saturate(190%) brightness(1.08);
+    -webkit-backdrop-filter: blur(18px) saturate(190%) brightness(1.08);
     border: 1px solid rgba(255, 255, 255, 0.85);
     box-shadow: 0 20px 44px rgba(90, 100, 118, 0.18), inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(255, 255, 255, 0.45), inset 1px 0 0 rgba(255, 255, 255, 0.55), inset -1px 0 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 1px 0 0 rgba(214, 226, 244, 0.65), inset -1px 0 0 rgba(244, 232, 238, 0.5);
   }
@@ -947,24 +947,24 @@ html.dark .eo-original-vars {
 
   .one-surface {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.07) 32%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.2) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12) 45%, rgba(255, 255, 255, 0.26)), var(--color-one-surface);
-    backdrop-filter: blur(20px) saturate(180%) brightness(1.05);
-    -webkit-backdrop-filter: blur(20px) saturate(180%) brightness(1.05);
+    backdrop-filter: blur(14px) saturate(180%) brightness(1.05);
+    -webkit-backdrop-filter: blur(14px) saturate(180%) brightness(1.05);
     border: 1px solid rgba(255, 255, 255, 0.7);
     border-radius: var(--radius-one-md);
     box-shadow: 0 16px 38px rgba(90, 100, 118, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(255, 255, 255, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   }
   .one-surface-elevated {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.09) 32%, rgba(255, 255, 255, 0.03) 55%, rgba(255, 255, 255, 0.24) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.18) 45%, rgba(255, 255, 255, 0.36)), var(--color-one-surface-elevated);
-    backdrop-filter: blur(24px) saturate(190%) brightness(1.07);
-    -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.07);
+    backdrop-filter: blur(18px) saturate(190%) brightness(1.07);
+    -webkit-backdrop-filter: blur(18px) saturate(190%) brightness(1.07);
     border: 1px solid rgba(255, 255, 255, 0.82);
     border-radius: var(--radius-one-lg);
     box-shadow: 0 20px 44px rgba(90, 100, 118, 0.16), inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 1px 0 0 rgba(214, 226, 244, 0.65), inset -1px 0 0 rgba(244, 232, 238, 0.5);
   }
   .one-surface-subtle {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.05) 32%, rgba(255, 255, 255, 0.01) 55%, rgba(255, 255, 255, 0.16) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.2)), var(--color-one-surface-soft);
-    backdrop-filter: blur(16px) saturate(170%) brightness(1.04);
-    -webkit-backdrop-filter: blur(16px) saturate(170%) brightness(1.04);
+    backdrop-filter: blur(12px) saturate(170%) brightness(1.04);
+    -webkit-backdrop-filter: blur(12px) saturate(170%) brightness(1.04);
     border: 1px solid rgba(255, 255, 255, 0.6);
     border-radius: var(--radius-one-md);
     box-shadow: 0 12px 30px rgba(90, 100, 118, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
@@ -1196,8 +1196,8 @@ html.dark .eo-original-vars {
     --i2-surface-sunken: #f3ede0;
     --i2-surface-grouped: rgba(255, 255, 255, 0.38);
     --i2-text: #211d17;
-    --i2-text-secondary: #57503f;
-    --i2-text-tertiary: #8a8172;
+    --i2-text-secondary: #453e30;
+    --i2-text-tertiary: #6e6552;
     --i2-text-quaternary: #b8ae97;
     --i2-brand: #2b2b2e;
     --i2-brand-hover: #17171a;

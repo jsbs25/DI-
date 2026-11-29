@@ -135,7 +135,8 @@ export default function App() {
   const [lang, setLang] = useState<Language>('zh');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      const saved = localStorage.getItem('earth-one-theme');
+      // 定版：默认明亮底，深色只作手动切换。只认 v2 键（手动切换写入），旧键不再决定默认——一次性迁移回浅色。
+      const saved = localStorage.getItem('earth-one-theme-v2');
       if (saved === 'light' || saved === 'dark') return saved;
       return 'light';
     } catch { return 'light'; }
@@ -152,7 +153,7 @@ export default function App() {
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
-    try { localStorage.setItem('earth-one-theme', theme); } catch {}
+    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v2', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
 

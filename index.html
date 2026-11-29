@@ -17,8 +17,11 @@
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('earth-one-theme');
+          // 定版：默认明亮底，深色只作手动切换。v2 键一次性迁移：旧键（含旧版自动写入的 dark）不再决定默认，手动切过的 v2 值才尊重。
+          var saved = localStorage.getItem('earth-one-theme-v2');
           var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
+          localStorage.setItem('earth-one-theme-v2', theme);
+          localStorage.setItem('earth-one-theme', theme);
           var isDark = theme === 'dark';
           var root = document.documentElement;
           root.classList.toggle('dark', isDark);

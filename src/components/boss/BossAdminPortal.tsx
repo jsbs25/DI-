@@ -96,6 +96,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
         document.documentElement.style.colorScheme = next;
         try {
           localStorage.setItem('earth-one-theme', next);
+          localStorage.setItem('earth-one-theme-v2', next);
         } catch {}
         return next;
       });
