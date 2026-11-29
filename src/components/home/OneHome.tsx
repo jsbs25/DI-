@@ -20,6 +20,8 @@ import type {
   VideoItem,
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
+import { HomeAiEntry } from './HomeAiEntry.tsx';
+import { HomeActivityFeed } from './HomeActivityFeed.tsx';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
 // 改为二维干净界面五区：问候/欢迎 → 五大功能卡 → 最近活动 → 学习总结 → 底部导航。
@@ -178,6 +180,9 @@ export const OneHome: React.FC<Props> = ({
           </button>
         </section>
 
+        {/* ── ONE NEXT §5B：AI 入口区（提问/交任务直达 AI 中心） ── */}
+        <HomeAiEntry isZh={isZh} lang={lang} pinkTheme={pinkTheme} />
+
         {/* ── 五大功能卡 ── */}
         <section className="i2-fade-in grid grid-cols-2 gap-3" aria-label={isZh ? '核心功能' : 'Core features'}>
           {features.map((f, i) => {
@@ -292,6 +297,9 @@ export const OneHome: React.FC<Props> = ({
             </div>
           )}
         </section>
+
+        {/* ── ONE NEXT §5C：继续你的事（阅读进度/AI 对话/后台任务，真实数据） ── */}
+        <HomeActivityFeed isZh={isZh} pinkTheme={pinkTheme} onOpenBook={onOpenBook} onSelectTab={onSelectTab} />
       </div>
 
       <DailyStudyPlaque

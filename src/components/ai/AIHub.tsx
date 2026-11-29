@@ -1792,6 +1792,33 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const handleSendRef = useRef(handleSend);
   handleSendRef.current = handleSend;
 
+  // ONE NEXT §5B：主页 AI 入口直达——one-open-ai-chat 带 prompt（或 sessionStorage 待发）时自动发送
+  useEffect(() => {
+    const consumePending = () => {
+      try {
+        const pending = sessionStorage.getItem('one-pending-ai-prompt');
+        if (pending) {
+          sessionStorage.removeItem('one-pending-ai-prompt');
+          void handleSendRef.current(pending);
+        }
+      } catch {}
+    };
+    const onOpen = (e: Event) => {
+      const prompt = String((e as CustomEvent)?.detail?.prompt || '').trim();
+      if (prompt) {
+        try {
+          sessionStorage.removeItem('one-pending-ai-prompt');
+        } catch {}
+        void handleSendRef.current(prompt);
+      } else {
+        consumePending();
+      }
+    };
+    window.addEventListener('one-open-ai-chat', onOpen);
+    consumePending();
+    return () => window.removeEventListener('one-open-ai-chat', onOpen);
+  }, []);
+
   // 里程碑③ 确认卡裁决（卡片样式与悬浮伙伴的确认卡一致）：确认后带同一 taskId 续跑真正执行，
   // 取消则服务端终结任务且不发送任何内容。
   const respondTaskConfirm = async (decision: 'confirm' | 'cancel') => {
