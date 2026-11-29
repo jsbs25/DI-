@@ -113,7 +113,7 @@ export const ReadingCompanion: React.FC<{
           <button
             type="button"
             onClick={tap}
-            className="pointer-events-auto ml-1 mt-2 max-w-[170px] rounded-2xl rounded-bl-sm border px-3 py-2 text-left text-[12px] font-medium leading-snug shadow-[0_8px_24px_rgba(0,0,0,0.25)] backdrop-blur-md transition hover:brightness-110 cursor-pointer"
+            className="pointer-events-auto ml-1 mt-2 max-w-[170px] rounded-2xl rounded-bl-sm border px-3 py-2 text-left text-[12px] font-medium leading-snug shadow-[0_8px_24px_rgba(60,50,35,0.25)] backdrop-blur-md transition hover:brightness-110 cursor-pointer"
             style={{
               WebkitBackdropFilter: 'blur(12px)',
               background: `linear-gradient(135deg, ${edition.theme.from}E6, ${edition.theme.to}E6)`,
@@ -128,14 +128,14 @@ export const ReadingCompanion: React.FC<{
           type="button"
           onClick={() => setHidden(true)}
           aria-label={isZh ? '先藏起来' : 'Hide for now'}
-          className="pointer-events-auto absolute -left-2 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/55 text-[10px] leading-none text-white cursor-pointer"
+          className="pointer-events-auto absolute -left-2 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[rgba(33,29,23,0.55)] text-[10px] leading-none text-[#FFF8F0] cursor-pointer"
         >
           ×
         </button>
       </div>
       {menuOpen && menuItems.length > 0 && (
         <div
-          className="pointer-events-auto mt-1.5 flex flex-col gap-1 rounded-2xl border p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)] backdrop-blur-md"
+          className="pointer-events-auto mt-1.5 flex flex-col gap-1 rounded-2xl border p-1.5 shadow-[0_12px_32px_rgba(60,50,35,0.32)] backdrop-blur-md"
           style={{
             WebkitBackdropFilter: 'blur(12px)',
             background: `linear-gradient(160deg, ${edition.theme.from}F2, ${edition.theme.to}F2)`,

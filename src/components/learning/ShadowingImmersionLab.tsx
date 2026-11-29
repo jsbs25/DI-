@@ -385,7 +385,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
             <span aria-hidden="true">·</span>
             <span>{passage.level}</span>
           </div>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+          <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
             {isZh ? '精听跟读实验室' : 'Shadowing & Listening Lab'}
           </h2>
         </div>
@@ -401,8 +401,8 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                 onClick={() => setPassageId(p.id)}
                 className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'border-sky-500 bg-sky-600 text-white'
-                    : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[color:var(--color-one-text)] hover:border-sky-400/50'
+                    ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                    : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[color:var(--color-one-text)] hover:border-[var(--i2-brand)]'
                 }`}
               >
                 {p.category} · {p.langShort.toUpperCase()}
@@ -413,12 +413,12 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
       </div>
 
       {/* Audio Transport & Mode Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 i2-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={togglePlayAll}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-sky-600 px-4 text-xs font-semibold text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer whitespace-nowrap"
           >
             {playingAll ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             <span>{playingAll ? (isZh ? '暂停连播' : 'Pause') : isZh ? '整篇精听' : 'Play All'}</span>
@@ -433,7 +433,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                 onClick={() => setPlaybackRate(rate)}
                 className={`rounded-lg px-2 py-1 font-medium transition cursor-pointer ${
                   playbackRate === rate
-                    ? 'bg-sky-500/18 text-sky-600 dark:text-sky-300'
+                    ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                     : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                 }`}
               >
@@ -447,7 +447,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
             onClick={() => setLoopSentence((v) => !v)}
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
               loopSentence
-                ? 'border-sky-500 bg-sky-500/14 text-sky-600 dark:text-sky-300'
+                ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                 : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
             }`}
             title={isZh ? '单句 A-B 无限循环精听' : 'Loop active sentence'}
@@ -488,7 +488,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
               onClick={() => setPracticeMode(m.id)}
               className={`rounded-lg px-3 py-1.5 font-medium transition cursor-pointer whitespace-nowrap ${
                 practiceMode === m.id
-                  ? 'bg-sky-600 text-white'
+                  ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
                   : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
               }`}
             >
@@ -501,7 +501,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
       {/* Main Split Stage: Interactive Script + Active Shadowing Evaluator */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* Left: Sentence-by-Sentence Interactive Script */}
-        <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6 space-y-4">
+        <div className="i2-card p-5 sm:p-6 space-y-4">
           <div className="border-b border-[var(--color-one-border)] pb-3">
             <h3
               dir={passage.langShort === 'ar' ? 'rtl' : 'ltr'}
@@ -529,7 +529,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                   onClick={() => setActiveSentenceIdx(idx)}
                   className={`rounded-xl border p-4 transition cursor-pointer ${
                     isSelected
-                      ? 'border-sky-500/70 bg-sky-500/6'
+                      ? 'border-[var(--i2-brand)]/70 bg-[var(--i2-brand-soft)]'
                       : 'border-[var(--color-one-border)] hover:border-[var(--color-one-border-strong)]'
                   }`}
                 >
@@ -554,11 +554,11 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                                     placeholder={isZh ? '听写填空' : 'type word'}
                                     className={`w-32 rounded-lg border px-2 py-0.5 text-sm font-medium outline-none bg-transparent ${
                                       isCorrect || clozeRevealed[s.id]
-                                        ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400'
-                                        : 'border-sky-400/70 text-[color:var(--color-one-text)]'
+                                        ? 'border-[var(--i2-success)] text-[var(--i2-success)]'
+                                        : 'border-[var(--i2-border-strong)] text-[color:var(--color-one-text)]'
                                     }`}
                                   />
-                                  {isCorrect && <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />}
+                                  {isCorrect && <CheckCircle2 className="h-4 w-4 text-[var(--i2-success)] shrink-0" />}
                                 </span>
                               );
                             }
@@ -571,7 +571,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                                 e.stopPropagation();
                                 setClozeRevealed((prev) => ({ ...prev, [s.id]: !prev[s.id] }));
                               }}
-                              className="ml-2 text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                              className="ml-2 text-[11px] font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
                             >
                               {clozeRevealed[s.id] ? (isZh ? '隐藏提示' : 'Hide') : isZh ? '看答案' : 'Reveal'}
                             </button>
@@ -600,7 +600,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                                   setActiveSentenceIdx(idx);
                                   void handleTapWord(tok, s.text);
                                 }}
-                                className="rounded px-0.5 transition-colors hover:bg-sky-500/18 cursor-pointer"
+                                className="rounded px-0.5 transition-colors hover:bg-[var(--i2-brand-hover)]/18 cursor-pointer"
                               >
                                 {tok}
                               </span>
@@ -610,7 +610,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                       )}
 
                       {showPhonetics && s.phonetic && (
-                        <div className="font-mono text-[11.5px] text-sky-600/85 dark:text-sky-400/85">
+                        <div className="font-mono text-[11.5px] text-[var(--i2-brand)]">
                           {s.phonetic}
                         </div>
                       )}
@@ -632,8 +632,8 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                       aria-label={isZh ? '朗读此句' : 'Play sentence'}
                       className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
                         isPlayingThis
-                          ? 'border-sky-500 bg-sky-600 text-white'
-                          : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-sky-400/60 hover:text-[color:var(--color-one-text)]'
+                          ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                          : 'border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:border-[var(--i2-brand)] hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
                       {isPlayingThis ? <Pause className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
@@ -648,9 +648,9 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
         {/* Right: Shadowing Speaking Evaluator + Tap-Word Dictionary Companion */}
         <aside className="space-y-4">
           {/* Instant Shadowing Recorder & Match Feedback */}
-          <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 space-y-4">
+          <div className="i2-card p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+              <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
                 {isZh ? '实时跟读测评' : 'Live Shadowing Check'}
               </h3>
               <span className="text-[11px] tabular-nums text-[color:var(--color-one-text-dim)]">
@@ -660,7 +660,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
 
             <p
               dir={passage.langShort === 'ar' ? 'rtl' : 'ltr'}
-              className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-3 text-sm leading-relaxed text-[color:var(--color-one-text)]"
+              className="rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3 text-sm leading-relaxed text-[color:var(--color-one-text)]"
             >
               {activeSentence?.text}
             </p>
@@ -669,16 +669,16 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
               <button
                 type="button"
                 onClick={() => speakSentenceAt(activeSentenceIdx, false)}
-                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border)] text-xs font-medium text-[color:var(--color-one-text)] hover:border-sky-400/60 cursor-pointer"
+                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border)] text-xs font-medium text-[color:var(--color-one-text)] hover:border-[var(--i2-brand)] cursor-pointer"
               >
-                <Volume2 className="h-3.5 w-3.5 text-sky-500" />
+                <Volume2 className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
                 <span>{isZh ? '听示范' : 'Model'}</span>
               </button>
               <button
                 type="button"
                 onClick={toggleShadowRecording}
-                className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-white transition cursor-pointer ${
-                  recording ? 'bg-rose-600 hover:bg-rose-500' : 'bg-sky-600 hover:bg-sky-500'
+                className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-[var(--i2-on-brand)] transition cursor-pointer ${
+                  recording ? 'bg-[var(--i2-danger)] hover:opacity-90' : 'bg-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]'
                 }`}
               >
                 {recording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
@@ -687,7 +687,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
             </div>
 
             {speechUnsupported && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
+              <p className="text-xs text-[var(--i2-warning)]">
                 {isZh
                   ? '当前浏览器不支持实时语音识别，可使用「听示范」与「单句循环」进行无障碍影子跟读。'
                   : 'Speech recognition is unavailable in this browser; use Model + Loop for shadowing.'}
@@ -695,7 +695,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
             )}
 
             {heardNothing && !recording && !spokenTranscript && (
-              <p className="text-xs leading-relaxed text-amber-600 dark:text-amber-400">
+              <p className="text-xs leading-relaxed text-[var(--i2-warning)]">
                 {isZh
                   ? '没听清你刚才说的，这次不算分。靠近一点、声音大一点，再点「开口跟读」说一次吧。'
                   : "I couldn't hear that clearly, so no score this time. Move closer and try again."}
@@ -708,7 +708,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                   <span className="text-xs text-[color:var(--color-one-text-muted)]">
                     {isZh ? '词汇匹配度' : 'Word Match'}
                   </span>
-                  <span className="text-lg font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+                  <span className="text-lg font-semibold tabular-nums text-[var(--i2-brand)]">
                     {shadowEvaluation.score}% ({shadowEvaluation.hits}/{shadowEvaluation.total})
                   </span>
                 </div>
@@ -721,8 +721,8 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                       key={i}
                       className={`rounded px-1.5 py-0.5 ${
                         tok.matched
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                          ? 'bg-[var(--i2-success)]/15 text-[var(--i2-success)]'
+                          : 'bg-[var(--i2-danger)]/12 text-[var(--i2-danger)]'
                       }`}
                     >
                       {tok.raw}
@@ -742,9 +742,9 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
           </div>
 
           {/* Instant Tap-Word Lookup & Add to SRS Card */}
-          <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 space-y-3">
+          <div className="i2-card p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+              <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
                 {isZh ? '即点即查 · 一键制卡' : 'Instant Word Lookup'}
               </h3>
               {lookupState && (
@@ -766,7 +766,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
               </p>
             ) : lookupState.loading ? (
               <div className="flex items-center gap-2 py-3 text-xs text-[color:var(--color-one-text-muted)]">
-                <Loader2 className="h-4 w-4 animate-spin text-sky-500" />
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--i2-brand)]" />
                 <span>{isZh ? `正在解析 “${lookupState.word}”…` : `Looking up "${lookupState.word}"…`}</span>
               </div>
             ) : (
@@ -776,7 +776,7 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                     {lookupState.word}
                   </span>
                   {lookupState.reading && (
-                    <span className="font-mono text-xs text-sky-600 dark:text-sky-400">
+                    <span className="font-mono text-xs text-[var(--i2-brand)]">
                       {lookupState.reading}
                     </span>
                   )}
@@ -800,8 +800,8 @@ export const ShadowingImmersionLab: React.FC<{ lang: Language }> = ({ lang }) =>
                   }}
                   className={`inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
                     lookupState.saved
-                      ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                      : 'border-sky-500/50 bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-500/18'
+                      ? 'border-[var(--i2-success)]/40 bg-[var(--i2-success)]/12 text-[var(--i2-success)]'
+                      : 'border-[var(--i2-brand)]/50 bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]/18'
                   }`}
                 >
                   {lookupState.saved ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}

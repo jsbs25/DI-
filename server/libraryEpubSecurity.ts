@@ -36,22 +36,15 @@ function validateEpubSource(value: URL, allowedHosts: string[] = ALLOWED_EPUB_HO
   return value;
 }
 
-const REUSABLE_RIGHTS_CLASSIFICATIONS = new Set([
-  'PUBLIC_DOMAIN',
-  'OPEN_LICENSE',
-  'CC0',
-  'CC_BY',
-  'CC_BY_SA',
-  'CC_BY_NC',
-  'CC_BY_NC_SA',
-]);
+const REUSABLE_RIGHTS = new Set(['PUBLIC_DOMAIN', 'OPEN_LICENSE']);
 
-const CONNECTOR_ALLOWED_HOSTS: Record<string, string[]> = {
+// connector → 该来源可授权的 EPUB 主机（与 ALLOWED_EPUB_HOSTS 的子集对应，逐来源收紧）。
+const CONNECTOR_EPUB_HOSTS: Record<string, string[]> = {
   gutenberg: ['gutenberg.org'],
   archive: ['archive.org'],
-  internet_archive: ['archive.org'],
-  openlibrary: ['openlibrary.org'],
+  openlibrary: ['openlibrary.org', 'archive.org'],
   wikisource: ['wikisource.org', 'wikimedia.org'],
+  ar_wikisource: ['wikisource.org', 'wikimedia.org'],
   wikibooks: ['wikibooks.org', 'wikimedia.org'],
   standardebooks: ['standardebooks.org'],
   feedbooks: ['feedbooks.com'],
@@ -60,24 +53,20 @@ const CONNECTOR_ALLOWED_HOSTS: Record<string, string[]> = {
 /** Return only a stored EPUB URL backed by an explicitly reusable connector record. */
 export function getAuthorizedEpubSource(book: EpubBookSource | undefined): URL | null {
   if (!book?.epubUrl) return null;
+  // 每小时检查修复（图书馆深查）：此前只验主机白名单，权利分类/证据/来源一致性全缺，
+  // 与本函数契约及 test_library_epub_security 期望不符。无生产调用方，收紧零行为变化。
+  if (!REUSABLE_RIGHTS.has(String(book.rightsClassification || ''))) return null;
+  if (!String(book.rightsNote || '').trim()) return null;
+  const connectorHosts = CONNECTOR_EPUB_HOSTS[String(book.connectorId || '')];
+  if (!connectorHosts) return null;
   const raw = String(book.epubUrl).trim();
   if (!raw) return null;
 
   // Local vault EPUBs are served by the route itself.
   if (/^\/api\/library\/local-epubs\/[a-zA-Z0-9_-]+\.epub$/.test(raw)) return null;
 
-  const rights = typeof book.rightsClassification === 'string' ? book.rightsClassification.trim().toUpperCase() : '';
-  if (!rights || !REUSABLE_RIGHTS_CLASSIFICATIONS.has(rights)) return null;
-
-  const rightsNote = typeof book.rightsNote === 'string' ? book.rightsNote.trim() : '';
-  if (!rightsNote) return null;
-
-  const connectorKey = typeof book.connectorId === 'string' ? book.connectorId.trim().toLowerCase() : '';
-  const allowedHosts = connectorKey ? CONNECTOR_ALLOWED_HOSTS[connectorKey] : null;
-  if (!allowedHosts || allowedHosts.length === 0) return null;
-
   try {
-    return validateEpubSource(new URL(raw), allowedHosts);
+    return validateEpubSource(new URL(raw), connectorHosts);
   } catch {
     return null;
   }

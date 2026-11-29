@@ -229,21 +229,21 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <div className="border-b border-[var(--color-one-border)] pb-5">
+      <div className="border-b border-[var(--i2-border)] pb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-1 text-[11px] font-medium text-[var(--color-one-text-muted)]">
-              <Film className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1 text-[11px] font-medium text-[var(--i2-text-secondary)]">
+              <Film className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
               <span>
                 {isZh ? 'ONE 影像 · 中国大陆 & 海外双通道合法分发' : 'ONE VIDEO · CN & Global Media Scheduler'}
               </span>
             </div>
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">{t.videoTab}</h1>
+            <h1 className="qh-serif text-3xl font-semibold tracking-tight text-[var(--i2-text)]">{t.videoTab}</h1>
           </div>
 
           {/* Region Scheduler Selector */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 text-xs shadow-2xs dark:border-white/10 dark:bg-white/5">
+            <div className="i2-glass inline-flex items-center rounded-full p-1 text-xs">
               {(
                 [
                   { id: 'auto', zh: '智能调度', en: 'Auto' },
@@ -256,8 +256,8 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                   onClick={() => switchRegionMode(m.id)}
                   className={`rounded-full px-3 py-1 font-medium transition ${
                     regionMode === m.id
-                      ? 'bg-sky-600 text-white dark:bg-white dark:text-slate-900'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                      ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                      : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                   }`}
                 >
                   {isZh ? m.zh : m.en}
@@ -266,13 +266,13 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             </div>
             <button
               onClick={() => void probeClientMediaConnectivity(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+              className="inline-flex items-center gap-1.5 i2-glass rounded-full px-3 py-1.5 text-[11px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
               title={isZh ? '重新探测当前网络对 B站/海外源的连通性' : 'Re-probe connectivity'}
             >
               {conn.probing ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
               ) : (
-                <Globe className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+                <Globe className="h-3 w-3 text-[var(--i2-brand)]" />
               )}
               <span>
                 {effectiveRegion === 'cn'
@@ -289,7 +289,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
 
         {/* Mode Tabs: 搜剧看片（TMDB）/ 精选影像（原目录） */}
         {tmdbConfigured && (
-          <div className="mt-4 inline-flex items-center rounded-full border border-slate-200 bg-white p-1 text-xs shadow-2xs dark:border-white/10 dark:bg-white/5">
+          <div className="mt-4 i2-glass inline-flex items-center rounded-full p-1 text-xs">
             {(
               [
                 { id: 'drama', zh: '搜剧看片', en: 'Search & Watch' },
@@ -301,8 +301,8 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                 onClick={() => setMode(m.id)}
                 className={`rounded-full px-4 py-1.5 font-medium transition ${
                   mode === m.id
-                    ? 'bg-sky-600 text-white dark:bg-white dark:text-slate-900'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                    ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                    : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
                 {isZh ? m.zh : m.en}
@@ -315,7 +315,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
         {mode === 'catalog' && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -327,7 +327,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                   ? '搜索纪录片、科普影像、音乐现场（中国大陆优先 B站官方源 / 海外兼顾 YouTube）…'
                   : 'Search documentaries, nature films, music sessions (region-aware)…'
               }
-              className="h-10 w-full rounded-full border border-slate-200 bg-white pl-10 pr-9 text-base sm:text-sm text-slate-900 outline-none focus:border-sky-500 dark:border-white/15 dark:bg-white/5 dark:text-white"
+              className="i2-input h-10 w-full rounded-full pl-10 pr-9 text-base sm:text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
             />
             {searchQuery && (
               <button
@@ -335,7 +335,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                   setSearchQuery('');
                   void handleSearch('');
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text-secondary)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -344,7 +344,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
           <button
             onClick={() => void handleSearch()}
             disabled={searching}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-sky-600 px-5 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50 dark:bg-white dark:text-slate-900"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--i2-brand)] px-5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-50"
           >
             {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
             <span>{isZh ? '搜索影像' : 'Search Videos'}</span>
@@ -365,13 +365,15 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             <div
               key={vid.id}
               data-testid={`video-card-${vid.id}`}
-              className="group flex cursor-pointer flex-col overflow-hidden rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)]"
+              className="i2-card group flex cursor-pointer flex-col overflow-hidden rounded-[24px] transition hover:border-[var(--i2-border-strong)]"
               onClick={() => openVideo(vid)}
             >
-              <div className="relative aspect-video overflow-hidden bg-slate-900">
+              <div className="relative aspect-video overflow-hidden bg-[var(--i2-surface-sunken)]">
                 <img
                   src={vid.thumbnailUrl}
                   alt={vid.title}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={(e) => {
                     if (!e.currentTarget.dataset.fb) {
@@ -397,38 +399,40 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
               <div className="flex flex-1 flex-col justify-between space-y-3 p-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+                    <span className="inline-flex items-center gap-1 rounded bg-[var(--i2-brand-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--i2-brand)]">
                       <ShieldCheck className="h-3 w-3" />
                       {badge.label}
                     </span>
                     {vid.mediaSources && vid.mediaSources.length > 1 && (
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-[var(--i2-text-tertiary)]">
                         {vid.mediaSources.length} {isZh ? '个可用源' : 'sources'}
                       </span>
                     )}
                   </div>
-                  <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 transition-colors group-hover:text-sky-600 dark:text-white dark:group-hover:text-sky-300">
+                  <h3 className="line-clamp-1 text-sm font-semibold text-[var(--i2-text)] transition-colors group-hover:text-[var(--i2-brand)]">
                     {vid.title}
                   </h3>
-                  <p className="line-clamp-2 text-xs leading-relaxed text-[var(--color-one-text-muted)]">
+                  <p className="line-clamp-2 text-xs leading-relaxed text-[var(--i2-text-secondary)]">
                     {vid.description}
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-[var(--color-one-border)] pt-2 text-[11px] text-[var(--color-one-text-muted)]">
+                <div className="flex items-center justify-between border-t border-[var(--i2-border)] pt-2 text-[11px] text-[var(--i2-text-secondary)]">
                   <div className="flex min-w-0 items-center gap-2">
                     <img
                       src={vid.creator.avatar}
                       alt={vid.creator.displayName}
+                      loading="lazy"
+                      decoding="async"
                       className="h-5 w-5 rounded-full object-cover"
                     />
-                    <span className="truncate font-medium text-[var(--color-one-text)]">
+                    <span className="truncate font-medium text-[var(--i2-text)]">
                       {vid.creator.displayName}
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="inline-flex items-center gap-1">
-                      <Eye className="h-3.5 w-3.5 text-[var(--color-one-text-dim)]" />
+                      <Eye className="h-3.5 w-3.5 text-[var(--i2-text-tertiary)]" />
                       <span className="tabular-nums">{vid.viewsCount.toLocaleString()}</span>
                     </span>
                     <button
@@ -454,7 +458,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
       </div>
 
       {videos.length === 0 && (
-        <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] py-16 text-center text-sm text-[var(--color-one-text-muted)]">
+        <div className="rounded-[24px] border border-dashed border-[var(--i2-border-strong)] bg-[var(--i2-surface)] py-16 text-center text-sm text-[var(--i2-text-secondary)]">
           {isZh ? '暂无匹配视频内容，可尝试搜索关键词。' : 'No videos matched your query.'}
         </div>
       )}
@@ -463,22 +467,22 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
 
       {selectedVideo && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-3 sm:p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(24,20,15,0.6)] p-3 sm:p-4 backdrop-blur-md"
           data-testid="video-player-modal"
         >
-          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[24px] border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[var(--color-one-border)] p-4">
+          <div className="i2-card-elevated max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[24px] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--i2-border)] p-4">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--color-one-text-muted)]">
+                <span className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--i2-text-secondary)]">
                   {selectedVideo.category}
                 </span>
-                <span className="truncate text-xs text-[var(--color-one-text-dim)]">
+                <span className="truncate text-xs text-[var(--i2-text-tertiary)]">
                   · {activeSource?.providerName || selectedVideo.countryName}
                 </span>
               </div>
               <button
                 onClick={() => setSelectedVideo(null)}
-                className="rounded-xl p-2 text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-slate-900 dark:hover:text-white"
+                className="rounded-xl p-2 text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -551,9 +555,9 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             </div>
 
             {/* Source Switcher & Fallback Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-slate-50/70 px-4 py-2.5 text-xs dark:bg-white/[0.03]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-4 py-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 font-medium text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1 font-medium text-[var(--i2-text-secondary)]">
                   <ArrowRightLeft className="h-3.5 w-3.5" />
                   {isZh ? '播放源：' : 'Sources:'}
                 </span>
@@ -570,8 +574,8 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                       data-testid={`video-source-btn-${src.providerId}`}
                       className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                         isCurrent
-                          ? 'bg-sky-600 text-white dark:bg-sky-500'
-                          : 'border border-slate-200 bg-white text-slate-600 hover:border-sky-300 dark:border-white/10 dark:bg-white/5 dark:text-slate-300'
+                          ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                          : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-brand)]'
                       }`}
                     >
                       {src.providerName}
@@ -595,7 +599,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                     href={activeSource.officialUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-brand)] hover:underline"
                   >
                     <ExternalLink className="h-3 w-3" />
                     {isZh ? '原平台打开' : 'Original'}
@@ -607,8 +611,8 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             <div className="space-y-3 p-5">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{selectedVideo.title}</h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-one-text-muted)]">
+                  <h2 className="qh-serif text-lg font-semibold text-[var(--i2-text)]">{selectedVideo.title}</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--i2-text-secondary)]">
                     <span>{selectedVideo.creator.displayName}</span>
                     <span>·</span>
                     <span>
@@ -620,7 +624,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                 </div>
                 <button
                   onClick={() => toggleLike(selectedVideo.id)}
-                  className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-3 py-2 text-xs font-medium text-rose-600 hover:opacity-85 dark:text-rose-200"
+                  className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3 py-2 text-xs font-medium text-rose-600 hover:opacity-85 dark:text-rose-200"
                 >
                   <Heart
                     className={`h-4 w-4 ${likedMap[selectedVideo.id] || selectedVideo.liked ? 'fill-current' : ''}`}
@@ -628,7 +632,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
                   <span>{isZh ? '喜欢' : 'Like'}</span>
                 </button>
               </div>
-              <p className="text-sm leading-relaxed text-[var(--color-one-text-muted)]">
+              <p className="text-sm leading-relaxed text-[var(--i2-text-secondary)]">
                 {selectedVideo.description}
               </p>
             </div>

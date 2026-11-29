@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export type BossAiModuleId = 'library' | 'language' | 'floating' | 'voice';
-export type ExpressiveVoiceName = 'Zephyr' | 'Kore' | 'Puck' | 'Charon' | 'Fenrir';
+// Aoede 入列（第 3 批）：伙伴「念念」配置声音此前不在白名单，TTS/Live 均被静默替换
+export type ExpressiveVoiceName = 'Zephyr' | 'Kore' | 'Puck' | 'Charon' | 'Fenrir' | 'Aoede';
 export type ExpressiveEmotionStyle = 'heartfelt' | 'warm_tutor' | 'storyteller' | 'lively' | 'gentle';
 export type FloatingEmotionMirroring = 'high' | 'balanced' | 'calm';
 
@@ -87,6 +88,7 @@ export const ALLOWED_EXPRESSIVE_VOICES = new Set<ExpressiveVoiceName>([
   'Puck',
   'Charon',
   'Fenrir',
+  'Aoede',
 ]);
 
 export const ALLOWED_EMOTION_STYLES = new Set<ExpressiveEmotionStyle>([
@@ -514,6 +516,7 @@ export function getBossAiModulesSnapshot(): BossAiModuleSnapshot {
         { id: 'Puck', labelZh: 'Puck · 活泼灵动', labelEn: 'Puck · Bright & Lively', tone: '阳光热情、极具感染力' },
         { id: 'Charon', labelZh: 'Charon · 沉稳磁性', labelEn: 'Charon · Calm & Deep', tone: '笃定从容、适合深度精讲' },
         { id: 'Fenrir', labelZh: 'Fenrir · 深沉叙事', labelEn: 'Fenrir · Rich Storyteller', tone: '醇厚故事感、适合典籍朗读' },
+        { id: 'Aoede', labelZh: 'Aoede · 清澈灵动', labelEn: 'Aoede · Clear & Bright', tone: '清亮自然、伙伴念念同款' },
       ],
       emotions: [
         { id: 'heartfelt', labelZh: '真情实感（像悬浮 AI 真人对话）', labelEn: 'Heartfelt & Authentic', desc: '有温度、有呼吸感与自然起伏，彻底告别机械腔' },

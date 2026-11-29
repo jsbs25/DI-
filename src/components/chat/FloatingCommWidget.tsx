@@ -161,7 +161,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
     <div
       role="dialog"
       aria-label={isZh ? '快捷通信' : 'Quick Communication'}
-      className={`pointer-events-auto w-[min(88vw,312px)] overflow-hidden rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/95 text-[var(--color-one-text)] shadow-2xl backdrop-blur-2xl ${
+      className={`pointer-events-auto w-[min(88vw,312px)] overflow-hidden rounded-2xl i2-glass-strong text-[var(--i2-text)] shadow-[var(--i2-shadow-lg)] ${
         isTopAnchored ? 'absolute right-0 top-full z-[78] mt-2' : 'mb-2.5'
       }`}
     >
@@ -211,7 +211,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
                 setOpen(false);
                 onOpenFullCenter();
               }}
-              className="mt-2.5 cursor-pointer rounded-xl bg-[var(--color-one-accent)] px-3 py-1.5 text-[11px] font-medium text-white"
+              className="mt-2.5 cursor-pointer rounded-xl bg-[var(--i2-brand)] px-3 py-1.5 text-[11px] font-medium text-[var(--i2-on-brand)]"
             >
               {isZh ? '去通信中心添加好友' : 'Open Messages'}
             </button>
@@ -244,7 +244,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
                   )}
                   <span
                     className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--color-one-surface)] ${
-                      c.online ? 'bg-emerald-500' : 'bg-slate-400/60'
+                      c.online ? 'bg-[var(--i2-success)]' : 'bg-[var(--i2-text-quaternary)]'
                     }`}
                   />
                 </div>
@@ -252,7 +252,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-xs font-medium text-[var(--color-one-text)]">{c.name}</span>
                     {c.unread > 0 && (
-                      <span className="rounded-full bg-[var(--color-one-accent)] px-1.5 py-0.2 text-[10px] font-semibold text-white tabular-nums">
+                      <span className="rounded-full bg-[var(--i2-brand)] px-1.5 py-0.2 text-[10px] font-semibold text-[var(--i2-on-brand)] tabular-nums">
                         {c.unread}
                       </span>
                     )}
@@ -273,7 +273,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
                       conversationId: c.conversationId,
                     });
                   }}
-                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] text-[var(--color-one-accent)] transition hover:bg-[var(--color-one-accent)] hover:text-white"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] text-[var(--color-one-accent)] transition hover:bg-[var(--i2-brand)] hover:text-[var(--i2-on-brand)]"
                   title={isZh ? '语音通话' : 'Voice call'}
                 >
                   <Phone className="h-3.5 w-3.5" />
@@ -288,7 +288,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
                         conversationId: c.conversationId,
                       });
                     }}
-                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] text-sky-600 dark:text-sky-300 transition hover:bg-sky-500 hover:text-white"
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-bg)] text-[var(--i2-brand)] transition hover:bg-[var(--i2-brand)] hover:text-[var(--i2-on-brand)]"
                     title={isZh ? '高清视频通话' : 'HD Video call'}
                   >
                     <Video className="h-3.5 w-3.5" />
@@ -339,13 +339,13 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
         >
           <MessageCircle
             className={`${variant === 'header' ? 'h-3.5 w-3.5' : 'h-4 w-4'} ${
-              totalUnread > 0 || open ? 'text-sky-400' : ''
+              totalUnread > 0 || open ? 'text-[var(--i2-brand)]' : ''
             }`}
           />
           {totalUnread > 0 && (
             <span
               data-testid={variant === 'navbar' ? 'navbar-unread-badge' : 'library-comm-unread-badge'}
-              className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[0_2px_6px_rgba(244,63,94,0.6)]"
+              className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[var(--i2-shadow-sm)]"
             >
               {totalUnread > 99 ? '99+' : totalUnread}
             </span>
@@ -369,7 +369,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-label={isZh ? '悬浮通信入口' : 'Quick Communication'}
         aria-expanded={open}
-        className="pointer-events-auto relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/92 text-[var(--color-one-text)] shadow-lg backdrop-blur-xl transition hover:scale-[1.03] hover:border-[var(--color-one-accent)] active:scale-95"
+        className="pointer-events-auto relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full i2-glass text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] transition hover:scale-[1.03] hover:border-[var(--color-one-accent)] active:scale-95"
         title={isZh ? '悬浮通信（联系人 / 语音通话）' : 'Floating Communication'}
       >
         {open ? (
@@ -380,7 +380,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
         {!open && (totalUnread > 0 || onlineCount > 0) && (
           <span
             className={`absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-semibold text-white tabular-nums ${
-              totalUnread > 0 ? 'bg-rose-500' : 'bg-emerald-500'
+              totalUnread > 0 ? 'bg-[var(--i2-danger)]' : 'bg-[var(--i2-success)]'
             }`}
           >
             {totalUnread > 0 ? (totalUnread > 9 ? '9+' : totalUnread) : ''}

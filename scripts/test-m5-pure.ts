@@ -76,7 +76,7 @@ check('github_read 只读分级', reg.getToolDef('github_read')?.sideEffect === 
 check('memory_search 只读分级', reg.getToolDef('memory_search')?.sideEffect === 'read');
 
 // 文字侧清单开关门
-process.env.ONE_AI_TEACHER_DISTILL = '0';
+delete process.env.ONE_AI_TEACHER_DISTILL;
 const offNames = re.listTextAgentTools().map((d) => d.name);
 check('开关关时新工具不进清单', !offNames.includes('github_read') && !offNames.includes('workspace_files') && !offNames.includes('memory_search'), `tools=${offNames.length}`);
 check('开关关时旧工具仍在', offNames.includes('web_research') && offNames.includes('create_file'));
@@ -121,7 +121,7 @@ if (seedEp) {
 
 // ---------- distillKnowledgeEntry 开关门（走单例 oneAiDb，临时数据目录） ----------
 console.log('[沉淀开关门]');
-process.env.ONE_AI_TEACHER_DISTILL = '0';
+delete process.env.ONE_AI_TEACHER_DISTILL;
 const offRes = td.distillKnowledgeEntry({ source: 'eval', score: 100, question: '开关关测试问题是什么', bestAnswer: '这是一个足够长的测试答案，用来验证开关关闭时不会写入知识表。' });
 check('开关关时不写入', offRes.stored === false && oneAiDb.listKnowledgeEntries({ status: 'all', query: '开关关测试' }).length === 0, offRes.reason);
 process.env.ONE_AI_TEACHER_DISTILL = '1';
@@ -139,14 +139,14 @@ process.env.ONE_AI_TEACHER_DISTILL = '1';
 const injEntry = oneAiDb.insertKnowledgeEntry({ topic: '注入测试', question: '注入测试专用问题词', bestAnswer: '注入测试专用答案内容，足够长。', source: 'eval', score: 100, modelEndpoint: 'eval-suite' });
 const ctxOn = ctxMod.prepareDialogueContext({ userId: 'm5-inject-user', prompt: '注入测试专用问题词怎么回事', mode: 'general', channel: 'hub', clientHistory: [] });
 check('开关开时注入段出现', ctxOn.systemPrompt.includes('ONE 自有知识库沉淀') && ctxOn.knowledgeEntries.length >= 1, `entries=${ctxOn.knowledgeEntries.length}`);
-process.env.ONE_AI_TEACHER_DISTILL = '0';
+delete process.env.ONE_AI_TEACHER_DISTILL;
 const ctxOff = ctxMod.prepareDialogueContext({ userId: 'm5-inject-user', prompt: '注入测试专用问题词怎么回事', mode: 'general', channel: 'hub', clientHistory: [] });
 check('开关关时注入停止', !ctxOff.systemPrompt.includes('ONE 自有知识库沉淀') && ctxOff.knowledgeEntries.length === 0);
 oneAiDb.deleteKnowledgeEntry(injEntry.id);
 
 // ---------- 工具 handler 直测 ----------
 console.log('[工具 handler]');
-const toolCtx: any = { uid: 'm5-tool-user', lang: 'zh', urlProfileKey: 'm5tooluser01', sessionId: 'm5-sess', confirmed: true, sendToClient: () => {} };
+const toolCtx: any = { uid: 'm5-tool-user', lang: 'zh', urlProfileKey: 'm5tooluser01', sessionId: 'm5-sess', sendToClient: () => {} };
 const w1 = await executeVoiceServerTool('workspace_files', { action: 'write', name: 'm5-note.txt', content: '里程碑五工作区测试内容' }, toolCtx);
 check('workspace_files write', w1?.ok === true && w1.fileName === 'm5-note.txt', JSON.stringify(w1).slice(0, 120));
 const w2 = await executeVoiceServerTool('workspace_files', { action: 'list' }, toolCtx);

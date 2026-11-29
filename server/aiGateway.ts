@@ -639,7 +639,8 @@ ${page.content.slice(0, 4500)}
     return {
       success: false,
       content: '',
-      errorMessage: '当前模型请求已重路由至 DeepSeek 引擎，但服务暂不可用，请稍后重试。'
+      // 审查第 6 批②：结果文案只用 ONE AI 口径，不出现模型/厂商名
+      errorMessage: 'ONE AI 核心暂忙，请稍后重试。'
     };
   }
 
@@ -969,7 +970,8 @@ ${page.content.slice(0, 4500)}
     return {
       success: false,
       content: '',
-      errorMessage: '本地电脑 Ollama (127.0.0.1:11434) 离线无响应。请在本地终端运行 `ollama serve` 启动双模型引擎。'
+      // 审查第 6 批②：结果文案只用 ONE AI 口径，不出现模型/厂商名与本地服务细节
+      errorMessage: 'ONE AI 核心暂不可用，请稍后重试。'
     };
   }
 
@@ -1024,7 +1026,8 @@ ${page.content.slice(0, 4500)}
         return {
           success: false,
           content: '',
-          errorMessage: '未能连接到本地 Ollama 服务 (127.0.0.1:11434)。当前为无网络离线状态，请在本地电脑启动 `ollama serve`。'
+          // 审查第 6 批②：结果文案只用 ONE AI 口径，不出现模型/厂商名与本地服务细节
+          errorMessage: 'ONE AI 核心暂不可用，请稍后重试。'
         };
       }
 

@@ -86,5 +86,12 @@ db.insertKnowledgeEntry({ topic: '阿拉伯语学习', question: '阿拉伯语�
 const kSem = db.searchKnowledgeEntriesSemantic('阿语学习方法', 3);
 check('knowledge semantic search', kSem.length > 0, JSON.stringify(kSem.map((e) => e.topic)));
 
+// 5) 共享 guest 桶隔离（审查第6批①）：语义记忆开时无身份不得写/读共享桶
+const guestWrite = mem.upsertMemory({ userId: 'guest', category: 'fact', summary: '访客甲的私密事实不应进入共享记忆桶', confidence: 0.9, importance: 7 });
+check('guest write rejected when semantic on', guestWrite.action === 'rejected', guestWrite.action);
+check('guest recall empty when semantic on', mem.recallMemories('guest', '私密事实', { semantic: true }).length === 0);
+check('guest list empty when semantic on', mem.listMemories('guest').length === 0);
+check('anon token user unaffected', mem.upsertMemory({ userId: 'anon_legit123', category: 'fact', summary: '匿名令牌用户自己的记忆可以正常写入保存', confidence: 0.9, importance: 7 }).action !== 'rejected');
+
 console.log(`\nTOTAL pass=${pass} fail=${fail}`);
 process.exit(fail > 0 ? 1 : 0);

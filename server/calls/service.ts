@@ -119,7 +119,9 @@ export function validateInvite(store: any, actorId: string, input: CallInviteInp
   requested = Array.from(new Set(requested.filter(id => members.includes(id))));
   if (!requested.includes(actorId)) requested.unshift(actorId);
   if (requested.length < 2) return { ok: false, error: 'Group call requires at least 2 members' };
-  const allowed = requested.filter(uid => uid === actorId || !(store.isBlockedEither && store.isBlockedEither(actorId, uid)));
+  const allowed = requested.filter(uid => uid === actorId || !(store.isBlockedEither && store.isBlockedEither(actorId, uid)))
+    // 夫妻固定账号对无权查看者完全隐藏：普通会员发起群通话不得把 001/002 拉进通话名单
+    .filter(uid => uid === actorId || !(typeof store.isHiddenFromViewer === 'function' && store.isHiddenFromViewer(actorId, uid)));
   if (!allowed.includes(actorId) || allowed.length < 2) return { ok: false, error: 'No eligible participants for this call' };
   return { ok: true, scope, kind, conversationId, participantIds: allowed };
 }
@@ -480,14 +482,17 @@ export async function issueMediaToken(
     const mod: any = await import('livekit-server-sdk');
     const AccessToken = mod.AccessToken || mod.default?.AccessToken;
     if (!AccessToken) throw new Error('livekit-server-sdk AccessToken unavailable');
-    const at = new AccessToken(apiKey, apiSecret, { identity: String(userId), ttl: '10m' });
+    // 审查第 5 批⑥：TTL 10 分钟 → 2 小时。此前长通话/弱网重连时 token 已过期，
+    // SDK 重连被拒导致通话掉线；连接中 LiveKit 服务端会自动续发 token，
+    // 客户端另有到期前主动刷新 + 意外断开后换新 token 重连（见 media.ts）。
+    const at = new AccessToken(apiKey, apiSecret, { identity: String(userId), ttl: '2h' });
     // Grant is bound to this EARTH ONE user identity and this specific call room.
     at.addGrant({ roomJoin: true, room: call.roomName, canPublish: opts?.canPublish ?? true, canSubscribe: opts?.canSubscribe ?? true });
     const token = await at.toJwt();
     call.mediaProvider = 'livekit';
     // 随 LiveKit token 一起下发 ICE 列表（含免费 TURN 兜底），客户端 room.connect 时传 rtcConfig，
     // 保证 SFU 内置 TURN 未开/UDP 被挡时媒体通道仍可走中继建连，而不是无限「媒体重连中」
-    return { ok: true, callId: call.id, roomName: call.roomName, token, url, expiresInSec: 600, provider: 'livekit', iceServers: getWebRtcIceServers() };
+    return { ok: true, callId: call.id, roomName: call.roomName, token, url, expiresInSec: 7200, provider: 'livekit', iceServers: getWebRtcIceServers() };
   } catch {
     if (opts?.allowWebRtcFallback) {
       call.mediaProvider = 'webrtc';
@@ -546,4 +551,3 @@ export function estimateLivekitUsageThisMonth(calls: any[], now = new Date()): L
     note: '本地通话记录估算（时长×参与人数），非 LiveKit Cloud 官方账单，实际以 LiveKit 后台为准。',
   };
 }
-

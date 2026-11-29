@@ -101,7 +101,7 @@ export const PrecisionTranslationPanel: React.FC<PrecisionTranslationPanelProps>
       >
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs font-semibold tracking-tight">
-            <BookOpenCheck className="h-3.5 w-3.5 shrink-0 text-[#0284c7] dark:text-sky-400" />
+            <BookOpenCheck className="h-3.5 w-3.5 shrink-0 text-[var(--i2-brand)]" />
             <span className="truncate">{isZh ? '精确译文' : 'Exact Translation'}</span>
             <span className="text-[11px] font-normal tabular-nums" style={{ color: palette.muted }}>
               · {pageLabel}
@@ -130,8 +130,8 @@ export const PrecisionTranslationPanel: React.FC<PrecisionTranslationPanelProps>
                   style={
                     active
                       ? {
-                          backgroundColor: palette.isDark ? 'rgba(56,189,248,0.22)' : '#0284c7',
-                          color: palette.isDark ? '#7dd3fc' : '#ffffff',
+                          backgroundColor: palette.isDark ? 'rgba(224,104,74,0.22)' : 'var(--i2-brand)',
+                          color: palette.isDark ? '#E8C9A8' : '#FFF8F0',
                         }
                       : { color: palette.muted }
                   }
@@ -201,7 +201,7 @@ export const PrecisionTranslationPanel: React.FC<PrecisionTranslationPanelProps>
               onClick={handleCopyAll}
               className="inline-flex items-center gap-1 hover:opacity-100 opacity-80 transition cursor-pointer whitespace-nowrap"
             >
-              {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+              {copied ? <Check className="h-3 w-3 text-[var(--i2-success)]" /> : <Copy className="h-3 w-3" />}
               <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
             </button>
           )}
@@ -223,7 +223,7 @@ export const PrecisionTranslationPanel: React.FC<PrecisionTranslationPanelProps>
         {!state || state.loading ? (
           <div className="space-y-4 py-4">
             <div className="flex items-center gap-2 text-xs" style={{ color: palette.ink }}>
-              <Loader2 className="h-4 w-4 animate-spin text-[#0284c7] dark:text-sky-400 shrink-0" />
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--i2-brand)] shrink-0" />
               <span>
                 {isZh
                   ? `正在逐段精确翻译 ${pageLabel}…`
@@ -242,11 +242,11 @@ export const PrecisionTranslationPanel: React.FC<PrecisionTranslationPanelProps>
             className="rounded-xl border p-4 space-y-3 text-xs"
             style={{ borderColor: palette.border, backgroundColor: palette.surface }}
           >
-            <p className="text-rose-600 dark:text-rose-400 leading-relaxed">{state.error}</p>
+            <p className="text-[var(--i2-danger)] leading-relaxed">{state.error}</p>
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284c7] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--i2-brand)] px-3 py-1.5 text-xs font-medium text-[var(--i2-on-brand)] cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>{isZh ? '重新精确翻译' : 'Try Again'}</span>

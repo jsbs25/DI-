@@ -522,7 +522,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     tokens: 0,
     modelLabel: 'ONE AI',
     errorMessage: sawQuotaExhausted
-      ? '当前 Gemini API 配额已达上限，请稍后再试或在 Settings > Secrets 中配置支持计费的 API Key 以提升配额。'
+      ? 'ONE AI 当前额度已达上限，请稍后再试。'
       : 'ONE AI 核心暂忙，请稍后重试。',
   };
 }
@@ -682,8 +682,8 @@ export async function runStructuredEngineeringTurn<T = Record<string, any>>(opts
     rawText: '',
     tokens: 0,
     providerUsed: 'none',
-    errorMessage:
-      '尚未检测到可用的代码推理模型密钥或本地 Ollama。请在管理后台配置 Gemini / DeepSeek / OpenRouter / Groq 密钥或激活 Kilo 免费节点。',
+    // 审查第 6 批②：全兜底文案只用 ONE AI 自家口径，不出现任何模型/厂商名、不提计费 Key
+    errorMessage: 'ONE AI 代码推理核心暂不可用，请稍后重试。',
   };
 }
 

@@ -312,6 +312,12 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       };
       const frame = (ts: number) => {
         if (!alive) return;
+        // 降耗（Boss 2026-11-29 手机发烫）：说话口型封顶 ~60fps，120Hz 屏不跑满；
+        // dt 按真绘制帧间隔算，平滑时间语义不变，口型不降档
+        if (lastTs && ts - lastTs < 15) {
+          raf = window.requestAnimationFrame(frame);
+          return;
+        }
         const dt = lastTs ? ts - lastTs : 16;
         lastTs = ts;
         // 逐音口型优先：朗读按文字时间轴逐字对、实时语音按频谱逐音判
@@ -441,8 +447,16 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     const phaseB = Math.random() * Math.PI * 2;
     let lastRot = 0;
     let lastTy = 0;
+    let lastDrawTs = 0;
     const frame = (ts: number) => {
       if (!alive) return;
+      // 降耗：头部小动作说话 ~60fps / 空闲 ~25fps（慢正弦摆动，时间基计算跳帧无感）
+      const minInterval = speaking ? 15 : 40;
+      if (lastDrawTs && ts - lastDrawTs < minInterval) {
+        raf = window.requestAnimationFrame(frame);
+        return;
+      }
+      lastDrawTs = ts;
       const el = headRef.current;
       if (el) {
         const t = (ts - t0) / 1000;
@@ -496,6 +510,11 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     let lastOp = -1;
     const frame = (ts: number) => {
       if (!alive) return;
+      // 降耗：空闲微笑 ~20fps 足够（300ms 平滑时间常数，dt 按真绘制帧算）
+      if (lastTs && ts - lastTs < 50) {
+        raf = window.requestAnimationFrame(frame);
+        return;
+      }
       const dt = lastTs ? Math.max(1, Math.min(100, ts - lastTs)) : 16;
       lastTs = ts;
       const emo = stepEmoParams(ts);
@@ -556,29 +575,24 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         height: size,
         ...(showCircularFrame
           ? {
-              // 单层圆圈纯白底（用户定版 2026-11-28）：不要彩色状态圈、不要渐变，
+              // 单层圆圈清透玻璃底（Quiet Heritage 外壳改造）：不要彩色状态圈、不要渐变，
               // 只留一层极淡中性描边和柔和投影，安静稳定。
-              boxShadow: '0 4px 14px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(15,23,42,0.08)',
-              background: '#ffffff',
+              boxShadow: '0 0 0 2px var(--i2-glass-highlight), var(--i2-shadow-md), inset 0 0 0 1px var(--i2-border)',
+              background: 'var(--i2-glass-bg-strong)',
             }
           : {}),
       }}
       aria-label={edition.name}
       role="img"
     >
-      {/* 干净单层渲染：绝不叠多张图导致重影；查电脑时带轻柔打字微动 */}
+      {/* 干净单层渲染：绝不叠多张图导致重影。头像框静止定版（第 3 批）：看电脑形态
+          不再有 scale 脉冲/位移呼吸，框安静不动，动的是角色本身（眨眼/口型/头部小动作）。 */}
       <style>{`
         .eo-alive-face { transition: opacity 0.18s ease; }
-        @keyframes eo-laptop-focus {
-          0%, 100% { transform: scale(1.08) translate3d(0px, 0px, 0px); }
-          50% { transform: scale(1.095) translate3d(0.5px, -1.5px, 0px); }
-        }
         .eo-laptop-pose {
-          animation: eo-laptop-focus 2.2s ease-in-out infinite;
+          animation: none;
+          transform: scale(1.08);
           transform-origin: 54% 48%;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .eo-laptop-pose { animation: none; transform: scale(1.08); }
         }
       `}</style>
       {/* 思考状态不再套第二层圈（只要一层白圆圈） */}
@@ -623,7 +637,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           useLivePortraitCanvas && activeFaceRig ? (
             /* 干活形态：侧身看电脑图走活体画布，手在键盘上自然打字、头随节奏轻动，
                整个人连贯活着（用户 2026-11-28 20:57 定版），不再是静止图片 */
-            <span className="relative block h-full w-full bg-white">
+            <span className="relative block h-full w-full bg-[var(--i2-glass-bg-strong)]">
               <LivePortraitCanvas
                 edition={edition}
                 faceRig={activeFaceRig}
@@ -643,7 +657,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             </span>
           ) : (
             /* 小尺寸兜底：一张干净的侧身看电脑图，绝不与正面图叠影 */
-            <span className="relative block h-full w-full overflow-hidden bg-white">
+            <span className="relative block h-full w-full overflow-hidden bg-[var(--i2-glass-bg-strong)]">
               <img
                 src={edition.activitySrcs.study}
                 alt={edition.name}
@@ -670,7 +684,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           </span>
         ) : useLivePortraitCanvas && activeFaceRig ? (
           /* 正面聊天/聆听/说话：单一 3D 活体画布，零多图叠加 */
-          <span className="relative block h-full w-full bg-white">
+          <span className="relative block h-full w-full bg-[var(--i2-glass-bg-strong)]">
             <LivePortraitCanvas
               edition={edition}
               faceRig={activeFaceRig}

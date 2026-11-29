@@ -2,7 +2,8 @@
  * 人格状态机（第二阶段）定向测试：
  * ① 纯函数：事件分类（夸/骂/激将/哄/夸别的AI/用户难过/任务）+ 状态转移 + 衰减回平静 + 久未互动疲惫
  * ② 持久化：新表 companion_states 落盘、跨实例可读、每位伙伴/每用户独立、Boss 列表/重置
- * ③ 注入两形态（回滚演练）：开关关 → prepareDialogueContext 输出无人格状态段且与 compose 基线一致；
+ * ③ 注入两形态（回滚演练）：开关默认开（2026-11-28 Boss「都开了」定版，env=0 才关）；
+ *    env=0 时 prepareDialogueContext 输出无人格状态段且与 compose 基线一致；
  *    开关开 → 状态段存在且随事件变化（激将当轮为罢工段）
  * ④ 执行引擎罢工门：罢工 + 非恢复输入 → 如实停工（paused/persona_strike，零工具步）；
  *    罢工 + 哄/正常任务 → 罢工解除并继续执行（无端点时以 model_error 收尾，证明已越过罢工门）
@@ -111,8 +112,11 @@ const baseParams = {
   companionPersona: personaMod.COMPANION_PERSONAS.chengcheng,
   memberNumber: '00001',
 };
+// 审查第 6 批④刷新：ONE_AI_PERSONA_STATE 代码侧默认已开（Boss 全开定版），
+// 未设 env 时为开；回滚形态用 env=0 显式关闭（isOneAiSwitchOn 口径）。
+check('开关默认开（Boss 全开定版）', isPersonaStateEnabled() === true);
 process.env.ONE_AI_PERSONA_STATE = '0';
-check('开关显式关', isPersonaStateEnabled() === false);
+check('env=0 强制关（回滚形态）', isPersonaStateEnabled() === false);
 const ctxOff = orchestrator.prepareDialogueContext({ ...baseParams, prompt: '有本事你别干了' });
 check('开关关：无状态段', !ctxOff.systemPrompt.includes('当前情绪状态'));
 check('开关关：personaState 为 null', ctxOff.personaState === null);
@@ -174,12 +178,16 @@ const voiceCtx = {
   lang: 'zh',
   urlProfileKey: 'persona-test-key',
   aiName: '成成',
+  // 与生产语音路径同口径（aiLiveWs 调 executeVoiceServerTool 时 confirmed:true，
+  // 实时语音里用户当场指令即确认）；不带会被 Sentinel 确认门拦下（审查第 6 批④）。
+  confirmed: true,
   sendToClient: (p: Record<string, unknown>) => { sent.push(p); },
 };
 store.updateFromUserText('user-001', 'chengcheng', '你太厉害了，答得真好');
 const emoOn = await toolExec.executeVoiceServerTool('set_companion_emotion', { emotion: 'calm', intensity: 0.3, reason: 'test' }, voiceCtx);
 check('开关开：情绪以状态机为准（得意→excited）', emoOn?.emotion === 'excited' && emoOn?.source === 'persona_state', JSON.stringify(emoOn));
 check('开关开：下发 payload 带 personaState', sent[sent.length - 1]?.personaState === 'proud' && sent[sent.length - 1]?.emotion === 'excited');
+// 默认已开，关形态须显式 env=0（审查第 6 批④刷新，原 delete 已不等于关）
 process.env.ONE_AI_PERSONA_STATE = '0';
 const emoOff = await toolExec.executeVoiceServerTool('set_companion_emotion', { emotion: 'curious', intensity: 0.5, reason: 'test' }, voiceCtx);
 check('开关关：透传模型情绪（与改动前一致）', emoOff?.emotion === 'curious' && emoOff?.source === 'model', JSON.stringify(emoOff));

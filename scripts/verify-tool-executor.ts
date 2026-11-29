@@ -22,13 +22,32 @@ const ctx: VoiceToolContext = {
   sendToClient: (p) => sent.push(p),
 };
 
-// 回滚演练场景 1：开关显式关（=0）→ 声明回手写数组（同一引用）
+// 回滚演练场景 1：开关关 → 声明以手写数组打头（同一批对象、顺序不变），
+// 2026-11-29 语音全量对齐后回退路径同样从注册表补上对齐工具（语音不丢工具）
 process.env.ONE_AI_TOOL_REGISTRY = '0';
-check('回滚① 关开关声明=手写数组', getVoiceToolDeclarations() === AI_COMPANION_TOOLS);
-// 开关开 → 注册表生成（深比较已在 verify-tool-registry 覆盖，这里只查数量与首尾）
+const fallback = getVoiceToolDeclarations();
+check(
+  '回滚① 关开关声明以手写数组打头',
+  fallback.length >= AI_COMPANION_TOOLS.length &&
+    AI_COMPANION_TOOLS.every((t, i) => fallback[i] === t)
+);
+check(
+  '回滚①b 关开关语音仍含对齐工具',
+  ['vps_run_command', 'vps_browser_act', 'github_write'].every((n) => fallback.some((t) => t.name === n))
+);
+// 开关开 → 注册表生成（深比较已在 verify-tool-registry 覆盖，这里只查数量与关键工具）
 process.env.ONE_AI_TOOL_REGISTRY = '1';
 const gen = getVoiceToolDeclarations();
-check('开关开声明由注册表生成', gen.length === AI_COMPANION_TOOLS.length && gen[0].name === AI_COMPANION_TOOLS[0].name && gen[gen.length - 1].name === AI_COMPANION_TOOLS[AI_COMPANION_TOOLS.length - 1].name);
+check(
+  '开关开声明由注册表生成',
+  gen[0].name === 'set_companion_emotion' &&
+    gen.some((t) => t.name === 'generate_image') &&
+    gen.some((t) => t.name === 'vps_run_command') &&
+    gen.some((t) => t.name === 'vps_browser_act') &&
+    gen.some((t) => t.name === 'github_write') &&
+    gen.length === AI_COMPANION_TOOLS.length + 24,
+  `${gen.length} vs ${AI_COMPANION_TOOLS.length}+24`
+);
 delete process.env.ONE_AI_TOOL_REGISTRY;
 
 // 回滚演练场景 2：服务端工具经执行器回包形状与迁移前一致
@@ -42,9 +61,9 @@ check(
 const math = await executeVoiceServerTool('lookup_live_knowledge', { query: '12345+6789' }, ctx);
 check('lookup_live_knowledge 精确计算', math?.ok === true && String(math?.answer || '').includes('19134'), JSON.stringify(math));
 
-process.env.ONE_AI_PERSONA_STATE = '0';
-const emotion = await executeVoiceServerTool('set_companion_emotion', { emotion: 'happy', reason: '测试' }, ctx);
-delete process.env.ONE_AI_PERSONA_STATE;
+// 生产语音通道（aiLiveWs）传 confirmed:true 过 Sentinel 确认门；脚本按生产口径传，
+// 否则 write 分级工具会被 Sentinel 拦成 needs_confirm（2026-11-29 第2批③刷新）
+const emotion = await executeVoiceServerTool('set_companion_emotion', { emotion: 'happy', reason: '测试' }, { ...ctx, confirmed: true });
 check(
   'set_companion_emotion 下发+回包',
   emotion?.ok === true && sent.some((p) => p.type === 'emotion' && p.emotion === 'happy')

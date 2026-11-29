@@ -26,15 +26,15 @@ export const AudioDocumentViewer: React.FC<AudioDocumentViewerProps> = ({ source
   };
 
   return (
-    <section aria-label={isChinese ? '音频播放器' : 'Audio player'} className="mx-auto w-full max-w-4xl rounded-3xl border border-white/[0.08] bg-white/[0.03] p-5 shadow-[0_18px_60px_rgba(0,0,0,0.2)] sm:p-10">
-      <header className="mb-8 flex items-start gap-4 border-b border-white/[0.08] pb-6">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-amber-200/20 bg-amber-200/[0.08] text-amber-100">
+    <section aria-label={isChinese ? '音频播放器' : 'Audio player'} className="mx-auto w-full max-w-4xl i2-card p-5 sm:p-10">
+      <header className="mb-8 flex items-start gap-4 border-b border-[var(--i2-border)] pb-6">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]">
           <Music2 className="h-6 w-6" />
         </span>
         <div className="min-w-0">
-          <p className="text-xs font-medium text-amber-200/80">JUPITER · AUDIO</p>
-          <h1 className="mt-1 break-words text-xl font-semibold text-white sm:text-2xl">{title}</h1>
-          <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex max-w-full items-center gap-1.5 break-all text-xs text-cyan-200 hover:text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70">
+          <p className="qh-label">JUPITER · AUDIO</p>
+          <h1 className="mt-1 break-words qh-serif text-xl font-semibold text-[var(--i2-text)] sm:text-2xl">{title}</h1>
+          <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex max-w-full items-center gap-1.5 break-all text-xs text-[var(--i2-brand)] hover:text-[var(--i2-brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]">
             {isChinese ? '原始来源 / 下载（遵循来源权限）' : 'Original source / download (subject to source permissions)'}
             <ExternalLink className="h-3.5 w-3.5 shrink-0" />
           </a>
@@ -42,14 +42,14 @@ export const AudioDocumentViewer: React.FC<AudioDocumentViewerProps> = ({ source
       </header>
 
       {error ? (
-        <div role="alert" className="rounded-2xl border border-rose-300/15 bg-rose-950/30 p-6 text-sm text-rose-100">
+        <div role="alert" className="rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] p-6 text-sm text-[var(--i2-text)]">
           <p>{isChinese ? '无法从原始来源播放此音频。来源可能不可用或拒绝访问。' : 'This audio could not be played from its original source. The source may be unavailable or deny access.'}</p>
           <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-2 underline underline-offset-4">
             {isChinese ? '在来源网站打开' : 'Open at source'} <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
       ) : (
-        <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-black/20 p-4 sm:p-6">
+        <div className="space-y-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4 sm:p-6">
           <audio
             ref={audioRef}
             src={sourceUrl}
@@ -60,7 +60,7 @@ export const AudioDocumentViewer: React.FC<AudioDocumentViewerProps> = ({ source
             onLoadedMetadata={event => setDuration(event.currentTarget.duration)}
             onError={() => setError(true)}
           />
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--i2-text-tertiary)]">
             <span>{durationLabel ? (isChinese ? `时长 ${durationLabel}` : `Duration ${durationLabel}`) : (isChinese ? '时长由来源提供' : 'Duration provided by source')}</span>
             <label className="flex items-center gap-2">
               <span>{isChinese ? '播放速度' : 'Playback speed'}</span>
@@ -68,7 +68,7 @@ export const AudioDocumentViewer: React.FC<AudioDocumentViewerProps> = ({ source
                 value={playbackRate}
                 onChange={event => handlePlaybackRate(Number(event.target.value))}
                 aria-label={isChinese ? '选择播放速度' : 'Select playback speed'}
-                className="min-h-9 rounded-lg border border-white/10 bg-black/20 px-2 text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70"
+                className="min-h-9 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-2 text-[var(--i2-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
               >
                 {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
               </select>
