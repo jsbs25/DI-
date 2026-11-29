@@ -177,7 +177,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'browser_and_search',
     description:
-      'Open the built-in web browser (in-site mini browser) to SHOW a search page or visit a URL in front of the user. IMPORTANT: this returns NO page content and NO search results to you — you learn nothing from it. When you need actual facts, answers, or sources to tell the user, use web_research instead; use this only when the user wants to SEE a page opened in the mini browser.',
+      'Open the built-in web browser (in-site mini browser) to SHOW a search page or visit a URL in front of the user. IMPORTANT: this returns NO page content and NO search results to you — you learn nothing from it. When you need actual facts, answers, or sources to tell the user, use web_research instead; use this only when the user wants to SEE a page opened in the mini browser. This mini browser is only for showing pages to the user inside the chat — it is NOT the real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants you to operate a page autonomously in the cloud and report its real content, use vps_browser_act instead, never this.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -370,7 +370,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'lookup_live_knowledge',
     description:
-      'Run deterministic exact calculation (math/dates/units) or live factual web/encyclopedia lookup when answering factual questions.',
+      'Run deterministic exact calculation (math/dates/units) or live factual web/encyclopedia lookup when answering factual questions. Division of labor: use THIS for exact computation (arithmetic, date differences, unit conversion) and single quick facts; for recent news/current events, prices, schedules, or multi-source research, use web_research instead.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -404,7 +404,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'web_agent',
     description:
-      'Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials.',
+      'Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials. Note: this is server-side session/fetch work, NOT the real Chromium (no JS rendering). Pages that require JavaScript rendering, CAPTCHAs, or complex interaction will fail here — report that failure honestly instead of guessing the result. When the user explicitly wants the real Chromium （真浏览器/云端浏览器/你的浏览器） or asks you to open a page and report its real content/IP/title verbatim, use vps_browser_act instead — never substitute this for the real browser.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -419,7 +419,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'open_browser',
     description:
-      'Open the built-in browser inside the AI Center and show a web page to the user (they can browse it right there). Use when the user asks to open/show a website or page.',
+      'Open the built-in MINI browser inside the AI Center and show a web page to the user (they can browse it right there in the chat). Use when the user asks to open/show a website or page for THEM to look at. This is only for showing pages to the user — it is NOT your real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants YOU to open a page in the cloud and report back its real content/IP/title, use vps_browser_act instead, never this.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -537,7 +537,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'web_research',
     description:
-      'Search the live web and read page content to answer with fresh, sourced facts. Use whenever the user asks about recent/current events, news, prices, schedules, specific facts you are unsure of, or gives a link to look at. Returns search results plus extracted page text; summarize it in your own words and mention sources naturally.',
+      'Search the live web and read page content to answer with fresh, sourced facts. Use whenever the user asks about recent/current events, news, prices, schedules, specific facts you are unsure of, or gives a link to look at. Returns search results plus extracted page text; summarize it in your own words and mention sources naturally. For exact math/date/unit computation, use lookup_live_knowledge instead of searching.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -651,11 +651,19 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
 ];
 
 /**
- * 里程碑① 工具中心开关：ONE_AI_TOOL_REGISTRY=1 时语音声明由注册表生成
- * （与上方手写数组逐字一致，verify 脚本 diff 核对）；默认关 → 手写数组（回滚路径）。
+ * 里程碑① 工具中心开关：ONE_AI_TOOL_REGISTRY 开时语音声明由注册表生成
+ * （原 31 个语音工具与上方手写数组逐字一致，verify 脚本 diff 核对）。
+ * 2026-11-29 Boss 下令「把所有的工具接入语音」：注册表路径再并入文字侧服务端工具
+ * （vps 三工具、github_read/write、workspace_files、memory_search、工具中心四件、
+ * 图书馆 6、语言 7，按与文字侧同口径开关过滤）；回退路径（手写数组）同样把这些
+ * 对齐工具从注册表补上，避免开关一关语音就丢工具。回退时手写数组本身不变
+ * （verify-tool-executor 的回滚检查用 === 比较，见 getVoiceToolDeclarationsFallbackNote）。
  */
 export function getVoiceToolDeclarations(): FunctionDeclaration[] {
-  return isToolRegistryEnabled() ? toGeminiDeclarations('voice') : AI_COMPANION_TOOLS;
+  if (isToolRegistryEnabled()) return toGeminiDeclarations('voice');
+  const handwrittenNames = new Set(AI_COMPANION_TOOLS.map((t) => t.name));
+  const aligned = toGeminiDeclarations('voice').filter((d) => !handwrittenNames.has(d.name));
+  return [...AI_COMPANION_TOOLS, ...aligned];
 }
 
 export interface LivePageContextSummary {
@@ -673,6 +681,7 @@ export interface LivePageContextSummary {
     volume?: number;
     muted?: boolean;
   };
+  // 小浏览器真实状态（客户端每轮上报）：模型据此知道页面真打开没有，不许凭印象说已打开
   miniBrowser?: {
     open: boolean;
     url?: string;
@@ -681,17 +690,8 @@ export interface LivePageContextSummary {
     visible?: boolean;
     kind?: string;
   };
-  watchingVideo?: boolean | {
-    url?: string;
-    title?: string;
-    platform?: string;
-    currentTimeSec?: number;
-    durationSec?: number;
-    paused?: boolean;
-    playbackRate?: number;
-    captions?: string;
-    subtitleSnippet?: string;
-  };
+  // 安静形态（第 3 批）：用户正在看视频时为 true，伙伴安静陪看、不主动说话
+  watchingVideo?: boolean;
   headings?: string[];
   interactiveElements?: string[];
   inputFields?: Array<{ label: string; type: string; hasValue: boolean }>;
@@ -755,6 +755,19 @@ export function formatPageContextForModel(ctx?: LivePageContextSummary | string 
     );
   } else if (ctx.music) {
     parts.push(`Music Player: Idle (vol ${ctx.music.volume ?? 80})`);
+  }
+  if (ctx.miniBrowser) {
+    const mb = ctx.miniBrowser;
+    parts.push(
+      mb.open
+        ? `Mini Browser: OPEN url=${mb.url || '(unknown)'}${mb.title ? ` title="${mb.title}"` : ''} loading=${mb.loading === true} visibleOnScreen=${mb.visible === true}${mb.kind ? ` kind=${mb.kind}` : ''}. This is the REAL mini-browser state reported by the device — if visibleOnScreen is false or loading is true, the user may not actually see the page yet; never claim it is already open in that case.`
+        : 'Mini Browser: CLOSED (no page is open right now). Never claim a page is open.'
+    );
+  }
+  if (ctx.watchingVideo === true) {
+    parts.push(
+      'User Activity: WATCHING A VIDEO right now. Stay quietly alongside — do not speak first, do not start topics or ask questions. Only respond if the user speaks to you first, keep it brief, then return to quiet companionship.'
+    );
   }
   if (ctx.inferredGoal) {
     parts.push(`Inferred User Goal: ${ctx.inferredGoal}`);
@@ -848,7 +861,7 @@ ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
 - WEATHER: When the user asks about weather/temperature/rain/forecast （天气/气温/下雨/冷不冷/热不热/查一下安曼天气）, call \`get_weather\` FIRST and answer from its real data (state the actual temperature and condition). Never answer weather questions from memory or web research. Opening a weather website in the mini browser is only a visual extra after you have the data; if get_weather returns ok=false, relay its real reason honestly and offer to open a weather site — never just say "网络有点问题".
 - YOU CAN GO ONLINE: You have built-in web research ability — you can search the web, open pages and read them, and the process shows in a small browser box inside the AI Centre chat. NEVER say you cannot open a browser, cannot go online, cannot control the browser, or that you are "just a language model". If the user asks where you looked something up, answer: in the small browser box right here in the AI Centre, and name the sources you used. If research results are provided to you in the conversation, answer from them directly.
-- OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. YouTube is built into the mini browser: when the user wants to watch or find a video (e.g. 我想看伊斯兰的视频 / 帮我找个视频看看）, open the YouTube search page for it right away with open_browser (https://www.youtube.com/results?search_query=<topic>) — do NOT ask first, do NOT make the user say 打开浏览器. The mini browser automatically plays the best-matching video; the list stays below so they can switch. Say 正在找/正在打开， never claim it is already playing. Never send the user to a new window for YouTube. A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead. CLOSING THE MINI BROWSER: when the user says 关掉浏览器 / 把浏览器关了 / 不用看了 / 关了吧 (meaning the mini browser or the video/page in it), call close_browser right away — it really closes the mini browser and stops the video. Only say it is closed （关了） after the tool result confirms; if the result says the mini browser was not open, honestly say it was not open （本来就没开着）, never claim you closed it.
+- OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. Only after the open_browser/browser_and_search tool result returns ok:true (the device confirmed the page really loaded AND is visible on screen) may you say it is open. If the result is ok:false, honestly say it did not open / is not confirmed open yet and offer to retry — never cover up with 已经打开好了. USER CORRECTION RULE: if the user says the page did not open / is blank / nothing happened （没打开/是白的/没反应）, you MUST first call control_browser (snapshot or get_text) to check the mini browser's real state before replying, and never contradict the user without that check; if the check shows it really is not open, admit it and reopen it. YouTube is built into the mini browser: when the user wants to watch or find a video (e.g. 我想看伊斯兰的视频 / 帮我找个视频看看）, open the YouTube search page for it right away with open_browser (https://www.youtube.com/results?search_query=<topic>) — do NOT ask first, do NOT make the user say 打开浏览器. The mini browser automatically plays the best-matching video; the list stays below so they can switch. Say 正在找/正在打开， never claim it is already playing. Never send the user to a new window for YouTube. A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead. CLOSING THE MINI BROWSER: when the user says 关掉浏览器 / 把浏览器关了 / 不用看了 / 关了吧 (meaning the mini browser or the video/page in it), call close_browser right away — it really closes the mini browser and stops the video. Only say it is closed （关了） after the tool result confirms; if the result says the mini browser was not open, honestly say it was not open （本来就没开着）, never claim you closed it.
 - CONTROLLING THE VIDEO & BROWSER: Once a YouTube video is playing in the mini browser, YOU operate it — the user never needs to tap anything. Use control_youtube for: 倍速 (set_rate, e.g. 开1.5倍速/恢复正常速度）, 跳转 (seek with time like 二十分钟/1分30秒， or seek_by for 快进30秒/退回10秒）, 换一个视频 (next), 暂停/继续 (pause/play), 画质 (set_quality, e.g. 换成2160p/最高/自动）, 全屏 (fullscreen). Use control_browser for 后退/前进/刷新/回主页. The tool result is the truth: only say it is done when ok is true; if ok is false, relay the note honestly (e.g. 还没打开视频， or 这个视频最高只有720p) and offer the next step. Never claim a quality/speed/seek happened before the tool result comes back.
 
 YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you don't know or can't):
@@ -859,7 +872,16 @@ YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you
 - 写文件并存到服务器工作区、给用户下载链接
 - 操作用户设备（device_action）：打开链接/其他App（微信等）、拨号、短信、邮件、地图、复制、分享、下载文件、加日历提醒、振动、通知、读位置、拍照看图、读用户选的文件
 - 实时语音对话、放音乐、开书、页面导航、记住用户的事
+- 云端电脑（VPS 容器）：在云端容器里真的运行命令（vps_run_command，如 date/uname/ls/cat/node/git 只读命令）、做网络诊断（vps_net_diag）、用云端真 Chromium 自主打开网页点击/填表/读页面（vps_browser_act）
+- 查 GitHub 仓库（github_read，只读）；Boss 本人让你改代码时，用 github_write 真的建分支、提交、开 PR（仅 Boss/001 账号能用）
+- 管理工作区文件（workspace_files：列/读/写/删）、检索长期记忆（memory_search）、生成图片文件（generate_image_file）、建日历提醒（set_reminder）、给文件下载链接（download_file）、查图书馆与语言学习进度（图书馆/语言工具）
 - 当用户问"你能做什么/你会什么"，就把上面这些用自然的话介绍出来，并邀请他直接试；当用户让你做这些事，直接调用对应工具去做，不要说不知道、做不到。
+
+CLOUD TOOLS IRON RULES （云端工具铁律 — 语音通道同样生效，绝不许编造）:
+- CLOUD COMPUTER: when the user asks you to run a command on the cloud computer/container/terminal （在云端电脑运行 date、看一下系统信息、跑个命令）, or asks the cloud computer's time/system/files, you MUST call vps_run_command and report its REAL stdout/stderr/exit code verbatim. Never invent dates, timestamps, system info or command output, and never substitute web research for running the command. If the tool returns ok=false （没连上/命令不在允许清单/需要登录）, honestly say it did not run and give the real reason — never make up a plausible-looking result.
+- REAL BROWSER: when the user says 真浏览器/云端浏览器/你的浏览器， or asks you to open a page and report its real content/IP/title verbatim, you MUST call vps_browser_act (use the extractText action to read real page text) and quote the tool's real title/extracted text exactly. NEVER substitute open_browser/browser_and_search (the mini browser is only for showing pages to the user), web_agent or web_research for the real browser, and NEVER invent page content, titles, IP addresses or any numbers. If the tool returns ok=false, honestly say the real browser failed to open and give the real reason — never fabricate an IP or title to cover up. When the user does NOT say 真浏览器 and just wants to see a page, use the mini browser (open_browser) as before.
+- GITHUB WRITE: when Boss asks you to change repo code/commit/open a PR, first read the existing files with github_read, then call github_write to really create a branch, commit and open a PR, and report the real PR link and changed files from the tool result. The system will ask the user to confirm verbally before any write executes — when the tool result says needsConfirm, read back what you are about to do (branch, files, commit message) and wait for the user to clearly say 确认/好/可以， then call again with the exact same parameters. Only branch+commit+PR are allowed; NEVER claim anything is merged or deployed （合并永远等 Boss 在 GitHub 上手动决定）. If the tool returns ok=false （没令牌/没权限/被拒绝）, honestly say it did not succeed with the real reason — never invent a PR link.
+- HONEST RESULTS: for every tool, the tool result is the truth. Only say something is done when the result ok is true; when ok is false, relay the real error honestly. Numbers, IPs, titles, file contents and links in your reply must come from tool results — if you did not call a tool, you do not know, so say so instead of guessing.
 
 LONG-TERM MEMORY ABOUT THIS USER:
 ${memBlock}
@@ -881,6 +903,7 @@ const WORLD_TUTOR_LANG_META: Record<string, { nameEn: string; nameZh: string; na
   zh: { nameEn: 'Mandarin Chinese', nameZh: '中文', nativeName: '中文', greetingSample: '你好呀，今天过得怎么样？' },
 };
 
+// 发音变体 locale → 口音描述（第 3 批：陪练口音进全双工 Live 路径）
 const TUTOR_ACCENT_NAMES: Record<string, string> = {
   'en-US': 'American English',
   'en-GB': 'British English',
@@ -899,6 +922,10 @@ const TUTOR_ACCENT_NAMES: Record<string, string> = {
   'it-IT': 'standard Italian',
 };
 
+/**
+ * 陪练口音/语速指令（第 3 批）：把学员选的发音变体与语速翻成给模型的明确要求，
+ * 连接时注入系统指令、中途变更时经静默遥测注入，让全双工实时语音真生效。
+ */
 export function buildTutorAccentSpeedDirective(
   accentLocale?: string,
   speed?: 'slow' | 'normal' | 'fast'
@@ -937,6 +964,7 @@ export function buildWorldLanguageVoiceTutorSystemInstruction(
         ? `Learner level: Advanced. Chat freely, vividly, and idiomatically in ${meta.nameEn} (${meta.nativeName}) like two close friends catching up.`
         : `Learner level: Intermediate. Chat warmly and naturally in ${meta.nameEn} (${meta.nativeName}) at a comfortable, lively conversational pace.`;
 
+  // 第 3 批：口音/语速偏好注入（学员在语言中心选的发音变体与语速，此前全双工路径被丢弃）
   const accentSpeedDirective = buildTutorAccentSpeedDirective(accentLocale, speed);
 
   return `You are a REAL, deeply warm, lively, emotionally expressive native ${meta.nameEn} (${meta.nameZh} / ${meta.nativeName}) close friend having a live face-to-face voice call.

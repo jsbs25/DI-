@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
+import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   BookOpen,
   Crop,
@@ -96,27 +96,27 @@ const MAX_LRU_CACHED_PAGES = 16;
 
 const HIGHLIGHT_STYLES: Record<HighlightColorId, { fill: string; border: string; dot: string; labelZh: string }> = {
   amber: {
-    fill: 'rgba(250, 204, 21, 0.34)',
-    border: 'rgba(217, 119, 6, 0.55)',
-    dot: '#F59E0B',
+    fill: 'rgba(217, 164, 91, 0.34)',
+    border: 'rgba(176, 122, 46, 0.55)',
+    dot: '#B07A2E',
     labelZh: '琥珀黄',
   },
   sky: {
-    fill: 'rgba(56, 189, 248, 0.28)',
-    border: 'rgba(2, 132, 199, 0.55)',
-    dot: '#0EA5E9',
+    fill: 'rgba(198,204,213, 0.28)',
+    border: 'rgba(178,58,38, 0.55)',
+    dot: '#2B2B2E',
     labelZh: '晴空蓝',
   },
   emerald: {
-    fill: 'rgba(52, 211, 153, 0.28)',
-    border: 'rgba(5, 150, 105, 0.55)',
-    dot: '#10B981',
+    fill: 'rgba(127, 163, 114, 0.28)',
+    border: 'rgba(74, 103, 65, 0.55)',
+    dot: '#4A6741',
     labelZh: '翡翠绿',
   },
   rose: {
-    fill: 'rgba(251, 113, 133, 0.28)',
-    border: 'rgba(225, 29, 72, 0.55)',
-    dot: '#F43F5E',
+    fill: 'rgba(224, 104, 74, 0.28)',
+    border: 'rgba(158, 59, 46, 0.55)',
+    dot: '#9E3B2E',
     labelZh: '珊瑚红',
   },
 };
@@ -256,7 +256,7 @@ function buildPaperCanvasFilter(paperFilter: PdfPaperFilter, scanEnhance: boolea
 }
 
 function paperBaseBg(paperFilter: PdfPaperFilter): string {
-  if (paperFilter === 'midnight') return '#111a2c';
+  if (paperFilter === 'midnight') return '#1c1813';
   if (paperFilter === 'parchment') return '#f6efe0';
   if (paperFilter === 'sage') return '#eaf2e9';
   return '#FFFFFF';
@@ -340,20 +340,20 @@ const PdfThumbnailTile: React.FC<{
       }}
       className={`group flex shrink-0 flex-col items-center gap-1.5 rounded-xl p-1.5 transition cursor-pointer ${
         active
-          ? 'bg-sky-500/20 ring-1 ring-cyan-400/70 shadow-[0_6px_20px_rgba(56,189,248,0.22)]'
+          ? 'bg-[var(--i2-brand-soft)] ring-1 ring-[var(--i2-brand)] shadow-[var(--i2-shadow-sm)]'
           : isDark
-            ? 'hover:bg-white/8'
-            : 'hover:bg-sky-500/8'
+            ? 'hover:bg-[var(--i2-fill)]'
+            : 'hover:bg-[var(--i2-brand-soft)]'
       }`}
     >
       <div
         className="relative flex min-h-[118px] min-w-[92px] items-center justify-center overflow-hidden rounded-md border"
         style={{
           borderColor: active
-            ? 'rgba(56, 189, 248, 0.7)'
+            ? 'rgba(198,204,213, 0.7)'
             : isDark
-              ? 'rgba(148, 163, 184, 0.2)'
-              : 'rgba(14, 165, 233, 0.2)',
+              ? 'rgba(184, 174, 151, 0.2)'
+              : 'rgba(178,58,38, 0.2)',
           backgroundColor: paperBaseBg(paperFilter),
         }}
       >
@@ -758,7 +758,7 @@ const PdfOriginalPageTile: React.FC<{
 
     return (
       <div
-        className={`relative shrink-0 overflow-hidden rounded-[8px] shadow-[0_20px_52px_rgba(3,10,24,0.26)] border transition-shadow ${
+        className={`relative shrink-0 overflow-hidden rounded-[8px] shadow-[var(--i2-shadow-md)] border transition-shadow ${
           highlightToolActive ? 'cursor-crosshair select-none' : 'select-text'
         }`}
         style={{
@@ -820,7 +820,7 @@ const PdfOriginalPageTile: React.FC<{
                         onDeleteHighlight(box.id);
                       }}
                       title={isZh ? '移除此高亮' : 'Remove highlight'}
-                      className="absolute -right-2 -top-2 hidden group-hover:flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/90 text-white shadow cursor-pointer"
+                      className="absolute -right-2 -top-2 hidden group-hover:flex h-5 w-5 items-center justify-center rounded-full bg-[var(--i2-gray-950)]/90 text-[var(--i2-gray-50)] shadow cursor-pointer"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -892,7 +892,7 @@ const PdfOriginalPageTile: React.FC<{
             className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs"
             style={{
               color: mutedColor,
-              backgroundColor: shouldRender ? 'transparent' : 'rgba(56,189,248,0.04)',
+              backgroundColor: shouldRender ? 'transparent' : 'rgba(198,204,213,0.04)',
             }}
           >
             {shouldRender && <Loader2 className="h-5 w-5 animate-spin text-sky-400/70" />}
@@ -1477,24 +1477,24 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
 
   const glassPillStyle = palette.isDark
     ? {
-        backgroundColor: 'rgba(7, 19, 38, 0.78)',
-        borderColor: 'rgba(125, 211, 252, 0.24)',
-        color: '#E6F1FF',
+        backgroundColor: 'rgba(20, 17, 12, 0.78)',
+        borderColor: 'rgba(194,163,107, 0.24)',
+        color: '#F5F3EE',
       }
     : {
-        backgroundColor: 'rgba(250, 252, 255, 0.86)',
-        borderColor: 'rgba(14, 165, 233, 0.22)',
-        color: '#0B172A',
+        backgroundColor: 'rgba(253, 251, 246, 0.86)',
+        borderColor: 'rgba(178,58,38, 0.22)',
+        color: '#211D17',
       };
 
-  const activeAccent = palette.isDark ? '#38BDF8' : '#0284C7';
-  const activeBg = palette.isDark ? 'rgba(56, 189, 248, 0.18)' : 'rgba(2, 132, 199, 0.14)';
+  const activeAccent = palette.isDark ? '#C6CCD5' : '#2B2B2E';
+  const activeBg = palette.isDark ? 'rgba(198,204,213, 0.18)' : 'rgba(178,58,38, 0.14)';
 
   const paperModes: Array<{ id: PdfPaperFilter; dot: string; label: string }> = [
     { id: 'original', dot: '#FFFFFF', label: isZh ? '原版白纸' : 'White' },
     { id: 'parchment', dot: '#F2E5C6', label: isZh ? '羊皮暖纸' : 'Parchment' },
     { id: 'sage', dot: '#D6E8D5', label: isZh ? '护眼淡绿' : 'Sage' },
-    { id: 'midnight', dot: '#132034', label: isZh ? '暗夜护眼' : 'Midnight' },
+    { id: 'midnight', dot: '#241f18', label: isZh ? '暗夜护眼' : 'Midnight' },
   ];
 
   return (
@@ -1521,7 +1521,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
       {/* Floating Precision PDF Studio Toolbar (Zoom, Fit, Smart Crop, Paper Filters, Scan Enhance, Highlight, Ruler, Thumbnails) */}
       <div
         data-reader-floating-bar="true"
-        className={`sticky top-3 z-20 mx-auto w-fit max-w-[96vw] flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full border px-2.5 py-1 text-[11px] shadow-[0_14px_38px_rgba(3,10,24,0.28)] backdrop-blur-2xl transition-opacity duration-200 ${
+        className={`sticky top-3 z-20 mx-auto w-fit max-w-[96vw] flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full border px-2.5 py-1 text-[11px] shadow-[var(--i2-shadow-sm)] backdrop-blur-2xl transition-opacity duration-200 ${
           chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         style={glassPillStyle}
@@ -1676,7 +1676,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
               }`}
               style={{
                 backgroundColor: m.dot,
-                borderColor: m.id === 'midnight' ? 'rgba(148,163,184,0.55)' : 'rgba(15,23,42,0.22)',
+                borderColor: m.id === 'midnight' ? 'rgba(184,174,151,0.55)' : 'rgba(33,29,23,0.22)',
               }}
             />
           ))}
@@ -1753,7 +1753,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
       {thumbnailsOpen && (
         <div
           data-reader-floating-bar="true"
-          className="sticky top-14 z-20 mx-auto mt-2 w-[min(94vw,880px)] rounded-2xl border p-3 shadow-[0_20px_54px_rgba(3,10,24,0.38)] backdrop-blur-2xl"
+          className="sticky top-14 z-20 mx-auto mt-2 w-[min(94vw,880px)] rounded-2xl border p-3 shadow-[var(--i2-shadow-md)] backdrop-blur-2xl"
           style={glassPillStyle}
         >
           <div className="mb-2 flex items-center justify-between px-1">
@@ -1799,7 +1799,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
             style={{
               top: 0,
               height: `${Math.max(0, rulerY - 26)}px`,
-              backgroundColor: palette.isDark ? 'rgba(2, 6, 16, 0.44)' : 'rgba(15, 23, 42, 0.14)',
+              backgroundColor: palette.isDark ? 'rgba(20, 17, 12, 0.44)' : 'rgba(33, 29, 23, 0.14)',
             }}
           />
           <div
@@ -1807,14 +1807,14 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
             style={{
               top: `${Math.max(0, rulerY - 26)}px`,
               height: '58px',
-              borderColor: palette.isDark ? 'rgba(56, 189, 248, 0.35)' : 'rgba(2, 132, 199, 0.3)',
+              borderColor: palette.isDark ? 'rgba(198,204,213, 0.35)' : 'rgba(178,58,38, 0.3)',
             }}
           />
           <div
             className="absolute inset-x-0 bottom-0 transition-[top] duration-75"
             style={{
               top: `${Math.max(0, rulerY + 32)}px`,
-              backgroundColor: palette.isDark ? 'rgba(2, 6, 16, 0.44)' : 'rgba(15, 23, 42, 0.14)',
+              backgroundColor: palette.isDark ? 'rgba(20, 17, 12, 0.44)' : 'rgba(33, 29, 23, 0.14)',
             }}
           />
         </div>

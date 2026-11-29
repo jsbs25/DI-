@@ -294,6 +294,45 @@ export function dispatchBrowserControl(
   });
 }
 
+/**
+ * 打开类工具真回执等待（第 1 批假完成根治）：等 eo-open-ack（带 requestId 的打开请求，
+ * 由 AI 中心/悬浮伙伴在页面真加载+可见后回）或 eo-browser-activity 上报页面加载完/视频在播。
+ * 超时回 ok:false——派发事件不等于页面真打开，绝不先报成功。
+ */
+export function waitForBrowserOpenAck(
+  requestId: string,
+  timeoutMs = 20000
+): Promise<{ ok: boolean; visible: boolean; url?: string; title?: string; note?: string }> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (v: { ok: boolean; visible: boolean; url?: string; title?: string; note?: string }) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('eo-open-ack', onAck as EventListener);
+      window.removeEventListener('eo-browser-activity', onActivity as EventListener);
+      resolve(v);
+    };
+    const onAck = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (requestId && d.requestId !== requestId) return;
+      done({ ok: Boolean(d.ok), visible: d.visible === true, url: d.url, title: d.title, note: d.note || '' });
+    };
+    const onActivity = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.kind === 'page' && d.loading === false && d.url) {
+        done({ ok: true, visible: true, url: String(d.url), title: d.title ? String(d.title) : undefined });
+      } else if (d.kind === 'yt-video' && (d.playerState === 1 || d.playerState === 3)) {
+        done({ ok: true, visible: true, title: d.title ? String(d.title) : undefined });
+      }
+    };
+    window.addEventListener('eo-open-ack', onAck as EventListener);
+    window.addEventListener('eo-browser-activity', onActivity as EventListener);
+    window.setTimeout(() => {
+      done({ ok: false, visible: false, note: '小浏览器没在时限内确认页面加载完成（可能被站点拦截或网络慢）' });
+    }, timeoutMs);
+  });
+}
+
 // 实时动作状态：工具一开始执行就把「正在干什么」发给状态条，结束切回聆听/说话
 export async function executeGeminiToolCall(
   name: string,
@@ -559,10 +598,20 @@ async function executeGeminiToolCallInner(
       const mode = String(args.mode || 'browser_url_or_search');
       const query = typeof args.query === 'string' ? args.query.trim() : '';
       h.onBrowserSearchAction?.(query);
+      // 真回执（第 1 批）：等小浏览器上报页面加载完/视频在播才算打开，超时如实回失败。
+      const ack = await waitForBrowserOpenAck('', 20000);
       return {
-        ok: true,
-        summary: isZh ? `站内小浏览器打开 ${query || '主页'}` : `In-site mini browser "${query || 'home'}"`,
-        response: { ok: true, mode, query },
+        ok: ack.ok,
+        summary: ack.ok
+          ? isZh
+            ? `站内小浏览器打开 ${query || '主页'}`
+            : `In-site mini browser "${query || 'home'}"`
+          : isZh
+            ? `小浏览器还没确认打开：${query || '主页'}`
+            : `Mini browser did not confirm opening "${query || 'home'}"`,
+        response: ack.ok
+          ? { ok: true, mode, query, visible: ack.visible, url: ack.url }
+          : { ok: false, mode, query, visible: false, error: ack.note || 'mini browser did not confirm load', note: '页面还没确认打开成功，必须如实告诉用户还没打开/没确认打开，绝不能说已经打开好了。' },
       };
     }
 
@@ -570,9 +619,21 @@ async function executeGeminiToolCallInner(
       const url = typeof args.url === 'string' ? args.url.trim() : '';
       const label = typeof args.label === 'string' ? args.label.trim() : '';
       if (/^https?:\/\//i.test(url)) {
-        window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url, label } }));
+        // 真回执（第 1 批）：派发带 requestId，等 AI 中心/悬浮伙伴回 eo-open-ack
+        // （页面真加载+可见）才回 ok:true；超时如实回 ok:false。此前派发即成功是假完成根源。
+        const requestId = `open_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const ackPromise = waitForBrowserOpenAck(requestId, 20000);
+        window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url, label, requestId } }));
         (window as unknown as { __eoMiniBrowserOpen?: boolean }).__eoMiniBrowserOpen = true;
-        return { ok: true, summary: isZh ? `已打开浏览器：${label || url}` : `Browser: ${label || url}`, response: { ok: true, url } };
+        const ack = await ackPromise;
+        if (ack.ok) {
+          return { ok: true, summary: isZh ? `已打开浏览器：${label || url}` : `Browser: ${label || url}`, response: { ok: true, url, visible: ack.visible, title: ack.title } };
+        }
+        return {
+          ok: false,
+          summary: isZh ? `浏览器还没确认打开：${label || url}` : `Browser did not confirm opening: ${label || url}`,
+          response: { ok: false, url, visible: false, error: ack.note || 'mini browser did not confirm load', note: '页面还没确认打开成功，必须如实告诉用户还没打开/没确认打开，绝不能说已经打开好了。' },
+        };
       }
       return { ok: false, summary: isZh ? '网址不对' : 'Bad URL', response: { ok: false } };
     }
@@ -595,6 +656,18 @@ async function executeGeminiToolCallInner(
         ok: true,
         summary: isZh ? '小浏览器本来就没开着' : 'The mini browser was not open',
         response: { ok: true, closedMiniBrowser: false, wasOpen: false, note: '小浏览器本来就没开着，如实告诉用户本来就没开着，不许说已经关了' },
+      };
+    }
+
+    case 'respond_to_partner_share': {
+      // 夫妻分享裁决（第2批④）：待裁决的分享状态在悬浮伙伴组件里，经事件转交它真执行
+      // accept/decline（打开书/放歌/开聊天等）；文字通道此前落 default 报 Unknown tool 是假工具。
+      const accept = args.accept === true;
+      window.dispatchEvent(new CustomEvent('eo-respond-partner-share', { detail: { accept } }));
+      return {
+        ok: true,
+        summary: isZh ? (accept ? '好，已经接受啦' : '好，已经拒绝啦') : accept ? 'Accepted' : 'Declined',
+        response: { ok: true, accepted: accept },
       };
     }
 
@@ -1331,6 +1404,13 @@ export function parseInstantAgentAction(
   if (!raw) return null;
   if (isConversationalHypotheticalOrQuestion(raw, history)) return null;
   const lower = raw.toLowerCase();
+
+  // 真浏览器守卫（2026-11-29 Boss 定版）：用户明确说「真浏览器/云端浏览器/你的浏览器」时，
+  // 确定性预路由绝不能抢先开小浏览器——返回 null 交给模型/执行引擎走 vps_browser_act
+  // （云端真 Chromium）。没说真浏览器时行为与改动前一致（小浏览器照常）。
+  if (/真浏览器|云端浏览器|你的浏览器|云端真浏览器|真\s*chromium|cloud\s*browser|real\s*browser/i.test(raw)) {
+    return null;
+  }
 
   if (
     /停止播放|停止放歌|停止音乐|别放了|别播了|别放歌|别唱了|关掉音乐|关闭音乐|关闭播放|关了音乐|把音乐关|把歌关|把音乐停|把歌停|停一下|不听了|不要听了|暂停播放|暂停音乐|stop playing|stop music|stop the music|turn off music|pause music|^pause$/i.test(

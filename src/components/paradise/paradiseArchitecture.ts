@@ -1407,7 +1407,7 @@ export function createParadiseArchitecture(
     boardH: 0.76,
     postH: 2.1,
     bgHex: '#0a1626',
-    borderHex: '#7dd3fc',
+    borderHex: '#AAB1BC',
     textHex: '#f0f9ff',
     emissiveHex: 0x7dd3fc,
   });
@@ -1595,7 +1595,7 @@ export function createParadiseArchitecture(
     boardH: 0.76,
     postH: 2.02,
     bgHex: '#0a1626',
-    borderHex: '#7dd3fc',
+    borderHex: '#AAB1BC',
     textHex: '#f0f9ff',
     emissiveHex: 0x7dd3fc,
   });
@@ -1781,7 +1781,7 @@ export function createParadiseArchitecture(
     boardH: 0.88,
     postH: 2.4,
     bgHex: '#071426',
-    borderHex: '#7dd3fc',
+    borderHex: '#AAB1BC',
     textHex: '#ffffff',
     emissiveHex: 0x7dd3fc,
   });
@@ -1942,7 +1942,7 @@ export function createParadiseArchitecture(
     boardH: 0.66,
     postH: 1.82,
     bgHex: '#0a1626',
-    borderHex: '#7dd3fc',
+    borderHex: '#AAB1BC',
     textHex: '#f0f9ff',
     emissiveHex: 0x7dd3fc,
   });
@@ -2299,9 +2299,9 @@ export function createParadiseArchitecture(
       if (y + bubbleH > H - 60) break;
       const x = isUser ? W - 92 - bubbleW : 92;
       drawRoundedRect(ctx, x, y, bubbleW, bubbleH, 36);
-      ctx.fillStyle = isUser ? 'rgba(56, 189, 248, 0.30)' : 'rgba(248, 223, 160, 0.22)';
+      ctx.fillStyle = isUser ? 'rgba(198,204,213, 0.30)' : 'rgba(248, 223, 160, 0.22)';
       ctx.fill();
-      ctx.strokeStyle = isUser ? 'rgba(125, 211, 252, 0.65)' : 'rgba(248, 223, 160, 0.55)';
+      ctx.strokeStyle = isUser ? 'rgba(194,163,107, 0.65)' : 'rgba(248, 223, 160, 0.55)';
       ctx.lineWidth = 3;
       ctx.stroke();
       ctx.textAlign = 'left';
@@ -2425,7 +2425,7 @@ export function createParadiseArchitecture(
     const arcGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
     arcGrad.addColorStop(0, isPink ? '#ffd1e4' : '#fff2c6');
     arcGrad.addColorStop(0.55, isPink ? '#ff99c4' : '#f0c975');
-    arcGrad.addColorStop(1, isPink ? '#ff69a8' : '#7dd3fc');
+    arcGrad.addColorStop(1, isPink ? '#ff69a8' : '#AAB1BC');
     ctx.beginPath();
     ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
     ctx.strokeStyle = arcGrad;

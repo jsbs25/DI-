@@ -506,7 +506,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   return (
     <section
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-[calc(100vh-4rem)] w-full px-4 pb-16 pt-5 text-[color:var(--color-one-text)] sm:px-6 lg:px-10"
+      className="i2-page i2-mod i2-vars-original min-h-[calc(100vh-4rem)] w-full px-4 pb-16 pt-5 text-[color:var(--color-one-text)] sm:px-6 lg:px-10"
       style={{ background: 'transparent' }}
     >
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-6">
@@ -519,7 +519,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 <span aria-hidden="true">·</span>
                 <span>EN / AR / 中文 / ES / FR</span>
               </div>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[color:var(--color-one-text)] text-balance sm:text-[30px]">
+              <h1 className="qh-serif i2-text-title1 mt-1 text-2xl font-semibold tracking-tight text-[color:var(--color-one-text)] text-balance sm:text-[30px]">
                 {t.title}
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -555,7 +555,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
               <button
                 type="button"
                 onClick={() => setMainTab('flashcards')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 text-xs font-medium text-white transition hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+                className="i2-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-3.5 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer whitespace-nowrap"
               >
                 <Layers className="h-3.5 w-3.5" />
                 <span>{lang === 'zh' ? '开始今日复习' : 'Start Review'}</span>
@@ -637,7 +637,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   }}
                   className={`inline-flex min-h-[44px] items-center gap-2 border-b-2 pb-3 pt-1 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     active
-                      ? 'border-sky-500 text-[color:var(--color-one-text)] dark:border-cyan-300'
+                      ? 'border-[var(--i2-brand)] text-[color:var(--color-one-text)]'
                       : 'border-transparent text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                   }`}
                 >
@@ -721,12 +721,12 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   <StatCard icon={<Check className="h-4 w-4" />} label={t.mastered} value={`${masteredCount} / ${ARABIC_LETTERS.length}`} />
                 </div>
 
-                <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] overflow-hidden">
+                <section className="i2-card i2-card overflow-hidden">
                   <div className="border-b border-[var(--color-one-border)] px-5 py-5 sm:px-6">
                     <div className="flex flex-wrap items-baseline justify-between gap-3">
                       <div>
                         <p className="text-xs text-[color:var(--color-one-text-dim)]">{t.practice}</p>
-                        <h2 className="mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">{t.dailyGoal}</h2>
+                        <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">{t.dailyGoal}</h2>
                       </div>
                       <span className="text-sm font-medium tabular-nums text-[color:var(--color-one-text-muted)]">
                         {practicedToday} / {DAILY_GOAL}
@@ -741,7 +741,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                       aria-valuemax={DAILY_GOAL}
                     >
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all"
+                        className="h-full rounded-full bg-[var(--i2-brand)] transition-all"
                         style={{ width: `${goalProgress}%` }}
                       />
                     </div>
@@ -752,7 +752,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                       <button
                         type="button"
                         onClick={startPractice}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:brightness-110 transition-all cursor-pointer shadow-[0_6px_18px_rgba(56,189,248,0.25)]"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 transition-all cursor-pointer shadow-[var(--i2-shadow-sm)]"
                       >
                         <Headphones className="h-4 w-4" />
                         <span>{t.startPractice}</span>
@@ -769,10 +769,10 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   </div>
                 </section>
 
-                <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6">
+                <section className="i2-card i2-card p-5 sm:p-6">
                   <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
                     <div>
-                      <h2 className="text-base font-semibold text-[color:var(--color-one-text)]">
+                      <h2 className="qh-serif text-base font-semibold text-[color:var(--color-one-text)]">
                         {t.alphabet}
                         <span className="ml-2 text-xs font-normal tabular-nums text-[color:var(--color-one-text-dim)]">
                           {ARABIC_LETTERS.length}
@@ -781,7 +781,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                     </div>
                     <button
                       type="button"
-                      className="text-xs font-medium text-sky-600 dark:text-cyan-300 hover:underline cursor-pointer"
+                      className="text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
                       onClick={openAlphabet}
                     >
                       {t.selectLetter}
@@ -809,8 +809,8 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   <span>{t.back}</span>
                 </button>
                 <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
-                  <section className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-5 sm:p-6">
-                    <h2 className="mb-4 text-base font-semibold text-[color:var(--color-one-text)]">{t.alphabet}</h2>
+                  <section className="i2-card i2-card p-5 sm:p-6">
+                    <h2 className="qh-serif mb-4 text-base font-semibold text-[color:var(--color-one-text)]">{t.alphabet}</h2>
                     <LetterGrid selectedId={selectedLetterId} onSelect={setSelectedLetterId} />
                   </section>
                   <LetterDetail letter={selectedLetter} t={t} lang={lang} onSpeak={speak} voiceMessage={voiceMessage} />
@@ -829,11 +829,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   <span>{t.returnHome}</span>
                 </button>
                 {sessionDone ? (
-                  <section className="mx-auto max-w-xl rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-7 text-center sm:p-10">
-                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-sky-400/35 bg-sky-400/14 text-sky-600 dark:text-cyan-300">
+                  <section className="mx-auto max-w-xl i2-card p-7 text-center sm:p-10">
+                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]">
                       <Check className="h-6 w-6" />
                     </div>
-                    <h2 className="text-xl font-semibold text-[color:var(--color-one-text)]">
+                    <h2 className="qh-serif text-xl font-semibold text-[color:var(--color-one-text)]">
                       {queue.length ? t.sessionDone : t.caughtUp}
                     </h2>
                     <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[color:var(--color-one-text-muted)]">
@@ -844,7 +844,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                         <button
                           type="button"
                           onClick={startPractice}
-                          className="rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:brightness-110 cursor-pointer"
+                          className="rounded-xl bg-[var(--i2-brand)] px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 cursor-pointer"
                         >
                           {t.nextSession}
                         </button>
@@ -866,7 +866,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                     </div>
                   </section>
                 ) : activeLetter ? (
-                  <section className="mx-auto max-w-xl rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] backdrop-blur-xl overflow-hidden">
+                  <section className="mx-auto max-w-xl i2-card overflow-hidden">
                     <div className="flex items-center justify-between border-b border-[var(--color-one-border)] px-5 py-3.5 sm:px-6">
                       <span className="text-xs font-medium text-[color:var(--color-one-text-muted)]">{t.practice}</span>
                       <span className="text-xs tabular-nums text-[color:var(--color-one-text-dim)]">
@@ -887,7 +887,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                         <button
                           type="button"
                           onClick={() => setRevealed(true)}
-                          className="rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:brightness-110 cursor-pointer"
+                          className="rounded-xl bg-[var(--i2-brand)] px-5 py-2.5 text-sm font-semibold text-[var(--i2-on-brand)] hover:brightness-110 cursor-pointer"
                         >
                           {t.reveal}
                         </button>
@@ -934,7 +934,7 @@ function StatCard({
   value: string;
 }) {
   return (
-    <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+    <div className="i2-card i2-card p-4">
       <div className="mb-2 flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
         <span className="opacity-75">{icon}</span>
         <span>{label}</span>
@@ -958,7 +958,7 @@ function LetterGrid({ selectedId, onSelect }: { selectedId: string; onSelect: (i
             aria-pressed={active}
             className={`flex aspect-square flex-col items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 cursor-pointer ${
               active
-                ? 'border-sky-400 bg-sky-400/14 text-sky-600 dark:border-cyan-300 dark:bg-cyan-400/14 dark:text-cyan-200'
+                ? 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                 : 'border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 text-[color:var(--color-one-text)] hover:border-[var(--color-one-border-strong)]'
             }`}
           >
@@ -996,7 +996,7 @@ function LetterDetail({
   const soundHint = lang === 'zh' ? letter.soundZh : letter.soundEn;
   const meaning = lang === 'zh' ? letter.meaningZh : letter.meaningEn;
   return (
-    <div className={`rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] ${compact ? 'p-4' : 'p-5 sm:p-6'}`}>
+    <div className={`i2-card i2-card ${compact ? 'p-4' : 'p-5 sm:p-6'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <span
@@ -1055,14 +1055,14 @@ function LetterDetail({
           ))}
         </div>
       </div>
-      <div className="mt-4 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-3.5">
+      <div className="mt-4 rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3.5">
         <p className="text-xs text-[color:var(--color-one-text-dim)]">{t.example}</p>
         <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span
             dir="rtl"
             lang="ar"
             style={{ fontFamily: '"Amiri", "Noto Naskh Arabic", serif' }}
-            className="text-2xl text-sky-600 dark:text-cyan-300"
+            className="text-2xl text-[var(--i2-brand)]"
           >
             {letter.exampleArabic}
           </span>
@@ -1071,7 +1071,7 @@ function LetterDetail({
         </div>
       </div>
       {voiceMessage && (
-        <p role="status" className="mt-3 text-xs text-sky-600 dark:text-cyan-300">
+        <p role="status" className="mt-3 text-xs text-[var(--i2-brand)]">
           {voiceMessage}
         </p>
       )}
@@ -1089,10 +1089,10 @@ function RatingButton({
   onClick: () => void;
 }) {
   const tones = {
-    danger: 'border-rose-300/60 bg-rose-500/10 text-rose-700 dark:border-rose-400/30 dark:text-rose-300',
-    warning: 'border-sky-300/60 bg-sky-500/10 text-sky-700 dark:border-sky-400/30 dark:text-sky-300',
-    accent: 'border-cyan-400/45 bg-cyan-400/14 text-sky-700 dark:border-cyan-300/40 dark:text-cyan-200',
-    success: 'border-teal-300/60 bg-teal-500/10 text-teal-700 dark:border-teal-400/30 dark:text-teal-300',
+    danger: 'border-[var(--i2-danger)]/60 bg-[var(--i2-danger)]/10 text-[var(--i2-danger)]',
+    warning: 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]',
+    accent: 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]',
+    success: 'border-[var(--i2-success)]/60 bg-[var(--i2-success)]/10 text-[var(--i2-success)]',
   } as const;
   return (
     <button

@@ -375,6 +375,21 @@ async function fetchAndExtractUncached(url: string): Promise<ExtractedPage> {
   const start = Date.now();
   const html = await fetchText(url);
   const latencyMs = Date.now() - start;
+  const page = extractFromHtmlInternal(html, url, latencyMs);
+  cacheSet(extractCache, url, page, EXTRACT_CACHE_TTL_MS);
+  return page;
+}
+
+/**
+ * 用调用方已经抓到的 HTML 直接提取正文（小浏览器加速 2026-11-29）：
+ * 代理主抓取已经拿到页面时，阅读模式不必再走一遍网络抓取。
+ * 不写 extractCache，避免把挑战页/错误页的提取结果污染后续正常提取。
+ */
+export function extractFromHtml(html: string, url: string): ExtractedPage {
+  return extractFromHtmlInternal(html, url, 0);
+}
+
+function extractFromHtmlInternal(html: string, url: string, latencyMs: number): ExtractedPage {
   const title = extractTitle(html);
   const author = extractAuthor(html) || new URL(url).hostname.replace(/^www\./, '');
   const description = extractDescription(html);
@@ -417,7 +432,6 @@ async function fetchAndExtractUncached(url: string): Promise<ExtractedPage> {
     latencyMs,
     httpStatus: 200
   };
-  cacheSet(extractCache, url, page, EXTRACT_CACHE_TTL_MS);
   return page;
 }
 
@@ -1474,7 +1488,8 @@ export async function fetchInternetArchiveFullText(
   let textFilename: string | undefined;
   try {
     const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}`, {
-      headers: { 'User-Agent': GUTENDEX_USER_AGENT, Accept: 'application/json' }
+      headers: { 'User-Agent': GUTENDEX_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000)
     });
     if (metaRes.ok) {
       const meta = await metaRes.json();
