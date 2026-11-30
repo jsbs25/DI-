@@ -32,6 +32,16 @@ interface CachedProbeResult {
 }
 
 const probeCache = new Map<string, CachedProbeResult>();
+const PROBE_CACHE_MAX = 256;
+// 每小时检查 2026-11-30 稳定性深查：probeCache 键空间由运维配置决定、实际
+// 风险低，为全仓缓存口径一致补条数上限（超限淘汰最旧条目，Map 按插入序）。
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (!map.has(key) && map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
 
 export function ensureNetworkPeersArray(store: any): NetworkDeviceRecord[] {
   if (!Array.isArray(store.networkPeers)) {
@@ -278,7 +288,7 @@ export async function probeNetworkNode(
       error: dnsError,
       expiresAt: now + PROBE_CACHE_TTL_MS,
     };
-    probeCache.set(node.id, result);
+    setBoundedCache(probeCache, node.id, result, PROBE_CACHE_MAX);
     return { ...base, ...result };
   }
 
@@ -291,7 +301,7 @@ export async function probeNetworkNode(
       error: check.error,
       expiresAt: now + PROBE_CACHE_TTL_MS,
     };
-    probeCache.set(node.id, result);
+    setBoundedCache(probeCache, node.id, result, PROBE_CACHE_MAX);
     return { ...base, ...result };
   }
 
@@ -314,7 +324,7 @@ export async function probeNetworkNode(
       error: resp.ok ? undefined : `Health endpoint returned HTTP ${resp.status}`,
       expiresAt: now + PROBE_CACHE_TTL_MS,
     };
-    probeCache.set(node.id, result);
+    setBoundedCache(probeCache, node.id, result, PROBE_CACHE_MAX);
     return { ...base, ...result };
   } catch (err: any) {
     const result: CachedProbeResult = {
@@ -325,7 +335,7 @@ export async function probeNetworkNode(
       error: err?.name === 'TimeoutError' ? 'Health probe timeout' : (err?.message || 'Health probe failed'),
       expiresAt: now + PROBE_CACHE_TTL_MS,
     };
-    probeCache.set(node.id, result);
+    setBoundedCache(probeCache, node.id, result, PROBE_CACHE_MAX);
     return { ...base, ...result };
   }
 }

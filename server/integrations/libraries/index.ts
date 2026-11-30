@@ -149,6 +149,18 @@ const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
 const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
+const LIBRARY_CACHE_MAX = 200;
+const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
+// 每小时检查 2026-11-30 稳定性深查：此缓存键为含用户参数的完整 URL、值为整段
+// 上游响应文本，此前无条数上限、无单值上限、过期只懒比对不删除，是全仓内存
+// 风险最高的一处。补条数上限（超限淘汰最旧条目，Map 按插入序）+ 超大响应不缓存。
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (!map.has(key) && map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
 const lastRequestBySource = new Map<string, number>();
 const requestQueueBySource = new Map<string, Promise<void>>();
 
@@ -230,7 +242,9 @@ async function requestText(source: LibrarySource, url: string, timeoutMs = 10_00
           cacheSafeValue = value.replace(/("apikey"\s*:\s*")[^"]*(")/gi, '$1[redacted]$2');
         }
       }
-      cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, value: cacheSafeValue });
+      if (cacheSafeValue.length <= LIBRARY_CACHE_MAX_VALUE_CHARS) {
+        setBoundedCache(cache, cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, value: cacheSafeValue }, LIBRARY_CACHE_MAX);
+      }
       return cacheSafeValue;
     } finally {
       clearTimeout(timer);
