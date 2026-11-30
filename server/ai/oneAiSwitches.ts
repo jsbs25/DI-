@@ -73,6 +73,9 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次，Boss「全部提交上去/都开了」）：
   // 语言智能新系统默认开；env ONE_LANGUAGE_INTEL=0 关回滚（关时 languageIntel 不挂载路由）。
   ONE_LANGUAGE_INTEL: true,
+  // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程入口默认开；
+  // env ONE_LANGUAGE_BASICS=0 关回滚（关时 /api/learning/basics/* 返回 404）。
+  ONE_LANGUAGE_BASICS: true,
   // ONE READING ENGINE（2026-11-29 批次，Boss「上线」+「开始」批准合并部署并开开关）：
   // 统一 AI 阅读核心默认开；env ONE_READING_ENGINE=0 强关回滚（关时 /api/reading-engine/* 全 404、
   // 前端保持现行选区菜单，零行为变化）。

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   Globe,
   Hand,
   Heart,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Settings2,
   Sparkles,
   Volume2,
 } from 'lucide-react';
@@ -424,6 +426,11 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const [suggestionsError, setSuggestionsError] = useState<string>('');
   const [suggestionsContextZh, setSuggestionsContextZh] = useState<string>('');
   const [liveTutorPartialZh, setLiveTutorPartialZh] = useState<string>('');
+  // 2026-11-30 删繁就简：情境/熟练度/发音/语速/声音收进极简设置，默认不出现；
+  // 功能保留后台自动适配（手动改过才锁定，自适应逻辑不变）。
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  // 纠错卡详情（转写/意思/小建议）默认收起，点开才展开，不往对话流里塞讲解
+  const [expandedCorrectionIds, setExpandedCorrectionIds] = useState<Set<string>>(new Set());
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioClientRef = useRef<AudioLiveClient | null>(null);
@@ -463,6 +470,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const earlyCoachAbortRef = useRef<AbortController | null>(null);
   const lastFastNextPromptKeyRef = useRef<string>('');
   const liveTutorPartialZhRef = useRef<string>('');
+  // 2026-11-30 加速：追踪 fast-next 是否还在飞（陪练说完时若还在飞，coach 不再
+  // 重复生成建议句、只补翻译，避免双调用竞速与卡片闪烁）；coach 已应用建议句后，
+  // 迟到的 fast-next 不再覆盖。
+  const earlyCoachInFlightRef = useRef<boolean>(false);
+  const coachAppliedTurnRef = useRef<boolean>(false);
+  // 延迟账实测：陪练说完（turn_complete）→建议句上屏的毫秒数，存 window 供真机查看
+  const tutorSpeechEndAtRef = useRef<number>(0);
 
   // Predictive WebSocket Streaming PCM state (sub-second emotional voice replies in ALL modes)
   const speculateTimerRef = useRef<number | null>(null);
@@ -491,6 +505,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
   useEffect(() => {
     dynamicSuggestionsRef.current = dynamicSuggestions;
+    // 延迟账实测：陪练说完 → 建议句上屏（负数 = 陪练还没说完就已上屏，即达标）
+    if (tutorSpeechEndAtRef.current > 0 && dynamicSuggestions.length > 0) {
+      const ms = Math.round(performance.now() - tutorSpeechEndAtRef.current);
+      tutorSpeechEndAtRef.current = 0;
+      const w = window as unknown as { __oneLangLatency?: Array<{ kind: string; ms: number; at: string }> };
+      w.__oneLangLatency = [...(w.__oneLangLatency || []), { kind: 'tutor_end_to_suggestions', ms, at: new Date().toISOString() }].slice(-50);
+      console.info(`[LangLatency] 陪练说完→建议句上屏 ${ms}ms`);
+    }
   }, [dynamicSuggestions]);
 
   const langPreset = useMemo(
@@ -565,12 +587,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     }
   };
 
-  const resetEarlyCoachState = useCallback(() => {
+  const resetEarlyCoachState = useCallback((options?: { keepInFlight?: boolean }) => {
     if (earlyCoachTimerRef.current) {
       window.clearTimeout(earlyCoachTimerRef.current);
       earlyCoachTimerRef.current = null;
     }
-    if (earlyCoachAbortRef.current) {
+    // keepInFlight：陪练刚说完时 fast-next 还在飞的，让它飞完上屏（比 coach 重发更快），
+    // 不中止；其余场景（停会话/换语言）照常中止。
+    if (earlyCoachAbortRef.current && !options?.keepInFlight) {
       try {
         earlyCoachAbortRef.current.abort();
       } catch {}
@@ -579,6 +603,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     earlyCoachTriggeredRef.current = false;
     earlyCoachSentTextRef.current = '';
     earlyCoachAppliedTurnRef.current = false;
+    coachAppliedTurnRef.current = false;
     liveTutorPartialZhRef.current = '';
     setLiveTutorPartialZh('');
   }, []);
@@ -604,6 +629,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       earlyCoachAbortRef.current = controller;
 
       const reqSeq = ++suggestionSeqRef.current;
+      earlyCoachInFlightRef.current = true;
       // Only show spinner if we don't already have cards rendered; never blank out live cards
       setSuggestionsLoading(true);
       setSuggestionsError('');
@@ -642,7 +668,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             ? data.nextReplySuggestions
             : [];
           if (reqSeq === suggestionSeqRef.current) {
-            if (freshSuggestions.length > 0) {
+            if (freshSuggestions.length > 0 && !coachAppliedTurnRef.current) {
               setDynamicSuggestions(freshSuggestions);
               if (opts.labelMode === 'while_ai_speaking') {
                 earlyCoachAppliedTurnRef.current = true;
@@ -668,6 +694,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         if (err?.name === 'AbortError') return;
         if (reqSeq === suggestionSeqRef.current) {
           setSuggestionsLoading(false);
+        }
+      } finally {
+        if (earlyCoachAbortRef.current === controller) {
+          earlyCoachInFlightRef.current = false;
         }
       }
     },
@@ -731,6 +761,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           if (reqSeq === suggestionSeqRef.current && meaningfullyExtended) {
             if (freshSuggestions.length > 0) {
               setDynamicSuggestions(freshSuggestions);
+              coachAppliedTurnRef.current = true;
               setSuggestionsContextZh(
                 isZh
                   ? `已紧扣对方刚才说的“${(data.coach.translationZh || clean).slice(0, 22)}${(data.coach.translationZh || clean).length > 22 ? '…' : ''}”备好下一句`
@@ -873,7 +904,11 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     const hadEarlyReady = earlyCoachAppliedTurnRef.current;
     const earlySentLen = earlyCoachSentTextRef.current.length;
     const partialZh = liveTutorPartialZhRef.current;
-    resetEarlyCoachState();
+    // 2026-11-30 加速：fast-next 还在飞时不要中止它（结果马上到，比 coach 重发快），
+    // coach 只补翻译/注音，建议句以先到的为准（coachAppliedTurnRef 防覆盖）。
+    const earlyInFlight = earlyCoachInFlightRef.current;
+    tutorSpeechEndAtRef.current = performance.now();
+    resetEarlyCoachState({ keepInFlight: earlyInFlight });
     if (!finalized) return;
     liveTutorTextRef.current = '';
     setLiveTutorDraft('');
@@ -889,7 +924,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     turnsRef.current = [...turnsRef.current, nextTurn];
     setTurns((prev) => [...prev, nextTurn]);
     void coachTutorUtteranceInBackground(id, finalized, {
-      keepReadySuggestions: hadEarlyReady,
+      keepReadySuggestions: hadEarlyReady || earlyInFlight,
       earlySentLen,
     });
   }, [coachTutorUtteranceInBackground, resetEarlyCoachState]);
@@ -1040,7 +1075,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     flushTutorDraftToTurns();
     setSendingText(false);
     setStatus(liveMode === 'gemini_live' ? 'listening' : activeSessionRef.current ? 'fallback_ready' : 'idle');
-    setNotice(isZh ? '已立刻停下，我在认真温柔听你说哦。' : 'Paused right away — listening gently.');
+    setNotice(isZh ? '已停下，听你说。' : 'Paused — listening.');
   }, [clearSpeculateTimer, flushTutorDraftToTurns, isZh, liveMode]);
 
   // Last-resort unary HTTP fallback (only used if WebSocket itself cannot connect)
@@ -1586,8 +1621,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     if (!SpeechRec) {
       setNotice(
         isZh
-          ? `当前浏览器未启用语音识别，你可以点击下方“下一句提示”或直接输入${langPreset.nameZh}练习，我一样会用真人级声音回复并鼓励你。`
-          : 'Browser speech recognition unavailable; tap a guided reply or type below.'
+          ? '当前浏览器不支持语音识别，可以点下方句子或打字练习。'
+          : 'Browser speech recognition unavailable; tap a reply or type below.'
       );
       setStatus('fallback_ready');
       return;
@@ -1623,11 +1658,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     let finalTranscript = '';
     setFallbackListening(true);
     setStatus('listening');
-    setNotice(
-      isZh
-        ? `正在认真听你说${langPreset.nameZh}，慢慢说不着急…说完停顿一下我就会回应你，也可以点「说完了」立刻发送`
-        : `Listening to your ${langPreset.nativeName} — take your time, I will reply after you finish...`
-    );
+    setNotice(isZh ? '正在听你说…' : 'Listening...');
 
     const armSilenceTimer = () => {
       if (fallbackSilenceTimerRef.current) {
@@ -1716,11 +1747,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     liveModeRef.current = 'gemini_live';
     setStatus('connecting');
     setLiveMode('gemini_live');
-    setNotice(
-      isZh
-        ? `正在为你接通真人级${langPreset.nameZh}实时语音好友…`
-        : `Connecting your lifelike ${langPreset.nativeName} voice friend...`
-    );
+    setNotice(isZh ? '连接中…' : 'Connecting...');
 
     const { wsUrl } = await import('../../apiBase.ts');
     const ws = new WebSocket(wsUrl('/ws/ai-live'));
@@ -1829,11 +1856,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         if (liveReadyHandledRef.current) return;
         liveReadyHandledRef.current = true;
         window.clearTimeout(connectTimeout);
-        setNotice(
-          isZh
-            ? `已接通真人级${langPreset.nameZh}实时语音对话 · 直接开口聊天，每句自动配中文翻译与动态下一句教案`
-            : `Live ${langPreset.nativeName} connected — speak anytime.`
-        );
+        setNotice(isZh ? '已接通，直接开口说。' : 'Connected — speak anytime.');
         try {
           const client = new AudioLiveClient();
           await client.startMic({
@@ -1850,7 +1873,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               }
               flushTutorDraftToTurns();
               setStatus('listening');
-              setNotice(isZh ? '我在温柔听你说，慢慢说就好…' : 'Listening gently...');
+              setNotice(isZh ? '正在听你说…' : 'Listening...');
             },
           });
           audioClientRef.current = client;
@@ -1933,11 +1956,11 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         setLiveTutorDraft(currentDraft);
 
         // INSTANT MID-SPEECH PREDICTION: Do NOT wait for turn_complete!
-        // The moment the AI tutor has spoken ~12+ chars or hit a clause/question break (or 240ms after first word),
-        // fire ultra-fast /fast-next IN PARALLEL so "下一句你可以这样说" appears WHILE the AI is still speaking!
-        if (!earlyCoachTriggeredRef.current && currentDraft.length >= 5) {
-          const hitClauseBreak = /[.?!؟。！？，,]/.test(currentDraft) && currentDraft.length >= 8;
-          if (currentDraft.length >= 12 || hitClauseBreak) {
+        // 2026-11-30 提速：陪练说出 ~9 字或碰到分句符（≥6 字）就并行触发，
+        // 兜底定时器 150ms；目标是建议句在陪练说完之前就上屏（说完后 ≤1 秒验收线）。
+        if (!earlyCoachTriggeredRef.current && currentDraft.length >= 4) {
+          const hitClauseBreak = /[.?!؟。！？，,]/.test(currentDraft) && currentDraft.length >= 6;
+          if (currentDraft.length >= 9 || hitClauseBreak) {
             if (earlyCoachTimerRef.current) {
               window.clearTimeout(earlyCoachTimerRef.current);
               earlyCoachTimerRef.current = null;
@@ -1960,7 +1983,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   labelMode: 'while_ai_speaking',
                 });
               }
-            }, 240);
+            }, 150);
           }
         }
         return;
@@ -2069,17 +2092,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   const isConnected = status !== 'idle';
 
   const statusLabel = useMemo(() => {
-    if (status === 'connecting') return isZh ? '正在连线你的母语好朋友…' : 'Connecting your voice friend...';
-    if (status === 'speaking')
-      return isZh ? `好友正在用${langPreset.nameZh}回应你 · 随时开口都能接话` : 'Friend speaking — jump in anytime';
-    if (status === 'listening')
-      return isZh ? `正在认真听你说${langPreset.nameZh}，慢慢说不着急…` : 'Listening warmly...';
-    if (status === 'thinking')
-      return isZh ? '正在顺着你的话组织暖心回应和下一句提示…' : 'Replying warmly right now...';
-    if (status === 'fallback_ready')
-      return isZh ? `${langPreset.nameZh}语伴随时在线 · 开口说或点下方提示句聊下去` : 'Voice friend ready anytime';
-    return isZh ? `一键开启${langPreset.nameZh}真人感实时对话` : `Start live ${langPreset.nativeName} voice chat`;
-  }, [isZh, langPreset.nameZh, langPreset.nativeName, status]);
+    if (status === 'connecting') return isZh ? '连接中…' : 'Connecting...';
+    if (status === 'speaking') return isZh ? '对方正在说' : 'Speaking';
+    if (status === 'listening') return isZh ? '正在听你说' : 'Listening';
+    if (status === 'thinking') return isZh ? '回应中…' : 'Replying...';
+    if (status === 'fallback_ready') return isZh ? '就绪' : 'Ready';
+    return isZh ? '点头像开始' : 'Tap to start';
+  }, [isZh, status]);
 
   // 语言中心实时对话微表情：夸奖/高兴/答对时眉眼带笑、嘴角上扬，纠错时温柔共情，提问时带好奇歪头
   const tutorLiveEmotion = useMemo(() => {
@@ -2161,67 +2180,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           <div className="i2-card p-6">
             <div className="flex items-start justify-between gap-3 border-b border-[var(--color-one-border)] pb-4">
               <div>
-                <div className="flex items-center gap-2 text-xs text-[var(--i2-danger)]">
-                  <Heart className="h-3.5 w-3.5 fill-current" />
-                  <span>{isZh ? '真人质感语音 · 中文翻译 · 下一句引导 · 温柔鼓励' : 'Lifelike Voice · Translation · Guided Replies'}</span>
-                </div>
-                <h2 className="mt-1 text-lg font-semibold tracking-tight text-[color:var(--color-one-text)]">
-                  {isZh ? `${langPreset.nameZh}实时语音对话` : `${langPreset.nativeName} Live Voice Chat`}
+                <h2 className="text-lg font-semibold tracking-tight text-[color:var(--color-one-text)]">
+                  {isZh ? `${langPreset.nameZh}实时对话` : `${langPreset.nativeName} Live Voice Chat`}
                 </h2>
-                <p className="mt-1 text-xs leading-[1.9] text-[color:var(--color-one-text-muted)]">
-                  {isZh
-                    ? `像和真实温暖的母语好友面对面聊天一样：对方每说一句${langPreset.nameZh}，下方都会即时给出中文翻译和“下一句该怎么说”；你开口接话后，还会真诚鼓励并温柔纠错。`
-                    : 'Chat like real friends face-to-face. Every reply includes Chinese translation, pronunciation, next-sentence prompts, and warm encouragement.'}
-                </p>
-              </div>
-              <div className="shrink-0 text-right">
-                <div className="text-[11px] text-[color:var(--color-one-text-dim)]">
-                  {isZh ? '收获鼓励' : 'Cheers'}
-                </div>
-                <div className="text-lg font-semibold tabular-nums text-[color:var(--color-one-text)]">
-                  {encouragementCount}
-                </div>
               </div>
             </div>
 
             {/* Acoustic Voice Stage */}
             <div className="my-6 flex flex-col items-center justify-center">
-              <div className="mb-4 flex items-center gap-2 text-sm">
-                <span className="opacity-70">声音</span>
-                <select
-                  value={tutorVoice}
-                  onChange={(e) => {
-                    const nextVoice = e.target.value;
-                    setTutorVoice(nextVoice);
-                    tutorVoiceRef.current = nextVoice;
-                    try { localStorage.setItem('eo-tutor-voice-v2', nextVoice); } catch {}
-                    // 实时会话进行中换声：重新 init，让服务端用新声音重连 Gemini Live
-                    const liveWs = wsRef.current;
-                    if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {
-                      try {
-                        liveWs.send(JSON.stringify({
-                          type: 'init',
-                          sessionMode: 'world-tutor',
-                          tutorLang: langPreset.code,
-                          voiceName: nextVoice,
-                          tutorScenario: scenario.labelZh,
-                          tutorLevel: level,
-                          tutorAccent: tutorAccentRef.current,
-                          tutorSpeed: tutorSpeedRef.current,
-                          lang: langPreset.code,
-                        }));
-                      } catch {}
-                    }
-                  }}
-                  className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-3 py-1.5 text-sm"
-                >
-                  <option value="Kore">温柔女声</option>
-                  <option value="Charon">低沉男声</option>
-                  <option value="Zephyr">清亮声</option>
-                  <option value="Puck">活泼声</option>
-                  <option value="Fenrir">沉稳声</option>
-                </select>
-              </div>
               <div className="relative inline-flex items-center justify-center">
                 <button
                   type="button"
@@ -2288,7 +2254,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   className="mt-1 text-base font-medium text-[color:var(--color-one-text-muted)]"
                   style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
                 >
-                  {langPreset.nativeName} · {scenario.labelZh}
+                  {langPreset.nativeName}
                 </div>
                 {notice && (
                   <p className="mt-2 max-w-sm text-xs leading-[1.9] text-[color:var(--color-one-text-muted)]">
@@ -2356,8 +2322,59 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               </div>
             </div>
 
-            {/* Scenario & Pace Selectors */}
-            <div className="space-y-4 border-t border-[var(--color-one-border)] pt-4">
+            {/* 设置（2026-11-30 删繁就简）：声音/情境/熟练度/发音/语速收进这里，
+                默认收起；不手动改时后台按学员水平自动适配 */}
+            <div className="border-t border-[var(--color-one-border)] pt-3">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((v) => !v)}
+                aria-expanded={settingsOpen}
+                className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text-dim)] transition hover:text-[color:var(--color-one-text)] cursor-pointer"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                <span>{isZh ? '设置' : 'Settings'}</span>
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${settingsOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {settingsOpen && (
+            <div className="mt-3 space-y-4">
+              <div>
+                <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
+                  {isZh ? '声音' : 'Voice'}
+                </div>
+                <select
+                  value={tutorVoice}
+                  onChange={(e) => {
+                    const nextVoice = e.target.value;
+                    setTutorVoice(nextVoice);
+                    tutorVoiceRef.current = nextVoice;
+                    try { localStorage.setItem('eo-tutor-voice-v2', nextVoice); } catch {}
+                    // 实时会话进行中换声：重新 init，让服务端用新声音重连 Gemini Live
+                    const liveWs = wsRef.current;
+                    if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {
+                      try {
+                        liveWs.send(JSON.stringify({
+                          type: 'init',
+                          sessionMode: 'world-tutor',
+                          tutorLang: langPreset.code,
+                          voiceName: nextVoice,
+                          tutorScenario: scenario.labelZh,
+                          tutorLevel: level,
+                          tutorAccent: tutorAccentRef.current,
+                          tutorSpeed: tutorSpeedRef.current,
+                          lang: langPreset.code,
+                        }));
+                      } catch {}
+                    }
+                  }}
+                  className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-3 py-1.5 text-sm"
+                >
+                  <option value="Kore">温柔女声</option>
+                  <option value="Charon">低沉男声</option>
+                  <option value="Zephyr">清亮声</option>
+                  <option value="Puck">活泼声</option>
+                  <option value="Fenrir">沉稳声</option>
+                </select>
+              </div>
               <div>
                 <div className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">
                   {isZh ? '聊天情境' : 'Conversation Scenario'}
@@ -2458,34 +2475,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Warm Sample Greeting Preview */}
-          <div className="i2-card p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[color:var(--color-one-text-dim)]">
-                {isZh ? `先听听真人级${langPreset.nameZh}问候` : 'Hear lifelike greeting'}
-              </span>
-              <button
-                type="button"
-                onClick={() => speakHumanVoice(langPreset.greetingText)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-one-border)] px-2.5 py-1 text-xs text-[color:var(--color-one-text)] hover:border-[var(--i2-brand)] cursor-pointer"
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                <span>{isZh ? '听真人发音' : 'Listen'}</span>
-              </button>
-            </div>
-            <div
-              dir={langPreset.isRtl ? 'rtl' : 'ltr'}
-              className={`mt-2 text-base leading-[1.9] text-[color:var(--color-one-text)] ${langPreset.isRtl ? 'text-right' : 'text-left'}`}
-              style={langPreset.isRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
-            >
-              {langPreset.greetingVocalized}
-            </div>
-            <div className="mt-1 text-xs text-[var(--i2-brand)]">{langPreset.greetingRomanization}</div>
-            <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
-              {isZh ? '中文翻译：' : 'Meaning: '}
-              {langPreset.greetingZh}
+              )}
             </div>
           </div>
         </div>
@@ -2495,15 +2485,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           <div className="flex items-center justify-between border-b border-[var(--color-one-border)] px-5 py-3.5">
             <div>
               <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
-                {isZh
-                  ? `${langPreset.nameZh}实时对话 · 中文翻译与下一句引导`
-                  : `${langPreset.nativeName} Live Dialogue & Coach`}
+                {isZh ? `${langPreset.nameZh}实时对话` : `${langPreset.nativeName} Live Dialogue`}
               </h3>
-              <p className="text-xs text-[color:var(--color-one-text-dim)]">
-                {isZh
-                  ? '每句外语下方自带中文翻译与读音，并实时提示你下一句该说什么'
-                  : 'Instant Chinese translation, pronunciation, next-reply prompts, and warm praise'}
-              </p>
             </div>
             {turns.length > 0 && (
               <button
@@ -2542,11 +2525,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 <div className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
                   {langPreset.greetingZh}
                 </div>
-                <p className="mt-3 max-w-md text-xs leading-[1.9] text-[color:var(--color-one-text-dim)]">
-                  {isZh
-                    ? `点左侧「开始${langPreset.nameZh}真人对话」，或直接点下方“下一句你可以这样说”里的句子，立刻开始像真人聊天一样的温柔对话。`
-                    : 'Tap Start Live on the left or pick a guided reply below to start chatting right away.'}
-                </p>
               </div>
             )}
 
@@ -2596,7 +2574,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   {turn.role === 'assistant' && turn.coachingLoading && (
                     <div className="mt-2 flex items-center gap-1.5 border-t border-[var(--color-one-border)] pt-2 text-xs text-[color:var(--color-one-text-dim)]">
                       <Loader2 className="h-3 w-3 animate-spin" />
-                      <span>{isZh ? '正在同步中文翻译与下一句提示…' : 'Loading Chinese translation & next reply hints...'}</span>
+                      <span>{isZh ? '翻译中…' : 'Translating...'}</span>
                     </div>
                   )}
 
@@ -2627,7 +2605,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 {turn.role === 'user' && turn.analyzing && (
                   <div className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>{isZh ? '正在认真倾听你的表达…' : 'Reviewing warmly...'}</span>
+                    <span>{isZh ? '看一下…' : 'Reviewing...'}</span>
                   </div>
                 )}
 
@@ -2661,7 +2639,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                       </button>
                     </div>
 
-                    {/* Show vocalized/polished form + romanization + Chinese meaning + gentle tip */}
+                    {/* Show vocalized/polished form; 讲解（转写/意思/小建议）默认收起，
+                        点「展开」才看，不往对话流里塞长段（2026-11-30 删繁就简） */}
                     <div
                       dir="auto"
                       className="mt-2 text-base leading-[1.9] text-[color:var(--color-one-text)]"
@@ -2674,24 +2653,48 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                       {turn.correction.correctedWithHarakat || turn.correction.correctedAr}
                     </div>
 
-                    {turn.correction.romanization && (
-                      <div className="mt-0.5 text-[11px] text-[var(--i2-brand)]">
-                        {turn.correction.romanization}
-                      </div>
-                    )}
+                    {(turn.correction.romanization || turn.correction.meaningZh || turn.correction.gentleTipZh) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCorrectionIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(turn.id)) next.delete(turn.id);
+                              else next.add(turn.id);
+                              return next;
+                            })
+                          }
+                          aria-expanded={expandedCorrectionIds.has(turn.id)}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-one-text-dim)] transition hover:text-[color:var(--color-one-text)] cursor-pointer"
+                        >
+                          <span>{expandedCorrectionIds.has(turn.id) ? (isZh ? '收起' : 'Less') : isZh ? '展开' : 'More'}</span>
+                          <ChevronDown className={`h-3 w-3 transition-transform ${expandedCorrectionIds.has(turn.id) ? 'rotate-180' : ''}`} />
+                        </button>
+                        {expandedCorrectionIds.has(turn.id) && (
+                          <>
+                            {turn.correction.romanization && (
+                              <div className="mt-0.5 text-[11px] text-[var(--i2-brand)]">
+                                {turn.correction.romanization}
+                              </div>
+                            )}
 
-                    {turn.correction.meaningZh && (
-                      <div className="mt-1 text-[color:var(--color-one-text-muted)]">
-                        {isZh ? '中文意思：' : 'Meaning: '}
-                        {turn.correction.meaningZh}
-                      </div>
-                    )}
+                            {turn.correction.meaningZh && (
+                              <div className="mt-1 text-[color:var(--color-one-text-muted)]">
+                                {isZh ? '中文意思：' : 'Meaning: '}
+                                {turn.correction.meaningZh}
+                              </div>
+                            )}
 
-                    {turn.correction.gentleTipZh && (
-                      <div className="mt-1 leading-[1.9] text-[color:var(--color-one-text)]">
-                        {turn.correction.hasError ? (isZh ? '温柔小建议：' : 'Gentle tip: ') : ''}
-                        {turn.correction.gentleTipZh}
-                      </div>
+                            {turn.correction.gentleTipZh && (
+                              <div className="mt-1 leading-[1.9] text-[color:var(--color-one-text)]">
+                                {turn.correction.hasError ? (isZh ? '温柔小建议：' : 'Gentle tip: ') : ''}
+                                {turn.correction.gentleTipZh}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -2745,19 +2748,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--color-one-text)]">
                 <MessageSquareQuote className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
-                <span>
-                  {isZh
-                    ? hasConversationStarted
-                      ? '下一句你可以这样说（对方回答时同步极速备好）'
-                      : '下一句你可以这样说（跟着读或直接点选，说完我会鼓励你）'
-                    : 'What you can say next'}
-                </span>
+                <span>{isZh ? '下一句你可以这样说' : 'What you can say next'}</span>
               </div>
               <div className="flex items-center gap-2">
                 {suggestionsLoading && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-[var(--i2-brand)]">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>{isZh ? '极速同步下一句中…' : 'Syncing next prompts...'}</span>
+                    <span>{isZh ? '备好中…' : 'Preparing...'}</span>
                   </span>
                 )}
                 <button
@@ -2771,12 +2768,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                 </button>
               </div>
             </div>
-
-            {suggestionsContextZh && !suggestionsError && (
-              <div className="mb-2 text-[11px] text-[var(--i2-brand)]">
-                {suggestionsContextZh}
-              </div>
-            )}
 
             {suggestionsError && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--i2-warning)]/35 bg-[var(--i2-warning)]/10 px-3 py-2 text-xs text-[var(--i2-warning)]">
@@ -2865,9 +2856,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-[var(--color-one-border)] px-3 py-3 text-xs text-[color:var(--color-one-text-muted)]">
-                {isZh
-                  ? '说完一句后，这里会自动为你生成 3 句紧扣最新话题的下一句地道教案。'
-                  : 'Speak or send a line to get 3 fresh contextual replies here.'}
+                {isZh ? '说一句，这里会出现下一句提示。' : 'Say a line to get next-reply prompts here.'}
               </div>
             )}
           </div>
@@ -2905,11 +2894,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   schedulePredictiveSpeculation(nextVal, 360);
                 }
               }}
-              placeholder={
-                isZh
-                  ? `用${langPreset.nameZh}或中文回复（例如直接跟着上面提示说一句）…`
-                  : `Reply in ${langPreset.nativeName} or Chinese...`
-              }
+              placeholder={isZh ? `用${langPreset.nameZh}或中文回复…` : `Reply in ${langPreset.nativeName} or Chinese...`}
               className="h-10 flex-1 rounded-xl border border-[var(--color-one-border)] bg-transparent px-3.5 text-sm text-[color:var(--color-one-text)] placeholder:text-[color:var(--color-one-text-dim)] focus:border-[var(--i2-brand)] focus:outline-none"
             />
             <button
