@@ -15,7 +15,6 @@ import {
   Heart,
   HelpCircle,
   Loader2,
-  Maximize2,
   Mic,
   MicOff,
   Pause,
@@ -661,11 +660,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
   // Unified Music Player embed & popover state hosted inside One. orb
   const [musicPopoverOpen, setMusicPopoverOpen] = useState(false);
-  const [showMiniVideo, setShowMiniVideo] = useState(false);
   const [stageRect, setStageRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [auroraIdx, setAuroraIdx] = useState(0);
   const embedIframeRef = useRef<HTMLIFrameElement | null>(null);
-  const popoverStageAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const phaseRef = useRef<VoicePhase>('idle');
   phaseRef.current = phase;
@@ -855,7 +852,9 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   }, [showUnifiedMusicControls, isMusicPlaying]);
 
   useEffect(() => {
-    if (isOnVenus || !canRunAudioSession) {
+    // Music popover is route-scoped to the music interface; leaving the route
+    // (or losing the audio session) closes it so no music card floats elsewhere.
+    if (!isOnVenus || !canRunAudioSession) {
       setMusicPopoverOpen(false);
     }
   }, [isOnVenus, canRunAudioSession]);
@@ -881,9 +880,12 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     };
   }, [sendYouTubeCmd]);
 
-  // Dock persistent YouTube/Bilibili iframe into #venus-stage-slot or orb popover preview
+  // Dock persistent YouTube/Bilibili iframe into #venus-stage-slot only.
+  // Route scope (Boss 2026-11-30): the music video box belongs to the music
+  // interface alone. Off-route the iframe stays in its 2x2 invisible state
+  // (audio continues, no visible box floating over other pages).
   useLayoutEffect(() => {
-    if (!canRunAudioSession || !liveEmbedSrc) {
+    if (!canRunAudioSession || !liveEmbedSrc || !isOnVenus) {
       setStageRect(null);
       return;
     }
@@ -904,11 +906,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       setStageRect(next);
     };
     const measure = () => {
-      const target = isOnVenus
-        ? document.getElementById('venus-stage-slot')
-        : musicPopoverOpen && showMiniVideo
-          ? popoverStageAnchorRef.current
-          : null;
+      const target = document.getElementById('venus-stage-slot');
       if (target && target !== observedTarget) {
         ro.disconnect();
         ro.observe(target);
@@ -934,13 +932,11 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       });
     };
     measure();
-    const mo = isOnVenus
-      ? new MutationObserver(() => {
-          if (document.getElementById('venus-stage-slot') !== observedTarget) {
-            measure();
-          }
-        })
-      : null;
+    const mo = new MutationObserver(() => {
+      if (document.getElementById('venus-stage-slot') !== observedTarget) {
+        measure();
+      }
+    });
     if (mo) {
       mo.observe(document.body, { childList: true, subtree: true });
     }
@@ -957,7 +953,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       if (scrollRaf) window.cancelAnimationFrame(scrollRaf);
       clearInterval(rafTick);
     };
-  }, [canRunAudioSession, liveEmbedSrc, isOnVenus, musicPopoverOpen, showMiniVideo, currentTrack?.id]);
+  }, [canRunAudioSession, liveEmbedSrc, isOnVenus, currentTrack?.id]);
 
   // Build live page context snapshot on demand
   const getPageContext = useCallback((): LivePageContextSummary => {
@@ -3108,7 +3104,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       : launcherPos.x;
 
   const renderMusicPopover = () =>
-    showUnifiedMusicControls && musicPopoverOpen ? (
+    isOnVenus && canRunAudioSession && musicPopoverOpen ? (
       <div className="i2-glass-strong mb-3 w-[min(88vw,288px)] rounded-2xl p-3.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -3126,13 +3122,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             <X className="h-4 w-4" />
           </button>
         </div>
-
-        {liveEmbedSrc && showMiniVideo && (
-          <div
-            ref={popoverStageAnchorRef}
-            className="mt-2.5 aspect-video w-full overflow-hidden rounded-xl bg-slate-950"
-          />
-        )}
 
         <div className="mt-3 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1">
@@ -3176,20 +3165,6 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             </button>
           </div>
           <div className="flex items-center gap-1">
-            {liveEmbedSrc && (
-              <button
-                type="button"
-                onClick={() => setShowMiniVideo((v) => !v)}
-                className={`flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl transition ${
-                  showMiniVideo
-                    ? 'bg-slate-50 text-slate-600 dark:bg-slate-500/20 dark:text-slate-300'
-                    : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/10'
-                }`}
-                title={isZh ? '切换画面' : 'Toggle video'}
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-              </button>
-            )}
             <button
               type="button"
               onClick={() => {
@@ -3379,7 +3354,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   energy={activeLevel}
                 />
               </button>
-              {showUnifiedMusicControls && (
+              {isOnVenus && canRunAudioSession && (
                 <>
                   <button
                     type="button"
@@ -3545,7 +3520,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   />
                 )}
               </button>
-              {showUnifiedMusicControls && (
+              {isOnVenus && canRunAudioSession && (
                 <>
                   <button
                     type="button"

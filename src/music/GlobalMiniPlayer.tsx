@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Disc3, Pause, Play, SkipForward, X } from 'lucide-react';
 import { usePlayerContext } from './PlayerContext.tsx';
 import { getEmbedSrc } from './playback/embedAdapter.ts';
 import type { Language } from '../types/index.ts';
@@ -20,15 +19,15 @@ interface GlobalMiniPlayerProps {
 }
 
 /**
- * Persistent high-tech frosted glass mini player so when music starts in Music Space
- * and the user returns to Home or opens any other workspace, playback stays visible and controllable.
+ * Route-scoped embed audio host (Boss 2026-11-30: 「音乐里的这个框只能固定在音乐界面」).
+ * The visible player UI lives only on the music interface (VenusMusicSpace full
+ * deck + companion-hosted stage iframe docked into #venus-stage-slot). Off the
+ * music route this component renders NO floating bar/box at all — it only keeps
+ * the hidden embed iframe mounted so embed playback continues in the background
+ * (sound uninterrupted, zero cross-page UI).
  */
-export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
-  currentTab,
-  lang,
-  onOpenMusic,
-}) => {
-  const { state, currentTrack, sessionActivated, togglePlay, playNext, stopPlayback } = usePlayerContext();
+export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({ currentTab }) => {
+  const { state, currentTrack, sessionActivated } = usePlayerContext();
 
   const embedRaw = currentTrack?.playback.kind === 'embed' ? getEmbedSrc(currentTrack) : undefined;
   const isEmbed = Boolean(embedRaw);
@@ -83,113 +82,16 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isYouTubeEmbed, embedTrackId, state.isPlaying]);
 
+  // Route scope: on the music interface the full player deck owns the UI, so
+  // this host renders nothing there. Off-route it must not show any floating
+  // bar/box either — only the hidden embed audio iframe below stays mounted
+  // so playback continues in the background without cross-page UI.
   if (!currentTrack || !sessionActivated || currentTab === 'venus') {
     return null;
   }
 
-  const effectivePlaying = isEmbed ? embedPlaying : state.isPlaying;
-
-  const handleToggle = () => {
-    if (isYouTubeEmbed) {
-      postToEmbed(embedPlaying ? 'pauseVideo' : 'playVideo');
-      if (!embedPlaying) {
-        postToEmbed('unMute');
-        postToEmbed('setVolume', [100]);
-      }
-    }
-    togglePlay();
-  };
-
-  const progressPct =
-    state.durationSec > 0
-      ? Math.min(100, Math.max(0, (state.positionSec / state.durationSec) * 100))
-      : 0;
-
-  // 阶段 3：手机底部导航常驻后，迷你播放器在所有有导航的页签都抬到导航上方；桌面无底部导航，贴底
-  const navVisibleTabs = ['globe', 'library', 'arabic-learning', 'venus', 'video', 'settings', 'profile', 'call'];
-  const bottomOffsetClass = navVisibleTabs.includes(currentTab)
-    ? 'bottom-[calc(4.9rem+env(safe-area-inset-bottom))] sm:bottom-[calc(5.2rem+env(safe-area-inset-bottom))] lg:bottom-5'
-    : 'bottom-[calc(4.6rem+env(safe-area-inset-bottom))] lg:bottom-5';
-
   return (
-    <div
-      className={`fixed left-1/2 -translate-x-1/2 z-[53] w-[calc(100%-1.5rem)] max-w-[380px] pointer-events-auto ${bottomOffsetClass}`}
-      role="region"
-      aria-label={lang === 'zh' ? '正在播放音乐' : 'Now Playing'}
-    >
-      <div
-        className="i2-glass-nav relative overflow-hidden rounded-2xl border text-[var(--i2-text)]"
-      >
-        <div className="flex items-center gap-2.5 px-3 py-2">
-          <button
-            type="button"
-            onClick={onOpenMusic}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer group"
-            title={lang === 'zh' ? '返回音乐中心' : 'Open Music'}
-          >
-            <div className="i2-cover relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)]">
-              {currentTrack.coverUrl ? (
-                <img
-                  src={currentTrack.coverUrl}
-                  alt={currentTrack.title}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-[var(--i2-play)] text-white">
-                  <Disc3 className={`h-4 w-4 ${effectivePlaying ? 'animate-spin' : ''}`} />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-xs font-semibold text-[var(--i2-text)] group-hover:text-[var(--i2-brand)] transition-colors">
-                {currentTrack.title}
-              </div>
-              <div className="truncate text-[11px] text-[var(--i2-text-secondary)]">
-                {currentTrack.artist || (lang === 'zh' ? 'ONE 独一 音乐' : 'ONE Music')}
-              </div>
-            </div>
-          </button>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={handleToggle}
-              aria-label={effectivePlaying ? 'Pause' : 'Play'}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:bg-[var(--i2-fill)] transition-[background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
-            >
-              <span className="i2-icon-swap" aria-hidden="true">
-                <span data-state={effectivePlaying ? 'on' : 'off'} className="inline-flex"><Pause className="h-3.5 w-3.5" /></span>
-                <span data-state={effectivePlaying ? 'off' : 'on'} className="inline-flex"><Play className="h-3.5 w-3.5 translate-x-[0.5px]" /></span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={playNext}
-              aria-label="Next track"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
-            >
-              <SkipForward className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={stopPlayback}
-              aria-label="Stop music"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="i2-progress h-[2px] w-full">
-          <div
-            className="h-full w-full origin-left transition-transform duration-300 ease-linear"
-            style={{ transform: `scaleX(${progressPct / 100})` }}
-          />
-        </div>
-      </div>
-
+    <>
       {/* Embed tracks (YouTube/Bilibili) have no audio-element playback;
           render the official iframe hidden here so voice-triggered music
           actually sounds outside the Music page too. */}
@@ -213,6 +115,6 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
           }}
         />
       )}
-    </div>
+    </>
   );
 };
