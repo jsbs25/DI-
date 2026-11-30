@@ -176,6 +176,18 @@ errorMessage?: string;
 
 const TOOL_RESULT_MAX_CHARS = 4000;
 
+/** 历史单条上限（2026-11-30 token 降耗）：长粘贴文本每轮原样重发会膨胀输入，
+ * 超限时保头保尾截断。 */
+const HISTORY_MESSAGE_MAX_CHARS = 1500;
+
+export function truncateHistoryContent(text: string, maxChars = HISTORY_MESSAGE_MAX_CHARS): string {
+const t = String(text || '');
+if (t.length <= maxChars) return t;
+const head = Math.floor(maxChars * 2 / 3);
+const tail = maxChars - head;
+return `${t.slice(0, head)}…（中间省略，原文共 ${t.length} 字）…${t.slice(-tail)}`;
+}
+
 export function truncateToolResultText(text: string, maxChars = TOOL_RESULT_MAX_CHARS): string {
 const t = String(text || '');
 if (t.length <= maxChars) return t;
@@ -498,7 +510,7 @@ const systemContent = [params.systemPrompt, AGENT_DECISION_INSTRUCTIONS, taskSta
 
 const messages: UnifiedMessage[] = [{ role: 'system', content: systemContent}];
 for (const h of params.history.slice(-10)) {
-if (h?.content) messages.push({ role: h.role, content: h.content});
+if (h?.content) messages.push({ role: h.role, content: truncateHistoryContent(h.content)});
 }
 messages.push({ role: 'user', content: params.userPrompt});
 if (params.stepSummaries.length > 0) {

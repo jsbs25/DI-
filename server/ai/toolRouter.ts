@@ -1,0 +1,147 @@
+/**
+ * ONE 自主智能体执行核心 · 工具路由（token 降耗，2026-11-30）
+ *
+ * 背景：主聊天三处 runAgentTask 调用不传 allowedTools，决策轮次每轮把
+ * 全部工具 schema（基础 33 个、开关全开约 46 个，约 8–13K token/轮）
+ * 全量发给模型，约占输入 60–75%。访客单问一次天气实测 71,022 token
+ * （4 轮 × 约 16–18K），日额度 250K 约 3.5 次同类提问即耗尽
+ * （测量见 ~/workspace/one-token-diet-plan-2026-11-30.md）。
+ *
+ * 本模块按问句意图把工具分组下发：命中 1–2 个分组 → 只声明该组工具；
+ * 命中 0 个或 ≥3 个分组（不确定/多领域）→ 回退全量，能力不丢。
+ * 执行引擎侧另有自愈：模型点名子集外真实工具或出现 unknown_tool 时，
+ * 下一轮自动放宽为全量（见 agentExecutor.ts）。
+ *
+ * 开关 ONE_AI_TOOL_ROUTER（oneAiSwitches.ts 登记，默认开）：
+ * env=0 关 → 行为与改动前一致（每轮全量）。
+ */
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+
+export interface ToolGroup {
+  name: string;
+  tools: string[];
+  pattern: RegExp;
+}
+
+/** 工具分组：名字以 toolRegistry 登记为准；分组外工具只在全量时出现。 */
+export const TOOL_GROUPS: ToolGroup[] = [
+  {
+    name: 'weather',
+    tools: ['get_weather', 'lookup_live_knowledge', 'web_research'],
+    pattern: /(天气|气温|温度|下雨|下雪|刮风|天气预报|冷不冷|热不热|weather|temperature|forecast|rain|snow)/i,
+  },
+  {
+    name: 'music',
+    tools: ['control_music_player'],
+    pattern: /((放|播放|来一首|听).{0,8}(歌|音乐))|(音乐|歌曲|听歌|切歌|下一首|上一首|music|song)/i,
+  },
+  {
+    name: 'library',
+    tools: [
+      'search_library',
+      'ask_book',
+      'read_section',
+      'make_study_cards',
+      'start_research',
+      'library_progress',
+      'open_book_action',
+    ],
+    pattern: /(图书馆|书库|找书|搜书|看书|读书|这本书|书里|书中|章节|阅读进度|读到哪|book|library|chapter)/i,
+  },
+  {
+    name: 'language',
+    tools: [
+      'language_learning_status',
+      'language_arrange_review',
+      'language_analyze_writing',
+      'language_explain_grammar',
+      'language_create_study_task',
+      'language_progress_report',
+      'language_from_book',
+    ],
+    pattern: /(阿拉伯|英语|单词|生词|语法|写作|复习|学语言|语言学习|arabic|english|grammar|vocabulary|writing)/i,
+  },
+  {
+    name: 'browser_vps',
+    tools: [
+      'vps_run_command',
+      'vps_net_diag',
+      'vps_browser_act',
+      'open_browser',
+      'close_browser',
+      'browser_and_search',
+      'control_browser',
+      'control_youtube',
+      'web_agent',
+      'web_submit',
+    ],
+    pattern: /(云端电脑|容器|终端|真浏览器|云端浏览器|浏览器|运行.{0,8}命令|执行.{0,8}命令|打开.{0,12}(网页|网站|链接|页面)|date|uname|browser|terminal|command|https?:\/\/)/i,
+  },
+  {
+    name: 'memory',
+    tools: ['recall_or_save_memory', 'memory_search'],
+    pattern: /(记住|记下来|别忘了|回忆|之前(说|聊|提)|上次(说|聊)|remember|memory)/i,
+  },
+  {
+    name: 'couple',
+    tools: ['check_partner_activity', 'send_to_partner', 'respond_to_partner_share'],
+    pattern: /(老婆|老公|对方在干嘛|伙伴在干嘛|传话|告诉我老婆|告诉我老公|wife|husband|partner)/i,
+  },
+  {
+    name: 'files_github',
+    tools: ['workspace_files', 'github_read', 'github_write', 'create_file', 'download_file'],
+    pattern: /(文件|仓库|提交代码|开\s*pr|写.{0,6}(报告|文档)|保存到|下载下来|github|repo|file)/i,
+  },
+  {
+    name: 'movies',
+    tools: ['search_movies', 'watch_cinema_video'],
+    pattern: /(电影|电视剧|搜剧|找片|影院|看片|纪录片|movie|film|drama|cinema)/i,
+  },
+  {
+    name: 'image_video',
+    tools: ['generate_image', 'generate_image_file', 'make_video', 'set_companion_avatar'],
+    pattern: /(画.{0,10}(图|画))|(生成.{0,6}(图|图片|视频))|(做.{0,6}(短视频|视频))|(换.{0,4}形象|头像|image|picture|avatar)/i,
+  },
+  {
+    name: 'research',
+    tools: ['web_research', 'lookup_live_knowledge'],
+    pattern: /(查一下|查查|搜一下|帮我查|帮我搜|搜索|最新|新闻|价格|多少钱|汇率|金价|油价|search|news|latest|price)/i,
+  },
+  {
+    name: 'comms',
+    tools: ['messaging_and_calls'],
+    pattern: /(发消息|发帖|打电话|拨个电话|语音通话|视频通话|叫一下|喊一声|call|message)/i,
+  },
+  {
+    name: 'reminder_device',
+    tools: ['set_reminder', 'device_action'],
+    pattern: /(提醒我|设个闹钟|闹钟|日历|reminder|alarm|calendar)/i,
+  },
+  {
+    name: 'appearance_nav',
+    tools: ['control_appearance', 'navigate_to_space'],
+    pattern: /(深色|浅色|夜间模式|暗黑|外观|切换到|去(语言中心|图书馆|书库|音乐馆|通讯中心|主页|首页|影院|视频中心|设置|个人中心)|dark\s*mode|light\s*mode|switch\s+to|go\s+to)/i,
+  },
+];
+
+/** 子集工具数上限：并集达到此数视为不值得裁剪，回退全量。 */
+const MAX_ROUTED_TOOLS = 20;
+
+/** 开关：默认开（oneAiSwitches 登记），env ONE_AI_TOOL_ROUTER=0 关回全量。 */
+export function isToolRouterEnabled(): boolean {
+  return isOneAiSwitchOn('ONE_AI_TOOL_ROUTER');
+}
+
+/**
+ * 按问句算工具子集。
+ * 返回 string[] = 只声明这些工具；返回 null = 回退全量（不确定/多领域/并集过大）。
+ */
+export function routeToolsForPrompt(prompt: string): string[] | null {
+  const text = String(prompt || '');
+  if (!text.trim()) return null;
+  const matched = TOOL_GROUPS.filter((g) => g.pattern.test(text));
+  if (matched.length === 0 || matched.length >= 3) return null;
+  const tools = [...new Set(matched.flatMap((g) => g.tools))];
+  if (tools.length === 0 || tools.length >= MAX_ROUTED_TOOLS) return null;
+  return tools;
+}
