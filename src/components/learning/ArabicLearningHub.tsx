@@ -1,40 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
+import { stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
-  ArrowLeft,
   BookOpen,
   BookMarked,
-  Check,
-  Flame,
   GraduationCap,
   Headphones,
   Layers,
   Mic,
-  RotateCcw,
   Sparkles,
-  Volume2,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
-  ARABIC_LETTERS,
   EMPTY_ARABIC_STUDY_STATE,
-  createDailyReviewQueue,
-  getStudyStreak,
   localDayKey,
   parseArabicStudyState,
-  scheduleLetterReview,
-  type ArabicLetter,
   type ArabicStudyState,
-  type ReviewRating,
 } from './arabicLearning.ts';
 import { AuthoritativeDictionaryStudio } from './AuthoritativeDictionaryStudio.tsx';
 import { EnglishLearningSection } from './EnglishLearningSection.tsx';
 import { DuolingoImmersionPlatform } from './DuolingoImmersionPlatform.tsx';
-import { LiveLanguageStudio } from './LiveLanguageStudio.tsx';
 import { SmartSrsFlashcards, getTodaySrsStats } from './SmartSrsFlashcards.tsx';
-import { ShadowingImmersionLab } from './ShadowingImmersionLab.tsx';
 import { RealtimeArabicVoiceTutor } from './RealtimeArabicVoiceTutor.tsx';
 import { LanguageExamCenter } from './LanguageExamCenter.tsx';
+import { LanguageBasics } from './LanguageBasics.tsx';
 // ONE LANGUAGE INTELLIGENCE：学习智能（开关 ONE_LANGUAGE_INTEL 控制显隐；关时入口不渲染）
 import { languageIntelApi } from './intel/api.ts';
 import { LanguageIntelHome, type IntelView } from './intel/LanguageIntelHome.tsx';
@@ -332,18 +320,18 @@ interface ArabicLearningHubProps {
   memberNumber?: string;
 }
 
+// 2026-11-30 Boss 定版：删精听跟读（shadowing）、实景口语（live_studio）、
+// 阿语字母独立模块（letters，字母学习并入「语言基础」）；新增「语言基础」（basics）。
+// 被删模块的组件文件保留在仓库，只是不再出现在界面上。
 type MainTab =
   | 'arabic_live'
+  | 'basics'
   | 'exam'
   | 'dictionary'
   | 'flashcards'
-  | 'shadowing'
-  | 'live_studio'
   | 'english_engine'
   | 'duolingo_platform'
-  | 'letters'
   | 'intel';
-type View = 'home' | 'alphabet' | 'practice';
 
 function readSavedProgress(): ArabicStudyState {
   if (typeof window === 'undefined') return { ...EMPTY_ARABIC_STUDY_STATE, cards: {}, studyDays: [] };
@@ -378,13 +366,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   }, []);
   const [study, setStudy] = useState<ArabicStudyState>(readSavedProgress);
   const [srsStats, setSrsStats] = useState(() => getTodaySrsStats());
-  const [view, setView] = useState<View>('home');
-  const [selectedLetterId, setSelectedLetterId] = useState<string>(ARABIC_LETTERS[0].id);
-  const [queue, setQueue] = useState<string[]>([]);
-  const [queueIndex, setQueueIndex] = useState(0);
-  const [revealed, setRevealed] = useState(false);
-  const [sessionDone, setSessionDone] = useState(false);
-  const [voiceMessage, setVoiceMessage] = useState('');
 
   useEffect(() => {
     const syncSrs = () => setSrsStats(getTodaySrsStats());
@@ -416,17 +397,8 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
       return;
     }
     if (quickAction.tab === 'practice' || quickAction.tab === 'alphabet') {
-      setMainTab('letters');
-      if (quickAction.tab === 'practice') {
-        const nextQueue = createDailyReviewQueue(study, Date.now(), DAILY_NEW_LIMIT);
-        setQueue(nextQueue);
-        setQueueIndex(0);
-        setRevealed(false);
-        setSessionDone(nextQueue.length === 0);
-        setView('practice');
-      } else {
-        setView('alphabet');
-      }
+      // 阿语字母独立模块已删（2026-11-30），字母学习在「语言基础」里
+      setMainTab('basics');
       return;
     }
     setMainTab('dictionary');
@@ -437,72 +409,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   const practicedToday = Object.values(study.cards).filter(
     (card) => card.lastReviewedAt?.slice(0, 10) === today
   ).length;
-  const introducedCount = Object.values(study.cards).filter((card) => Boolean(card.introducedAt)).length;
   const masteredCount = Object.values(study.cards).filter((card) => card.repetitions >= 2).length;
-  const dueCount = Object.values(study.cards).filter(
-    (card) => Boolean(card.introducedAt) && card.dueAt <= Date.now()
-  ).length;
-  const streak = getStudyStreak(study.studyDays, now);
-  const goalProgress = Math.min(100, Math.round((practicedToday / DAILY_GOAL) * 100));
-
-  const selectedLetter = useMemo(
-    () => ARABIC_LETTERS.find((letter) => letter.id === selectedLetterId) || ARABIC_LETTERS[0],
-    [selectedLetterId]
-  );
-  const activeLetter = useMemo(
-    () => ARABIC_LETTERS.find((letter) => letter.id === queue[queueIndex]),
-    [queue, queueIndex]
-  );
-
-  const startPractice = () => {
-    const nextQueue = createDailyReviewQueue(study, Date.now(), DAILY_NEW_LIMIT);
-    setQueue(nextQueue);
-    setQueueIndex(0);
-    setRevealed(false);
-    setSessionDone(nextQueue.length === 0);
-    setView('practice');
-  };
-
-  const speak = (text: string) => {
-    setVoiceMessage('');
-    void speakExpressively({
-      text,
-      lang: 'ar',
-      module: 'language',
-      emotion: 'warm_tutor',
-      onError: () => setVoiceMessage(t.voiceUnavailable),
-    });
-  };
-
-  const rateCurrentCard = (rating: ReviewRating) => {
-    if (!activeLetter) return;
-    const timestamp = Date.now();
-    setStudy((previous) => {
-      const nextProgress = scheduleLetterReview(previous.cards[activeLetter.id], rating, timestamp);
-      const nextDays = new Set([...previous.studyDays, localDayKey(new Date(timestamp))]);
-      return {
-        version: 1,
-        cards: { ...previous.cards, [activeLetter.id]: nextProgress },
-        studyDays: [...nextDays].sort(),
-      };
-    });
-    if (queueIndex + 1 < queue.length) {
-      setQueueIndex((index) => index + 1);
-      setRevealed(false);
-    } else {
-      setSessionDone(true);
-    }
-  };
-
-  const openAlphabet = () => {
-    setView('alphabet');
-    setVoiceMessage('');
-  };
-
-  const returnHome = () => {
-    setView('home');
-    setVoiceMessage('');
-  };
 
   return (
     <section
@@ -523,9 +430,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
               <h1 className="qh-serif i2-text-title1 mt-1 text-2xl font-semibold tracking-tight text-[color:var(--color-one-text)] text-balance sm:text-[30px]">
                 {t.title}
               </h1>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
-                {t.subtitle}
-              </p>
             </div>
 
             {/* Unified Study Progress Strip (Zero-pill, hairline dividers, tabular-nums) */}
@@ -576,6 +480,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 icon: Mic,
               },
               {
+                id: 'basics' as const,
+                label: lang === 'zh' ? '语言基础' : 'Basics',
+                icon: BookOpen,
+              },
+              {
                 id: 'exam' as const,
                 label: lang === 'zh' ? '真实考试' : 'Exam',
                 icon: GraduationCap,
@@ -591,16 +500,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 icon: Layers,
               },
               {
-                id: 'shadowing' as const,
-                label: lang === 'zh' ? '精听跟读' : 'Shadowing',
-                icon: Headphones,
-              },
-              {
-                id: 'live_studio' as const,
-                label: lang === 'zh' ? '实景口语' : 'Spoken Studio',
-                icon: Sparkles,
-              },
-              {
                 id: 'english_engine' as const,
                 label: lang === 'zh' ? '英语精研' : 'English',
                 icon: Headphones,
@@ -609,11 +508,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 id: 'duolingo_platform' as const,
                 label: lang === 'zh' ? '多语课程' : 'Courses',
                 icon: GraduationCap,
-              },
-              {
-                id: 'letters' as const,
-                label: lang === 'zh' ? '阿语字母' : t.alphabet,
-                icon: BookOpen,
               },
               // ONE LANGUAGE INTELLIGENCE：开关开时才出现「学习智能」入口
               ...(intelEnabled
@@ -634,7 +528,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   type="button"
                   onClick={() => {
                     setMainTab(item.id);
-                    if (item.id === 'letters') setView('home');
                   }}
                   className={`inline-flex min-h-[44px] items-center gap-2 border-b-2 pb-3 pt-1 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     active
@@ -652,6 +545,9 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
         {/* TAB 0: REAL-TIME GENTLE ARABIC VOICE CONVERSATION & INSTANT CORRECTION */}
         {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} memberNumber={memberNumber} />}
+
+        {/* 语言基础：字母发音点读 + AI 生成基础课（缓存复用）；其他语言占位说明 */}
+        {mainTab === 'basics' && <LanguageBasics lang={lang} />}
 
         {/* 真实考试：随机组卷 + 计时 + 成绩单/错题本 */}
         {mainTab === 'exam' && <LanguageExamCenter lang={lang} memberNumber={memberNumber} />}
@@ -694,14 +590,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
         {/* TAB 1: SM-2 SPACED REPETITION FLASHCARDS + LIBRARY VOCABULARY SYNC */}
         {mainTab === 'flashcards' && <SmartSrsFlashcards lang={lang} />}
 
-        {/* TAB 2: SHADOWING, VARIABLE-SPEED LISTENING & CLOZE DICTATION LAB */}
-        {mainTab === 'shadowing' && <ShadowingImmersionLab lang={lang} />}
-
-        {/* TAB 3: AI LIVE SPOKEN ROLEPLAY & QUIZ STUDIO */}
-        {mainTab === 'live_studio' && (
-          <LiveLanguageStudio lang={lang} variant="embedded" initialTargetLang="en" initialMode="roleplay" />
-        )}
-
         {/* TAB 4: ENGLISH LEARNING ENGINE */}
         {mainTab === 'english_engine' && <EnglishLearningSection lang={lang} />}
 
@@ -713,398 +601,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
           />
         )}
 
-        {/* TAB 4: ARABIC LETTERS & SPACED REPETITION */}
-        {mainTab === 'letters' && (
-          <div className="space-y-6">
-            {view === 'home' && (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <StatCard icon={<GraduationCap className="h-4 w-4" />} label={t.letters} value={`${introducedCount} / ${ARABIC_LETTERS.length}`} />
-                  <StatCard icon={<RotateCcw className="h-4 w-4" />} label={t.due} value={String(dueCount)} />
-                  <StatCard icon={<Flame className="h-4 w-4" />} label={t.streak} value={String(streak)} />
-                  <StatCard icon={<Check className="h-4 w-4" />} label={t.mastered} value={`${masteredCount} / ${ARABIC_LETTERS.length}`} />
-                </div>
-
-                <section className="i2-card i2-card overflow-hidden">
-                  <div className="border-b border-[var(--color-one-border)] px-5 py-5 sm:px-6">
-                    <div className="flex flex-wrap items-baseline justify-between gap-3">
-                      <div>
-                        <p className="text-xs text-[color:var(--color-one-text-dim)]">{t.practice}</p>
-                        <h2 className="qh-serif mt-0.5 text-lg font-semibold text-[color:var(--color-one-text)]">{t.dailyGoal}</h2>
-                      </div>
-                      <span className="text-sm font-medium tabular-nums text-[color:var(--color-one-text-muted)]">
-                        {practicedToday} / {DAILY_GOAL}
-                      </span>
-                    </div>
-                    <div
-                      className="mt-4 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]"
-                      role="progressbar"
-                      aria-label={t.dailyGoal}
-                      aria-valuenow={practicedToday}
-                      aria-valuemin={0}
-                      aria-valuemax={DAILY_GOAL}
-                    >
-                      <div
-                        className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300"
-                        style={{ transform: `scaleX(${goalProgress / 100})` }}
-                      />
-                    </div>
-                    <p className="mt-3 text-xs leading-5 text-[color:var(--color-one-text-muted)]">{t.dailyLimit}</p>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={startPractice}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shadow-[var(--i2-shadow-sm)]"
-                      >
-                        <Headphones className="h-4 w-4" />
-                        <span>{t.startPractice}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={openAlphabet}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[var(--color-one-border)] bg-transparent px-4 py-2 text-xs font-medium text-[color:var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] transition-colors cursor-pointer"
-                      >
-                        <span>{t.alphabet}</span>
-                      </button>
-                    </div>
-                    <span className="text-xs text-[color:var(--color-one-text-dim)]">{t.localOnly}</span>
-                  </div>
-                </section>
-
-                <section className="i2-card i2-card p-5 sm:p-6">
-                  <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-                    <div>
-                      <h2 className="qh-serif text-base font-semibold text-[color:var(--color-one-text)]">
-                        {t.alphabet}
-                        <span className="ml-2 text-xs font-normal tabular-nums text-[color:var(--color-one-text-dim)]">
-                          {ARABIC_LETTERS.length}
-                        </span>
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
-                      onClick={openAlphabet}
-                    >
-                      {t.selectLetter}
-                    </button>
-                  </div>
-                  <LetterGrid
-                    selectedId={selectedLetterId}
-                    onSelect={(id) => {
-                      setSelectedLetterId(id);
-                      openAlphabet();
-                    }}
-                  />
-                </section>
-              </>
-            )}
-
-            {view === 'alphabet' && (
-              <>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
-                  onClick={returnHome}
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  <span>{t.back}</span>
-                </button>
-                <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
-                  <section className="i2-card i2-card p-5 sm:p-6">
-                    <h2 className="qh-serif mb-4 text-base font-semibold text-[color:var(--color-one-text)]">{t.alphabet}</h2>
-                    <LetterGrid selectedId={selectedLetterId} onSelect={setSelectedLetterId} />
-                  </section>
-                  <LetterDetail letter={selectedLetter} t={t} lang={lang} onSpeak={speak} voiceMessage={voiceMessage} />
-                </div>
-              </>
-            )}
-
-            {view === 'practice' && (
-              <>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
-                  onClick={returnHome}
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  <span>{t.returnHome}</span>
-                </button>
-                {sessionDone ? (
-                  <section className="mx-auto max-w-xl i2-card p-7 text-center sm:p-10">
-                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]">
-                      <Check className="h-6 w-6" />
-                    </div>
-                    <h2 className="qh-serif text-xl font-semibold text-[color:var(--color-one-text)]">
-                      {queue.length ? t.sessionDone : t.caughtUp}
-                    </h2>
-                    <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[color:var(--color-one-text-muted)]">
-                      {queue.length ? t.sessionDoneHint : t.caughtUpHint}
-                    </p>
-                    <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-                      {queue.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={startPractice}
-                          className="rounded-xl bg-[var(--i2-brand)] px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 cursor-pointer"
-                        >
-                          {t.nextSession}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={openAlphabet}
-                        className="rounded-xl border border-[var(--color-one-border)] px-4 py-2 text-xs font-medium text-[color:var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
-                      >
-                        {t.alphabet}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={returnHome}
-                        className="rounded-xl px-4 py-2 text-xs font-medium text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
-                      >
-                        {t.returnHome}
-                      </button>
-                    </div>
-                  </section>
-                ) : activeLetter ? (
-                  <section className="mx-auto max-w-xl i2-card overflow-hidden">
-                    <div className="flex items-center justify-between border-b border-[var(--color-one-border)] px-5 py-3.5 sm:px-6">
-                      <span className="text-xs font-medium text-[color:var(--color-one-text-muted)]">{t.practice}</span>
-                      <span className="text-xs tabular-nums text-[color:var(--color-one-text-dim)]">
-                        {queueIndex + 1} / {queue.length}
-                      </span>
-                    </div>
-                    <div className="px-5 py-8 text-center sm:px-8 sm:py-10">
-                      <p className="text-xs text-[color:var(--color-one-text-dim)]">{t.question}</p>
-                      <div
-                        dir="rtl"
-                        lang="ar"
-                        style={{ fontFamily: '"Amiri", "Scheherazade New", "Noto Naskh Arabic", serif' }}
-                        className="my-6 text-8xl leading-none text-[color:var(--color-one-text)] sm:text-9xl"
-                      >
-                        {activeLetter.id}
-                      </div>
-                      {!revealed ? (
-                        <button
-                          type="button"
-                          onClick={() => setRevealed(true)}
-                          className="rounded-xl bg-[var(--i2-brand)] px-5 py-2.5 text-sm font-semibold text-[var(--i2-on-brand)] hover:brightness-110 cursor-pointer"
-                        >
-                          {t.reveal}
-                        </button>
-                      ) : (
-                        <div className="mx-auto max-w-lg text-left">
-                          <p className="mb-3 text-center text-xs font-medium text-[color:var(--color-one-text-muted)]">
-                            {t.answer}
-                          </p>
-                          <LetterDetail
-                            letter={activeLetter}
-                            t={t}
-                            lang={lang}
-                            onSpeak={speak}
-                            voiceMessage={voiceMessage}
-                            compact
-                          />
-                          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            <RatingButton label={t.again} tone="danger" onClick={() => rateCurrentCard('again')} />
-                            <RatingButton label={t.hard} tone="warning" onClick={() => rateCurrentCard('hard')} />
-                            <RatingButton label={t.good} tone="accent" onClick={() => rateCurrentCard('good')} />
-                            <RatingButton label={t.easy} tone="success" onClick={() => rateCurrentCard('easy')} />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </section>
-                ) : null}
-              </>
-            )}
-          </div>
-        )}
       </div>
     </section>
   );
 };
-
-function StatCard({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="i2-card i2-card p-4">
-      <div className="mb-2 flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-        <span className="opacity-75">{icon}</span>
-        <span>{label}</span>
-      </div>
-      <div className="text-2xl font-semibold tabular-nums text-[color:var(--color-one-text)]">{value}</div>
-    </div>
-  );
-}
-
-function LetterGrid({ selectedId, onSelect }: { selectedId: string; onSelect: (id: string) => void }) {
-  return (
-    <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
-      {ARABIC_LETTERS.map((letter) => {
-        const active = selectedId === letter.id;
-        return (
-          <button
-            key={letter.id}
-            type="button"
-            onClick={() => onSelect(letter.id)}
-            aria-label={`${letter.id} ${letter.nameLatin}`}
-            aria-pressed={active}
-            className={`flex aspect-square flex-col items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 cursor-pointer ${
-              active
-                ? 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
-                : 'border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 text-[color:var(--color-one-text)] hover:border-[var(--color-one-border-strong)]'
-            }`}
-          >
-            <span
-              dir="rtl"
-              lang="ar"
-              style={{ fontFamily: '"Amiri", "Scheherazade New", "Noto Naskh Arabic", serif' }}
-              className="text-3xl leading-none"
-            >
-              {letter.id}
-            </span>
-            <span className="mt-1 text-[10px] text-[color:var(--color-one-text-dim)]">{letter.nameLatin}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function LetterDetail({
-  letter,
-  t,
-  lang,
-  onSpeak,
-  voiceMessage,
-  compact = false,
-}: {
-  letter: ArabicLetter;
-  t: Copy;
-  lang: Language;
-  onSpeak: (text: string) => void;
-  voiceMessage: string;
-  compact?: boolean;
-}) {
-  const soundHint = lang === 'zh' ? letter.soundZh : letter.soundEn;
-  const meaning = lang === 'zh' ? letter.meaningZh : letter.meaningEn;
-  return (
-    <div className={`i2-card i2-card ${compact ? 'p-4' : 'p-5 sm:p-6'}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4">
-          <span
-            dir="rtl"
-            lang="ar"
-            style={{ fontFamily: '"Amiri", "Scheherazade New", "Noto Naskh Arabic", serif' }}
-            className={`leading-none text-[color:var(--color-one-text)] ${compact ? 'text-5xl' : 'text-6xl'}`}
-          >
-            {letter.id}
-          </span>
-          <div>
-            <p
-              dir="rtl"
-              lang="ar"
-              style={{ fontFamily: '"Amiri", "Noto Naskh Arabic", serif' }}
-              className="text-xl font-semibold text-[color:var(--color-one-text)]"
-            >
-              {letter.nameArabic}
-            </p>
-            <p className="mt-0.5 text-xs text-[color:var(--color-one-text-dim)]">{letter.nameLatin}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onSpeak(letter.id)}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-3 py-1.5 text-xs font-medium text-[color:var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)] transition-colors cursor-pointer"
-        >
-          <Volume2 className="h-3.5 w-3.5" />
-          <span>{t.listen}</span>
-        </button>
-      </div>
-      <p className="mt-4 text-sm leading-6 text-[color:var(--color-one-text-muted)]">{soundHint}</p>
-      <div className="mt-4">
-        <p className="mb-2 text-xs font-medium text-[color:var(--color-one-text-dim)]">{t.forms}</p>
-        <div className="grid grid-cols-4 gap-2">
-          {([
-            ['isolated', t.isolated, letter.forms.isolated],
-            ['initial', t.initial, letter.forms.initial],
-            ['medial', t.medial, letter.forms.medial],
-            ['final', t.final, letter.forms.final],
-          ] as const).map(([key, label, form]) => (
-            <div
-              key={key}
-              className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/60 p-2.5 text-center"
-            >
-              <span className="block text-[10px] text-[color:var(--color-one-text-dim)]">{label}</span>
-              <span
-                dir="rtl"
-                lang="ar"
-                style={{ fontFamily: '"Amiri", "Scheherazade New", "Noto Naskh Arabic", serif' }}
-                className="mt-1.5 block text-2xl text-[color:var(--color-one-text)]"
-              >
-                {form}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="mt-4 rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3.5">
-        <p className="text-xs text-[color:var(--color-one-text-dim)]">{t.example}</p>
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span
-            dir="rtl"
-            lang="ar"
-            style={{ fontFamily: '"Amiri", "Noto Naskh Arabic", serif' }}
-            className="text-2xl text-[var(--i2-brand)]"
-          >
-            {letter.exampleArabic}
-          </span>
-          <span className="text-xs text-[color:var(--color-one-text-dim)]">{letter.exampleLatin}</span>
-          <span className="text-sm text-[color:var(--color-one-text)]">{meaning}</span>
-        </div>
-      </div>
-      {voiceMessage && (
-        <p role="status" className="mt-3 text-xs text-[var(--i2-brand)]">
-          {voiceMessage}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function RatingButton({
-  label,
-  tone,
-  onClick,
-}: {
-  label: string;
-  tone: 'danger' | 'warning' | 'accent' | 'success';
-  onClick: () => void;
-}) {
-  const tones = {
-    danger: 'border-[var(--i2-danger)]/60 bg-[var(--i2-danger)]/10 text-[var(--i2-danger)]',
-    warning: 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]',
-    accent: 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]',
-    success: 'border-[var(--i2-success)]/60 bg-[var(--i2-success)]/10 text-[var(--i2-success)]',
-  } as const;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`min-h-11 rounded-xl border px-2 py-2 text-xs font-medium transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 cursor-pointer ${tones[tone]}`}
-    >
-      {label}
-    </button>
-  );
-}

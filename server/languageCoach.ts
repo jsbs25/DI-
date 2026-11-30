@@ -707,14 +707,21 @@ async function generateStructuredJson<T>(opts: {
   responseSchema: Record<string, any>;
   maxTokens?: number;
   timeoutMs?: number;
+  /**
+   * 竞速对冲（2026-11-30 实时对话加速）：首选模型超过该毫秒数还没返回时，
+   * 并行启动第二个候选模型，先成功者胜出、败者立即中止。只在首选慢时才多发
+   * 一次调用，不明显增加额度消耗；0/未设 = 关闭（原串行行为）。
+   */
+  hedgeAfterMs?: number;
 }): Promise<T> {
   const ai = getGeminiClient();
   let sawQuotaError = false;
   const hardTimeoutMs = Math.max(18_000, opts.timeoutMs ?? 24_000);
   const idleTimeoutMs = Math.min(16_000, Math.max(12_000, Math.round(hardTimeoutMs * 0.65)));
 
-  const callGemini = async (model: string, attemptHardMs?: number): Promise<T | null> => {
+  const callGemini = async (model: string, attemptHardMs?: number, externalSignal?: AbortSignal): Promise<T | null> => {
     if (!ai) return null;
+    if (externalSignal?.aborted) return null;
     if (isModelInCooldown(model) || isGeminiModelInCooldown(model)) {
       sawQuotaError = true;
       return null;
@@ -725,6 +732,13 @@ async function generateStructuredJson<T>(opts: {
 
     const runOnce = async (includeThinking: boolean): Promise<T | null> => {
       const attemptController = new AbortController();
+      // 竞速对冲败者中止：外部信号触发时立刻停掉本尝试（不写超时原因，
+      // 分类器走普通失败路径，不污染冷却状态）。
+      const onExternalAbort = () => attemptController.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) attemptController.abort();
+        else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
       let timedOutReason = '';
       let idleHandle: ReturnType<typeof setTimeout> | null = null;
       const resetIdle = () => {
@@ -785,6 +799,7 @@ async function generateStructuredJson<T>(opts: {
       } finally {
         if (idleHandle) clearTimeout(idleHandle);
         clearTimeout(hardHandle);
+        if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
       }
     };
 
@@ -818,6 +833,7 @@ async function generateStructuredJson<T>(opts: {
         return null;
       }
       if (info.isBadRequest) {
+        if (externalSignal?.aborted) return null;
         try {
           const retryParsed = await runOnce(false);
           if (retryParsed) return retryParsed;
@@ -916,19 +932,90 @@ async function generateStructuredJson<T>(opts: {
         ].filter(Boolean) as string[]
       )
     );
-    for (let i = 0; i < geminiCandidates.length; i++) {
-      const m = geminiCandidates[i];
-      // 首选模型 7 秒软超时：教案卡是实时陪练的辅助，不能让学员等十几秒
-      const result = await callGemini(m, i === 0 ? 7000 : undefined);
-      if (result) {
+    // 竞速对冲：首选模型超过 hedgeAfterMs 还没返回（或已快速失败）时并行启动
+    // 第二候选，先成功者胜出、败者立即中止。把「首选慢→等满 7 秒软超时→
+    // 再串行试下一个」的尾延迟压掉；首选快时不发第二次调用。
+    const hedgeAfterMs = Math.max(0, opts.hedgeAfterMs ?? 0);
+    if (hedgeAfterMs > 0 && geminiCandidates.length >= 2) {
+      const [firstModel, secondModel] = geminiCandidates;
+      const firstAbort = new AbortController();
+      const secondAbort = new AbortController();
+      const hedged = await new Promise<{ result: T; model: string } | null>((resolve) => {
+        let settled = false;
+        let firstSettled = false;
+        let secondStarted = false;
+        const settle = (value: { result: T; model: string } | null) => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        const startSecond = () => {
+          if (secondStarted || settled) return;
+          secondStarted = true;
+          void callGemini(secondModel, undefined, secondAbort.signal).then((result) => {
+            if (settled) return;
+            if (result) {
+              firstAbort.abort();
+              settle({ result, model: secondModel });
+            } else if (firstSettled) {
+              settle(null);
+            }
+          });
+        };
+        const hedgeTimer = setTimeout(startSecond, hedgeAfterMs);
+        void callGemini(firstModel, 7000, firstAbort.signal).then((result) => {
+          firstSettled = true;
+          clearTimeout(hedgeTimer);
+          if (settled) return;
+          if (result) {
+            secondAbort.abort();
+            settle({ result, model: firstModel });
+          } else if (!secondStarted) {
+            startSecond();
+          }
+          // 第二候选已在跑时由它的回调收尾
+        });
+      });
+      if (hedged) {
         recordBossModuleAiEvent('language', {
           provider: 'Gemini',
-          model: m,
+          model: hedged.model,
           voice: langCfg.voiceName,
           latencyMs: Date.now() - startedAt,
-          status: i === 0 ? 'ok' : 'fallback',
+          status: hedged.model === geminiCandidates[0] ? 'ok' : 'fallback',
         });
-        return result;
+        return hedged.result;
+      }
+      // 前两个候选都失败：继续串行试剩余候选（若有）
+      for (let i = 2; i < geminiCandidates.length; i++) {
+        const m = geminiCandidates[i];
+        const result = await callGemini(m);
+        if (result) {
+          recordBossModuleAiEvent('language', {
+            provider: 'Gemini',
+            model: m,
+            voice: langCfg.voiceName,
+            latencyMs: Date.now() - startedAt,
+            status: 'fallback',
+          });
+          return result;
+        }
+      }
+    } else {
+      for (let i = 0; i < geminiCandidates.length; i++) {
+        const m = geminiCandidates[i];
+        // 首选模型 7 秒软超时：教案卡是实时陪练的辅助，不能让学员等十几秒
+        const result = await callGemini(m, i === 0 ? 7000 : undefined);
+        if (result) {
+          recordBossModuleAiEvent('language', {
+            provider: 'Gemini',
+            model: m,
+            voice: langCfg.voiceName,
+            latencyMs: Date.now() - startedAt,
+            status: i === 0 ? 'ok' : 'fallback',
+          });
+          return result;
+        }
       }
     }
     const routed = await routerRunner(true);
@@ -1406,6 +1493,9 @@ export interface WorldTutorCoachResult {
   romanization: string;
   translationZh: string;
   nextReplySuggestions: WorldNextReplySuggestion[];
+  /** 服务端生成耗时（毫秒）与缓存命中标记，供延迟账实测；前端可忽略。 */
+  timingMs?: number;
+  cacheHit?: boolean;
 }
 
 const WORLD_LANG_LABELS: Record<string, { nameEn: string; nameZh: string; nativeName: string }> = {
@@ -1461,6 +1551,67 @@ const NEXT_SUGGESTION_SCHEMA = {
   required: ['targetText', 'vocalizedText', 'romanization', 'translationZh', 'toneTagZh'],
 };
 
+/* ------------------------------------------------------------------ */
+/* 建议句缓存（2026-11-30 实时对话加速）                              */
+/* 常用回合（问候、你好吗、谢谢等）跨会话高频重复：命中即 ~0ms 返回，  */
+/* 既压延迟又省免费额度。命中时按 previousSuggestions 过滤已展示过的  */
+/* 句子，过滤后不足 2 条则视为未命中、重新生成，保证不重复。          */
+/* ------------------------------------------------------------------ */
+
+const SUGGESTION_CACHE_TTL_MS = 6 * 60 * 60_000;
+const SUGGESTION_CACHE_MAX = 400;
+
+interface SuggestionCacheEntry<T> {
+  at: number;
+  value: T;
+}
+
+const fastNextSuggestionCache = new Map<
+  string,
+  SuggestionCacheEntry<{ partialTranslationZh: string; nextReplySuggestions: WorldNextReplySuggestion[] }>
+>();
+const coachSuggestionCache = new Map<string, SuggestionCacheEntry<WorldTutorCoachResult>>();
+
+export function normalizeCacheText(text: string): string {
+  return String(text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .slice(0, 240);
+}
+
+export function suggestionCacheKey(parts: Array<string | undefined>): string {
+  return parts.map((p) => normalizeCacheText(p || '')).join('\u0001');
+}
+
+/** 从缓存结果里剔除学员已见过的建议句；不足 2 条返回 null（调用方应重新生成）。 */
+export function filterFreshSuggestions(
+  suggestions: WorldNextReplySuggestion[],
+  previousSuggestions?: string[]
+): WorldNextReplySuggestion[] | null {
+  const prev = new Set((previousSuggestions || []).map((s) => normalizeCacheText(s)));
+  const fresh = suggestions.filter((s) => !prev.has(normalizeCacheText(s.targetText)));
+  return fresh.length >= 2 ? fresh : null;
+}
+
+function readSuggestionCache<T>(cache: Map<string, SuggestionCacheEntry<T>>, key: string): T | null {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.at > SUGGESTION_CACHE_TTL_MS) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function writeSuggestionCache<T>(cache: Map<string, SuggestionCacheEntry<T>>, key: string, value: T): void {
+  if (cache.size >= SUGGESTION_CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest) cache.delete(oldest);
+  }
+  cache.set(key, { at: Date.now(), value });
+}
+
 /**
  * Ultra-fast (<650ms) predictive next-sentence generator called IN PARALLEL while
  * the live voice tutor is STILL SPEAKING its reply!
@@ -1478,14 +1629,33 @@ export async function draftFastNextSuggestions(params: {
 }): Promise<{
   partialTranslationZh: string;
   nextReplySuggestions: WorldNextReplySuggestion[];
+  timingMs?: number;
+  cacheHit?: boolean;
 }> {
+  const startedAt = Date.now();
   const tutorDraft = String(params.tutorDraftText || '').trim();
   const lastUserText = String(params.lastUserText || '').trim();
   const langInfo = getWorldLangLabel(params.targetLang);
   const level = params.level || 'beginner';
   const scenario = params.scenario || '日常轻松聊天';
+
+  // 缓存命中：常用回合直接返回（过滤已展示过的建议句，不足 2 条则重新生成）
+  const cacheKey = suggestionCacheKey([params.targetLang, level, tutorDraft, lastUserText]);
+  const cached = readSuggestionCache(fastNextSuggestionCache, cacheKey);
+  if (cached) {
+    const fresh = filterFreshSuggestions(cached.nextReplySuggestions, params.previousSuggestions);
+    if (fresh) {
+      return {
+        partialTranslationZh: cached.partialTranslationZh,
+        nextReplySuggestions: fresh,
+        timingMs: Date.now() - startedAt,
+        cacheHit: true,
+      };
+    }
+  }
+
   const historyStr = (params.history || [])
-    .slice(-8)
+    .slice(-6)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
     .join('\n');
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
@@ -1525,14 +1695,19 @@ Immediately produce:
     systemInstruction,
     prompt: promptParts.join('\n'),
     responseSchema: schema,
-    maxTokens: 900,
+    maxTokens: 720,
     timeoutMs: 20_000,
+    hedgeAfterMs: 1000,
   });
 
-  return {
+  const result = {
     partialTranslationZh: String(out?.partialTranslationZh || '').trim(),
     nextReplySuggestions: normalizeNextSuggestions(out?.nextReplySuggestions),
   };
+  if (result.nextReplySuggestions.length >= 2) {
+    writeSuggestionCache(fastNextSuggestionCache, cacheKey, result);
+  }
+  return { ...result, timingMs: Date.now() - startedAt, cacheHit: false };
 }
 
 /**
@@ -1550,12 +1725,23 @@ export async function coachWorldTutorUtterance(params: {
   scenario?: string;
   level?: StudyLevel;
 }): Promise<WorldTutorCoachResult> {
+  const startedAt = Date.now();
   const tutorText = String(params.tutorText || '').trim();
   const langInfo = getWorldLangLabel(params.targetLang);
   const level = params.level || 'beginner';
   const scenario = params.scenario || '日常轻松聊天';
+
+  const cacheKey = suggestionCacheKey([params.targetLang, level, tutorText, params.lastUserText]);
+  const cached = readSuggestionCache(coachSuggestionCache, cacheKey);
+  if (cached) {
+    const fresh = filterFreshSuggestions(cached.nextReplySuggestions, params.previousSuggestions);
+    if (fresh) {
+      return { ...cached, nextReplySuggestions: fresh, timingMs: Date.now() - startedAt, cacheHit: true };
+    }
+  }
+
   const historyStr = (params.history || [])
-    .slice(-10)
+    .slice(-8)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Partner'}: ${h.text}`)
     .join('\n');
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
@@ -1599,18 +1785,23 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
     systemInstruction,
     prompt: promptParts.join('\n\n'),
     responseSchema: schema,
-    maxTokens: 1024,
+    maxTokens: 900,
     timeoutMs: 22_000,
+    hedgeAfterMs: 1500,
   });
 
   const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
 
-  return {
+  const result: WorldTutorCoachResult = {
     vocalizedText: String(out?.vocalizedText || tutorText).trim(),
     romanization: String(out?.romanization || '').trim(),
     translationZh: String(out?.translationZh || '').trim(),
     nextReplySuggestions,
   };
+  if (result.nextReplySuggestions.length >= 2) {
+    writeSuggestionCache(coachSuggestionCache, cacheKey, result);
+  }
+  return { ...result, timingMs: Date.now() - startedAt, cacheHit: false };
 }
 
 /**
@@ -1640,8 +1831,8 @@ export async function analyzeWorldLiveUtterance(params: {
   const systemInstruction = `You are a genuinely warm, caring, real-human ${langInfo.nameEn} (${langInfo.nameZh}) friend-coach reviewing what a Chinese learner JUST said in a live voice chat (scenario: ${scenario}, level: ${level}).
 Rules:
 0. HEARING TOLERANCE (CRITICAL): The learner's sentence comes from speech recognition and may contain homophone errors, mis-heard syllables, or accent garbling. Infer their true intended meaning from Recent dialogue first. Do NOT flag recognition garbling as the learner's mistake (hasError stays false for pure ASR slips — just give the natural intended sentence in correctedAr). Only flag REAL language slips (grammar, gender, conjugation, word choice). Never quote their garbled word back at them.
-1. ALWAYS celebrate and encourage them sincerely in praiseZh (1 heartfelt, human Chinese sentence specifically acknowledging what they actually meant or did well—NEVER repetitive canned praise!).
-2. If the learner had ANY grammar, gender, conjugation, word-choice, or pronunciation slip: set hasError=true, provide the natural native version in correctedAr, full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear romanization, natural meaningZh, and a super-gentle, warm friend-like gentleTipZh.
+1. ALWAYS celebrate and encourage them sincerely in praiseZh (ONE short heartfelt Chinese sentence, ≤24 chars, specifically acknowledging what they actually meant or did well—NEVER repetitive canned praise!).
+2. If the learner had ANY grammar, gender, conjugation, word-choice, or pronunciation slip: set hasError=true, provide the natural native version in correctedAr, full vocalized form (with harakat for Arabic) in correctedWithHarakat, clear romanization, natural meaningZh, and a super-gentle, warm friend-like gentleTipZh (ONE short sentence, ≤24 Chinese chars).
 3. If the learner's sentence is already natural (or they spoke Chinese asking how to express something): set hasError=false, put the natural ${langInfo.nameEn} form in correctedAr / correctedWithHarakat / romanization / meaningZh, and write a warm, reassuring gentleTipZh.
 4. ALSO provide nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically continuous ${langInfo.nameEn} follow-up sentences the learner can say NEXT to naturally extend the exact topic they JUST brought up!
    - CRITICAL: Keep full logical consistency with Recent dialogue—build forward on the learner's exact meaning ("顺着往下聊", "分享细节", "反问对方").
@@ -1687,8 +1878,9 @@ Rules:
     systemInstruction,
     prompt: promptParts.join('\n\n'),
     responseSchema: schema,
-    maxTokens: 1100,
+    maxTokens: 950,
     timeoutMs: 22_000,
+    hedgeAfterMs: 1500,
   });
 
   return {
@@ -1757,7 +1949,7 @@ Rules:
 1. STRICT LOGICAL COHERENCE & HUMAN MEMORY (HIGHEST PRIORITY):
    - Read Recent dialogue carefully. Remember EVERY fact, preference, name, drink/food order, or plan the learner already shared.
    - NEVER re-ask a question already answered in Recent dialogue, NEVER reset to a fresh greeting mid-conversation, and NEVER abruptly jump to an unrelated topic!
-   - Follow the 2-Beat Human Flow in replyAr (1–2 crisp, lively everyday ${langInfo.nameEn} sentences):
+   - Follow the 2-Beat Human Flow in replyAr (1–2 SHORT everyday ${langInfo.nameEn} sentences, under ~20 words total — HARD LIMIT, never a long monologue, never teach or explain inside the spoken reply):
      Beat 1: React with genuine emotion and warmth directly to the SPECIFIC detail or feeling the learner JUST shared—make them feel truly heard by a real friend!
      Beat 2: Smoothly move that exact thread forward with 1 natural, easy-to-answer follow-up question.
 2. Provide:
@@ -1766,8 +1958,8 @@ Rules:
    - replyRomanization: clear easy-to-read pronunciation/romanization guide
    - replyZh: warm, genuine, natural spoken Chinese translation of your reply (never stiff translationese)
 3. Review the learner's sentence with true human care:
-   - ALWAYS write sincere, heartfelt encouragement in praiseZh specifically referencing what they just said (never repetitive canned praise!).
-   - If the learner made ANY grammar, gender, conjugation, or phrasing slip, set hasError=true, provide correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a super-gentle warm friend-like gentleTipZh.
+   - ALWAYS write sincere, heartfelt encouragement in praiseZh (ONE short sentence, ≤24 Chinese chars) specifically referencing what they just said (never repetitive canned praise!).
+   - If the learner made ANY grammar, gender, conjugation, or phrasing slip, set hasError=true, provide correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a super-gentle warm friend-like gentleTipZh (ONE short sentence, ≤24 Chinese chars).
 4. Provide nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically anchored, distinct replies the learner can say NEXT to DIRECTLY answer YOUR NEW QUESTION in replyAr:
    - Card 1 (toneTagZh: "直接回答"): crisp direct answer to your new question.
    - Card 2 (toneTagZh: "展开聊聊"): shares a vivid personal detail consistent with earlier turns.
@@ -1821,8 +2013,9 @@ Rules:
     systemInstruction,
     prompt: promptParts.join('\n\n'),
     responseSchema: schema,
-    maxTokens: 1400,
+    maxTokens: 1200,
     timeoutMs: 24_000,
+    hedgeAfterMs: 2000,
   });
 
   const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
@@ -1901,8 +2094,8 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
    - HEARING TOLERANCE: the learner's words come from speech recognition and may contain homophone slips or accent garbling — infer their true intended meaning from Recent dialogue. Never count recognition garbling as their error and never quote a garbled word back.
    - STANDARD SCRIPT RULES (CRITICAL for Arabic and other RTL scripts): Write correctedAr in the standard written form (for Arabic: Modern Standard Arabic, standard orthography, correct word spacing — NEVER join words together). Romanization must be ONE consistent style: lowercase with long-vowel macrons (ā ī ū) and standard consonant marks, matching the same words every time.
    - PRONUNCIATION HONESTY: You only received transcribed TEXT, not the learner's actual audio. NEVER judge or score their pronunciation and never invent pronunciation errors; at most suggest listening to the model audio and repeating.
-   - praiseZh: 1 heartfelt, specific human Chinese encouragement praising what the learner actually communicated (never generic canned praise).
-   - hasError: true only if there was a REAL grammar, gender, conjugation, or phrasing slip; provide natural correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a gentle friend-like gentleTipZh.
+   - praiseZh: ONE short heartfelt Chinese encouragement (≤24 chars) praising what the learner actually communicated (never generic canned praise).
+   - hasError: true only if there was a REAL grammar, gender, conjugation, or phrasing slip; provide natural correctedAr, correctedWithHarakat, correctionRomanization, meaningZh, and a gentle friend-like gentleTipZh (ONE short sentence, ≤24 Chinese chars).
 5. nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically continuous replies the learner can say NEXT to directly answer the friend's reply:
    - Card 1 (toneTagZh: "直接回答"): crisp direct answer to the friend's new question/remark.
    - Card 2 (toneTagZh: "展开聊聊"): shares a vivid personal detail consistent with earlier turns.
@@ -1954,8 +2147,9 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
     systemInstruction,
     prompt: promptParts.join('\n\n'),
     responseSchema: schema,
-    maxTokens: 1250,
+    maxTokens: 1100,
     timeoutMs: 18_000,
+    hedgeAfterMs: 1500,
   });
 
   const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);

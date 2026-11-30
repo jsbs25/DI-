@@ -263,6 +263,9 @@ import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
 // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次）：语言智能，开关 ONE_LANGUAGE_INTEL 控制
 import { mountLanguageIntel } from './server/languageIntel/index.ts';
+// 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
+import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
+import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
 
@@ -11425,6 +11428,49 @@ app.post('/api/learning/world-live/turn', async (req, res) => {
       success: false,
       isQuotaExceeded: isQuota,
       error: err?.message || '世界语言实时对话响应暂时繁忙，请稍后再试。',
+    });
+  }
+});
+
+// -------------------------------------------------------------
+// 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程目录 + AI 生成课
+// （生成后落盘缓存复用；开关 ONE_LANGUAGE_BASICS 关时 404）
+// -------------------------------------------------------------
+app.get('/api/learning/basics/catalog', (req, res) => {
+  if (!isOneAiSwitchOn('ONE_LANGUAGE_BASICS')) {
+    return res.status(404).json({ success: false, error: 'disabled' });
+  }
+  const lang = typeof req.query?.lang === 'string' ? req.query.lang.trim().slice(0, 12) : 'ar';
+  const catalog = getBasicsCatalog(lang);
+  return res.json({ success: true, ...catalog });
+});
+
+app.post('/api/learning/basics/unit', async (req, res) => {
+  try {
+    if (!isOneAiSwitchOn('ONE_LANGUAGE_BASICS')) {
+      return res.status(404).json({ success: false, error: 'disabled' });
+    }
+    const lang = typeof req.body?.lang === 'string' ? req.body.lang.trim().slice(0, 12) : 'ar';
+    const unitId = typeof req.body?.unitId === 'string' ? req.body.unitId.trim().slice(0, 64) : '';
+    const unit = unitId ? findBasicsUnit(lang, unitId) : null;
+    if (!unit) {
+      return res.status(400).json({ success: false, error: '课程不存在' });
+    }
+    if (unit.builtIn) {
+      return res.json({ success: true, builtIn: true, unitId });
+    }
+    const content = await getBasicsUnit(lang, unitId);
+    if (!content) {
+      return res.status(503).json({
+        success: false,
+        error: '课程生成暂时繁忙，请稍后再试。',
+      });
+    }
+    return res.json({ success: true, unit: content });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || '课程生成暂时繁忙，请稍后再试。',
     });
   }
 });
