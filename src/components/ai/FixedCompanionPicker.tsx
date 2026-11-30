@@ -6,6 +6,7 @@ import {
   FIXED_GIRL_COMPANIONS,
   type FixedCompanionId,
 } from './companionEditions.ts';
+import { OneLiveForm } from './OneLiveForm.tsx';
 
 interface FixedCompanionPickerProps {
   selectedId: FixedCompanionId;
@@ -135,16 +136,8 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
               : 'ring-1 ring-black/10'
           }`}
         >
-          <img
-            src={ed.avatarSrc}
-            alt={isZh ? ed.name : ed.nameEn}
-            draggable={false}
-            className="h-full w-full object-cover"
-            style={{
-              transform: `scale(${ed.frameScale ?? 1.38})`,
-              transformOrigin: `50% ${ed.frameOriginY ?? '26%'}`,
-            }}
-          />
+          {/* 活体形态全换（Boss 2026-11-30 定版）：缩略图用活体静态帧，不再用旧卡通图 */}
+          <OneLiveForm size={48} phase="idle" staticFrame />
           {active && (
             <span className="absolute bottom-0 right-0 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--i2-seal)] text-white shadow">
               <Check className="h-2.5 w-2.5" strokeWidth={3} />
