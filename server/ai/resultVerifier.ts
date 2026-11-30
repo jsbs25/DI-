@@ -159,6 +159,14 @@ export function verifyToolResult(
         evidence: disk ? `图片 ${fileName} 已存在（${disk.size} 字节）` : `图片 ${fileName || downloadUrl || avatarUrl} 已生成（未做磁盘核对）`,
       };
     }
+    case 'get_weather': {
+      // 天气必须真有数值温度才算查到（结构化结果，无温度=没查到，不许模型凭感觉报温度）
+      if (typeof result.temperatureC === 'number') {
+        const loc = hasNonEmptyString(result.location) ? String(result.location) : '当地';
+        return { pass: true, evidence: `${loc} 天气有真实数值（${result.temperatureC}°C）` };
+      }
+      return { pass: false, evidence: '天气结果没有温度数值，未确认' };
+    }
     case 'search_movies': {
       const movies = Array.isArray(result.movies) ? result.movies : [];
       return movies.length > 0

@@ -383,7 +383,10 @@ export function attachMessengerWs(wss: WebSocketServer) {
 export function wsBroadcastConversationEvent(conversationId: string, event: any) {
   const conv = store.conversations.find(c => c.id === conversationId);
   if (!conv) return;
-  const senderId = event?.message?.senderId ? String(event.message.senderId) : undefined;
+  // 行为者不只在 message.senderId 里：HTTP 已读/反应事件带 userId、退群事件带 leftUserId。
+  // 只认 senderId 时这些事件对夫妻固定账号不过滤，普通会员能收到 001/002 的已读/反应/退群实时事件。
+  const rawActor = event?.message?.senderId ?? event?.userId ?? event?.actorId ?? event?.leftUserId;
+  const senderId = rawActor ? String(rawActor) : undefined;
   const rawIds: string[] = (conv.type === 'global_channel' || conv.type === 'country_room')
     ? Array.from(clientsByUser.keys()).filter((uid) => !senderId || !store.isBlockedEither(uid, senderId))
     : (conv.participantIds || []);

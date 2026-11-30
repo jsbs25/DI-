@@ -5180,6 +5180,8 @@ class DataStore {
     const isFriend = viewerId ? this.getFriendIds(viewerId).includes(targetId) : false;
     const blockedEither = viewerId ? ((this.blockedBy[viewerId]||[]).includes(targetId) || (this.blockedBy[targetId]||[]).includes(viewerId)) : false;
     if (blockedEither) return { isOnline: false, lastActiveAt: undefined };
+    // 夫妻固定账号对无权查看者一律离线（与 HTTP 层不可见口径一致，防新调用方漏过滤）
+    if (viewerId && this.isHiddenFromViewer(viewerId, targetId)) return { isOnline: false, lastActiveAt: undefined };
     // if viewer cannot view profile as "friends" context still allow presence? but spec says "关闭后，其他用户不能通过 API 或 WebSocket 获得被隐藏的信息"
     return { isOnline: priv.showOnlineStatus ? !!(u as any).isOnline : false, lastActiveAt: priv.showLastActive ? (u as any).lastActiveAt : undefined };
   }
@@ -5205,13 +5207,20 @@ class DataStore {
   }
 
 
+  /** 通知读时过滤：行为者是夫妻固定账号且查看者无权看见时不展示（创建侧已过滤，此处兜底存量/新入口） */
+  private isNotificationVisibleTo(userId: string, n: any): boolean {
+    const actorId = typeof n?.actorId === 'string' ? n.actorId : '';
+    if (!actorId || actorId === userId) return true;
+    return !this.isHiddenFromViewer(userId, actorId);
+  }
+
   getUnreadNotificationCount(userId: string) {
-    return this.notifications.filter(n => n.userId === userId && !n.read).length;
+    return this.notifications.filter(n => n.userId === userId && !n.read && this.isNotificationVisibleTo(userId, n)).length;
   }
 
   getNotificationsForUser(userId: string, opts?: { limit?: number; before?: string }) {
     const limit = Math.max(1, Math.min(100, opts?.limit || 30));
-    let list = this.notifications.filter(n => n.userId === userId).sort((a,b)=> new Date(b.createdAt||0).getTime() - new Date(a.createdAt||0).getTime());
+    let list = this.notifications.filter(n => n.userId === userId && this.isNotificationVisibleTo(userId, n)).sort((a,b)=> new Date(b.createdAt||0).getTime() - new Date(a.createdAt||0).getTime());
     if (opts?.before) {
       const t = new Date(opts.before).getTime();
       list = list.filter(n => new Date(n.createdAt||0).getTime() < t);
