@@ -248,8 +248,12 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     req.maxTokens ?? (req.speed === 'autonomous' ? 8192 : req.speed === 'deep' ? 6144 : 4096);
   const isFastOcr = req.mode === 'library-ocr';
   const isDeepOrAuto = req.speed === 'deep' || req.speed === 'autonomous';
+  // OCR timeouts (2026-11-30): dense scanned pages (e.g. Arabic fiqh at
+  // ~1500 output tokens) legitimately exceed the old 10s idle / 24s hard
+  // caps on free vision models, pinning retryable pages as permanent
+  // failures. 15s idle still catches true hangs; 45s hard bounds one page.
   const idleTimeoutMs = isFastOcr
-    ? 10_000
+    ? 15_000
     : hasVisualInput
       ? 32_000
       : req.speed === 'autonomous'
@@ -258,7 +262,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           ? 36_000
           : 15_000;
   const hardTimeoutMs = isFastOcr
-    ? 24_000
+    ? 45_000
     : hasVisualInput
       ? 70_000
       : req.speed === 'autonomous'
@@ -455,12 +459,23 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         req.signal.addEventListener('abort', onParentAbortRouter, { once: true });
       }
     }
-    const routerTimer = setTimeout(() => routerController.abort(), 14_000);
+    // OCR vision turns need longer than the generic 14s anti-stall cap.
+    const routerTimer = setTimeout(() => routerController.abort(), isFastOcr ? 40_000 : 14_000);
     try {
+      // Forward the image as a vision part (2026-11-30): without this the
+      // router classified OCR turns as text-only, picked a text model, and
+      // its "no image provided" reply was cached as page text.
+      const userContent: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; imageUrl: string }> =
+        req.imageBase64
+          ? [
+              { type: 'text', text: req.prompt },
+              { type: 'image_url', imageUrl: req.imageBase64 },
+            ]
+          : req.prompt;
       const messages = [
         ...(req.systemInstruction ? [{ role: 'system' as const, content: req.systemInstruction }] : []),
         ...(req.history || []).slice(-10).filter((h) => h?.content).map((h) => ({ role: h.role, content: h.content })),
-        { role: 'user' as const, content: req.prompt },
+        { role: 'user' as const, content: userContent },
       ];
       const routed = await oneAiRouter.executeUnifiedTurn({
         requestId: `uai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -495,8 +510,9 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     }
   }
 
-  // Fallback 3: Direct AI Gateway (DeepSeek / Ollama)
-  if (aiGateway.hasLiveEngine()) {
+  // Fallback 3: Direct AI Gateway (DeepSeek / Ollama) — text-only, so never
+  // use it for image turns (it would answer without seeing the image).
+  if (aiGateway.hasLiveEngine() && !hasVisualInput) {
     const gw = await aiGateway.generateContent(
       'one-ai',
       req.prompt,
