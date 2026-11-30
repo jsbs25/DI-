@@ -1107,6 +1107,7 @@ export default function App() {
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
+          desktopSidebarVisible={showDesktopSidebar}
           onSelectTab={navigateToTab}
           lang={lang}
           onSelectLang={setLang}
