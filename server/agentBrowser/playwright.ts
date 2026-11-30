@@ -191,13 +191,24 @@ export async function runPlaywrightActions(
       : await pw.chromium.launch({
           headless: true,
           ...(cap.executablePath ? { executablePath: cap.executablePath } : {}),
+          // 启动参数全集（2026-11-30 研究 §1.2，与 VPS agent 对齐）：
+          // 明确不开 --single-process（官方不健壮）、不开 --memory-pressure-off（保留压力回收）
           args: [
             '--no-sandbox',
+            '--disable-setuid-sandbox',
             '--disable-dev-shm-usage',
             '--disable-gpu',
+            '--disable-software-rasterizer',
             '--disable-extensions',
             '--disable-background-networking',
+            '--disable-default-apps',
+            '--disable-sync',
+            '--disable-features=TranslateUI',
+            '--disable-breakpad',
+            '--metrics-recording-only',
             '--mute-audio',
+            '--no-first-run',
+            '--no-default-browser-check',
             '--renderer-process-limit=2',
             '--disable-blink-features=AutomationControlled',
           ],
@@ -225,7 +236,9 @@ export async function runPlaywrightActions(
               const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
               if (!hasBody) throw navErr;
             }
-            await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
+            // domcontentloaded 优先：不再无条件等 networkidle（聊天型页面会白等满 2.5 秒），
+            // 只短等 load 尽力而为，后续动作靠 Playwright 自动等待元素就绪
+            await page.waitForLoadState('load', { timeout: 1200 }).catch(() => {});
             result.finalUrl = page.url();
             result.title = await page.title().catch(() => '');
             result.results!.push({ type: 'goto', ok: true, ms: Date.now() - stepStart, finalUrl: result.finalUrl, title: result.title });

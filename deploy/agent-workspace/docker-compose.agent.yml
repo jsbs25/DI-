@@ -22,6 +22,7 @@ name: one-agent
 
 x-hardening: &hardening
   read_only: true
+  init: true # tini 作 PID 1 回收僵尸进程（2026-11-30 研究 §3.2/§4.1）
   tmpfs:
     - /tmp:rw,noexec,nosuid,size=256m
   cap_drop:
@@ -31,7 +32,10 @@ x-hardening: &hardening
     - seccomp=./seccomp.json
   user: "10001:10001"
   pids_limit: 256
-  mem_limit: 1g
+  # 内存限额统一真值 768m（与 vps-agent.mjs 的 BROWSER_MEMORY_MB / EXEC 上限一致；
+  # 宿主机仅 1GB，旧值 1g/1536m 自相矛盾且会 OOM 带走宿主，2026-11-30 研究 §4.1）
+  mem_limit: 768m
+  memswap_limit: 768m
   cpus: 1.0
   restart: "no"
   environment:
@@ -62,7 +66,8 @@ services:
     volumes:
       - one-ws:/workspace
     working_dir: /workspace
-    mem_limit: 1536m
+    # 内存硬顶与统一真值一致 768m；swap 放宽一档到 1536m 留缓冲（与 vps-agent --memory-swap 2x 对齐）
+    memswap_limit: 1536m
 
 networks:
   agent-egress:

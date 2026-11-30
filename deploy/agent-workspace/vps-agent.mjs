@@ -1,6 +1,18 @@
 #!/usr/bin/env node
 /**
- * ONE VPS Agent v5 · 网站服务端 ↔ VPS 容器对接服务（真浏览器暖机版）
+ * ONE VPS Agent v6 · 网站服务端 ↔ VPS 容器对接服务（真浏览器暖机版）
+ *
+ * 相对 v5 的改动（2026-11-30 研究 §7 P1 四项，低成本代码侧）：
+ * - Chromium 启动改用 chrome-headless-shell 变体（约省 150MB、冷启约减半），
+ *   启动失败自动回退完整 Chromium；结果带 browserVariant 如实标明实际用的
+ *   变体，不冒充。环境变量 ONE_BROWSER_VARIANT=full 可强制完整版（容器内读）。
+ * - 启动参数补全集（--disable-setuid-sandbox / TranslateUI / breakpad /
+ *   no-default-browser-check 等）；明确不开 --single-process（官方不健壮）、
+ *   不开 --memory-pressure-off（小内存要保留压力回收）。
+ * - 导航等待改 domcontentloaded 优先：去掉每次导航后无条件等 networkidle
+ *   （最多白等 2.5 秒），截图模式只短等 load，动作靠 Playwright 自动等待。
+ * - 所有 docker run 加 --init 回收僵尸进程；内存限额统一真值 768MB
+ *   （compose 同步，见 docker-compose.agent.yml）。
  *
  * 相对 v4 的改动（2026-11-29 真浏览器审查后）：
  * - 真浏览器 /browser/act 改**常驻暖机**：每用户一个常驻容器 + 常驻 Chromium
@@ -53,12 +65,20 @@ const REPO = String(process.env.ONE_VPS_AGENT_REPO || '/root/DI-').trim() || '/r
 const IMAGE = String(process.env.ONE_VPS_AGENT_IMAGE || 'one-agent-workspace:latest').trim() || 'one-agent-workspace:latest';
 const DOCKER_BIN = String(process.env.ONE_VPS_AGENT_DOCKER_BIN || 'docker').trim() || 'docker';
 const WARM_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_IDLE_MS || 600_000) || 600_000);
-const AGENT_VERSION = '5';
+const AGENT_VERSION = '6';
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
-function recordBrowserAct(ok, error) {
-  lastBrowserAct = { ok, at: new Date().toISOString(), ...(error ? { error: String(error).slice(0, 300) } : {}) };
+/** 最近一次真浏览器实际使用的 Chromium 变体：'headless-shell' | 'chromium'（如实报告，不冒充） */
+let lastBrowserVariant = null;
+function recordBrowserAct(ok, error, variant) {
+  if (variant === 'headless-shell' || variant === 'chromium') lastBrowserVariant = variant;
+  lastBrowserAct = {
+    ok,
+    at: new Date().toISOString(),
+    ...(error ? { error: String(error).slice(0, 300) } : {}),
+    ...(lastBrowserVariant ? { browserVariant: lastBrowserVariant } : {}),
+  };
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -68,7 +88,62 @@ const MAX_HTML_BYTES = 5_000_000;
 const MAX_EXEC_CONCURRENT = 2;
 const BROWSER_QUEUE_WAIT_MS = 20_000;
 const EXEC_MEMORY_CAP_MB = 768; // VPS 只有 1GB，钳制防 OOM
-const BROWSER_MEMORY_MB = 768;
+const BROWSER_MEMORY_MB = 768; // 容器内存限额统一真值（compose 同步 768m，勿再写 1536m）
+
+/** 变体偏好：宿主机环境变量 ONE_BROWSER_VARIANT=full 时强制完整 Chromium（默认优先 headless-shell） */
+const BROWSER_VARIANT_PREF = process.env.ONE_BROWSER_VARIANT === 'full' ? 'full' : '';
+
+/**
+ * Chromium 启动参数全集（2026-11-30 研究 §1.2，1GB 小机只读文本/点选场景）。
+ * 明确不开 --single-process（Chromium 官方：不安全不健壮，一崩全灭）；
+ * 明确不开 --memory-pressure-off（小内存要保留内存压力回收）。
+ * 三处浏览器脚本共用这一份，注入时经 JSON.stringify 序列化，防三处漂移。
+ */
+const CHROMIUM_LAUNCH_ARGS = [
+  '--no-sandbox',
+  '--disable-setuid-sandbox',
+  '--disable-dev-shm-usage',
+  '--disable-gpu',
+  '--disable-software-rasterizer',
+  '--disable-extensions',
+  '--disable-background-networking',
+  '--disable-default-apps',
+  '--disable-sync',
+  '--disable-features=TranslateUI',
+  '--disable-breakpad',
+  '--metrics-recording-only',
+  '--mute-audio',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--renderer-process-limit=2',
+  '--disable-blink-features=AutomationControlled',
+];
+
+/**
+ * 注入各浏览器脚本的共用片段：找 chrome-headless-shell 二进制。
+ * Playwright 1.49 的 `playwright install chromium` 同时装完整版与 shell 版，
+ * 镜像内路径 /ms-playwright/chromium_headless_shell-<rev>/chrome-linux/headless_shell。
+ * 找不到返回 null，调用方走完整 Chromium（回退路径，如实标 browserVariant）。
+ * 注意：此片段会被拼进模板字符串，内部禁止出现反引号与 ${}。
+ */
+const HEADLESS_SHELL_FINDER_SNIPPET = `
+function findHeadlessShell() {
+  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, '/ms-playwright'].filter(Boolean);
+  for (const root of roots) {
+    let names = [];
+    try { names = fs.readdirSync(root); } catch { continue; }
+    for (const name of names) {
+      if (!name.startsWith('chromium_headless_shell') && !name.startsWith('chromium-headless-shell')) continue;
+      const rels = ['chrome-linux/headless_shell', 'chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-headless-shell'];
+      for (const rel of rels) {
+        const p = path.join(root, name, rel);
+        if (fs.existsSync(p)) return p;
+      }
+    }
+  }
+  return null;
+}
+`;
 const ALLOWED_EXEC_BINS = new Set(['node', 'npm', 'npx', 'git', 'python3']);
 const SIGNATURE_SKEW_SECONDS = 300;
 
@@ -153,6 +228,7 @@ function detectDocker() {
 function buildDockerRunArgs({ userId, argv, containerName, memoryMb, cpus, network }) {
   const args = [
     'run', '--rm',
+    '--init', // tini 作 PID 1 回收僵尸进程（研究 §3.2/§4.1）
     '--read-only',
     '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
     '--cap-drop', 'ALL',
@@ -294,6 +370,7 @@ async function withBrowserSlot(fn) {
 const BROWSER_SCRIPT = `
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import path from 'node:path';
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); }
@@ -302,23 +379,26 @@ const url = process.env.ONE_SHOT_URL;
 const mode = process.env.ONE_SHOT_MODE || 'screenshot';
 const outDir = process.env.ONE_SHOT_DIR || '/one-shot';
 const timeoutMs = Number(process.env.ONE_SHOT_TIMEOUT_MS || 25000);
-const browser = await chromium.launch({
-  args: [
-    '--no-sandbox',
-    '--disable-dev-shm-usage',
-    '--disable-gpu',
-    '--disable-software-rasterizer',
-    '--disable-extensions',
-    '--disable-background-networking',
-    '--disable-default-apps',
-    '--disable-sync',
-    '--metrics-recording-only',
-    '--mute-audio',
-    '--no-first-run',
-    '--renderer-process-limit=2',
-    '--disable-blink-features=AutomationControlled',
-  ],
-});
+const LAUNCH_ARGS = ${JSON.stringify(CHROMIUM_LAUNCH_ARGS)};
+${HEADLESS_SHELL_FINDER_SNIPPET}
+// 优先 chrome-headless-shell（约省 150MB、冷启约减半）；启动失败回退完整 Chromium，如实标变体。
+// 注：镜像钉版 Playwright 1.49.1 默认 headless 即 shell（已实测），故首选成功标 headless-shell；
+// 真回退完整版必须显式 channel:'chromium'，否则默认仍会去找 shell。
+let browser;
+let browserVariant = 'chromium';
+if (process.env.ONE_BROWSER_VARIANT === 'full') {
+  browser = await chromium.launch({ args: LAUNCH_ARGS, channel: 'chromium' });
+  browserVariant = 'chromium';
+} else {
+  const shellPath = findHeadlessShell();
+  try {
+    browser = await chromium.launch({ args: LAUNCH_ARGS, ...(shellPath ? { executablePath: shellPath } : {}) });
+    browserVariant = 'headless-shell';
+  } catch (launchErr) {
+    browser = await chromium.launch({ args: LAUNCH_ARGS, channel: 'chromium' });
+    browserVariant = 'chromium';
+  }
+}
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const navTimeout = Math.min(timeoutMs, 22000);
@@ -328,7 +408,9 @@ try {
     const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
     if (!hasBody) throw navErr;
   }
-  await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
+  // domcontentloaded 优先：不再无条件等 networkidle（聊天型页面会白等满 2.5 秒）；
+  // 截图模式短等 load 让画面成型，快照模式更短，超时即走不等
+  await page.waitForLoadState('load', { timeout: mode === 'screenshot' ? 2000 : 1200 }).catch(() => {});
   const title = await page.title().catch(() => '');
   if (mode === 'screenshot') {
     await page.screenshot({ path: outDir + '/out.png', timeout: 12000 });
@@ -337,7 +419,7 @@ try {
     if (html.length > 5000000) html = html.slice(0, 5000000);
     fs.writeFileSync(outDir + '/out.html', html, 'utf8');
   }
-  fs.writeFileSync(outDir + '/meta.json', JSON.stringify({ title, url: page.url() }), 'utf8');
+  fs.writeFileSync(outDir + '/meta.json', JSON.stringify({ title, url: page.url(), browserVariant }), 'utf8');
 } finally {
   await browser.close().catch(() => {});
 }
@@ -350,6 +432,7 @@ async function runBrowserShot(url, mode, timeoutMs) {
     fs.writeFileSync(path.join(shotDir, 'shot.mjs'), BROWSER_SCRIPT, 'utf8');
     const dockerArgs = [
       'run', '--rm',
+      '--init',
       '--read-only',
       '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
       '--cap-drop', 'ALL',
@@ -368,6 +451,7 @@ async function runBrowserShot(url, mode, timeoutMs) {
       '-e', 'HOME=/tmp',
       '-e', 'LANG=C.UTF-8',
       '-e', 'PLAYWRIGHT_BROWSERS_PATH=/ms-playwright',
+      '-e', `ONE_BROWSER_VARIANT=${BROWSER_VARIANT_PREF}`,
       '--name', containerName,
       IMAGE, 'node', '/one-shot/shot.mjs',
     ];
@@ -382,19 +466,20 @@ async function runBrowserShot(url, mode, timeoutMs) {
     }
     let meta = {};
     try { meta = JSON.parse(fs.readFileSync(path.join(shotDir, 'meta.json'), 'utf8')); } catch { /* meta 可缺 */ }
+    const browserVariant = meta.browserVariant === 'headless-shell' || meta.browserVariant === 'chromium' ? meta.browserVariant : undefined;
     if (mode === 'screenshot') {
       const pngPath = path.join(shotDir, 'out.png');
       if (!fs.existsSync(pngPath)) { recordBrowserAct(false, '真浏览器没有产出截图文件。'); return { ok: false, error: '真浏览器没有产出截图文件。' }; }
       const buf = fs.readFileSync(pngPath);
-      recordBrowserAct(true);
-      return { ok: true, imageBase64: buf.toString('base64'), title: meta.title || '', finalUrl: meta.url || url };
+      recordBrowserAct(true, undefined, browserVariant);
+      return { ok: true, imageBase64: buf.toString('base64'), title: meta.title || '', finalUrl: meta.url || url, ...(browserVariant ? { browserVariant } : {}) };
     }
     const htmlPath = path.join(shotDir, 'out.html');
     if (!fs.existsSync(htmlPath)) { recordBrowserAct(false, '真浏览器没有产出页面内容。'); return { ok: false, error: '真浏览器没有产出页面内容。' }; }
     let html = fs.readFileSync(htmlPath, 'utf8');
     if (html.length > MAX_HTML_BYTES) html = html.slice(0, MAX_HTML_BYTES);
-    recordBrowserAct(true);
-    return { ok: true, html, title: meta.title || '', finalUrl: meta.url || url };
+    recordBrowserAct(true, undefined, browserVariant);
+    return { ok: true, html, title: meta.title || '', finalUrl: meta.url || url, ...(browserVariant ? { browserVariant } : {}) };
   } finally {
     try { fs.rmSync(shotDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
@@ -470,6 +555,7 @@ async function runNetDiag(host, url, timeoutMs) {
     fs.writeFileSync(path.join(shotDir, 'diag.mjs'), NETDIAG_SCRIPT, 'utf8');
     const dockerArgs = [
       'run', '--rm',
+      '--init',
       '--read-only',
       '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m',
       '--cap-drop', 'ALL',
@@ -524,25 +610,40 @@ fs.mkdirSync('/workspace/downloads', { recursive: true });
 for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'Lock']) {
   try { fs.rmSync(path.join(profileDir, lockName), { force: true }); } catch {}
 }
-const ctx = await chromium.launchPersistentContext(profileDir, {
-  args: [
-    '--no-sandbox',
-    '--disable-dev-shm-usage',
-    '--disable-gpu',
-    '--disable-software-rasterizer',
-    '--disable-extensions',
-    '--disable-background-networking',
-    '--disable-default-apps',
-    '--disable-sync',
-    '--metrics-recording-only',
-    '--mute-audio',
-    '--no-first-run',
-    '--renderer-process-limit=2',
-    '--disable-blink-features=AutomationControlled',
-  ],
-  viewport: { width: 1280, height: 900 },
-  acceptDownloads: true,
-});
+const LAUNCH_ARGS = ${JSON.stringify(CHROMIUM_LAUNCH_ARGS)};
+${HEADLESS_SHELL_FINDER_SNIPPET}
+// 优先 chrome-headless-shell（实测持久上下文可用）；启动失败回退完整 Chromium，如实标变体。
+// 注：镜像钉版 Playwright 1.49.1 默认 headless 即 shell（已实测）；真回退完整版必须显式 channel:'chromium'。
+let ctx;
+let browserVariant = 'chromium';
+if (process.env.ONE_BROWSER_VARIANT === 'full') {
+  ctx = await chromium.launchPersistentContext(profileDir, {
+    args: LAUNCH_ARGS,
+    channel: 'chromium',
+    viewport: { width: 1280, height: 900 },
+    acceptDownloads: true,
+  });
+  browserVariant = 'chromium';
+} else {
+  const shellPath = findHeadlessShell();
+  try {
+    ctx = await chromium.launchPersistentContext(profileDir, {
+      args: LAUNCH_ARGS,
+      ...(shellPath ? { executablePath: shellPath } : {}),
+      viewport: { width: 1280, height: 900 },
+      acceptDownloads: true,
+    });
+    browserVariant = 'headless-shell';
+  } catch (launchErr) {
+    ctx = await chromium.launchPersistentContext(profileDir, {
+      args: LAUNCH_ARGS,
+      channel: 'chromium',
+      viewport: { width: 1280, height: 900 },
+      acceptDownloads: true,
+    });
+    browserVariant = 'chromium';
+  }
+}
 const results = [];
 try {
   const page = ctx.pages()[0] || await ctx.newPage();
@@ -555,7 +656,7 @@ try {
     const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
     if (!hasBody) throw navErr;
   }
-  await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
+  // domcontentloaded 已到；不再无条件等 networkidle，后续动作靠 Playwright 自动等待元素就绪
   for (const a of spec.actions) {
     const t0 = Date.now();
     try {
@@ -588,7 +689,7 @@ try {
       results.push({ type: a.type, ok: false, ms: Date.now() - t0, error: String(e && e.message || e).slice(0, 300) });
     }
   }
-  fs.writeFileSync('/one-shot/result.json', JSON.stringify({ title: await page.title().catch(() => ''), finalUrl: page.url(), results }), 'utf8');
+  fs.writeFileSync('/one-shot/result.json', JSON.stringify({ title: await page.title().catch(() => ''), finalUrl: page.url(), results, browserVariant }), 'utf8');
 } finally {
   await ctx.close().catch(() => {});
 }
@@ -617,6 +718,7 @@ async function runBrowserActOneShot(userId, url, actions, timeoutMs) {
     fs.writeFileSync(path.join(shotDir, 'actions.json'), JSON.stringify({ url, actions }), 'utf8');
     const dockerArgs = [
       'run', '--rm',
+      '--init',
       '--read-only',
       '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
       '--cap-drop', 'ALL',
@@ -635,6 +737,7 @@ async function runBrowserActOneShot(userId, url, actions, timeoutMs) {
       '-e', 'HOME=/workspace',
       '-e', 'LANG=C.UTF-8',
       '-e', 'PLAYWRIGHT_BROWSERS_PATH=/ms-playwright',
+      '-e', `ONE_BROWSER_VARIANT=${BROWSER_VARIANT_PREF}`,
       '--name', containerName,
       IMAGE, 'node', '/one-shot/act.mjs',
     ];
@@ -650,8 +753,9 @@ async function runBrowserActOneShot(userId, url, actions, timeoutMs) {
     }
     let parsed;
     try { parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8')); } catch { recordBrowserAct(false, '真浏览器操作结果解析失败。'); return { ok: false, error: '真浏览器操作结果解析失败。' }; }
-    recordBrowserAct(true);
-    const out = { ok: true, title: parsed.title || '', finalUrl: parsed.finalUrl || url, results: Array.isArray(parsed.results) ? parsed.results : [] };
+    const browserVariant = parsed.browserVariant === 'headless-shell' || parsed.browserVariant === 'chromium' ? parsed.browserVariant : undefined;
+    recordBrowserAct(true, undefined, browserVariant);
+    const out = { ok: true, title: parsed.title || '', finalUrl: parsed.finalUrl || url, results: Array.isArray(parsed.results) ? parsed.results : [], ...(browserVariant ? { browserVariant } : {}) };
     const pngPath = path.join(shotDir, 'act.png');
     if (fs.existsSync(pngPath)) {
       const buf = fs.readFileSync(pngPath);
@@ -676,22 +780,10 @@ let chromium;
 try { ({ chromium } = require('playwright')); }
 catch { ({ chromium } = require('/usr/local/lib/node_modules/playwright')); }
 const PROFILE_DIR = '/workspace/.browser-profile';
-const LAUNCH_ARGS = [
-  '--no-sandbox',
-  '--disable-dev-shm-usage',
-  '--disable-gpu',
-  '--disable-software-rasterizer',
-  '--disable-extensions',
-  '--disable-background-networking',
-  '--disable-default-apps',
-  '--disable-sync',
-  '--metrics-recording-only',
-  '--mute-audio',
-  '--no-first-run',
-  '--renderer-process-limit=2',
-  '--disable-blink-features=AutomationControlled',
-];
+const LAUNCH_ARGS = ${JSON.stringify(CHROMIUM_LAUNCH_ARGS)};
+${HEADLESS_SHELL_FINDER_SNIPPET}
 let ctx = null;
+let browserVariant = null;
 let chain = Promise.resolve();
 let lastActAt = null;
 
@@ -702,12 +794,38 @@ async function ensureContext() {
   for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'Lock']) {
     try { fs.rmSync(path.join(PROFILE_DIR, lockName), { force: true }); } catch {}
   }
-  ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
-    args: LAUNCH_ARGS,
-    viewport: { width: 1280, height: 900 },
-    acceptDownloads: true,
-  });
-  ctx.on('close', () => { ctx = null; });
+  // 优先 chrome-headless-shell（约省 150MB、冷启约减半，实测持久上下文可用）；
+  // 启动失败回退完整 Chromium；browserVariant 如实标明实际变体，不冒充。
+  // 注：镜像钉版 Playwright 1.49.1 默认 headless 即 shell（已实测）；真回退完整版必须显式 channel:'chromium'。
+  if (process.env.ONE_BROWSER_VARIANT === 'full') {
+    ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
+      args: LAUNCH_ARGS,
+      channel: 'chromium',
+      viewport: { width: 1280, height: 900 },
+      acceptDownloads: true,
+    });
+    browserVariant = 'chromium';
+  } else {
+    const shellPath = findHeadlessShell();
+    try {
+      ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
+        args: LAUNCH_ARGS,
+        ...(shellPath ? { executablePath: shellPath } : {}),
+        viewport: { width: 1280, height: 900 },
+        acceptDownloads: true,
+      });
+      browserVariant = 'headless-shell';
+    } catch (launchErr) {
+      ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
+        args: LAUNCH_ARGS,
+        channel: 'chromium',
+        viewport: { width: 1280, height: 900 },
+        acceptDownloads: true,
+      });
+      browserVariant = 'chromium';
+    }
+  }
+  ctx.on('close', () => { ctx = null; browserVariant = null; });
   return ctx;
 }
 
@@ -736,7 +854,7 @@ async function runAct(spec) {
       const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
       if (!hasBody) throw navErr;
     }
-    await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
+    // domcontentloaded 已到；不再无条件等 networkidle，后续动作靠 Playwright 自动等待元素就绪
     for (const a of spec.actions) {
       const t0 = Date.now();
       try {
@@ -771,7 +889,7 @@ async function runAct(spec) {
       }
     }
     lastActAt = new Date().toISOString();
-    return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, ...(imageBase64 ? { imageBase64 } : {}) };
+    return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, ...(browserVariant ? { browserVariant } : {}), ...(imageBase64 ? { imageBase64 } : {}) };
   } finally {
     await page.close().catch(() => {});
   }
@@ -784,7 +902,7 @@ const server = http.createServer((req, res) => {
     res.end(body);
   };
   if (req.method === 'GET' && req.url === '/health') {
-    send(200, { ok: true, browserLaunched: Boolean(ctx), lastActAt });
+    send(200, { ok: true, browserLaunched: Boolean(ctx), browserVariant, lastActAt });
     return;
   }
   if (req.method === 'POST' && req.url === '/shutdown') {
@@ -882,6 +1000,7 @@ async function ensureWarm(userId) {
   spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
   const runArgs = [
     'run', '-d',
+    '--init',
     '--name', containerName,
     '--read-only',
     '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
@@ -901,6 +1020,7 @@ async function ensureWarm(userId) {
     '-e', 'HOME=/workspace',
     '-e', 'LANG=C.UTF-8',
     '-e', 'PLAYWRIGHT_BROWSERS_PATH=/ms-playwright',
+    '-e', `ONE_BROWSER_VARIANT=${BROWSER_VARIANT_PREF}`,
   ];
   const seccomp = seccompPath();
   if (fs.existsSync(seccomp)) runArgs.push('--security-opt', `seccomp=${seccomp}`);
@@ -966,12 +1086,14 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs) {
     recordBrowserAct(false, error);
     return { ok: false, error };
   }
-  recordBrowserAct(true);
+  const browserVariant = parsed.browserVariant === 'headless-shell' || parsed.browserVariant === 'chromium' ? parsed.browserVariant : undefined;
+  recordBrowserAct(true, undefined, browserVariant);
   return {
     ok: true,
     title: parsed.title || '',
     finalUrl: parsed.finalUrl || url,
     results: Array.isArray(parsed.results) ? parsed.results : [],
+    ...(browserVariant ? { browserVariant } : {}),
     ...(parsed.imageBase64 ? { imageBase64: parsed.imageBase64 } : {}),
   };
 }
@@ -1044,6 +1166,7 @@ const server = http.createServer(async (req, res) => {
         image: d.image,
         dockerVersion: d.version,
         lastBrowserAct,
+        browserVariant: lastBrowserVariant,
         warmBrowser: warmSlot ? { active: true, idleMs: Date.now() - warmSlot.lastUsed } : { active: false },
       });
       done(200);
