@@ -10,6 +10,8 @@ import { getGeminiClient } from './geminiClient.ts';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { lookupAuthoritativeDictionary } from './dictionaryService.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
+import { checkUserQuota } from './oneAi/quotaAndSecurity.ts';
+import { isBossUser } from './store.ts';
 import {
   enrichBooksWithRealCovers,
   getTodayDateKey,
@@ -1553,6 +1555,37 @@ export function registerNoorIslamicLibraryRoutes(
     return user;
   };
 
+  // 每小时检查修复（2026-11-30 图书馆深查）：耗 AI 的接口补登录门 + 日额度，
+  // 此前 8 个接口访客可白嫖 AI 并绕过日额度（与 explain-page 同口径）。
+  const requireLibraryAiUser = (req: Request, res: Response): User | null => {
+    const user = requireLibrarySessionUser(req, res);
+    if (!user) return null;
+    const quota = checkUserQuota(user, req.ip || 'unknown');
+    if (!quota.allowed) {
+      res.status(429).json({ success: false, error: quota.reason || '今日 AI 额度已达上限。' });
+      return null;
+    }
+    return user;
+  };
+
+  // 与 server.ts verifyMutationOrigin 同口径的来源校验（写接口防跨站伪造）。
+  const verifyLibraryMutationOrigin = (req: Request, res: Response): boolean => {
+    const authHeader = String(req.headers.authorization || '').trim();
+    if (authHeader.startsWith('Bearer ') && authHeader.length > 12) return true;
+    if (String(req.headers['x-requested-with'] || '').trim()) return true;
+    const origin = String(req.headers.origin || '').trim();
+    if (!origin) return true;
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const expectedHost = String(
+        (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
+      ).toLowerCase();
+      if (expectedHost && originHost === expectedHost) return true;
+    } catch {}
+    res.status(403).json({ success: false, error: 'Invalid request origin.' });
+    return false;
+  };
+
   // Daily AI-Rotated Library Catalog (50+ real-cover books/discipline + distinct daily exhibitions)
   app.get('/api/library/daily-catalog', async (_req: Request, res: Response) => {
     try {
@@ -2705,9 +2738,19 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 4b. Persist whole-book converted electronic chapters back onto an existing PDF book
   app.post('/api/library/books/:id/ebook-chapters', (req: Request, res: Response) => {
-    if (!requireLibrarySessionUser(req, res)) return;
+    const sessionUser = requireLibrarySessionUser(req, res);
+    if (!sessionUser) return;
+    if (!verifyLibraryMutationOrigin(req, res)) return;
     const book = store.books.find((b: Book) => b.id === req.params.id);
     if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+    // 每小时检查修复（2026-11-30）：已有实质正文的书禁止被任意会员整本覆盖，
+    // 仅无正文书的首次转换保存（合法用途）与 Boss 可写。
+    const existingChars = Array.isArray(book.chapters)
+      ? book.chapters.reduce((sum: number, c: any) => sum + String(c?.content || '').length, 0)
+      : 0;
+    if (existingChars > 2000 && !isBossUser(sessionUser)) {
+      return res.status(409).json({ success: false, error: '这本书已有正文，不能被整本覆盖。' });
+    }
 
     const { chapters, language, coverImageBase64, pageCount } = req.body || {};
     if (!Array.isArray(chapters) || chapters.length === 0) {
@@ -2720,7 +2763,7 @@ export function registerNoorIslamicLibraryRoutes(
       .map((c: any, idx: number) => ({
         id: typeof c.id === 'string' && c.id.trim() ? c.id.trim().slice(0, 64) : `ch_${idx + 1}`,
         title: typeof c.title === 'string' && c.title.trim() ? c.title.trim().slice(0, 140) : `第 ${idx + 1} 章`,
-        content: String(c.content).trim(),
+        content: String(c.content).trim().slice(0, 300000),
       }));
 
     if (sanitizedChapters.length === 0) {
@@ -3151,6 +3194,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 9. Precision Book-Grade Page & Selection Translation (1-to-1 paragraph alignment + Vision OCR + persistent cache)
   app.post('/api/library/ai/translate-page', async (req: Request, res: Response) => {
+    if (!requireLibraryAiUser(req, res)) return;
     const {
       bookId,
       bookTitle,
@@ -3215,6 +3259,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 9b. Inline Paragraph / Selection / Scanned-Page Precision Translation (backward-compatible)
   app.post('/api/library/ai/translate', async (req: Request, res: Response) => {
+    if (!requireLibraryAiUser(req, res)) return;
     const {
       bookId,
       text,
@@ -3403,6 +3448,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 10. AI Deep Explanation (AI 精讲：支持 PdfDocumentViewer、AppleBookReader 与服务端全书补全)
   app.post('/api/library/ai/deep-explain', async (req: Request, res: Response) => {
+    if (!requireLibraryAiUser(req, res)) return;
     const {
       bookId,
       text,
@@ -3485,6 +3531,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 11. Whole-Book Context AI Q&A (结合服务端全书章节检索相关上下文回答)
   app.post('/api/library/ai/book-qa', async (req: Request, res: Response) => {
+    if (!requireLibraryAiUser(req, res)) return;
     const {
       bookId,
       question,
@@ -3572,6 +3619,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 12. AI Summary (支持：段落总结 · 章节总结 · 整本书总结，支持服务端 bookId 全书自动补全)
   app.post('/api/library/ai/summarize', async (req: Request, res: Response) => {
+    if (!requireLibraryAiUser(req, res)) return;
     const { bookId, scope = 'chapter', bookTitle, title, author, sectionTitle, chapterTitle, content, text, passage, lang } = req.body || {};
     const serverBook = resolveServerBook(bookId);
     const clientContent =
@@ -3616,6 +3664,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 12B. Unified Real-Time SSE Streaming Library AI Studio (精讲 / 全书问答 / 总结 / 金句 / 苏格拉底考测 / 翻译 / ONE AI 馆长跨书研读)
   app.post('/api/library/ai/stream', async (req: Request, res: Response) => {
+    if (!requireLibraryAiUser(req, res)) return;
     const {
       action = 'explain',
       bookId,
@@ -4152,6 +4201,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 14. Fast Unified Search AI Answer (used by Mercury Search & Built-in Search Bar)
   app.post('/api/search/ai-answer', async (req: Request, res: Response) => {
+    if (!requireLibraryAiUser(req, res)) return;
     const { query, snippets, lang } = req.body || {};
     const cleanQuery = typeof query === 'string' ? query.trim().slice(0, 500) : '';
     if (!cleanQuery) {
