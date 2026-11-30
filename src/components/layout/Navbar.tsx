@@ -224,11 +224,11 @@ export const Navbar: React.FC<NavbarProps> = ({
     return null;
   }
 
+  // PWA 顶部清晰修复：全局顶栏改实色底（不再透明/毛玻璃叠在水墨虚化层上造成顶部失真）。
+  // 页面其他位置的 i2-glass 玻璃效果保持不变，只处理这一条顶栏。
   const headerSurface = pinkTheme
     ? 'border-b border-pink-300/35 bg-[#5c1f3d]/95 text-pink-50'
-    : isGardenHome
-      ? 'border-b border-transparent bg-transparent text-[var(--i2-text)]'
-      : 'i2-glass border-b text-[var(--i2-text)]';
+    : 'border-b border-[var(--i2-separator)] bg-[var(--i2-bg)] text-[var(--i2-text)]';
 
   const navItemHover = pinkTheme
     ? 'hover:bg-pink-300/[0.18] text-pink-50'
@@ -247,7 +247,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
       {/* Unified Floating Clear-Glass Top Header Bar — single-row 3-zone grid */}
       <header
-        className={`eo-original-vars i2-vars-original fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
+        className={`one-topbar eo-original-vars i2-vars-original fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
           {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
