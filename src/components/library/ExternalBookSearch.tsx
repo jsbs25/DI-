@@ -18,8 +18,10 @@ interface ExternalRecord {
   coverImage?: string;
   identifier?: string;
   pageTitle?: string;
+  doi?: string;
   textUrl?: string;
   epubUrl?: string;
+  pdfUrl?: string;
   rights: string;
   rightsNote: string;
   canImport: boolean;
@@ -62,6 +64,10 @@ const SOURCE_OPTIONS: Array<{ id: string; zh: string; en: string; ar: string }> 
   { id: 'pmc', zh: 'PMC 医学', en: 'PMC', ar: 'PMC' },
   { id: 'pubmed', zh: 'PubMed', en: 'PubMed', ar: 'PubMed' },
   { id: 'loc', zh: '美国国会图书馆', en: 'Library of Congress', ar: 'مكتبة الكونغرس' },
+  { id: 'doaj', zh: 'DOAJ 开放期刊', en: 'DOAJ', ar: 'DOAJ' },
+  { id: 'semanticscholar', zh: 'Semantic Scholar', en: 'Semantic Scholar', ar: 'Semantic Scholar' },
+  { id: 'core', zh: 'CORE 开放论文', en: 'CORE', ar: 'CORE' },
+  { id: 'hindawi', zh: 'مؤسسة هنداوي Hindawi', en: 'Hindawi Foundation', ar: 'مؤسسة هنداوي' },
 ];
 
 const COPY = {
@@ -97,6 +103,7 @@ const COPY = {
     timedOut: '超时未返回',
     disabled: '未启用',
     error: '出错',
+    pdfBadge: 'PDF 站内下载',
     noorTitle: 'Noor Library（مكتبة نور）',
     noorDesc: '该站没有公开接口，这里只给出站外入口；旧书与作者同意免费的书可在原站免费读，受版权书原站只给封面与简介。',
     noorBtn: '去 Noor 看看',
@@ -133,6 +140,7 @@ const COPY = {
     timedOut: 'Timed out',
     disabled: 'Disabled',
     error: 'Error',
+    pdfBadge: 'PDF in-app',
     noorTitle: 'Noor Library',
     noorDesc: 'No public API is available, so this is an external link only. Old books and author-approved free books can be read there; copyrighted books show cover and summary only.',
     noorBtn: 'Visit Noor',
@@ -169,6 +177,7 @@ const COPY = {
     timedOut: 'انتهت المهلة',
     disabled: 'معطّل',
     error: 'خطأ',
+    pdfBadge: 'PDF داخل التطبيق',
     noorTitle: 'مكتبة نور',
     noorDesc: 'لا توجد واجهة برمجية عامة، لذا هذا رابط خارجي فقط. الكتب القديمة والتي وافق مؤلفوها على مجانيتها تُقرأ هناك، والمحمية تظهر بصورتها وملخصها فقط.',
     noorBtn: 'زيارة نور',
@@ -269,6 +278,7 @@ export function ExternalBookSearch({
           externalId: record.externalId,
           identifier: record.identifier,
           pageTitle: record.pageTitle,
+          doi: record.doi,
           language: record.language,
           textUrl: record.textUrl,
           epubUrl: record.epubUrl,
@@ -381,7 +391,7 @@ export function ExternalBookSearch({
                 key={opt.id}
                 type="button"
                 onClick={() => toggleSource(opt.id)}
-                style={opt.id === 'shamela' || opt.id === 'ar_wikisource' ? { fontFamily: ARABIC_FONT } : undefined}
+                style={opt.id === 'shamela' || opt.id === 'ar_wikisource' || opt.id === 'hindawi' ? { fontFamily: ARABIC_FONT } : undefined}
                 className={`rounded-full px-2.5 py-1 text-[12px] border transition-colors ${
                   active
                     ? 'bg-[#B8381F] border-[#B8381F] text-white'
@@ -498,6 +508,11 @@ export function ExternalBookSearch({
                   >
                     {t.rights[record.rights] || record.rights}
                   </span>
+                  {record.pdfUrl && (
+                    <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[#B8381F] text-white">
+                      {t.pdfBadge}
+                    </span>
+                  )}
                 </div>
                 {record.description && (
                   <p dir="auto" className="mt-1.5 text-[12px] leading-relaxed text-[#565C64] dark:text-[#9A958C] line-clamp-3">
