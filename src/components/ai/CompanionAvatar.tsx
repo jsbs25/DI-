@@ -243,6 +243,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       let blinkTarget = 0;
       let blinkWeight = 0;
       let raf = 0;
+      let pauseTimer = 0;
       let lastTs = 0;
       const lastWritten = new Map<FaceFrame, number>();
       const writeOpacity = (key: FaceFrame, value: number) => {
@@ -328,7 +329,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       };
       const frame = (ts: number) => {
         if (!alive) return;
-        if (avatarPaused()) { lastTs = 0; raf = window.requestAnimationFrame(frame); return; }
+        // 降耗：暂停（切后台/不在视口）时改 200ms 慢轮询，不再逐帧空转 rAF
+        if (avatarPaused()) { lastTs = 0; pauseTimer = window.setTimeout(() => { raf = window.requestAnimationFrame(frame); }, 200); return; }
         // 降耗（Boss 2026-11-29 手机发烫）：说话口型封顶 ~60fps，120Hz 屏不跑满；
         // dt 按真绘制帧间隔算，平滑时间语义不变，口型不降档
         if (lastTs && ts - lastTs < 15) {
@@ -381,6 +383,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       return () => {
         alive = false;
         window.cancelAnimationFrame(raf);
+        window.clearTimeout(pauseTimer);
         timers.forEach((id) => window.clearTimeout(id));
         // 退出说话：把直写的 opacity 复位成闭嘴常态，避免残留半透明帧
         writeOpacity('neutral', 1);
@@ -458,6 +461,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     if (!layered || sleeping || useLivePortraitCanvas) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     let raf = 0;
+    let pauseTimer = 0;
     let alive = true;
     const t0 = performance.now();
     const phaseA = Math.random() * Math.PI * 2;
@@ -467,7 +471,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     let lastDrawTs = 0;
     const frame = (ts: number) => {
       if (!alive) return;
-      if (avatarPaused()) { raf = window.requestAnimationFrame(frame); return; }
+      // 降耗：暂停时改 200ms 慢轮询，不逐帧空转 rAF
+      if (avatarPaused()) { pauseTimer = window.setTimeout(() => { raf = window.requestAnimationFrame(frame); }, 200); return; }
       // 降耗：头部小动作说话 ~60fps / 空闲 ~25fps（慢正弦摆动，时间基计算跳帧无感）
       const minInterval = speaking ? 15 : 40;
       if (lastDrawTs && ts - lastDrawTs < minInterval) {
@@ -510,6 +515,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     return () => {
       alive = false;
       window.cancelAnimationFrame(raf);
+      window.clearTimeout(pauseTimer);
       if (headRef.current) headRef.current.style.transform = '';
     };
   }, [layered, useLivePortraitCanvas, sleeping, speaking, deskMode, edition.id]);
@@ -521,6 +527,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     if (!layered || !continuousMouth || speaking || sleeping || useLivePortraitCanvas) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     let raf = 0;
+    let pauseTimer = 0;
     let alive = true;
     let lastTs = 0;
     let cur = 0;
@@ -528,7 +535,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     let lastOp = -1;
     const frame = (ts: number) => {
       if (!alive) return;
-      if (avatarPaused()) { lastTs = 0; raf = window.requestAnimationFrame(frame); return; }
+      // 降耗：暂停时改 200ms 慢轮询，不逐帧空转 rAF
+      if (avatarPaused()) { lastTs = 0; pauseTimer = window.setTimeout(() => { raf = window.requestAnimationFrame(frame); }, 200); return; }
       // 降耗：空闲微笑 ~20fps 足够（300ms 平滑时间常数，dt 按真绘制帧算）
       if (lastTs && ts - lastTs < 50) {
         raf = window.requestAnimationFrame(frame);
@@ -552,6 +560,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
     return () => {
       alive = false;
       window.cancelAnimationFrame(raf);
+      window.clearTimeout(pauseTimer);
       if (mouthLayerRef.current) {
         mouthLayerRef.current.style.opacity = '0';
         mouthLayerRef.current.style.transform = '';

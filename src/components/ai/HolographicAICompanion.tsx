@@ -889,6 +889,20 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     }
     const ro = new ResizeObserver(() => measure());
     let observedTarget: Element | null = null;
+    // 性能修复：rect 没变就不 setState（此前每 250ms/每次滚动都塞新对象，
+    // 整个悬浮伙伴组件跟着重渲染）；滚动测量走 rAF 节流，定时兜底放宽到 1s。
+    let lastRect: { top: number; left: number; width: number; height: number } | null = null;
+    const applyRect = (next: { top: number; left: number; width: number; height: number } | null) => {
+      const same = (lastRect === null && next === null)
+        || (lastRect !== null && next !== null
+          && Math.abs(lastRect.top - next.top) < 0.5
+          && Math.abs(lastRect.left - next.left) < 0.5
+          && Math.abs(lastRect.width - next.width) < 0.5
+          && Math.abs(lastRect.height - next.height) < 0.5);
+      if (same) return;
+      lastRect = next;
+      setStageRect(next);
+    };
     const measure = () => {
       const target = isOnVenus
         ? document.getElementById('venus-stage-slot')
@@ -901,15 +915,23 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
         observedTarget = target;
       }
       if (!target) {
-        setStageRect(null);
+        applyRect(null);
         return;
       }
       const r = target.getBoundingClientRect();
       if (r.width > 20 && r.height > 20 && r.bottom > 54 && r.top < window.innerHeight) {
-        setStageRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+        applyRect({ top: r.top, left: r.left, width: r.width, height: r.height });
       } else {
-        setStageRect(null);
+        applyRect(null);
       }
+    };
+    let scrollRaf = 0;
+    const measureOnScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = window.requestAnimationFrame(() => {
+        scrollRaf = 0;
+        measure();
+      });
     };
     measure();
     const mo = isOnVenus
@@ -923,15 +945,16 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       mo.observe(document.body, { childList: true, subtree: true });
     }
     window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
+    window.addEventListener('scroll', measureOnScroll, true);
     window.addEventListener('one-venus-stage-change', measure);
-    const rafTick = setInterval(measure, 250);
+    const rafTick = setInterval(measure, 1000);
     return () => {
       ro.disconnect();
       mo?.disconnect();
       window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
+      window.removeEventListener('scroll', measureOnScroll, true);
       window.removeEventListener('one-venus-stage-change', measure);
+      if (scrollRaf) window.cancelAnimationFrame(scrollRaf);
       clearInterval(rafTick);
     };
   }, [canRunAudioSession, liveEmbedSrc, isOnVenus, musicPopoverOpen, showMiniVideo, currentTrack?.id]);

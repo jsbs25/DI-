@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspens
 import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, CreatorArticle, VideoItem, Community, Language } from './types/index.ts';
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
-import { CommandPalette } from './components/layout/CommandPalette.tsx';
 import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
@@ -10,7 +9,6 @@ import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
 import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
-import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { SwUpdatePrompt, IosInstallGuide } from './components/pwa/PwaPrompts.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
@@ -77,8 +75,11 @@ const LuxuryAdBanner = lazyWithRetry(() => import('./components/commercial/Luxur
 const LoveHomeLayer = lazyWithRetry(() => import('./components/love/LoveHomeLayer.tsx').then(m => ({ default: m.LoveHomeLayer })));
 
 // Interface 2.0 阶段 5 性能：按需弹窗懒加载（首次打开才拉 chunk，之后常驻保状态）。
-// 常驻件保持急加载：LoginPage（未登录入口屏）、CommandPalette（自带 Cmd+K 监听）、
-// GlobalMessenger / HolographicAICompanion（常驻悬浮层）、CoupleCallOverlay（通话）。
+// 常驻监听件保持急加载：GlobalMessenger / HolographicAICompanion（常驻悬浮层）、CoupleCallOverlay（通话）。
+// 性能修复（2026-11-30 卡顿）：LoginPage 只在未登录分支渲染、CommandPalette 只在打开时用，
+// 两者改懒加载移出首屏主包（登录后冷启动不再解析这两块）；Cmd+K 由 App 层监听兜底打开。
+const LoginPage = lazyWithRetry(() => import('./components/auth/LoginPage.tsx').then(m => ({ default: m.LoginPage })));
+const CommandPalette = lazyWithRetry(() => import('./components/layout/CommandPalette.tsx').then(m => ({ default: m.CommandPalette })));
 const UserProfileModal = lazyWithRetry(() => import('./components/profile/UserProfileModal.tsx').then(m => ({ default: m.UserProfileModal })));
 const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').then(m => ({ default: m.AuthModal })));
 const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
@@ -201,12 +202,29 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showGlobeTools, setShowGlobeTools] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  // 性能修复：命令面板懒加载——首次打开才挂载（拉 cmdk chunk），之后常驻。
+  // App 层 Cmd/Ctrl+K 只负责「挂载+打开」；挂载后开关切换仍由面板自带监听处理。
+  const [paletteMounted, setPaletteMounted] = useState(false);
+  const openCommandPalette = useCallback(() => {
+    setPaletteMounted(true);
+    setCommandOpen(true);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCommandPalette();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openCommandPalette]);
   // Interface 2.0 主页搜索入口：主页派发事件打开全局命令面板（复用现有搜索）
   useEffect(() => {
-    const onOpenPalette = () => setCommandOpen(true);
+    const onOpenPalette = () => openCommandPalette();
     window.addEventListener('one-open-command-palette', onOpenPalette);
     return () => window.removeEventListener('one-open-command-palette', onOpenPalette);
-  }, []);
+  }, [openCommandPalette]);
   const [immersive, setImmersive] = useState(false);
   const [libraryReaderActive, setLibraryReaderActive] = useState(false);
   useEffect(() => {
@@ -869,7 +887,7 @@ export default function App() {
       },
       onQuickCall: handleQuickCall,
       onOpenAuth: () => setIsAuthModalOpen(true),
-      onOpenCommandPalette: () => setCommandOpen(true),
+      onOpenCommandPalette: openCommandPalette,
       onOpenSelfDev: (goal) => {
         setAiHubSelfDevGoal(goal || '');
         setAiHubSelfDevSeq(Date.now());
@@ -1007,13 +1025,15 @@ export default function App() {
       <>
         <OfflineIndicator lang={lang} />
         {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+0.75rem)] left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl eo-glass text-sky-700 dark:text-cyan-200 text-xs flex items-center gap-2"><Sparkles className="w-4 h-4" /><span>{welcomeToast}</span></div>}
-        <LoginPage
-          lang={lang}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onAuthSuccess={handleAuthSuccess}
-          onOpenBrand={() => { /* 品牌页已下线：网站只保留五大核心 */ }}
-        />
+        <Suspense fallback={<div className="min-h-[100dvh] w-full bg-[var(--color-one-bg)]" aria-hidden="true" />}>
+          <LoginPage
+            lang={lang}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onAuthSuccess={handleAuthSuccess}
+            onOpenBrand={() => { /* 品牌页已下线：网站只保留五大核心 */ }}
+          />
+        </Suspense>
         <HolographicAICompanion
           lang={lang}
           theme={theme}
@@ -1103,7 +1123,7 @@ export default function App() {
           onSearchChange={setSearchQuery}
           onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }}
           onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }}
-          onOpenCommand={() => setCommandOpen(true)}
+          onOpenCommand={openCommandPalette}
         />
       )}
 
@@ -1171,7 +1191,11 @@ export default function App() {
         </div>
       )}
 
-      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} wifeNames={currentUser?.memberNumber === '00002'} />
+      {paletteMounted && (
+        <Suspense fallback={null}>
+          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} wifeNames={currentUser?.memberNumber === '00002'} />
+        </Suspense>
+      )}
 
       <main
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
@@ -1452,7 +1476,7 @@ export default function App() {
         onSetTheme={setTheme}
         onSetLang={setLang}
         onSetImmersive={setImmersive}
-        onOpenCommandPalette={() => setCommandOpen(true)}
+        onOpenCommandPalette={openCommandPalette}
         onCreatePost={handleCreatePost}
         onCreateArticle={handleCreateArticle}
         onFilterCountry={setActiveCountry}

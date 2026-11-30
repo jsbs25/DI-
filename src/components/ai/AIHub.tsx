@@ -34,7 +34,7 @@ import {
   type WorkspaceTab,
 } from './AiWorkspaceDock.tsx';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
-import { WorkingDots } from './WorkingDots.tsx';
+import { WorkingDots, ThinkingElapsed } from './WorkingDots.tsx';
 import { TaskTimeline, TaskTimelineCollapsible, type TimelineStep, type TimelinePlanItem } from './TaskTimeline.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { useConsistentCompanionEdition } from './companionEditions.ts';
@@ -1627,7 +1627,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           if (err?.name === 'AbortError' || abortCtrl.signal.aborted) throw err;
           lastSendError = err;
           const retryable = err?.retryable === true || err instanceof TypeError;
-          if (!retryable || replyContent.trim() || attempt >= 2) throw err;
+          // 带图请求只重试 1 次：看图链路超时通常不是网络抖动，反复重发只会让用户干等更久
+          const maxAttempts = imagesToSend.length > 0 ? 1 : 2;
+          if (!retryable || replyContent.trim() || attempt >= maxAttempts) throw err;
           // 重试提示放进临时思考状态条，不写死进聊天气泡
           emitLiveAction(isZh ? '网络有点不稳，正在自动重试…' : 'Connection hiccup, retrying…');
           await new Promise((r) => setTimeout(r, attempt === 0 ? 1200 : 2500));
@@ -3498,6 +3500,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           (workPanel && !workPanel.done
                             ? workPanel.steps[workPanel.steps.length - 1]
                             : isZh ? '正在思考…' : 'Thinking…')}
+                        <ThinkingElapsed isZh={isZh} />
                       </span>
                     </div>
                   )}

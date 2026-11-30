@@ -149,22 +149,39 @@ export async function readAIStream(
   let buffer = '';
   let completed = false;
   let result: AIStreamResult = {};
+  // 首个真实内容（delta/progress/agent_step）的截止时间：服务端每 3.5s 发 ping 保活，
+  // 若模型链路整段卡死（多模型依次超时），ping 会一直来、前端空等无上限。
+  // 120s 内没有任何真实内容就判定链路假死，取消读取交调用方重试/报错；
+  // 收到第一个真实内容后解除（长任务靠 agent_step/progress 持续报活，不误杀）。
+  const FIRST_CONTENT_TIMEOUT_MS = 120_000;
+  let sawContent = false;
+  const firstContentDeadline = Date.now() + FIRST_CONTENT_TIMEOUT_MS;
 
   const processLine = (line: string) => {
     if (!line.trim()) return;
-    const chunk = JSON.parse(line);
+    let chunk: any;
+    try {
+      chunk = JSON.parse(line);
+    } catch {
+      return; // 损坏/半截帧直接跳过，别让一行坏数据杀掉整轮回复
+    }
     if (chunk.ping) return;
     if (chunk.error) {
       const raw = String(chunk.error);
       throw makeAiError(/[一-鿿]/.test(raw) ? raw : '回复中断了，再试一次。', undefined, true);
     }
     if (chunk.progress && typeof chunk.progress === 'object' && typeof chunk.progress.stage === 'string') {
+      sawContent = true;
       onProgress?.(chunk.progress as AIResearchProgress);
     }
     if (chunk.agent_step && typeof chunk.agent_step === 'object' && typeof chunk.agent_step.label === 'string') {
+      sawContent = true;
       onAgentStep?.(chunk.agent_step as AIAgentStepEvent);
     }
-    if (typeof chunk.delta === 'string') onDelta(chunk.delta);
+    if (typeof chunk.delta === 'string') {
+      sawContent = true;
+      onDelta(chunk.delta);
+    }
     if (chunk.done) {
       completed = true;
       result = {
@@ -194,13 +211,23 @@ export async function readAIStream(
   try {
     while (true) {
       let idleTimer: ReturnType<typeof setTimeout> | null = null;
+      // 未见真实内容时，单次等待上限取「35s 空闲」与「首内容截止剩余」较小者
+      const firstContentWaitMs = sawContent
+        ? READ_IDLE_TIMEOUT_MS
+        : Math.min(READ_IDLE_TIMEOUT_MS, Math.max(1_000, firstContentDeadline - Date.now()));
       const readRes = await Promise.race([
         reader.read(),
         new Promise<never>((_, reject) => {
           idleTimer = setTimeout(() => {
             void reader.cancel().catch(() => {});
-            reject(makeAiError('网络响应超时，正在自动重试…', undefined, true));
-          }, READ_IDLE_TIMEOUT_MS);
+            reject(
+              makeAiError(
+                sawContent ? '网络响应超时，正在自动重试…' : '等了太久没回应，正在自动重试…',
+                undefined,
+                true
+              )
+            );
+          }, firstContentWaitMs);
         }),
       ]).finally(() => {
         if (idleTimer) clearTimeout(idleTimer);
@@ -210,6 +237,10 @@ export async function readAIStream(
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
       for (const line of lines) processLine(line);
+      if (!sawContent && !done && Date.now() > firstContentDeadline) {
+        void reader.cancel().catch(() => {});
+        throw makeAiError('等了太久没回应，正在自动重试…', undefined, true);
+      }
       if (done) break;
     }
   } finally {
