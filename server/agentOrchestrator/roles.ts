@@ -96,8 +96,7 @@ const RAW_ROLES: OrchRole[] = [
     ),
     toolAllowlist: [
       'web_research',
-      'web_agent',
-      'web_submit',
+      'vps_browser_act',
       'open_browser',
       'control_browser',
       'close_browser',

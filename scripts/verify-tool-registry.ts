@@ -78,8 +78,7 @@ const expectedServer = [
   'recall_or_save_memory',
   'lookup_live_knowledge',
   'create_file',
-  'web_agent',
-  'web_submit',
+  // Boss 2026-11-30 定版：web_agent/web_submit（抓取冒充浏览）已删，AI 干活只走 VPS 真浏览器
   'web_research',
   // 2026-11-28 新增：天气专用工具（复用 environmentWeather，问天气先调它）
   'get_weather',

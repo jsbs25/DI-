@@ -27,7 +27,6 @@ import {
   remoteNetDiag,
   type RemoteBrowserAction,
 } from '../agentWorkspace/remoteContainerRunner.ts';
-import { detectPlaywright, runPlaywrightActions, type PlaywrightAction } from '../agentBrowser/playwright.ts';
 import { ALLOWED_COMMANDS_SUMMARY, runCommand } from '../agentWorkspace/commandRunner.ts';
 import { WorkspaceError } from '../agentWorkspace/workspaceService.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
@@ -421,125 +420,6 @@ const handlers: Record<string, VoiceToolHandler> = {
       return { ok: true, fileName: target.safeName, downloadUrl };
     } catch {
       return { ok: false, error: '文件没能创建。' };
-    }
-  },
-
-  web_agent: async (args, ctx) => {
-    let stepsArr: any[] = [];
-    try { stepsArr = JSON.parse(String(args.steps || '[]')); } catch {}
-    ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: '正在打开网站干活', url: '' });
-    try {
-      const agentResult = await Promise.race([
-        (async () => {
-          const jar = new Map<string, string>();
-          const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36';
-          const cookieHeader = () => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
-          const saveCookies = (res: Response) => {
-            const sc = (res.headers as any).getSetCookie?.() || [];
-            for (const c of sc) {
-              const pair = String(c).split(';')[0];
-              const eq = pair.indexOf('=');
-              if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
-            }
-          };
-          let currentUrl = '';
-          let currentHtml = '';
-          const log: string[] = [];
-          for (const step of stepsArr.slice(0, 6)) {
-            if (step.action === 'open' && typeof step.url === 'string') {
-              const safeOpenUrl = (await assertSafePublicUrl(step.url)).toString();
-              currentUrl = safeOpenUrl;
-              ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: currentUrl });
-              const { response: r, finalUrl } = await safePublicFetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
-              saveCookies(r);
-              currentUrl = finalUrl;
-              currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
-              log.push(`打开 ${currentUrl}（${r.status}）`);
-            } else if (step.action === 'click_link') {
-              const want = String(step.text || '').trim();
-              const linkRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-              let found = '';
-              let m: RegExpExecArray | null;
-              while ((m = linkRe.exec(currentHtml)) !== null) {
-                const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-                if (label && want && label.includes(want)) { found = m[1]; break; }
-              }
-              if (!found) { log.push(`没找到「${want}」这个链接`); continue; }
-              const nextUrl = (await assertSafePublicUrl(new URL(found, currentUrl).toString())).toString();
-              currentUrl = nextUrl;
-              ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: currentUrl, title: `点进「${want}」` });
-              const { response: r, finalUrl } = await safePublicFetch(currentUrl, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
-              saveCookies(r);
-              currentUrl = finalUrl;
-              currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
-              log.push(`点进「${want}」→ ${currentUrl}（${r.status}）`);
-            } else if (step.action === 'submit_form') {
-              const formMatch = currentHtml.match(/<form[^>]*>/i);
-              if (!formMatch) { log.push('当前页面没有表单'); continue; }
-              const formTag = formMatch[0];
-              const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
-              const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-              const submitUrl = (await assertSafePublicUrl(new URL(actionAttr || currentUrl, currentUrl).toString())).toString();
-              const params = new URLSearchParams();
-              for (const [k, v] of Object.entries(step.fields || {})) params.set(k, String(v));
-              ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交' });
-              const { response: r, finalUrl } = method === 'POST'
-                ? await safePublicFetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': ua, Referer: currentUrl, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, body: params.toString(), timeoutMs: 10000 })
-                : await safePublicFetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': ua, ...(jar.size ? { Cookie: cookieHeader() } : {}) }, timeoutMs: 10000 });
-              saveCookies(r);
-              currentUrl = finalUrl;
-              currentHtml = (await readResponseBufferWithLimit(r, 2 * 1024 * 1024)).toString('utf8');
-              log.push(`提交到 ${submitUrl}（${r.status}）`);
-            }
-          }
-          const finalText = currentHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
-          return { stepsDone: log, finalUrl: currentUrl, resultText: finalText };
-        })(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 25000)),
-      ]);
-      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '干完了', results: [] });
-      return agentResult ? { ...agentResult, ok: true } : { ok: false, error: '干活超时了。' };
-    } catch {
-      return { ok: false, error: '这个网站没能操作成功，可能需要验证码或更复杂的登录。' };
-    } finally {
-      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
-    }
-  },
-
-  web_submit: async (args, ctx) => {
-    const targetUrl = String(args.url || '').trim();
-    let fieldsObj: Record<string, string> = {};
-    try { fieldsObj = JSON.parse(String(args.fields || '{}')); } catch {}
-    ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: targetUrl, url: targetUrl });
-    try {
-      const result = await Promise.race([
-        (async () => {
-          const safeTarget = (await assertSafePublicUrl(targetUrl)).toString();
-          const { response: pageRes, finalUrl: resolvedPageUrl } = await safePublicFetch(safeTarget, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0 Safari/537.36' }, timeoutMs: 8000 });
-          const html = (await readResponseBufferWithLimit(pageRes, 2 * 1024 * 1024)).toString('utf8');
-          const formMatch = html.match(/<form[^>]*>/i);
-          if (!formMatch) return { ok: false, error: '这个页面上没找到可以提交的表单。' };
-          const formTag = formMatch[0];
-          const actionAttr = (formTag.match(/action=["']([^"']*)["']/i)?.[1] || '').trim();
-          const method = ((formTag.match(/method=["']([^"']*)["']/i)?.[1] || 'get').toLowerCase() === 'post') ? 'POST' : 'GET';
-          const submitUrl = (await assertSafePublicUrl(new URL(actionAttr || resolvedPageUrl, resolvedPageUrl).toString())).toString();
-          const params = new URLSearchParams();
-          for (const [k, v] of Object.entries(fieldsObj)) params.set(k, String(v));
-          ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: submitUrl, title: '正在提交表单' });
-          const { response: submitRes } = method === 'POST'
-            ? await safePublicFetch(submitUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Mozilla/5.0' }, body: params.toString(), timeoutMs: 8000 })
-            : await safePublicFetch(`${submitUrl}${submitUrl.includes('?') ? '&' : '?'}${params.toString()}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, timeoutMs: 8000 });
-          const outText = (await readResponseBufferWithLimit(submitRes, 2 * 1024 * 1024)).toString('utf8').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
-          return { ok: submitRes.ok, status: submitRes.status, resultText: outText, submittedTo: submitUrl };
-        })(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
-      ]);
-      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: '提交完成', results: [{ title: targetUrl, url: targetUrl }] });
-      return result ? { ...result, ok: true } : { ok: false, error: '提交超时了。' };
-    } catch {
-      return { ok: false, error: '提交失败，这个网站可能需要登录。' };
-    } finally {
-      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
     }
   },
 
@@ -1161,41 +1041,11 @@ const handlers: Record<string, VoiceToolHandler> = {
       ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'done' });
     };
 
-    // 若未配置远端 VPS（例如本地/预览环境），且本机已装好真 Chromium + Playwright，则直接用本机真浏览器跑；
-    // 若已配置 VPS 则严格走 VPS，绝不拿本机出口冒充云端 VPS。
+    // Boss 2026-11-30 定版：AI 干活只用 VPS 云端真 Chromium 一条路。
+    // 本机 Playwright 回退已删；VPS 未配置就如实报错，绝不拿本机/抓取冒充云端真浏览器。
     if (!remoteContainerConfig().configured) {
-      const localCap = await detectPlaywright();
-      if (localCap.available) {
-        const pwActions: PlaywrightAction[] = [{ type: 'goto', url }];
-        for (const a of actions) {
-          if (a.type === 'click' && a.selector) pwActions.push({ type: 'click', selector: a.selector });
-          else if (a.type === 'fill' && a.selector) pwActions.push({ type: 'fill', selector: a.selector, value: String(a.value ?? '') });
-          else if (a.type === 'type' && a.selector) pwActions.push({ type: 'type', selector: a.selector, text: String(a.text ?? '') });
-          else if (a.type === 'press' && a.key) pwActions.push({ type: 'press', key: a.key });
-          else if (a.type === 'waitFor' && a.selector) pwActions.push({ type: 'waitFor', selector: a.selector });
-          else if (a.type === 'waitMs') pwActions.push({ type: 'waitMs', ms: a.ms });
-          else if (a.type === 'extractText') pwActions.push({ type: 'extractText', selector: a.selector });
-          else if (a.type === 'screenshot') pwActions.push({ type: 'screenshot' });
-          else if (a.type === 'download' && a.selector) pwActions.push({ type: 'download', selector: a.selector });
-        }
-        const localRes = await runPlaywrightActions(String(ctx.authUserId), pwActions, { timeoutMs });
-        if (!localRes.ok) {
-          finishProgress();
-          return { ok: false, error: localRes.reason || '本机真浏览器操作失败。' };
-        }
-        const stepResults = (localRes.results || []).filter((x) => x.type !== 'goto');
-        const okCount = stepResults.filter((x) => x.ok).length;
-        const failCount = stepResults.length - okCount;
-        finishProgress();
-        return {
-          ok: true,
-          engine: 'local-chromium',
-          title: localRes.title,
-          finalUrl: localRes.finalUrl || url,
-          results: stepResults.length > 0 ? stepResults : [{ type: 'goto', ok: true }],
-          summary: `真浏览器已打开 ${localRes.finalUrl || url}，${okCount} 个动作成功${failCount ? `、${failCount} 个失败` : ''}。`,
-        };
-      }
+      finishProgress();
+      return { ok: false, error: '云端真浏览器还没配置好（Boss 后台「VPS 容器服务」未生效），这次没法打开网页。' };
     }
 
     const r = await remoteBrowserAct(String(ctx.authUserId), url, actions, timeoutMs, ctx.signal);

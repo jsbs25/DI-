@@ -474,7 +474,10 @@ ${page.content.slice(0, 4500)}
 
     // OpenRouter 免费模型优先（Boss 后台配置了密钥且开启时）：只走 :free 免费模型，
     // 失败自动回退到下面的原有链路，绝不碰收费模型。
-    if (!modelId.startsWith('ollama:') && modelId !== 'custom') {
+    // 2026-11-30 延迟排查：OpenRouter 这条是非流式（全文到齐才按小块假推送），
+    // 流式调用方（语音 WS/流式聊天）首字等于整段生成时间；有 onToken 时跳过它，
+    // 直接走下方 oneAiRouter 真流式，首 token 提前。非流式调用行为不变。
+    if (!onToken && !modelId.startsWith('ollama:') && modelId !== 'custom') {
       try {
         const { store } = await import('./store.ts');
         const orCfg = store.openrouterConfig();

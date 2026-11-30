@@ -34,7 +34,7 @@ import {
   type WorkspaceTab,
 } from './AiWorkspaceDock.tsx';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
-import { WorkingDots, ThinkingElapsed } from './WorkingDots.tsx';
+import { WorkingDots } from './WorkingDots.tsx';
 import { TaskTimeline, TaskTimelineCollapsible, type TimelineStep, type TimelinePlanItem } from './TaskTimeline.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { useConsistentCompanionEdition } from './companionEditions.ts';
@@ -808,7 +808,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const speakText = (text: string): Promise<void> => {
     unlockSteadyVoiceAudio();
-    hubTtsAbortRef.current?.abort();
+    hubTtsAbortRef.current?.abort(); ttsGenRef.current += 1;
     hubTtsAbortRef.current = new AbortController();
     const signal = hubTtsAbortRef.current.signal;
     try {
@@ -870,6 +870,44 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
     })().finally(() => {
       if (!signal.aborted) {
+        setIsSpeaking(false);
+        isSpeakingRef.current = false;
+      }
+    });
+  };
+
+  // 提速（Boss 2026-11-30）：语音流水线。流式出字时按句切分，凑满一句就排队朗读，
+  // 不等全文出完再合成（旧行为：全文到齐才开始 TTS，长回复首声慢十几秒）。
+  // 段与段之间不互相打断（speakText 会 abort 前一段，故另起队列）；新一轮发送
+  // 或用户叫停时 ttsGenRef 自增，旧队列全部作废。
+  const ttsQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const ttsGenRef = useRef(0);
+  const enqueueSpeakSegment = (text: string, gen: number) => {
+    const clean = stripAiTags(text).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (!clean || liveMutedRef.current) return;
+    ttsQueueRef.current = ttsQueueRef.current.then(async () => {
+      if (gen !== ttsGenRef.current) return;
+      setIsSpeaking(true);
+      isSpeakingRef.current = true;
+      try {
+        const res = await fetch('/api/ai/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean.slice(0, 360), lang: isZh ? 'zh' : 'en', voiceName: hubCompanionEdition.voiceName || 'Kore' }),
+        });
+        if (gen !== ttsGenRef.current) return;
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.audioBase64 && gen === ttsGenRef.current) {
+            setSteadyVoiceText(clean);
+            await playNormalizedBase64Audio(data.audioBase64, data.mimeType || 'audio/wav', () => gen === ttsGenRef.current);
+          }
+        }
+      } catch {}
+    });
+    const tail = ttsQueueRef.current;
+    void tail.then(() => {
+      if (gen === ttsGenRef.current && ttsQueueRef.current === tail) {
         setIsSpeaking(false);
         isSpeakingRef.current = false;
       }
@@ -1504,6 +1542,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         { id: activeStreamId!, role: 'assistant', content: '', model: 'ONE AI', mode: activeMode, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
       ]);
       let replyContent = '';
+      // 语音流水线（Boss 2026-11-30）：流式出字时凑满一句就先朗读，不等全文
+      const ttsGen = ++ttsGenRef.current;
+      const SPOKEN_CAP = 600;
+      let spokenUpTo = 0;
+      let spokeAny = false;
+      let lastSpokenText = '';
+      const tryFlushSpokenSentences = () => {
+        if (!(voiceOutput || options?.forceSpeak) || spokenUpTo >= SPOKEN_CAP) return;
+        const display = stripAiTags(replyContent, true);
+        const tail = display.slice(spokenUpTo);
+        const m = tail.match(/^[\s\S]*?[。！？!?；;\n]/);
+        if (!m) return;
+        const seg = m[0].trim();
+        if (seg.length < 2) return;
+        spokenUpTo += m[0].length;
+        spokeAny = true;
+        lastSpokenText = seg;
+        enqueueSpeakSegment(seg, ttsGen);
+      };
       const handleResearchProgress = (p: AIResearchProgress) => {
         // 服务端调研进度实时同步到小浏览器 + 任务流：搜什么、找到什么、打开哪个页面都看得见
         if (p.stage === 'search' && p.query) {
@@ -1620,6 +1677,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             replyContent += delta;
             const display = stripAiTags(replyContent, true);
             setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: display } : m)));
+            tryFlushSpokenSentences();
           }, handleResearchProgress, handleAgentStep);
           lastSendError = null;
           break;
@@ -1627,9 +1685,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           if (err?.name === 'AbortError' || abortCtrl.signal.aborted) throw err;
           lastSendError = err;
           const retryable = err?.retryable === true || err instanceof TypeError;
-          // 带图请求只重试 1 次：看图链路超时通常不是网络抖动，反复重发只会让用户干等更久
-          const maxAttempts = imagesToSend.length > 0 ? 1 : 2;
-          if (!retryable || replyContent.trim() || attempt >= maxAttempts) throw err;
+          if (!retryable || replyContent.trim() || attempt >= 2) throw err;
           // 重试提示放进临时思考状态条，不写死进聊天气泡
           emitLiveAction(isZh ? '网络有点不稳，正在自动重试…' : 'Connection hiccup, retrying…');
           await new Promise((r) => setTimeout(r, attempt === 0 ? 1200 : 2500));
@@ -1742,7 +1798,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
       if (streamResult.savedMemories && streamResult.savedMemories.length > 0) void fetchMemories();
       if ((voiceOutput || options?.forceSpeak) && replyContent) {
-        await speakText(replyContent);
+        if (spokeAny) {
+          // 流水线已在朗读：只把没念到的尾巴补进队列，不再全文重念一遍
+          const idx = lastSpokenText ? replyContent.lastIndexOf(lastSpokenText) : -1;
+          const rest = (idx >= 0 ? replyContent.slice(idx + lastSpokenText.length) : replyContent.slice(spokenUpTo)).trim();
+          if (rest && spokenUpTo < SPOKEN_CAP) enqueueSpeakSegment(rest.slice(0, SPOKEN_CAP - spokenUpTo), ttsGen);
+        } else {
+          await speakText(replyContent);
+        }
       }
       return replyContent;
     } catch (error: any) {
@@ -1840,7 +1903,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const stopLiveAiOutput = useCallback((notifyServer = false) => {
     liveBargeGuardUntilRef.current = Date.now() + 900;
     liveAudioRef.current?.flushOutput();
-    hubTtsAbortRef.current?.abort();
+    hubTtsAbortRef.current?.abort(); ttsGenRef.current += 1;
     try {
       stopSteadyVoice();
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -1909,7 +1972,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       } catch {}
       liveAudioRef.current = null;
     }
-    hubTtsAbortRef.current?.abort();
+    hubTtsAbortRef.current?.abort(); ttsGenRef.current += 1;
     try {
       stopSteadyVoice();
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -3500,7 +3563,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           (workPanel && !workPanel.done
                             ? workPanel.steps[workPanel.steps.length - 1]
                             : isZh ? '正在思考…' : 'Thinking…')}
-                        <ThinkingElapsed isZh={isZh} />
                       </span>
                     </div>
                   )}

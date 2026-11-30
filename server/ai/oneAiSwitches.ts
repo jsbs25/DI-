@@ -80,6 +80,11 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // Round 1B（2026-11-30 后台自主研发）：FSRS 间隔重复调度（ts-fsrs）默认开；
   // env ONE_FSRS_SCHEDULER=0 回滚 SM-2（旧列同步写回，回滚不丢数据）。
   ONE_FSRS_SCHEDULER: true,
+  // 提速（Boss 2026-11-30）：单工具直达回答。vps_run_command/vps_browser_act
+  // 这类「取回来原样报」的任务，工具成功后不再走一轮模型决策组织措辞，
+  // 直接用工具原始结果组装最终回答（诚实：只转述工具输出，不添油加醋）。
+  // env ONE_AI_FAST_CLOSE=0 回滚为多轮决策。
+  ONE_AI_FAST_CLOSE: true,
   // Round 1B：书内问答引用守卫（逐句引用 + 引文 verbatim 校验 + 覆盖率门禁）默认开；
   // env ONE_CITATION_GUARD=0 回滚为旧的仅编号组装行为。
   ONE_CITATION_GUARD: true,

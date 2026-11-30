@@ -75,8 +75,6 @@ const SERVER_VOICE_TOOLS = new Set([
   'recall_or_save_memory',
   'lookup_live_knowledge',
   'create_file',
-  'web_agent',
-  'web_submit',
   'web_research',
   'get_weather',
 ]);
@@ -90,8 +88,6 @@ const COUPLE_ONLY_TOOLS = new Set([
 // 高风险/对外动作（元数据登记；语音链路行为本里程碑不变，确认门在③落地）
 const CONFIRM_TOOLS = new Set([
   'send_to_partner',
-  'web_submit',
-  'web_agent',
   'device_action',
   'messaging_and_calls',
 ]);
@@ -115,8 +111,6 @@ const SIDE_EFFECTS: Record<string, ToolSideEffect> = {
   send_to_partner: 'external',
   respond_to_partner_share: 'write',
   lookup_live_knowledge: 'read',
-  web_submit: 'external',
-  web_agent: 'external',
   open_browser: 'write',
   control_youtube: 'write',
   control_browser: 'write',
@@ -132,8 +126,6 @@ const SIDE_EFFECTS: Record<string, ToolSideEffect> = {
 
 const TOOL_TIMEOUTS: Record<string, number> = {
   web_research: 9000,
-  web_submit: 12000,
-  web_agent: 25000,
   lookup_live_knowledge: 15000,
   make_video: 60000,
   generate_image: 60000,
@@ -142,7 +134,6 @@ const TOOL_TIMEOUTS: Record<string, number> = {
 const TOOL_QUOTA_COSTS: Record<string, number> = {
   make_video: 3,
   generate_image: 2,
-  web_agent: 2,
 };
 
 /** server.ts extractDeterministicFallbackTools 产出的工具（规则逻辑保留，只登记+校验） */
@@ -157,11 +148,12 @@ export const DETERMINISTIC_TOOL_NAMES = new Set([
   'control_earth_globe',
 ]);
 
-/** 文字聊天（AI 中心）也要能真干活的网页工具：服务端执行（web_agent/web_submit/web_research）
- *  与站内小浏览器打开（open_browser，客户端执行）。此前只登记在 voice 通道，
- *  文字侧模型根本调不到「打开网站→登录→填→提交」这类多步任务。确认门照旧。 */
+/** 文字聊天（AI 中心）也要能真干活的网页工具：查资料（web_research，服务端执行）
+ *  与站内小浏览器打开（open_browser，客户端执行）。在网站上真正操作（点/填/提交）
+ *  只走云端真浏览器 vps_browser_act（Boss 2026-11-30 定版：假浏览器已删）。
+ *  确认门照旧。 */
 // respond_to_partner_share 也在文字清单里（第2批④补齐文字通道前端执行），通道标记与清单对齐
-const TEXT_ALSO_TOOL_NAMES = new Set(['web_agent', 'web_submit', 'web_research', 'open_browser', 'control_youtube', 'control_browser', 'close_browser', 'get_weather', 'respond_to_partner_share']);
+const TEXT_ALSO_TOOL_NAMES = new Set(['web_research', 'open_browser', 'control_youtube', 'control_browser', 'close_browser', 'get_weather', 'respond_to_partner_share']);
 
 function buildVoiceToolDefs(): ToolDef[] {
   return VOICE_TOOL_SCHEMAS.map((s) => {

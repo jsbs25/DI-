@@ -7096,6 +7096,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     summary: m.summary,
   }));
 
+  const companionTurnStartedAt = Date.now();
   const emitCompanionResponse = (payload: {
     model: string;
     reply: string;
@@ -7108,6 +7109,8 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     confirmRequest?: { tool: string; summary: string; confirmToken: string };
   }) => {
     const cleanReply = sanitizeCompanionReply(payload.reply).cleanReply || payload.reply.trim();
+    // 分段计时（2026-11-30 延迟排查）：伙伴接口每轮总耗时+路径，生产日志可直接量首字/总耗时
+    console.log(JSON.stringify({ tag: 'chat-latency', path: 'companion', model: payload.model, totalMs: Date.now() - companionTurnStartedAt }));
     const savedMemories = persistTurnAndExtractMemories({
       ctx,
       rawUserInput: cleanPrompt,
@@ -7161,6 +7164,37 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     });
   }
 
+  // 纯聊天快速通道（2026-11-30 延迟排查）：伙伴接口此前没有快速通道，
+  // 「你好」也要进自主执行引擎（全量工具+多轮决策+候选串行重试），实测 15–20 秒。
+  // 问候/闲聊/简单问答跳过执行引擎，直接走下方 Gemini 链路（lite 优先、候选收紧）；
+  // 动作/资料类、深度、续跑任务一律不走快速通道，与文字通道口径一致。
+  const plainChatFastLane =
+    !requestedTaskId &&
+    isPlainConversationalTurn({
+      prompt: cleanPrompt,
+      intentKind: ctx.intent.kind,
+      complexity: ctx.intent.complexity,
+    });
+  // 纯社交问候即时答（与文字通道同一守卫：会话刚开始、无进行中话题才命中）
+  if (
+    ctx.intent.kind === 'casual_greeting' &&
+    !ctx.session.activeTopic &&
+    ctx.mergedHistory.length <= 2
+  ) {
+    const banter = matchPureSocialBanter(cleanPrompt, isZh);
+    if (banter) {
+      console.log(JSON.stringify({ tag: 'chat-latency', path: 'companion-banter', totalMs: Date.now() - companionTurnStartedAt }));
+      return emitCompanionResponse({
+        model: 'one-instant-companion',
+        reply: banter,
+        emotion: 'happy',
+        emotionIntensity: 0.78,
+        emotionReason: getCompanionEmotionReason('happy', isZh),
+        toolCalls: [],
+      });
+    }
+  }
+
   const ai = getGeminiClient();
   const { tools: detTools, instantReply } = extractDeterministicFallbackTools(
     cleanPrompt,
@@ -7172,7 +7206,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
 
   // 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：多步调工具；失败回退下方现有链路。
   // 确定性单动作即时回复仍优先（规则命中省一次模型调用），与架构「规则先验」一致。
-  if (isTextToolsEnabled() && !isHypotheticalOrDiscussion && !(detTools.length === 1 && instantReply)) {
+  if (isTextToolsEnabled() && !isHypotheticalOrDiscussion && !plainChatFastLane && !(detTools.length === 1 && instantReply)) {
     const agentResult = await runAgentTask({
       userId,
       subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
@@ -7275,7 +7309,8 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
             cleanPrompt
           );
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8500);
+        // 快速通道单候选只等 4 秒：闲聊不值得等最强模型，慢候选尽早放弃换下一个
+        const timer = setTimeout(() => controller.abort(), plainChatFastLane ? 4000 : 8500);
         try {
           const cfg: Record<string, any> = {
             systemInstruction: buildCompanionSystemInstruction(
@@ -7322,21 +7357,35 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
           ? floatingCfg.fallbackModel
           : UNIFIED_LITE_MODEL;
       const rawCandidates = Array.from(
-        new Set([
-          configuredPrimary,
-          configuredFallback,
-          UNIFIED_LITE_MODEL,
-          'gemini-3.5-flash-lite',
-          'gemini-3.5-flash',
-          'gemini-3-flash-preview',
-          UNIFIED_PRIMARY_MODEL,
-        ])
+        new Set(
+          // 快速通道把 lite 排前面（首字最快），问候闲聊不需要最强模型
+          plainChatFastLane
+            ? [
+                UNIFIED_LITE_MODEL,
+                'gemini-3.5-flash-lite',
+                configuredFallback,
+                configuredPrimary,
+                'gemini-3.5-flash',
+                'gemini-3-flash-preview',
+                UNIFIED_PRIMARY_MODEL,
+              ]
+            : [
+                configuredPrimary,
+                configuredFallback,
+                UNIFIED_LITE_MODEL,
+                'gemini-3.5-flash-lite',
+                'gemini-3.5-flash',
+                'gemini-3-flash-preview',
+                UNIFIED_PRIMARY_MODEL,
+              ]
+        )
       );
       const companionCandidates = rawCandidates.filter((m) => !isGeminiModelInCooldown(m));
-      const finalCandidates =
+      const finalCandidates = (
         companionCandidates.length > 0
           ? companionCandidates
-          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview'];
+          : ['gemini-3.5-flash-lite', UNIFIED_LITE_MODEL, 'gemini-3-flash-preview']
+      ).slice(0, plainChatFastLane ? 2 : undefined);
       let activeModel = finalCandidates[0];
       let response: any = null;
       let lastCompanionErr: any = null;

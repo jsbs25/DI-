@@ -416,43 +416,6 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
     }
   },
   {
-    "name": "web_submit",
-    "description": "Do real work on a website for the user: open a page, find its form, fill the given fields and submit it (e.g. submit homework, send a message, register, search a site). Returns what the site answered. Only for public forms; if the site needs login, say so honestly and ask the user for the site details.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "url": {
-          "type": "string",
-          "description": "The page URL containing the form."
-        },
-        "fields": {
-          "type": "string",
-          "description": "JSON object of field name → value to fill, e.g. {\"name\":\"FUC\",\"content\":\"...\"}"
-        }
-      },
-      "required": [
-        "url",
-        "fields"
-      ]
-    }
-  },
-  {
-    "name": "web_agent",
-    "description": "Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials. Note: this is server-side session/fetch work, NOT the real Chromium (no JS rendering). Pages that require JavaScript rendering, CAPTCHAs, or complex interaction will fail here — report that failure honestly instead of guessing the result. When the user explicitly wants the real Chromium （真浏览器/云端浏览器/你的浏览器） or asks you to open a page and report its real content/IP/title verbatim, use vps_browser_act instead — never substitute this for the real browser.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "steps": {
-          "type": "string",
-          "description": "JSON array of steps: [{\"action\":\"open\",\"url\":\"https://...\"},{\"action\":\"submit_form\",\"fields\":{\"username\":\"...\",\"password\":\"...\"}},{\"action\":\"click_link\",\"text\":\"提交作业\"},{\"action\":\"submit_form\",\"fields\":{...}}]. submit_form uses the form on the current page; click_link follows a link by its visible text, like a person browsing."
-        }
-      },
-      "required": [
-        "steps"
-      ]
-    }
-  },
-  {
     "name": "open_browser",
     "description": "Open the built-in MINI browser inside the AI Center and show a web page to the user (they can browse it right there in the chat). Use when the user asks to open/show a website or page for THEM to look at. This is only for showing pages to the user — it is NOT your real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants YOU to open a page in the cloud and report back its real content/IP/title, use vps_browser_act instead, never this.",
     "paramsSchema": {

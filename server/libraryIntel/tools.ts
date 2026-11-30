@@ -7,7 +7,7 @@
  *
  * 登记方式与现有规矩对齐（server/ai/toolRegistry.ts 的 ToolDef）：
  * - sideEffect 分级：只读=read；写自己数据的=write；
- * - 确认门：现有 CONFIRM_TOOLS 只含对外/高风险动作（send_to_partner、web_submit 等），
+ * - 确认门：现有 CONFIRM_TOOLS 只含对外/高风险动作（send_to_partner 等），
  *   写自己数据的工具（create_file、recall_or_save_memory）不走确认门；
  *   本组 6 个工具均为本人书库内读写，照此规矩不设 requiresConfirm。
  *   若 Boss 要求 start_research 也走确认，把对应 def 的 requiresConfirm 改 true 即可。
