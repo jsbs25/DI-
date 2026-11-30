@@ -360,12 +360,18 @@ export const libraryIntelApi = {
     const r = await post<{ document?: unknown; notice?: string }>('/documents', input);
     return { document: camelizeRow<LibDocument>(r.document), notice: r.notice };
   },
-  /** 阅读器直读：章节 + chunk 原文（智能书库新书打开原文用，不再靠书名猜旧编号） */
+  /** 阅读器直读：章节 + chunk 原文（智能书库新书打开原文用，不再靠书名猜旧编号）。
+   *  opts.meta 只拉目录；opts.chapter 只拉单章正文（大书首开用 meta+首章，避免整书载荷）。 */
   getReaderContent: async (
     docId: string,
+    opts?: { meta?: boolean; chapter?: number },
   ): Promise<{ document: LibDocument; chapters: Array<{ id: string; idx: number; title: string; text: string }> }> => {
+    const qs = new URLSearchParams();
+    if (opts?.meta) qs.set('meta', '1');
+    if (typeof opts?.chapter === 'number') qs.set('chapter', String(opts.chapter));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
     const r = await get<{ document?: unknown; chapters?: Array<Record<string, unknown>> }>(
-      `/documents/${encodeURIComponent(docId)}/reader-content`,
+      `/documents/${encodeURIComponent(docId)}/reader-content${suffix}`,
     );
     return {
       document: camelizeRow<LibDocument>(r.document),

@@ -208,6 +208,18 @@ export async function mountLibraryIntel(
     deps.ingest === null ? undefined : deps.ingest ?? (await defaultIngest(services.db));
   const search = deps.search ?? (await defaultSearch(services.db));
 
+  // 启动预热（2026-11-30 提速轮）：嵌入模型 + pdfjs 在后台先加载，
+  // 避免首次搜索/首次导入 PDF 时付数秒冷启动。失败静默（各路自有降级）。
+  void (async () => {
+    try {
+      const embed = await import('./embed.ts');
+      await embed.ensureEmbedder();
+    } catch {}
+    try {
+      await import('pdfjs-dist/legacy/build/pdf.mjs');
+    } catch {}
+  })();
+
   registerLibraryIntelRoutes(app, {
     getSessionUser: deps.getSessionUser,
     verifyMutationOrigin: deps.verifyMutationOrigin,

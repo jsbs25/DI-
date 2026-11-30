@@ -181,7 +181,14 @@ db: DatabaseSync,
 input: {
 userId: string;
 docId: string;
-pageImages: Map<number, Buffer> | Record<number, Buffer>;
+pageImages?: Map<number, Buffer> | Record<number, Buffer>;
+/**
+* 可选异步页源（2026-11-30 提速轮）：提供时逐页流式取图（渲染→识别流水线，
+* 不必先把整本渲染进内存），产出顺序须按页码升序。pageImages 可省略。
+*/
+pageSource?: AsyncIterable<[number, Buffer]>;
+/** 页源模式下预估总页数（进度分母） */
+totalPagesHint?: number;
 languages?: OcrLanguage[];
 onProgress?: (p: OcrProgress) => void;
 },
@@ -190,64 +197,43 @@ const doc = getDocument(db, input.docId);
 if (!doc) throw new Error('文档不存在');
 if (doc.owner_id!== input.userId) throw new Error('无权操作他人文档（隔离纪律）');
 
-const entries: Array<[number, Buffer]> =
-input.pageImages instanceof Map
+const entries: Array<[number, Buffer]> | null = input.pageSource
+? null
+: input.pageImages instanceof Map
 ? [...input.pageImages.entries()]
-: Object.entries(input.pageImages).map(([k, v]) => [Number(k), v] as [number, Buffer]);
+: Object.entries(input.pageImages || {}).map(([k, v]) => [Number(k), v] as [number, Buffer]);
+if (entries) {
 entries.sort((a, b) => a[0] - b[0]);
 if (entries.length === 0) throw new Error('没有可识别的页图');
 if (entries.length > MAX_OCR_PAGES_PER_DOC) {
 throw new Error(`单文档 OCR 页数 ${entries.length} 超过上限 ${MAX_OCR_PAGES_PER_DOC}`);
 }
+}
+const totalPages = Math.max(1, input.totalPagesHint || entries?.length || 1);
 
 const job = createLibJob(db, { userId: input.userId, kind: 'ocr', refId: input.docId});
-const results: OcrPageResult[] = [];
+let pagesDone = 0;
 let pagesFailed = 0;
+let chunkCount = 0;
+let lastPage = 0;
 
-try {
-for (let i = 0; i < entries.length; i += 1) {
-const [page, image] = entries[i];
-const progress = (stage: OcrProgress['stage']) => {
-const p = entries.length === 0? 1: (i + (stage === 'done'? 1: 0)) / entries.length;
-updateLibJob(db, job.id, { status: 'running', progress: p});
-input.onProgress?.({ docId: input.docId, page, totalPages: entries.length, progress: p, stage});
-};
-progress('recognizing');
-try {
-const r = await recognizeImage(image, input.languages, () => progress('retrying'));
-if (r.text) results.push({ page, text: r.text, confidence: r.confidence});
-else pagesFailed += 1;
-} catch (err) {
-if (err instanceof OcrUnavailableError) throw err; // 包缺失整单失败，文档保持 needs_ocr
-pagesFailed += 1;
-}
-}
-
-if (results.length === 0) {
-setDocumentStatus(db, input.docId, 'failed', 'OCR 全部页识别失败');
-updateLibJob(db, job.id, { status: 'failed', error: 'OCR 全部页识别失败'});
-return { docId: input.docId, pagesDone: 0, pagesFailed, chunkCount: 0};
-}
-
-// 回填写库：章节 idx 接续现有最大值，chunk idx 接续现有最大值，偏移接续现有最大值
+// 增量落库（2026-11-30 提速轮）：每页识别完立刻写章节+chunk（带 ocr_confidence），
+// 此前整本识别完才一次性落库——大书要等全部跑完才有第一页可读；
+// 现在前几页几秒内可读，进度 job 持续更新，中途失败已落库页不丢失。
 const base = db
-.prepare(
-`SELECT COALESCE(MAX(idx), -1) AS maxCh FROM lib_chapters WHERE doc_id =?`,
-)
+.prepare(`SELECT COALESCE(MAX(idx), -1) AS maxCh FROM lib_chapters WHERE doc_id =?`)
 .get(input.docId) as { maxCh: number};
 const baseChunk = db
 .prepare(`SELECT COALESCE(MAX(idx), -1) AS maxCk, COALESCE(MAX(char_end), 0) AS maxChar FROM lib_chunks WHERE doc_id =?`)
 .get(input.docId) as { maxCk: number; maxChar: number};
-
 let chapterIdx = Number(base.maxCh) + 1;
 let chunkIdx = Number(baseChunk.maxCk) + 1;
 let charBase = Number(baseChunk.maxChar);
-let chunkCount = 0;
 
+const writePage = (r: OcrPageResult): void => {
+const chId = newLibId('ch');
 db.exec('BEGIN IMMEDIATE');
 try {
-for (const r of results) {
-const chId = newLibId('ch');
 db.prepare(
 `INSERT INTO lib_chapters (id, doc_id, idx, title, page_start, page_end, char_start, char_end)
 VALUES (?,?,?,?,?,?,?,?)`,
@@ -261,9 +247,6 @@ VALUES (?,?,?,?,?,?,?,?,?)`,
 chunkIdx += 1;
 chunkCount += 1;
 }
-charBase += r.text.length;
-chapterIdx += 1;
-}
 db.exec('COMMIT');
 } catch (err) {
 try {
@@ -271,17 +254,60 @@ db.exec('ROLLBACK');
 } catch {}
 throw err;
 }
+charBase += r.text.length;
+chapterIdx += 1;
+};
+
+try {
+const processPage = async (page: number, image: Buffer, index: number): Promise<void> => {
+lastPage = page;
+const progress = (stage: OcrProgress['stage']) => {
+const p = (index + (stage === 'done'? 1: 0)) / totalPages;
+updateLibJob(db, job.id, { status: 'running', progress: Math.min(0.99, p)});
+input.onProgress?.({ docId: input.docId, page, totalPages, progress: p, stage});
+};
+progress('recognizing');
+try {
+const r = await recognizeImage(image, input.languages, () => progress('retrying'));
+if (r.text) {
+writePage({ page, text: r.text, confidence: r.confidence});
+pagesDone += 1;
+} else pagesFailed += 1;
+} catch (err) {
+if (err instanceof OcrUnavailableError) throw err; // 包缺失整单失败，文档保持 needs_ocr
+pagesFailed += 1;
+}
+};
+
+if (input.pageSource) {
+let idx = 0;
+for await (const [page, image] of input.pageSource) {
+if (idx >= MAX_OCR_PAGES_PER_DOC) break;
+await processPage(page, image, idx);
+idx += 1;
+}
+} else if (entries) {
+for (let i = 0; i < entries.length; i += 1) {
+await processPage(entries[i][0], entries[i][1], i);
+}
+}
+
+if (pagesDone === 0) {
+setDocumentStatus(db, input.docId, 'failed', 'OCR 全部页识别失败');
+updateLibJob(db, job.id, { status: 'failed', error: 'OCR 全部页识别失败'});
+return { docId: input.docId, pagesDone: 0, pagesFailed, chunkCount: 0};
+}
 
 setDocumentStatus(db, input.docId, 'ready');
 updateLibJob(db, job.id, { status: 'succeeded', progress: 1});
 input.onProgress?.({
 docId: input.docId,
-page: entries[entries.length - 1][0],
-totalPages: entries.length,
+page: lastPage,
+totalPages,
 progress: 1,
 stage: 'done',
 });
-return { docId: input.docId, pagesDone: results.length, pagesFailed, chunkCount};
+return { docId: input.docId, pagesDone, pagesFailed, chunkCount};
 } catch (err) {
 const message = err instanceof Error? err.message: String(err);
 // 包缺失：文档保持 needs_ocr（装包后可重跑），不置 failed 误伤

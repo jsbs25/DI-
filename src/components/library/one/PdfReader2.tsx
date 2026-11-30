@@ -1697,41 +1697,46 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         setReaderStreamingText('');
         setReaderLoadingPage(null);
 
-        // Quietly prefetch the next page (1 page ahead) so turning pages feels instant!
-        const nextPage = targetPage + 1;
-        if (
-          nextPage <= numPages &&
-          !pageTextCacheRef.current.has(nextPage) &&
-          !readCachedPageText(book.id, nextPage) &&
-          !ocrPrefetchedPagesRef.current.has(nextPage)
-        ) {
-          ocrPrefetchedPagesRef.current.add(nextPage);
-          window.setTimeout(async () => {
+        // Quietly prefetch the next 2 pages so turning pages feels instant!
+        // (2026-11-30 提速轮：由提前 1 页扩到 2 页，错开 400/1400ms 不抢当前页资源)
+        const prefetchOnePage = async (nextPage: number) => {
+          try {
+            const nextEmb = await extractEmbeddedPageText(nextPage);
+            if (nextEmb.length >= 25) {
+              pageTextCacheRef.current.set(nextPage, nextEmb);
+              setPageTextMap((prev) => ({ ...prev, [nextPage]: nextEmb }));
+              return;
+            }
+            const nextJpeg = await renderPageToSafeJpeg(nextPage);
             if (cancelled) return;
-            try {
-              const nextEmb = await extractEmbeddedPageText(nextPage);
-              if (nextEmb.length >= 25) {
-                pageTextCacheRef.current.set(nextPage, nextEmb);
-                setPageTextMap((prev) => ({ ...prev, [nextPage]: nextEmb }));
-                return;
-              }
-              const nextJpeg = await renderPageToSafeJpeg(nextPage);
+            const nextServerUrl = buildServerPageImageUrl(pdfUrl, book.id, nextPage);
+            if (!isValidPageImageDataUrl(nextJpeg) && !nextServerUrl) return;
+            const nextOcr = await runStreamingOcrForPage(
+              nextPage,
+              isValidPageImageDataUrl(nextJpeg) ? nextJpeg : ''
+            );
+            if (nextOcr.text && nextOcr.text.trim().length >= 4) {
+              const nextClean = nextOcr.text.trim();
+              pageTextCacheRef.current.set(nextPage, nextClean);
+              writeCachedPageText(book.id, nextPage, nextClean);
+              setPageTextMap((prev) => ({ ...prev, [nextPage]: nextClean }));
+            }
+          } catch {}
+        };
+        [targetPage + 1, targetPage + 2].forEach((nextPage, idx) => {
+          if (
+            nextPage <= numPages &&
+            !pageTextCacheRef.current.has(nextPage) &&
+            !readCachedPageText(book.id, nextPage) &&
+            !ocrPrefetchedPagesRef.current.has(nextPage)
+          ) {
+            ocrPrefetchedPagesRef.current.add(nextPage);
+            window.setTimeout(() => {
               if (cancelled) return;
-              const nextServerUrl = buildServerPageImageUrl(pdfUrl, book.id, nextPage);
-              if (!isValidPageImageDataUrl(nextJpeg) && !nextServerUrl) return;
-              const nextOcr = await runStreamingOcrForPage(
-                nextPage,
-                isValidPageImageDataUrl(nextJpeg) ? nextJpeg : ''
-              );
-              if (nextOcr.text && nextOcr.text.trim().length >= 4) {
-                const nextClean = nextOcr.text.trim();
-                pageTextCacheRef.current.set(nextPage, nextClean);
-                writeCachedPageText(book.id, nextPage, nextClean);
-                setPageTextMap((prev) => ({ ...prev, [nextPage]: nextClean }));
-              }
-            } catch {}
-          }, 400);
-        }
+              void prefetchOnePage(nextPage);
+            }, idx === 0 ? 400 : 1400);
+          }
+        });
           return;
         }
         lastOcrError = ocrResult.error || lastOcrError;

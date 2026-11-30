@@ -45,6 +45,7 @@ type DocFormat,
 type LibDocument,
 } from './db.ts';
 import { embedTexts, vectorToBlob} from './embed.ts';
+import { pdfjsAssetParams} from './pdfRender.ts';
 
 /* ---------------- 常量与错误 ---------------- */
 
@@ -486,7 +487,7 @@ throw new IngestError('PARSER_UNAVAILABLE', `pdfjs-dist 加载失败：${err ins
 }
 let pdf: any;
 try {
-pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer), useSystemFonts: false}).promise;
+pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer), useSystemFonts: false, ...pdfjsAssetParams()}).promise;
 } catch (err) {
 throw new IngestError('PARSE_FAILED', `PDF 打开失败：${err instanceof Error? err.message: String(err)}`);
 }
@@ -793,39 +794,19 @@ db.exec('ROLLBACK');
 throw err;
 }
 
-// 可选向量：模型不可用自动跳过（embedTexts 返回 null），不阻塞 ready
-let vectorized = 0;
-if (input.embed!== false && hasVector() && allDrafts.length > 0) {
-setDocumentStatus(db, docId, 'embedding');
-progress('embedding', 0.8);
-const rows = db
-.prepare('SELECT rowid, id, text FROM lib_chunks WHERE doc_id =? ORDER BY idx ASC')
-.all(docId) as Array<{ rowid: number; id: string; text: string}>;
-const vectors = await embedTexts(rows.map((r) => r.text));
-const insertVec = db.prepare('INSERT OR REPLACE INTO lib_chunk_vec (chunk_rowid, embedding, chunk_id) VALUES (?,?,?)');
-db.exec('BEGIN IMMEDIATE');
-try {
-rows.forEach((r, i) => {
-const vec = vectors[i];
-if (vec) {
-insertVec.run(r.rowid, vectorToBlob(vec), r.id);
-vectorized += 1;
-}
-});
-db.exec('COMMIT');
-} catch (err) {
-try {
-db.exec('ROLLBACK');
-} catch {}
-// 向量写入失败不拖垮全文索引：记录后继续 ready（降级纯 FTS）
-vectorized = 0;
-}
-}
+// 向量嵌入转后台（2026-11-30 提速轮）：此前串行嵌入全部 chunk 后才置 ready，
+// 大书（1400+ chunk × ~0.35s）要等数分钟才能读；现在 FTS 落库即置 ready 可读，
+// 嵌入在后台分片跑（kind=embed job 记进度），向量路随嵌入进度逐步可用。
+const shouldEmbed = input.embed !== false && hasVector() && allDrafts.length > 0;
 
 const finalStatus = parsed.emptyPages.length > 0? 'needs_ocr': 'ready';
 setDocumentStatus(db, docId, finalStatus);
 updateLibJob(db, job.id, { status: 'succeeded', progress: 1});
 progress('done', 1);
+
+if (shouldEmbed) {
+void embedDocumentInBackground(db, docId, userId).catch(() => {});
+}
 
 return {
 docId,
@@ -834,7 +815,7 @@ status: finalStatus,
 chapterCount: parsed.chapters.length,
 chunkCount: allDrafts.length,
 needsOcrPages: parsed.emptyPages,
-vectorizedChunks: vectorized,
+vectorizedChunks: 0,
 };
 } catch (err) {
 const message = err instanceof Error? err.message: String(err);
@@ -847,4 +828,56 @@ throw err;
 /** 便捷读：取文档（隔离校验由调用方用 canReadDocument 完成，本函数不做权限判断）。 */
 export function readDocument(db: DatabaseSync, docId: string): LibDocument | null {
 return getDocument(db, docId);
+}
+
+/**
+ * 后台向量嵌入：分片（128 条/片）嵌入+落库，job(kind=embed) 记进度。
+ * 失败只记 job failed，不改文档状态（FTS 全文路不受影响）。
+ */
+export async function embedDocumentInBackground(
+db: DatabaseSync,
+docId: string,
+userId: string,
+): Promise<{ vectorized: number }> {
+const job = createLibJob(db, { userId, kind: 'embed', refId: docId });
+updateLibJob(db, job.id, { status: 'running', progress: 0});
+try {
+const rows = db
+.prepare('SELECT rowid, id, text FROM lib_chunks WHERE doc_id =? ORDER BY idx ASC')
+.all(docId) as Array<{ rowid: number; id: string; text: string}>;
+if (rows.length === 0) {
+updateLibJob(db, job.id, { status: 'succeeded', progress: 1});
+return { vectorized: 0 };
+}
+const insertVec = db.prepare('INSERT OR REPLACE INTO lib_chunk_vec (chunk_rowid, embedding, chunk_id) VALUES (?,?,?)');
+let vectorized = 0;
+const SLICE = 32;
+for (let s = 0; s < rows.length; s += SLICE) {
+const slice = rows.slice(s, s + SLICE);
+const vectors = await embedTexts(slice.map((r) => r.text));
+db.exec('BEGIN IMMEDIATE');
+try {
+slice.forEach((r, i) => {
+const vec = vectors[i];
+if (vec) {
+insertVec.run(r.rowid, vectorToBlob(vec), r.id);
+vectorized += 1;
+}
+});
+db.exec('COMMIT');
+} catch (err) {
+try {
+db.exec('ROLLBACK');
+} catch {}
+throw err;
+}
+updateLibJob(db, job.id, { status: 'running', progress: Math.min(1, (s + slice.length) / rows.length)});
+}
+updateLibJob(db, job.id, { status: 'succeeded', progress: 1});
+return { vectorized };
+} catch (err) {
+const message = err instanceof Error? err.message: String(err);
+updateLibJob(db, job.id, { status: 'failed', error: message.slice(0, 1000)});
+throw err;
+}
 }

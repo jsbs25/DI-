@@ -10086,15 +10086,55 @@ function buildBookSegments(book: any) {
   return { outline, segments };
 }
 
+/**
+ * 分段结果缓存（2026-11-30 提速轮）：此前每次 segments 请求都全书重建分段，
+ * 大书在小服务器上每次翻页/跳章都要付全书切分成本。按书内容指纹缓存，
+ * 内容变了（章节数/总字数/各章首尾片段变化）自动失效。LRU 上限 6 本防内存膨胀。
+ */
+const bookSegmentsCache = new Map<string, { fingerprint: string; outline: any[]; segments: any[] }>();
+
+function bookSegmentsFingerprint(book: any): string {
+  const chapters = Array.isArray(book?.chapters) ? book.chapters : [];
+  let total = 0;
+  let probe = '';
+  for (const ch of chapters) {
+    const content = String(ch?.content || '');
+    total += content.length;
+    probe += `${ch?.id || ''}:${content.length}:${content.slice(0, 24)}|`;
+  }
+  return `${chapters.length}:${total}:${probe.length}:${probe.slice(0, 400)}`;
+}
+
+function getCachedBookSegments(book: any) {
+  const key = String(book?.id || '');
+  const fingerprint = bookSegmentsFingerprint(book);
+  const hit = bookSegmentsCache.get(key);
+  if (hit && hit.fingerprint === fingerprint) {
+    bookSegmentsCache.delete(key);
+    bookSegmentsCache.set(key, hit);
+    return hit;
+  }
+  const built = buildBookSegments(book);
+  const entry = { fingerprint, outline: built.outline, segments: built.segments };
+  bookSegmentsCache.set(key, entry);
+  while (bookSegmentsCache.size > 6) {
+    const firstKey = bookSegmentsCache.keys().next().value;
+    if (!firstKey) break;
+    bookSegmentsCache.delete(firstKey);
+  }
+  return entry;
+}
+
 app.get('/api/library/books/:id/segments', (req, res) => {
   const book = store.books.find(b => b.id === req.params.id);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
 
   const userId = getSessionUser(req)?.id || 'guest';
-  const { outline, segments } = buildBookSegments(book);
+  const { outline, segments } = getCachedBookSegments(book);
   const totalSegments = segments.length;
 
-  let offset = Math.max(0, Number.parseInt(String(req.query.offset ?? '0'), 10) || 0);
+  // 前端历史参数名为 start，与 offset 等价（此前 start 被忽略，续读/跳章永远从 0 拉）
+  let offset = Math.max(0, Number.parseInt(String(req.query.offset ?? req.query.start ?? '0'), 10) || 0);
   if (req.query.chapterIndex !== undefined) {
     const chIdx = Math.max(0, Math.min(outline.length - 1, Number.parseInt(String(req.query.chapterIndex), 10) || 0));
     if (outline[chIdx]) {
@@ -10103,7 +10143,7 @@ app.get('/api/library/books/:id/segments', (req, res) => {
   }
 
   const rawLimit = Number.parseInt(String(req.query.limit ?? '40'), 10);
-  const limit = Math.min(120, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 40));
+  const limit = Math.min(300, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 40));
   const clampedOffset = Math.min(offset, Math.max(0, totalSegments));
   const slice = segments.slice(clampedOffset, clampedOffset + limit);
   const nextOffset = clampedOffset + slice.length;
