@@ -26,8 +26,8 @@ export const PLANET_ECOSYSTEMS: Record<string, PlanetEcosystem> = {
   sun: {
     planetId: 'sun',
     tab: 'library',
-    titleZh: '燃灯同学的书库',
-    titleEn: "Randeng's Library",
+    titleZh: '书库',
+    titleEn: "Library",
     available: true,
     buttonClass: 'from-amber-500 to-yellow-600 hover:from-amber-400 hover:to-yellow-500',
     descriptionZh: '全球数字图书馆与知识中心'

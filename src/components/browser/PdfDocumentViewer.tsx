@@ -1603,7 +1603,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           totalPages: pdfProxy.numPages,
           cleanPages: result.cleanPages,
           ocrPages: result.ocrPages,
-          message: isZh ? '正在保存整本电子版到燃灯同学的书库…' : 'Saving electronic edition…',
+          message: isZh ? '正在保存整本电子版到书库…' : 'Saving electronic edition…',
         });
         const res = await fetch(`/api/library/books/${encodeURIComponent(bookId)}/ebook-chapters`, {
           method: 'POST',
@@ -1620,7 +1620,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           throw new Error(data?.error || '保存电子版失败');
         }
         setConvertingEbook(null);
-        setAutoUploadToast(isZh ? '已整本 AI 极速识字精排并同步上传至燃灯同学的书库。' : 'Full AI typeset edition synced to library.');
+        setAutoUploadToast(isZh ? '已整本 AI 极速识字精排并同步上传至书库。' : 'Full AI typeset edition synced to library.');
         window.setTimeout(() => setAutoUploadToast(null), 4000);
         if (onConvertedToEbook) {
           onConvertedToEbook(data.book as Book);
