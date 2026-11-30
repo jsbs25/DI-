@@ -16,6 +16,7 @@ import {
   isBossUser,
 } from './server/store.ts';
 import { bossAccountId, bossEmail, scrubBossSecretText } from './server/bossIdentity.ts';
+import { estimateSegmentTimings, type TtsTimingSegmentInput } from './server/ttsTiming.ts';
 import type { AccessKeyDuration, AccessKeyRecord, KeyApplicationRecord } from './src/types/index.ts';
 import { toPublicUser } from './server/privacy.ts';
 import { canViewProfileByPolicy, canSearchByField } from './server/privacyPolicy.ts';
@@ -3242,6 +3243,8 @@ function publicCallForUser(call: any, userId: string) {
   const endedMs = call.endedAt ? new Date(call.endedAt).getTime() : 0;
   const durationSec = startedMs && endedMs && endedMs > startedMs ? Math.round((endedMs - startedMs) / 1000) : 0;
   const direction = call.initiatorId === userId ? 'outgoing' : 'incoming';
+  // 名单已过滤，发起人/结束人 id 也要同口径遮蔽（001 发起的群通话里普通会员不应拿到 001 的 id）
+  const maskHiddenId = (id: any) => (id && id !== userId && store.isHiddenFromViewer(userId, String(id)) ? null : id || null);
   const unreadMissed =
     call.status === 'missed' &&
     call.initiatorId !== userId &&
@@ -3255,7 +3258,7 @@ function publicCallForUser(call: any, userId: string) {
     durationSec,
     unreadMissed,
     conversationId: call.conversationId || null,
-    initiatorId: call.initiatorId,
+    initiatorId: maskHiddenId(call.initiatorId),
     participantIds: visibleIds,
     participants: Object.fromEntries(Object.entries(call.participants || {}).filter(([pid]) => visibleIds.includes(pid))),
     users,
@@ -3264,7 +3267,7 @@ function publicCallForUser(call: any, userId: string) {
     updatedAt: call.updatedAt,
     startedAt: call.startedAt || null,
     endedAt: call.endedAt || null,
-    endedBy: call.endedBy || null,
+    endedBy: maskHiddenId(call.endedBy),
     endReason: call.endReason || null,
     mediaProvider: call.mediaProvider || 'none',
     capabilities: call.capabilities || {},
@@ -8290,6 +8293,24 @@ app.post('/api/ai/tts', async (req, res) => {
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
   }
+  // 朗读高亮跟随（增量）：客户端可传 segments:[{id,text}]，响应增量返回按长度比例
+  // 估算的时间区间 timings（estimated:true，谷歌 TTS 无词级时间戳，不冒充精确值）。
+  const ttsSegments: TtsTimingSegmentInput[] = Array.isArray(req.body?.segments)
+    ? req.body.segments
+        .filter((s: any) => s && typeof s.id === 'string' && typeof s.text === 'string')
+        .slice(0, 200)
+        .map((s: any) => ({ id: String(s.id).slice(0, 200), text: String(s.text).slice(0, 2000) }))
+    : [];
+  const wavDurationSec = (buf: Buffer | null | undefined): number | undefined => {
+    // normalizeTtsAudioToSteadyWav 输出 24kHz 单声道 PCM16 WAV：时长 ≈ (字节-44)/48000
+    if (!buf || buf.length <= 44) return undefined;
+    const sec = (buf.length - 44) / 48000;
+    return Number.isFinite(sec) && sec > 0 ? sec : undefined;
+  };
+  const timingsFor = (audioBuf: Buffer | null | undefined) =>
+    ttsSegments.length > 0
+      ? { timings: estimateSegmentTimings(ttsSegments, { lang: typeof lang === 'string' ? lang : 'zh', durationSec: wavDurationSec(audioBuf) }), timingsEstimated: true as const }
+      : {};
   // Fish Audio 克隆声音（主人本人的声音）：配置后全站 AI 语音优先用它，失败自动回退 Gemini
   // 但语言中心用户明确选了声音（温柔女声/低沉男声等）时必须用所选声音，不能被 Fish 覆盖
   // 用户定版（2026-11-27）：全站声音必须用谷歌（Gemini）的声音，Fish 克隆声音停用
@@ -8353,6 +8374,7 @@ app.post('/api/ai/tts', async (req, res) => {
       voiceName: cached.voice,
       audioBase64: cached.audioBase64,
       cached: true,
+      ...timingsFor(Buffer.from(cached.audioBase64, 'base64')),
     });
   }
 
@@ -8432,6 +8454,7 @@ app.post('/api/ai/tts', async (req, res) => {
         model: ttsModel,
         voiceName: safeVoice,
         audioBase64,
+        ...timingsFor(wavBuffer),
       });
     } catch (err: any) {
       lastErr = err;
@@ -9892,6 +9915,18 @@ app.post('/api/library/shelf/:bookId/progress', (req, res) => {
   res.json({ success: !!item, item });
 });
 
+app.post('/api/library/shelf/:bookId/meta', (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const { isFavorite, collections, status } = req.body || {};
+  const item = store.updateBookShelfMeta(user.id, req.params.bookId, {
+    isFavorite: typeof isFavorite === 'boolean' ? isFavorite : undefined,
+    collections: Array.isArray(collections) ? collections : undefined,
+    status: typeof status === 'string' ? (status as any) : undefined,
+  });
+  res.json({ success: true, item });
+});
+
 app.post('/api/library/shelf/:bookId/reading-state', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
@@ -10130,6 +10165,8 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
       typeof body.clientUpdatedAt === 'string' && Number.isFinite(Date.parse(body.clientUpdatedAt))
         ? body.clientUpdatedAt
         : undefined,
+    // Locator 化位置（增量字段）：store 层清洗 + last-write-wins；旧客户端不传则行为不变
+    locator: body.locator !== undefined ? body.locator : undefined,
   });
   res.json({ success: true, item });
 });
@@ -10148,13 +10185,32 @@ app.get('/api/library/books/:id', (req, res) => {
 app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   const book = store.books.find(item => item.id === req.params.id);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
-  const evidenceResult = resolveReadingEvidence(book, req.body.chapterId, req.body.selectedText);
+  const evidenceResult = resolveReadingEvidence(book, req.body.chapterId, req.body.selectedText, req.body.contextText);
   if (!evidenceResult.ok) {
     return res.status(evidenceResult.status).json({ success: false, code: evidenceResult.code, error: evidenceResult.error });
   }
 
   const evidence = evidenceResult.evidence;
-  const { prompt, systemInstruction } = buildReadingPrompt(evidence, req.body.replyLanguage);
+  const allowedActions = new Set([
+    'explain',
+    'translate',
+    'vocabulary',
+    'grammar',
+    'arabic_grammar',
+    'background',
+    'summarize',
+    'ask',
+    'study_material',
+  ]);
+  const requestedAction = typeof req.body.action === 'string' && allowedActions.has(req.body.action)
+    ? req.body.action
+    : 'explain';
+  const { prompt, systemInstruction } = buildReadingPrompt(evidence, req.body.replyLanguage, {
+    action: requestedAction as any,
+    question: typeof req.body.question === 'string' ? req.body.question : undefined,
+    targetLanguage: typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined,
+    pageNumber: typeof req.body.pageNumber === 'number' ? req.body.pageNumber : undefined,
+  });
   let replyContent = '';
   let errorMsg = '';
 

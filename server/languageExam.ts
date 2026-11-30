@@ -40,6 +40,10 @@ export interface ExamQuestion {
   acceptedAnswers?: string[];
   /** 写作题要点（AI 按要点批改） */
   rubricZh?: string;
+  /** CEFR 难度标签（增量可选，Round 2B）：无标签的题目走默认档，不影响既有组卷/判分 */
+  cefrLevel?: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+  /** 难度标签（增量可选）：如 'core' 高频核心 / 'extended' 拓展，无标签走默认档 */
+  difficultyTag?: string;
   explanationZh: string;
   translit?: string;
   meaningZh?: string;

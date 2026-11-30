@@ -29,6 +29,7 @@ export type FailureClass =
   | 'schema_error'
   | 'timeout'
   | 'quota'
+  | 'auth'
   | 'model_refusal'
   | 'verify_failed';
 
@@ -74,9 +75,11 @@ function errorTextOf(result: Record<string, unknown>): string {
   return String(raw || '');
 }
 
-/** 错误文本 → 失败类（timeout/quota 优先识别，其余 tool_error） */
+/** 错误文本 → 失败类（auth/timeout/quota 优先识别，其余 tool_error） */
 export function classifyErrorMessage(message: string): FailureClass {
   const text = String(message || '');
+  // 登录/权限类失败重试多少次都不会变（访客调需登录的云端工具等）：单独分类，诚实收尾不再自动重试
+  if (/需要登录|请先登录|登录后使用|unauthorized|forbidden|无权|not logged in/i.test(text)) return 'auth';
   if (/timeout|timed\s*out|超时/i.test(text)) return 'timeout';
   if (/quota|额度|rate[\s_-]?limit|429|限流|too many requests/i.test(text)) return 'quota';
   return 'tool_error';
@@ -108,6 +111,10 @@ export function isEmptyToolResult(toolName: string, result: Record<string, unkno
       return result.saved !== true && !hasNonEmptyArray(result.memories) && !hasNonEmptyString(result.content);
     case 'create_file':
       return !hasNonEmptyString(result.fileName) && !hasNonEmptyString(result.downloadUrl);
+    case 'get_weather':
+      // 天气成功结果是结构化数值（temperatureC 等），不在默认 payloadKeys 里；
+      // 不单列会被误判 tool_empty → 纠错提示让模型同参重调 → 重复检测掐断好答案（2026-11-30 探针实证）
+      return typeof result.temperatureC !== 'number' && !hasNonEmptyString(result.conditionZh) && !hasNonEmptyString(result.source);
     default: {
       const payloadKeys = ['answer', 'summary', 'pageText', 'note', 'content', 'status', 'fileName', 'downloadUrl'];
       const hasText = payloadKeys.some((k) => hasNonEmptyString(result[k]));
@@ -185,6 +192,9 @@ export function decideRecovery(input: RecoveryDecisionInput): RecoveryAction {
       return attempt < 1 ? 'repair_args' : 'degrade';
     case 'quota':
       return 'honest_close';
+    case 'auth':
+      // 登录/权限不足：重试与换词都无效，直接诚实收尾（省掉无意义的同参重调与重复检测尾巴）
+      return 'honest_close';
     case 'model_refusal':
       return 'degrade';
     case 'verify_failed':
@@ -194,9 +204,9 @@ export function decideRecovery(input: RecoveryDecisionInput): RecoveryAction {
   }
 }
 
-/** 计入熔断的失败类（quota 是额度问题、model_refusal 是模型问题，不算工具故障） */
+/** 计入熔断的失败类（quota 是额度问题、auth 是登录/权限问题、model_refusal 是模型问题，不算工具故障） */
 export function countsTowardCircuit(failure: FailureClass): boolean {
-  return failure !== 'quota' && failure !== 'model_refusal';
+  return failure !== 'quota' && failure !== 'auth' && failure !== 'model_refusal';
 }
 
 /**
@@ -255,3 +265,27 @@ export function recoveryHintForModel(failure: FailureClass, action: RecoveryActi
       return '';
   }
 }
+
+/**
+ * 全部纠错提示原文清单（供出口守卫剥离）：提示是喂给模型的系统话术，
+ * 模型偶尔会原样念给用户（2026-11-30 探针实证），最终回复里出现即剥掉。
+ */
+export const RECOVERY_HINT_TEXTS: string[] = Array.from(
+  new Set(
+    (
+      [
+        ['tool_empty', 'reword_retry'],
+        ['schema_error', 'repair_args'],
+        ['timeout', 'fallback_tool'],
+        ['verify_failed', 'rework'],
+        ['timeout', 'degrade'],
+        ['quota', 'honest_close'],
+        ['tool_error', 'honest_close'],
+        ['auth', 'honest_close'],
+        ['tool_error', 'abort'],
+      ] as Array<[FailureClass, RecoveryAction]>
+    )
+      .map(([f, a]) => recoveryHintForModel(f, a))
+      .filter(Boolean)
+  )
+);

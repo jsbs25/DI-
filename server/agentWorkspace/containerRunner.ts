@@ -163,6 +163,7 @@ export function buildDockerRunArgs(opts: {
   const args: string[] = [
     'run',
     '--rm',
+    '--init', // tini 作 PID 1 回收僵尸进程（2026-11-30 研究 §3.2/§4.1，与 VPS agent 对齐）
     '--read-only',
     '--tmpfs',
     '/tmp:rw,noexec,nosuid,size=256m',

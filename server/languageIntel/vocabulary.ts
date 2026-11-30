@@ -13,6 +13,17 @@ import { getLangMeta, normalizeStudyLang, type SupportedStudyLang } from '../lan
 import { getLanguageDb, newLangId, nowIso } from './db.ts';
 import { logStudyEvent } from './profile.ts';
 import { scheduleReview, masteryStateOf } from './srs.ts';
+import {
+  fsrsFromSm2,
+  isFsrsEnabled,
+  newFsrsState,
+  parseFsrsState,
+  previewFsrs,
+  scheduleFsrs,
+  serializeFsrsState,
+  type FsrsCardState,
+  type FsrsPreview,
+} from './fsrs.ts';
 import { callLanguageAiJson, invalidInput, type AiFail } from './aiJson.ts';
 
 export type MasteryState = 'new' | 'learning' | 'mastered' | 'forgetting' | 'error_prone' | 'stale';
@@ -48,6 +59,12 @@ export interface VocabCard {
   lastReviewedAt: string | null;
   /** ISO 时间字符串 */
   createdAt: string;
+  /** 当前调度器（Round 1B）：'fsrs' | 'sm2' */
+  scheduler: 'fsrs' | 'sm2';
+  /** FSRS 状态（scheduler='fsrs' 时有；旧卡未迁移时为按 SM-2 转换的预览状态） */
+  fsrs: FsrsCardState | null;
+  /** 四档间隔预览（FSRS 开时提供，前端按钮文案用） */
+  preview: FsrsPreview | null;
 }
 
 export interface SaveWordOk {
@@ -99,7 +116,36 @@ function rowToCard(row: any): VocabCard {
     wrongCount: Number(row.wrong_count) || 0,
     lastReviewedAt: row.last_reviewed_at == null ? null : String(row.last_reviewed_at),
     createdAt: String(row.created_at || ''),
+    scheduler: String(row.scheduler || 'sm2') === 'fsrs' ? 'fsrs' : 'sm2',
+    fsrs: parseFsrsState(row.fsrs_json),
+    preview: null,
   };
+}
+
+/**
+ * 给卡片补 FSRS 预览（四档间隔标签）：已迁移的用落库状态，未迁移的按 SM-2
+ * 状态临时转换出预览（不落库，首次复习时才真正迁移）。FSRS 关时不补。
+ */
+function withFsrsPreview(card: VocabCard, now: Date = new Date()): VocabCard {
+  if (!isFsrsEnabled()) return card;
+  try {
+    const state =
+      card.fsrs ??
+      fsrsFromSm2(
+        {
+          repetitions: card.repetitions,
+          intervalDays: card.intervalDays,
+          easeFactor: card.easeFactor,
+          dueAt: card.dueAt,
+          lastReviewedAt: card.lastReviewedAt,
+          wrongCount: card.wrongCount,
+        },
+        now,
+      );
+    return { ...card, fsrs: state, preview: previewFsrs(state, now) };
+  } catch {
+    return card;
+  }
 }
 
 async function safeProfileWrite(fn: () => unknown): Promise<void> {
@@ -260,6 +306,19 @@ export async function saveWord(
     now
   );
 
+  // Round 1B：FSRS 开时新卡直接落 FSRS 初始状态（旧列保持 SM-2 初始值，双写可回滚）
+  if (isFsrsEnabled()) {
+    try {
+      db.prepare("UPDATE lang_vocab_card SET fsrs_json = ?, scheduler = 'fsrs' WHERE id = ? AND user_id = ?").run(
+        serializeFsrsState(newFsrsState(new Date(now))),
+        cardId,
+        userId,
+      );
+    } catch (err) {
+      console.warn('[LanguageIntel:vocabulary] fsrs init failed:', String((err as any)?.message || err).slice(0, 180));
+    }
+  }
+
   const row = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(cardId, userId) as any;
   await safeProfileWrite(() =>
     logStudyEvent({
@@ -270,7 +329,7 @@ export async function saveWord(
       summary: enrichment ? `收藏单词：${cleanWord}` : `收藏单词（富化未成功，待补）：${cleanWord}`,
     })
   );
-  return { ok: true, card: rowToCard(row), enriched: Boolean(enrichment), existed: false };
+  return { ok: true, card: withFsrsPreview(rowToCard(row)), enriched: Boolean(enrichment), existed: false };
 }
 
 /** 今日待复习卡（due_at <= 现在，按到期时间升序，带 user_id 隔离） */
@@ -285,7 +344,8 @@ export function getDueCards(userId: string, lang?: string, limit = 50): VocabCar
           .all(userId, normalizeStudyLang(lang), now, cap)
       : db.prepare('SELECT * FROM lang_vocab_card WHERE user_id = ? AND due_at <= ? ORDER BY due_at ASC LIMIT ?').all(userId, now, cap)
   ) as any[];
-  return rows.map(rowToCard);
+  const nowDate = new Date(now);
+  return rows.map((r) => withFsrsPreview(rowToCard(r), nowDate));
 }
 
 /**
@@ -314,21 +374,66 @@ export async function reviewCard(
   const card = rowToCard(row);
   const nowDate = new Date();
 
+  // Round 1B：FSRS 开时走 ts-fsrs 调度（旧卡先按 SM-2 状态近似迁移，保留 due_at）；
+  // SM-2 列同步写回（repetitions/interval_days 取 FSRS 结果，ease_factor 不动），
+  // env ONE_FSRS_SCHEDULER=0 时整体回滚到下面的 SM-2 路径，数据不丢。
+  let fsrsState: FsrsCardState | null = null;
   let scheduled: ReturnType<typeof scheduleReview>;
-  try {
-    scheduled = scheduleReview(
-      {
-        repetitions: card.repetitions,
-        intervalDays: card.intervalDays,
+  if (isFsrsEnabled()) {
+    try {
+      const current =
+        card.fsrs ??
+        fsrsFromSm2(
+          {
+            repetitions: card.repetitions,
+            intervalDays: card.intervalDays,
+            easeFactor: card.easeFactor,
+            dueAt: card.dueAt || nowDate.toISOString(),
+            lastReviewedAt: card.lastReviewedAt,
+            wrongCount: card.wrongCount,
+          },
+          nowDate,
+        );
+      const r = scheduleFsrs(current, q, nowDate);
+      fsrsState = r.state;
+      scheduled = {
+        repetitions: r.state.reps,
+        intervalDays: r.intervalDays,
         easeFactor: card.easeFactor,
-        dueAt: card.dueAt || nowDate.toISOString(),
-      },
-      q,
-      nowDate
-    );
-  } catch (err) {
-    console.warn('[LanguageIntel:vocabulary] scheduleReview failed:', String((err as any)?.message || err).slice(0, 180));
-    return { ok: false, reason: 'srs_unavailable', messageZh: '复习调度暂时不可用，本次复习没有保存，请稍后再试。' };
+        dueAt: r.dueAt,
+        lastReviewedAt: r.lastReviewedAt,
+        correct: r.correct,
+      };
+    } catch (err) {
+      console.warn('[LanguageIntel:vocabulary] scheduleFsrs failed, fallback SM-2:', String((err as any)?.message || err).slice(0, 180));
+      fsrsState = null;
+      scheduled = scheduleReview(
+        {
+          repetitions: card.repetitions,
+          intervalDays: card.intervalDays,
+          easeFactor: card.easeFactor,
+          dueAt: card.dueAt || nowDate.toISOString(),
+        },
+        q,
+        nowDate
+      );
+    }
+  } else {
+    try {
+      scheduled = scheduleReview(
+        {
+          repetitions: card.repetitions,
+          intervalDays: card.intervalDays,
+          easeFactor: card.easeFactor,
+          dueAt: card.dueAt || nowDate.toISOString(),
+        },
+        q,
+        nowDate
+      );
+    } catch (err) {
+      console.warn('[LanguageIntel:vocabulary] scheduleReview failed:', String((err as any)?.message || err).slice(0, 180));
+      return { ok: false, reason: 'srs_unavailable', messageZh: '复习调度暂时不可用，本次复习没有保存，请稍后再试。' };
+    }
   }
 
   const correctCount = card.correctCount + (scheduled.correct ? 1 : 0);
@@ -354,23 +459,44 @@ export async function reviewCard(
     console.warn('[LanguageIntel:vocabulary] masteryStateOf failed:', String((err as any)?.message || err).slice(0, 180));
   }
 
-  db.prepare(
-    `UPDATE lang_vocab_card
-     SET repetitions = ?, interval_days = ?, ease_factor = ?, due_at = ?, mastery_state = ?,
-         correct_count = ?, wrong_count = ?, last_reviewed_at = ?
-     WHERE id = ? AND user_id = ?`
-  ).run(
-    scheduled.repetitions,
-    scheduled.intervalDays,
-    scheduled.easeFactor,
-    scheduled.dueAt,
-    masteryState,
-    correctCount,
-    wrongCount,
-    scheduled.lastReviewedAt,
-    card.id,
-    userId
-  );
+  if (fsrsState) {
+    db.prepare(
+      `UPDATE lang_vocab_card
+       SET repetitions = ?, interval_days = ?, ease_factor = ?, due_at = ?, mastery_state = ?,
+           correct_count = ?, wrong_count = ?, last_reviewed_at = ?, fsrs_json = ?, scheduler = 'fsrs'
+       WHERE id = ? AND user_id = ?`
+    ).run(
+      scheduled.repetitions,
+      scheduled.intervalDays,
+      scheduled.easeFactor,
+      scheduled.dueAt,
+      masteryState,
+      correctCount,
+      wrongCount,
+      scheduled.lastReviewedAt,
+      serializeFsrsState(fsrsState),
+      card.id,
+      userId
+    );
+  } else {
+    db.prepare(
+      `UPDATE lang_vocab_card
+       SET repetitions = ?, interval_days = ?, ease_factor = ?, due_at = ?, mastery_state = ?,
+           correct_count = ?, wrong_count = ?, last_reviewed_at = ?
+       WHERE id = ? AND user_id = ?`
+    ).run(
+      scheduled.repetitions,
+      scheduled.intervalDays,
+      scheduled.easeFactor,
+      scheduled.dueAt,
+      masteryState,
+      correctCount,
+      wrongCount,
+      scheduled.lastReviewedAt,
+      card.id,
+      userId
+    );
+  }
 
   const updated = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(card.id, userId) as any;
   await safeProfileWrite(() =>
@@ -382,7 +508,7 @@ export async function reviewCard(
       summary: `复习单词：${card.word}（质量 ${q}，状态 ${masteryState}，下次 ${scheduled.intervalDays} 天后）`,
     })
   );
-  return { ok: true, card: rowToCard(updated) };
+  return { ok: true, card: withFsrsPreview(rowToCard(updated), nowDate) };
 }
 
 export interface VocabularyStats {

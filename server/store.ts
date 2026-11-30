@@ -47,6 +47,7 @@ import {
   KeyApplicationRecord,
   AccountStatus
 } from '../src/types/index.ts';
+import { mergeLocator, sanitizeLocator } from './library/readingLocator.ts';
 
 // Boss 登录标识（账号/邮箱）只从服务器数据文件或环境变量读取，见 bossIdentity.ts，绝不写进源码。
 export const BOSS_PUBLIC_NUMBER = '00001';
@@ -4712,6 +4713,8 @@ class DataStore {
       segmentIndex?: number;
       cfi?: string;
       clientUpdatedAt?: string;
+      /** Locator 化位置（Round 2B 增量）：清洗后按 updatedAt last-write-wins 存入 item.locator */
+      locator?: unknown;
     }
   ): BookShelfItem {
     const now = new Date().toISOString();
@@ -4759,6 +4762,22 @@ class DataStore {
     if (typeof payload.cfi === 'string' && payload.cfi.trim()) {
       item.lastReadEpubCfi = payload.cfi.trim();
     }
+    // Locator 同步（增量）：清洗非法值直接忽略（不影响旧字段保存）；
+    // 冲突按 locator.updatedAt last-write-wins，旧的离线记录不覆盖新位置。
+    if (payload.locator !== undefined) {
+      const incomingLocator = sanitizeLocator(payload.locator, bookId);
+      if (incomingLocator) {
+        const winner = mergeLocator(item.locator, incomingLocator);
+        if (winner) {
+          item.locator = winner;
+          // Locator 胜出时同步旧锚点字段，保证旧客户端/旧恢复路径看到同一位置
+          if (winner === incomingLocator) {
+            item.lastReadSegmentIndex = winner.segmentIndex;
+            if (winner.chapterId) item.lastReadChapterId = winner.chapterId;
+          }
+        }
+      }
+    }
     const incomingMs = payload.clientUpdatedAt ? Date.parse(payload.clientUpdatedAt) : NaN;
     const nowMs = Date.now();
     item.updatedAt =
@@ -4805,6 +4824,45 @@ class DataStore {
     } else if (item.progress > 0 && item.status === 'want_to_read') {
       item.status = 'reading';
     }
+    this.saveToDisk();
+    return item;
+  }
+
+  updateBookShelfMeta(
+    userId: string,
+    bookId: string,
+    patch: { isFavorite?: boolean; collections?: string[]; status?: BookshelfStatus }
+  ): BookShelfItem {
+    const now = new Date().toISOString();
+    let item = this.bookShelf.find(s => s.userId === userId && s.bookId === bookId);
+    if (!item) {
+      item = {
+        id: `shelf_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+        userId,
+        bookId,
+        status: patch.status || (patch.isFavorite ? 'favorite' : 'want_to_read'),
+        progress: 0,
+        savedAt: now,
+        updatedAt: now,
+      };
+      this.bookShelf.push(item);
+    }
+    if (typeof patch.isFavorite === 'boolean') {
+      item.isFavorite = patch.isFavorite;
+    }
+    if (Array.isArray(patch.collections)) {
+      item.collections = Array.from(
+        new Set(
+          patch.collections
+            .map((c) => String(c || '').trim().slice(0, 60))
+            .filter(Boolean)
+        )
+      ).slice(0, 24);
+    }
+    if (patch.status && ['reading', 'finished', 'want_to_read', 'favorite'].includes(patch.status)) {
+      item.status = patch.status;
+    }
+    item.updatedAt = now;
     this.saveToDisk();
     return item;
   }
@@ -5122,6 +5180,8 @@ class DataStore {
     const isFriend = viewerId ? this.getFriendIds(viewerId).includes(targetId) : false;
     const blockedEither = viewerId ? ((this.blockedBy[viewerId]||[]).includes(targetId) || (this.blockedBy[targetId]||[]).includes(viewerId)) : false;
     if (blockedEither) return { isOnline: false, lastActiveAt: undefined };
+    // 夫妻固定账号对无权查看者一律离线（与 HTTP 层不可见口径一致，防新调用方漏过滤）
+    if (viewerId && this.isHiddenFromViewer(viewerId, targetId)) return { isOnline: false, lastActiveAt: undefined };
     // if viewer cannot view profile as "friends" context still allow presence? but spec says "关闭后，其他用户不能通过 API 或 WebSocket 获得被隐藏的信息"
     return { isOnline: priv.showOnlineStatus ? !!(u as any).isOnline : false, lastActiveAt: priv.showLastActive ? (u as any).lastActiveAt : undefined };
   }
@@ -5147,13 +5207,20 @@ class DataStore {
   }
 
 
+  /** 通知读时过滤：行为者是夫妻固定账号且查看者无权看见时不展示（创建侧已过滤，此处兜底存量/新入口） */
+  private isNotificationVisibleTo(userId: string, n: any): boolean {
+    const actorId = typeof n?.actorId === 'string' ? n.actorId : '';
+    if (!actorId || actorId === userId) return true;
+    return !this.isHiddenFromViewer(userId, actorId);
+  }
+
   getUnreadNotificationCount(userId: string) {
-    return this.notifications.filter(n => n.userId === userId && !n.read).length;
+    return this.notifications.filter(n => n.userId === userId && !n.read && this.isNotificationVisibleTo(userId, n)).length;
   }
 
   getNotificationsForUser(userId: string, opts?: { limit?: number; before?: string }) {
     const limit = Math.max(1, Math.min(100, opts?.limit || 30));
-    let list = this.notifications.filter(n => n.userId === userId).sort((a,b)=> new Date(b.createdAt||0).getTime() - new Date(a.createdAt||0).getTime());
+    let list = this.notifications.filter(n => n.userId === userId && this.isNotificationVisibleTo(userId, n)).sort((a,b)=> new Date(b.createdAt||0).getTime() - new Date(a.createdAt||0).getTime());
     if (opts?.before) {
       const t = new Date(opts.before).getTime();
       list = list.filter(n => new Date(n.createdAt||0).getTime() < t);

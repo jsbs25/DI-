@@ -57,7 +57,10 @@ export const SPEED_OPTIONS: Array<{ id: TutorSpeed; labelZh: string; labelEn: st
 
 const LEVEL_KEY = 'eo-tutor-level';
 const SPEED_KEY = 'eo-tutor-speed';
+const LEVEL_MANUAL_KEY = 'eo-tutor-level-manual';
+const SPEED_MANUAL_KEY = 'eo-tutor-speed-manual';
 const accentKey = (code: string) => `eo-tutor-accent-${code}`;
+const resultsKey = (code: string) => `eo-tutor-results-${code}`;
 
 function readLocal(key: string): string | null {
   try {
@@ -80,6 +83,8 @@ export function loadTutorLevel(): TutorLevel {
 
 export function saveTutorLevel(level: TutorLevel) {
   writeLocal(LEVEL_KEY, level);
+  // 学员手动选过熟练度 → 锁定，陪练自适应不再覆盖（Round 2B）
+  writeLocal(LEVEL_MANUAL_KEY, '1');
 }
 
 export function loadTutorSpeed(): TutorSpeed {
@@ -89,6 +94,8 @@ export function loadTutorSpeed(): TutorSpeed {
 
 export function saveTutorSpeed(speed: TutorSpeed) {
   writeLocal(SPEED_KEY, speed);
+  // 学员手动选过语速 → 锁定，陪练自适应不再覆盖（Round 2B）
+  writeLocal(SPEED_MANUAL_KEY, '1');
 }
 
 export function accentVariantsFor(code: string): AccentVariant[] {
@@ -123,4 +130,93 @@ export function getTutorSpeechPrefs(lang?: string): TutorSpeechPrefs {
     level: loadTutorLevel(),
     speed,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 陪练规则版自适应（Round 2B P1-3，与 server/languageIntel/adaptiveTutor.ts 同口径） */
+/* 近 20 题正确率分三档 → 语速/用词/等待；学员手动选过语速或熟练度则锁定不覆盖。 */
+/* ------------------------------------------------------------------ */
+
+export type AccuracyTier = 'support' | 'steady' | 'challenge';
+
+export interface AdaptiveTutorParams {
+  tier: AccuracyTier;
+  accuracy: number | null;
+  sampleSize: number;
+  speed: TutorSpeed;
+  speechRate: number;
+  level: TutorLevel;
+  vocabLevel: 1 | 2 | 3;
+  /** 陪练主动开口前的等待（毫秒） */
+  waitMs: number;
+  /** 静默提交判定等待（毫秒，与既有按熟练度分级同尺：2000/1400/900） */
+  silenceMs: number;
+  cefr: 'A2' | 'B1' | 'B2';
+}
+
+export const ADAPTIVE_WINDOW = 20;
+export const ADAPTIVE_MIN_SAMPLES = 5;
+
+const TIER_TO_PARAMS: Record<AccuracyTier, Omit<AdaptiveTutorParams, 'tier' | 'accuracy' | 'sampleSize'>> = {
+  support: { speed: 'slow', speechRate: SPEED_RATES.slow, level: 'beginner', vocabLevel: 1, waitMs: 6000, silenceMs: 2000, cefr: 'A2' },
+  steady: { speed: 'normal', speechRate: SPEED_RATES.normal, level: 'intermediate', vocabLevel: 2, waitMs: 4000, silenceMs: 1400, cefr: 'B1' },
+  challenge: { speed: 'fast', speechRate: SPEED_RATES.fast, level: 'advanced', vocabLevel: 3, waitMs: 2500, silenceMs: 900, cefr: 'B2' },
+};
+
+/** 纯函数：由最近结果算正确率（样本不足返回 null）。 */
+export function recentAccuracy(
+  results: boolean[],
+  window: number = ADAPTIVE_WINDOW,
+  minSamples: number = ADAPTIVE_MIN_SAMPLES
+): { accuracy: number | null; sampleSize: number } {
+  const arr = Array.isArray(results) ? results.filter((r) => typeof r === 'boolean') : [];
+  const recent = arr.slice(-Math.max(1, window));
+  if (recent.length < Math.max(1, minSamples)) return { accuracy: null, sampleSize: recent.length };
+  return { accuracy: recent.filter(Boolean).length / recent.length, sampleSize: recent.length };
+}
+
+export function tierForAccuracy(accuracy: number | null): AccuracyTier {
+  if (accuracy === null || !Number.isFinite(accuracy)) return 'steady';
+  if (accuracy < 0.6) return 'support';
+  if (accuracy > 0.85) return 'challenge';
+  return 'steady';
+}
+
+/** 纯函数：由结果序列算自适应参数（手动锁定由调用方判断，本函数只算档位）。 */
+export function adaptiveParamsFromResults(results: boolean[]): AdaptiveTutorParams {
+  const { accuracy, sampleSize } = recentAccuracy(results);
+  const tier = tierForAccuracy(accuracy);
+  return { tier, accuracy, sampleSize, ...TIER_TO_PARAMS[tier] };
+}
+
+export function loadTutorResults(lang?: string): boolean[] {
+  const code = String(lang || 'ar').toLowerCase().slice(0, 2);
+  try {
+    const raw = readLocal(resultsKey(code));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((r) => typeof r === 'boolean').slice(-ADAPTIVE_WINDOW) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 记录一题对错（陪练纠错 hasError=false 记为对），只留最近 20 条。 */
+export function recordTutorResult(lang: string | undefined, correct: boolean): boolean[] {
+  const code = String(lang || 'ar').toLowerCase().slice(0, 2);
+  const next = [...loadTutorResults(code), Boolean(correct)].slice(-ADAPTIVE_WINDOW);
+  writeLocal(resultsKey(code), JSON.stringify(next));
+  return next;
+}
+
+export function isTutorLevelManual(): boolean {
+  return readLocal(LEVEL_MANUAL_KEY) === '1';
+}
+
+export function isTutorSpeedManual(): boolean {
+  return readLocal(SPEED_MANUAL_KEY) === '1';
+}
+
+/** 当前语言的自适应参数（读本地结果环形缓冲）。 */
+export function getAdaptiveTutorParams(lang?: string): AdaptiveTutorParams {
+  return adaptiveParamsFromResults(loadTutorResults(lang));
 }
