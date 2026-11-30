@@ -56,6 +56,55 @@ function setOcrCache(key: string, text: string): void {
   ocrPageCache.set(key, text);
 }
 
+// Persistent per-page OCR cache (Library 2.0): keyed by source-file SHA-256 +
+// page number, stored under server_data/ocr-cache/<fileHash>/<page>.json so an
+// interrupted conversion resumes from the last finished page instead of
+// re-OCRing the whole book after a restart. Writes are atomic (tmp+rename).
+// Only the most recent 50 books are kept (oldest directory pruned on write).
+const OCR_DISK_CACHE_DIR = path.resolve(
+  process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'),
+  'ocr-cache'
+);
+const OCR_DISK_CACHE_MAX_BOOKS = 50;
+function sanitizeCacheSegment(value: unknown): string {
+  return String(value || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+}
+function getOcrDiskCache(fileHash: unknown, pageNumber: unknown): string | null {
+  const fh = sanitizeCacheSegment(fileHash);
+  const pn = Number(pageNumber) || 0;
+  if (!fh || pn < 1) return null;
+  try {
+    const raw = fs.readFileSync(path.join(OCR_DISK_CACHE_DIR, fh, `${pn}.json`), 'utf-8');
+    const parsed = JSON.parse(raw);
+    return typeof parsed?.text === 'string' && parsed.text.trim() ? parsed.text : null;
+  } catch {
+    return null;
+  }
+}
+function setOcrDiskCache(fileHash: unknown, pageNumber: unknown, text: string, model?: string): void {
+  const fh = sanitizeCacheSegment(fileHash);
+  const pn = Number(pageNumber) || 0;
+  if (!fh || pn < 1 || !text.trim()) return;
+  try {
+    const dir = path.join(OCR_DISK_CACHE_DIR, fh);
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, `${pn}.json`);
+    const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmp, JSON.stringify({ text, model: model || '', ts: Date.now() }), 'utf-8');
+    fs.renameSync(tmp, target);
+    // Prune oldest book directories beyond the cap.
+    const entries = fs.readdirSync(OCR_DISK_CACHE_DIR, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => ({ name: e.name, mtime: fs.statSync(path.join(OCR_DISK_CACHE_DIR, e.name)).mtimeMs }))
+      .sort((a, b) => b.mtime - a.mtime);
+    for (const extra of entries.slice(OCR_DISK_CACHE_MAX_BOOKS)) {
+      fs.rmSync(path.join(OCR_DISK_CACHE_DIR, extra.name), { recursive: true, force: true });
+    }
+  } catch {
+    // Disk cache is an optimization; never fail OCR because of it.
+  }
+}
+
 export interface SavedReadingSessionSummary {
   id: string;
   userId: string;
@@ -2834,9 +2883,14 @@ export function registerNoorIslamicLibraryRoutes(
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { pageImageBase64, pageNumber, bookTitle, language } = req.body || {};
+    const { pageImageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
     if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
       return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
+    }
+    // Persistent per-page cache first (fileHash + pageNumber), then memory cache.
+    const diskCached = getOcrDiskCache(fileHash, pageNumber);
+    if (diskCached) {
+      return res.json({ success: true, text: diskCached, cached: true });
     }
     const cacheKey = crypto
       .createHash('sha1')
@@ -2848,32 +2902,49 @@ export function registerNoorIslamicLibraryRoutes(
     }
 
     const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
-    try {
-      const result = await runUnifiedAiTurn({
-        prompt,
-        systemInstruction: OCR_SYSTEM_PROMPT,
-        imageBase64: pageImageBase64,
-        maxTokens: 1500,
-        temperature: 0,
-        speed: 'fast',
-        mode: 'library-ocr',
-        subjectKey: `ip:${req.ip || 'unknown'}`,
-      });
-      if (!result.success || !result.content.trim()) {
-        throw new Error(result.errorMessage || 'OCR 识别暂时不可用。');
+    // Fast-fail (Library 2.0): one attempt capped at 12s + one retry, then
+    // report retryable so the client marks the page pending instead of
+    // burning a long model chain per page.
+    let lastError: any = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12_000);
+      try {
+        const result = await runUnifiedAiTurn({
+          prompt,
+          systemInstruction: OCR_SYSTEM_PROMPT,
+          imageBase64: pageImageBase64,
+          maxTokens: 1500,
+          temperature: 0,
+          speed: 'fast',
+          mode: 'library-ocr',
+          subjectKey: `ip:${req.ip || 'unknown'}`,
+          signal: controller.signal,
+        });
+        if (!result.success || !result.content.trim()) {
+          throw new Error(result.errorMessage || 'OCR 识别暂时不可用。');
+        }
+        const clean = result.content.trim();
+        setOcrCache(cacheKey, clean);
+        setOcrDiskCache(fileHash, pageNumber, clean);
+        return res.json({ success: true, text: clean });
+      } catch (err: any) {
+        lastError = err;
+      } finally {
+        clearTimeout(timer);
       }
-      const clean = result.content.trim();
-      setOcrCache(cacheKey, clean);
-      return res.json({ success: true, text: clean });
-    } catch (err: any) {
-      return res.status(503).json({ success: false, error: err?.message || 'OCR 识别暂时不可用。' });
     }
+    return res.status(503).json({
+      success: false,
+      retryable: true,
+      error: lastError?.message || 'OCR 识别暂时不可用。',
+    });
   });
 
   // 8b. Streaming Ultra-Fast Vision OCR (SSE) — renders first paragraph in < 1s while streaming the rest
   app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { pageImageBase64, pageNumber, bookTitle, language } = req.body || {};
+    const { pageImageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
     if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
       return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
     }
@@ -2894,6 +2965,12 @@ export function registerNoorIslamicLibraryRoutes(
       }
     };
 
+    const diskCachedStream = getOcrDiskCache(fileHash, pageNumber);
+    if (diskCachedStream) {
+      sendEvent({ done: true, cached: true, text: diskCachedStream });
+      res.end();
+      return;
+    }
     const cachedText = getOcrCache(cacheKey);
     if (cachedText) {
       sendEvent({ done: true, cached: true, text: cachedText });
@@ -2926,6 +3003,7 @@ export function registerNoorIslamicLibraryRoutes(
       if (result.success && result.content.trim()) {
         const clean = result.content.trim();
         setOcrCache(cacheKey, clean);
+        setOcrDiskCache(fileHash, pageNumber, clean);
         sendEvent({ done: true, text: clean });
       } else {
         sendEvent({ error: result.errorMessage || 'OCR 识别暂时不可用。' });

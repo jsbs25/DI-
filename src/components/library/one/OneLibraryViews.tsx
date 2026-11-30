@@ -31,12 +31,16 @@ export const ReadNowSection: React.FC<{
   continueItems: ContinueItem[];
   recentBooks: Book[];
   libraryBooks: Book[];
+  /** Library 2.0 home sections (all derived from real user data). */
+  favoriteBooks?: Book[];
+  historyBooks?: Book[];
+  recommendedBooks?: Book[];
   onOpenBook: (book: Book) => void;
   onOpenDetail: (book: Book) => void;
   onImport: () => void;
   onSeeAllLibrary: () => void;
   isZh: boolean;
-}> = ({ continueItems, recentBooks, libraryBooks, onOpenBook, onOpenDetail, onImport, onSeeAllLibrary, isZh }) => {
+}> = ({ continueItems, recentBooks, libraryBooks, favoriteBooks = [], historyBooks = [], recommendedBooks = [], onOpenBook, onOpenDetail, onImport, onSeeAllLibrary, isZh }) => {
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-4 pt-2 sm:px-6 xl:max-w-6xl">
       {/* Continue Reading */}
@@ -79,6 +83,60 @@ export const ReadNowSection: React.FC<{
           <h2 className={`${sectionTitleCls} mb-4`}>{isZh ? '最近导入' : 'Recently Imported'}</h2>
           <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 md:grid-cols-6">
             {recentBooks.slice(0, 6).map((book) => (
+              <BookCard
+                key={book.id}
+                book={book}
+                onClick={() => onOpenDetail(book)}
+                onQuickRead={() => onOpenBook(book)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* My Favorites (Library 2.0) */}
+      {favoriteBooks.length > 0 && (
+        <section className="mb-10">
+          <h2 className={`${sectionTitleCls} mb-4`}>{isZh ? '我的收藏' : 'My Favorites'}</h2>
+          <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 md:grid-cols-6">
+            {favoriteBooks.slice(0, 6).map((book) => (
+              <BookCard
+                key={book.id}
+                book={book}
+                onClick={() => onOpenDetail(book)}
+                onQuickRead={() => onOpenBook(book)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Reading History (Library 2.0) */}
+      {historyBooks.length > 0 && (
+        <section className="mb-10">
+          <h2 className={`${sectionTitleCls} mb-4`}>{isZh ? '阅读历史' : 'Reading History'}</h2>
+          <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 md:grid-cols-6">
+            {historyBooks.slice(0, 6).map((book) => (
+              <BookCard
+                key={book.id}
+                book={book}
+                onClick={() => onOpenDetail(book)}
+                onQuickRead={() => onOpenBook(book)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Recommended for You (Library 2.0 — scored from the reader's own shelf) */}
+      {recommendedBooks.length > 0 && (
+        <section className="mb-10">
+          <h2 className={`${sectionTitleCls} mb-1`}>{isZh ? '为你推荐' : 'Recommended for You'}</h2>
+          <p className={`mb-4 text-[12.5px] ${mutedCls}`}>
+            {isZh ? '按你书架的分类与语言，从馆藏中挑选。' : 'Picked from the catalogue by your shelf’s categories and languages.'}
+          </p>
+          <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 md:grid-cols-6">
+            {recommendedBooks.slice(0, 6).map((book) => (
               <BookCard
                 key={book.id}
                 book={book}

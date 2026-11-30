@@ -96,10 +96,12 @@ export interface OneBookReaderProps {
 
 type ReaderThemeId = 'paper' | 'sepia' | 'dark';
 type ReaderMode = 'paged' | 'scroll';
+type ReaderFontId = 'serif' | 'sans' | 'kai';
 
 interface ReaderPrefs {
   theme: ReaderThemeId;
   mode: ReaderMode;
+  font: ReaderFontId;
   fontSize: number;
   lineHeight: number;
   margin: number;
@@ -110,10 +112,19 @@ const PREFS_KEY = 'one_book_reader_prefs_v1';
 const DEFAULT_PREFS: ReaderPrefs = {
   theme: 'paper',
   mode: 'paged',
+  font: 'serif',
   fontSize: 19,
   lineHeight: 1.85,
   margin: 28,
   readAloudRate: 1,
+};
+
+/** Font stacks per preference (Library 2.0). Arabic/RTL always keeps the
+ *  Amiri stack regardless of this preference. */
+const FONT_STACKS: Record<ReaderFontId, string> = {
+  serif: '"Noto Serif SC", "Songti SC", "STSong", Georgia, serif',
+  sans: '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
+  kai: '"Kaiti SC", "STKaiti", "KaiTi", "Noto Serif SC", serif',
 };
 
 const THEMES: Record<ReaderThemeId, { bg: string; pageBg: string; ink: string; muted: string; border: string; accent: string; isDark: boolean }> = {
@@ -130,6 +141,7 @@ function loadPrefs(): ReaderPrefs {
     return {
       theme: p.theme in THEMES ? p.theme : DEFAULT_PREFS.theme,
       mode: p.mode === 'scroll' ? 'scroll' : 'paged',
+      font: p.font === 'sans' || p.font === 'kai' ? p.font : 'serif',
       fontSize: typeof p.fontSize === 'number' ? Math.min(28, Math.max(15, p.fontSize)) : DEFAULT_PREFS.fontSize,
       lineHeight: typeof p.lineHeight === 'number' ? Math.min(2.4, Math.max(1.5, p.lineHeight)) : DEFAULT_PREFS.lineHeight,
       margin: typeof p.margin === 'number' ? Math.min(56, Math.max(16, p.margin)) : DEFAULT_PREFS.margin,
@@ -385,6 +397,18 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   const clampedPageIndex = Math.max(0, Math.min(pageIndex, Math.max(0, pages.length - 1)));
   const currentPage = pages[clampedPageIndex];
+
+  // Page-turn direction for the paper-feel slide animation.
+  const prevTurnRef = useRef<{ chapter: number; page: number }>({ chapter: chapterIndex, page: clampedPageIndex });
+  const turnDirection = (() => {
+    const prev = prevTurnRef.current;
+    if (chapterIndex !== prev.chapter) return chapterIndex > prev.chapter ? 'next' : 'prev';
+    if (clampedPageIndex !== prev.page) return clampedPageIndex > prev.page ? 'next' : 'prev';
+    return 'next';
+  })();
+  useEffect(() => {
+    prevTurnRef.current = { chapter: chapterIndex, page: clampedPageIndex };
+  }, [chapterIndex, clampedPageIndex]);
 
   // Anchor page when chapter loads / typography changes: keep first segment stable.
   const anchorSegRef = useRef<number>(initialSegmentIndex || 0);
@@ -884,7 +908,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // ---- Rendering helpers ------------------------------------------------------
   const fontFamily = rtl
     ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", serif'
-    : '"Noto Serif SC", "Songti SC", "STSong", Georgia, serif';
+    : FONT_STACKS[prefs.font];
 
   const textStyle: React.CSSProperties = {
     fontFamily,
@@ -1080,6 +1104,15 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       role="dialog"
       aria-label={isZh ? '阅读器' : 'Reader'}
     >
+      <style>{`
+        @keyframes one-page-in-next { from { opacity: 0.25; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes one-page-in-prev { from { opacity: 0.25; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
+        .one-page-turn-next { animation: one-page-in-next 180ms ease-out; }
+        .one-page-turn-prev { animation: one-page-in-prev 180ms ease-out; }
+        @media (prefers-reduced-motion: reduce) {
+          .one-page-turn-next, .one-page-turn-prev { animation: none; }
+        }
+      `}</style>
       {/* Top chrome */}
       <div
         className={`flex items-center gap-2 px-3 py-2.5 transition-opacity duration-200 ${chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
@@ -1159,6 +1192,24 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               </button>
             ))}
           </div>
+          <div className="mb-3 flex gap-2">
+            {(['serif', 'sans', 'kai'] as ReaderFontId[]).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setPrefs((p) => ({ ...p, font: f }))}
+                className="flex-1 rounded-lg border px-2 py-2 text-[12px] cursor-pointer"
+                style={{
+                  borderColor: prefs.font === f ? theme.accent : theme.border,
+                  borderWidth: prefs.font === f ? 2 : 1,
+                  color: theme.ink,
+                  fontFamily: FONT_STACKS[f],
+                }}
+              >
+                {f === 'serif' ? (isZh ? '衬线' : 'Serif') : f === 'sans' ? (isZh ? '无衬线' : 'Sans') : isZh ? '楷体' : 'Kai'}
+              </button>
+            ))}
+          </div>
           {[
             { label: isZh ? '字号' : 'Font size', value: prefs.fontSize, min: 15, max: 28, step: 1, set: (v: number) => setPrefs((p) => ({ ...p, fontSize: v })) },
             { label: isZh ? '行距' : 'Line height', value: prefs.lineHeight, min: 1.5, max: 2.4, step: 0.05, set: (v: number) => setPrefs((p) => ({ ...p, lineHeight: v })) },
@@ -1202,7 +1253,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               onMouseUp={captureSelection}
               onTouchEnd={captureSelection}
             >
-              {renderPagedPage()}
+              <div
+                key={`${chapterIndex}-${clampedPageIndex}`}
+                className={turnDirection === 'next' ? 'one-page-turn-next' : 'one-page-turn-prev'}
+              >
+                {renderPagedPage()}
+              </div>
             </div>
           ) : (
             <div className="h-full" style={textStyle} onMouseUp={captureSelection} onTouchEnd={captureSelection} onClick={() => setChromeVisible((v) => !v)}>
@@ -1219,6 +1275,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 ? 'linear-gradient(to right, rgba(0,0,0,0.35), transparent)'
                 : 'linear-gradient(to right, rgba(60,50,35,0.07), transparent)',
               transform: rtl ? 'scaleX(-1)' : undefined,
+            }}
+          />
+          {/* Soft top light for paper feel (Library 2.0) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-10"
+            style={{
+              background: theme.isDark
+                ? 'linear-gradient(to bottom, rgba(255,255,255,0.03), transparent)'
+                : 'linear-gradient(to bottom, rgba(255,255,255,0.35), transparent)',
             }}
           />
         </div>

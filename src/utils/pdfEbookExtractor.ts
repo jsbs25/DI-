@@ -618,6 +618,17 @@ export interface WholePdfConversionResult {
  *  - Detects scanned / garbled-number / broken-Arabic pages automatically (NEVER leaking raw numbers)
  *  - Computes exact full-book coverageRatio so partial/scanned 100+ page PDFs are NEVER truncated to 2 chapters
  */
+/** SHA-256 of raw file bytes (hex). Used as the server-side per-page OCR cache key. */
+export async function computeFileHash(data: ArrayBuffer | Uint8Array): Promise<string> {
+  try {
+    const buf = data instanceof Uint8Array ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data;
+    const digest = await crypto.subtle.digest('SHA-256', buf as ArrayBuffer);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return '';
+  }
+}
+
 export async function convertPdfDocumentToEbook(
   pdf: PDFDocumentProxy,
   bookTitle: string,
@@ -626,6 +637,8 @@ export async function convertPdfDocumentToEbook(
     onProgress?: (p: WholePdfConversionProgress) => void;
     onBatchReady?: (chapters: ConvertedPdfChapter[], donePages: number, totalPages: number) => void;
     signal?: AbortSignal;
+    /** SHA-256 of the source file bytes; enables the server persistent per-page OCR cache. */
+    fileHash?: string;
   }
 ): Promise<WholePdfConversionResult> {
   const totalPages = pdf.numPages;
@@ -723,82 +736,93 @@ export async function convertPdfDocumentToEbook(
             ? 'zh'
             : 'auto';
 
-    let consecutiveFailures = 0;
+    // Sliding-window pool (Library 2.0): keep OCR_CONCURRENCY pages in flight;
+    // a finished page immediately frees its slot instead of waiting for the
+    // slowest page of a fixed chunk. Results land in pageTexts by page number.
     const OCR_CONCURRENCY = 6;
-    for (let i = 0; i < pagesToOcrNow.length; i += OCR_CONCURRENCY) {
-      if (options?.signal?.aborted) break;
-      const chunk = pagesToOcrNow.slice(i, i + OCR_CONCURRENCY);
-      onProgress?.({
-        stage: 'ocr',
-        currentPage: Math.min(pagesToOcrNow.length, i + chunk.length),
-        totalPages: pagesToOcrNow.length,
-        cleanPages,
-        ocrPages,
-        message: `正在极速并行 AI 识字精排（第 ${chunk[0]}–${chunk[chunk.length - 1]} 页 · ${Math.min(pagesToOcrNow.length, i + chunk.length)}/${pagesToOcrNow.length}）…`,
-      });
+    let consecutiveFailures = 0;
+    let poolAborted = false;
+    const fileHash = options?.fileHash || '';
 
-      const batchOutcome = await Promise.all(
-        chunk.map(async (pNum) => {
-          try {
-            const jpeg = await renderPdfPageToJpegDataUrl(pdf, pNum, 0.96, { maxEdge: 840, quality: 0.6 });
-            const res = await fetch('/api/library/ai/ocr-page', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                pageImageBase64: jpeg,
-                pageNumber: pNum,
-                bookTitle,
-                language: languageHint,
-              }),
-              signal: options?.signal,
-            });
-            const data = await res.json();
-            if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim().length > 12) {
-              const blocks = parseOcrMarkdownToBlocks(data.text, pNum);
-              const cleanBody = blocks.map((b) => b.text).filter(Boolean).join('\n\n').trim();
-              if (cleanBody && !detectGarbledOrNumericPdfText(cleanBody) && !isLikelyOcrRefusal(cleanBody)) {
-                return { pNum, ok: true as const, cleanBody };
-              }
-            }
-          } catch {
-            // handled below
+    const ocrOnePage = async (pNum: number): Promise<{ ok: boolean; cleanBody: string; rateLimited: boolean }> => {
+      try {
+        const jpeg = await renderPdfPageToJpegDataUrl(pdf, pNum, 0.96, { maxEdge: 840, quality: 0.6 });
+        const res = await fetch('/api/library/ai/ocr-page', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pageImageBase64: jpeg,
+            pageNumber: pNum,
+            bookTitle,
+            language: languageHint,
+            ...(fileHash ? { fileHash } : {}),
+          }),
+          signal: options?.signal,
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim().length > 12) {
+          const blocks = parseOcrMarkdownToBlocks(data.text, pNum);
+          const cleanBody = blocks.map((b) => b.text).filter(Boolean).join('\n\n').trim();
+          if (cleanBody && !detectGarbledOrNumericPdfText(cleanBody) && !isLikelyOcrRefusal(cleanBody)) {
+            return { ok: true, cleanBody, rateLimited: false };
           }
-          return { pNum, ok: false as const, cleanBody: '' };
-        })
-      );
+        }
+        // 429 / retryable fast-fail: page stays pending but must not count
+        // toward the consecutive-failure abort (quota ≠ broken pipeline).
+        const rateLimited = res.status === 429 || data?.retryable === true || typeof data?.retryAfterMs === 'number';
+        return { ok: false, cleanBody: '', rateLimited };
+      } catch {
+        return { ok: false, cleanBody: '', rateLimited: false };
+      }
+    };
 
-      let chunkHadSuccess = false;
-      for (const item of batchOutcome) {
+    let cursor = 0;
+    const inFlight = new Set<Promise<void>>();
+    const launch = (): void => {
+      if (poolAborted || options?.signal?.aborted || cursor >= pagesToOcrNow.length) return;
+      const pNum = pagesToOcrNow[cursor++];
+      const holder: { task?: Promise<void> } = {};
+      holder.task = (async () => {
+        const item = await ocrOnePage(pNum);
+        if (holder.task) inFlight.delete(holder.task);
         if (item.ok) {
-          pageTexts.set(item.pNum, item.cleanBody);
+          pageTexts.set(pNum, item.cleanBody);
           ocrPages += 1;
-          chunkHadSuccess = true;
+          consecutiveFailures = 0;
           arCharTotal += (item.cleanBody.match(/[\u0600-\u06FF]/g) || []).length;
           zhCharTotal += (item.cleanBody.match(/[\u4E00-\u9FFF]/g) || []).length;
           enCharTotal += (item.cleanBody.match(/[A-Za-z]/g) || []).length;
+          // Incremental delivery: every finished page can reach the reader
+          // immediately (callers throttle persistence/opening).
+          if (options?.onBatchReady) {
+            const partialChapters = assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle);
+            options.onBatchReady(partialChapters, cleanPages + ocrPages, totalPages);
+          }
         } else {
-          remainingOcrPages.push(item.pNum);
+          remainingOcrPages.push(pNum);
+          if (!item.rateLimited) {
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= 4) {
+              poolAborted = true;
+              for (let k = cursor; k < pagesToOcrNow.length; k++) remainingOcrPages.push(pagesToOcrNow[k]);
+              cursor = pagesToOcrNow.length;
+            }
+          }
         }
-      }
-
-      if (chunkHadSuccess) {
-        consecutiveFailures = 0;
-      } else {
-        consecutiveFailures += 1;
-      }
-
-      if (consecutiveFailures >= 2) {
-        for (let k = i + OCR_CONCURRENCY; k < pagesToOcrNow.length; k++) {
-          remainingOcrPages.push(pagesToOcrNow[k]);
-        }
-        break;
-      }
-
-      if (ocrPages > 0 && options?.onBatchReady) {
-        const partialChapters = assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle);
-        options.onBatchReady(partialChapters, cleanPages + ocrPages, totalPages);
-      }
-    }
+        onProgress?.({
+          stage: 'ocr',
+          currentPage: cleanPages + ocrPages,
+          totalPages,
+          cleanPages,
+          ocrPages,
+          message: `正在 AI 识字精排（${cleanPages + ocrPages}/${totalPages}）…`,
+        });
+        launch();
+      })();
+      inFlight.add(holder.task);
+    };
+    for (let n = 0; n < Math.min(OCR_CONCURRENCY, pagesToOcrNow.length); n++) launch();
+    while (inFlight.size > 0) await Promise.race(inFlight);
   } else if (scannedOrGarbledPages.length > 0) {
     for (let k = 0; k < scannedOrGarbledPages.length; k++) {
       remainingOcrPages.push(scannedOrGarbledPages[k]);
@@ -960,7 +984,9 @@ export async function convertPdfUrlToEbook(
   options?: {
     maxAutoOcrPages?: number;
     onProgress?: (p: WholePdfConversionProgress) => void;
+    onBatchReady?: (chapters: ConvertedPdfChapter[], donePages: number, totalPages: number) => void;
     signal?: AbortSignal;
+    fileHash?: string;
   }
 ): Promise<WholePdfConversionResult> {
   if (!GlobalWorkerOptions.workerSrc) {

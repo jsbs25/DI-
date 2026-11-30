@@ -48,6 +48,7 @@ import {
   Quote,
   BookCopy,
   RefreshCw,
+  NotebookPen,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Book, Chapter, BookAnnotation, BookChapterOutline, BookSegmentItem, BookShelfItem, BookshelfStatus, Language } from '../../types/index.ts';
@@ -89,7 +90,7 @@ import {
   queuePendingProgressSync,
   type BookProgressRecord,
 } from '../../utils/readerPreferences.ts';
-import { convertPdfDocumentToEbook, convertPdfUrlToEbook, renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
+import { computeFileHash, convertPdfDocumentToEbook, convertPdfUrlToEbook, renderPdfPageToJpegDataUrl, type WholePdfConversionProgress } from '../../utils/pdfEbookExtractor.ts';
 import { extractEpubArrayBufferToChapters, extractEpubUrlToChapters } from '../../utils/epubTextExtractor.ts';
 import { parseFileForInstantLibrary } from '../../utils/universalFileImporter.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../utils/bookTextCleaner.ts';
@@ -1348,9 +1349,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     if (pdfUrl) {
       setReaderNotice('正在把这本 PDF 转成电子书，请稍等…');
       try {
+        // Library 2.0: persist partial conversions as they land (throttled),
+        // so reopening the book shows converted-so-far text immediately.
+        let lastPartialSaveAt = 0;
+        let lastPartialSavePages = 0;
         const result = await convertPdfUrlToEbook(pdfUrl, book.title, {
           maxAutoOcrPages: 20,
           onProgress: (p) => { if (mountedRef.current) setReaderNotice(p.message); },
+          onBatchReady: (partialChapters, donePages) => {
+            if (book.id.startsWith('local_') || book.id.startsWith('daily_') || book.id.startsWith('intel_')) return;
+            if (!partialChapters.some((c) => c.content && c.content.trim().length > 40)) return;
+            const now = Date.now();
+            if (donePages - lastPartialSavePages < 3 && now - lastPartialSaveAt < 2000) return;
+            lastPartialSaveAt = now;
+            lastPartialSavePages = donePages;
+            void fetch(`/api/library/books/${encodeURIComponent(book.id)}/ebook-chapters`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...libraryAuthHeaders() },
+              body: JSON.stringify({ chapters: partialChapters }),
+            }).catch(() => { /* partial save is best-effort */ });
+          },
         });
         if (result.chapters.some((c) => c.content && c.content.trim().length > 40)) {
           let convertedBook: Book | null = null;
@@ -2058,8 +2076,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           const pdfDoc = await loadingTask.promise;
           try {
             importPageCount = pdfDoc.numPages || 0;
+            // Library 2.0 incremental delivery: hash the file for the server
+            // per-page OCR cache, and open the paper reader as soon as the
+            // first converted batch has real text (read while converting).
+            const importFileHash = await computeFileHash(buf);
+            let partialOpened = false;
+            let lastPartialPages = 0;
             const result = await convertPdfDocumentToEbook(pdfDoc, tempBook.title, {
               maxAutoOcrPages: 20,
+              fileHash: importFileHash || undefined,
               onProgress: (p) => {
                 if (!mountedRef.current) return;
                 setPdfImportState({
@@ -2071,12 +2096,44 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   coverPreview: importCover,
                 });
               },
+              onBatchReady: (partialChapters, donePages) => {
+                if (!mountedRef.current) return;
+                if (!partialChapters.some((c) => c.content && c.content.trim().length > 40)) return;
+                importChapters = partialChapters as Chapter[];
+                if (!partialOpened) {
+                  partialOpened = true;
+                  opened = true;
+                  openInPaperReader({
+                    ...tempBook,
+                    formatType: 'text',
+                    chapters: partialChapters as Chapter[],
+                  });
+                  lastPartialPages = donePages;
+                  return;
+                }
+                // Throttle in-place chapter refreshes (every ≥3 new pages).
+                if (donePages - lastPartialPages < 3) return;
+                lastPartialPages = donePages;
+                setReadingBook((cur) =>
+                  cur && cur.id === tempId ? { ...cur, chapters: partialChapters as Chapter[] } : cur
+                );
+              },
             });
             importCover = result.coverImage;
             importCleanPages = result.cleanPages + result.ocrPages;
             importLang = result.language;
             if (result.chapters.some((c) => c.content && c.content.trim().length > 40)) {
               importChapters = result.chapters;
+              if (partialOpened) {
+                // Already reading the partial conversion: refresh chapters in
+                // place without remounting the reader or losing position.
+                setReadingBook((cur) =>
+                  cur && cur.id === tempId
+                    ? { ...cur, language: result.language, coverImage: result.coverImage || cur.coverImage, chapters: result.chapters }
+                    : cur
+                );
+                opened = true;
+              } else {
               openInPaperReader({
                 ...tempBook,
                 formatType: 'text',
@@ -2085,6 +2142,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 chapters: result.chapters,
               });
               opened = true;
+              }
             }
           } finally {
             void loadingTask.destroy().catch(() => {});
@@ -2458,6 +2516,54 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
     return items.slice(0, 6);
   }, [shelf, recentHistory, books]);
+
+  // Library 2.0 home sections — all derived from the reader's real data.
+  const homeFavoriteBooks = useMemo(
+    () => shelf.filter((i) => i.status === 'favorite' && i.book).map((i) => i.book!),
+    [shelf]
+  );
+  const homeHistoryBooks = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Book[] = [];
+    for (const rec of recentHistory) {
+      const matched = books.find((b) => b.id === rec.bookKey || b.title === rec.title);
+      if (matched && !seen.has(matched.id)) {
+        seen.add(matched.id);
+        out.push(matched);
+      }
+    }
+    return out;
+  }, [recentHistory, books]);
+  const homeRecommendedBooks = useMemo(() => {
+    const shelfBooks = shelf.filter((i) => i.book).map((i) => i.book!);
+    if (shelfBooks.length === 0) return [];
+    const shelvedIds = new Set(shelfBooks.map((b) => b.id));
+    const catCount = new Map<string, number>();
+    const langCount = new Map<string, number>();
+    const subjectCount = new Map<string, number>();
+    for (const b of shelfBooks) {
+      if (b.category) catCount.set(b.category, (catCount.get(b.category) || 0) + 1);
+      if (b.language) langCount.set(b.language, (langCount.get(b.language) || 0) + 1);
+      for (const tok of (b.subjects || '').split(/[,，;；]/).map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+        subjectCount.set(tok, (subjectCount.get(tok) || 0) + 1);
+      }
+    }
+    return books
+      .filter((b) => !shelvedIds.has(b.id))
+      .map((b) => {
+        let score = 0;
+        if (b.category && catCount.has(b.category)) score += 3;
+        if (b.language && langCount.has(b.language)) score += 2;
+        for (const tok of (b.subjects || '').split(/[,，;；]/).map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+          if (subjectCount.has(tok)) score += 1;
+        }
+        return { b, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6)
+      .map((x) => x.b);
+  }, [shelf, books]);
 
   const shelfBooks = useMemo(() => {
     if (shelfTab === 'all') return shelf;
@@ -3474,6 +3580,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   continueItems={personalDeskItems}
                   recentBooks={books.filter((b) => /^book_(epub|pdf|txt|doc|md)/.test(b.id)).slice(0, 6)}
                   libraryBooks={shelf.filter((i) => Boolean(i.book)).map((i) => i.book!)}
+                  favoriteBooks={homeFavoriteBooks}
+                  historyBooks={homeHistoryBooks}
+                  recommendedBooks={homeRecommendedBooks}
                   onOpenBook={(b) => void openReader(b)}
                   onOpenDetail={(b) => {
                     setSelectedBook(b);
@@ -3553,6 +3662,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         <span className="inline-flex items-center gap-2.5">
                           <BookMarked className="h-4 w-4 text-[var(--color-one-text-muted)]" />
                           <span>温习多语种生词本</span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-[var(--color-one-text-dim)] transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setView('intel')}
+                        className="group flex w-full cursor-pointer items-center justify-between pt-3 text-left text-[13.5px] font-medium text-[var(--color-one-text)] transition hover:opacity-80"
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <NotebookPen className="h-4 w-4 text-[var(--color-one-text-muted)]" />
+                          <span>高亮、笔记与知识</span>
                         </span>
                         <ChevronRight className="h-4 w-4 text-[var(--color-one-text-dim)] transition-transform group-hover:translate-x-0.5" />
                       </button>
