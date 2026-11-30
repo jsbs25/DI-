@@ -36,6 +36,8 @@ import {
 interface NavbarProps {
   currentTab: string;
   immersive?: boolean;
+  // 桌面侧栏可见时，顶栏不再重复渲染品牌（侧栏已带 logo），避免左上角两套 logo 重叠
+  desktopSidebarVisible?: boolean;
   onSelectTab: (tab: string) => void;
   lang: Language;
   onSelectLang: (lang: Language) => void;
@@ -81,6 +83,7 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   immersive = false,
+  desktopSidebarVisible = false,
   onSelectTab,
   lang,
   onSelectLang,
@@ -257,7 +260,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   window.dispatchEvent(new Event('one-garden-reset-view'));
                 }}
                 title={lang === 'zh' ? 'ONE 独一 主页' : 'ONE Home'}
-                className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shrink-0 ${navItemHover}`}
+                className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''} ${navItemHover}`}
               >
                 <ParadiseBrandEmblem
                   surface="garden-night"

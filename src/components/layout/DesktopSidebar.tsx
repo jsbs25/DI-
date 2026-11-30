@@ -107,6 +107,7 @@ export const DesktopSidebar: React.FC<Props> = ({
         <button type="button" onClick={() => onSelectTab('globe')} className="flex items-center gap-2 cursor-pointer">
           <ParadiseBrandEmblem surface="garden-night" variant="medallion" size={24} />
           {!collapsed && <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--i2-text)]">ONE</span>}
+          {!collapsed && <span className="qh-sealmark" aria-hidden="true">独一</span>}
         </button>
         {!collapsed && (
           <button type="button" onClick={onToggleCollapsed} className="rounded-lg p-1.5 text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer" title={lang === 'en' ? 'Collapse' : '收起'}>
