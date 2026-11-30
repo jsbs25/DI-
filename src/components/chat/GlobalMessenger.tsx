@@ -376,7 +376,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   const [videoQuality, setVideoQuality] = useState<CallVideoQuality>(() => getPreferredVideoQuality());
   const [targetFps, setTargetFps] = useState<30 | 60>(() => getPreferredCallFps());
   const [clarityMode, setClarityMode] = useState<CallClarityMode>(() => getPreferredClarityMode());
-  const [videoFit, setVideoFit] = useState<'cover' | 'contain'>('cover');
+  // 人物正常比例定版（2026-12-01）：默认完整无裁切，人物不放大撑满、不变形；用户可手动切充满屏幕
+  const [videoFit, setVideoFit] = useState<'cover' | 'contain'>('contain');
   const [swapStageView, setSwapStageView] = useState(false);
   const [showHdMenu, setShowHdMenu] = useState(false);
   const [localMirror, setLocalMirror] = useState(true);
@@ -2595,7 +2596,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     }
   };
   const cycleVideoQuality = async () => {
-    const order: CallVideoQuality[] = ['hd1080', 'uhd2k', 'hd720', 'sd480'];
+    const order: CallVideoQuality[] = ['uhd4k', 'uhd2k', 'hd1080', 'hd720', 'sd480'];
     const current = mediaState.videoQuality || videoQuality;
     const next = order[(order.indexOf(current) + 1) % order.length];
     await selectVideoQuality(next);
@@ -4262,7 +4263,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         <CallTrackView
                           track={tilesToRender[0]?.screenTrack || tilesToRender[0]?.videoTrack}
                           kind="video"
-                          className="w-full h-full object-cover"
+                          className={`w-full h-full ${tilesToRender[0]?.screenTrack || videoFit === 'contain' ? 'object-contain bg-[var(--i2-gray-950)]' : 'object-cover'}`}
                         />
                       ) : (
                         <img src={primaryPeerAvatar} alt={displayTitle} className="w-12 h-12 rounded-full object-cover" />
@@ -4272,7 +4273,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         track={localP.screenTrack || localP.videoTrack}
                         kind="video"
                         muted
-                        className={`w-full h-full ${localP?.screenTrack ? 'object-contain bg-[var(--i2-gray-950)]' : 'object-cover'}`}
+                        className={`w-full h-full ${localP?.screenTrack || videoFit === 'contain' ? 'object-contain bg-[var(--i2-gray-950)]' : 'object-cover'}`}
                         mirror={!localP?.screenTrack && localMirror}
                       />
                     ) : (
@@ -4335,7 +4336,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       <span className="tabular-nums text-cyan-300">{curQualityMeta.width}×{curQualityMeta.height}</span>
                     </div>
                     <div className="grid grid-cols-4 gap-1.5">
-                      {(['uhd2k', 'hd1080', 'hd720', 'sd480'] as CallVideoQuality[]).map((q) => (
+                      {(['uhd4k', 'uhd2k', 'hd1080', 'hd720', 'sd480'] as CallVideoQuality[]).map((q) => (
                         <button
                           key={q}
                           type="button"

@@ -371,7 +371,7 @@ export const CallCenterPanel: React.FC<CallCenterPanelProps> = ({
             <span>{L('默认视频画质', 'Default Video', 'جودة الفيديو')}</span>
           </span>
           <div className="flex items-center gap-1 flex-wrap justify-end">
-            {(['sd480', 'hd720', 'hd1080', 'uhd2k'] as CallVideoQuality[]).map((q) => (
+            {(['sd480', 'hd720', 'hd1080', 'uhd2k', 'uhd4k'] as CallVideoQuality[]).map((q) => (
               <button
                 key={q}
                 type="button"
@@ -390,7 +390,7 @@ export const CallCenterPanel: React.FC<CallCenterPanelProps> = ({
 
         {camPreviewTesting && (
           <div className="relative rounded-xl overflow-hidden bg-[var(--i2-gray-950)] border border-[var(--i2-border-strong)] aspect-video">
-            <video ref={previewVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: 'scaleX(-1)' }} />
+            <video ref={previewVideoRef} autoPlay playsInline muted className="w-full h-full object-contain bg-black" style={{ transform: 'scaleX(-1)' }} />
             <div className="absolute inset-x-2 top-2 flex items-center justify-between gap-2">
               <span className="px-2 py-0.5 rounded bg-[rgba(20,17,12,0.65)] backdrop-blur-sm text-[10px] text-[var(--i2-success)] font-medium tabular-nums">
                 {camPreviewRes ? `高清预览 · ${camPreviewRes}` : '启动高清摄像头…'}

@@ -94,6 +94,7 @@ export interface CallCapabilitiesInfo {
     wsAudioRelayFallback: boolean;
     hdVideo1080p?: boolean;
     uhd2k?: boolean;
+    uhd4k?: boolean;
     screenShareHd?: boolean;
     deviceSelection?: boolean;
   };

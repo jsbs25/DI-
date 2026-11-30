@@ -22,7 +22,7 @@ function loadLiveKit(): Promise<LiveKitModule> {
 const LK_SOURCE = { Microphone: 'microphone', Camera: 'camera', ScreenShare: 'screen_share' } as const;
 
 export type CallMediaPhase = 'idle' | 'acquiring' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'failed' | 'blocked';
-export type CallVideoQuality = 'uhd2k' | 'hd1080' | 'hd720' | 'sd480';
+export type CallVideoQuality = 'uhd4k' | 'uhd2k' | 'hd1080' | 'hd720' | 'sd480';
 export type CallClarityMode = 'clarity' | 'balanced';
 
 export interface VideoQualityPresetConfig {
@@ -40,16 +40,32 @@ export interface VideoQualityPresetConfig {
 }
 
 export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetConfig> = {
+  // 4K 顶档（2026-12-01 用户定版：通话画质拉满、目标 4K）。
+  // 诚实边界：真 4K 受手机摄像头、浏览器采集上限、网络带宽、LiveKit 免费额度限制；
+  // 采集用 ideal 约束 + 阶梯回退，拿不到 4K 时自动降到设备能给的最高档，不虚报。
+  uhd4k: {
+    width: 3840,
+    height: 2160,
+    minWidth: 1920,
+    minHeight: 1080,
+    fps: 30,
+    maxBitrate: 10_000_000,
+    sdpMinKbps: 600,
+    sdpStartKbps: 3000,
+    sdpMaxKbps: 11000,
+    label: '4K 至臻超清',
+    shortLabel: '4K 2160p',
+  },
   uhd2k: {
     width: 2560,
     height: 1440,
     minWidth: 1280,
     minHeight: 720,
     fps: 30,
-    maxBitrate: 4_800_000,
+    maxBitrate: 6_000_000,
     sdpMinKbps: 450,
-    sdpStartKbps: 2000,
-    sdpMaxKbps: 5200,
+    sdpStartKbps: 2200,
+    sdpMaxKbps: 6500,
     label: '2K 至臻超清',
     shortLabel: '2K 1440p',
   },
@@ -59,10 +75,10 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
     minWidth: 640,
     minHeight: 360,
     fps: 30,
-    maxBitrate: 2_800_000,
+    maxBitrate: 3_500_000,
     sdpMinKbps: 250,
-    sdpStartKbps: 1200,
-    sdpMaxKbps: 3000,
+    sdpStartKbps: 1400,
+    sdpMaxKbps: 3800,
     label: '1080p 全高清',
     shortLabel: '1080p HD',
   },
@@ -94,7 +110,7 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
   },
 };
 
-const PREF_QUALITY_KEY = 'earth_one_call_video_quality_v2';
+const PREF_QUALITY_KEY = 'earth_one_call_video_quality_v3';
 const PREF_FPS_KEY = 'earth_one_call_fps';
 const PREF_CLARITY_KEY = 'earth_one_call_clarity_mode_v2';
 
@@ -103,7 +119,9 @@ export function getPreferredVideoQuality(): CallVideoQuality {
     const raw = localStorage.getItem(PREF_QUALITY_KEY) as CallVideoQuality | null;
     if (raw && raw in VIDEO_QUALITY_PRESETS) return raw;
   } catch {}
-  return 'hd720';
+  // 默认最高档（2026-12-01 定版：画质拉满）；设备/网络撑不住时由 ideal 约束、
+  // 采集阶梯回退与 simulcast 自适应降档保通话不断，恢复后自动升回。
+  return 'uhd4k';
 }
 
 export function setPreferredVideoQuality(q: CallVideoQuality): void {
@@ -333,7 +351,7 @@ function enhanceSdpForHdCalls(sdp: string | undefined, quality: CallVideoQuality
     }
     if (section === 'audio' && opusPt && line.startsWith(`a=fmtp:${opusPt} `)) {
       // Crystal-clear voice Opus with In-Band FEC packet-loss recovery & DTX bandwidth saving
-      if (!/maxaveragebitrate=/i.test(line)) line += ';maxaveragebitrate=48000';
+      if (!/maxaveragebitrate=/i.test(line)) line += ';maxaveragebitrate=64000';
       if (!/useinbandfec=/i.test(line)) line += ';useinbandfec=1';
       if (!/usedtx=/i.test(line)) line += ';usedtx=1';
       if (!/minptime=/i.test(line)) line += ';minptime=10';
@@ -710,6 +728,10 @@ async function acquireCameraTrackWithLadder(
     buildHdVideoConstraints(facingMode, quality, targetFps, deviceId, true),
     buildHdVideoConstraints(facingMode, quality, targetFps, deviceId, false),
   ];
+  if (quality === 'uhd4k') {
+    attempts.push(buildHdVideoConstraints(facingMode, 'uhd2k', targetFps, deviceId, false));
+    attempts.push(buildHdVideoConstraints(facingMode, 'hd1080', targetFps, deviceId, false));
+  }
   if (quality === 'uhd2k') {
     attempts.push(buildHdVideoConstraints(facingMode, 'hd1080', targetFps, deviceId, false));
   }
@@ -738,7 +760,8 @@ function trackToMedia(t: any): MediaStreamTrack | null {
 }
 
 function mapLiveKitPresetResolution(quality: CallVideoQuality) {
-  // 与 LiveKit VideoPresets 同值（h1440/h1080/h720），写字面量避免为读预设提前加载整库
+  // 与 LiveKit VideoPresets 同值（h2160/h1440/h1080/h720），写字面量避免为读预设提前加载整库
+  if (quality === 'uhd4k') return { width: 3840, height: 2160 };
   if (quality === 'uhd2k') return { width: 2560, height: 1440 };
   if (quality === 'hd1080') return { width: 1920, height: 1080 };
   if (quality === 'sd480') return { width: 854, height: 480, frameRate: 24 };
@@ -833,7 +856,15 @@ export class LiveKitCallSession implements ICallMediaSession {
     try { this.upsertParticipant(room.localParticipant, true); } catch {}
     try {
       const remotes: RemoteParticipant[] = Array.from(room.remoteParticipants?.values?.() || []);
-      for (const rp of remotes) this.upsertParticipant(rp, false);
+      for (const rp of remotes) {
+        this.upsertParticipant(rp, false);
+        // 接收端优先最高层：远端视频轨订阅质量拉到 HIGH（VideoQuality.HIGH=2），
+        // 网络撑不住时 adaptiveStream 仍会按元素尺寸/带宽自动降层保流畅。
+        try {
+          const vpubs: any[] = Array.from((rp as any).videoTrackPublications?.values?.() || []);
+          for (const pub of vpubs) pub?.setVideoQuality?.(2 as any);
+        } catch {}
+      }
     } catch {}
     for (const [id, v] of Object.entries(keep)) {
       if (this.state.participants[id]) {
@@ -1060,11 +1091,13 @@ export class LiveKitCallSession implements ICallMediaSession {
         // 分层编码按所选画质补齐高层：选 1080p/2K 时 SFU 能给好网络的接收端发满层，
         // 弱网接收端自动拿低层保流畅（此前顶层写死 720p，选高画质也发不出高层）
         videoSimulcastLayers:
-          this.videoQuality === 'uhd2k'
-            ? [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080, VideoPresets.h1440]
-            : this.videoQuality === 'hd1080'
-              ? [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080]
-              : [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720],
+          this.videoQuality === 'uhd4k'
+            ? [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080, VideoPresets.h1440, VideoPresets.h2160]
+            : this.videoQuality === 'uhd2k'
+              ? [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080, VideoPresets.h1440]
+              : this.videoQuality === 'hd1080'
+                ? [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080]
+                : [VideoPresets.h180, VideoPresets.h360, VideoPresets.h720],
         videoEncoding: {
           maxBitrate: preset.maxBitrate,
           maxFramerate: this.targetFps,
@@ -1075,7 +1108,8 @@ export class LiveKitCallSession implements ICallMediaSession {
         },
         dtx: true,
         red: true,
-        audioPreset: { maxBitrate: 48_000 },
+        // 语音最高质量档：Opus 64kbps 单声道（48kHz 采样，降噪/回声消除/自动增益保持开启）
+        audioPreset: { maxBitrate: 64_000 },
       },
     });
     this.room = room;
@@ -1175,17 +1209,26 @@ export class LiveKitCallSession implements ICallMediaSession {
       if (wantVideo) {
         try {
           let videoTrack: LocalTrack;
-          try {
-            videoTrack = await createLocalVideoTrack({
-              facingMode: 'user' as const,
-              resolution: mapLiveKitPresetResolution(this.videoQuality),
-            });
-          } catch {
-            videoTrack = await createLocalVideoTrack({
-              facingMode: 'user' as const,
-              resolution: VideoPresets.h720.resolution,
-            });
+          // 采集阶梯回退：先要所选最高档（默认 4K），设备/浏览器给不了就逐档往下，
+          // 拿到设备能给的最高分辨率为止；不因要 4K 失败就直接掉到 720p。
+          const captureLadder = [
+            mapLiveKitPresetResolution(this.videoQuality),
+            VideoPresets.h1440.resolution,
+            VideoPresets.h1080.resolution,
+            VideoPresets.h720.resolution,
+          ].filter((r, i, arr) => arr.findIndex((x) => x.width === r.width && x.height === r.height) === i);
+          let lastCaptureError: unknown = null;
+          videoTrack = undefined as unknown as LocalTrack;
+          for (const resolution of captureLadder) {
+            try {
+              videoTrack = await createLocalVideoTrack({ facingMode: 'user' as const, resolution });
+              lastCaptureError = null;
+              break;
+            } catch (e) {
+              lastCaptureError = e;
+            }
           }
+          if (!videoTrack) throw lastCaptureError || new Error('camera capture failed');
           applyVideoTrackDetailHint(videoTrack.mediaStreamTrack, 'motion');
           await room.localParticipant.publishTrack(videoTrack);
         } catch (e: any) {

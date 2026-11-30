@@ -416,6 +416,7 @@ export async function getCommunicationCapabilities(): Promise<CallCapabilitiesIn
       wsAudioRelayFallback: true,
       hdVideo1080p: true,
       uhd2k: true,
+      uhd4k: true,
       screenShareHd: true,
       deviceSelection: true,
     },
