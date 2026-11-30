@@ -1,7 +1,11 @@
-// 主页每日单词卡数据（Boss 2026-11-30 定版）：每天 20 个词轮播，默认阿拉伯语、可切英语，均带中文释义。
-// 词表为内置高频实用词（阿语、英语各 120 个），选词按日期种子确定性轮换：同一天不变，次日换新一组。
-// 站内已有词库：语言中心 ENGLISH_CORE_WORDS 只有 12 词、阿拉伯语词库在服务端且为用户收藏卡，
-// 不适合主页每日轮播，故此处内置；将来语言中心词库扩充后可再切换数据源。
+// 主页每日单词卡数据（Boss 2026-11-30 23:03 定版）：
+// - 每天 20 个单词按「系列主题」成组出，主题每天轮换（今天家具、明天旅行……），
+//   当天 20 词全属同一系列；词不要太简单（中级实用词）。
+// - 每个主题另配 5 个简单对话式句子，句子只用当天这一系列的词来组，帮记词。
+// - 阿拉伯语单词与句子全部标全符号（تشكيل），现代标准阿语、词距规范；
+//   英语模式句子对应英语，符号要求只针对阿语。中文翻译全保留。
+// 句子为内置精选（非运行时 AI 生成）：零调用、离线可用、符号可控；
+// 将来要 AI 扩句可在此结构上加服务端生成+缓存，接口不变。
 
 export type DailyWordLang = 'ar' | 'en';
 
@@ -10,287 +14,252 @@ export interface DailyWord {
   zh: string;
 }
 
-// 阿拉伯语 120 词（现代标准阿拉伯语，动词用过去时词典形，词距规范、无粘连）
-export const ARABIC_DAILY_WORDS: DailyWord[] = [
-  // 动词（60）
-  { word: 'كتب', zh: '写' },
-  { word: 'قرأ', zh: '读' },
-  { word: 'درس', zh: '学习；研究' },
-  { word: 'عمل', zh: '工作；做' },
-  { word: 'سافر', zh: '旅行' },
-  { word: 'جلس', zh: '坐' },
-  { word: 'وقف', zh: '站立' },
-  { word: 'مشى', zh: '走' },
-  { word: 'ركض', zh: '跑' },
-  { word: 'نام', zh: '睡觉' },
-  { word: 'استيقظ', zh: '醒来' },
-  { word: 'أكل', zh: '吃' },
-  { word: 'شرب', zh: '喝' },
-  { word: 'طبخ', zh: '做饭' },
-  { word: 'اشترى', zh: '买' },
-  { word: 'باع', zh: '卖' },
-  { word: 'دفع', zh: '付（钱）；推' },
-  { word: 'فتح', zh: '打开' },
-  { word: 'أغلق', zh: '关上' },
-  { word: 'دخل', zh: '进入' },
-  { word: 'خرج', zh: '出去' },
-  { word: 'وصل', zh: '到达' },
-  { word: 'غادر', zh: '离开' },
-  { word: 'رجع', zh: '返回' },
-  { word: 'ساعد', zh: '帮助' },
-  { word: 'سأل', zh: '问' },
-  { word: 'أجاب', zh: '回答' },
-  { word: 'سمع', zh: '听见' },
-  { word: 'رأى', zh: '看见' },
-  { word: 'نظر', zh: '看；注视' },
-  { word: 'تحدث', zh: '交谈' },
-  { word: 'ضحك', zh: '笑' },
-  { word: 'بكى', zh: '哭' },
-  { word: 'فكّر', zh: '思考' },
-  { word: 'عرف', zh: '知道；认识' },
-  { word: 'فهم', zh: '理解' },
-  { word: 'تذكّر', zh: '记得' },
-  { word: 'نسي', zh: '忘记' },
-  { word: 'حاول', zh: '尝试' },
-  { word: 'نجح', zh: '成功' },
-  { word: 'فشل', zh: '失败' },
-  { word: 'بدأ', zh: '开始' },
-  { word: 'انتهى', zh: '结束' },
-  { word: 'انتظر', zh: '等待' },
-  { word: 'بحث', zh: '寻找；研究' },
-  { word: 'وجد', zh: '找到' },
-  { word: 'خسر', zh: '失去；输' },
-  { word: 'ربح', zh: '赢；赚' },
-  { word: 'بنى', zh: '建造' },
-  { word: 'زرع', zh: '种植' },
-  { word: 'صنع', zh: '制造' },
-  { word: 'رسم', zh: '画' },
-  { word: 'غنّى', zh: '唱歌' },
-  { word: 'لعب', zh: '玩' },
-  { word: 'سبح', zh: '游泳' },
-  { word: 'طار', zh: '飞' },
-  { word: 'قاد', zh: '驾驶；领导' },
-  { word: 'حمل', zh: '拿；搬' },
-  { word: 'أرسل', zh: '发送' },
-  { word: 'استقبل', zh: '迎接；收到' },
-  // 名词（40）
-  { word: 'كتاب', zh: '书' },
-  { word: 'مدرسة', zh: '学校' },
-  { word: 'جامعة', zh: '大学' },
-  { word: 'مكتبة', zh: '图书馆' },
-  { word: 'معلم', zh: '老师' },
-  { word: 'طالب', zh: '学生' },
-  { word: 'صديق', zh: '朋友' },
-  { word: 'عائلة', zh: '家庭' },
-  { word: 'مدينة', zh: '城市' },
-  { word: 'قرية', zh: '村庄' },
-  { word: 'سوق', zh: '市场' },
-  { word: 'مطعم', zh: '餐馆' },
-  { word: 'مستشفى', zh: '医院' },
-  { word: 'طبيب', zh: '医生' },
-  { word: 'مهندس', zh: '工程师' },
-  { word: 'مزارع', zh: '农民' },
-  { word: 'تاجر', zh: '商人' },
-  { word: 'عامل', zh: '工人' },
-  { word: 'وقت', zh: '时间' },
-  { word: 'يوم', zh: '天；日子' },
-  { word: 'أسبوع', zh: '周' },
-  { word: 'شهر', zh: '月' },
-  { word: 'سنة', zh: '年' },
-  { word: 'صباح', zh: '早晨' },
-  { word: 'مساء', zh: '傍晚' },
-  { word: 'ليل', zh: '夜晚' },
-  { word: 'شمس', zh: '太阳' },
-  { word: 'قمر', zh: '月亮' },
-  { word: 'نجم', zh: '星星' },
-  { word: 'سماء', zh: '天空' },
-  { word: 'أرض', zh: '土地；地球' },
-  { word: 'جبل', zh: '山' },
-  { word: 'نهر', zh: '河' },
-  { word: 'بحر', zh: '海' },
-  { word: 'مطر', zh: '雨' },
-  { word: 'ريح', zh: '风' },
-  { word: 'شجرة', zh: '树' },
-  { word: 'زهرة', zh: '花' },
-  { word: 'خبز', zh: '面包' },
-  { word: 'أرز', zh: '米；米饭' },
-  // 形容词（20）
-  { word: 'كبير', zh: '大的' },
-  { word: 'صغير', zh: '小的' },
-  { word: 'جديد', zh: '新的' },
-  { word: 'قديم', zh: '旧的；古老的' },
-  { word: 'جميل', zh: '美丽的' },
-  { word: 'قوي', zh: '强壮的；强大的' },
-  { word: 'ضعيف', zh: '弱的' },
-  { word: 'سريع', zh: '快的' },
-  { word: 'بطيء', zh: '慢的' },
-  { word: 'سهل', zh: '容易的' },
-  { word: 'صعب', zh: '困难的' },
-  { word: 'قريب', zh: '近的' },
-  { word: 'بعيد', zh: '远的' },
-  { word: 'سعيد', zh: '高兴的' },
-  { word: 'حزين', zh: '悲伤的' },
-  { word: 'متعب', zh: '疲倦的' },
-  { word: 'جائع', zh: '饥饿的' },
-  { word: 'عطشان', zh: '口渴的' },
-  { word: 'نظيف', zh: '干净的' },
-  { word: 'مهم', zh: '重要的' },
-];
-
-// 英语 120 词（高频实用词，四级/核心水平，不选最基础的入门词）
-export const ENGLISH_DAILY_WORDS: DailyWord[] = [
-  { word: 'achieve', zh: '达到；实现' },
-  { word: 'admire', zh: '钦佩' },
-  { word: 'adventure', zh: '冒险' },
-  { word: 'afford', zh: '负担得起' },
-  { word: 'ancient', zh: '古老的' },
-  { word: 'anxious', zh: '焦虑的' },
-  { word: 'apparent', zh: '明显的' },
-  { word: 'appeal', zh: '呼吁；吸引' },
-  { word: 'apply', zh: '申请；应用' },
-  { word: 'appreciate', zh: '欣赏；感激' },
-  { word: 'approach', zh: '方法；接近' },
-  { word: 'appropriate', zh: '合适的' },
-  { word: 'arrange', zh: '安排' },
-  { word: 'article', zh: '文章' },
-  { word: 'aspect', zh: '方面' },
-  { word: 'attempt', zh: '尝试' },
-  { word: 'attend', zh: '出席；参加' },
-  { word: 'attitude', zh: '态度' },
-  { word: 'attract', zh: '吸引' },
-  { word: 'audience', zh: '观众；听众' },
-  { word: 'available', zh: '可获得的' },
-  { word: 'average', zh: '平均的' },
-  { word: 'avoid', zh: '避免' },
-  { word: 'aware', zh: '意识到的' },
-  { word: 'balance', zh: '平衡' },
-  { word: 'barrier', zh: '障碍' },
-  { word: 'behave', zh: '表现' },
-  { word: 'belief', zh: '信念' },
-  { word: 'benefit', zh: '好处；受益' },
-  { word: 'beyond', zh: '超出；在…之外' },
-  { word: 'borrow', zh: '借入' },
-  { word: 'boundary', zh: '边界' },
-  { word: 'brave', zh: '勇敢的' },
-  { word: 'brief', zh: '简短的' },
-  { word: 'budget', zh: '预算' },
-  { word: 'burden', zh: '负担' },
-  { word: 'candidate', zh: '候选人' },
-  { word: 'capable', zh: '有能力的' },
-  { word: 'capture', zh: '捕获；捕捉' },
-  { word: 'career', zh: '事业；职业' },
-  { word: 'caution', zh: '谨慎' },
-  { word: 'challenge', zh: '挑战' },
-  { word: 'channel', zh: '渠道；频道' },
-  { word: 'chapter', zh: '章节' },
-  { word: 'character', zh: '性格；角色' },
-  { word: 'charge', zh: '收费；指控' },
-  { word: 'charm', zh: '魅力' },
-  { word: 'chart', zh: '图表' },
-  { word: 'claim', zh: '声称；索取' },
-  { word: 'climate', zh: '气候' },
-  { word: 'collapse', zh: '倒塌；崩溃' },
-  { word: 'colleague', zh: '同事' },
-  { word: 'collect', zh: '收集' },
-  { word: 'combine', zh: '结合' },
-  { word: 'comfort', zh: '舒适；安慰' },
-  { word: 'command', zh: '命令' },
-  { word: 'comment', zh: '评论' },
-  { word: 'commercial', zh: '商业的' },
-  { word: 'communicate', zh: '交流' },
-  { word: 'community', zh: '社区' },
-  { word: 'compare', zh: '比较' },
-  { word: 'compete', zh: '竞争' },
-  { word: 'complain', zh: '抱怨' },
-  { word: 'complex', zh: '复杂的' },
-  { word: 'concentrate', zh: '专注' },
-  { word: 'concept', zh: '概念' },
-  { word: 'concern', zh: '关切；担忧' },
-  { word: 'conclude', zh: '得出结论' },
-  { word: 'condition', zh: '条件；状况' },
-  { word: 'confidence', zh: '信心' },
-  { word: 'confirm', zh: '确认' },
-  { word: 'conflict', zh: '冲突' },
-  { word: 'connect', zh: '连接' },
-  { word: 'consider', zh: '考虑' },
-  { word: 'consist', zh: '组成' },
-  { word: 'constant', zh: '持续的' },
-  { word: 'consult', zh: '咨询' },
-  { word: 'consume', zh: '消费；消耗' },
-  { word: 'contact', zh: '联系' },
-  { word: 'contain', zh: '包含' },
-  { word: 'content', zh: '内容；满足的' },
-  { word: 'context', zh: '背景；语境' },
-  { word: 'contract', zh: '合同' },
-  { word: 'contrast', zh: '对比' },
-  { word: 'contribute', zh: '贡献' },
-  { word: 'convenient', zh: '方便的' },
-  { word: 'conversation', zh: '对话' },
-  { word: 'convince', zh: '使信服' },
-  { word: 'cooperate', zh: '合作' },
-  { word: 'correct', zh: '正确的；纠正' },
-  { word: 'council', zh: '理事会' },
-  { word: 'couple', zh: '一对；几个' },
-  { word: 'course', zh: '课程' },
-  { word: 'court', zh: '法院' },
-  { word: 'create', zh: '创造' },
-  { word: 'credit', zh: '信用；学分' },
-  { word: 'crime', zh: '犯罪' },
-  { word: 'crisis', zh: '危机' },
-  { word: 'crop', zh: '庄稼' },
-  { word: 'crucial', zh: '至关重要的' },
-  { word: 'culture', zh: '文化' },
-  { word: 'curious', zh: '好奇的' },
-  { word: 'current', zh: '当前的；水流' },
-  { word: 'custom', zh: '习俗' },
-  { word: 'customer', zh: '顾客' },
-  { word: 'damage', zh: '损害' },
-  { word: 'data', zh: '数据' },
-  { word: 'debate', zh: '辩论' },
-  { word: 'decade', zh: '十年' },
-  { word: 'decline', zh: '下降；拒绝' },
-  { word: 'decorate', zh: '装饰' },
-  { word: 'decrease', zh: '减少' },
-  { word: 'defeat', zh: '击败' },
-  { word: 'defend', zh: '防御' },
-  { word: 'define', zh: '定义' },
-  { word: 'degree', zh: '程度；学位' },
-  { word: 'delay', zh: '延迟' },
-  { word: 'deliver', zh: '递送；发表' },
-  { word: 'demand', zh: '要求；需求' },
-  { word: 'demonstrate', zh: '证明；演示' },
-];
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+export interface DailyThemeWord {
+  ar: string;
+  en: string;
+  zh: string;
 }
 
-/**
- * 每日一组：以「日期 + 语言」为种子确定性洗牌取前 count 个。
- * 同一天同一语言结果恒定（当天不变），次日自动换新一组。
- */
+export interface DailyThemeSentence {
+  ar: string;
+  en: string;
+  zh: string;
+}
+
+export interface DailyTheme {
+  id: string;
+  titleZh: string;
+  titleAr: string;
+  titleEn: string;
+  words: DailyThemeWord[];
+  sentences: DailyThemeSentence[];
+}
+
+export const DAILY_THEMES: DailyTheme[] = [
+  {
+    id: 'furniture',
+    titleZh: '家具与家居',
+    titleAr: 'الْأَثَاثُ وَالْمَنْزِلُ',
+    titleEn: 'Furniture & Home',
+    words: [
+      { ar: 'أَرِيكَة', en: 'sofa', zh: '沙发' },
+      { ar: 'طَاوِلَة', en: 'table', zh: '桌子' },
+      { ar: 'كُرْسِيّ', en: 'chair', zh: '椅子' },
+      { ar: 'سَرِير', en: 'bed', zh: '床' },
+      { ar: 'خِزَانَة', en: 'wardrobe', zh: '衣柜' },
+      { ar: 'مِرْآة', en: 'mirror', zh: '镜子' },
+      { ar: 'مِصْبَاح', en: 'lamp', zh: '灯' },
+      { ar: 'سَجَّادَة', en: 'carpet', zh: '地毯' },
+      { ar: 'سِتَارَة', en: 'curtain', zh: '窗帘' },
+      { ar: 'رَفّ', en: 'shelf', zh: '架子' },
+      { ar: 'دُرْج', en: 'drawer', zh: '抽屉' },
+      { ar: 'مِفْتَاح', en: 'key', zh: '钥匙' },
+      { ar: 'بَاب', en: 'door', zh: '门' },
+      { ar: 'نَافِذَة', en: 'window', zh: '窗户' },
+      { ar: 'مَطْبَخ', en: 'kitchen', zh: '厨房' },
+      { ar: 'حَمَّام', en: 'bathroom', zh: '浴室' },
+      { ar: 'غُرْفَة', en: 'room', zh: '房间' },
+      { ar: 'شُرْفَة', en: 'balcony', zh: '阳台' },
+      { ar: 'مَكْتَب', en: 'desk', zh: '书桌' },
+      { ar: 'صُنْدُوق', en: 'box', zh: '箱子' },
+    ],
+    sentences: [
+      { ar: 'أَيْنَ الْمِفْتَاحُ؟ إِنَّهُ فِي الدُّرْجِ بِجَانِبِ السَّرِيرِ.', en: 'Where is the key? It is in the drawer beside the bed.', zh: '钥匙在哪？在床边的抽屉里。' },
+      { ar: 'هَذِهِ الْأَرِيكَةُ جَدِيدَةٌ، وَالسَّجَّادَةُ تَحْتَ الطَّاوِلَةِ.', en: 'This sofa is new, and the carpet is under the table.', zh: '这张沙发是新的，地毯在桌子下面。' },
+      { ar: 'افْتَحِ النَّافِذَةَ وَأَغْلِقِ الْبَابَ، فَالْغُرْفَةُ حَارَّةٌ.', en: 'Open the window and close the door; the room is hot.', zh: '打开窗户、关上门，房间里太热了。' },
+      { ar: 'الْمِصْبَاحُ عَلَى الْمَكْتَبِ، وَالْمِرْآةُ عَلَى الْخِزَانَةِ.', en: 'The lamp is on the desk, and the mirror is on the wardrobe.', zh: '灯在书桌上，镜子在衣柜上。' },
+      { ar: 'هَلْ تَرَى الشُّرْفَةَ؟ السِّتَارَةُ هُنَاكَ بِجَانِبِ الْكُرْسِيِّ.', en: 'Do you see the balcony? The curtain is there beside the chair.', zh: '你看见阳台了吗？窗帘在那儿的椅子旁边。' },
+    ],
+  },
+  {
+    id: 'kitchen',
+    titleZh: '厨房与饮食',
+    titleAr: 'الْمَطْبَخُ وَالطَّعَامُ',
+    titleEn: 'Kitchen & Food',
+    words: [
+      { ar: 'مِلْعَقَة', en: 'spoon', zh: '勺子' },
+      { ar: 'شَوْكَة', en: 'fork', zh: '叉子' },
+      { ar: 'سِكِّين', en: 'knife', zh: '刀' },
+      { ar: 'صَحْن', en: 'plate', zh: '盘子' },
+      { ar: 'كُوب', en: 'cup', zh: '杯子' },
+      { ar: 'قِدْر', en: 'pot', zh: '锅' },
+      { ar: 'فُرْن', en: 'oven', zh: '烤箱' },
+      { ar: 'ثَلَّاجَة', en: 'fridge', zh: '冰箱' },
+      { ar: 'خُبْز', en: 'bread', zh: '面包' },
+      { ar: 'أَرُزّ', en: 'rice', zh: '米饭' },
+      { ar: 'لَحْم', en: 'meat', zh: '肉' },
+      { ar: 'دَجَاج', en: 'chicken', zh: '鸡肉' },
+      { ar: 'سَمَك', en: 'fish', zh: '鱼' },
+      { ar: 'خُضَار', en: 'vegetables', zh: '蔬菜' },
+      { ar: 'فَاكِهَة', en: 'fruit', zh: '水果' },
+      { ar: 'مِلْح', en: 'salt', zh: '盐' },
+      { ar: 'سُكَّر', en: 'sugar', zh: '糖' },
+      { ar: 'زَيْت', en: 'oil', zh: '油' },
+      { ar: 'قَهْوَة', en: 'coffee', zh: '咖啡' },
+      { ar: 'شَاي', en: 'tea', zh: '茶' },
+    ],
+    sentences: [
+      { ar: 'ضَعِ الْمِلْحَ وَالزَّيْتَ فِي الْقِدْرِ، ثُمَّ أَضِفِ الْأَرُزَّ.', en: 'Put the salt and oil in the pot, then add the rice.', zh: '把盐和油放进锅里，然后加米。' },
+      { ar: 'هَلْ تُرِيدُ قَهْوَةً أَمْ شَايًا؟ أُرِيدُ قَهْوَةً بِدُونِ سُكَّرٍ.', en: 'Do you want coffee or tea? I want coffee without sugar.', zh: '你要咖啡还是茶？我要不加糖的咖啡。' },
+      { ar: 'الْخُبْزُ فِي الْفُرْنِ، وَالدَّجَاجُ فِي الثَّلَّاجَةِ.', en: 'The bread is in the oven, and the chicken is in the fridge.', zh: '面包在烤箱里，鸡肉在冰箱里。' },
+      { ar: 'أَعْطِنِي الشَّوْكَةَ وَالسِّكِّينَ، وَضَعِ السَّمَكَ فِي الصَّحْنِ.', en: 'Give me the fork and the knife, and put the fish on the plate.', zh: '把叉子和刀给我，把鱼放在盘子里。' },
+      { ar: 'الْخُضَارُ طَازَجَةٌ، وَالْفَاكِهَةُ بِجَانِبِ الْكُوبِ.', en: 'The vegetables are fresh, and the fruit is beside the cup.', zh: '蔬菜很新鲜，水果在杯子旁边。' },
+    ],
+  },
+  {
+    id: 'travel',
+    titleZh: '旅行与交通',
+    titleAr: 'السَّفَرُ وَالْمُوَاصَلَاتُ',
+    titleEn: 'Travel & Transport',
+    words: [
+      { ar: 'سَيَّارَة', en: 'car', zh: '汽车' },
+      { ar: 'قِطَار', en: 'train', zh: '火车' },
+      { ar: 'طَائِرَة', en: 'plane', zh: '飞机' },
+      { ar: 'مَطَار', en: 'airport', zh: '机场' },
+      { ar: 'مَحَطَّة', en: 'station', zh: '车站' },
+      { ar: 'تَذْكِرَة', en: 'ticket', zh: '票' },
+      { ar: 'جَوَازُ سَفَر', en: 'passport', zh: '护照' },
+      { ar: 'حَقِيبَة', en: 'suitcase', zh: '行李箱' },
+      { ar: 'خَرِيطَة', en: 'map', zh: '地图' },
+      { ar: 'طَرِيق', en: 'road', zh: '路' },
+      { ar: 'جِسْر', en: 'bridge', zh: '桥' },
+      { ar: 'مِينَاء', en: 'port', zh: '港口' },
+      { ar: 'سَفِينَة', en: 'ship', zh: '船' },
+      { ar: 'دَرَّاجَة', en: 'bicycle', zh: '自行车' },
+      { ar: 'سَائِق', en: 'driver', zh: '司机' },
+      { ar: 'رَاكِب', en: 'passenger', zh: '乘客' },
+      { ar: 'رِحْلَة', en: 'trip', zh: '旅程' },
+      { ar: 'مَدِينَة', en: 'city', zh: '城市' },
+      { ar: 'قَرْيَة', en: 'village', zh: '村庄' },
+      { ar: 'حُدُود', en: 'border', zh: '边境' },
+    ],
+    sentences: [
+      { ar: 'أَيْنَ التَّذْكِرَةُ؟ إِنَّهَا مَعَ جَوَازِ السَّفَرِ فِي الْحَقِيبَةِ.', en: 'Where is the ticket? It is with the passport in the suitcase.', zh: '票在哪？和护照一起在行李箱里。' },
+      { ar: 'الْقِطَارُ يَصِلُ إِلَى الْمَحَطَّةِ بَعْدَ سَاعَةٍ.', en: 'The train arrives at the station in an hour.', zh: '火车一小时后到达车站。' },
+      { ar: 'هَلِ الطَّرِيقُ إِلَى الْمَطَارِ طَوِيلٌ؟ لَا، إِنَّهُ قَرِيبٌ مِنَ الْجِسْرِ.', en: 'Is the road to the airport long? No, it is near the bridge.', zh: '去机场的路长吗？不长，离桥很近。' },
+      { ar: 'السَّائِقُ يَنْتَظِرُ الرُّكَّابَ بِجَانِبِ السَّيَّارَةِ.', en: 'The driver is waiting for the passengers beside the car.', zh: '司机在汽车旁等乘客。' },
+      { ar: 'رِحْلَتُنَا إِلَى الْمَدِينَةِ تَبْدَأُ مِنَ الْمِينَاءِ بِالسَّفِينَةِ.', en: 'Our trip to the city starts from the port by ship.', zh: '我们去城市的旅程从港口乘船开始。' },
+    ],
+  },
+  {
+    id: 'school',
+    titleZh: '学校与学习',
+    titleAr: 'الْمَدْرَسَةُ وَالدِّرَاسَةُ',
+    titleEn: 'School & Study',
+    words: [
+      { ar: 'مُعَلِّم', en: 'teacher', zh: '老师' },
+      { ar: 'طَالِب', en: 'student', zh: '学生' },
+      { ar: 'دَرْس', en: 'lesson', zh: '课' },
+      { ar: 'وَاجِب', en: 'homework', zh: '作业' },
+      { ar: 'امْتِحَان', en: 'exam', zh: '考试' },
+      { ar: 'سُؤَال', en: 'question', zh: '问题' },
+      { ar: 'جَوَاب', en: 'answer', zh: '答案' },
+      { ar: 'قَلَم', en: 'pen', zh: '笔' },
+      { ar: 'دَفْتَر', en: 'notebook', zh: '本子' },
+      { ar: 'سَبُّورَة', en: 'blackboard', zh: '黑板' },
+      { ar: 'مَكْتَبَة', en: 'library', zh: '图书馆' },
+      { ar: 'قَامُوس', en: 'dictionary', zh: '词典' },
+      { ar: 'لُغَة', en: 'language', zh: '语言' },
+      { ar: 'كَلِمَة', en: 'word', zh: '单词' },
+      { ar: 'جُمْلَة', en: 'sentence', zh: '句子' },
+      { ar: 'قِرَاءَة', en: 'reading', zh: '阅读' },
+      { ar: 'كِتَابَة', en: 'writing', zh: '写作' },
+      { ar: 'تَرْجَمَة', en: 'translation', zh: '翻译' },
+      { ar: 'نَجَاح', en: 'success', zh: '成功' },
+      { ar: 'شَهَادَة', en: 'certificate', zh: '证书' },
+    ],
+    sentences: [
+      { ar: 'الْمُعَلِّمُ يَشْرَحُ الدَّرْسَ، وَالطَّالِبُ يَكْتُبُ فِي الدَّفْتَرِ.', en: 'The teacher explains the lesson, and the student writes in the notebook.', zh: '老师讲课，学生在本子上写。' },
+      { ar: 'هَلْ عِنْدَكَ سُؤَالٌ؟ نَعَمْ، مَا مَعْنَى هَذِهِ الْكَلِمَةِ فِي الْقَامُوسِ؟', en: 'Do you have a question? Yes — what does this word mean in the dictionary?', zh: '你有问题吗？有，这个词在词典里是什么意思？' },
+      { ar: 'الْوَاجِبُ صَعْبٌ، لَكِنَّ الْجَوَابَ فِي هَذِهِ الْجُمْلَةِ.', en: 'The homework is hard, but the answer is in this sentence.', zh: '作业很难，但答案就在这个句子里。' },
+      { ar: 'أُحِبُّ الْقِرَاءَةَ وَالْكِتَابَةَ، وَأَتَعَلَّمُ لُغَةً جَدِيدَةً كُلَّ يَوْمٍ.', en: 'I love reading and writing, and I learn a new language every day.', zh: '我喜欢阅读和写作，每天学一门新语言。' },
+      { ar: 'الِامْتِحَانُ غَدًا، وَالنَّجَاحُ يَحْتَاجُ إِلَى تَرْجَمَةٍ صَحِيحَةٍ.', en: 'The exam is tomorrow, and success needs a correct translation.', zh: '明天考试，成功需要正确的翻译。' },
+    ],
+  },
+  {
+    id: 'health',
+    titleZh: '身体与健康',
+    titleAr: 'الْجِسْمُ وَالصِّحَّةُ',
+    titleEn: 'Body & Health',
+    words: [
+      { ar: 'رَأْس', en: 'head', zh: '头' },
+      { ar: 'عَيْن', en: 'eye', zh: '眼睛' },
+      { ar: 'أُذُن', en: 'ear', zh: '耳朵' },
+      { ar: 'أَنْف', en: 'nose', zh: '鼻子' },
+      { ar: 'فَم', en: 'mouth', zh: '嘴' },
+      { ar: 'يَد', en: 'hand', zh: '手' },
+      { ar: 'قَدَم', en: 'foot', zh: '脚' },
+      { ar: 'قَلْب', en: 'heart', zh: '心脏' },
+      { ar: 'ظَهْر', en: 'back', zh: '背' },
+      { ar: 'بَطْن', en: 'stomach', zh: '肚子' },
+      { ar: 'طَبِيب', en: 'doctor', zh: '医生' },
+      { ar: 'مَرِيض', en: 'patient', zh: '病人' },
+      { ar: 'دَوَاء', en: 'medicine', zh: '药' },
+      { ar: 'أَلَم', en: 'pain', zh: '疼痛' },
+      { ar: 'حُمَّى', en: 'fever', zh: '发烧' },
+      { ar: 'صِحَّة', en: 'health', zh: '健康' },
+      { ar: 'رِيَاضَة', en: 'sport', zh: '运动' },
+      { ar: 'نَوْم', en: 'sleep', zh: '睡眠' },
+      { ar: 'طَعَام', en: 'food', zh: '食物' },
+      { ar: 'مَاء', en: 'water', zh: '水' },
+    ],
+    sentences: [
+      { ar: 'عِنْدِي أَلَمٌ فِي ظَهْرِي، وَأَحْتَاجُ إِلَى طَبِيبٍ.', en: 'I have pain in my back, and I need a doctor.', zh: '我背疼，需要看医生。' },
+      { ar: 'الْمَرِيضُ عِنْدَهُ حُمَّى، وَيَشْرَبُ الدَّوَاءَ مَعَ الْمَاءِ.', en: 'The patient has a fever and takes the medicine with water.', zh: '病人发烧了，正用水服药。' },
+      { ar: 'الرِّيَاضَةُ وَالنَّوْمُ مُهِمَّانِ لِلصِّحَّةِ.', en: 'Sport and sleep are important for health.', zh: '运动和睡眠对健康很重要。' },
+      { ar: 'قَلْبِي يَنْبِضُ بِسُرْعَةٍ بَعْدَ الرِّيَاضَةِ.', en: 'My heart beats fast after sport.', zh: '运动后我的心跳得很快。' },
+      { ar: 'اغْسِلْ يَدَيْكَ قَبْلَ الطَّعَامِ، فَالصِّحَّةُ أَهَمُّ شَيْءٍ.', en: 'Wash your hands before food; health is the most important thing.', zh: '吃饭前洗手，健康是最重要的。' },
+    ],
+  },
+  {
+    id: 'nature',
+    titleZh: '自然与天气',
+    titleAr: 'الطَّبِيعَةُ وَالطَّقْسُ',
+    titleEn: 'Nature & Weather',
+    words: [
+      { ar: 'شَمْس', en: 'sun', zh: '太阳' },
+      { ar: 'قَمَر', en: 'moon', zh: '月亮' },
+      { ar: 'نَجْم', en: 'star', zh: '星星' },
+      { ar: 'سَمَاء', en: 'sky', zh: '天空' },
+      { ar: 'سَحَاب', en: 'cloud', zh: '云' },
+      { ar: 'مَطَر', en: 'rain', zh: '雨' },
+      { ar: 'ثَلْج', en: 'snow', zh: '雪' },
+      { ar: 'رِيح', en: 'wind', zh: '风' },
+      { ar: 'بَحْر', en: 'sea', zh: '海' },
+      { ar: 'نَهْر', en: 'river', zh: '河' },
+      { ar: 'جَبَل', en: 'mountain', zh: '山' },
+      { ar: 'شَجَرَة', en: 'tree', zh: '树' },
+      { ar: 'زَهْرَة', en: 'flower', zh: '花' },
+      { ar: 'أَرْض', en: 'land', zh: '土地' },
+      { ar: 'صَحْرَاء', en: 'desert', zh: '沙漠' },
+      { ar: 'غَابَة', en: 'forest', zh: '森林' },
+      { ar: 'بُحَيْرَة', en: 'lake', zh: '湖' },
+      { ar: 'جَزِيرَة', en: 'island', zh: '岛' },
+      { ar: 'رَبِيع', en: 'spring', zh: '春天' },
+      { ar: 'شِتَاء', en: 'winter', zh: '冬天' },
+    ],
+    sentences: [
+      { ar: 'الشَّمْسُ تَشْرُقُ فَوْقَ الْجَبَلِ، وَالسَّحَابُ فِي السَّمَاءِ.', en: 'The sun rises over the mountain, and the clouds are in the sky.', zh: '太阳从山上升起，云在天上。' },
+      { ar: 'الْمَطَرُ يَنْزِلُ عَلَى الْأَرْضِ، وَالزَّهْرَةُ تَكْبَرُ فِي الرَّبِيعِ.', en: 'Rain falls on the land, and the flower grows in spring.', zh: '雨落在土地上，花在春天长大。' },
+      { ar: 'الْقَمَرُ وَالنُّجُومُ تَظْهَرُ فَوْقَ الْبَحْرِ.', en: 'The moon and the stars appear over the sea.', zh: '月亮和星星出现在海上。' },
+      { ar: 'النَّهْرُ يَجْرِي بَيْنَ الْغَابَةِ وَالْبُحَيْرَةِ.', en: 'The river flows between the forest and the lake.', zh: '河在森林和湖之间流淌。' },
+      { ar: 'فِي الشِّتَاءِ يَنْزِلُ الثَّلْجُ، وَالرِّيحُ قَوِيَّةٌ فِي الصَّحْرَاءِ.', en: 'In winter snow falls, and the wind is strong in the desert.', zh: '冬天会下雪，沙漠里的风很强。' },
+    ],
+  },
+];
+
+/** 当日主题：按「年内第几天」在主题池里轮换，同一天恒定，次日换下一系列。 */
+export function dailyThemeFor(date: Date): DailyTheme {
+  const start = new Date(date.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((date.getTime() - start.getTime()) / 86400000);
+  return DAILY_THEMES[((dayOfYear % DAILY_THEMES.length) + DAILY_THEMES.length) % DAILY_THEMES.length];
+}
+
+/** 兼容旧接口：当日主题的 20 词（按语言投影）。 */
 export function dailyWordsFor(lang: DailyWordLang, date: Date, count = 20): DailyWord[] {
-  const bank = lang === 'ar' ? ARABIC_DAILY_WORDS : ENGLISH_DAILY_WORDS;
-  const key = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}:${lang}`;
-  let seed = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    seed ^= key.charCodeAt(i);
-    seed = Math.imul(seed, 16777619);
-  }
-  const rand = mulberry32(seed >>> 0);
-  const order = bank.map((_, i) => i);
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    const tmp = order[i];
-    order[i] = order[j];
-    order[j] = tmp;
-  }
-  return order.slice(0, Math.min(count, bank.length)).map((i) => bank[i]);
+  const theme = dailyThemeFor(date);
+  return theme.words.slice(0, Math.min(count, theme.words.length)).map((w) => ({
+    word: lang === 'ar' ? w.ar : w.en,
+    zh: w.zh,
+  }));
 }

@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
-import { dailyWordsFor, type DailyWordLang } from './dailyWordsData.ts';
+import { dailyThemeFor, type DailyWordLang } from './dailyWordsData.ts';
 
-// 主页每日单词舞台（Boss 2026-11-30 定版）：伙伴旁边一块较大的空间，每天 20 个单词
-// 一个接一个大字轮播出现（像小剧场），默认阿拉伯语、可切换英语，均带中文释义。
-// 动画只走 opacity/transform（与主页经文轮换同一手法），页面不可见时暂停，
-// 系统开启「减少动态效果」时不自动轮播（点按仍可手动切换）。不引入新依赖。
+// 主页今日单词舞台（Boss 2026-11-30 23:03 定版）：
+// - 每天一个系列主题（主题池按日轮换），当天 20 词全属同一系列。
+// - 版式：框最右边一小块只循环出单词（一次一个，大字轮播）；
+//   左边较大区域用当天 20 词组出的 5 个简单对话句循环播放。
+// - 阿语单词与句子全标符号（تشكيل），中文翻译全保留；英语可切（句子对应英语）。
+// 动画只走 opacity/transform，页面不可见时暂停，系统「减少动态效果」时不自动轮播。
+// 容器固定 LTR 排版保证「右单字、左句子」物理位置不随界面语言翻转，阿语文本内层 RTL。
 
 const STORAGE_KEY = 'eo-home-words-lang';
-const ROTATE_MS = 4000;
+const WORD_ROTATE_MS = 4000;
+const SENTENCE_ROTATE_MS = 6000;
 const FADE_MS = 350;
-const WORDS_PER_DAY = 20;
 
 type Props = {
   pinkTheme: boolean;
@@ -30,8 +33,10 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
       return 'ar';
     }
   });
-  const [idx, setIdx] = useState(0);
-  const [fading, setFading] = useState(false);
+  const [wordIdx, setWordIdx] = useState(0);
+  const [sentenceIdx, setSentenceIdx] = useState(0);
+  const [wordFading, setWordFading] = useState(false);
+  const [sentenceFading, setSentenceFading] = useState(false);
   const [reducedMotion] = useState(() => {
     try {
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -39,25 +44,43 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
       return false;
     }
   });
-  const fadeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wordFadeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sentenceFadeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const words = useMemo(() => dailyWordsFor(wordLang, new Date(), WORDS_PER_DAY), [wordLang]);
-  const current = words[Math.min(idx, words.length - 1)];
+  const theme = useMemo(() => dailyThemeFor(new Date()), []);
+  const words = theme.words;
+  const sentences = theme.sentences;
+  const currentWord = words[Math.min(wordIdx, words.length - 1)];
+  const currentSentence = sentences[Math.min(sentenceIdx, sentences.length - 1)];
+  const themeTitle = isZh ? theme.titleZh : lang === 'ar' ? theme.titleAr : theme.titleEn;
 
-  const advance = () => {
+  const advanceWord = () => {
     if (words.length < 2) return;
     if (reducedMotion) {
-      setIdx((p) => (p + 1) % words.length);
+      setWordIdx((p) => (p + 1) % words.length);
       return;
     }
-    setFading(true);
-    fadeTimer.current = setTimeout(() => {
-      setIdx((p) => (p + 1) % words.length);
-      setFading(false);
+    setWordFading(true);
+    wordFadeTimer.current = setTimeout(() => {
+      setWordIdx((p) => (p + 1) % words.length);
+      setWordFading(false);
     }, FADE_MS);
   };
 
-  // 自动轮播：每 4 秒换一个；页面不可见时顺延，不在后台空转
+  const advanceSentence = () => {
+    if (sentences.length < 2) return;
+    if (reducedMotion) {
+      setSentenceIdx((p) => (p + 1) % sentences.length);
+      return;
+    }
+    setSentenceFading(true);
+    sentenceFadeTimer.current = setTimeout(() => {
+      setSentenceIdx((p) => (p + 1) % sentences.length);
+      setSentenceFading(false);
+    }, FADE_MS);
+  };
+
+  // 单词自动轮播：每 4 秒换一个；页面不可见时顺延
   useEffect(() => {
     if (reducedMotion || words.length < 2) return;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -66,20 +89,39 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
         retry = setTimeout(tick, 2000);
         return;
       }
-      advance();
+      advanceWord();
     };
-    const t = setTimeout(tick, ROTATE_MS);
+    const t = setTimeout(tick, WORD_ROTATE_MS);
     return () => {
       clearTimeout(t);
       if (retry) clearTimeout(retry);
     };
-    // advance 依赖当前 words/idx，随 idx 变化重排下一次轮播（手动点按也会重置计时）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idx, wordLang, reducedMotion, words.length]);
+  }, [wordIdx, wordLang, reducedMotion, words.length]);
+
+  // 句子自动轮播：每 6 秒换一句（5 句循环）；页面不可见时顺延
+  useEffect(() => {
+    if (reducedMotion || sentences.length < 2) return;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      if (document.hidden) {
+        retry = setTimeout(tick, 2000);
+        return;
+      }
+      advanceSentence();
+    };
+    const t = setTimeout(tick, SENTENCE_ROTATE_MS);
+    return () => {
+      clearTimeout(t);
+      if (retry) clearTimeout(retry);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sentenceIdx, wordLang, reducedMotion, sentences.length]);
 
   useEffect(
     () => () => {
-      if (fadeTimer.current) clearTimeout(fadeTimer.current);
+      if (wordFadeTimer.current) clearTimeout(wordFadeTimer.current);
+      if (sentenceFadeTimer.current) clearTimeout(sentenceFadeTimer.current);
     },
     [],
   );
@@ -87,8 +129,10 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
   const switchLang = (next: DailyWordLang) => {
     if (next === wordLang) return;
     setWordLang(next);
-    setIdx(0);
-    setFading(false);
+    setWordIdx(0);
+    setSentenceIdx(0);
+    setWordFading(false);
+    setSentenceFading(false);
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {}
@@ -105,15 +149,23 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
     transition: 'background-color 150ms ease, color 150ms ease, border-color 150ms ease',
   });
 
+  const fadeStyle = (fading: boolean): React.CSSProperties => ({
+    opacity: fading ? 0 : 1,
+    transform: fading ? 'translateY(8px)' : 'translateY(0)',
+    transition: reducedMotion ? 'none' : `opacity ${FADE_MS}ms ease, transform ${FADE_MS}ms ease`,
+  });
+
   return (
-    <div className="min-w-0 flex-1">
-      {/* 顶栏：今日单词 + 语言切换（选择记住） */}
+    <div className="min-w-0 flex-1" dir="ltr">
+      {/* 顶栏：今日单词 · 当日系列主题 + 语言切换（选择记住） */}
       <div className="flex items-center justify-between gap-2">
         <span
           className="i2-text-caption1"
           style={{ letterSpacing: '0.14em', color: subColor }}
         >
           {isZh ? '今日单词' : lang === 'ar' ? 'كلمات اليوم' : "TODAY'S WORDS"}
+          <span aria-hidden="true"> · </span>
+          <span dir={lang === 'ar' ? 'rtl' : undefined}>{themeTitle}</span>
         </span>
         <div
           className="flex shrink-0 items-center gap-1"
@@ -141,73 +193,133 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
         </div>
       </div>
 
-      {/* 单词舞台：大字轮播，点按手动换下一个 */}
-      <button
-        type="button"
-        onClick={advance}
-        aria-label={isZh ? '下一个单词' : 'Next word'}
-        className="block w-full cursor-pointer"
-        style={{ background: 'transparent', border: 0, padding: 0 }}
-      >
-        <div
-          className="flex flex-col items-center justify-center"
-          style={{ minHeight: '7.5rem' }}
+      {/* 主体：左大区 5 句循环 + 右小块单字轮播（物理左右固定，不随语言翻转） */}
+      <div className="flex items-stretch gap-3">
+        {/* 左：句子舞台（点按换下一句） */}
+        <button
+          type="button"
+          onClick={advanceSentence}
+          aria-label={isZh ? '下一句' : 'Next sentence'}
+          className="min-w-0 flex-1 cursor-pointer"
+          style={{ background: 'transparent', border: 0, padding: 0, textAlign: 'left' }}
         >
           <div
-            style={{
-              opacity: fading ? 0 : 1,
-              transform: fading ? 'translateY(8px)' : 'translateY(0)',
-              transition: reducedMotion
-                ? 'none'
-                : `opacity ${FADE_MS}ms ease, transform ${FADE_MS}ms ease`,
-            }}
+            className="flex h-full flex-col items-center justify-center"
+            style={{ minHeight: '7.5rem' }}
           >
-            {wordLang === 'ar' ? (
+            <div style={fadeStyle(sentenceFading)}>
+              {wordLang === 'ar' ? (
+                <div
+                  className="qh-arabic"
+                  dir="rtl"
+                  style={{
+                    fontSize: 'clamp(1.15rem, 4.6vw, 1.45rem)',
+                    lineHeight: 1.9,
+                    textAlign: 'center',
+                    color: textColor,
+                  }}
+                >
+                  {currentSentence.ar}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    fontFamily: 'var(--i2-font-serif)',
+                    fontWeight: 600,
+                    fontSize: 'clamp(0.95rem, 3.8vw, 1.15rem)',
+                    lineHeight: 1.5,
+                    textAlign: 'center',
+                    color: textColor,
+                  }}
+                >
+                  {currentSentence.en}
+                </div>
+              )}
               <div
-                className="qh-arabic"
                 style={{
-                  fontSize: 'clamp(2.3rem, 10vw, 3.1rem)',
+                  fontSize: '0.85rem',
+                  lineHeight: 1.5,
                   textAlign: 'center',
-                  color: textColor,
+                  color: subColor,
                 }}
               >
-                {current.word}
+                {currentSentence.zh}
               </div>
-            ) : (
-              <div
-                style={{
-                  fontFamily: 'var(--i2-font-serif)',
-                  fontWeight: 600,
-                  fontSize: 'clamp(1.9rem, 8vw, 2.7rem)',
-                  lineHeight: 1.25,
-                  textAlign: 'center',
-                  color: textColor,
-                }}
-              >
-                {current.word}
-              </div>
-            )}
-            <div
-              style={{
-                fontSize: '1.05rem',
-                lineHeight: 1.5,
-                textAlign: 'center',
-                color: subColor,
-              }}
-            >
-              {current.zh}
             </div>
           </div>
-        </div>
-      </button>
+          <div
+            className="qh-nums i2-text-caption1 text-left"
+            style={{ color: subColor }}
+            aria-hidden="true"
+          >
+            {sentenceIdx + 1} / {sentences.length}
+          </div>
+        </button>
 
-      {/* 进度计数 */}
-      <div
-        className="qh-nums i2-text-caption1 text-right"
-        style={{ color: subColor }}
-        aria-hidden="true"
-      >
-        {idx + 1} / {words.length}
+        {/* 分隔线 */}
+        <div aria-hidden="true" style={{ width: 1, background: 'var(--i2-border)', flexShrink: 0 }} />
+
+        {/* 右：单词小块（点按换下一个词） */}
+        <button
+          type="button"
+          onClick={advanceWord}
+          aria-label={isZh ? '下一个单词' : 'Next word'}
+          className="shrink-0 cursor-pointer"
+          style={{ background: 'transparent', border: 0, padding: 0, width: '34%', maxWidth: 150, minWidth: 92 }}
+        >
+          <div
+            className="flex h-full flex-col items-center justify-center"
+            style={{ minHeight: '7.5rem' }}
+          >
+            <div style={fadeStyle(wordFading)}>
+              {wordLang === 'ar' ? (
+                <div
+                  className="qh-arabic"
+                  dir="rtl"
+                  style={{
+                    fontSize: 'clamp(1.6rem, 7vw, 2.2rem)',
+                    lineHeight: 1.6,
+                    textAlign: 'center',
+                    color: textColor,
+                  }}
+                >
+                  {currentWord.ar}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    fontFamily: 'var(--i2-font-serif)',
+                    fontWeight: 600,
+                    fontSize: 'clamp(1.2rem, 5.5vw, 1.6rem)',
+                    lineHeight: 1.3,
+                    textAlign: 'center',
+                    color: textColor,
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {currentWord.en}
+                </div>
+              )}
+              <div
+                style={{
+                  fontSize: '0.9rem',
+                  lineHeight: 1.5,
+                  textAlign: 'center',
+                  color: subColor,
+                }}
+              >
+                {currentWord.zh}
+              </div>
+            </div>
+          </div>
+          <div
+            className="qh-nums i2-text-caption1 text-right"
+            style={{ color: subColor }}
+            aria-hidden="true"
+          >
+            {wordIdx + 1} / {words.length}
+          </div>
+        </button>
       </div>
     </div>
   );
