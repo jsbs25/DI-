@@ -54,6 +54,13 @@ check('long', fast('好'.repeat(401)), false);
 check('empty', fast(''), false);
 check('news', fast('今天有什么新闻'), false);
 check('multistep', fast('先查一下天气再放首歌最后记住结果'), false);
+// 2026-11-30 每小时检查（工具链/防编造）补：口语天气问法与删除请求此前漏进快速通道，
+// 直答无天气工具、无删除执行，温度/删除声称只能靠模型发挥——必须走执行引擎。
+check('weather-degrees', fast('安曼多少度'), false);
+check('weather-hot', fast('安曼热吗'), false);
+check('weather-cold', fast('今天安曼冷不冷'), false);
+check('delete-file', fast('帮我删掉那个文件'), false);
+check('movie-ge', fast('看个电影'), false);
 
 console.log(`plain-chat-fastlane: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
