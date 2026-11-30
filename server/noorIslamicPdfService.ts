@@ -3037,6 +3037,11 @@ export function registerNoorIslamicLibraryRoutes(
             example: exampleStr,
             senses: authEntry.senses,
             collocations: authEntry.collocations,
+            synonyms: authEntry.synonyms || [],
+            antonyms: authEntry.antonyms || [],
+            wordForms: authEntry.wordForms || [],
+            related: authEntry.related || [],
+            partial: authEntry.partial === true,
             sources: authEntry.sources,
           },
         });
@@ -3047,8 +3052,8 @@ export function registerNoorIslamicLibraryRoutes(
 
     const replyZh = lang !== 'en';
     const systemInstruction = replyZh
-      ? '你是 ONE AI 权威词典与多语阅读助教（精通英语、阿拉伯语、汉语及古典文献）。请仅返回严格 JSON（不要加 markdown 代码块），包含以下字段：{"word":"原词","lemma":"单词原形/词典形","reading":"发音（阿语完全标音 Tashkeel+拉丁读音 或 国际音标 IPA / 汉语拼音）","partOfSpeech":"词性","root":"词根或词源（无则留空）","meaning":"精准简洁的中文核心释义","usage":"常见搭配与典型用法","contextMeaning":"结合当前句子的确切语境含义","example":"1句自然实用例句及中文翻译"}。'
-      : 'You are ONE AI multilingual dictionary (Arabic/English/Chinese). Return ONLY strict JSON (no markdown fences): {"word":"...","lemma":"...","reading":"...","partOfSpeech":"...","root":"...","meaning":"...","usage":"...","contextMeaning":"...","example":"..."}.';
+      ? '你是 ONE AI 权威词典与多语阅读助教（精通英语、阿拉伯语、汉语及古典文献）。请仅返回严格 JSON（不要加 markdown 代码块），包含以下字段：{"word":"原词","lemma":"单词原形/词典形","reading":"发音（阿语完全标音 Tashkeel+拉丁读音 或 国际音标 IPA / 汉语拼音）","partOfSpeech":"词性","root":"词根或词源（无则留空）","meaning":"精准简洁的中文核心释义","usage":"常见搭配与典型用法","contextMeaning":"结合当前句子的确切语境含义","example":"1句自然实用例句及中文翻译","synonyms":["近义词，最多6个"],"antonyms":["反义词，最多4个，没有合适的给空数组不要硬凑"],"wordForms":["词形变化/变位，最多4个"]}。'
+      : 'You are ONE AI multilingual dictionary (Arabic/English/Chinese). Return ONLY strict JSON (no markdown fences): {"word":"...","lemma":"...","reading":"...","partOfSpeech":"...","root":"...","meaning":"...","usage":"...","contextMeaning":"...","example":"...","synonyms":["..."],"antonyms":["..."],"wordForms":["..."]}.';
 
     const prompt = [
       `查询单词：${cleanWord}`,
@@ -3068,6 +3073,9 @@ export function registerNoorIslamicLibraryRoutes(
       } catch {}
 
       if (parsed && typeof parsed.meaning === 'string') {
+        const p: any = parsed;
+        const toStrArr = (v: unknown, cap: number): string[] =>
+          Array.isArray(v) ? v.map((x) => String(x || '').trim()).filter(Boolean).slice(0, cap) : [];
         return res.json({
           success: true,
           entry: {
@@ -3080,6 +3088,9 @@ export function registerNoorIslamicLibraryRoutes(
             usage: parsed.usage || '',
             contextMeaning: parsed.contextMeaning || '',
             example: parsed.example || '',
+            synonyms: toStrArr(p.synonyms, 6),
+            antonyms: toStrArr(p.antonyms, 4),
+            wordForms: toStrArr(p.wordForms, 5),
           },
         });
       }

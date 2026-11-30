@@ -393,10 +393,38 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
     }
     const chapters = db
       .prepare('SELECT * FROM lib_chapters WHERE doc_id = ? ORDER BY idx ASC')
-      .all(r.value.id) as Array<{ id: string; idx: number; title: string; page_start: number | null; page_end: number | null }>;
-    const chunkRows = db
-      .prepare('SELECT chapter_id, text FROM lib_chunks WHERE doc_id = ? ORDER BY idx ASC')
-      .all(r.value.id) as Array<{ chapter_id: string | null; text: string }>;
+      .all(r.value.id) as Array<{ id: string; idx: number; title: string; page_start: number | null; page_end: number | null; char_start: number; char_end: number }>;
+    // 分页模式（2026-11-30 提速轮）：?meta=1 只回章节目录（无正文）；?chapter=<idx> 只回单章正文。
+    // 缺省行为不变（全书一次返回），兼容旧调用方。
+    const metaOnly = String(req.query.meta || '') === '1';
+    const chapterParam = req.query.chapter !== undefined ? Number(req.query.chapter) : NaN;
+    const singleChapter = Number.isFinite(chapterParam)
+      ? chapters.find((ch) => ch.idx === Math.trunc(chapterParam))
+      : undefined;
+    if (metaOnly) {
+      res.json({
+        success: true,
+        document: r.value,
+        chapters: chapters.map((ch) => ({
+          id: ch.id,
+          idx: ch.idx,
+          title: ch.title,
+          pageStart: ch.page_start,
+          pageEnd: ch.page_end,
+          charCount: Math.max(0, Number(ch.char_end || 0) - Number(ch.char_start || 0)),
+          text: '',
+        })),
+        metaOnly: true,
+      });
+      return;
+    }
+    const chunkRows = (singleChapter
+      ? db
+          .prepare('SELECT chapter_id, text FROM lib_chunks WHERE doc_id = ? AND chapter_id = ? ORDER BY idx ASC')
+          .all(r.value.id, singleChapter.id)
+      : db
+          .prepare('SELECT chapter_id, text FROM lib_chunks WHERE doc_id = ? ORDER BY idx ASC')
+          .all(r.value.id)) as Array<{ chapter_id: string | null; text: string }>;
     const byChapter = new Map<string, string[]>();
     const orphan: string[] = [];
     for (const c of chunkRows) {
@@ -408,7 +436,8 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
         orphan.push(c.text);
       }
     }
-    const out = chapters.map((ch) => ({
+    const sourceChapters = singleChapter ? [singleChapter] : chapters;
+    const out = sourceChapters.map((ch) => ({
       id: ch.id,
       idx: ch.idx,
       title: ch.title,
@@ -419,7 +448,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
     if (orphan.length > 0 && out.length === 0) {
       out.push({ id: 'all', idx: 0, title: '正文', pageStart: null, pageEnd: null, text: orphan.join('\n\n') });
     }
-    res.json({ success: true, document: r.value, chapters: out });
+    res.json({ success: true, document: r.value, chapters: out, ...(singleChapter ? { singleChapter: true } : {}) });
   });
 
   /**
@@ -486,12 +515,26 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
           setDocumentStatus(db, docId, 'ready');
           return;
         }
-        const { pageImages } = await renderPdfPages(buffer, emptyPages);
-        if (pageImages.size === 0) {
-          setDocumentStatus(db, docId, 'needs_ocr', 'PDF 页图渲染没有产出图片');
-          return;
+        // 流水线（2026-11-30 提速轮）：分批渲染→逐页识别→增量落库，
+        // 不再先把整本渲染进内存；前几页几秒内可读，内存峰值只占一批。
+        const RENDER_BATCH = 8;
+        async function* pageSource(): AsyncIterable<[number, Buffer]> {
+          for (let s = 0; s < emptyPages.length; s += RENDER_BATCH) {
+            const batch = emptyPages.slice(s, s + RENDER_BATCH);
+            const { pageImages } = await renderPdfPages(buffer, batch);
+            for (const p of batch) {
+              const img = pageImages.get(p);
+              if (img) yield [p, img];
+            }
+          }
         }
-        await ocrDocumentPages(db, { userId, docId, pageImages, languages });
+        await ocrDocumentPages(db, {
+          userId,
+          docId,
+          pageSource: pageSource(),
+          totalPagesHint: emptyPages.length,
+          languages,
+        });
       } catch (err) {
         // 引擎/渲染不可用：保持 needs_ocr 可重试，不假装处理中；其余失败留痕 failed
         const message = err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500);

@@ -205,8 +205,13 @@ opts: HybridSearchOptions,
 pool: number,
 ): Promise<RankedRow[]> {
 if (!hasVector()) return [];
-const vec = await embedQuery(query);
-if (!vec) return []; // 模型不可用 → 无向量路（不假装）
+// 向量路超时竞速（2026-11-30 提速轮）：模型冷加载/慢时 800ms 内无向量就放弃本路，
+// FTS 两路照常出结果（此前首次搜索要等模型加载数秒）。
+const vec = await Promise.race([
+embedQuery(query),
+new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
+]);
+if (!vec) return []; // 模型不可用/超时 → 无向量路（不假装）
 const vis = visibleDocsClause(userId, opts.docIds);
 const chapterClause = opts.chapterId? 'AND c.chapter_id =?': '';
 const params: Array<unknown> = [vectorToBlob(vec), pool * 4,...vis.params];

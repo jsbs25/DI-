@@ -26,6 +26,10 @@ export class PdfRenderUnavailableError extends Error {
  * 856 页阿拉伯语扫描书每页都是 JBIG2，无 wasmUrl 时全部解码失败）。
  * 路径从 pdfjs-dist 包位置解析，拿不到就返回 undefined 走 pdf.js 默认行为。
  */
+export function pdfjsAssetParams(): Record<string, unknown> {
+  return { cMapPacked: true, ...pdfjsAssetUrls() };
+}
+
 function pdfjsAssetUrls(): Record<string, string> {
   try {
     const req = createRequire(import.meta.url);

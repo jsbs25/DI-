@@ -382,48 +382,58 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           return;
         }
 
-        // 2. Try server segments endpoint (works online)
+        // 2. IndexedDB offline cache FIRST (instant reopen), then refresh from server silently
+        let hadCache = false;
         try {
-          const startSeg = Math.max(0, (initialSegmentIndex || 0) - 20);
-          const res = await fetch(
-            `/api/library/books/${encodeURIComponent(book.id)}/segments?start=${startSeg}&limit=260`,
-            { credentials: 'include' }
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const fetchedSegs: BookSegmentItem[] = Array.isArray(data?.segments) ? data.segments : [];
-            const fetchedOutline: BookChapterOutline[] = Array.isArray(data?.outline) ? data.outline : [];
-            if (fetchedSegs.length > 0 && outlineHasBodyText(fetchedOutline)) {
-              if (!cancelled) {
-                const m = new Map<number, BookSegmentItem>();
-                fetchedSegs.forEach((s) => m.set(s.index, s));
-                setSegmentsMap(m);
-                setOutline(fetchedOutline);
-                setTotalSegments(Number(data.totalSegments) || fetchedSegs.length);
-                void saveOfflineBookCache(buildOfflineCachePayload(book, fetchedOutline, fetchedSegs)).then((ok) => {
-                  if (!cancelled && ok) setOfflineCached(true);
-                });
-              }
-              return;
-            }
-          }
-        } catch {
-          // Offline — fall through to IndexedDB cache
-        }
-
-        // 3. Try IndexedDB offline cache
-        const cached = await loadOfflineBookCache(book.id);
-        if (cached && cached.segments.length > 0) {
-          if (!cancelled) {
+          const cached = await loadOfflineBookCache(book.id);
+          if (cached && cached.segments.length > 0 && !cancelled) {
             const m = new Map<number, BookSegmentItem>();
             cached.segments.forEach((s) => m.set(s.index, s));
             setSegmentsMap(m);
             setOutline(cached.outline);
             setTotalSegments(cached.segments.length);
             setOfflineCached(true);
+            hadCache = true;
           }
-          return;
+        } catch {}
+
+        // 3. Server segments: window around the resume point, then prefetch the next window
+        const fetchWindow = async (startSeg: number, limit: number): Promise<boolean> => {
+          const res = await fetch(
+            `/api/library/books/${encodeURIComponent(book.id)}/segments?start=${startSeg}&limit=${limit}`,
+            { credentials: 'include' }
+          );
+          if (!res.ok) return false;
+          const data = await res.json();
+          const fetchedSegs: BookSegmentItem[] = Array.isArray(data?.segments) ? data.segments : [];
+          const fetchedOutline: BookChapterOutline[] = Array.isArray(data?.outline) ? data.outline : [];
+          if (fetchedSegs.length === 0 || !outlineHasBodyText(fetchedOutline)) return false;
+          if (!cancelled) {
+            setSegmentsMap((prev) => {
+              const next = new Map(prev);
+              fetchedSegs.forEach((s) => next.set(s.index, s));
+              return next;
+            });
+            setOutline(fetchedOutline);
+            setTotalSegments(Number(data.totalSegments) || fetchedSegs.length);
+            void saveOfflineBookCache(buildOfflineCachePayload(book, fetchedOutline, fetchedSegs)).then((ok) => {
+              if (!cancelled && ok) setOfflineCached(true);
+            });
+          }
+          return true;
+        };
+        try {
+          const startSeg = Math.max(0, (initialSegmentIndex || 0) - 40);
+          const ok = await fetchWindow(startSeg, 200);
+          if (ok) {
+            // Background-prefetch the following window so page turns stay instant
+            void fetchWindow(startSeg + 200, 200).catch(() => {});
+            return;
+          }
+        } catch {
+          // Offline — fall through (cache already applied above when present)
         }
+        if (hadCache) return;
 
         // 4. Client-side EPUB text extraction if EPUB URL exists
         if (epubSourceUrl && isEpubBook(book)) {
@@ -597,6 +607,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     },
     [ensureChapterLoaded, outline.length]
   );
+
+  // Prefetch the next chapter in the background so crossing a chapter boundary is instant
+  useEffect(() => {
+    if (outline.length === 0) return;
+    const next = currentChapterIndex + 1;
+    if (next >= outline.length) return;
+    const t = window.setTimeout(() => {
+      void ensureChapterLoaded(next);
+    }, 800);
+    return () => window.clearTimeout(t);
+  }, [currentChapterIndex, ensureChapterLoaded, outline.length]);
 
   const turnNext = useCallback(() => {
     if (safePageIndex < chapterPages.length - 1) {

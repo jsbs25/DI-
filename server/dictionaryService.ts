@@ -1,4 +1,7 @@
 import type { Express, Request, Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 
 export interface DictionaryExample {
@@ -42,6 +45,8 @@ export interface AuthoritativeDictionaryEntry {
   antonyms: string[];
   related: string[];
   sources: string[];
+  /** true = 快速通道先行结果（AI 中文富集还在后台跑，客户端稍后重取升级） */
+  partial?: boolean;
 }
 
 interface CacheEntry {
@@ -49,26 +54,89 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const MAX_CACHE_ITEMS = 400;
+/**
+ * 词典缓存（2026-11-30 提速轮）：
+ * - 内存 Map + 磁盘 JSON 持久化（重启不冷，重复查词近乎 0ms）；
+ * - 双键：精确键（词+语境哈希，含语境义）与基础键（仅词，无语境义）；
+ *   精确未命中但基础命中 → 立即返回基础条目（partial），后台补语境富集写精确键；
+ * - TTL 30 天（词典条目不变），上限 2000 条 LRU。
+ */
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_CACHE_ITEMS = 2000;
 const dictCache = new Map<string, CacheEntry>();
 
+const DICT_CACHE_FILE = path.resolve(
+  process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'),
+  'dict-cache.json',
+);
+let dictCacheLoaded = false;
+let dictCacheFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function ensureDictCacheLoaded(): void {
+  if (dictCacheLoaded) return;
+  dictCacheLoaded = true;
+  try {
+    if (!fs.existsSync(DICT_CACHE_FILE)) return;
+    const parsed = JSON.parse(fs.readFileSync(DICT_CACHE_FILE, 'utf-8'));
+    const items = Array.isArray(parsed?.items) ? parsed.items : [];
+    const now = Date.now();
+    for (const item of items) {
+      if (item && typeof item.key === 'string' && item.data && Number(item.expiresAt) > now) {
+        dictCache.set(item.key, { data: item.data, expiresAt: Number(item.expiresAt) });
+      }
+    }
+  } catch {
+    // 缓存文件损坏则忽略，下次写入覆盖
+  }
+}
+
+function scheduleDictCacheFlush(): void {
+  if (dictCacheFlushTimer) return;
+  dictCacheFlushTimer = setTimeout(() => {
+    dictCacheFlushTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(DICT_CACHE_FILE), { recursive: true });
+      const items = Array.from(dictCache.entries()).map(([key, v]) => ({
+        key,
+        data: v.data,
+        expiresAt: v.expiresAt,
+      }));
+      fs.writeFileSync(DICT_CACHE_FILE, JSON.stringify({ items }), 'utf-8');
+    } catch (err) {
+      console.warn('[Dictionary] failed to persist cache:', err);
+    }
+  }, 2000);
+}
+
 function getCached(key: string): AuthoritativeDictionaryEntry | null {
+  ensureDictCacheLoaded();
   const hit = dictCache.get(key);
   if (!hit) return null;
   if (Date.now() > hit.expiresAt) {
     dictCache.delete(key);
     return null;
   }
+  // LRU 刷新
+  dictCache.delete(key);
+  dictCache.set(key, hit);
   return hit.data;
 }
 
 function setCached(key: string, data: AuthoritativeDictionaryEntry) {
-  if (dictCache.size >= MAX_CACHE_ITEMS) {
-    const firstKey = dictCache.keys().next().value;
-    if (firstKey) dictCache.delete(firstKey);
-  }
+  ensureDictCacheLoaded();
+  if (dictCache.has(key)) dictCache.delete(key);
   dictCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+  while (dictCache.size > MAX_CACHE_ITEMS) {
+    const firstKey = dictCache.keys().next().value;
+    if (!firstKey) break;
+    dictCache.delete(firstKey);
+  }
+  scheduleDictCacheFlush();
+}
+
+function contextHash(contextSentence?: string): string {
+  if (!contextSentence) return '';
+  return crypto.createHash('sha1').update(contextSentence.slice(0, 160)).digest('hex').slice(0, 10);
 }
 
 function detectLanguage(word: string): 'en' | 'ar' | 'zh' | 'other' {
@@ -215,7 +283,7 @@ async function fetchAiCambridgeEnrichment(
   "etymology": "简明词根词源（中文，25字内）",
   "contextMeaning": "若提供上下文，说明该词在语境中的确切含义，否则留空"
 }
-要求：senses 返回 2-4 条最核心义项，每条附 1-2 个自然双语例句；collocations 返回 3-5 个高频搭配。`
+要求：senses 返回 2-4 条最核心义项，每条附 1-2 个自然双语例句；collocations 返回 3-5 个高频搭配；synonyms/antonyms 只给确有把握的，没有合适的反义词就给空数组，不要硬凑。`
       : `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。请对输入词条返回严格 JSON（不要加 markdown 代码块）：
 {
   "lemma": "词典原形",
@@ -237,7 +305,8 @@ async function fetchAiCambridgeEnrichment(
   "usageNote": "用法与语法要点（中文）",
   "etymology": "词源简注（中文）",
   "contextMeaning": "若提供上下文，说明在此语境下的确切含义"
-}`;
+}
+要求：senses 最多 3 条核心义项，每条 1 个例句；collocations 最多 4 个；synonyms 最多 6 个、antonyms 最多 4 个，没有合适的反义词就给空数组，不要硬凑。`;
 
   const prompt = [
     `查询词条：${word}`,
@@ -252,7 +321,7 @@ async function fetchAiCambridgeEnrichment(
       prompt,
       speed: 'fast',
       mode: 'library-fast',
-      maxTokens: 700,
+      maxTokens: detectedLang === 'en' ? 700 : 500,
       temperature: 0.2,
     });
     const raw = (result.content || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
@@ -266,106 +335,90 @@ async function fetchAiCambridgeEnrichment(
   }
 }
 
-export async function lookupAuthoritativeDictionary(
-  rawWord: string,
-  contextSentence?: string
-): Promise<AuthoritativeDictionaryEntry> {
-  const cleaned = rawWord.trim().slice(0, 80);
-  const detectedLang = detectLanguage(cleaned);
-  const normalizedWord = detectedLang === 'en' ? cleaned.toLowerCase().replace(/[^a-z\s'-]/g, '').trim() : cleaned;
-  const cacheKey = `${detectedLang}:${normalizedWord.toLowerCase()}:${contextSentence ? contextSentence.slice(0, 80) : ''}`;
+/** 英文条目合并：免费词典（音标/音频/英英释义/近反义）+ AI 富集（中文释义/搭配/语境义） */
+function buildEnglishEntry(
+  normalizedWord: string,
+  freeDict: FreeDictPayload | null,
+  aiRich: Partial<AuthoritativeDictionaryEntry> | null,
+  related: string[],
+  sources: string[] = [],
+): AuthoritativeDictionaryEntry {
+  const aiSenses: DictionarySense[] = Array.isArray(aiRich?.senses)
+    ? aiRich.senses
+        .filter((s: any) => s && (s.definitionZh || s.definitionEn))
+        .slice(0, 5)
+        .map((s: any) => ({
+          partOfSpeech: String(s.partOfSpeech || 'term'),
+          cefr: typeof s.cefr === 'string' ? s.cefr : undefined,
+          guideword: typeof s.guideword === 'string' ? s.guideword : undefined,
+          definitionEn: String(s.definitionEn || ''),
+          definitionZh: typeof s.definitionZh === 'string' ? s.definitionZh : undefined,
+          examples: Array.isArray(s.examples)
+            ? s.examples
+                .filter((ex: any) => ex && ex.en)
+                .slice(0, 2)
+                .map((ex: any) => ({ en: String(ex.en), zh: typeof ex.zh === 'string' ? ex.zh : undefined }))
+            : [],
+        }))
+    : [];
 
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
+  const mergedSenses: DictionarySense[] =
+    aiSenses.length > 0
+      ? aiSenses
+      : (freeDict?.senses || []).map((s) => ({
+          ...s,
+          definitionZh: s.definitionZh || undefined,
+        }));
 
-  const sources: string[] = [];
+  // AI 富集在场时以 AI 的近反义词为准（freeDict/Wiktionary 原始数据有噪声，如 beautiful→bloody）；
+  // AI 缺席（快速通道）才用 freeDict 的。
+  const aiSyn = Array.isArray(aiRich?.synonyms) ? aiRich.synonyms.map(String).filter(Boolean) : [];
+  const aiAnt = Array.isArray(aiRich?.antonyms) ? aiRich.antonyms.map(String).filter(Boolean) : [];
+  const synSet = new Set<string>(aiSyn.length > 0 ? aiSyn : (freeDict?.synonyms || []));
+  const antSet = new Set<string>(aiAnt.length > 0 ? aiAnt : (freeDict?.antonyms || []));
 
-  if (detectedLang === 'en') {
-    const [freeDict, related, aiRich] = await Promise.all([
-      fetchFreeDictionaryEn(normalizedWord),
-      fetchDatamuseRelated(normalizedWord),
-      fetchAiCambridgeEnrichment(normalizedWord, 'en', contextSentence),
-    ]);
+  const ukPhonetic = freeDict?.ukPhonetic || (typeof aiRich?.ukPhonetic === 'string' ? aiRich.ukPhonetic : undefined) || freeDict?.phonetic;
+  const usPhonetic = freeDict?.usPhonetic || (typeof aiRich?.usPhonetic === 'string' ? aiRich.usPhonetic : undefined) || freeDict?.phonetic;
 
-    if (freeDict) sources.push('Oxford/Wiktionary Phonetics');
-    if (related.length > 0) sources.push('Datamuse Lexicon');
-    if (aiRich) sources.push('Cambridge Bilingual Standard');
+  const entry: AuthoritativeDictionaryEntry = {
+    word: freeDict?.word || normalizedWord,
+    lemma: typeof aiRich?.lemma === 'string' && aiRich.lemma.trim() ? aiRich.lemma.trim() : freeDict?.word || normalizedWord,
+    language: 'en',
+    cefrLevel: typeof aiRich?.cefrLevel === 'string' ? aiRich.cefrLevel.trim().toUpperCase() : undefined,
+    ukPhonetic,
+    usPhonetic,
+    reading: usPhonetic || ukPhonetic || '',
+    ukAudioUrl: freeDict?.ukAudioUrl,
+    usAudioUrl: freeDict?.usAudioUrl,
+    audioUrl: freeDict?.audioUrl,
+    wordForms: Array.isArray(aiRich?.wordForms) ? aiRich.wordForms.map(String).filter(Boolean).slice(0, 5) : [],
+    etymology: (typeof aiRich?.etymology === 'string' && aiRich.etymology.trim()) || freeDict?.origin || undefined,
+    usageNote: typeof aiRich?.usageNote === 'string' && aiRich.usageNote.trim() ? aiRich.usageNote.trim() : undefined,
+    contextMeaning: typeof aiRich?.contextMeaning === 'string' && aiRich.contextMeaning.trim() ? aiRich.contextMeaning.trim() : undefined,
+    senses: mergedSenses,
+    collocations: Array.isArray(aiRich?.collocations)
+      ? aiRich.collocations
+          .filter((c: any) => c && c.phrase)
+          .slice(0, 6)
+          .map((c: any) => ({ phrase: String(c.phrase), zh: typeof c.zh === 'string' ? c.zh : undefined }))
+      : [],
+    synonyms: Array.from(synSet).filter(Boolean).slice(0, 8),
+    antonyms: Array.from(antSet).filter(Boolean).slice(0, 6),
+    related: related.slice(0, 8),
+    sources: sources.length ? sources : ['EARTH ONE Lexicon'],
+  };
 
-    const aiSenses: DictionarySense[] = Array.isArray(aiRich?.senses)
-      ? aiRich.senses
-          .filter((s: any) => s && (s.definitionZh || s.definitionEn))
-          .slice(0, 5)
-          .map((s: any) => ({
-            partOfSpeech: String(s.partOfSpeech || 'term'),
-            cefr: typeof s.cefr === 'string' ? s.cefr : undefined,
-            guideword: typeof s.guideword === 'string' ? s.guideword : undefined,
-            definitionEn: String(s.definitionEn || ''),
-            definitionZh: typeof s.definitionZh === 'string' ? s.definitionZh : undefined,
-            examples: Array.isArray(s.examples)
-              ? s.examples
-                  .filter((ex: any) => ex && ex.en)
-                  .slice(0, 2)
-                  .map((ex: any) => ({ en: String(ex.en), zh: typeof ex.zh === 'string' ? ex.zh : undefined }))
-              : [],
-          }))
-      : [];
+return entry;
+}
 
-    const mergedSenses: DictionarySense[] =
-      aiSenses.length > 0
-        ? aiSenses
-        : (freeDict?.senses || []).map((s) => ({
-            ...s,
-            definitionZh: s.definitionZh || undefined,
-          }));
 
-    const synSet = new Set<string>([
-      ...(Array.isArray(aiRich?.synonyms) ? aiRich.synonyms.map(String) : []),
-      ...(freeDict?.synonyms || []),
-    ]);
-    const antSet = new Set<string>([
-      ...(Array.isArray(aiRich?.antonyms) ? aiRich.antonyms.map(String) : []),
-      ...(freeDict?.antonyms || []),
-    ]);
-
-    const ukPhonetic = freeDict?.ukPhonetic || (typeof aiRich?.ukPhonetic === 'string' ? aiRich.ukPhonetic : undefined) || freeDict?.phonetic;
-    const usPhonetic = freeDict?.usPhonetic || (typeof aiRich?.usPhonetic === 'string' ? aiRich.usPhonetic : undefined) || freeDict?.phonetic;
-
-    const entry: AuthoritativeDictionaryEntry = {
-      word: freeDict?.word || normalizedWord,
-      lemma: typeof aiRich?.lemma === 'string' && aiRich.lemma.trim() ? aiRich.lemma.trim() : freeDict?.word || normalizedWord,
-      language: 'en',
-      cefrLevel: typeof aiRich?.cefrLevel === 'string' ? aiRich.cefrLevel.trim().toUpperCase() : undefined,
-      ukPhonetic,
-      usPhonetic,
-      reading: usPhonetic || ukPhonetic || '',
-      ukAudioUrl: freeDict?.ukAudioUrl,
-      usAudioUrl: freeDict?.usAudioUrl,
-      audioUrl: freeDict?.audioUrl,
-      wordForms: Array.isArray(aiRich?.wordForms) ? aiRich.wordForms.map(String).filter(Boolean).slice(0, 5) : [],
-      etymology: (typeof aiRich?.etymology === 'string' && aiRich.etymology.trim()) || freeDict?.origin || undefined,
-      usageNote: typeof aiRich?.usageNote === 'string' && aiRich.usageNote.trim() ? aiRich.usageNote.trim() : undefined,
-      contextMeaning: typeof aiRich?.contextMeaning === 'string' && aiRich.contextMeaning.trim() ? aiRich.contextMeaning.trim() : undefined,
-      senses: mergedSenses,
-      collocations: Array.isArray(aiRich?.collocations)
-        ? aiRich.collocations
-            .filter((c: any) => c && c.phrase)
-            .slice(0, 6)
-            .map((c: any) => ({ phrase: String(c.phrase), zh: typeof c.zh === 'string' ? c.zh : undefined }))
-        : [],
-      synonyms: Array.from(synSet).filter(Boolean).slice(0, 8),
-      antonyms: Array.from(antSet).filter(Boolean).slice(0, 6),
-      related: related.slice(0, 8),
-      sources: sources.length ? sources : ['EARTH ONE Lexicon'],
-    };
-
-    if (entry.senses.length > 0) setCached(cacheKey, entry);
-    return entry;
-  }
-
-  // Non-English (Arabic, Chinese, etc.)
-  const aiRich = await fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
-  if (aiRich) sources.push('ONE Multilingual Lexicon');
-
+/** 非英文条目组装（AI 富集结果 → 标准条目） */
+function buildMultilingualEntry(
+  normalizedWord: string,
+  detectedLang: 'en' | 'ar' | 'zh' | 'other',
+  aiRich: Partial<AuthoritativeDictionaryEntry> | null,
+  sources: string[] = [],
+): AuthoritativeDictionaryEntry {
   const entry: AuthoritativeDictionaryEntry = {
     word: normalizedWord,
     lemma: typeof aiRich?.lemma === 'string' && aiRich.lemma.trim() ? aiRich.lemma.trim() : normalizedWord,
@@ -404,8 +457,147 @@ export async function lookupAuthoritativeDictionary(
     related: [],
     sources: sources.length ? sources : ['ONE Lexicon'],
   };
+  return entry;
+}
 
-  if (entry.senses.length > 0) setCached(cacheKey, entry);
+/** 后台富集防重：同一精确键同时只跑一份 */
+const enrichInFlight = new Set<string>();
+
+/** 基础条目命中后后台补语境富集：跑一次完整查询（绕过缓存直查），结果写精确键。 */
+async function enrichDictionaryInBackground(
+  normalizedWord: string,
+  detectedLang: 'en' | 'ar' | 'zh' | 'other',
+  contextSentence: string | undefined,
+  exactKey: string,
+  baseKey: string,
+): Promise<void> {
+  if (enrichInFlight.has(exactKey)) return;
+  enrichInFlight.add(exactKey);
+  try {
+    if (detectedLang === 'en') {
+      const [freeDict, aiRich, related] = await Promise.all([
+        fetchFreeDictionaryEn(normalizedWord),
+        fetchAiCambridgeEnrichment(normalizedWord, 'en', contextSentence),
+        fetchDatamuseRelated(normalizedWord),
+      ]);
+      if (!aiRich) return;
+      const full = buildEnglishEntry(normalizedWord, freeDict, aiRich, related);
+      if (full.senses.length > 0) {
+        setCached(exactKey, full);
+        setCached(baseKey, { ...full, contextMeaning: undefined });
+      }
+      return;
+    }
+    const aiRich = await fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
+    if (!aiRich) return;
+    const entry = buildMultilingualEntry(normalizedWord, detectedLang, aiRich);
+    if (entry.senses.length > 0) {
+      setCached(exactKey, entry);
+      setCached(baseKey, { ...entry, contextMeaning: undefined });
+    }
+  } catch {
+  } finally {
+    enrichInFlight.delete(exactKey);
+  }
+}
+
+export async function lookupAuthoritativeDictionary(
+  rawWord: string,
+  contextSentence?: string
+): Promise<AuthoritativeDictionaryEntry> {
+  const cleaned = rawWord.trim().slice(0, 80);
+  const detectedLang = detectLanguage(cleaned);
+  const normalizedWord = detectedLang === 'en' ? cleaned.toLowerCase().replace(/[^a-z\s'-]/g, '').trim() : cleaned;
+  const ctxHash = contextHash(contextSentence);
+  const exactKey = `${detectedLang}:${normalizedWord.toLowerCase()}:${ctxHash}`;
+  const baseKey = `${detectedLang}:${normalizedWord.toLowerCase()}:`;
+
+  const exactHit = getCached(exactKey);
+  if (exactHit) return exactHit;
+  const baseHit = ctxHash ? getCached(baseKey) : null;
+  if (baseHit && baseHit.senses.length > 0) {
+    // 基础条目命中：立即返回（无语境义），后台补语境富集写精确键，客户端稍后重取升级
+    void enrichDictionaryInBackground(normalizedWord, detectedLang, contextSentence, exactKey, baseKey);
+    return { ...baseHit, contextMeaning: undefined, partial: true };
+  }
+
+  const sources: string[] = [];
+
+  if (detectedLang === 'en') {
+    // 快速通道：免费词典先行（约 0.3–0.6s），AI 中文富集并行跑但只等到总预算 1s；
+    // 超时先返回免费词典条目（partial），AI 完成后在后台写缓存，客户端重取即升级。
+    const startedAt = Date.now();
+    const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, 'en', contextSentence);
+    const relatedPromise = fetchDatamuseRelated(normalizedWord);
+    const freeDict = await fetchFreeDictionaryEn(normalizedWord);
+    // freeDict 到手后 AI 只多等 350ms（总预算 1s 封顶）：首屏尽快出字，中文富集后台补
+    const budgetLeft = Math.max(0, Math.min(1000 - (Date.now() - startedAt), 350));
+    let aiRich: Partial<AuthoritativeDictionaryEntry> | null = null;
+    let related: string[] = [];
+    if (budgetLeft > 0) {
+      aiRich = await Promise.race([
+        aiPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetLeft)),
+      ]);
+    }
+    if (aiRich) {
+      related = await Promise.race([
+        relatedPromise,
+        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 300)),
+      ]);
+    } else if (freeDict) {
+      // 后台继续富集并写缓存（不阻塞本次响应；与 enrichInFlight 防重共用）
+      if (!enrichInFlight.has(exactKey)) {
+        enrichInFlight.add(exactKey);
+        void (async () => {
+          try {
+            const [aiDone, relatedDone] = await Promise.all([aiPromise, relatedPromise]);
+            if (!aiDone) return;
+            const full = buildEnglishEntry(normalizedWord, freeDict, aiDone, relatedDone);
+            if (full.senses.length > 0) {
+              setCached(exactKey, full);
+              setCached(baseKey, { ...full, contextMeaning: undefined });
+            }
+          } catch {
+          } finally {
+            enrichInFlight.delete(exactKey);
+          }
+        })();
+      }
+    } else {
+      // 免费词典无结果：只能等 AI（无快速通道可用）
+      aiRich = await aiPromise;
+      related = await relatedPromise;
+    }
+
+    if (freeDict) sources.push('Oxford/Wiktionary Phonetics');
+    if (related.length > 0) sources.push('Datamuse Lexicon');
+    if (aiRich) sources.push('Cambridge Bilingual Standard');
+
+    const entry = buildEnglishEntry(normalizedWord, freeDict, aiRich, related, sources);
+    if (!aiRich && freeDict) entry.partial = true;
+    if (entry.senses.length > 0 && !entry.partial) {
+      setCached(exactKey, entry);
+      setCached(baseKey, { ...entry, contextMeaning: undefined });
+    } else if (entry.senses.length > 0 && entry.partial) {
+      // 快速通道条目也写基础键：重复查词立即返回（仍标 partial，后台继续富集升级），
+      // 避免 AI 慢/失败时每次查词都重新付 1s 竞速成本。
+      setCached(baseKey, { ...entry, contextMeaning: undefined });
+    }
+    return entry;
+  }
+
+
+  // Non-English (Arabic, Chinese, etc.)
+  const aiRich = await fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
+  if (aiRich) sources.push('ONE Multilingual Lexicon');
+
+  const entry = buildMultilingualEntry(normalizedWord, detectedLang, aiRich, sources);
+
+  if (entry.senses.length > 0) {
+    setCached(exactKey, entry);
+    setCached(baseKey, { ...entry, contextMeaning: undefined });
+  }
   return entry;
 }
 

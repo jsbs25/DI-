@@ -26,6 +26,12 @@ export interface WordLookupEntry {
   usage?: string;
   contextMeaning?: string;
   example?: string;
+  synonyms?: string[];
+  antonyms?: string[];
+  wordForms?: string[];
+  related?: string[];
+  /** true = 快速通道先行结果，中文富集稍后升级 */
+  partial?: boolean;
   audioUrl?: string;
   sources?: string[];
   rawFallback?: boolean;
@@ -87,22 +93,42 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     (async () => {
       try {
         // 1. Primary: Instant Authoritative Dictionary + Contextual Meaning endpoint
-        const res = await fetch('/api/library/ai/lookup-word', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            word,
-            contextSentence,
-            bookTitle: book.title,
-            lang: locale,
-          }),
-        });
-        const data = await res.json().catch(() => null);
-        if (!cancelled && res.ok && data?.success && data?.entry) {
-          WORD_LOOKUP_CACHE.set(cacheKey, data.entry);
-          setEntry(data.entry);
+        const fetchLookup = async (): Promise<WordLookupEntry | null> => {
+          const res = await fetch('/api/library/ai/lookup-word', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+              word,
+              contextSentence,
+              bookTitle: book.title,
+              lang: locale,
+            }),
+          });
+          const data = await res.json().catch(() => null);
+          if (res.ok && data?.success && data?.entry) return data.entry as WordLookupEntry;
+          return null;
+        };
+
+        const firstEntry = await fetchLookup().catch(() => null);
+        if (!cancelled && firstEntry) {
+          WORD_LOOKUP_CACHE.set(cacheKey, firstEntry);
+          setEntry(firstEntry);
           setLoading(false);
+          // 快速通道先行结果：1.2s 后静默重取一次，拿到中文富集版无感升级
+          if (firstEntry.partial) {
+            setTimeout(() => {
+              if (cancelled) return;
+              void fetchLookup()
+                .then((upgraded) => {
+                  if (!cancelled && upgraded && !upgraded.partial) {
+                    WORD_LOOKUP_CACHE.set(cacheKey, upgraded);
+                    setEntry(upgraded);
+                  }
+                })
+                .catch(() => {});
+            }, 1200);
+          }
           return;
         }
 
@@ -135,8 +161,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
 
         if (!cancelled) {
           setError(
-            data?.error ||
-              fbData?.error ||
+            fbData?.error ||
               (locale === 'en'
                 ? 'Word lookup is temporarily unavailable.'
                 : locale === 'ar'
@@ -302,15 +327,15 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       {/* Body: Translation + Context Meaning + Usage/Example */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 text-[13.5px] leading-relaxed">
         {loading ? (
-          <div className="py-5 flex items-center justify-center gap-2.5 opacity-70">
-            <Loader2 className="w-4 h-4 animate-spin text-[#9B5B2E]" />
-            <span className="text-[12.5px]">
-              {locale === 'en'
-                ? 'Translating & analyzing word…'
-                : locale === 'ar'
-                  ? 'جارٍ ترجمة الكلمة وشرحها…'
-                  : '正在翻译并解析这个词…'}
-            </span>
+          <div className="py-1 space-y-2.5" aria-label="loading">
+            <div className="h-4 w-3/4 rounded bg-current/10 animate-pulse" />
+            <div className="h-3.5 w-full rounded bg-current/10 animate-pulse" />
+            <div className="h-3.5 w-5/6 rounded bg-current/10 animate-pulse" />
+            <div className="flex gap-1.5 pt-1">
+              <div className="h-5 w-14 rounded-full bg-current/10 animate-pulse" />
+              <div className="h-5 w-14 rounded-full bg-current/10 animate-pulse" />
+              <div className="h-5 w-14 rounded-full bg-current/10 animate-pulse" />
+            </div>
           </div>
         ) : error ? (
           <p className="text-[12.5px] text-[#A8382B] dark:text-[#E07A6E]">{error}</p>
@@ -341,6 +366,54 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             {entry.example && (
               <p className="text-[12.5px] opacity-75 italic border-t border-current/10 pt-2">
                 {entry.example}
+              </p>
+            )}
+
+            {(entry.synonyms?.length || entry.antonyms?.length || entry.wordForms?.length) ? (
+              <div className="border-t border-current/10 pt-2.5 space-y-1.5">
+                {entry.synonyms && entry.synonyms.length > 0 && (
+                  <div className="flex items-start gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-medium text-[#3F6E4A] dark:text-[#9CC5A8] shrink-0 pt-0.5">
+                      {locale === 'en' ? 'Synonyms' : locale === 'ar' ? 'مرادفات' : '近义词'}
+                    </span>
+                    {entry.synonyms.slice(0, 6).map((s) => (
+                      <span key={`syn-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[#3F6E4A]/10 text-[#33593E] dark:text-[#A9CBAF]">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {entry.antonyms && entry.antonyms.length > 0 && (
+                  <div className="flex items-start gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-medium text-[#A8382B] dark:text-[#E07A6E] shrink-0 pt-0.5">
+                      {locale === 'en' ? 'Antonyms' : locale === 'ar' ? 'أضداد' : '反义词'}
+                    </span>
+                    {entry.antonyms.slice(0, 4).map((s) => (
+                      <span key={`ant-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[#A8382B]/10 text-[#8F3226] dark:text-[#E59A8E]">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {entry.wordForms && entry.wordForms.length > 0 && (
+                  <div className="flex items-start gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-medium opacity-70 shrink-0 pt-0.5">
+                      {locale === 'en' ? 'Forms' : locale === 'ar' ? 'الصيغ' : '词形变化'}
+                    </span>
+                    {entry.wordForms.slice(0, 5).map((s) => (
+                      <span key={`wf-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full border border-current/15 opacity-85">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {entry.partial && (
+              <p className="text-[11px] opacity-55 flex items-center gap-1.5">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                {locale === 'en' ? 'Chinese notes loading…' : locale === 'ar' ? 'جارٍ تحميل الشرح…' : '中文详解加载中…'}
               </p>
             )}
           </>
