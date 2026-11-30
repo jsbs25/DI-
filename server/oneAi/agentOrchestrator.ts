@@ -928,8 +928,8 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
         model: 'ONE AI',
         emotion: 'cheerful',
         reply: isZh
-          ? '走，已经带你进了燃灯同学的书库！这里珍藏着 5,099+ 部阿拉伯语、中文和英文原版 PDF，点开就能安心翻页阅读，想导入你自己的 PDF 也随时可以。'
-          : 'Welcome to Randeng Library—over 5,099 Arabic, Chinese, and English archival PDFs are ready for you to read or download anytime.',
+          ? '走，已经带你进了书库！这里珍藏着 5,099+ 部阿拉伯语、中文和英文原版 PDF，点开就能安心翻页阅读，想导入你自己的 PDF 也随时可以。'
+          : 'Welcome to Library—over 5,099 Arabic, Chinese, and English archival PDFs are ready for you to read or download anytime.',
         steps,
         clientActions,
       });
@@ -1075,11 +1075,11 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
           : `I picked "${topBook.title}" by ${topBook.author} for you—opening it right now so we can dive in.`
         : topOpen
           ? isZh
-            ? `找到《${topOpen.title}》（${topOpen.author}）啦，这就带你进燃灯同学的书库翻开阅读。`
-            : `Found "${topOpen.title}" by ${topOpen.author}—opening it in Randeng Library for you now.`
+            ? `找到《${topOpen.title}》（${topOpen.author}）啦，这就带你进书库翻开阅读。`
+            : `Found "${topOpen.title}" by ${topOpen.author}—opening it in Library for you now.`
           : isZh
-            ? `走，已经带你进燃灯同学的书库啦，挑一本今晚合眼缘的好书慢慢看吧。`
-            : `Opened Randeng Library for you—pick any book that catches your eye tonight.`;
+            ? `走，已经带你进书库啦，挑一本今晚合眼缘的好书慢慢看吧。`
+            : `Opened Library for you—pick any book that catches your eye tonight.`;
 
       clientActions.push(
         topBook?.id

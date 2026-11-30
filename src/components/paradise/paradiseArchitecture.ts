@@ -251,7 +251,7 @@ export function createParadiseArchitecture(
   const isPink = Boolean(options?.pinkTheme);
   // 002 专属模块名：建筑门牌/指路牌只改她看到的文字，建筑颜色不变
   const wifeNames = Boolean(options?.wifeNames);
-  const nameLibrary = wifeNames ? '晓晓的书库' : '燃灯同学的书库';
+  const nameLibrary = wifeNames ? '晓晓的书库' : '书库';
   const nameLanguage = wifeNames ? '晓晓的语言中心' : '语言中心';
   const nameComm = wifeNames ? '晓晓的电话厅' : '通讯中心';
   const nameCommShort = wifeNames ? '晓晓的电话厅' : '通讯';
@@ -1094,7 +1094,7 @@ export function createParadiseArchitecture(
   void buildCrossroadsSignpost;
 
   // =========================================================================
-  // 5. North Lakeside Architectural Library Pavilion (燃灯同学的书库)
+  // 5. North Lakeside Architectural Library Pavilion (书库)
   //    at (0.0, y, -13.4) — axial north lakeside focal hall overlooking mirror lake
   // =========================================================================
   const restHouseGroup = new THREE.Group();
@@ -2555,7 +2555,7 @@ export function createParadiseArchitecture(
       ctx.font = '600 46px "PingFang SC", "Microsoft YaHei", sans-serif';
       const idleLines = wrapCanvasLines(
         ctx,
-        '进入左侧「燃灯同学的书库」阅读任意书籍，退出后自动点亮成绩与今日书籍总结。',
+        '进入左侧「书库」阅读任意书籍，退出后自动点亮成绩与今日书籍总结。',
         sumW - 92,
         3
       );
@@ -2651,7 +2651,7 @@ export function createParadiseArchitecture(
     {
       id: 'library',
       labelZh: nameLibrary,
-      labelEn: "Randeng's Library",
+      labelEn: "Library",
       labelAr: 'مكتبة راندنغ',
       group: libraryPortalGroup,
       signMat: librarySign.faceMat,

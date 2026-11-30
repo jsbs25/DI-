@@ -74,7 +74,7 @@ const CAMERA_PRESETS: CameraPreset[] = [
     pos: [BRIDGE_CONFIG.centerX + 5.6, 3.8, BRIDGE_CONFIG.centerZ + 10.8],
     target: [BRIDGE_CONFIG.centerX, 1.25, BRIDGE_CONFIG.centerZ],
   },
-  { id: 'library', zh: '燃灯同学的书库', en: "Randeng's Library", pos: [0.0, 4.6, -4.4], target: [0.0, 2.6, -13.4] },
+  { id: 'library', zh: '书库', en: "Library", pos: [0.0, 4.6, -4.4], target: [0.0, 2.6, -13.4] },
   { id: 'language', zh: '语言中心', en: 'Language', pos: [5.6, 4.1, 14.4], target: [10.2, 2.2, 6.2] },
   { id: 'chat', zh: '通讯中心', en: 'Connect', pos: [-5.6, 4.1, 14.4], target: [-10.2, 2.2, 6.2] },
 ];
@@ -101,8 +101,8 @@ const SPATIAL_ANCHORS: SpatialAnchorDef[] = [
   },
   {
     id: 'library',
-    zh: '燃灯同学的书库',
-    en: "Randeng's Library",
+    zh: '书库',
+    en: "Library",
     ar: 'مكتبة راندنغ',
     world: [0.0, 3.8, -13.4],
     camPos: [0.0, 4.6, -4.4],
@@ -815,8 +815,8 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           badge: lang === 'zh' ? '花径伴侣' : 'Garden Companion',
           text:
             lang === 'zh'
-              ? `我在呢！点击花园里的 AI 中心、通讯中心、语言中心、燃灯同学的书库或中央学习成绩牌都可以直接进入。`
-              : `I'm right here! Click AI Center, Connect, Language Center, Randeng's Library, or the central Study Score Pavilion.`,
+              ? `我在呢！点击花园里的 AI 中心、通讯中心、语言中心、书库或中央学习成绩牌都可以直接进入。`
+              : `I'm right here! Click AI Center, Connect, Language Center, Library, or the central Study Score Pavilion.`,
         });
         weatherFX.emitPetalBurst(spirit.spiritPos);
         fauna.spawnInteractionButterflies(spirit.spiritPos, 2);

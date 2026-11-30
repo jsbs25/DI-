@@ -187,7 +187,7 @@ export const OneHome: React.FC<Props> = ({
     {
       id: 'library',
       icon: BookOpen,
-      title: pinkTheme ? '小小的书库' : isZh ? '燃灯书库' : lang === 'ar' ? 'المكتبة' : 'Our Library',
+      title: pinkTheme ? '小小的书库' : isZh ? '书库' : lang === 'ar' ? 'المكتبة' : 'Our Library',
       sub: isZh ? '阅读 · 知识' : lang === 'ar' ? 'القراءة والمعرفة' : 'Read · Knowledge',
       action: () => onSelectTab('library'),
     },

@@ -46,7 +46,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
       "properties": {
         "space": {
           "type": "string",
-          "description": "Target module ID (site has ONLY these): globe (首页/学习庭院), aihub (AI中心), venus (音乐), arabic-learning (语言中心), library (燃灯书库/图书馆), chat (通讯中心). No other modules exist — never navigate anywhere else."
+          "description": "Target module ID (site has ONLY these): globe (首页/学习庭院), aihub (AI中心), venus (音乐), arabic-learning (语言中心), library (书库/图书馆), chat (通讯中心). No other modules exist — never navigate anywhere else."
         },
         "reason": {
           "type": "string",
@@ -132,7 +132,7 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
   },
   {
     "name": "open_book_action",
-    "description": "Open Randeng Library (燃灯同学的书库) and search/open a specific book or reading topic.",
+    "description": "Open Library (书库) and search/open a specific book or reading topic.",
     "paramsSchema": {
       "type": "object",
       "properties": {

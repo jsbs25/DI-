@@ -695,7 +695,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 }}
                 className={`cursor-pointer text-[12px] font-semibold text-[var(--color-one-gold)] transition hover:text-[var(--i2-text)] whitespace-nowrap ${HALO_SOFT}`}
               >
-                {isZh ? '前往燃灯同学的书库 →' : 'Open Library →'}
+                {isZh ? '前往书库 →' : 'Open Library →'}
               </button>
             </div>
 
@@ -859,7 +859,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 </p>
                 <p className={`mx-auto mt-2 max-w-[340px] text-xs leading-relaxed text-[var(--i2-text-secondary)] ${HALO_SOFT}`}>
                   {isZh
-                    ? '前往庭院里的「燃灯同学的书库」阅读任意书籍，退出阅读后系统将自动凝练总结，并在眼前点亮这片透明全息成就光影。'
+                    ? '前往庭院里的「书库」阅读任意书籍，退出阅读后系统将自动凝练总结，并在眼前点亮这片透明全息成就光影。'
                     : 'Open any book in the Library. When you finish reading, your summary and score materialize right here in this transparent spatial projection.'}
                 </p>
                 <button
@@ -871,7 +871,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                   className="mt-5 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--color-one-gold)] bg-[var(--color-one-gold)] px-5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 whitespace-nowrap"
                 >
                   <BookOpen className="h-3.5 w-3.5" />
-                  <span>{isZh ? '进入燃灯同学的书库' : 'Open Library'}</span>
+                  <span>{isZh ? '进入书库' : 'Open Library'}</span>
                 </button>
               </div>
             ) : null}

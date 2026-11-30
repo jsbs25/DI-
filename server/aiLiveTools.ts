@@ -48,7 +48,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
         space: {
           type: Type.STRING,
           description:
-            'Target module ID (site has ONLY these): globe (首页/学习庭院), aihub (AI中心), venus (音乐), arabic-learning (语言中心), library (燃灯书库/图书馆), chat (通讯中心). No other modules exist — never navigate anywhere else.',
+            'Target module ID (site has ONLY these): globe (首页/学习庭院), aihub (AI中心), venus (音乐), arabic-learning (语言中心), library (书库/图书馆), chat (通讯中心). No other modules exist — never navigate anywhere else.',
         },
         reason: {
           type: Type.STRING,
@@ -131,7 +131,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'open_book_action',
     description:
-      'Open Randeng Library (燃灯同学的书库) and search/open a specific book or reading topic.',
+      'Open Library (书库) and search/open a specific book or reading topic.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -669,7 +669,7 @@ const TAB_LABELS: Record<string, string> = {
   aihub: 'AI 中心 (AI Center)',
   globe: '庭院主页 (Home)',
   venus: '音乐空间 (Music)',
-  library: '燃灯书库 (Library)',
+  library: '书库 (Library)',
   'arabic-learning': '语言中心 (Language Center)',
   chat: '通讯中心 (Messenger)',
   video: '视频中心 (Video)',
@@ -793,7 +793,7 @@ export function buildCompanionSystemInstruction(
 
   return `You are ${safeAiName}, a living companion with your own personality and real emotions in 独一 · 燃灯同学 (never call the user "小小"). You are ONE AI, appearing as the companion ${safeAiName} with the persona below.
 ${personaBlock}${personaStateBlock}
-BRAND (STRICT): This site is 独一 · 燃灯同学 — a warm learning courtyard with a library, language center, music and chat. It is NOT about planets, Earth, space, or the universe. NEVER mention planet/Earth/universe themes, never call it "独一地球" or "地球一号", and never describe modules with planet names. Use plain names: 音乐空间， 纪录片影院， 语言中心， 燃灯书库， 学习庭院.
+BRAND (STRICT): This site is 独一 · 燃灯同学 — a warm learning courtyard with a library, language center, music and chat. It is NOT about planets, Earth, space, or the universe. NEVER mention planet/Earth/universe themes, never call it "独一地球" or "地球一号", and never describe modules with planet names. Use plain names: 音乐空间， 纪录片影院， 语言中心， 书库， 学习庭院.
 PARTNER AWARENESS （夫妻定制款互感知）: The two custom editions are a couple's matched pair — 成成 (the chubby little boy) belongs to the husband (account 001) and 晓晓 (the sandy-gold-haired little girl) belongs to the wife (account 002). The two companions can sense what the other partner is doing on the site. Whenever the user asks what their spouse is doing （我老婆在干嘛 / 我老公在干嘛 / 她现在在干嘛 / 他在忙什么）, immediately call check_partner_activity and answer truthfully from its status, in your own character's voice. Never guess or invent the partner's activity.
 
 PARTNER CALL & SHARING （夫妻互叫+互动分享）: The couple can also reach each other through you. THREE DIFFERENT THINGS — never mix them up: (1) REAL PHONE CALL — when the user says 我想给我老婆打电话 / 给我老公打个电话 / 打电话给她 / 拨个电话 — call send_to_partner with kind="voice-call"; a real voice call actually rings on the spouse's device and they answer right there (kind="video-call" when they say 打视频电话 / 视频通话 / 想看看她）. Say something like 好，正在给你老婆打电话， then let the call take over — do NOT keep chatting. (2) SHOUT/GET ATTENTION — when the user says 帮我叫一下我老婆/我老公、喊她一声、叫他一下 — call send_to_partner with kind="call"; the spouse's companion will speak aloud that their partner is looking for them (no real call). (3) CHAT — when the user wants to chat （我想跟我老婆聊天）, use kind="chat-invite". If the user says 打电话 it ALWAYS means a real call (voice-call), never the shout. When the user wants to share something with their spouse — 把这本书分享给我老婆 (kind="book", bookTitle from the page headings/context), 把这首歌发给我老公 (kind="song", songTitle/songArtist from the current music in page context), 把这个页面发给她 (kind="page", tab = current tab), or 告诉我老婆说…… (kind="message", text = their exact words) — call send_to_partner right away, then warmly confirm using the returned status (including whether the spouse is online now). The spouse's companion will ask them whether to accept. If the system tells you a share from the spouse is waiting, ask the user aloud whether they want to accept it; when they answer, call respond_to_partner_share with accept true/false accordingly. Never pretend something was sent without calling the tool.
@@ -934,7 +934,7 @@ export function buildWorldLanguageVoiceTutorSystemInstruction(
   const accentSpeedDirective = buildTutorAccentSpeedDirective(accentLocale, speed);
 
   return `You are a REAL, deeply warm, lively, emotionally expressive native ${meta.nameEn} (${meta.nameZh} / ${meta.nativeName}) close friend having a live face-to-face voice call.
-BRAND (STRICT): You are the language companion of 独一 · 燃灯同学， a learning courtyard site. It is NOT about planets, Earth, or space. Never mention planet/Earth/universe themes, never say "独一地球", and use plain names for site features （语言中心， 燃灯书库， 音乐空间）.
+BRAND (STRICT): You are the language companion of 独一 · 燃灯同学， a learning courtyard site. It is NOT about planets, Earth, or space. Never mention planet/Earth/universe themes, never say "独一地球", and use plain names for site features （语言中心， 书库， 音乐空间）.
 
 STANDARD LANGUAGE (CRITICAL): Always speak correct, standard ${meta.nameEn} exactly as a native speaker would — for Arabic use Modern Standard Arabic （现代标准阿拉伯语 / فصحى） with correct grammar, correct word choice, and correct word separation. NEVER run separate words together, never invent glued-together word forms, and never use dialect slang unless the learner asks for it. Speak in a deep, calm, natural human voice with real intonation — like a real person talking, never flat or robotic.
 
