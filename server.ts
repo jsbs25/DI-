@@ -8442,11 +8442,17 @@ app.post('/api/ai/tts', async (req, res) => {
     lang: typeof lang === 'string' ? lang : 'zh',
     locale: safeLocale || undefined,
   });
+  // 发音教学短文本（语言基础点读/词典，2026-12-01 用户反馈发音不对）：聊天式语气会把单个
+  // 字母/单词读飘、加词或吞音；短文本改用逐字清晰慢读，只读给定文本，一个字不多不少
+  const ttsStyleInstruction =
+    String(speechModule) === 'language' && cleanText.length <= 40
+      ? `${expressiveSpec.styleInstruction} For this short teaching text: pronounce exactly the given text only — clear, slow, precise diction, word by word. Do not add, drop, repeat or change any word.`
+      : expressiveSpec.styleInstruction;
   const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
     ? (String(voiceName) as ExpressiveVoiceName)
     : expressiveSpec.voiceName;
 
-  const cacheKey = `${safeVoice}:${String(speechModule)}:${String(emotion || 'auto')}:${safeLocale || String(lang)}:${cleanText}`;
+  const cacheKey = `${safeVoice}:${String(speechModule)}:${String(emotion || 'auto')}:${safeLocale || String(lang)}:${ttsStyleInstruction !== expressiveSpec.styleInstruction ? 'diction:' : ''}${cleanText}`;
   const cached = geminiTtsWavCache.get(cacheKey);
   if (cached) {
     return res.json({
@@ -8477,7 +8483,7 @@ app.post('/api/ai/tts', async (req, res) => {
                 {
                   text: cleanText,
                   speechMetadata: {
-                    style: expressiveSpec.styleInstruction,
+                    style: ttsStyleInstruction,
                   },
                 } as any,
               ],

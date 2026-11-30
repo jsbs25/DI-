@@ -154,7 +154,8 @@ export function findBasicsUnit(lang: string, unitId: string): BasicsUnitDef | nu
 
 /* ---------------- 缓存（内存 + 落盘 JSON，生成一次长期复用） ---------------- */
 
-const CACHE_FILE_NAME = 'language-basics-cache.json';
+// v2（2026-12-01 发音修复）：旧缓存可能含无 تشكيل 的阿语条目，换文件名强制按新提示词+校验重新生成
+const CACHE_FILE_NAME = 'language-basics-cache-v2.json';
 const memoryCache = new Map<string, BasicsUnitContent>();
 let diskCacheLoaded = false;
 
@@ -242,6 +243,7 @@ Produce ONE foundation lesson:
 - items: EXACTLY 10 learning items in teaching order (easiest first). Each item:
   - targetText: the word/phrase/sentence in ${meta.en} standard script (Arabic: NO vowel marks here).
   - vocalizedText: same text WITH full harakat vowel marks for Arabic; for English repeat targetText.
+    Arabic vocalizedText is MANDATORY and must carry a vowel mark (fatha/damma/kasra/sukun/shadda) on EVERY letter that takes one — learners hear this text read aloud, so missing marks make the pronunciation wrong. Never output bare unvocalized Arabic in vocalizedText.
   - romanization: clear pronunciation guide (Arabic: lowercase, macrons ā ī ū, ʿ/ʾ; English: simple phonetic respelling).
   - translationZh: natural Chinese meaning.
   - noteZh: ONE short Chinese usage note (≤20 chars), or empty string if none needed.
@@ -254,11 +256,14 @@ Plain text only, zero Markdown or emojis.`;
     timeoutMs: 30_000,
   });
   if (!out) return null;
-  return { introZh: String(out.introZh || '').trim(), items: normalizeBasicsItems(out.items) };
+  return { introZh: String(out.introZh || '').trim(), items: normalizeBasicsItems(out.items, params.lang) };
 }
 
-export function normalizeBasicsItems(raw: unknown): BasicsItem[] {
+const TASHKEEL_RE = /[\u064B-\u0652\u0670]/;
+
+export function normalizeBasicsItems(raw: unknown, lang?: string): BasicsItem[] {
   if (!Array.isArray(raw)) return [];
+  const isArabic = String(lang || '').toLowerCase().startsWith('ar');
   return raw
     .map((item: any) => ({
       targetText: String(item?.targetText || '').trim(),
@@ -268,6 +273,9 @@ export function normalizeBasicsItems(raw: unknown): BasicsItem[] {
       noteZh: String(item?.noteZh || '').trim(),
     }))
     .filter((item) => item.targetText && item.translationZh)
+    // 阿语发音铁律（2026-12-01 用户反馈发音不对）：vocalizedText 无 تشكيل 的条目
+    // 读出来必然猜错元音，直接丢弃，宁可少几条也不教错发音
+    .filter((item) => !isArabic || TASHKEEL_RE.test(item.vocalizedText))
     .slice(0, 12);
 }
 
