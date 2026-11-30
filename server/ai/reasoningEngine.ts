@@ -27,6 +27,11 @@ import { isLibraryIntelEnabled} from '../libraryIntel/db.ts';
 import { LIBRARY_INTEL_TOOL_NAMES} from '../libraryIntel/tools.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 import { LANGUAGE_INTEL_TOOL_NAMES } from '../languageIntel/tools.ts';
+import {
+  markerActionToAgentToolCall,
+  parseActionMarkers,
+  stripInternalMarkers,
+} from './internalMarkers.ts';
 
 /** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → /api/ai/chat 与 companion-turn 走执行引擎；关 → 现有链路一行不改。 */
 export function isTextToolsEnabled(): boolean {
@@ -424,6 +429,18 @@ pushParsed(JSON.parse(jsonStr));
 return '';
 });
 
+// 幻觉动作标记（2026-11-30 Boss 截图实证）：模型会输出
+// [[BROWSER_ACTION: search query="..." max_results=3]] 这类不在协议里的标记，
+// 此前没人解析 → 原样漏进正文且动作没真跑。这里解析成真工具调用
+// （web_research 服务端真执行、tool_activity 事件驱动小浏览器可视化、
+// 结果回喂模型后再组织回复），标记本身从正文剥掉。
+const markerParsed = parseActionMarkers(cleanText);
+for (const action of markerParsed.actions) {
+const mapped = markerActionToAgentToolCall(action);
+if (mapped) toolCalls.push({ id: `txt_${toolCalls.length + 1}`, name: mapped.name, args: mapped.args });
+}
+cleanText = markerParsed.cleanText;
+
 // 单括号变体 [TOOL:{...}]（免费模型常见写法）：只在内容像 JSON 对象时才认，避免误伤正文
 if (toolCalls.length === 0) {
 cleanText = cleanText.replace(/\[TOOL:\s*(\{[\s\S]*?\})\s*\]/gi, (_all, jsonStr: string) => {
@@ -447,7 +464,8 @@ cleanText = cleanText.replace(fenced[0], '');
 }
 }
 
-return { cleanText: cleanText.trim(), toolCalls};
+// 出口兜底：任何 [[大写标记]] 残留一律剥掉，绝不让内部标记原文进可见文本
+return { cleanText: stripInternalMarkers(cleanText).trim(), toolCalls};
 }
 
 const AGENT_DECISION_INSTRUCTIONS = [
@@ -584,8 +602,13 @@ if (rawCalls.length === 0 && text) {
 const parsed = parseTextToolCalls(text);
 if (parsed.toolCalls.length > 0) {
 rawCalls = parsed.toolCalls;
-text = parsed.cleanText;
 }
+// 标记泄漏修复（2026-11-30）：解析没产出工具调用时也必须用清洗后文本，
+// 否则 [[BROWSER_ACTION:...]] 这类未识别标记会原样进回复正文。
+text = parsed.cleanText;
+} else if (text) {
+// 原生工具调用通道的正文同样可能混着内部标记，出口一律剥干净
+text = stripInternalMarkers(text);
 }
 
 const defByName = new Map(params.toolDefs.map((d) => [d.name, d]));
