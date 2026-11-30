@@ -170,6 +170,8 @@ export default function App() {
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
+    // 状态栏样式跟主题同步（PWA 顶部清晰修复）：浅色 default（深色图标），深色 black-translucent（白色图标）
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default');
     try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v2', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
@@ -268,6 +270,7 @@ export default function App() {
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default');
     return () => {
       root.classList.remove('pink-theme');
     };

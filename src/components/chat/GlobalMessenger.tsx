@@ -4142,7 +4142,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             className={`fixed inset-0 ${isStageFullscreen ? 'md:inset-0 md:rounded-none' : 'md:inset-5 md:rounded-3xl md:border md:border-white/15 md:shadow-2xl'} z-[85] bg-[#14110c]/97 backdrop-blur-2xl flex flex-col justify-between overflow-hidden`}
           >
             {/* Top bar */}
-            <div className="flex items-center justify-between gap-3 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 border-b border-white/10 bg-black/30 shrink-0">
+            <div className="flex items-center justify-between gap-3 px-4 pt-[max(0.85rem,var(--one-safe-top))] pb-2.5 border-b border-white/10 bg-black/30 shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   {showVideoStage ? <Video className="w-4 h-4 text-cyan-300 shrink-0"/> : <Phone className="w-4 h-4 text-emerald-400 shrink-0"/>}
