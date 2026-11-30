@@ -1481,7 +1481,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   <div>
                     <div className={`text-sm font-semibold ${t.heading}`}>{L('固定账号 001 / 002（永久定制）', 'Fixed Accounts 001 / 002')}</div>
                     <p className={`mt-1 text-xs ${t.muted}`}>
-                      {L('001 是你的账号（晓晓），002 是妻子的账号（成成）。填好解锁码和密码保存后立即生效，不用改服务器配置。欢迎语用 | 分隔多句，002 会在解锁后全屏轮播。', '001 is yours (Xiaoxiao), 002 is your wife’s (Chengcheng). Save to activate instantly. Separate welcome phrases with |.')}
+                      {L('001 是你的账号，002 是妻子的账号。填好解锁码和密码保存后立即生效，不用改服务器配置。欢迎语用 | 分隔多句，002 会在解锁后全屏轮播。', '001 is yours, 002 is your wife’s. Save to activate instantly. Separate welcome phrases with |.')}
                     </p>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

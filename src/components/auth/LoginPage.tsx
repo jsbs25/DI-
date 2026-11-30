@@ -1786,7 +1786,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   : L('夫妻专属回家入口 · NO. 00001', 'Husband Sanctuary · NO. 00001')}
               </div>
               <div className={`truncate text-[11px] ${isLight ? 'text-pink-700/75' : 'text-pink-200/70'}`}>
-                {L('永久有效 · 00001 晓晓 ❤ 00002 成成', 'Permanent · 00001 Xiaoxiao ❤ 00002 Chengcheng')}
+                {L('永久有效 · 00001 ❤ 00002', 'Permanent · 00001 ❤ 00002')}
               </div>
             </div>
           </div>

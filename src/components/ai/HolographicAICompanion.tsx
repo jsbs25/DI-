@@ -630,7 +630,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [emotionReason, setEmotionReason] = useState('');
 
   const [voiceName, setVoiceName] = useState<string>(() => {
-    // 声音性别跟伙伴走：女生伙伴用女声、男生伙伴用男声（晓晓 Zephyr / 成成 Puck / 奶团 Zephyr / 胖达 Puck）。
+    // 五位虚拟人物已删除：全站只有一个 ONE AI 活体形态，声音统一走谷歌。
     // 伙伴自带声音优先于旧的全局偏好，避免女伙伴顶着低沉男声；声线设置里仍可手动改。
     if (companionEdition?.voiceName) return companionEdition.voiceName;
     try {
@@ -640,7 +640,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
     return 'Kore';
   });
 
-  // 切换伙伴（奶团/胖达/晓晓/成成）时，实时对话声音跟着换成该伙伴的声音
+  // 实时对话声音统一为 ONE AI 的谷歌声音
   const lastEditionIdRef = useRef<string | null>(companionEdition?.id ?? null);
   useEffect(() => {
     const id = companionEdition?.id ?? null;

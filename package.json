@@ -13,7 +13,7 @@
     "build:android": "VITE_API_BASE=https://www.xn--dqry4os3s3gb.com VITE_BASE=/ CAPACITOR_PLATFORM=android vite build",
     "cap:sync:android": "VITE_API_BASE=https://www.xn--dqry4os3s3gb.com VITE_BASE=/ CAPACITOR_PLATFORM=android npx cap sync android",
     "android:debug": "npm run build:android && npx cap sync android && cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew assembleDebug",
-    "prebuild": "node -e \"const fs=require('fs');const walk=(d)=>{for(const f of fs.readdirSync(d,{withFileTypes:true})){const p=d+'/'+f.name;if(f.isDirectory())walk(p);else if(f.name.endsWith('.b64.txt'))fs.writeFileSync(p.slice(0,-8),Buffer.from(fs.readFileSync(p,'utf8').trim(),'base64'))}};walk('public');fs.mkdirSync('public/companions',{recursive:true});for(const f of fs.readdirSync('src/assets/companions')){if(f.endsWith('.b64.txt'))fs.writeFileSync('public/companions/'+f.slice(0,-8)+'.png',Buffer.from(fs.readFileSync('src/assets/companions/'+f,'utf8').trim(),'base64'))}\"",
+    "prebuild": "node -e \"const fs=require('fs');const walk=(d)=>{for(const f of fs.readdirSync(d,{withFileTypes:true})){const p=d+'/'+f.name;if(f.isDirectory())walk(p);else if(f.name.endsWith('.b64.txt'))fs.writeFileSync(p.slice(0,-8),Buffer.from(fs.readFileSync(p,'utf8').trim(),'base64'))}};walk('public')\"",
     "prebuild:android": "npm run prebuild"
   },
   "dependencies": {

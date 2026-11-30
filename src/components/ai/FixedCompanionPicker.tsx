@@ -4,66 +4,53 @@ import type { FixedCompanionId } from './companionEditions.ts';
 interface FixedCompanionPickerProps {
   selectedId: FixedCompanionId;
   onSelect: (id: FixedCompanionId) => void;
-  /** 兼容旧调用：旧伙伴名已按 Boss 2026-12-01 定版删除，传入的展示名不再显示 */
   displayName?: string;
-  /** 可选下方/旁侧状态短字（如“搜索天气”“正在查资料…”） */
   statusText?: string | null;
-  /** 实时通话中时显示微弱语音状态指示点 */
   liveDotColor?: 'sky' | 'emerald' | null;
   isZh?: boolean;
-  /** pill：AI 中心头像正下方的洁白名牌；compact：顶栏或语言中心里的精致文字 */
   variant?: 'pill' | 'compact';
   isDark?: boolean;
-  /** 兼容旧调用（原弹层对齐），现无弹层 */
   align?: 'center' | 'right' | 'left';
 }
 
 /**
- * ONE AI 名牌（Boss 2026-12-01 定版）：旧伙伴名（辰辰/晓晓/念念/阿泽等）与
- * 旧虚拟人物选单全删，活体形态独立呈现，不与旧人物叠加共存。
- * 此处只显示「ONE AI」+ 状态短字，不再提供形象切换；声音路由不变
- * （edition 仍在内部决定谷歌声音，界面不再露出旧名字）。
+ * ONE AI 名牌（Boss 2026-12-01 删旧定版）：
+ * 原来的五个虚拟人物已全部删除，不再有伙伴选择器。
+ * 这里只剩静态名牌：ONE AI（或调用方传入的专属展示名）+ 状态短字，不可点选、不弹选单。
  */
 export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
+  displayName,
   statusText,
   liveDotColor = null,
+  isZh = true,
   variant = 'pill',
   isDark = false,
 }) => {
-  const label = 'ONE AI';
-
+  const label = displayName || 'ONE AI';
+  const dot =
+    liveDotColor === 'sky' ? '#38bdf8' : liveDotColor === 'emerald' ? '#34d399' : null;
+  if (variant === 'compact') {
+    return (
+      <span className="inline-flex items-center gap-1.5" aria-label={label}>
+        {dot && <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: dot }} />}
+        <span className={isDark ? 'text-white/90' : 'text-neutral-800'}>{label}</span>
+        {statusText ? <span className="text-xs opacity-70">{statusText}</span> : null}
+      </span>
+    );
+  }
   return (
-    <div className="relative inline-flex flex-col items-center">
-      {variant === 'pill' ? (
-        <span className="relative z-20 inline-flex items-center gap-1.5 rounded-full bg-[var(--i2-glass-bg-strong)] px-4 py-1 text-[15px] font-semibold tracking-tight text-[var(--i2-text)] shadow-[0_6px_20px_rgba(38,41,46,0.10)] ring-1 ring-black/[0.05] whitespace-nowrap">
-          {liveDotColor && (
-            <span
-              className={`h-2 w-2 rounded-full ${
-                liveDotColor === 'sky' ? 'bg-[var(--i2-seal)]' : 'bg-[var(--i2-silver-2)]'
-              }`}
-            />
-          )}
-          <span>{label}</span>
-        </span>
-      ) : (
-        <span
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold whitespace-nowrap ${
-            isDark ? 'text-[#F4F6F9]' : 'text-[var(--i2-text)]'
-          }`}
-        >
-          <span>{label}</span>
-        </span>
-      )}
-
-      {statusText && (
-        <span
-          className={`mt-1 text-[11px] font-medium tracking-wide whitespace-nowrap ${
-            isDark ? 'text-sky-200/80' : 'text-[var(--i2-text-tertiary)]'
-          }`}
-        >
-          {statusText}
-        </span>
-      )}
-    </div>
+    <span
+      className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm"
+      style={{
+        background: 'var(--i2-glass-bg-strong)',
+        boxShadow: 'inset 0 0 0 1px var(--i2-border)',
+        color: isDark ? '#fff' : undefined,
+      }}
+      aria-label={label}
+    >
+      {dot && <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: dot }} />}
+      <span>{label}</span>
+      {statusText ? <span className="text-xs opacity-70">{statusText}</span> : null}
+    </span>
   );
 };

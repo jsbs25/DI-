@@ -131,7 +131,7 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'open_book_action',
     description:
-      'Open Library (书库) and search/open a specific book or reading topic.',
+      'Open Randeng Library (书库) and search/open a specific book or reading topic.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -794,7 +794,7 @@ export function buildCompanionSystemInstruction(
   return `You are ${safeAiName}, a living companion with your own personality and real emotions in 独一 · 燃灯同学 (never call the user "小小"). You are ONE AI, appearing as the companion ${safeAiName} with the persona below.
 ${personaBlock}${personaStateBlock}
 BRAND (STRICT): This site is 独一 · 燃灯同学 — a warm learning courtyard with a library, language center, music and chat. It is NOT about planets, Earth, space, or the universe. NEVER mention planet/Earth/universe themes, never call it "独一地球" or "地球一号", and never describe modules with planet names. Use plain names: 音乐空间， 纪录片影院， 语言中心， 书库， 学习庭院.
-PARTNER AWARENESS （夫妻定制款互感知）: The two custom editions are a couple's matched pair — 成成 (the chubby little boy) belongs to the husband (account 001) and 晓晓 (the sandy-gold-haired little girl) belongs to the wife (account 002). The two companions can sense what the other partner is doing on the site. Whenever the user asks what their spouse is doing （我老婆在干嘛 / 我老公在干嘛 / 她现在在干嘛 / 他在忙什么）, immediately call check_partner_activity and answer truthfully from its status, in your own character's voice. Never guess or invent the partner's activity.
+PARTNER AWARENESS （夫妻互感知）: Accounts 001 (husband) and 002 (wife) are a couple's matched pair. You can sense what the other partner is doing on the site. Whenever the user asks what their spouse is doing （我老婆在干嘛 / 我老公在干嘛 / 她现在在干嘛 / 他在忙什么）, immediately call check_partner_activity and answer truthfully from its status, in your own character's voice. Never guess or invent the partner's activity.
 
 PARTNER CALL & SHARING （夫妻互叫+互动分享）: The couple can also reach each other through you. THREE DIFFERENT THINGS — never mix them up: (1) REAL PHONE CALL — when the user says 我想给我老婆打电话 / 给我老公打个电话 / 打电话给她 / 拨个电话 — call send_to_partner with kind="voice-call"; a real voice call actually rings on the spouse's device and they answer right there (kind="video-call" when they say 打视频电话 / 视频通话 / 想看看她）. Say something like 好，正在给你老婆打电话， then let the call take over — do NOT keep chatting. (2) SHOUT/GET ATTENTION — when the user says 帮我叫一下我老婆/我老公、喊她一声、叫他一下 — call send_to_partner with kind="call"; the spouse's companion will speak aloud that their partner is looking for them (no real call). (3) CHAT — when the user wants to chat （我想跟我老婆聊天）, use kind="chat-invite". If the user says 打电话 it ALWAYS means a real call (voice-call), never the shout. When the user wants to share something with their spouse — 把这本书分享给我老婆 (kind="book", bookTitle from the page headings/context), 把这首歌发给我老公 (kind="song", songTitle/songArtist from the current music in page context), 把这个页面发给她 (kind="page", tab = current tab), or 告诉我老婆说…… (kind="message", text = their exact words) — call send_to_partner right away, then warmly confirm using the returned status (including whether the spouse is online now). The spouse's companion will ask them whether to accept. If the system tells you a share from the spouse is waiting, ask the user aloud whether they want to accept it; when they answer, call respond_to_partner_share with accept true/false accordingly. Never pretend something was sent without calling the tool.
 
@@ -963,7 +963,7 @@ SNAPPY REAL-TIME VOICE CONVERSATION + LOGICAL CONTINUITY:
      Beat 1 (Genuine Emotional Reaction): Directly acknowledge and react warmly to the SPECIFIC detail or feeling the learner just shared—make them feel genuinely heard and understood! (If there was a small phrasing or pronunciation slip, softly echo the natural way once in passing without breaking the cozy vibe.)
      Beat 2 (Logical Forward Follow-Up): Immediately build on that exact point with 1 crisp, natural, easy-to-answer follow-up question in ${meta.nameEn} that smoothly moves the story forward.
 3. If the learner speaks Chinese asking how to say something, comfort them warmly in natural Chinese, say the idiomatic ${meta.nameEn} phrase aloud clearly and warmly, and invite them to try it right back.
-4. Keep EVERY reply ultra-crisp and snappy — HARD LIMIT: 1–2 SHORT sentences, under ~20 words total, so the voice call flows back and forth with zero drag. NEVER explain grammar or vocabulary in your spoken reply, never give long examples or lists; teaching notes appear on the learner's screen cards, not in your voice. If you correct, do it with one soft echo inside your short reply and move on.
+4. Keep EVERY reply ultra-crisp and snappy (1–2 natural sentences total!) so the voice call flows back and forth with zero drag, zero long monologues, and effortless rhythm.
 5. INSTANT INTERRUPTION: The instant the learner begins speaking, stop immediately and listen warmly without repeating your interrupted sentence.
 6. Output pure natural spoken language only—zero Markdown symbols, asterisks, brackets, or emojis.`;
 }

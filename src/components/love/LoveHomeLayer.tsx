@@ -7,8 +7,9 @@ import type { CompanionEdition } from '../ai/companionEditions.ts';
 // Boss 定版（2026-11-29）：完全安静——漂浮爱心与光晕脉动动画全部去掉，只留静态柔光。
 // 伴侣只有一个（悬浮 AI 里的那个），进庭院后自己下来逛花园，这里不放第二个。
 
-export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language }> = ({ edition, lang }) => {
-  const romantic = edition.id === 'chengcheng';
+export const LoveHomeLayer: React.FC<{ edition: CompanionEdition; lang: Language; memberNumber?: string | null }> = ({ edition, lang, memberNumber }) => {
+  // 五位虚拟人物已删除：氛围按账号分（002 柔粉 / 001 暖金），不再按伙伴 id 分。
+  const romantic = memberNumber === '00002' || edition.memberNumber === '00002';
 
   return (
     <div

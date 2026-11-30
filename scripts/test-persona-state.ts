@@ -109,7 +109,7 @@ const baseParams = {
   channel: 'hub' as const,
   mode: 'general',
   clientHistory: [],
-  companionPersona: personaMod.COMPANION_PERSONAS.chengcheng,
+  companionPersona: personaMod.COMPANION_PERSONAS['one-ai'],
   memberNumber: '00001',
 };
 // 审查第 6 批④刷新：ONE_AI_PERSONA_STATE 代码侧默认已开（Boss 全开定版），
@@ -120,7 +120,7 @@ check('env=0 强制关（回滚形态）', isPersonaStateEnabled() === false);
 const ctxOff = orchestrator.prepareDialogueContext({ ...baseParams, prompt: '有本事你别干了' });
 check('开关关：无状态段', !ctxOff.systemPrompt.includes('当前情绪状态'));
 check('开关关：personaState 为 null', ctxOff.personaState === null);
-check('开关关：人设文本照常注入', ctxOff.systemPrompt.includes('成成'));
+check('开关关：人设文本照常注入', ctxOff.systemPrompt.includes('ONE AI'));
 check('开关关：未写状态库（user-001 仍为得意，未被激将改动）', storeA.getState('user-001', 'chengcheng')?.state !== 'striking');
 
 process.env.ONE_AI_PERSONA_STATE = '1';

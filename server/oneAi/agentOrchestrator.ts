@@ -1686,7 +1686,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
       prompt: cleanPrompt,
       mode: 'general',
       clientHistory: histArray,
-      // 伙伴人设：固定账号按编号（防冒充），大众款（胖达/奶团）按客户端传来的伙伴名字
+      // ONE AI 统一人设（五位虚拟人物已删除，不再按名字/编号区分）
       companionPersona: resolveCompanionPersona({
         memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
         aiName: customAiName,

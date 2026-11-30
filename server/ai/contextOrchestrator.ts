@@ -102,7 +102,7 @@ export function stripAiControlTags(
   return { reply: text, emotion, action };
 }
 
-// 固定账号定制伴侣人设：001=成成（用户本人，小男孩），002=晓晓（妻子，小女孩），其他会员无。
+// ONE AI 统一人设（五位虚拟人物已删除）。
 // 人设原文统一维护在 companionPersona.ts（与实时语音共用），这里只保留兼容导出。
 export function companionPersonaForMemberNumber(memberNumber?: string | null): string | undefined {
   return resolvePersonaByMemberNumber(memberNumber);

@@ -4,10 +4,8 @@ import { uiStateManager, type SpiritState } from '../../agent/uiStateManager.ts'
 import type { ParadiseQualityProfile } from './paradiseQuality.ts';
 import { terrainHeightAt } from './paradiseTerrain.ts';
 import { PAVILION_WORLD_POS, REST_HOUSE_WORLD_POS } from './paradiseArchitecture.ts';
-import {
-  createParadiseCompanionWalker,
-  type CompanionWalkerEditionId,
-} from './paradiseCompanionWalker.ts';
+// 五位虚拟人物已删除（2026-12-01）：3D 散步伴侣不再存在，庭院只留灵体。
+export type CompanionWalkerEditionId = 'one-ai';
 
 export interface ParadiseSpiritHandle {
   group: THREE.Group;
@@ -187,9 +185,6 @@ export function createParadiseSpirit(
   quality: ParadiseQualityProfile,
   companionId?: CompanionWalkerEditionId | null
 ): ParadiseSpiritHandle {
-  if (companionId === 'xiaoxiao' || companionId === 'chengcheng') {
-    return createParadiseCompanionWalker(quality, companionId);
-  }
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
     disposables.push(item);

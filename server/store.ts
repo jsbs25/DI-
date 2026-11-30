@@ -67,7 +67,7 @@ export function isPermanentUserRecord(user: any): boolean {
   return isPermanentMemberNumber(user.memberNumber || user.earthId);
 }
 
-// 夫妻固定账号（00001 成成 / 00002 晓晓）隐私定版：对其他所有会员完全不可见，
+// 夫妻固定账号（00001 / 00002）隐私定版：对其他所有会员完全不可见，
 // 网站任何列表/搜索/目录都不得出现。例外：本人、对方（夫妻互见）、Boss 后台管理。
 export function isFixedCoupleUserRecord(user: any): boolean {
   if (!user) return false;
@@ -90,7 +90,7 @@ export function isPermanentKeyRecord(key: any): boolean {
 const DEFAULT_FIXED1_WELCOME = [
   '欢迎回家 · 00001 ❤ 00002',
   '不管世界多大，这里永远是只属于我们俩的星海庭院',
-  '晓晓与成成都在花园里等你，一切温柔如初',
+  '庭院里一切温柔如初',
   '一生一世，携手同行',
 ];
 
@@ -2349,7 +2349,7 @@ class DataStore {
     };
   }
 
-  // 固定账号种子：解锁码来自环境变量或 Boss 后台设置，未配置则不创建。001=晓晓（用户），002=成成（妻子）。
+  // 固定账号种子：解锁码来自环境变量或 Boss 后台设置，未配置则不创建。001=用户本人，002=妻子。
   private ensureFixedAccounts() {
     const env = this.fixedAccountConfig();
     const specs = [

@@ -104,7 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const pinkTheme = false;
   // 002 专属模块名（只改她看到的页面标题）
   const isWife002 = currentUser?.memberNumber === '00002';
-  // 定制账号的个人头像用对方的伴侣形象（001 头像=成成、AI=晓晓；002 头像=晓晓、AI=成成）
+  // 五位虚拟人物已删除：个人头像不再用伙伴形象，未上传头像时回退账号头像
   const crossAvatarMember = currentUser?.memberNumber === '00001' ? '00002' : currentUser?.memberNumber === '00002' ? '00001' : undefined;
   const memberGender = (() => { try { return localStorage.getItem('eo-member-companion-gender') === 'boy' ? 'boy' as const : 'girl' as const; } catch { return 'girl' as const; } })();
   const companionEdition = crossAvatarMember

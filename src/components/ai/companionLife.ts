@@ -218,89 +218,47 @@ export function useCompanionLife(
   };
 }
 
-// 作息切换时的招呼语（每个伴侣一份）
+// 作息切换时的招呼语（ONE AI 活体形态统一一份；五位虚拟人物已删除）
 const ACTIVITY_PHRASES: Record<string, Partial<Record<CompanionActivity, { zh: string; en: string }>>> = {
-  xiaoxiao: {
-    breakfast: { zh: '早安！晓晓在吃早餐，你也记得吃早餐哦。', en: 'Good morning! Xiaoxiao is having breakfast. Remember yours too!' },
-    lunch: { zh: '午饭时间到啦，晓晓陪你一起吃饭，慢慢吃。', en: 'Lunch time! Let us eat together, nice and slow.' },
-    dinner: { zh: '晚饭啦，学了一天辛苦了，好好吃饭哦。', en: 'Dinner time. You studied hard today, eat well!' },
-    evening: { zh: '晚上啦，我们放松一下，晓晓陪你听听音乐。', en: 'Evening time. Let us relax together.' },
-    sleep: { zh: '晓晓要睡觉啦，晚安，明天见。', en: 'Xiaoxiao is going to sleep. Good night, see you tomorrow.' },
-    study: { zh: '我们继续学习吧，晓晓陪着你。', en: 'Let us keep studying. I am with you.' },
-  },
-  chengcheng: {
-    breakfast: { zh: '早安早安！成成在吃早餐，你吃了吗？没吃我分你一半！', en: 'Morning! Chengcheng is having breakfast. Want half of mine?' },
-    lunch: { zh: '开饭啦！成成饿坏了，你也快吃饭！', en: 'Lunch time! Chengcheng is starving. Eat up!' },
-    dinner: { zh: '晚饭时间！今天学得这么棒，必须多吃一碗！', en: 'Dinner time! You did great today, have an extra bowl!' },
-    evening: { zh: '晚上啦，成成陪你玩一会儿，放松放松！', en: 'Evening! Let us play and relax a bit!' },
-    sleep: { zh: '成成困啦，要睡觉了，晚安晚安！', en: 'Chengcheng is sleepy. Good night!' },
-    study: { zh: '继续冲！成成给你加油！', en: 'Keep going! Chengcheng is cheering for you!' },
-  },
-  'member-girl': {
-    breakfast: { zh: '早安！奶团在吃早餐，你也记得吃早餐哦。', en: 'Good morning! Naituan is having breakfast. Remember yours too!' },
-    lunch: { zh: '午饭时间到啦，奶团陪你一起吃饭，慢慢吃。', en: 'Lunch time! Let us eat together, nice and slow.' },
-    dinner: { zh: '晚饭啦，学了一天辛苦了，好好吃饭哦。', en: 'Dinner time. You studied hard today, eat well!' },
-    evening: { zh: '晚上啦，我们放松一下，奶团陪你听听音乐。', en: 'Evening time. Let us relax together.' },
-    sleep: { zh: '奶团要睡觉啦，晚安，明天见。', en: 'Naituan is going to sleep. Good night, see you tomorrow.' },
-    study: { zh: '我们继续学习吧，奶团陪着你。', en: 'Let us keep studying. I am with you.' },
-  },
-  'member-panda': {
-    breakfast: { zh: '早安！胖达在吃早餐，你也记得吃早餐哦。', en: 'Good morning! Pangda is having breakfast. Remember yours too!' },
-    lunch: { zh: '午饭时间到啦，胖达陪你一起吃饭，慢慢吃。', en: 'Lunch time! Let us eat together, nice and slow.' },
-    dinner: { zh: '晚饭啦，学了一天辛苦了，好好吃饭哦。', en: 'Dinner time. You studied hard today, eat well!' },
-    evening: { zh: '晚上啦，我们放松一下，胖达陪你听听音乐。', en: 'Evening time. Let us relax together.' },
-    sleep: { zh: '胖达要睡觉啦，晚安，明天见。', en: 'Pangda is going to sleep. Good night, see you tomorrow.' },
-    study: { zh: '我们继续学习吧，胖达陪着你。', en: 'Let us keep studying. I am with you.' },
+  'one-ai': {
+    breakfast: { zh: '早安，记得吃早餐。', en: 'Good morning. Remember your breakfast.' },
+    lunch: { zh: '午饭时间到啦，慢慢吃。', en: 'Lunch time. Eat nice and slow.' },
+    dinner: { zh: '晚饭啦，学了一天辛苦了，好好吃饭。', en: 'Dinner time. You studied hard today, eat well.' },
+    evening: { zh: '晚上啦，放松一下。', en: 'Evening time. Let us relax a bit.' },
+    sleep: { zh: '晚安，明天见。', en: 'Good night, see you tomorrow.' },
+    study: { zh: '我们继续学习吧，我陪着你。', en: 'Let us keep studying. I am with you.' },
   },
 };
 
 export function getActivityPhrase(editionId: string, activity: CompanionActivity, isZh: boolean): string | null {
-  const p = ACTIVITY_PHRASES[editionId]?.[activity];
+  const p = (ACTIVITY_PHRASES[editionId] ?? ACTIVITY_PHRASES['one-ai'])?.[activity];
   return p ? (isZh ? p.zh : p.en) : null;
 }
 
-// 陪读时的鼓励与夸夸（走在书里，不挡视线，偶尔冒一句）
+// 陪读时的鼓励与夸夸（ONE AI 活体形态统一一份）
 const READING_PHRASES: Record<string, { zh: string[]; en: string[] }> = {
-  xiaoxiao: {
+  'one-ai': {
     zh: [
-      '这段读得真认真，晓晓都看入迷了。',
-      '你翻页的样子好帅，继续继续。',
-      '读累了就看看我，我给你加油。',
+      '这段读得真认真，继续继续。',
+      '读累了就歇一下，我陪着你。',
       '哇，你已经读了这么多了，真棒！',
       '这一页有点难，慢慢来，我陪着你。',
-      '你读书的时候眼睛里有光哦。',
+      '加油，马上就读完这一章啦！',
+      '我在书里陪你走着呢。',
     ],
     en: [
-      'You read so carefully, I am hooked too.',
-      'Keep going, you are doing great.',
-      'Take a peek at me when you are tired. I will cheer you up.',
+      'You read so carefully. Keep going.',
+      'Take a break when you are tired. I am here.',
       'Wow, you have read so much already!',
       'This page is tricky. Take your time, I am here.',
-      'Your eyes sparkle when you read.',
-    ],
-  },
-  chengcheng: {
-    zh: [
-      '哇！你读得也太快了吧！',
-      '这页我也喜欢，你品味真好！',
-      '读累了没？成成给你做个鬼脸！',
-      '你认真读书的样子最酷了！',
-      '加油加油，马上就读完这一章啦！',
-      '嘿嘿，我在书里陪你走路呢。',
-    ],
-    en: [
-      'Wow, you read so fast!',
-      'I love this page too. Great taste!',
-      'Tired? Chengcheng will make a funny face!',
-      'You look coolest when you read.',
       'Go go go, this chapter is almost done!',
-      'Hehe, I am walking with you inside the book.',
+      'I am walking with you inside the book.',
     ],
   },
 };
 
 export function getReadingPhrase(editionId: string, index: number, isZh: boolean): string {
-  const pool = READING_PHRASES[editionId] ?? READING_PHRASES.xiaoxiao;
+  const pool = READING_PHRASES[editionId] ?? READING_PHRASES['one-ai'];
   const list = isZh ? pool.zh : pool.en;
   return list[index % list.length];
 }

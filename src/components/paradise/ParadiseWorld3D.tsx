@@ -36,7 +36,7 @@ import { createParadiseFauna } from './paradiseFauna.ts';
 import { createParadiseWeatherFX } from './paradiseWeatherFX.ts';
 import { createParadisePostPipeline, type ParadisePostPipeline } from './paradisePost.ts';
 import { createParadiseSpirit } from './paradiseSpirit.ts';
-import type { CompanionWalkerEditionId } from './paradiseCompanionWalker.ts';
+import type { CompanionWalkerEditionId } from './paradiseSpirit.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import type { CompanionEdition } from '../ai/companionEditions.ts';
 import { createParadiseCat } from './paradiseCat.ts';
@@ -173,7 +173,7 @@ interface ParadiseWorld3DProps {
   onImmersiveChange?: (v: boolean) => void;
   // 002 专属粉色庭院：建筑/家具/灯效/HUD 整体粉色少女感
   pinkTheme?: boolean;
-  // 001 (晓晓) / 002 (成成) 专属 3D 散步伴侣
+  // 五位虚拟人物已删除：3D 散步伴侣已移除（保留参数兼容）
   companionId?: CompanionWalkerEditionId | null;
   // 坐在每日学习成绩牌子上的悬浮 AI 伴侣（点击打开聊天）
 }
