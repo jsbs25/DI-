@@ -182,7 +182,7 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
     nameEn: 'Xiaoxiao',
     taglineZh: '棕巾耳机女孩，温柔陪你聊天学习',
     taglineEn: 'Warm brown hijab & headphones companion',
-    voiceName: 'Zephyr',
+    voiceName: 'Charon',
     avatarSrc: GIRL_1_SRC,
     ...buildStaticFrames(GIRL_1_SRC, GIRL_1_LAPTOP_SRC),
     theme: {
@@ -239,7 +239,7 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
     nameEn: 'Niannian',
     taglineZh: '白纹头巾女孩，灵动清爽的贴心伙伴',
     taglineEn: 'Bright patterned hijab & headphones companion',
-    voiceName: 'Aoede',
+    voiceName: 'Charon',
     avatarSrc: GIRL_2_SRC,
     ...buildStaticFrames(GIRL_2_SRC, GIRL_2_LAPTOP_SRC),
     theme: {
@@ -297,7 +297,7 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     nameEn: 'Chengcheng',
     taglineZh: '棒球帽耳机男孩，元气十足的随行搭档',
     taglineEn: 'Navy cap & brown jacket headphones buddy',
-    voiceName: 'Puck',
+    voiceName: 'Charon',
     avatarSrc: BOY_1_SRC,
     ...buildStaticFrames(BOY_1_SRC, BOY_1_LAPTOP_SRC),
     theme: {
@@ -405,7 +405,7 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
     nameEn: 'Chenchen',
     taglineZh: '白帽眼镜学霸男孩，专注博学的贴心伙伴',
     taglineEn: 'White knit cap & glasses scholar buddy',
-    voiceName: 'Fenrir',
+    voiceName: 'Charon',
     avatarSrc: BOY_3_SRC,
     ...buildStaticFrames(BOY_3_SRC, BOY_3_LAPTOP_SRC),
     theme: {

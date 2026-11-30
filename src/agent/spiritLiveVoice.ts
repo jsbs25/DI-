@@ -119,7 +119,7 @@ class SpiritLiveVoiceController {
             lang,
             aiName: snap.aiName || 'ONE',
             sessionId: `spirit_live_${Date.now()}`,
-            voiceName: snap.voiceName || 'Kore',
+            voiceName: snap.voiceName || 'Charon',
             profileKey,
           })
         );

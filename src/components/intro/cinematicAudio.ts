@@ -262,7 +262,7 @@ export class CinematicAudioController {
         const res = await fetch('/api/ai/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: text.trim(), voiceName: 'Kore' }),
+          body: JSON.stringify({ text: text.trim(), voiceName: 'Charon' }),
         });
         if (this.disposed || this.isMuted) return;
         if (res.ok) {

@@ -262,7 +262,7 @@ export async function speakSpiritReply(
     }
   };
 
-  const selectedVoice = opts?.voiceName || uiStateManager.getSnapshot().voiceName || 'Zephyr';
+  const selectedVoice = opts?.voiceName || uiStateManager.getSnapshot().voiceName || 'Charon';
   unlockSteadyVoiceAudio();
 
   // 1. Primary natural human voice via Gemini TTS (POST /api/ai/tts — server + client loudness-locked)

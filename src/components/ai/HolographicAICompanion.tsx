@@ -201,7 +201,7 @@ export interface HolographicAICompanionProps {
   onQuickCall?: (kind: 'audio' | 'video', target: { targetUserId?: string; conversationId?: string }) => void;
 }
 
-const VOICE_PREF_KEY = 'earth-one-ai-voice-pref:v2';
+const VOICE_PREF_KEY = 'earth-one-ai-voice-pref:v3'; // v3: 全站统一低沉男声 Charon（2026-12-01 定版），旧女声保存值失效
 const VOICE_SESSION_STORAGE_KEY = 'earth-one-voice-session:v1';
 const POS_KEY = 'earth-one-ai-launcher-pos:v1';
 const DEFAULT_MUSIC_COVER = '/assets/music/ambient-space.jpg';
@@ -630,14 +630,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [emotionReason, setEmotionReason] = useState('');
 
   const [voiceName, setVoiceName] = useState<string>(() => {
-    // 声音性别跟伙伴走：女生伙伴用女声、男生伙伴用男声（晓晓 Zephyr / 成成 Puck / 奶团 Zephyr / 胖达 Puck）。
-    // 伙伴自带声音优先于旧的全局偏好，避免女伙伴顶着低沉男声；声线设置里仍可手动改。
+    // 全站统一低沉男声 Charon（2026-12-01 定版：全线低沉男音色、像真人），取代此前「声音跟伙伴性别走」。
+    // 伙伴配置声音已全部改为 Charon；声线设置里仍可手动改，但默认与回退都是 Charon。
     if (companionEdition?.voiceName) return companionEdition.voiceName;
     try {
       const saved = localStorage.getItem(VOICE_PREF_KEY);
       if (saved && VOICE_OPTIONS.some((v) => v.id === saved)) return saved;
     } catch {}
-    return 'Kore';
+    return 'Charon';
   });
 
   // 切换伙伴（奶团/胖达/晓晓/成成）时，实时对话声音跟着换成该伙伴的声音

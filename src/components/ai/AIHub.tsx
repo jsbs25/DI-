@@ -870,7 +870,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         const res = await fetch('/api/ai/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: spokenText, lang: isZh ? 'zh' : 'en', voiceName: hubCompanionEdition.voiceName || 'Kore' }),
+          body: JSON.stringify({ text: spokenText, lang: isZh ? 'zh' : 'en', voiceName: hubCompanionEdition.voiceName || 'Charon' }),
           signal,
         });
         if (res.ok && !signal.aborted) {
@@ -931,7 +931,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         const res = await fetch('/api/ai/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: clean.slice(0, 360), lang: isZh ? 'zh' : 'en', voiceName: hubCompanionEdition.voiceName || 'Kore' }),
+          body: JSON.stringify({ text: clean.slice(0, 360), lang: isZh ? 'zh' : 'en', voiceName: hubCompanionEdition.voiceName || 'Charon' }),
         });
         if (gen !== ttsGenRef.current) return;
         if (res.ok) {
@@ -2289,7 +2289,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           memberNumber: memberNumber || '',
           aiName: hubCompanionEdition.name,
           sessionId,
-          voiceName: hubCompanionEdition.voiceName || 'Kore',
+          voiceName: hubCompanionEdition.voiceName || 'Charon',
           watchingVideo: watchingVideoRef.current,
           profileKey,
           pageContext: collectLivePageContext({

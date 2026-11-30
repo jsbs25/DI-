@@ -142,7 +142,7 @@ export interface AgentChatMessage {
 }
 
 const AI_NAME_STORAGE_KEY = 'earth-one-ai-name:v1';
-const VOICE_PREF_KEY = 'earth-one-ai-voice-pref:v2';
+const VOICE_PREF_KEY = 'earth-one-ai-voice-pref:v3'; // v3: 全站统一低沉男声 Charon（2026-12-01 定版），旧女声保存值失效
 const VOICE_REPLY_KEY = 'earth-one-voice-reply:v1';
 
 function readStoredAiName(): string {
@@ -162,7 +162,7 @@ function readStoredVoiceName(): string {
   } catch {
     // ignore
   }
-  return 'Zephyr';
+  return 'Charon';
 }
 
 function readStoredVoiceReply(): boolean {
@@ -208,7 +208,7 @@ export interface AgentUiSnapshot {
 
 let state: AgentUiSnapshot = {
   aiName: typeof window !== 'undefined' ? readStoredAiName() : 'ONE',
-  voiceName: typeof window !== 'undefined' ? readStoredVoiceName() : 'Zephyr',
+  voiceName: typeof window !== 'undefined' ? readStoredVoiceName() : 'Charon',
   currentEmotion: 'calm',
   spiritState: 'idle_explore',
   pavilionHudOpen: false,
@@ -437,7 +437,7 @@ export const uiStateManager = {
 
   setVoiceName(voiceName: string) {
     const allowed = ['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir'];
-    const clean = allowed.includes(voiceName) ? voiceName : 'Zephyr';
+    const clean = allowed.includes(voiceName) ? voiceName : 'Charon';
     try {
       localStorage.setItem(VOICE_PREF_KEY, clean);
     } catch {
