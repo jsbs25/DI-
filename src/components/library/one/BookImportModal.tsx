@@ -148,7 +148,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
       try {
         const mimeType =
           parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : 'application/epub+zip');
-        const fileBase64 = await arrayBufferToBase64Async(parsed.arrayBuffer);
+        const fileBase64 = parsed.preEncodedBase64 || (await arrayBufferToBase64Async(parsed.arrayBuffer));
         const res = await fetch('/api/library/upload-pdf', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

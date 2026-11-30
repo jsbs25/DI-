@@ -22,6 +22,7 @@ import {
   WifiOff,
   X,
   FileText,
+  Languages,
 } from 'lucide-react';
 import type {
   Book,
@@ -74,6 +75,9 @@ import {
 import { PdfReader2 } from './PdfReader2.tsx';
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
+import { InstantWordCard } from './InstantWordCard.tsx';
+import { extractWordAtPoint } from './wordTapUtils.ts';
+import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 
 export interface ReadingProgressDetail {
   pageNumber?: number;
@@ -257,14 +261,25 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return Array.from(merged.values()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   });
 
-  // Selection & ONE AI Reading Assistant (hidden by default!)
+  // Selection, Instant Word Tap & ONE AI Reading Assistant (hidden by default!)
   const [selectionState, setSelectionState] = useState<{ text: string; segIndex: number; chapterId: string } | null>(null);
+  const [tappedWord, setTappedWord] = useState<{ word: string; contextSentence: string; chapterId: string } | null>(null);
   const [noteComposer, setNoteComposer] = useState<{ text: string; chapterId: string; draft: string } | null>(null);
   const [aiOpen, setAiOpen] = useState<boolean>(false);
-  const [aiPayload, setAiPayload] = useState<{ text: string; chapterId: string; chapterTitle: string; pageNumber?: number }>({
+  const [aiPayload, setAiPayload] = useState<{
+    text: string;
+    chapterId: string;
+    chapterTitle: string;
+    pageNumber?: number;
+    contextPassage?: string;
+    pageImageBase64?: string;
+    autoAction?: ReadingAiAction;
+    autoRunSeq: number;
+  }>({
     text: '',
     chapterId: 'ch_1',
     chapterTitle: book.title,
+    autoRunSeq: 0,
   });
 
   // TTS Read-Aloud state (wired to expressiveSpeech.ts)
@@ -276,6 +291,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 640 });
+
+  // Notify global App shell to suppress floating back button, bottom nav, and AI launcher while reading
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('one-library-reader-active', { detail: { active: true } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('one-library-reader-active', { detail: { active: false } }));
+    };
+  }, []);
 
   // Persist preference changes quietly
   useEffect(() => {
@@ -598,6 +621,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
         if (aiOpen) setAiOpen(false);
+        else if (tappedWord) setTappedWord(null);
         else if (drawerTab) setDrawerTab(null);
         else if (showAppearance) setShowAppearance(false);
         else if (selectionState) setSelectionState(null);
@@ -868,13 +892,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               });
             }
           }}
-          onOpenAiWithSelection={(text, page) => {
-            setAiPayload({
+          onOpenAiWithSelection={(text, page, opts) => {
+            setAiPayload((prev) => ({
               text,
               chapterId: `page_${page}`,
               chapterTitle: `Page ${page}`,
               pageNumber: page,
-            });
+              contextPassage: opts?.contextPassage,
+              pageImageBase64: opts?.pageImageBase64,
+              autoAction: opts?.action,
+              autoRunSeq: opts?.action ? prev.autoRunSeq + 1 : prev.autoRunSeq,
+            }));
             setAiOpen(true);
           }}
         />
@@ -885,6 +913,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           chapterTitle={aiPayload.chapterTitle}
           pageNumber={aiPayload.pageNumber}
           selectedText={aiPayload.text}
+          contextPassage={aiPayload.contextPassage}
+          pageImageBase64={aiPayload.pageImageBase64}
+          autoAction={aiPayload.autoAction}
+          autoRunSeq={aiPayload.autoRunSeq}
           locale={locale}
           dark={THEME_STYLES[themeKey].isDark}
           onClose={() => setAiOpen(false)}
@@ -930,12 +962,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[120] flex flex-col select-none transition-colors duration-200"
+      className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
     >
       {/* Quiet Top Bar */}
       <header
-        className={`h-14 px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 border-b transition-opacity duration-200 ${
+        className={`min-h-14 pt-[env(safe-area-inset-top)] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 border-b transition-opacity duration-200 ${
           chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
@@ -1034,12 +1066,15 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 selectionState?.text ||
                 activePage?.blocks.map((b) => b.text).join('\n').slice(0, 1400) ||
                 currentChapterSegments.slice(0, 3).map((s) => s.text).join('\n').slice(0, 1400);
-              setAiPayload({
+              setAiPayload((prev) => ({
                 text: passage,
                 chapterId: currentChapterId,
                 chapterTitle: currentChapterOutline?.title || book.title,
                 pageNumber: safePageIndex + 1,
-              });
+                contextPassage: passage,
+                autoAction: 'explain',
+                autoRunSeq: prev.autoRunSeq + 1,
+              }));
               setAiOpen(true);
             }}
             aria-label="ONE AI Reading Assistant"
@@ -1430,13 +1465,37 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const rect = stageRef.current?.getBoundingClientRect();
             if (!rect) return;
             const relX = (e.clientX - rect.left) / rect.width;
-            if (layoutMode === 'paged' && relX < 0.16) {
+            if (layoutMode === 'paged' && relX < 0.14) {
+              setTappedWord(null);
               if (bookRtl) turnNext();
               else turnPrev();
-            } else if (layoutMode === 'paged' && relX > 0.84) {
+              return;
+            }
+            if (layoutMode === 'paged' && relX > 0.86) {
+              setTappedWord(null);
               if (bookRtl) turnPrev();
               else turnNext();
-            } else if (window.innerWidth < 768) {
+              return;
+            }
+            // Tap any word inside prose -> instant dictionary + translation + deep-dive card!
+            const targetEl = e.target as HTMLElement | null;
+            if (targetEl && targetEl.closest('article p')) {
+              const hit = extractWordAtPoint(e.clientX, e.clientY);
+              if (hit && hit.word) {
+                setSelectionState(null);
+                setTappedWord({
+                  word: hit.word,
+                  contextSentence: hit.contextSentence,
+                  chapterId: currentChapterId,
+                });
+                return;
+              }
+            }
+            if (tappedWord) {
+              setTappedWord(null);
+              return;
+            }
+            if (window.innerWidth < 768) {
               setChromeVisible((v) => !v);
             }
           }}
@@ -1577,19 +1636,42 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setAiPayload({
+                  setAiPayload((prev) => ({
                     text: selectionState.text,
                     chapterId: selectionState.chapterId,
                     chapterTitle: currentChapterOutline?.title || book.title,
                     pageNumber: safePageIndex + 1,
-                  });
+                    contextPassage: selectionState.text,
+                    autoAction: 'translate',
+                    autoRunSeq: prev.autoRunSeq + 1,
+                  }));
+                  setAiOpen(true);
+                  setSelectionState(null);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-white/10"
+              >
+                <Languages className="w-3.5 h-3.5 text-[#E5B883]" />
+                {locale === 'en' ? 'Translate' : locale === 'ar' ? 'ترجمة' : '翻译'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAiPayload((prev) => ({
+                    text: selectionState.text,
+                    chapterId: selectionState.chapterId,
+                    chapterTitle: currentChapterOutline?.title || book.title,
+                    pageNumber: safePageIndex + 1,
+                    contextPassage: selectionState.text,
+                    autoAction: 'explain',
+                    autoRunSeq: prev.autoRunSeq + 1,
+                  }));
                   setAiOpen(true);
                   setSelectionState(null);
                 }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                ONE AI
+                {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : 'AI 精讲'}
               </button>
               <button
                 type="button"
@@ -1601,20 +1683,50 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           )}
 
-          {/* Lightweight Mobile Floating AI Entry (only when selection bar & AI panel are closed) */}
-          {!aiOpen && !selectionState && (
+          {/* Instant Tap-Any-Word Card for Reflowable EPUB/TXT Books */}
+          {tappedWord && (
+            <InstantWordCard
+              book={book}
+              word={tappedWord.word}
+              contextSentence={tappedWord.contextSentence}
+              chapterId={tappedWord.chapterId}
+              pageNumber={safePageIndex + 1}
+              locale={locale}
+              dark={tStyle.isDark}
+              onClose={() => setTappedWord(null)}
+              onDeepDive={(action, w, ctx) => {
+                setAiPayload((prev) => ({
+                  text: action === 'translate' ? ctx || w : w,
+                  chapterId: tappedWord.chapterId,
+                  chapterTitle: currentChapterOutline?.title || book.title,
+                  pageNumber: safePageIndex + 1,
+                  contextPassage: ctx,
+                  autoAction: action,
+                  autoRunSeq: prev.autoRunSeq + 1,
+                }));
+                setAiOpen(true);
+                setTappedWord(null);
+              }}
+            />
+          )}
+
+          {/* Lightweight Mobile Floating AI Entry (only when selection bar, word card & AI panel are closed) */}
+          {!aiOpen && !selectionState && !tappedWord && (
             <button
               type="button"
               onClick={() => {
                 const passage =
                   activePage?.blocks.map((b) => b.text).join('\n').slice(0, 1400) ||
                   currentChapterSegments.slice(0, 3).map((s) => s.text).join('\n').slice(0, 1400);
-                setAiPayload({
+                setAiPayload((prev) => ({
                   text: passage,
                   chapterId: currentChapterId,
                   chapterTitle: currentChapterOutline?.title || book.title,
                   pageNumber: safePageIndex + 1,
-                });
+                  contextPassage: passage,
+                  autoAction: 'explain',
+                  autoRunSeq: prev.autoRunSeq + 1,
+                }));
                 setAiOpen(true);
               }}
               aria-label="Open ONE AI Reading Assistant"
@@ -1690,7 +1802,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
       {/* Quiet Footer Progress Bar & Page Controls */}
       <footer
-        className={`h-12 px-3 sm:px-5 border-t flex items-center justify-between gap-3 shrink-0 transition-opacity duration-200 ${
+        className={`min-h-12 pb-[env(safe-area-inset-bottom)] px-3 sm:px-5 py-1 border-t flex items-center justify-between gap-3 shrink-0 transition-opacity duration-200 ${
           chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
@@ -1739,6 +1851,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         chapterTitle={aiPayload.chapterTitle}
         pageNumber={aiPayload.pageNumber}
         selectedText={aiPayload.text}
+        contextPassage={aiPayload.contextPassage}
+        pageImageBase64={aiPayload.pageImageBase64}
+        autoAction={aiPayload.autoAction}
+        autoRunSeq={aiPayload.autoRunSeq}
         locale={locale}
         dark={tStyle.isDark}
         onClose={() => setAiOpen(false)}

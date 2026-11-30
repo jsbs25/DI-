@@ -7,6 +7,7 @@ import {
 } from '../../../utils/pdfEbookExtractor.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../../utils/bookTextCleaner.ts';
 import type { Book, Chapter } from '../../../types/index.ts';
+import { canUsePdfWebWorker, inspectPdfInWorker } from './pdfWorkerClient.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -28,6 +29,7 @@ export interface ParsedImportBook {
   cleanPages?: number;
   isScannedPdf?: boolean;
   isRtl?: boolean;
+  preEncodedBase64?: string;
   chapters: Chapter[];
 }
 
@@ -216,6 +218,47 @@ export async function parseImportFile(
 
   onProgress?.(8, 'Reading file…');
   const arrayBuffer = await file.arrayBuffer();
+
+  // 2a. Fast off-main-thread Web Worker path for PDFs (hashing, parsing, cover render, Base64 all off main thread)
+  if (lower.endsWith('.pdf') || file.type.includes('pdf')) {
+    if (canUsePdfWebWorker()) {
+      try {
+        onProgress?.(14, 'Inspecting PDF in background worker…');
+        const workerRes = await inspectPdfInWorker({
+          arrayBuffer,
+          baseTitle,
+          wantBase64: true,
+          onProgress,
+        });
+        return {
+          file,
+          arrayBuffer: workerRes.arrayBuffer,
+          fileHash: workerRes.fileHash || (await computeFileHash(workerRes.arrayBuffer)).slice(0, 12),
+          format: 'pdf',
+          title: sanitizeImportedChapterTitle(workerRes.title, baseTitle),
+          author:
+            workerRes.author ||
+            (workerRes.language === 'ar'
+              ? 'ملف PDF محلي'
+              : workerRes.language === 'zh'
+                ? '本地 PDF'
+                : 'PDF Document'),
+          language: workerRes.language,
+          description: workerRes.description,
+          coverImageBase64: workerRes.coverImageBase64,
+          pageCount: workerRes.pageCount,
+          cleanPages: workerRes.cleanPages,
+          isScannedPdf: workerRes.isScannedPdf,
+          isRtl: workerRes.isRtl,
+          preEncodedBase64: workerRes.fileBase64,
+          chapters: [],
+        };
+      } catch {
+        // Automatic graceful fallback to main-thread PDF inspection below
+      }
+    }
+  }
+
   const fileHash = (await computeFileHash(arrayBuffer)).slice(0, 12);
 
   // 1. EPUB
@@ -261,9 +304,7 @@ export async function parseImportFile(
     };
   }
 
-  // 2. PDF — Fast metadata + compact cover + 2-page text probe (~150-350ms).
-  // Authentic PdfReader2 opens the PDF directly from local RAM/IndexedDB, so we
-  // never block import with a slow 220-page whole-book conversion.
+  // 2. PDF (Main-thread fallback when Web Worker is unavailable)
   if (lower.endsWith('.pdf') || file.type.includes('pdf')) {
     onProgress?.(22, 'Inspecting PDF document…');
     const loadingTask = getDocument({

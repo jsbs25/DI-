@@ -146,7 +146,7 @@ export default defineConfig(() => {
                   '*.svg',
                 ],
                 globIgnores: ['companions/**', 'brand-identity/**'],
-                navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+                navigateFallbackDenylist: [/^\/api\//, /^\/ws/, /^\/pdfjs-assets\//],
                 runtimeCaching: [
                   {
                     urlPattern: /\/assets\/[^/]+\.(?:js|css)$/i,

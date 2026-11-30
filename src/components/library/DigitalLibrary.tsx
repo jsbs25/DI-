@@ -63,6 +63,7 @@ import {
   type ShelfMetaFallback,
 } from './one/libraryTypes.ts';
 import { buildLocalSegments } from './one/readerCore.ts';
+import { prewarmPdfWorker } from './one/pdfWorkerClient.ts';
 
 export interface DigitalLibraryProps {
   lang: Language;
@@ -193,10 +194,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     saveLibraryViewPrefs({ viewMode, sortBy });
   }, [sortBy, viewMode]);
 
-  // Offline progress sync listener
+  // Offline progress sync listener & idle PDF Web Worker pre-warm
   useEffect(() => {
     ensureOfflineProgressSyncListener();
     void flushPendingProgressSync();
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+    if (typeof idle === 'function') {
+      idle(() => prewarmPdfWorker());
+      return;
+    }
+    const timer = window.setTimeout(() => prewarmPdfWorker(), 600);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Load existing server catalog, user shelf, local offline imports, and offline cache IDs

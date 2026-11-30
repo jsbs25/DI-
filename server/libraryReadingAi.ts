@@ -77,7 +77,12 @@ function editionLabel(book: Book): string | undefined {
   return book.source ? `${book.source} edition` : 'Local import';
 }
 
-export function resolveReadingEvidence(book: Book, chapterId: unknown, selectedText: unknown): ReadingEvidenceResult {
+export function resolveReadingEvidence(
+  book: Book,
+  chapterId: unknown,
+  selectedText: unknown,
+  contextText?: unknown
+): ReadingEvidenceResult {
   if (typeof selectedText !== 'string' || !selectedText.trim() || selectedText.trim().length > MAX_SELECTION_CHARS) {
     return { ok: false, status: 400, code: 'SELECTION_INVALID', error: `所选文字为空或过长（最多 ${MAX_SELECTION_CHARS} 个字符）。` };
   }
@@ -122,17 +127,21 @@ export function resolveReadingEvidence(book: Book, chapterId: unknown, selectedT
     }
   }
 
-  // Fallback: allow imported/local/EPUB reader-provided text so AI works for any book in the library.
+  // Fallback: allow imported/local/EPUB/PDF reader-provided text so AI works for any book in the library.
   if (sourceUrl && version) {
     const selectedPassage = selectedText.trim().slice(0, MAX_SELECTION_CHARS);
+    const suppliedContext =
+      typeof contextText === 'string' && contextText.trim().length > selectedPassage.length
+        ? contextText.trim().slice(0, CONTEXT_CHARS * 2)
+        : selectedPassage;
     const chapterTitle = chapter?.title || (typeof chapterId === 'string' && chapterId.trim() ? chapterId.trim() : '当前阅读位置');
     return {
       ok: true,
       evidence: {
         book,
-        chapter: chapter || { id: typeof chapterId === 'string' ? chapterId : 'ch_reader', title: chapterTitle, content: selectedPassage },
+        chapter: chapter || { id: typeof chapterId === 'string' ? chapterId : 'ch_reader', title: chapterTitle, content: suppliedContext },
         selectedPassage,
-        context: selectedPassage,
+        context: suppliedContext,
         coverage: book.textAvailability === 'excerpt' ? 'excerpt' : 'full_text',
         notice: isEpubOnly
           ? '依据当前阅读器提供的 EPUB 选段生成；服务器未保存可逐字核验的 EPUB 章节文本，回答仅针对所选内容。'

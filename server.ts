@@ -10185,7 +10185,7 @@ app.get('/api/library/books/:id', (req, res) => {
 app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   const book = store.books.find(item => item.id === req.params.id);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
-  const evidenceResult = resolveReadingEvidence(book, req.body.chapterId, req.body.selectedText);
+  const evidenceResult = resolveReadingEvidence(book, req.body.chapterId, req.body.selectedText, req.body.contextText);
   if (!evidenceResult.ok) {
     return res.status(evidenceResult.status).json({ success: false, code: evidenceResult.code, error: evidenceResult.error });
   }

@@ -199,6 +199,15 @@ export default function App() {
     return () => window.removeEventListener('one-open-command-palette', onOpenPalette);
   }, []);
   const [immersive, setImmersive] = useState(false);
+  const [libraryReaderActive, setLibraryReaderActive] = useState(false);
+  useEffect(() => {
+    const onReaderActive = (e: Event) => {
+      const detail = (e as CustomEvent<{ active?: boolean }>).detail;
+      setLibraryReaderActive(Boolean(detail?.active));
+    };
+    window.addEventListener('one-library-reader-active', onReaderActive);
+    return () => window.removeEventListener('one-library-reader-active', onReaderActive);
+  }, []);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -1390,7 +1399,7 @@ export default function App() {
         currentTab={currentTab}
         userName={currentUser.displayName || currentUser.username}
         userCity={currentUser.location?.cityName}
-        showLauncher={currentTab !== 'aihub' && !immersive && !(isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
+        showLauncher={currentTab !== 'aihub' && !immersive && !libraryReaderActive && !(isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
         placement="corner"
         onFlyTo={(lat, lng) => {
           setFocusCoordinates({ lat, lng, timestamp: Date.now() });
@@ -1475,7 +1484,7 @@ export default function App() {
 
       <OfflineIndicator lang={lang} />
       </div>
-      {currentTab !== 'globe' && currentTab !== 'aihub' && !isBossSession && (
+      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && !isBossSession && (
         <button
           type="button"
           onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
@@ -1486,7 +1495,7 @@ export default function App() {
         </button>
       )}
       {/* 阶段 3：手机底部悬浮导航常驻（正中间活 AI）。002 粉色只在主页，专属叫法全站一致；功能页恢复原色 */}
-      {showMobileNav && (
+      {showMobileNav && !libraryReaderActive && (
         <HomeBottomNav
           lang={lang}
           currentTab={currentTab}

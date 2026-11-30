@@ -24,6 +24,10 @@ export interface AiReadingAssistantProps {
   chapterTitle: string;
   pageNumber?: number;
   selectedText: string;
+  contextPassage?: string;
+  pageImageBase64?: string;
+  autoAction?: ReadingAiAction;
+  autoRunSeq?: number;
   locale: LibraryLocale;
   dark?: boolean;
   onClose: () => void;
@@ -89,6 +93,10 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   chapterTitle,
   pageNumber,
   selectedText,
+  contextPassage,
+  pageImageBase64,
+  autoAction,
+  autoRunSeq = 0,
   locale,
   dark = false,
   onClose,
@@ -108,6 +116,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   const [vocabSent, setVocabSent] = useState(false);
   const [sendingVocab, setSendingVocab] = useState(false);
   const [vocabInput, setVocabInput] = useState('');
+  const lastAutoSeqRef = React.useRef<number>(0);
 
   useEffect(() => {
     if (!open) return;
@@ -145,13 +154,14 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
   const runAction = async (action: ReadingAiAction, customQuestion?: string) => {
     const passage = (selectedText || '').trim();
-    if (!passage) {
+    const hasScanImage = Boolean(pageImageBase64 && pageImageBase64.length > 200);
+    if (!passage && !hasScanImage) {
       setError(
         locale === 'en'
-          ? 'Select a sentence or passage in the book first.'
+          ? 'Select a word or passage in the book first.'
           : locale === 'ar'
-            ? 'يرجى تحديد جملة أو فقرة من الكتاب أولاً.'
-            : '请先在正文中选中一句话或一段文字。'
+            ? 'يرجى تحديد كلمة أو فقرة من الكتاب أولاً.'
+            : '请先在正文中点击任意单词或选中一段文字。'
       );
       return;
     }
@@ -172,6 +182,49 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
     setNoteSaved(false);
 
     try {
+      // If this is a scanned image page without extracted text, call Vision explain-page directly
+      if (hasScanImage && (!passage || passage === book.title)) {
+        const visionRes = await fetch('/api/library/ai/explain-page', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            title: book.title,
+            pageNumber,
+            pageImageBase64,
+            question:
+              customQuestion ||
+              (action === 'translate'
+                ? '请逐段翻译这一页的主要内容，保留原文重点词句。'
+                : action === 'vocabulary' || action === 'arabic_grammar'
+                  ? '请挑出本页最核心的生词与表达，逐个给出读音、词根、中文翻译与例句。'
+                  : '请精讲这一页在讲什么，给出流畅翻译、段落脉络与重点词解析。'),
+            lang: locale,
+          }),
+        });
+        const vData = await visionRes.json().catch(() => null);
+        if (!visionRes.ok || !vData?.success) {
+          setError(
+            vData?.error ||
+              (locale === 'en'
+                ? 'Unable to analyze this scanned page right now.'
+                : locale === 'ar'
+                  ? 'تعذر تحليل هذه الصفحة المصوّرة حالياً.'
+                  : '当前扫描页 AI 精讲暂时不可用，请确认已登录或稍后重试。')
+          );
+          return;
+        }
+        setAnswer(String(vData.explanation || vData.answer || '').trim());
+        setNotice(
+          locale === 'en'
+            ? 'Generated directly from the current scanned page image.'
+            : locale === 'ar'
+              ? 'تم التوليد مباشرة من صورة الصفحة الحالية.'
+              : '基于当前扫描页画面直接识读并精讲。'
+        );
+        return;
+      }
+
       const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -179,6 +232,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         body: JSON.stringify({
           chapterId: chapterId || 'ch_1',
           selectedText: passage.slice(0, 3800),
+          contextText: contextPassage ? contextPassage.slice(0, 2200) : undefined,
           replyLanguage: locale,
           action,
           targetLanguage: action === 'translate' ? targetLang : locale,
@@ -187,12 +241,53 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) {
-        setError(data?.error || (locale === 'en' ? 'AI assistant is temporarily unavailable.' : locale === 'ar' ? 'المساعد غير متاح مؤقتاً.' : 'AI 阅读助手暂时不可用，请稍后再试。'));
+      if (res.ok && data?.success) {
+        setAnswer(String(data.message?.content || '').trim());
+        setNotice(typeof data.notice === 'string' ? data.notice : null);
         return;
       }
-      setAnswer(String(data.message?.content || '').trim());
-      setNotice(typeof data.notice === 'string' ? data.notice : null);
+
+      // Fallback for offline/local-only imported books not yet in server catalog (HTTP 404)
+      if (res.status === 404) {
+        const actionQuestion =
+          customQuestion ||
+          (action === 'translate'
+            ? `请将「${passage}」地道准确地翻译为${targetLang === 'en' ? '英文' : targetLang === 'ar' ? '阿拉伯语' : '中文'}。`
+            : action === 'arabic_grammar'
+              ? `请对阿拉伯语「${passage}」做词根（الجذر）、词形（الصرف）、句法（الإعراب）与语境精讲。`
+              : action === 'vocabulary'
+                ? `请精讲生词「${passage}」的读音、词根、核心义、本句语境义与常用搭配。`
+                : action === 'grammar'
+                  ? `请精讲「${passage}」的语法结构与句式用法。`
+                  : `请结合上下文精讲「${passage}」，给出准确翻译与深层含义。`);
+        const fbRes = await fetch('/api/library/ai/explain-page', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            title: book.title,
+            pageNumber,
+            passage: contextPassage || passage,
+            question: actionQuestion,
+            lang: locale,
+          }),
+        });
+        const fbData = await fbRes.json().catch(() => null);
+        if (fbRes.ok && fbData?.success) {
+          setAnswer(String(fbData.explanation || fbData.answer || '').trim());
+          setNotice(null);
+          return;
+        }
+      }
+
+      setError(
+        data?.error ||
+          (locale === 'en'
+            ? 'AI assistant is temporarily unavailable.'
+            : locale === 'ar'
+              ? 'المساعد غير متاح مؤقتاً.'
+              : 'AI 阅读助手暂时不可用，请稍后再试。')
+      );
     } catch {
       setError(
         locale === 'en'
@@ -205,6 +300,16 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       setLoading(false);
     }
   };
+
+  // Auto-run immediately when triggered from Tap-Any-Word ("精讲 / 翻译 / 词根语法") or scanned-page explain
+  useEffect(() => {
+    if (!open || !autoAction || autoRunSeq <= 0) return;
+    if (lastAutoSeqRef.current === autoRunSeq) return;
+    lastAutoSeqRef.current = autoRunSeq;
+    setAnswer('');
+    void runAction(autoAction);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, autoAction, autoRunSeq, selectedText, contextPassage, pageImageBase64]);
 
   const handleSaveNote = async () => {
     if (!answer.trim()) return;
@@ -260,7 +365,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   return (
     <aside
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-[135] w-full sm:w-[390px] flex flex-col shadow-2xl ${surface}`}
+      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-[225] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-full sm:w-[400px] flex flex-col shadow-2xl ${surface}`}
     >
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-current/10 flex items-center justify-between gap-2 shrink-0">
