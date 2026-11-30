@@ -19,6 +19,17 @@ interface SearchCacheEntry {
 
 const searchCache = new Map<string, SearchCacheEntry>();
 const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_MAX = 300;
+// 每小时检查 2026-11-30 稳定性深查：searchCache 此前无条数上限、过期条目只懒比对
+// 从不删除，不同搜索词无限产生新键，长期运行内存单调增长。补条数上限（超限淘汰
+// 最旧条目，Map 按插入序），与 environmentWeather 的 setBoundedCache 同口径。
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (!map.has(key) && map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
 
 export function resolveRegionFromRequest(req: express.Request): {
   mode: MediaRegionMode;
@@ -269,7 +280,7 @@ export async function dispatchUnifiedMusicSearch(options: {
 
   const payload = { tracks: deduped, providersQueried, mode: 'youtube-bilibili' };
   if (deduped.length > 0) {
-    searchCache.set(cacheKey, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, payload });
+    setBoundedCache(searchCache, cacheKey, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, payload }, SEARCH_CACHE_MAX);
   }
   // 发现模式每次随机轮换一批；搜索模式保持相关性顺序
   if (isDiscovery) {
@@ -353,6 +364,6 @@ export async function dispatchUnifiedVideoSearch(options: {
   }
 
   const payload = { videos: deduped, providersQueried };
-  searchCache.set(cacheKey, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, payload });
+  setBoundedCache(searchCache, cacheKey, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, payload }, SEARCH_CACHE_MAX);
   return payload;
 }

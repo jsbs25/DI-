@@ -274,6 +274,24 @@ interface CachedIdemEntry {
   result?: { reply: string; tokens: number; intent: string; emotion?: string };
 }
 const idempotencyStore = new Map<string, CachedIdemEntry>();
+const IDEMPOTENCY_MAX = 1000;
+// 每小时检查 2026-11-30 稳定性深查：idempotencyStore 此前无硬上限（仅 size>500
+// 时顺手清过期），值含完整回复文本，高请求率下可无限增长。写入新键前淘汰最旧
+// 的非 inFlight 条目（inFlight 是正在处理的请求，不能误杀其去重标记）。
+function setIdempotencyEntry(fullKey: string, entry: CachedIdemEntry): void {
+  if (!idempotencyStore.has(fullKey)) {
+    while (idempotencyStore.size >= IDEMPOTENCY_MAX) {
+      let victim: string | undefined;
+      for (const [k, v] of idempotencyStore) {
+        if (!v.inFlight) { victim = k; break; }
+      }
+      if (victim === undefined) victim = idempotencyStore.keys().next().value;
+      if (victim === undefined) break;
+      idempotencyStore.delete(victim);
+    }
+  }
+  idempotencyStore.set(fullKey, entry);
+}
 
 export function checkIdempotency(subjectKey: string, key?: string | null): CachedIdemEntry | null {
   if (!key) return null;
@@ -294,7 +312,7 @@ export function checkIdempotency(subjectKey: string, key?: string | null): Cache
 
 export function markIdempotencyStarted(subjectKey: string, key?: string | null) {
   if (!key) return;
-  idempotencyStore.set(`${subjectKey}:${key}`, {
+  setIdempotencyEntry(`${subjectKey}:${key}`, {
     expiresAt: Date.now() + 5 * 60 * 1000,
     inFlight: true,
   });
@@ -310,7 +328,7 @@ export function markIdempotencyFinished(
     idempotencyStore.delete(`${subjectKey}:${key}`);
     return;
   }
-  idempotencyStore.set(`${subjectKey}:${key}`, {
+  setIdempotencyEntry(`${subjectKey}:${key}`, {
     expiresAt: Date.now() + 5 * 60 * 1000,
     inFlight: false,
     result,
