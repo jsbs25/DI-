@@ -165,7 +165,7 @@ export default function App() {
     const isPink = root.classList.contains('pink-theme');
     const bgColor = isPink
       ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#0C0B0F' : '#F7F8FA';
+      : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -263,7 +263,7 @@ export default function App() {
     root.classList.toggle('pink-theme', isWifePinkTheme);
     const bgColor = isWifePinkTheme
       ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#0C0B0F' : '#F7F8FA';
+      : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -1024,7 +1024,7 @@ export default function App() {
     return (
       <>
         <OfflineIndicator lang={lang} />
-        {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+0.75rem)] left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl eo-glass text-sky-700 dark:text-cyan-200 text-xs flex items-center gap-2"><Sparkles className="w-4 h-4" /><span>{welcomeToast}</span></div>}
+        {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+0.75rem)] left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl eo-glass text-[var(--i2-text)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
         <Suspense fallback={<div className="min-h-[100dvh] w-full bg-[var(--color-one-bg)]" aria-hidden="true" />}>
           <LoginPage
             lang={lang}
@@ -1088,7 +1088,7 @@ export default function App() {
   return (
     <PlayerProvider>
     <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
-      {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
+      {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
       <DesktopSidebar
@@ -1280,7 +1280,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[#ffffff] text-[#111827] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} />
           </div>
         )}

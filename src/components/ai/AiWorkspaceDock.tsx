@@ -2101,7 +2101,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
             }`}
           >
             {workPanel && !workPanel.done ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-500" />
             ) : (
               <ListChecks className="h-3.5 w-3.5" />
             )}
@@ -2318,7 +2318,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   type="button"
                   onClick={toggleBookmarkCurrent}
                   className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded cursor-pointer ${
-                    isCurrentBookmarked ? 'text-amber-500' : 'text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]'
+                    isCurrentBookmarked ? 'text-[var(--i2-warning)]' : 'text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]'
                   }`}
                   title={isCurrentBookmarked ? (isZh ? '取消收藏' : 'Remove bookmark') : (isZh ? '收藏此页' : 'Bookmark page')}
                 >
@@ -2330,7 +2330,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   type="button"
                   onClick={toggleLaterCurrent}
                   className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded cursor-pointer ${
-                    isCurrentLater ? 'text-sky-500' : 'text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]'
+                    isCurrentLater ? 'text-slate-500' : 'text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]'
                   }`}
                   title={isCurrentLater ? (isZh ? '从稍后读移除' : 'Remove from Read Later') : (isZh ? '稍后读' : 'Read Later')}
                 >
@@ -2350,7 +2350,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   ? 'bg-emerald-600 text-white'
                   : 'border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-emerald-500/50 hover:text-emerald-700'
               }`}
-              title={isZh ? '作业检查、建档与一键提交助手' : 'Homework inspect & submit helper'}
+              title={isZh ? '作业检查、建档与提交' : 'Homework inspect & submit helper'}
             >
               <GraduationCap className="h-3.5 w-3.5" />
               <span>{isZh ? '交作业' : 'Homework'}</span>
@@ -2485,13 +2485,13 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   title={isZh ? '让 AI 读取并总结当前网页' : 'AI summarize page'}
                 >
                   {readingPage ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                  <span>{isZh ? 'AI 读页' : 'Read'}</span>
+                  <span>{isZh ? '读这页' : 'Read'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleTranslateCurrentPage}
                   className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)] cursor-pointer"
-                  title={isZh ? '让 AI 翻译当前网页' : 'AI translate page'}
+                  title={isZh ? '翻译当前网页' : 'AI translate page'}
                 >
                   <Languages className="h-3 w-3" />
                   <span>{isZh ? '翻译' : 'Translate'}</span>
@@ -2590,7 +2590,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-semibold text-[var(--color-one-text)]">
                   <GraduationCap className="h-4 w-4 text-emerald-600" />
-                  <span>{isZh ? 'AI 作业提交助手（先确认后提交）' : 'AI Homework Submitter'}</span>
+                  <span>{isZh ? '作业提交（先确认后提交）' : 'AI Homework Submitter'}</span>
                 </div>
                 <button
                   type="button"
@@ -2679,7 +2679,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
           {/* Live AI browsing progress bar */}
           {!compact && workPanel && !workPanel.done && (
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-sky-500/10 px-3 py-1.5 text-xs text-sky-700 dark:text-sky-300">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] bg-slate-500/10 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300">
               <div className="flex min-w-0 items-center gap-2">
                 <WorkingDots className="shrink-0" />
                 <span className="truncate">{workPanel.steps[workPanel.steps.length - 1] || workPanel.query}</span>
@@ -2865,7 +2865,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                           >
                             <span className="relative block overflow-hidden rounded-xl bg-black">
                               <img src={v.thumb} alt="" className="aspect-video w-full object-cover transition group-hover:scale-105" loading="lazy" />
-                              <span className={`absolute left-1 top-1 rounded px-1 py-px text-[10px] font-bold text-white ${v.platform === 'bilibili' ? 'bg-sky-500' : 'bg-red-600'}`}>
+                              <span className={`absolute left-1 top-1 rounded px-1 py-px text-[10px] font-bold text-white ${v.platform === 'bilibili' ? 'bg-slate-500' : 'bg-red-600'}`}>
                                 {v.platform === 'bilibili' ? 'B站' : 'YouTube'}
                               </span>
                               {v.duration && (
@@ -3049,7 +3049,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 {showBlankHint && !iframeLoading && !compact && (
                   <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/95 px-3 py-2 text-[11.5px] text-[var(--color-one-text)] shadow-lg backdrop-blur-sm">
                     <span className="min-w-0 truncate">
-                      {isZh ? '网页加载慢或排版异常？可一键切换「手机版」或「纯净阅读模式」。' : 'Page slow or broken? Try Mobile UA or Reader Mode.'}
+                      {isZh ? '网页加载慢或排版异常？可切换「手机版」或「纯净阅读模式」。' : 'Page slow or broken? Try Mobile UA or Reader Mode.'}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       <button
@@ -3139,11 +3139,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-semibold text-[var(--color-one-text)]">
-                        {isZh ? 'AI 中心全能浏览器' : 'AI Center Universal Browser'}
+                        {isZh ? 'AI 中心浏览器' : 'AI Center Universal Browser'}
                       </h3>
                       <p className="mt-0.5 text-[11.5px] text-[var(--color-one-text-muted)]">
                         {isZh
-                          ? '支持绝大多数网站原网页直开、手机/桌面切换、阅读模式、站内视频直播与一键交作业。'
+                          ? '支持绝大多数网站原网页直开、手机/桌面切换、阅读模式、站内视频播放与交作业。'
                           : 'Live web browsing, mobile/desktop UA, reader mode, inline video, and homework submission.'}
                       </p>
                     </div>
@@ -3214,7 +3214,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 {bookmarks.some((b) => b.kind !== 'later') && (
                   <div>
                     <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-one-text-muted)]">
-                      <Star className="h-3.5 w-3.5 text-amber-500" />
+                      <Star className="h-3.5 w-3.5 text-[var(--i2-warning)]" />
                       <span>{isZh ? '我的收藏' : 'Bookmarks'}</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -3239,7 +3239,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                                 return next;
                               });
                             }}
-                            className="text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                            className="text-[var(--color-one-text-dim)] hover:text-[var(--i2-danger)] cursor-pointer"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -3253,7 +3253,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 {bookmarks.some((b) => b.kind === 'later') && (
                   <div>
                     <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-one-text-muted)]">
-                      <Clock className="h-3.5 w-3.5 text-sky-500" />
+                      <Clock className="h-3.5 w-3.5 text-slate-500" />
                       <span>{isZh ? '稍后读' : 'Read Later'}</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -3278,7 +3278,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                                 return next;
                               });
                             }}
-                            className="text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                            className="text-[var(--color-one-text-dim)] hover:text-[var(--i2-danger)] cursor-pointer"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -3444,7 +3444,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleDeleteFile(f.name)}
-                        className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--color-one-text-dim)] hover:text-rose-500 cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--color-one-text-dim)] hover:text-[var(--i2-danger)] cursor-pointer"
                         title={isZh ? '删除' : 'Delete'}
                       >
                         <Trash2 className="h-3 w-3" />
@@ -3467,7 +3467,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       {activeFileName}
                     </span>
                     {isDirty && (
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" title={isZh ? '有未保存更改' : 'Unsaved'} />
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--i2-warning)]" title={isZh ? '有未保存更改' : 'Unsaved'} />
                     )}
                     {saveNotice && (
                       <span className="text-[11px] text-emerald-600 dark:text-emerald-400">{saveNotice}</span>
@@ -3544,7 +3544,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       className="inline-flex items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
                     >
                       <Sparkles className="h-3 w-3" />
-                      <span>{isZh ? 'AI 优化' : 'AI Edit'}</span>
+                      <span>{isZh ? '改一改' : 'AI Edit'}</span>
                     </button>
                     <button
                       type="button"
@@ -3626,7 +3626,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       </div>
                       <div className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-xs space-y-1.5">
                         {runnerActive ? (
-                          <div className="flex items-center gap-2 text-sky-300">
+                          <div className="flex items-center gap-2 text-slate-300">
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             <span>{isZh ? '正在执行…' : 'Running…'}</span>
                           </div>
@@ -3642,7 +3642,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                                 entry.level === 'error'
                                   ? 'bg-rose-500/15 text-rose-300'
                                   : entry.level === 'warn'
-                                    ? 'bg-amber-500/15 text-amber-200'
+                                    ? 'bg-[var(--i2-warning)]/15 text-amber-200'
                                     : entry.level === 'result'
                                       ? 'bg-emerald-500/15 text-emerald-300'
                                       : 'text-slate-200'
@@ -3675,7 +3675,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 </h3>
                 <p className="mt-1 max-w-xs text-xs leading-relaxed text-[var(--color-one-text-muted)]">
                   {isZh
-                    ? '支持读写文件、实时预览交互 HTML 页面、隔离沙箱运行 JS 脚本，以及一键保存 AI 生成的方案与代码。'
+                    ? '支持读写文件、实时预览交互 HTML 页面、隔离沙箱运行 JS 脚本，以及保存生成的方案与代码。'
                     : 'Create, edit, live-preview HTML apps, run sandboxed JS, and save files generated by ONE AI.'}
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -3792,7 +3792,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   return (
                     <div key={i} className="flex items-start gap-2 text-xs leading-relaxed">
                       {isRunningStep ? (
-                        <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-sky-500" />
+                        <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-slate-500" />
                       ) : (
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
                       )}

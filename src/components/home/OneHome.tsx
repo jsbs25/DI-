@@ -216,7 +216,7 @@ export const OneHome: React.FC<Props> = ({
       id: 'ai',
       icon: Sparkles,
       title: 'One AI',
-      sub: isZh ? '智能伙伴' : lang === 'ar' ? 'مساعد ذكي' : 'Your companion',
+      sub: isZh ? '陪你学' : lang === 'ar' ? 'رفيق الدراسة' : 'Your companion',
       action: () => window.dispatchEvent(new CustomEvent('one-open-ai-chat')),
     },
   ];
@@ -287,7 +287,7 @@ export const OneHome: React.FC<Props> = ({
       }}
     >
       <div
-        className="mx-auto w-full max-w-[720px] px-4 sm:px-6"
+        className="mx-auto w-full max-w-[720px] md:max-w-[860px] lg:max-w-[920px] px-4 sm:px-6"
         style={{
           paddingTop: 'calc(4.25rem + var(--one-safe-top, 0px))',
           paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
@@ -379,7 +379,7 @@ export const OneHome: React.FC<Props> = ({
             <span className="qh-en-label ml-auto">Rooms</span>
           </div>
           <hr className="qh-brush-rule mb-3" style={{ color: accent }} aria-hidden="true" />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {features.slice(0, 4).map((f, i) => {
               const Icon = f.icon;
               return (
@@ -387,12 +387,12 @@ export const OneHome: React.FC<Props> = ({
                   key={f.id}
                   type="button"
                   onClick={f.action}
-                  className={`qh-room i2-pressable ${roomClasses[i]} flex min-h-[128px] flex-col justify-between p-3.5 cursor-pointer`}
+                  className={`qh-room i2-pressable ${roomClasses[i]} flex min-h-[128px] md:min-h-[148px] lg:min-h-[132px] flex-col justify-between p-3.5 cursor-pointer`}
                 >
                   <Icon className="h-5 w-5" style={{ position: 'relative', zIndex: 1, opacity: 0.9 }} />
                   <span className="qh-room-label">
-                    <span className="i2-text-headline" style={{ fontWeight: 500, color: '#ffffff' }}>{f.title}</span>
-                    <span className="i2-text-footnote" style={{ color: 'rgba(255,255,255,0.88)' }}>{f.sub}</span>
+                    <span className="i2-text-headline" style={{ fontWeight: 500, color: 'var(--i2-on-metal, #26292E)' }}>{f.title}</span>
+                    <span className="i2-text-footnote" style={{ color: 'rgba(38, 41, 46, 0.78)' }}>{f.sub}</span>
                   </span>
                 </button>
               );

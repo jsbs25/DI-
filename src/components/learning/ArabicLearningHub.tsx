@@ -514,7 +514,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 ? [
                     {
                       id: 'intel' as const,
-                      label: lang === 'zh' ? '学习智能' : 'Study Intel',
+                      label: lang === 'zh' ? '学习数据' : 'Study Data',
                       icon: Sparkles,
                     },
                   ]
