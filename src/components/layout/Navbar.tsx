@@ -224,11 +224,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     return null;
   }
 
-  // PWA 顶部清晰修复：全局顶栏改实色底（不再透明/毛玻璃叠在水墨虚化层上造成顶部失真）。
-  // 页面其他位置的 i2-glass 玻璃效果保持不变，只处理这一条顶栏。
+  // Boss 2026-12-01 更正：顶栏玻璃必须保留（不要去玻璃色），且玻璃要与朱砂融合。
+  // 顶部清晰靠状态栏跟主题+安全区统一解决，不靠改实色；顶栏恢复 i2-glass 玻璃，
+  // 朱砂融合由 .one-topbar 的朱砂微洗+朱砂发丝边实现（见 index.css）。粉色分支不变。
   const headerSurface = pinkTheme
     ? 'border-b border-pink-300/35 bg-[#5c1f3d]/95 text-pink-50'
-    : 'border-b border-[var(--i2-separator)] bg-[var(--i2-bg)] text-[var(--i2-text)]';
+    : 'i2-glass border-b text-[var(--i2-text)]';
 
   const navItemHover = pinkTheme
     ? 'hover:bg-pink-300/[0.18] text-pink-50'
