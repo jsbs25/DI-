@@ -83,6 +83,8 @@ export interface VoiceToolContext {
   /** ONE Sentinel：行为者是否 Boss；不传时按 authUserId 查用户表推导 */
   isBoss?: boolean;
   sendToClient: (payload: Record<string, unknown>) => void;
+  /** 任务级取消信号（文字执行器注入；语音链路不传，行为不变） */
+  signal?: AbortSignal;
 }
 
 type VoiceToolHandler = (
@@ -1141,10 +1143,23 @@ const handlers: Record<string, VoiceToolHandler> = {
     const rawActions = Array.isArray(args.actions) ? (args.actions as RemoteBrowserAction[]) : [];
     const actions: RemoteBrowserAction[] = rawActions.length > 0 ? rawActions : [{ type: 'extractText' }];
     const timeoutRaw = Number(args.timeoutMs);
+    // 真浏览器冷启动（建容器+Chromium 启动）在 1 核小机上常要几十秒：
+    // 默认 75 秒、上限 90 秒（与 VPS agent clamp 对齐），不再 35 秒硬杀。
     const timeoutMs =
       Number.isFinite(timeoutRaw) && timeoutRaw > 0
-        ? Math.min(Math.max(Math.floor(timeoutRaw), 10_000), 55_000)
-        : 35_000;
+        ? Math.min(Math.max(Math.floor(timeoutRaw), 10_000), 90_000)
+        : 75_000;
+
+    // 进度事件：冷启动期间状态行如实动起来，不再整分钟停在「正在思考」
+    ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'start', step: 'open', url, title: '正在启动云端真浏览器' });
+    const heartbeat = setInterval(() => {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'step', step: 'open', url, title: '真浏览器正在打开网页…' });
+    }, 10_000);
+    heartbeat.unref?.();
+    const finishProgress = () => {
+      clearInterval(heartbeat);
+      ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'done' });
+    };
 
     // 若未配置远端 VPS（例如本地/预览环境），且本机已装好真 Chromium + Playwright，则直接用本机真浏览器跑；
     // 若已配置 VPS 则严格走 VPS，绝不拿本机出口冒充云端 VPS。
@@ -1164,10 +1179,14 @@ const handlers: Record<string, VoiceToolHandler> = {
           else if (a.type === 'download' && a.selector) pwActions.push({ type: 'download', selector: a.selector });
         }
         const localRes = await runPlaywrightActions(String(ctx.authUserId), pwActions, { timeoutMs });
-        if (!localRes.ok) return { ok: false, error: localRes.reason || '本机真浏览器操作失败。' };
+        if (!localRes.ok) {
+          finishProgress();
+          return { ok: false, error: localRes.reason || '本机真浏览器操作失败。' };
+        }
         const stepResults = (localRes.results || []).filter((x) => x.type !== 'goto');
         const okCount = stepResults.filter((x) => x.ok).length;
         const failCount = stepResults.length - okCount;
+        finishProgress();
         return {
           ok: true,
           engine: 'local-chromium',
@@ -1179,7 +1198,8 @@ const handlers: Record<string, VoiceToolHandler> = {
       }
     }
 
-    const r = await remoteBrowserAct(String(ctx.authUserId), url, actions, timeoutMs);
+    const r = await remoteBrowserAct(String(ctx.authUserId), url, actions, timeoutMs, ctx.signal);
+    finishProgress();
     if (!r.ok) return { ok: false, error: r.reason };
     const okCount = r.results.filter((x) => x.ok).length;
     const failCount = r.results.length - okCount;

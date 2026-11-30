@@ -18,8 +18,12 @@ if (!isNativeApp() && import.meta.env.VITE_PLATFORM !== 'android') {
     .then((mod: any) => {
       const updateSW = mod?.registerSW?.({
         immediate: true,
-        // 发现新版立刻更新并刷新，避免新旧版本混在一起
-        onNeedRefresh() { void updateSW?.(true); },
+        // Round2 P1：发现新版不再自动刷新——派发事件出「新版本就绪」提示条，
+        // 用户点刷新才 updateSW(true)，不点不打扰（PwaPrompts 监听 one-sw-need-refresh）。
+        onNeedRefresh() {
+          (window as any).__oneUpdateSW = updateSW;
+          window.dispatchEvent(new Event('one-sw-need-refresh'));
+        },
         onRegisteredSW(_swUrl: string, registration: ServiceWorkerRegistration | undefined) {
           if (!registration) return;
           window.setInterval(() => { void registration.update().catch(() => {}); }, 60_000);

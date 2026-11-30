@@ -137,6 +137,13 @@ export interface AskAnswer {
   /** 服务端诚实标记：无检索依据时为 true，answer 为「书中未找到依据」类提示 */
   noEvidence?: boolean;
   grounded: boolean;
+  notice?: string;
+  /** Round 1B 引用守卫：带有效引用的事实句占比 0-1 */
+  citationCoverage?: number;
+  /** Round 1B 引用守卫：已逐字核验的引文处数 */
+  verifiedQuotes?: number;
+  /** Round 1B 引用守卫：已剔除的编造引文处数 */
+  droppedQuotes?: number;
 }
 
 export interface LibProgress {

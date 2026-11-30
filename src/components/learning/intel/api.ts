@@ -347,6 +347,49 @@ export interface VocabCard {
   wrongCount?: number;
   lastReviewedAt?: string;
   createdAt?: string;
+  /** Round 1B：当前调度器（FSRS / SM-2） */
+  scheduler?: 'fsrs' | 'sm2' | string;
+  /** Round 1B：FSRS 四档间隔预览（服务端计算） */
+  preview?: FsrsPreview | null;
+}
+
+/** FSRS 四档间隔预览项（服务端 fsrs.ts 同名结构） */
+export interface FsrsPreviewItem {
+  dueAt: string;
+  scheduledDays: number;
+  label: string;
+}
+
+export type FsrsPreview = Record<'again' | 'hard' | 'good' | 'easy', FsrsPreviewItem>;
+
+/** 错题复习条目（lang_error_log + FSRS 排期） */
+export interface ErrorReviewItem {
+  id: string;
+  lang?: string;
+  skill?: string;
+  original: string;
+  corrected: string;
+  explanation?: string;
+  category?: string;
+  occurredAt?: string;
+  resolved?: boolean;
+  dueAt?: string;
+  preview?: FsrsPreview | null;
+}
+
+/** 今日复习队列（生词 + 错题） */
+export interface TodayReviewQueue {
+  vocab: VocabCard[];
+  errors: ErrorReviewItem[];
+  counts: { vocabDue: number; errorDue: number; total: number };
+  scheduler?: string;
+  generatedAt?: string;
+}
+
+export interface ReviewCounts {
+  vocabDue: number;
+  errorDue: number;
+  total: number;
 }
 
 export interface VocabularyStats {
@@ -573,6 +616,36 @@ export const languageIntelApi = {
   },
   deleteVocabulary: (cardId: string) =>
     request<{ deleted: boolean }>(`/vocabulary/${encodeURIComponent(cardId)}`, { method: 'DELETE' }),
+
+  // 今日复习队列（Round 1B：生词 + 错题，FSRS 排期）
+  getTodayReviewQueue: async (lang?: string, limit = 50): Promise<TodayReviewQueue> => {
+    const qs = new URLSearchParams();
+    if (lang) qs.set('lang', lang);
+    qs.set('limit', String(limit));
+    const r = await get<Record<string, unknown>>(`/review/today?${qs.toString()}`);
+    const q = (pick(r, 'queue') ?? {}) as Record<string, unknown>;
+    return {
+      vocab: camelizeList<VocabCard>(q.vocab),
+      errors: camelizeList<ErrorReviewItem>(q.errors),
+      counts: (q.counts as TodayReviewQueue['counts']) ?? { vocabDue: 0, errorDue: 0, total: 0 },
+      scheduler: typeof q.scheduler === 'string' ? q.scheduler : undefined,
+      generatedAt: typeof q.generatedAt === 'string' ? q.generatedAt : undefined,
+    };
+  },
+  getReviewCounts: async (lang?: string): Promise<ReviewCounts> => {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    const r = await get<Record<string, unknown>>(`/review/counts${qs}`);
+    const c = (pick(r, 'counts') ?? {}) as Record<string, unknown>;
+    return {
+      vocabDue: Number(c.vocabDue) || 0,
+      errorDue: Number(c.errorDue) || 0,
+      total: Number(c.total) || 0,
+    };
+  },
+  reviewErrorItem: async (input: { errorId: string; quality: number }): Promise<ErrorReviewItem> => {
+    const r = await post<Record<string, unknown>>('/review/error', input);
+    return camelizeRow<ErrorReviewItem>(pick(r, 'item'));
+  },
 
   // 能力评估总览
   getAssessmentOverview: async (lang?: string): Promise<AssessmentOverview> => {

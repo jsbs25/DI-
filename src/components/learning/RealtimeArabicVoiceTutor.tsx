@@ -21,9 +21,13 @@ import { AudioLiveClient } from '../ai/audioLiveClient.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
 import {
   accentVariantsFor,
+  getAdaptiveTutorParams,
+  isTutorLevelManual,
+  isTutorSpeedManual,
   loadTutorAccent,
   loadTutorLevel,
   loadTutorSpeed,
+  recordTutorResult,
   saveTutorAccent,
   saveTutorLevel,
   saveTutorSpeed,
@@ -369,6 +373,16 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
   useEffect(() => {
     setTutorAccent(loadTutorAccent(targetLangCode));
   }, [targetLangCode]);
+  // 陪练自适应（Round 2B）：学员没手动锁定时，按近 20 题正确率同步语速/熟练度档
+  //（等待时长随熟练度走既有分级）；手动选过则锁定，自适应不覆盖。
+  const applyAdaptiveTutor = useCallback(() => {
+    const params = getAdaptiveTutorParams(targetLangCode);
+    if (!isTutorLevelManual()) setLevel(params.level);
+    if (!isTutorSpeedManual()) setTutorSpeed(params.speed);
+  }, [targetLangCode]);
+  useEffect(() => {
+    applyAdaptiveTutor();
+  }, [applyAdaptiveTutor]);
   // 陪练声音默认低沉男声 Charon（用户定版：像真人一样低沉自然），用户在下拉里改过才用改过的
   const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice-v2') || 'Charon'; } catch { return 'Charon'; } });
   const lastTutorEditionIdRef = useRef<string | null>(tutorCompanionEdition.id);
@@ -778,6 +792,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         const data = await res.json();
         if (data?.success && data.correction) {
           const correction = data.correction as LiveCorrectionCard;
+          // 自适应记账：没出错记对、出错记错；随后按近 20 题正确率调整档位（手动锁定除外）
+          recordTutorResult(targetLangCode, !correction.hasError);
+          applyAdaptiveTutor();
           setEncouragementCount((c) => c + 1);
           const patchUserTurn = (item: TutorTurn): TutorTurn =>
             item.id === turnId ? { ...item, analyzing: false, correction } : item;
@@ -814,7 +831,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         prev.map((item) => (item.id === turnId ? { ...item, analyzing: false } : item))
       );
     },
-    [getPreviousSuggestionTexts, isZh, level, scenario.labelZh, targetLangCode]
+    [getPreviousSuggestionTexts, isZh, level, scenario.labelZh, targetLangCode, applyAdaptiveTutor]
   );
 
   // One-tap manual refresh ("换一批教我" / "重试") anchored to the latest dialogue turn

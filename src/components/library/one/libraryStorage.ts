@@ -1,0 +1,348 @@
+import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem } from '../../../types/index.ts';
+import type { CustomCollection, OfflineBookCacheRecord, ShelfMetaFallback } from './libraryTypes.ts';
+
+const DB_NAME = 'one-library-2.0-offline';
+const DB_VERSION = 1;
+const STORE_OFFLINE_CACHE = 'books_cache';
+const STORE_LOCAL_IMPORTS = 'local_imports';
+const STORE_LOCAL_BINARIES = 'local_binaries';
+
+const COLLECTIONS_KEY = 'one_library_v2_collections';
+const SHELF_META_KEY = 'one_library_v2_shelf_meta';
+const LOCAL_ANNOTATIONS_KEY = 'one_library_v2_annotations';
+const VIEW_PREFS_KEY = 'one_library_v2_view_prefs';
+
+function canUseIndexedDb(): boolean {
+  return typeof indexedDB !== 'undefined';
+}
+
+let sharedDbPromise: Promise<IDBDatabase> | null = null;
+
+function openLibraryDb(): Promise<IDBDatabase> {
+  if (sharedDbPromise) return sharedDbPromise;
+  sharedDbPromise = new Promise((resolve, reject) => {
+    if (!canUseIndexedDb()) {
+      sharedDbPromise = null;
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_OFFLINE_CACHE)) {
+        db.createObjectStore(STORE_OFFLINE_CACHE, { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_LOCAL_IMPORTS)) {
+        db.createObjectStore(STORE_LOCAL_IMPORTS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_LOCAL_BINARIES)) {
+        db.createObjectStore(STORE_LOCAL_BINARIES, { keyPath: 'bookId' });
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        sharedDbPromise = null;
+      };
+      db.onclose = () => {
+        sharedDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      sharedDbPromise = null;
+      reject(req.error || new Error('Failed to open IndexedDB'));
+    };
+  });
+  return sharedDbPromise;
+}
+
+// Fast in-memory LRU cache for recently imported/opened PDF & EPUB binaries (0ms reopen)
+const MEMORY_BINARY_MAX_ITEMS = 4;
+const MEMORY_BINARY_MAX_BYTES = 80 * 1024 * 1024;
+const memoryBinaries = new Map<string, { data: ArrayBuffer; mimeType: string }>();
+
+function putMemoryBookBinary(bookId: string, data: ArrayBuffer, mimeType: string): void {
+  if (!bookId || !data || data.byteLength === 0 || data.byteLength > MEMORY_BINARY_MAX_BYTES) return;
+  if (memoryBinaries.has(bookId)) memoryBinaries.delete(bookId);
+  memoryBinaries.set(bookId, { data, mimeType });
+  let totalBytes = 0;
+  for (const entry of memoryBinaries.values()) totalBytes += entry.data.byteLength;
+  while (memoryBinaries.size > MEMORY_BINARY_MAX_ITEMS || totalBytes > MEMORY_BINARY_MAX_BYTES) {
+    const oldestKey = memoryBinaries.keys().next().value;
+    if (!oldestKey || oldestKey === bookId) break;
+    const removed = memoryBinaries.get(oldestKey);
+    memoryBinaries.delete(oldestKey);
+    totalBytes -= removed?.data.byteLength || 0;
+  }
+}
+
+export function getMemoryBookBinary(bookId: string): { data: ArrayBuffer; mimeType: string } | null {
+  const hit = memoryBinaries.get(bookId);
+  if (!hit) return null;
+  // Refresh LRU order
+  memoryBinaries.delete(bookId);
+  memoryBinaries.set(bookId, hit);
+  return hit;
+}
+
+export async function saveOfflineBookCache(record: OfflineBookCacheRecord): Promise<boolean> {
+  if (!canUseIndexedDb()) return false;
+  try {
+    const db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_OFFLINE_CACHE, 'readwrite');
+      tx.objectStore(STORE_OFFLINE_CACHE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadOfflineBookCache(bookId: string): Promise<OfflineBookCacheRecord | null> {
+  if (!canUseIndexedDb() || !bookId) return null;
+  try {
+    const db = await openLibraryDb();
+    const result = await new Promise<OfflineBookCacheRecord | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_OFFLINE_CACHE, 'readonly');
+      const req = tx.objectStore(STORE_OFFLINE_CACHE).get(bookId);
+      req.onsuccess = () => resolve((req.result as OfflineBookCacheRecord) || null);
+      req.onerror = () => reject(req.error);
+    });
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+export async function removeOfflineBookCache(bookId: string): Promise<boolean> {
+  if (!canUseIndexedDb() || !bookId) return false;
+  try {
+    const db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_OFFLINE_CACHE, 'readwrite');
+      tx.objectStore(STORE_OFFLINE_CACHE).delete(bookId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function listOfflineCachedBookIds(): Promise<string[]> {
+  if (!canUseIndexedDb()) return [];
+  try {
+    const db = await openLibraryDb();
+    const keys = await new Promise<string[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_OFFLINE_CACHE, 'readonly');
+      const req = tx.objectStore(STORE_OFFLINE_CACHE).getAllKeys();
+      req.onsuccess = () => resolve((req.result || []).map((k) => String(k)));
+      req.onerror = () => reject(req.error);
+    });
+    return keys;
+  } catch {
+    return [];
+  }
+}
+
+export async function saveLocalImportedBook(book: Book): Promise<boolean> {
+  if (!canUseIndexedDb()) return false;
+  try {
+    const db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_LOCAL_IMPORTS, 'readwrite');
+      tx.objectStore(STORE_LOCAL_IMPORTS).put(book);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadLocalImportedBooks(): Promise<Book[]> {
+  if (!canUseIndexedDb()) return [];
+  try {
+    const db = await openLibraryDb();
+    const items = await new Promise<Book[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_LOCAL_IMPORTS, 'readonly');
+      const req = tx.objectStore(STORE_LOCAL_IMPORTS).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? (req.result as Book[]) : []);
+      req.onerror = () => reject(req.error);
+    });
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+export async function saveLocalBookBinary(bookId: string, data: ArrayBuffer, mimeType: string): Promise<boolean> {
+  if (!bookId) return false;
+  putMemoryBookBinary(bookId, data, mimeType);
+  if (!canUseIndexedDb()) return false;
+  try {
+    const db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_LOCAL_BINARIES, 'readwrite');
+      tx.objectStore(STORE_LOCAL_BINARIES).put({ bookId, data, mimeType, savedAt: new Date().toISOString() });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadLocalBookBinary(bookId: string): Promise<{ data: ArrayBuffer; mimeType: string } | null> {
+  if (!bookId) return null;
+  const memHit = getMemoryBookBinary(bookId);
+  if (memHit) return memHit;
+  if (!canUseIndexedDb()) return null;
+  try {
+    const db = await openLibraryDb();
+    const rec = await new Promise<{ data: ArrayBuffer; mimeType: string } | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_LOCAL_BINARIES, 'readonly');
+      const req = tx.objectStore(STORE_LOCAL_BINARIES).get(bookId);
+      req.onsuccess = () => resolve(req.result ? { data: req.result.data, mimeType: req.result.mimeType } : null);
+      req.onerror = () => reject(req.error);
+    });
+    if (rec?.data) putMemoryBookBinary(bookId, rec.data, rec.mimeType);
+    return rec;
+  } catch {
+    return null;
+  }
+}
+
+export function buildOfflineCachePayload(
+  book: Pick<Book, 'id' | 'title' | 'author' | 'language'>,
+  outline: BookChapterOutline[],
+  segments: BookSegmentItem[]
+): OfflineBookCacheRecord {
+  const totalChars = segments.reduce((acc, s) => acc + (s.text?.length || 0), 0);
+  return {
+    bookId: book.id,
+    title: book.title,
+    author: book.author,
+    language: book.language,
+    outline,
+    segments,
+    cachedAt: new Date().toISOString(),
+    totalChars,
+  };
+}
+
+// ---- Collections & Shelf Metadata Fallback (localStorage) ----
+
+function safeReadJson<T>(key: string, fallback: T): T {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeWriteJson(key: string, value: unknown): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function loadLibraryCollections(): CustomCollection[] {
+  const list = safeReadJson<CustomCollection[]>(COLLECTIONS_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveLibraryCollections(collections: CustomCollection[]): void {
+  safeWriteJson(COLLECTIONS_KEY, collections.slice(0, 40));
+}
+
+export function loadShelfMetaFallbackMap(): Record<string, ShelfMetaFallback> {
+  const map = safeReadJson<Record<string, ShelfMetaFallback>>(SHELF_META_KEY, {});
+  return map && typeof map === 'object' ? map : {};
+}
+
+export function saveShelfMetaFallback(bookId: string, patch: Partial<ShelfMetaFallback>): Record<string, ShelfMetaFallback> {
+  const map = loadShelfMetaFallbackMap();
+  const prev = map[bookId] || { updatedAt: new Date().toISOString() };
+  map[bookId] = {
+    ...prev,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  };
+  safeWriteJson(SHELF_META_KEY, map);
+  return map;
+}
+
+export function loadLibraryViewPrefs(): { viewMode: 'grid' | 'list'; sortBy: string } {
+  const prefs = safeReadJson<{ viewMode?: 'grid' | 'list'; sortBy?: string }>(VIEW_PREFS_KEY, {});
+  return {
+    viewMode: prefs.viewMode === 'list' ? 'list' : 'grid',
+    sortBy: typeof prefs.sortBy === 'string' ? prefs.sortBy : 'recent',
+  };
+}
+
+export function saveLibraryViewPrefs(prefs: { viewMode: 'grid' | 'list'; sortBy: string }): void {
+  safeWriteJson(VIEW_PREFS_KEY, prefs);
+}
+
+// ---- Local Annotations Mirror (for offline / local-only books) ----
+
+export function loadLocalAnnotations(bookId: string): BookAnnotation[] {
+  const all = safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {});
+  const list = all[bookId];
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveLocalAnnotation(bookId: string, ann: BookAnnotation): BookAnnotation[] {
+  const all = safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {});
+  const existing = Array.isArray(all[bookId]) ? all[bookId] : [];
+  const next = [ann, ...existing.filter((a) => a.id !== ann.id)].slice(0, 400);
+  all[bookId] = next;
+  safeWriteJson(LOCAL_ANNOTATIONS_KEY, all);
+  return next;
+}
+
+export function deleteLocalAnnotation(bookId: string, annId: string): BookAnnotation[] {
+  const all = safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {});
+  const existing = Array.isArray(all[bookId]) ? all[bookId] : [];
+  const next = existing.filter((a) => a.id !== annId);
+  all[bookId] = next;
+  safeWriteJson(LOCAL_ANNOTATIONS_KEY, all);
+  return next;
+}
+
+/**
+ * Pure non-destructive duplicate matcher used before importing files.
+ */
+export function findDuplicateBookMatch(
+  existingBooks: Book[],
+  candidate: { id?: string; title: string; author?: string; hashPrefix?: string }
+): Book | null {
+  const normTitle = candidate.title.trim().toLowerCase().replace(/\s+/g, ' ');
+  const normAuthor = (candidate.author || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+  for (const book of existingBooks) {
+    if (candidate.id && book.id === candidate.id) return book;
+    if (candidate.hashPrefix && book.id.includes(candidate.hashPrefix)) return book;
+    const bt = String(book.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const ba = String(book.author || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (normTitle.length >= 2 && bt === normTitle) {
+      if (!normAuthor || !ba || ba === normAuthor) return book;
+    }
+  }
+  return null;
+}
