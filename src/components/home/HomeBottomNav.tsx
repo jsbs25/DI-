@@ -3,7 +3,7 @@ import {
   BookOpen,
   Globe,
   Home,
-  Settings,
+  Phone,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
@@ -32,13 +32,14 @@ interface NavItem {
   ar: string;
 }
 
-// 定版预览导航：庭院 / 书库 / ONE AI（中间突出）/ 语言 / 设置。
-// 通讯/音乐/视频入口保留在主页房间卡与快捷圈、桌面侧栏，不丢功能。
+// 定版导航（2026-12-01 00:36 用户定版）：庭院 / 书库 / ONE AI（中间突出）/ 语言 / 通话。
+// 底部去掉「设置」：设置页本身保留，桌面侧栏仍有入口；手机/平板待定新入口。
+// 通话 = 通讯中心（tab 'chat'）。音乐/视频入口保留在主页房间卡与快捷圈、桌面侧栏，不丢功能。
 const SIDE_ITEMS: NavItem[] = [
   { id: 'home', tab: 'globe', icon: Home, zh: '庭院', en: 'Home', ar: 'الفناء' },
   { id: 'library', tab: 'library', icon: BookOpen, zh: '书库', en: 'Library', ar: 'المكتبة' },
   { id: 'language', tab: 'arabic-learning', icon: Globe, zh: '语言', en: 'Language', ar: 'اللغات' },
-  { id: 'settings', tab: 'settings', icon: Settings, zh: '设置', en: 'Settings', ar: 'الإعدادات' },
+  { id: 'chat', tab: 'chat', icon: Phone, zh: '通话', en: 'Calls', ar: 'المكالمات' },
 ];
 
 export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
@@ -56,7 +57,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     if (lang === 'en') return item.en;
     // 002 专属模块名（只改她看到的入口文字；粉色只在主页，叫法全站一致）
     if (useWifeNames) {
-      const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心' };
+      const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', chat: '晓晓的电话厅' };
       if (wifeZh[item.id]) return wifeZh[item.id];
     }
     return item.zh;
