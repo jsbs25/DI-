@@ -255,12 +255,12 @@ export const OneHome: React.FC<Props> = ({
         }}
       >
         {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
-        <div className="qh-meta i2-fade-in">
+        <div className="qh-meta i2-enter">
           <span>ONE 独一</span>
           <span>EST. 2026</span>
           <span>安曼 AMMAN</span>
         </div>
-        <section className="i2-fade-in pt-5 pb-2">
+        <section className="i2-enter pt-5 pb-2" style={{ animationDelay: '100ms' }}>
           <div className="qh-bignum" style={{ color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
             {now.getDate()}
             <span className="qh-outline-num">.{now.getMonth() + 1}</span>
@@ -276,7 +276,7 @@ export const OneHome: React.FC<Props> = ({
         </section>
 
         {/* ── 主人卡：活体伙伴站在问候语旁，问候区即聊天入口（Boss 定版） ── */}
-        <section className="i2-fade-in pt-4 pb-6">
+        <section className="i2-enter pt-4 pb-6" style={{ animationDelay: '200ms' }}>
           <div className="i2-glass flex items-center gap-4 p-4" style={{ borderRadius: '24px' }}>
             <button
               type="button"
@@ -340,7 +340,7 @@ export const OneHome: React.FC<Props> = ({
         </section>
 
         {/* ── 庭院房间：大地色渐变房间卡 + 玻璃标签（借鉴参考图）+ 圆形玻璃快捷入口 ── */}
-        <section className="i2-fade-in" aria-label={isZh ? '核心功能' : 'Core features'}>
+        <section className="i2-enter" style={{ animationDelay: '300ms' }} aria-label={isZh ? '核心功能' : 'Core features'}>
           <div className="flex items-baseline gap-2.5 mb-3">
             <span className="qh-index-no">01</span>
             <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>{isZh ? '庭院' : lang === 'ar' ? 'الفناء' : 'Courtyard'}</h2>
@@ -394,12 +394,12 @@ export const OneHome: React.FC<Props> = ({
         </section>
 
         {/* ── 学习总结（现行定版玻璃牌入口，文字不变） ── */}
-        <section className="i2-fade-in mt-5">
+        <section className="i2-enter mt-5" style={{ animationDelay: '400ms' }}>
           <button
             type="button"
             onClick={() => setStudyBoardOpen(true)}
             className="i2-glass i2-pressable flex w-full items-center gap-3.5 p-4 text-left cursor-pointer"
-            style={{ borderRadius: 'var(--i2-radius-card)' }}
+            style={{ borderRadius: 'var(--i2-radius-card-lg)' }}
           >
             <span
               className="i2-glass flex h-10 w-10 shrink-0 items-center justify-center"
@@ -421,7 +421,7 @@ export const OneHome: React.FC<Props> = ({
         </section>
 
         {/* ── 最近活动：最近通信（真实数据）；无数据时空状态，不编造 ── */}
-        <section className="i2-fade-in mt-8" aria-label={isZh ? '最近活动' : 'Recent activity'}>
+        <section className="i2-enter mt-8" style={{ animationDelay: '500ms' }} aria-label={isZh ? '最近活动' : 'Recent activity'}>
           <div className="flex items-baseline gap-2.5 mb-3">
             <span className="qh-index-no">02</span>
             <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.08em' }}>{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
@@ -446,7 +446,7 @@ export const OneHome: React.FC<Props> = ({
                     key={c.id ?? i}
                     type="button"
                     onClick={() => (onOpenConversation && c.id ? onOpenConversation(String(c.id)) : onSelectTab('chat'))}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer"
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer transition-colors duration-150 hover:bg-[var(--i2-fill-secondary)] active:bg-[var(--i2-fill)]"
                     style={i > 0 ? { borderTop: '1px solid var(--i2-separator)' } : undefined}
                   >
                     <span

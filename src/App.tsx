@@ -150,8 +150,17 @@ export default function App() {
   });
   useEffect(() => {
     const root = document.documentElement;
+    // better-motion：切换主题时先关掉所有过渡、强制样式刷新、下一帧恢复，
+    // 否则全站颜色过渡同时触发，切换会「抹」过去
+    const killTransitions = document.createElement('style');
+    killTransitions.append(document.createTextNode('*,*::before,*::after{transition:none !important}'));
+    document.head.append(killTransitions);
     root.classList.toggle('dark', theme === 'dark');
     root.style.colorScheme = theme;
+    void document.body.offsetHeight; // 强制同步样式刷新，让新主题在抑制期落定
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => killTransitions.remove());
+    });
     const isPink = root.classList.contains('pink-theme');
     const bgColor = isPink
       ? theme === 'dark' ? '#260a18' : '#fff1f5'
@@ -1489,7 +1498,7 @@ export default function App() {
           type="button"
           onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
           aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
-          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white shadow-lg backdrop-blur transition active:scale-95"
+          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white shadow-lg backdrop-blur transition active:scale-[0.96]"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </button>

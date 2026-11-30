@@ -67,7 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, lang,
 
   return (
     <aside
-      className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800/70 bg-[#02050f]/90 backdrop-blur-xl transition-all duration-200 ${
+      className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800/70 bg-[#02050f]/90 backdrop-blur-xl transition-[width] duration-200 ${
         collapsed ? 'w-[68px]' : 'w-[232px]'
       }`}
     >
@@ -99,7 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, lang,
               key={item.tab}
               onClick={() => onSelectTab(item.tab)}
               title={collapsed ? label(item) : undefined}
-              className={`w-full flex items-center ${collapsed ? 'justify-center' : 'justify-start space-x-3'} px-3 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              className={`w-full flex items-center ${collapsed ? 'justify-center' : 'justify-start space-x-3'} px-3 py-2.5 rounded-xl text-xs font-medium transition-[background-color,color,border-color] cursor-pointer ${
                 active
                   ? 'bg-slate-800/80 text-white border border-slate-600/60'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/70'

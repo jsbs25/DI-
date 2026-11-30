@@ -3336,7 +3336,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               </div>
             )}
             <div
-              className={`inline-flex min-h-[46px] items-center gap-1.5 rounded-full border p-1 transition-all duration-300 ${activeBorderClass}`}
+              className={`inline-flex min-h-[46px] items-center gap-1.5 rounded-full border p-1 transition-[background-color,border-color] duration-300 ${activeBorderClass}`}
             >
               <button
                 type="button"
@@ -3344,7 +3344,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 aria-label="One."
                 aria-pressed={voiceActive}
                 title={activePillLabel}
-                className="group relative inline-flex h-9 items-center gap-2 rounded-full pl-1 pr-3 transition-transform cursor-pointer hover:scale-[1.02] active:scale-95"
+                className="group relative inline-flex h-9 items-center gap-2 rounded-full pl-1 pr-3 transition-transform cursor-pointer hover:scale-[1.02] active:scale-[0.96]"
               >
                 <GardenSpiritEmblem
                   size={32}
@@ -3479,7 +3479,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               </div>
             )}
             <div
-              className={`relative inline-flex items-center gap-1 rounded-full border p-1 transition-all duration-300 backdrop-blur-2xl ${activeBorderClass}`}
+              className={`relative inline-flex items-center gap-1 rounded-full border p-1 transition-[background-color,border-color] duration-300 backdrop-blur-2xl ${activeBorderClass}`}
               style={{ WebkitBackdropFilter: 'blur(20px)' }}
             >
               <button
@@ -3652,7 +3652,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           id="one-ai-hud"
           aria-label={`${aiName} Living AI Companion`}
           style={{ WebkitBackdropFilter: 'blur(24px)' }}
-          className={`fixed z-[65] flex flex-col overflow-hidden rounded-[22px] border backdrop-blur-2xl transition-all duration-200 ${
+          className={`fixed z-[65] flex flex-col overflow-hidden rounded-[22px] border backdrop-blur-2xl transition-[background-color,border-color,color,box-shadow] duration-200 ${
             isPinkTheme
               ? isDarkSurface
                 ? 'border-pink-300/40 bg-[#3a0f25]/88 text-pink-50 shadow-[0_22px_58px_rgba(157,23,77,0.56),inset_0_1px_0_rgba(255,224,238,0.22)]'

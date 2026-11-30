@@ -26,7 +26,7 @@ interface HomeBottomNavProps {
 interface NavItem {
   id: string;
   tab: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>;
   zh: string;
   en: string;
   ar: string;
@@ -94,14 +94,16 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         onClick={() => onSelectTab(item.tab)}
         aria-current={active ? 'page' : undefined}
         title={label}
-        className={`group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
+        className={`group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-1.5 transition-[color,background-color,scale] duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
           active
             ? pinkTheme ? 'bg-pink-100/80 text-rose-500' : 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)]'
-            : pinkTheme ? 'text-rose-400/80 hover:text-rose-500 active:scale-[0.97]' : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] active:scale-[0.97]'
+            : pinkTheme ? 'text-rose-400/80 hover:text-rose-500 active:scale-[0.96]' : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] active:scale-[0.96]'
         }`}
       >
         <div className="relative flex items-center justify-center">
           <Icon
+            strokeWidth={2}
+            absoluteStrokeWidth
             className={`h-[20px] w-[20px] shrink-0 transition-transform duration-150 ${
               active ? 'scale-[1.06]' : 'group-hover:-translate-y-[1px]'
             }`}
@@ -137,7 +139,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           onClick={() => onOpenAiChat?.()}
           aria-label={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
           title={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
-          className="group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 transition-transform duration-150 cursor-pointer active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+          className="group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
         >
           <span className="relative block -mt-3 transition-transform duration-200 group-hover:scale-[1.06]">
             {companionEdition ? (

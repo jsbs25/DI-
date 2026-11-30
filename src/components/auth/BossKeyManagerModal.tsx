@@ -251,7 +251,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-5">
           {errorMsg && (
             <div className="rounded-xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs text-rose-200">
               {errorMsg}
@@ -316,7 +316,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
               <button
                 type="submit"
                 disabled={creating}
-                className="h-11 px-5 rounded-xl bg-gradient-to-r from-amber-300 via-sky-300 to-cyan-300 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.99] transition cursor-pointer disabled:opacity-50 shrink-0"
+                className="h-11 px-5 rounded-xl bg-gradient-to-r from-amber-300 via-sky-300 to-cyan-300 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.96] transition cursor-pointer disabled:opacity-50 shrink-0"
               >
                 {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                 <span>{L('生成钥匙码', 'Generate Key')}</span>

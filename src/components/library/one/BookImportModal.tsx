@@ -428,8 +428,8 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                   {(item.status === 'parsing' || item.status === 'uploading') && (
                     <div className="mt-2.5 h-1 rounded-full bg-[#ECE7DD] dark:bg-[#32302B] overflow-hidden">
                       <div
-                        className="h-full bg-[#9B5B2E] transition-all duration-200"
-                        style={{ width: `${Math.max(8, item.progress)}%` }}
+                        className="h-full w-full origin-left bg-[#9B5B2E] transition-transform duration-200"
+                        style={{ transform: `scaleX(${Math.max(8, item.progress) / 100})` }}
                       />
                     </div>
                   )}

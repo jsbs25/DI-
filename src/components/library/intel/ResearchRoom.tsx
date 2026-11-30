@@ -345,7 +345,7 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
                 {(running || current.status === 'paused') && (
                   <div className="mt-4">
                     <div className="h-2 overflow-hidden rounded-full bg-[var(--i2-fill)]">
-                      <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${Math.max(2, Math.min(100, current.progress ?? 0))}%` }} />
+                      <div className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300" style={{ transform: `scaleX(${Math.max(2, Math.min(100, current.progress ?? 0)) / 100})` }} />
                     </div>
                     <p className={`mt-1.5 text-[12px] ${muted}`}>
                       {current.status === 'paused' ? '已暂停，可随时恢复。' : '正在后台研究，关页面也会继续…'}

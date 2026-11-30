@@ -1143,8 +1143,8 @@ export const DuolingoImmersionPlatform: React.FC<{
             aria-valuemax={100}
           >
             <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{ width: `${pct}%`, background: course.accentColor }}
+              className="h-full w-full origin-left rounded-full transition-transform duration-300"
+              style={{ transform: `scaleX(${pct / 100})`, background: course.accentColor }}
             />
           </div>
 

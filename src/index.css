@@ -415,6 +415,22 @@
     --i2-ease-accelerate: cubic-bezier(0.4, 0, 1, 1);
     --i2-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
     --i2-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    /* better-motion / emil-design-eng 精确曲线：强 ease-out（进出场与按下）、
+       强 ease-in-out（屏内移动）、抽屉曲线、CSS 弹簧替身（无动效库时用） */
+    --i2-ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+    --i2-ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+    --i2-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --i2-ease-pop: cubic-bezier(0.2, 0, 0, 1);
+    /* better-ui：内容图 1px 内描边（纯黑/纯白，不用色板近黑）+ 阴影环（边框只造深度时用） */
+    --image-outline: oklch(0 0 0 / 0.1);
+    --shadow-border:
+      0px 0px 0px 1px oklch(0 0 0 / 0.06),
+      0px 1px 2px -1px oklch(0 0 0 / 0.06),
+      0px 2px 4px 0px oklch(0 0 0 / 0.04);
+    --shadow-border-hover:
+      0px 0px 0px 1px oklch(0 0 0 / 0.08),
+      0px 1px 2px -1px oklch(0 0 0 / 0.08),
+      0px 2px 4px 0px oklch(0 0 0 / 0.06);
     /* Layout */
     --i2-nav-height: 64px;
     --i2-nav-float-offset: 12px;
@@ -501,6 +517,10 @@ html.dark {
   --i2-shadow-nav: 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.32);
   --i2-skeleton-base: rgba(255, 255, 255, 0.08);
   --i2-skeleton-highlight: rgba(255, 255, 255, 0.16);
+  /* better-ui 深色：图片描边改纯白；深度阴影在深底消失，阴影环只留一圈白环 */
+  --image-outline: oklch(1 0 0 / 0.1);
+  --shadow-border: 0 0 0 1px oklch(1 0 0 / 0.08);
+  --shadow-border-hover: 0 0 0 1px oklch(1 0 0 / 0.13);
 }
 
 /* Wife Exclusive 00002 Environment — Warm Rose Pink Theme (scope: home + text only) */
@@ -995,10 +1015,19 @@ html.dark .eo-original-vars {
     gap: 0.5rem;
     border-radius: 999px;
     font-weight: 500;
-    transition: all var(--dur-one-base) var(--ease-one);
+    /* better-motion：点名过渡属性（不用 all）；按下缩放 150ms 强 ease-out */
+    transition:
+      background-color var(--dur-one-base) var(--ease-one),
+      color var(--dur-one-base) var(--ease-one),
+      border-color var(--dur-one-base) var(--ease-one),
+      box-shadow var(--dur-one-base) var(--ease-one),
+      filter var(--dur-one-base) var(--ease-one),
+      transform 150ms var(--i2-ease-out-strong);
     border: 1px solid transparent;
     cursor: pointer;
   }
+  /* better-motion：按下缩放 0.96，禁用态不缩放 */
+  .one-btn:not(:disabled):active { transform: scale(0.96); }
   .one-btn:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--color-one-accent) 75%, white);
     outline-offset: 2px;
@@ -1011,13 +1040,24 @@ html.dark .eo-original-vars {
     font-weight: 600;
     box-shadow: 0 6px 20px rgba(60, 50, 35, 0.22);
   }
-  .one-btn-primary:hover { filter: brightness(1.15); }
   html.dark .one-btn-primary {
     background: #f5f3ee;
     color: #14110c;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
   }
-  html.dark .one-btn-primary:hover { filter: brightness(0.94); }
+  /* better-ui：hover 只在支持 hover 的指针上生效，触屏点按不粘住 */
+  @media (hover: hover) {
+    .one-btn-primary:hover { filter: brightness(1.15); }
+    html.dark .one-btn-primary:hover { filter: brightness(0.94); }
+    .one-btn-secondary:hover {
+      background: var(--color-one-surface-elevated);
+      border-color: var(--color-one-accent);
+    }
+    .one-btn-ghost:hover {
+      color: var(--color-one-text);
+      background: var(--color-one-surface-soft);
+    }
+  }
   .pink-theme .one-btn-primary {
     background: linear-gradient(135deg, #d16a8c, #e39bb4);
     color: #fff5f8;
@@ -1036,17 +1076,9 @@ html.dark .eo-original-vars {
     color: var(--color-one-text);
     border-color: var(--color-one-border-strong);
   }
-  .one-btn-secondary:hover {
-    background: var(--color-one-surface-elevated);
-    border-color: var(--color-one-accent);
-  }
   .one-btn-ghost {
     background: transparent;
     color: var(--color-one-text-muted);
-  }
-  .one-btn-ghost:hover {
-    color: var(--color-one-text);
-    background: var(--color-one-surface-soft);
   }
 
   .one-badge {
@@ -1173,7 +1205,7 @@ html.dark .eo-original-vars {
 
   /* Card press feedback — gentle scale (transform only, compositor-friendly) */
   .i2-pressable {
-    transition: transform 160ms ease, opacity 160ms ease;
+    transition: transform 150ms var(--i2-ease-out-strong), opacity 150ms var(--i2-ease-out-strong);
   }
   .i2-pressable:active {
     transform: scale(0.985);
@@ -1256,8 +1288,8 @@ html.dark .eo-original-vars {
     to { opacity: 1; }
   }
   @keyframes i2-slide-up {
-    from { opacity: 0; transform: translateY(9px) scale(0.996); }
-    to { opacity: 1; transform: none; }
+    from { opacity: 0; transform: translateY(12px); filter: blur(4px); }
+    to { opacity: 1; transform: none; filter: blur(0); }
   }
   @keyframes i2-slide-in-right {
     from { opacity: 0; transform: translateX(16px); }
@@ -1285,6 +1317,32 @@ html.dark .eo-original-vars {
     .i2-slide-in-left { animation: i2-slide-in-left var(--i2-dur-base) var(--i2-ease-emphasized) both; }
     .i2-scale-in { animation: i2-scale-in var(--i2-dur-fast) var(--i2-ease-emphasized) both; }
     .i2-skeleton::after { animation: i2-shimmer 1.6s linear infinite; }
+    /* better-motion 进场配方：语义块 100ms 错峰（延迟由使用处内联给出），
+       每块 opacity + 12px 上移 + 4px 模糊，300ms 强 ease-out */
+    .i2-enter { animation: i2-slide-up 300ms var(--i2-ease-out-strong) both; }
+    /* better-motion 下拉/弹层进场：250ms，从触发点一侧 0.97 缩放 + 4px 位移进入
+       （transform-origin 由使用处按触发点方向给，如 origin-top） */
+    .i2-pop-in { animation: i2-pop-in 250ms var(--i2-ease-out-strong) both; }
+  }
+  @keyframes i2-pop-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+  }
+  /* better-motion 图标交叉淡入（播放/暂停等低频状态切换）：两图标同格叠放，
+     scale 0.25→1 + opacity 0→1 + blur 4→0，300ms cubic-bezier(0.2,0,0,1)；
+     reduced-motion 下只留 opacity 交叉淡入 */
+  .i2-icon-swap { display: grid; place-items: center; }
+  .i2-icon-swap > * {
+    grid-area: 1 / 1;
+    transition:
+      opacity 300ms var(--i2-ease-pop),
+      scale 300ms var(--i2-ease-pop),
+      filter 300ms var(--i2-ease-pop);
+  }
+  .i2-icon-swap > [data-state="off"] { opacity: 0; scale: 0.25; filter: blur(4px); }
+  @media (prefers-reduced-motion: reduce) {
+    .i2-icon-swap > * { transition-property: opacity; }
+    .i2-icon-swap > [data-state="off"] { scale: 1; filter: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     .i2-fade-in,
@@ -1292,19 +1350,16 @@ html.dark .eo-original-vars {
     .i2-page-enter,
     .i2-slide-in-right,
     .i2-slide-in-left,
-    .i2-scale-in {
+    .i2-scale-in,
+    .i2-enter,
+    .i2-pop-in {
       animation: none;
     }
     .i2-skeleton::after {
       animation: none;
       display: none;
     }
-    .i2-pressable {
-      transition: none;
-    }
-    .i2-pressable:active {
-      transform: none;
-    }
+    /* better-motion：按下缩放是短促反馈不是位移，reduced-motion 下保留 */
   }
 }
 
@@ -1608,9 +1663,10 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     font-size: var(--i2-text-callout-size);
     font-weight: 600;
     padding: 0.55rem 1.1rem;
-    transition: background var(--i2-dur-fast) var(--i2-ease-standard), transform var(--i2-dur-fast) var(--i2-ease-standard);
+    transition: background var(--i2-dur-fast) var(--i2-ease-standard), transform 150ms var(--i2-ease-out-strong);
   }
-  .i2-btn:active { transform: scale(0.98); }
+  /* better-motion：按下缩放 0.96 / 150ms，禁用态不缩放 */
+  .i2-btn:not(:disabled):active { transform: scale(0.96); }
   .i2-btn-ghost {
     background: var(--i2-fill-secondary);
     color: var(--i2-text);
@@ -1669,6 +1725,9 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     border-radius: var(--i2-radius-sm);
     box-shadow: var(--i2-shadow-sm);
     object-fit: cover;
+    /* better-ui：内容图 1px 内描边（纯黑/纯白），不改尺寸、跟随圆角 */
+    outline: 1px solid var(--image-outline);
+    outline-offset: -1px;
   }
   .i2-status-card {
     background: linear-gradient(155deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12) 45%, rgba(255, 255, 255, 0.26)), var(--i2-glass-bg);
@@ -1786,7 +1845,8 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
   .qh-room {
     position: relative;
     overflow: hidden;
-    border-radius: 22px;
+    /* better-ui 同心圆角：外 = 内（标签 14px）+ 内边距（p-3.5 = 14px）= 28px */
+    border-radius: 28px;
     border: 1px solid rgba(255, 255, 255, 0.55);
     box-shadow: 0 18px 38px rgba(80, 90, 108, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.5);
     color: #ffffff;
@@ -1935,7 +1995,13 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     font-size: 13px;
     cursor: pointer;
     color: var(--i2-text-secondary);
+    transition:
+      background-color 150ms var(--i2-ease-out-strong),
+      color 150ms var(--i2-ease-out-strong),
+      border-color 150ms var(--i2-ease-out-strong),
+      transform 150ms var(--i2-ease-out-strong);
   }
+  .qh-langsw button:not(:disabled):active { transform: scale(0.96); }
   .qh-langsw button.on {
     background: #1d1d1f;
     color: #ffffff;
@@ -1965,8 +2031,10 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     font-size: 12.5px;
     cursor: pointer;
     padding: 0;
+    transition: color 150ms var(--i2-ease-out-strong), transform 150ms var(--i2-ease-out-strong);
   }
+  .qh-command-acts button:not(:disabled):active { transform: scale(0.96); }
   @media (prefers-reduced-motion: reduce) {
     .i2-btn, .i2-chip, .i2-list-row { transition: none; }
-    .i2-btn:active { transform: none; }
+    /* better-motion：按下缩放是短促反馈，reduced-motion 下保留（不位移） */
   }

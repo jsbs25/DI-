@@ -2877,7 +2877,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       <div ref={splitContainerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Left Pane: Ultra-Clean Muse Chat & Clickable Live Voice Avatar */}
         <section
-          className={`relative flex min-h-0 min-w-0 flex-col bg-[var(--i2-bg)] transition-all ${
+          className={`relative flex min-h-0 min-w-0 flex-col bg-[var(--i2-bg)] transition-[width] ${
             workspaceOpen
               ? workspaceExpanded
                 ? 'hidden'
@@ -2894,7 +2894,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 onClick={() => setShowHubMenu((v) => !v)}
                 aria-label={isZh ? '打开工作台菜单' : 'Open menu'}
                 aria-expanded={showHubMenu}
-                className="flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer"
+                className="flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
               >
                 <span className="flex flex-col gap-[5px]" aria-hidden="true">
                   <span className="block h-[2px] w-[15px] rounded-full bg-[var(--i2-text)]" />
@@ -3050,7 +3050,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   onBack();
                 }}
                 aria-label={isZh ? '返回主页' : 'Back to home'}
-                className="absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer sm:top-8"
+                className="absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-[0.96] cursor-pointer sm:top-8"
               >
                 <X className="h-[18px] w-[18px]" strokeWidth={2} />
               </button>
@@ -3617,7 +3617,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
-            <div className="i2-input i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2 transition-all focus-within:shadow-[var(--i2-shadow-md)]">
+            <div className="i2-input i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2 transition-shadow duration-200 focus-within:shadow-[var(--i2-shadow-md)]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -3685,7 +3685,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!promptInput.trim() && attachedImages.length === 0}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] disabled:opacity-25 cursor-pointer transition-all"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] disabled:opacity-25 cursor-pointer transition-[background-color,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                   title={isZh ? '发送' : 'Send'}
                 >
                   <ArrowUp className="h-4 w-4" />

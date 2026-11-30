@@ -2256,7 +2256,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     {waveBars.map((val, idx) => (
                       <span
                         key={idx}
-                        className={`w-1.5 rounded-full transition-all duration-150 ${
+                        className={`w-1.5 rounded-full transition-[height,background-color] duration-150 ${
                           status === 'speaking'
                             ? 'bg-[var(--i2-danger)]'
                             : status === 'listening'

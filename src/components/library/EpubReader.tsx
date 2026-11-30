@@ -1882,7 +1882,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
     >
       {/* Top Serene Header Bar (auto-hides on center tap) */}
       <header
-        className={`shrink-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b transition-all duration-200 ${
+        className={`shrink-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b transition-[opacity,transform] duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none absolute inset-x-0 top-0'
         }`}
         style={{
@@ -2708,7 +2708,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 type="button"
                 onClick={handleLeftEdgeAction}
                 aria-label={isRtl ? '下一页' : '上一页'}
-                className={`hidden md:flex absolute left-3 z-20 h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-all cursor-pointer ${
+                className={`hidden md:flex absolute left-3 z-20 h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-[opacity] cursor-pointer ${
                   showChrome ? 'opacity-75 hover:opacity-100' : 'opacity-0 hover:opacity-75'
                 }`}
                 style={{ backgroundColor: palette.paper, borderColor: palette.border, color: palette.ink }}
@@ -2719,7 +2719,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 type="button"
                 onClick={handleRightEdgeAction}
                 aria-label={isRtl ? '上一页' : '下一页'}
-                className={`hidden md:flex absolute right-3 z-20 h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-all cursor-pointer ${
+                className={`hidden md:flex absolute right-3 z-20 h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-[opacity] cursor-pointer ${
                   showChrome ? 'opacity-75 hover:opacity-100' : 'opacity-0 hover:opacity-75'
                 }`}
                 style={{ backgroundColor: palette.paper, borderColor: palette.border, color: palette.ink }}
@@ -2760,7 +2760,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           )}
 
           <div
-            className="w-full h-full mx-auto transition-all"
+            className="w-full h-full mx-auto transition-[max-width,background-color,box-shadow]"
             style={{
               maxWidth: resolveEpubContainerMaxWidth(prefs.widthMode, effectiveSpread === 'always'),
               backgroundColor: palette.paper,
@@ -3268,7 +3268,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
       </div>
 
       <footer
-        className={`shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 min-h-[48px] border-t text-xs select-none transition-all duration-200 ${
+        className={`shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 min-h-[48px] border-t text-xs select-none transition-[opacity,transform] duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
         }`}
         style={{

@@ -3468,7 +3468,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       {/* APPLE BOOKS TOP NAVIGATION BAR (Frosted Glass · Auto-hides)       */}
       {/* ================================================================= */}
       <header
-        className={`absolute inset-x-0 top-0 z-30 flex min-h-[56px] items-center justify-between gap-2 px-3 sm:px-6 backdrop-blur-2xl select-none transition-all duration-200 ${
+        className={`absolute inset-x-0 top-0 z-30 flex min-h-[56px] items-center justify-between gap-2 px-3 sm:px-6 backdrop-blur-2xl select-none transition-[opacity,transform] duration-200 ${
           chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none'
@@ -3645,7 +3645,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           <button
             type="button"
             onClick={() => void toggleBookmark()}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-transform active:scale-95 cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-transform active:scale-[0.96] cursor-pointer"
             style={{ color: activeBookmark ? theme.accent : theme.ink }}
             title={activeBookmark ? (isZh ? '取消本页书签' : 'Remove bookmark') : isZh ? '添加书签' : 'Bookmark page'}
           >
@@ -5642,7 +5642,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       {/* APPLE BOOKS BOTTOM SCRUBBER & PROGRESS BAR (Frosted Glass)        */}
       {/* ================================================================= */}
       <footer
-        className={`absolute inset-x-0 bottom-0 z-30 select-none px-4 py-2.5 sm:px-8 backdrop-blur-2xl transition-all duration-200 ${
+        className={`absolute inset-x-0 bottom-0 z-30 select-none px-4 py-2.5 sm:px-8 backdrop-blur-2xl transition-[opacity,transform] duration-200 ${
           chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
             ? 'translate-y-0 opacity-100'
             : 'translate-y-full opacity-0 pointer-events-none'

@@ -520,7 +520,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5">
           {tab === 'overview' && metrics && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

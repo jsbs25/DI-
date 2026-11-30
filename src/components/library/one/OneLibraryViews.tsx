@@ -427,7 +427,7 @@ export const BookProgressBlock: React.FC<{
         </span>
       </div>
       <div className="mt-2.5 h-[4px] w-full overflow-hidden rounded-full bg-[var(--color-one-border)]">
-        <div className="h-full rounded-full bg-[var(--color-one-accent)] transition-all" style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} />
+        <div className="h-full w-full origin-left rounded-full bg-[var(--color-one-accent)] transition-transform duration-300" style={{ transform: `scaleX(${Math.max(0, Math.min(100, progress)) / 100})` }} />
       </div>
       <div className={`mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] ${mutedCls}`}>
         {chapterCount > 0 && <span>{chapterCount} {isZh ? '章' : 'chapters'}</span>}

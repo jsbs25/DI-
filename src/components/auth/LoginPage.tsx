@@ -55,7 +55,7 @@ const GoogleLoginButton: React.FC<{ isLight: boolean; disabled?: boolean; label:
       type="button"
       disabled={disabled}
       onClick={() => { window.location.href = '/api/auth/google/start'; }}
-      className={`w-full h-11 rounded-xl text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2.5 border ${
+      className={`w-full h-11 rounded-xl text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2.5 border ${
         isLight
           ? 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 shadow-[0_4px_16px_rgba(15,23,42,0.08)]'
           : 'bg-white/95 hover:bg-white text-slate-800 border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.35)]'
@@ -1253,7 +1253,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   <button
                     type="submit"
                     disabled={loading || isTransitioning || forgotNewPwd.length < 6 || forgotNewPwd !== forgotConfirmPwd}
-                    className={`w-full h-11 rounded-lg text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+                    className={`w-full h-11 rounded-lg text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                       isLight
                         ? 'bg-amber-600 hover:bg-amber-500 text-white'
                         : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
@@ -1388,7 +1388,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   <button
                     type="submit"
                     disabled={!canSubmit}
-                    className={`w-full h-11 mt-2 rounded-lg text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+                    className={`w-full h-11 mt-2 rounded-lg text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                       isLight
                         ? 'bg-amber-600 hover:bg-amber-500 text-white'
                         : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
@@ -1520,7 +1520,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             {welcomePhrases.map((_, i) => (
               <span
                 key={i}
-                className={`h-1.5 rounded-full transition-all ${i === phraseIdx % welcomePhrases.length ? 'w-5' : 'w-1.5'}`}
+                className={`h-1.5 rounded-full transition-[width] duration-300 ${i === phraseIdx % welcomePhrases.length ? 'w-5' : 'w-1.5'}`}
                 style={{
                   background: i === phraseIdx % welcomePhrases.length
                     ? (isRomanticWelcome ? '#ffb3c9' : '#f0d296')
@@ -1954,7 +1954,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <button
                 type="submit"
                 disabled={!canSubmit}
-                className="w-full h-12 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:brightness-110"
+                className="w-full h-12 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:brightness-110"
                 style={{
                   background: isWifeCoupleMode
                     ? 'linear-gradient(120deg, #ec4899, #f472b6 55%, #f9a8d4)'
@@ -2203,7 +2203,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                         <button
                           type="button"
                           onClick={() => { void navigator.clipboard?.writeText(applyCopyText).catch(() => undefined); setApplyTextCopied(true); window.setTimeout(() => setApplyTextCopied(false), 2000); }}
-                          className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.99] cursor-pointer ${isLight ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-emerald-400/90 hover:bg-emerald-300 text-slate-950'}`}
+                          className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.96] cursor-pointer ${isLight ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-emerald-400/90 hover:bg-emerald-300 text-slate-950'}`}
                         >
                           {applyTextCopied ? L('已复制', 'Copied') : L('一键复制这段话', 'Copy Message')}
                         </button>
@@ -2230,7 +2230,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                           type="button"
                           onClick={() => void handleMarkPaid()}
                           disabled={paidMarking}
-                          className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 inline-flex items-center justify-center gap-2 ${
+                          className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 inline-flex items-center justify-center gap-2 ${
                             isLight ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-emerald-400/90 hover:bg-emerald-300 text-slate-950'
                           }`}
                         >
@@ -2294,7 +2294,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                         type="button"
                         onClick={() => void handleApplyKey()}
                         disabled={!applyEmail.trim() || applySubmitting}
-                        className={`w-full h-10 rounded-lg text-xs font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+                        className={`w-full h-10 rounded-lg text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                           isLight ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-sky-400/90 hover:bg-sky-300 text-slate-950'
                         }`}
                       >
@@ -2341,7 +2341,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                         type="button"
                         onClick={() => void handleClaimKey()}
                         disabled={!claimEmail.trim() || !claimCodeInput.trim() || claimLoading}
-                        className={`h-9 shrink-0 rounded-lg px-3 text-xs font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
+                        className={`h-9 shrink-0 rounded-lg px-3 text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
                           isLight ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-white/95 hover:bg-white text-slate-900'
                         }`}
                       >
@@ -2380,7 +2380,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <button
               type="submit"
               disabled={!canSubmit}
-              className={`w-full h-11 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
+              className={`w-full h-11 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                 isLight
                   ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-[0_8px_24px_rgba(178,58,38,0.28)]'
                   : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-[0_8px_28px_rgba(198,204,213,0.34)] hover:brightness-110'
@@ -2427,7 +2427,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     type="button"
                     onClick={() => void handleSendOtp()}
                     disabled={!otpEmail.trim() || otpSending || otpCooldown > 0}
-                    className={`h-10 shrink-0 rounded-lg px-3 text-xs font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    className={`h-10 shrink-0 rounded-lg px-3 text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                       isLight ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-sky-400/90 hover:bg-sky-300 text-slate-950'
                     }`}
                   >
@@ -2454,7 +2454,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     type="button"
                     onClick={() => void handleOtpLogin()}
                     disabled={!otpChallengeId || otpCode.trim().length < 6 || otpLoggingIn || isTransitioning}
-                    className={`h-10 shrink-0 rounded-lg px-4 text-xs font-semibold transition active:scale-[0.99] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
+                    className={`h-10 shrink-0 rounded-lg px-4 text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
                       isLight ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-white/95 hover:bg-white text-slate-900'
                     }`}
                   >

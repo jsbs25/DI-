@@ -191,8 +191,8 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             </div>
             <div className="h-[3px] rounded-full bg-[#E8E2D7] dark:bg-[#2D2B27] overflow-hidden">
               <div
-                className="h-full bg-[#9B5B2E] dark:bg-[#C99B6D] transition-all"
-                style={{ width: `${progress}%` }}
+                className="h-full w-full origin-left bg-[#9B5B2E] dark:bg-[#C99B6D] transition-transform duration-300"
+                style={{ transform: `scaleX(${progress / 100})` }}
               />
             </div>
           </div>

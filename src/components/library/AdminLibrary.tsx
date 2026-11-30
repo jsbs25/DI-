@@ -149,7 +149,7 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
       ) : (
         <div className="space-y-2">
           {filtered.map(book => (
-            <div key={book.id} className="i2-card flex items-center gap-3 p-3 transition-all hover:border-[var(--i2-brand)]/35">
+            <div key={book.id} className="i2-card flex items-center gap-3 p-3 transition-[border-color] hover:border-[var(--i2-brand)]/35">
               {book.coverImage && (
                 <img src={book.coverImage} alt={book.title} className="w-10 h-14 object-cover rounded-lg shrink-0 ring-1 ring-[var(--i2-border)]" />
               )}
@@ -182,7 +182,7 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
       {/* Edit modal */}
       {editing && (
         <div className="fixed inset-0 z-50 bg-[rgba(33,29,23,0.45)] backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="i2-glass-strong w-full max-w-2xl rounded-2xl p-6 shadow-[var(--i2-shadow-lg)] max-h-[90vh] overflow-y-auto">
+          <div className="i2-glass-strong w-full max-w-2xl rounded-2xl p-6 shadow-[var(--i2-shadow-lg)] max-h-[90vh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between mb-5">
               <h3 className="qh-serif text-base font-semibold text-[var(--i2-text)] flex items-center space-x-2">
                 <Pencil className="w-4 h-4 text-[var(--i2-brand)]" />

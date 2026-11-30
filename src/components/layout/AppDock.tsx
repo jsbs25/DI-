@@ -50,7 +50,7 @@ export const AppDock: React.FC<Props> = ({
               className={`relative flex min-h-[48px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
                 active
                   ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)]'
-                  : 'text-[var(--i2-text-secondary)] active:scale-[0.97]'
+                  : 'text-[var(--i2-text-secondary)] active:scale-[0.96]'
               }`}
             >
               <Icon

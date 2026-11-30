@@ -39,7 +39,7 @@ function ScoreBar({ label, value }: { label: string; value?: number }) {
     <div className="flex items-center gap-3">
       <span className="w-14 shrink-0 text-xs text-[color:var(--color-one-text-muted)]">{label}</span>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-        <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${pct}%` }} />
+        <div className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300" style={{ transform: `scaleX(${pct / 100})` }} />
       </div>
       <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[color:var(--color-one-text-dim)]">{value === undefined ? '—' : pct}</span>
     </div>

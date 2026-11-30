@@ -98,7 +98,7 @@ export const AccountSecurityModal: React.FC<Props> = ({ isOpen, onClose, current
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl relative max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl relative max-h-[92vh] overflow-y-auto overscroll-contain">
         <button onClick={onClose} className="absolute top-4 right-4 p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
         <div className="p-6 space-y-5">
           <div className="flex items-center gap-2"><Shield className="w-5 h-5 text-cyan-400" /><h2 className="text-lg font-bold text-slate-100">账户与安全 / Account & Security</h2></div>

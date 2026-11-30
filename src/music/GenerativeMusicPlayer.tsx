@@ -177,20 +177,19 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
             onClick={() => void handleTogglePlay()}
             disabled={starting}
             title={playing ? (isZh ? '暂停' : 'Pause') : isZh ? '播放' : 'Play'}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-xs transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-50"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-xs transition-[background-color,scale] duration-150 ease-out hover:bg-[var(--i2-brand-hover)] enabled:active:scale-[0.96] disabled:opacity-50"
           >
-            {playing ? (
-              <Pause className="h-4 w-4 fill-current" />
-            ) : (
-              <Play className="ml-0.5 h-4 w-4 fill-current" />
-            )}
+            <span className="i2-icon-swap" aria-hidden="true">
+              <span data-state={playing ? 'on' : 'off'} className="inline-flex"><Pause className="h-4 w-4 fill-current" /></span>
+              <span data-state={playing ? 'off' : 'on'} className="inline-flex"><Play className="ml-0.5 h-4 w-4 fill-current" /></span>
+            </span>
           </button>
           <button
             type="button"
             onClick={() => void handleNext()}
             disabled={starting}
             title={isZh ? '换一首（重新随机生成）' : 'New random track'}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-xs font-medium text-[var(--i2-text)] transition hover:border-[var(--i2-brand)] hover:text-[var(--i2-brand)] disabled:opacity-50"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-xs font-medium text-[var(--i2-text)] transition-[border-color,color,scale] duration-150 ease-out hover:border-[var(--i2-brand)] hover:text-[var(--i2-brand)] enabled:active:scale-[0.96] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${starting ? 'animate-spin' : ''}`} />
             <span>{isZh ? '换一首' : 'New'}</span>
@@ -207,7 +206,7 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
               type="button"
               onClick={() => void handleStyleChange(s.id)}
               title={isZh ? s.descZh : s.descEn}
-              className={`min-h-[34px] whitespace-nowrap rounded-lg px-3 text-xs font-medium transition ${
+              className={`min-h-[34px] whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96] ${
                 active
                   ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                   : 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)]'
