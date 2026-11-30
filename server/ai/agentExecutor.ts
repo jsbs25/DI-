@@ -61,6 +61,7 @@ import {
   getFallbackTool,
   isErrorRecoveryEnabled,
   recoveryHintForModel,
+  RECOVERY_HINT_TEXTS,
   RETRY_BACKOFF_MS,
   TaskCircuitBreaker,
   type FailureClass,
@@ -264,6 +265,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]);
 }
 
+/**
+ * 出口守卫：剥掉模型原样复述的系统纠错提示与工具原始 JSON。
+ * 提示是喂给模型的内部话术，念给用户就是泄漏（2026-11-30 探针实证：
+ * 回复里出现「请如实告诉用户…」+ {"ok":false,…} 原文）。
+ */
+export function stripInternalHints(text: string): string {
+  let out = String(text || '');
+  for (const hint of RECOVERY_HINT_TEXTS) {
+    if (hint && out.includes(hint)) out = out.split(hint).join('');
+  }
+  out = out.replace(/\{"ok":\s*(?:true|false)[^{}]*\}/g, '');
+  return out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function composeHonestClose(params: {
   steps: ExecutedStepRecord[];
   reason: AgentStopReason;
@@ -289,8 +304,9 @@ function composeHonestClose(params: {
     cancelled: '这个任务已经取消了',
     persona_strike: '我还在罢工闹脾气，这轮先不干了',
   };
-  if (modelText && modelText.trim()) {
-    const t = modelText.trim();
+  const cleanModelText = modelText ? stripInternalHints(modelText.trim()) : '';
+  if (cleanModelText) {
+    const t = cleanModelText;
     // 中断/熔断/额度等非正常收尾：模型文本后必须补诚实收尾，不能没头没尾
     if (reason === 'completed' || reason === 'cancelled') return t;
     if (!reasonText[reason]) return t;

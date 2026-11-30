@@ -3242,6 +3242,8 @@ function publicCallForUser(call: any, userId: string) {
   const endedMs = call.endedAt ? new Date(call.endedAt).getTime() : 0;
   const durationSec = startedMs && endedMs && endedMs > startedMs ? Math.round((endedMs - startedMs) / 1000) : 0;
   const direction = call.initiatorId === userId ? 'outgoing' : 'incoming';
+  // 名单已过滤，发起人/结束人 id 也要同口径遮蔽（001 发起的群通话里普通会员不应拿到 001 的 id）
+  const maskHiddenId = (id: any) => (id && id !== userId && store.isHiddenFromViewer(userId, String(id)) ? null : id || null);
   const unreadMissed =
     call.status === 'missed' &&
     call.initiatorId !== userId &&
@@ -3255,7 +3257,7 @@ function publicCallForUser(call: any, userId: string) {
     durationSec,
     unreadMissed,
     conversationId: call.conversationId || null,
-    initiatorId: call.initiatorId,
+    initiatorId: maskHiddenId(call.initiatorId),
     participantIds: visibleIds,
     participants: Object.fromEntries(Object.entries(call.participants || {}).filter(([pid]) => visibleIds.includes(pid))),
     users,
@@ -3264,7 +3266,7 @@ function publicCallForUser(call: any, userId: string) {
     updatedAt: call.updatedAt,
     startedAt: call.startedAt || null,
     endedAt: call.endedAt || null,
-    endedBy: call.endedBy || null,
+    endedBy: maskHiddenId(call.endedBy),
     endReason: call.endReason || null,
     mediaProvider: call.mediaProvider || 'none',
     capabilities: call.capabilities || {},
