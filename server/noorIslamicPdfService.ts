@@ -1501,6 +1501,16 @@ async function searchWorldwideBooksFast(
   return enrichBooksWithRealCovers(out, 6);
 }
 
+// 图书馆 AI 调用的额度记账键（2026-11-30 安全补全）：必须与 checkUserQuota 的
+// 键格式一致（user:<id> / guest:<ip>），否则 token 用量记进无人读取的 ip: 桶，
+// 日额度检查永远看不见图书馆的 AI 消耗。登录门在 requireLibrarySessionUser
+// 里把用户挂到 req 上，这里只读不查（额度拦截由 requireLibraryAiUser 负责，
+// 避免同请求重复扣 RPM）。
+function libraryAiSubjectKey(req: Request): string {
+  const user = (req as any).librarySessionUser as User | undefined;
+  return user?.id ? `user:${user.id}` : `guest:${req.ip || 'unknown'}`;
+}
+
 async function runFastLibraryAiText(
   req: Request,
   systemInstruction: string,
@@ -1526,7 +1536,7 @@ async function runFastLibraryAiText(
       maxTokens,
       speed,
       mode: modeOverride || (speed === 'fast' && imageBase64 ? 'library-ocr' : 'library-reading'),
-      subjectKey: `ip:${req.ip || 'unknown'}`,
+      subjectKey: libraryAiSubjectKey(req),
       signal: controller.signal,
     });
     if (res.success && res.content.trim()) {
@@ -1553,6 +1563,7 @@ export function registerNoorIslamicLibraryRoutes(
       res.status(401).json({ success: false, error: '请先登录。' });
       return null;
     }
+    (req as any).librarySessionUser = user;
     return user;
   };
 
@@ -2771,6 +2782,13 @@ export function registerNoorIslamicLibraryRoutes(
       return res.status(400).json({ success: false, error: '转换结果为空，请尝试使用 AI 识字模式。' });
     }
 
+    // 总量上限（2026-11-30 安全补全）：单章 300K × 300 章最坏 90M 字落盘，
+    // 超出单本合理上限直接拒，防内存/磁盘被单次请求打爆。
+    const totalChars = sanitizedChapters.reduce((sum: number, c: any) => sum + c.content.length, 0);
+    if (totalChars > 10_000_000) {
+      return res.status(400).json({ success: false, error: '电子书内容过大，超出单本上限。' });
+    }
+
     book.chapters = sanitizedChapters;
     book.formatType = 'text';
     book.textAvailability = 'full_text';
@@ -3118,7 +3136,8 @@ export function registerNoorIslamicLibraryRoutes(
   };
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
-    if (!requireLibrarySessionUser(req, res)) return;
+    // 耗 AI 接口：登录 + 日额度（2026-11-30 安全补全，此前只有登录门）。
+    if (!requireLibraryAiUser(req, res)) return;
     const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
     // Persistent per-page cache first (fileHash + pageNumber) — returns instantly even without re-uploading image!
     const diskCached = getOcrDiskCache(fileHash || bookId, pageNumber);
@@ -3169,7 +3188,7 @@ export function registerNoorIslamicLibraryRoutes(
           temperature: 0,
           speed: 'fast',
           mode: 'library-ocr',
-          subjectKey: `ip:${req.ip || 'unknown'}`,
+          subjectKey: libraryAiSubjectKey(req),
           signal: controller.signal,
         });
         if (!result.success || !result.content.trim() || isBogusOcrText(result.content)) {
@@ -3194,7 +3213,8 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 8b. Streaming Ultra-Fast Vision OCR (SSE) — renders first paragraph in < 1s while streaming the rest
   app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
-    if (!requireLibrarySessionUser(req, res)) return;
+    // 耗 AI 接口：登录 + 日额度（2026-11-30 安全补全，此前只有登录门）。
+    if (!requireLibraryAiUser(req, res)) return;
     const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
     const diskCachedStream = getOcrDiskCache(fileHash || bookId, pageNumber);
     let resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
@@ -3273,7 +3293,7 @@ export function registerNoorIslamicLibraryRoutes(
             temperature: 0,
             speed: 'fast',
             mode: 'library-ocr',
-            subjectKey: `ip:${req.ip || 'unknown'}`,
+            subjectKey: libraryAiSubjectKey(req),
             signal: controller.signal,
             onDelta: (delta) => {
               if (delta) {
@@ -3359,7 +3379,7 @@ export function registerNoorIslamicLibraryRoutes(
         text: cleanText || undefined,
         imageBase64: resolvedImage,
         imageMimeType: typeof imageMimeType === 'string' ? imageMimeType : undefined,
-        subjectKey: `library:translate:${req.ip || 'reader'}`,
+        subjectKey: libraryAiSubjectKey(req),
       });
       return res.json(result);
     } catch (err: any) {
@@ -3417,7 +3437,7 @@ export function registerNoorIslamicLibraryRoutes(
         paragraphs: cleanParagraphs,
         text: cleanText || undefined,
         imageBase64: resolvedImage,
-        subjectKey: `library:translate:${req.ip || 'reader'}`,
+        subjectKey: libraryAiSubjectKey(req),
       });
       return res.json({
         success: true,
@@ -3715,7 +3735,7 @@ export function registerNoorIslamicLibraryRoutes(
         maxTokens: 1600,
         speed: 'fast',
         mode: 'library-reading',
-        subjectKey: `ip:${req.ip || 'unknown'}`,
+        subjectKey: libraryAiSubjectKey(req),
       });
       if (!resAi.success || !resAi.content) {
         throw new Error(resAi.errorMessage || '全书问答引擎暂忙');
@@ -4048,7 +4068,7 @@ export function registerNoorIslamicLibraryRoutes(
         maxTokens,
         speed,
         mode: 'library-reading',
-        subjectKey: `ip:${req.ip || 'unknown'}`,
+        subjectKey: libraryAiSubjectKey(req),
         signal: controller.signal,
         onDelta: (delta: string) => {
           sendEvent('delta', { text: delta });
