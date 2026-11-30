@@ -229,7 +229,7 @@ export default defineConfig(() => {
             if (id.includes('node_modules/livekit-client/')) return 'vendor-livekit';
             if (id.includes('node_modules/pdfjs-dist/')) return 'vendor-pdfjs';
             if (id.includes('node_modules/epubjs/')) return 'vendor-epub';
-            if (id.includes('node_modules/motion/')) return 'vendor-motion';
+            if (id.includes('node_modules/motion/') || id.includes('node_modules/motion-dom/') || id.includes('node_modules/motion-utils/') || id.includes('node_modules/framer-motion/')) return 'vendor-motion';
             if (id.includes('node_modules/lucide-react/')) return 'vendor-icons';
           },
         },

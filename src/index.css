@@ -820,7 +820,7 @@ html.dark .eo-original-vars {
     pointer-events: none;
     background:
       linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.3) 42%, rgba(255, 255, 255, 0.38)),
-      url("/ink-hometown-bg.jpg") center 78% / cover no-repeat;
+      url("/ink-hometown-bg-sm.jpg") center 78% / cover no-repeat;
     opacity: 0.38;
     filter: blur(5px) saturate(0.9);
     transform: scale(1.05);
@@ -838,7 +838,7 @@ html.dark .eo-original-vars {
   html.dark body::before {
     background:
       linear-gradient(180deg, rgba(12, 11, 15, 0.7), rgba(12, 11, 15, 0.55) 55%, rgba(12, 11, 15, 0.65)),
-      url("/ink-hometown-bg.jpg") center 78% / cover no-repeat;
+      url("/ink-hometown-bg-sm.jpg") center 78% / cover no-repeat;
     opacity: 0.32;
     filter: blur(5px) brightness(1.05) saturate(0.9);
     transform: scale(1.05);
@@ -1288,8 +1288,9 @@ html.dark .eo-original-vars {
     to { opacity: 1; }
   }
   @keyframes i2-slide-up {
-    from { opacity: 0; transform: translateY(12px); filter: blur(4px); }
-    to { opacity: 1; transform: none; filter: blur(0); }
+    /* 性能修复：只动 transform/opacity，去掉 filter blur 动画（手机上逐帧重绘整块） */
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
   }
   @keyframes i2-slide-in-right {
     from { opacity: 0; transform: translateX(16px); }
@@ -1318,7 +1319,7 @@ html.dark .eo-original-vars {
     .i2-scale-in { animation: i2-scale-in var(--i2-dur-fast) var(--i2-ease-emphasized) both; }
     .i2-skeleton::after { animation: i2-shimmer 1.6s linear infinite; }
     /* better-motion 进场配方：语义块 100ms 错峰（延迟由使用处内联给出），
-       每块 opacity + 12px 上移 + 4px 模糊，300ms 强 ease-out */
+       每块 opacity + 12px 上移，300ms 强 ease-out（性能修复：去掉 4px 模糊动画） */
     .i2-enter { animation: i2-slide-up 300ms var(--i2-ease-out-strong) both; }
     /* better-motion 下拉/弹层进场：250ms，从触发点一侧 0.97 缩放 + 4px 位移进入
        （transform-origin 由使用处按触发点方向给，如 origin-top） */
@@ -2038,3 +2039,32 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     .i2-btn, .i2-chip, .i2-list-row { transition: none; }
     /* better-motion：按下缩放是短促反馈，reduced-motion 下保留（不位移） */
   }
+
+/* ============================================================================
+   性能修复（2026-11-30 整页卡顿）：手机端玻璃模糊降一档。
+   backdrop-filter 是手机 GPU 最贵的合成项之一（滚动时每块玻璃逐帧重采样
+   背景）；桌面保持定版数值，窄屏把 blur 半径降一档（md 12→9、lg 18→12、
+   nav 16→11），玻璃质感保留、饱和度不动。硬编码的 eo-glass / one-surface
+   系列同步降档。
+   ============================================================================ */
+@media (max-width: 820px) {
+  :root {
+    --i2-blur-md: 9px;
+    --i2-blur-lg: 12px;
+    --i2-blur-nav: 11px;
+  }
+  .eo-glass,
+  .one-surface {
+    backdrop-filter: blur(10px) saturate(180%) brightness(1.05);
+    -webkit-backdrop-filter: blur(10px) saturate(180%) brightness(1.05);
+  }
+  .eo-glass-strong,
+  .one-surface-elevated {
+    backdrop-filter: blur(12px) saturate(190%) brightness(1.07);
+    -webkit-backdrop-filter: blur(12px) saturate(190%) brightness(1.07);
+  }
+  .one-surface-subtle {
+    backdrop-filter: blur(9px) saturate(170%) brightness(1.04);
+    -webkit-backdrop-filter: blur(9px) saturate(170%) brightness(1.04);
+  }
+}
