@@ -144,7 +144,7 @@ import {
   type ImageAspectRatio,
   type ImageGenMode,
 } from './server/aiImageGenerator.ts';
-import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type LibrarySource } from './server/integrations/libraries/index.ts';
+import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
@@ -211,6 +211,7 @@ import {
 import { decideNotification } from './server/notificationPolicy.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { buildBilibiliEmbedUrl, searchBilibiliVideos } from './server/bilibiliCrawler.ts';
 import { sanitizeAiPlainReply } from './src/utils/aiPlainText.ts';
 import {
@@ -9705,7 +9706,7 @@ app.get('/api/library/search', async (req, res) => {
   }
   if (q.trim().length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
   try {
-    const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc'];
+    const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -9725,13 +9726,156 @@ app.get('/api/library/search', async (req, res) => {
   }
 });
 
+// --- Official open-access PDF import (academic sources + Hindawi + Google
+// Books public domain + Internet Archive PDF-only items). The PDF URL always
+// comes from the revalidated provider record, never from client input. The
+// download is SSRF-guarded (public hostnames only, DNS checked against
+// private ranges, redirects revalidated hop by hop), size-capped, and the
+// payload must carry the %PDF magic before it lands in the local vault.
+const PDF_IMPORT_MAX_BYTES = 60 * 1024 * 1024;
+
+function isPrivateIpAddress(ip: string): boolean {
+  const value = ip.toLowerCase();
+  if (value.includes(':')) {
+    return value === '::1'
+      || value.startsWith('fe8') || value.startsWith('fe9') || value.startsWith('fea') || value.startsWith('feb')
+      || value.startsWith('fc') || value.startsWith('fd')
+      || value.startsWith('::ffff:127.') || value.startsWith('::ffff:10.') || value.startsWith('::ffff:192.168.')
+      || /^::ffff:172\.(1[6-9]|2\d|3[01])\./.test(value)
+      || /^::ffff:169\.254\./.test(value);
+  }
+  const parts = value.split('.').map(Number);
+  if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  return a === 10 || a === 127 || a === 0
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+    || (a === 169 && b === 254)
+    || (a === 100 && b >= 64 && b <= 127)
+    || a >= 224;
+}
+
+function publicHttpUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+    const host = url.hostname.toLowerCase();
+    // Official OA PDF links use public hostnames; reject localhost, .local
+    // and bare IP literals outright.
+    if (host === 'localhost' || host.endsWith('.local') || host === '::1' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+async function downloadOfficialPdfBuffer(startUrl: string): Promise<Buffer> {
+  let current = startUrl;
+  for (let hop = 0; hop <= 5; hop++) {
+    const url = publicHttpUrl(current);
+    if (!url) throw new Error('Official PDF link failed safety validation');
+    const addresses = await dnsLookup(url.hostname, { all: true });
+    if (!addresses.length || addresses.some(entry => isPrivateIpAddress(entry.address))) {
+      throw new Error('Official PDF host does not resolve to a public address');
+    }
+    const response = await fetch(url, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(45_000),
+      headers: { 'User-Agent': 'EarthOne-Library/1.0', Accept: 'application/pdf,*/*' },
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location) throw new Error('Official PDF link redirected without a location');
+      current = new URL(location, url).toString();
+      continue;
+    }
+    if (!response.ok || !response.body) throw new Error(`Official PDF download failed (HTTP ${response.status})`);
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) throw new Error('Official PDF link returned a web page, not a PDF file');
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+      total += chunk.byteLength;
+      if (total > PDF_IMPORT_MAX_BYTES) throw new Error('Official PDF exceeds the in-site import size limit (60 MB)');
+      chunks.push(Buffer.from(chunk));
+    }
+    const buf = Buffer.concat(chunks);
+    if (buf.byteLength < 1024 || !buf.subarray(0, 8).toString('ascii').includes('%PDF')) {
+      throw new Error('Official PDF link did not return a valid PDF file');
+    }
+    return buf;
+  }
+  throw new Error('Official PDF link redirected too many times');
+}
+
+async function ingestOfficialPdf(
+  res: any,
+  sessionUser: { id: string },
+  source: LibrarySource,
+  record: ExternalLibraryRecord,
+  clientMeta: { title?: unknown; author?: unknown; coverImage?: unknown; description?: unknown; language?: unknown }
+) {
+  const stableKey = record.externalId || record.identifier || record.pageTitle || record.id;
+  const hash = createHash('sha256').update(`${source}:${stableKey}`).digest('hex').slice(0, 24);
+  const bookId = `${source}_${hash}`;
+  const filename = `${source}_${hash}.pdf`;
+  const localUrl = `/api/library/local-pdfs/${filename}`;
+  const existing = store.books.find(b => b.id === bookId);
+  if (existing && existing.externalReadUrl === localUrl) {
+    store.addToBookShelf(sessionUser.id, existing.id, 'reading');
+    return res.json({ success: true, book: existing, pdfImported: true, alreadyImported: true });
+  }
+  if (!record.pdfUrl) return res.status(422).json({ success: false, error: 'This record has no official PDF link to import.' });
+  let buf: Buffer;
+  try {
+    buf = await downloadOfficialPdfBuffer(record.pdfUrl);
+  } catch (err: any) {
+    return res.status(502).json({ success: false, error: err?.message || 'Official PDF download failed; use the official source link instead.' });
+  }
+  const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
+  fs.mkdirSync(vaultDir, { recursive: true });
+  fs.writeFileSync(path.join(vaultDir, filename), buf);
+  const sourceLabel: 'Project Gutenberg' | 'Internet Archive' | 'Open Library' | 'Open Access' = source === 'archive' ? 'Internet Archive' : 'Open Access';
+  const book: import('./src/types/index.ts').Book = {
+    id: bookId,
+    title: sanitizeImportedChapterTitle(record.title || (typeof clientMeta.title === 'string' ? clientMeta.title : '') || 'Untitled', 'Untitled'),
+    author: record.author || (typeof clientMeta.author === 'string' ? clientMeta.author : '') || 'Unknown Author',
+    category: 'literature',
+    language: record.language !== 'und' ? record.language : (typeof clientMeta.language === 'string' ? clientMeta.language : 'en'),
+    source: sourceLabel,
+    year: record.year,
+    publisher: record.publisher,
+    isbn: record.isbn?.[0],
+    coverImage: record.coverImage || (typeof clientMeta.coverImage === 'string' ? clientMeta.coverImage : undefined),
+    description: sanitizeImportedBookText(
+      record.description || (typeof clientMeta.description === 'string' ? clientMeta.description : '') || `Official open-access PDF from ${record.sourceName}.`,
+      { preserveBlankLines: false }
+    ),
+    readProgress: 0,
+    chapters: [],
+    externalReadUrl: localUrl,
+    sourceUrl: record.sourceUrl,
+    connectorId: source,
+    externalId: record.externalId,
+    licenseUrl: record.licenseUrl,
+    rightsClassification: record.rights,
+    rightsNote: record.rightsNote,
+    textAvailability: 'full_text',
+    formatType: 'pdf',
+    copyrightStatus: record.rights === RightsCategory.PUBLIC_DOMAIN ? 'public_domain' : record.rights === RightsCategory.OPEN_LICENSE ? 'licensed' : 'copyrighted'
+  };
+  const saved = store.addBook(book);
+  store.addToBookShelf(sessionUser.id, saved.id, 'reading');
+  return res.json({ success: true, book: saved, pdfImported: true, sizeBytes: buf.byteLength });
+}
+
 // Import only after server-side provider metadata and reuse rights are revalidated.
 app.post('/api/library/ingest', async (req, res) => {
   // 每小时检查修复（图书馆深查）：导入会写全站书单，必须登录，访客不得注入公开目录。
   const sessionUser = requireSessionUser(req, res);
   if (!sessionUser) return;
   const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = req.body;
-  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc'];
+  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
     return res.status(400).json({ success: false, error: 'A supported source is required' });
   }
@@ -9740,13 +9884,17 @@ app.post('/api/library/ingest', async (req, res) => {
   if (source === 'shamela') return res.status(403).json({ success: false, error: 'Shamela search is read-only and links to official book pages; full-text import or copying is not enabled.' });
   if (source === 'openlibrary') return res.status(403).json({ success: false, error: 'Open Library provides discovery metadata; open the official record for reading or borrowing options.' });
   if (source === 'loc') return res.status(403).json({ success: false, error: 'Library of Congress provides discovery metadata; item rights vary, so read digitized items on loc.gov.' });
-  if (source === 'googlebooks') return res.status(403).json({ success: false, error: 'Google Books discovery and previews remain on the official service; local full-text import is not supported.' });
   if (source === 'europeana') return res.status(403).json({ success: false, error: 'Europeana search provides cultural-heritage metadata and an official source link; item media and full-text import are not enabled.' });
-  if (source === 'openalex' || source === 'crossref' || source === 'arxiv' || source === 'europepmc' || source === 'pmc' || source === 'pubmed') {
-    return res.status(403).json({ success: false, error: 'Academic discovery records and provider-hosted full text are not copied into EARTH ONE; use the official source and verify its article-level license.' });
+  if (source === 'pmc' || source === 'pubmed') {
+    return res.status(403).json({ success: false, error: 'PubMed/PMC records are discovery metadata here; open-access full text for the same articles is imported via Europe PMC when an official PDF link is reported.' });
   }
+  // Academic open-access sources (arXiv, OpenAlex, Crossref, Europe PMC,
+  // DOAJ, Semantic Scholar, CORE) and Google Books public-domain volumes
+  // fall through: the connector revalidates the provider record below and
+  // only records with an official open-access/public-domain PDF link pass
+  // the canImport gate into the in-site PDF import branch.
 
-  let recordLocator: { id?: string; identifier?: string; pageTitle?: string; language?: string };
+  let recordLocator: { id?: string; identifier?: string; pageTitle?: string; language?: string; doi?: string };
   if (source === 'archive') {
     const archiveId = typeof identifier === 'string' ? identifier : typeof externalId === 'string' ? externalId.replace(/^archive_/, '') : '';
     recordLocator = { id: archiveId, identifier: archiveId };
@@ -9763,10 +9911,19 @@ app.post('/api/library/ingest', async (req, res) => {
     }
     if (!/^\d{1,8}$/.test(gutId)) return res.status(400).json({ success: false, error: 'A valid Project Gutenberg ebook ID is required' });
     recordLocator = { id: gutId };
-  } else {
+  } else if (source === 'wikisource' || source === 'ar_wikisource') {
     const title = typeof pageTitle === 'string' ? pageTitle : '';
     if (!title || title.length > 500) return res.status(400).json({ success: false, error: 'A valid Wikisource page title is required' });
     recordLocator = { pageTitle: title, language: typeof language === 'string' ? language : undefined };
+  } else {
+    // Academic open-access / PDF sources: locate by provider ID or DOI. The
+    // connector revalidates rights and derives the official PDF link
+    // server-side; client-sent URLs are never used for the download.
+    recordLocator = {
+      id: typeof externalId === 'string' ? externalId : undefined,
+      identifier: typeof identifier === 'string' ? identifier : undefined,
+      doi: typeof req.body?.doi === 'string' ? req.body.doi : undefined,
+    };
   }
 
   try {
@@ -9794,11 +9951,24 @@ app.post('/api/library/ingest', async (req, res) => {
       return res.status(403).json({ success: false, error: 'Local import is blocked because explicit public-domain or open-license rights were not confirmed. Use the official source link instead.' });
     }
 
+    // Official open-access PDF import: sources whose full text is the
+    // provider's own PDF (academic OA, Hindawi, Google Books public domain)
+    // download into the local vault and land on the reader's shelf.
+    const pdfOnlySource = !record.textUrl && source !== 'archive' && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg';
+    if (record.pdfUrl && pdfOnlySource) {
+      return await ingestOfficialPdf(res, sessionUser, source, record, { title, author, coverImage, description, language });
+    }
+
     let fullText: { title: string; author: string; chapters: { title: string; content: string }[] };
     const hasText = !!record.textUrl || source === 'archive' || source === 'wikisource' || source === 'ar_wikisource';
     if (hasText) {
       const textResult = await connector.getFullText(locator);
       if (textResult.status !== 'ok' || !textResult.data) {
+        // Scanned items without OCR text but with an official PDF file
+        // (e.g. Internet Archive) import the PDF in-site instead.
+        if (textResult.status === 'unsupported' && record.pdfUrl) {
+          return await ingestOfficialPdf(res, sessionUser, source, record, { title, author, coverImage, description, language });
+        }
         const status = textResult.status === 'unsupported' ? 422 : 502;
         const fallbackEmbedUrl =
           source === 'archive' && record.identifier

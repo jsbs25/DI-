@@ -19,7 +19,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -40,6 +40,13 @@ export interface ExternalLibraryRecord {
   coverImage?: string;
   /** Official provider-hosted full-text/reader URL; never treated as a local import or reuse license. */
   providerFullTextUrl?: string;
+  /**
+   * Official direct PDF link taken from the provider record (open-access or
+   * public-domain items only). Used solely by the server-side ingest PDF
+   * branch after the provider record is revalidated; never trusted from
+   * client input.
+   */
+  pdfUrl?: string;
   textUrl?: string;
   epubUrl?: string;
   identifier?: string;
@@ -171,7 +178,11 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   pmc: 'PubMed Central',
   pubmed: 'PubMed',
   shamela: 'Shamela',
-  loc: 'Library of Congress'
+  loc: 'Library of Congress',
+  doaj: 'DOAJ',
+  semanticscholar: 'Semantic Scholar',
+  core: 'CORE',
+  hindawi: 'Hindawi Foundation'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -188,11 +199,15 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   pmc: { env: 'EARTH_ONE_LIBRARY_PMC_ENABLED', website: 'https://pmc.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
   pubmed: { env: 'EARTH_ONE_LIBRARY_PUBMED_ENABLED', website: 'https://pubmed.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
   shamela: { env: 'EARTH_ONE_LIBRARY_SHAMELA_ENABLED', website: 'https://shamela.ws', api: 'https://mcp.shamela.ws' },
-  loc: { env: 'EARTH_ONE_LIBRARY_LOC_ENABLED', website: 'https://www.loc.gov', api: 'https://www.loc.gov/books/' }
+  loc: { env: 'EARTH_ONE_LIBRARY_LOC_ENABLED', website: 'https://www.loc.gov', api: 'https://www.loc.gov/books/' },
+  doaj: { env: 'EARTH_ONE_LIBRARY_DOAJ_ENABLED', website: 'https://doaj.org', api: 'https://doaj.org/api/search/articles' },
+  semanticscholar: { env: 'EARTH_ONE_LIBRARY_SEMANTICSCHOLAR_ENABLED', website: 'https://www.semanticscholar.org', api: 'https://api.semanticscholar.org/graph/v1' },
+  core: { env: 'EARTH_ONE_LIBRARY_CORE_ENABLED', website: 'https://core.ac.uk', api: 'https://api.core.ac.uk/v3' },
+  hindawi: { env: 'EARTH_ONE_LIBRARY_HINDAWI_ENABLED', website: 'https://www.hindawi.org', api: 'https://www.hindawi.org/search/' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -243,7 +258,7 @@ function userAgent(): string {
   return `EARTH-ONE-Library/1.0${email ? ` (contact: ${email})` : ''}`;
 }
 
-async function requestText(source: LibrarySource, url: string, timeoutMs = 10_000, cacheKey = url): Promise<string> {
+async function requestText(source: LibrarySource, url: string, timeoutMs = 10_000, cacheKey = url, extraHeaders?: Record<string, string>): Promise<string> {
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
@@ -270,7 +285,11 @@ async function requestText(source: LibrarySource, url: string, timeoutMs = 10_00
         signal: controller.signal,
         headers: {
           Accept: 'application/json, application/atom+xml, application/xml, text/plain',
-          'User-Agent': userAgent()
+          'User-Agent': userAgent(),
+          // Optional provider credentials (e.g. Semantic Scholar x-api-key,
+          // CORE/OpenAlex Bearer) travel in headers only: never in the URL
+          // and never in the shared cache key.
+          ...(extraHeaders || {})
         }
       });
       if (!response.ok) throw new Error(`${SOURCE_NAMES[source]} returned HTTP ${response.status}`);
@@ -653,10 +672,14 @@ function mapGoogleBooksVolume(volume: any): ExternalLibraryRecord | undefined {
   const previewUrl = trustedGoogleBooksUrl(info.previewLink) || trustedGoogleBooksUrl(access.webReaderLink);
   const sourceUrl = trustedGoogleBooksUrl(info.canonicalVolumeLink) || trustedGoogleBooksUrl(info.infoLink) || `https://books.google.com/books?id=${encodeURIComponent(id)}`;
   const downloadLinks = googleBooksDownloadLinks(access);
+  // Public-domain volumes expose separate official PDF/EPUB download links.
+  const pdDownloadAllowed = access?.publicDomain === true && access?.downloadAccess?.restricted === false;
+  const pdfUrl = pdDownloadAllowed && access?.pdf?.isAvailable === true ? trustedGoogleBooksUrl(access.pdf.downloadLink) : undefined;
+  const epubUrl = pdDownloadAllowed && access?.epub?.isAvailable === true ? trustedGoogleBooksUrl(access.epub.downloadLink) : undefined;
   const year = typeof info.publishedDate === 'string' ? info.publishedDate.match(/^\d{4}/)?.[0] : undefined;
   const country = typeof access.country === 'string' && /^[A-Za-z]{2}$/.test(access.country) ? access.country.toUpperCase() : undefined;
   const rightsNote = rights === RightsCategory.PUBLIC_DOMAIN
-    ? `Google Books reports public-domain status${country ? ` for ${country}` : ' for the returned access region'}; status varies by jurisdiction and does not itself grant redistribution permission.`
+    ? `Google Books reports public-domain status${country ? ` for ${country}` : ' for the returned access region'} with an official download link; status varies by jurisdiction. In-site import keeps a personal reading copy of the official public-domain PDF.`
     : 'Google Books viewability describes access on its service, not a reuse license. Follow the official preview/reader restrictions; local import is not permitted.';
   const availability = downloadLinks.length ? 'provider-download' : access.viewability === 'ALL_PAGES'
     ? 'provider-full-view'
@@ -675,10 +698,12 @@ function mapGoogleBooksVolume(volume: any): ExternalLibraryRecord | undefined {
     description: typeof info.description === 'string' ? info.description.slice(0, 3000) : '',
     coverImage,
     sourceUrl,
+    pdfUrl,
+    epubUrl,
     rights,
     rightsNote,
     availability,
-    canImport: false,
+    canImport: !!pdfUrl,
     downloadLinks,
     metadata: {
       country,
@@ -784,7 +809,7 @@ export class GoogleBooksConnector implements LibraryConnector {
     return enabledSourceInformation(this.source, [
       'Uses the official Google Books Volumes API; searches and ISBN queries run server-side.',
       'Requires GOOGLE_BOOKS_API_KEY in server environment; never expose the key to the browser.',
-      'Viewability and public-domain status are country-specific; previews are not copied and all local imports are disabled.'
+      'Viewability and public-domain status are country-specific. Only public-domain volumes with an official PDF download link can be imported as a personal in-site PDF copy; previews are never copied.'
     ], 'api-key');
   }
 }
@@ -1060,6 +1085,21 @@ function academicHttpsUrl(raw: unknown): string | undefined {
   }
 }
 
+/** True when a provider license string/URL denotes a Creative Commons license. */
+function isCcLicenseText(value: unknown): boolean {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  const text = value.trim().toLowerCase();
+  return /creativecommons\.org\/(?:licenses|publicdomain)\//.test(text)
+    || /^cc[\s-]?(?:by|0|zero)(?:[\s-](?:sa|nc|nd))*[\s-]?\d/.test(text)
+    || /^cc[\s-]?by(?:[\s-](?:sa|nc|nd))*\b/.test(text)
+    || text === 'cc0' || text === 'cc by';
+}
+
+function openAlexAuthHeaders(): Record<string, string> | undefined {
+  const key = process.env.OPENALEX_API_KEY?.trim();
+  return key ? { Authorization: `Bearer ${key}` } : undefined;
+}
+
 function mapOpenAlexWork(work: any): ExternalLibraryRecord | undefined {
   const rawId = typeof work?.id === 'string' ? work.id : '';
   const workId = rawId.match(/(?:^|\/)(W\d+)$/i)?.[1]?.toUpperCase();
@@ -1074,6 +1114,10 @@ function mapOpenAlexWork(work: any): ExternalLibraryRecord | undefined {
   const providerFullTextUrl = isOpenAccess
     ? academicHttpsUrl(location.landing_page_url || location.pdf_url || work.open_access?.oa_url)
     : undefined;
+  // Official open-access PDF direct link, kept separate from the landing page
+  // so the ingest PDF branch can download the provider's own OA copy.
+  const pdfUrl = isOpenAccess ? academicHttpsUrl(location.pdf_url) : undefined;
+  const hasCcLicense = isCcLicenseText(location.license);
   const journal = work.primary_location?.source?.display_name || work.best_oa_location?.source?.display_name;
   return baseRecord('openalex', {
     id: `openalex:${workId}`,
@@ -1087,13 +1131,15 @@ function mapOpenAlexWork(work: any): ExternalLibraryRecord | undefined {
     description: '',
     sourceUrl: `https://openalex.org/${workId}`,
     providerFullTextUrl,
-    rights: isOpenAccess ? RightsCategory.OPEN_ACCESS : RightsCategory.METADATA_ONLY,
+    pdfUrl,
+    rights: isOpenAccess ? (hasCcLicense ? RightsCategory.OPEN_LICENSE : RightsCategory.OPEN_ACCESS) : RightsCategory.METADATA_ONLY,
+    licenseUrl: typeof location.license === 'string' && /^https:\/\//.test(location.license) ? location.license : undefined,
     rightsNote: isOpenAccess
-      ? 'OpenAlex reports an open-access location; this does not itself grant reuse or redistribution rights. Check the article version and license at the provider.'
+      ? 'OpenAlex reports an open-access location with an official PDF link. The article-level license at the provider controls reuse; in-site import keeps a personal reading copy of the official open-access PDF.'
       : 'OpenAlex provides discovery metadata only for this result; article access and reuse rights must be checked at the official record.',
-    availability: providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
-    canImport: false,
-    downloadLinks: [],
+    availability: pdfUrl ? 'provider-download' : providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
+    canImport: !!pdfUrl,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
     metadata: { workType: work.type, journal, openAccess: isOpenAccess, oaStatus: work.open_access?.oa_status, license: location.license }
   });
 }
@@ -1206,7 +1252,7 @@ export class OpenAlexConnector implements LibraryConnector {
           ? 'id,display_name,country_code,type,works_count,cited_by_count,homepage_url,ror'
           : 'id,doi,title,publication_year,language,authorships,primary_location,best_oa_location,open_access,type,ids';
       url.searchParams.set('select', fields);
-      const response = JSON.parse(await requestText(this.source, url.toString()));
+      const response = JSON.parse(await requestText(this.source, url.toString(), 10_000, url.toString(), openAlexAuthHeaders()));
       if (!Array.isArray(response.results)) throw new Error('OpenAlex response did not contain a results array.');
       return ok(response.results.slice(0, cap(limit))
         .map((record: any) => endpoint === 'authors' ? mapOpenAlexAuthor(record) : endpoint === 'institutions' ? mapOpenAlexInstitution(record) : mapOpenAlexWork(record))
@@ -1228,7 +1274,7 @@ export class OpenAlexConnector implements LibraryConnector {
       const url = endpoint === 'works'
         ? `${SOURCE_CONFIG[this.source].api}/${id}`
         : `https://api.openalex.org/${endpoint}/${id}`;
-      const response = JSON.parse(await requestText(this.source, url));
+      const response = JSON.parse(await requestText(this.source, url, 10_000, url, openAlexAuthHeaders()));
       const record = endpoint === 'authors' ? mapOpenAlexAuthor(response) : endpoint === 'institutions' ? mapOpenAlexInstitution(response) : mapOpenAlexWork(response);
       return record ? ok(record) : failed(new Error(`OpenAlex did not return a valid ${endpoint} record.`));
     } catch (error) {
@@ -1240,15 +1286,20 @@ export class OpenAlexConnector implements LibraryConnector {
   async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the OpenAlex work.');
-    return ok({ rights: result.data.rights, providerFullTextUrl: result.data.providerFullTextUrl, reuse: 'verify-provider-license', canImport: false });
+    return ok({ rights: result.data.rights, providerFullTextUrl: result.data.providerFullTextUrl, pdfUrl: result.data.pdfUrl, reuse: 'verify-provider-license', canImport: result.data.canImport });
   }
   async getFullText(_locator: BookLocator) { return unsupported<FullText>('OpenAlex does not provide an article-copy endpoint in this connector; use the verified provider link when available.'); }
-  async getDownloadLinks(_locator: BookLocator) { return unsupported<string[]>('OpenAlex metadata does not authorize downloads or local copies; use the article provider link.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the OpenAlex work.');
+    if (!result.data.pdfUrl) return unsupported<string[]>('OpenAlex reports no official open-access PDF link for this work; use the article provider link.');
+    return ok([result.data.pdfUrl]);
+  }
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
-      'Uses the official OpenAlex Works, Authors, and Institutions APIs; basic searches are free and do not require an account or API key.',
+      'Uses the official OpenAlex Works, Authors, and Institutions APIs. An optional server-side OPENALEX_API_KEY raises the rate budget; it is sent as a Bearer header and never exposed to the browser.',
       'Use author:<name> or institution:<name> for profile discovery; ordinary queries and DOI lookup continue to search works.',
-      'OpenAlex metadata is CC0, but article access and reuse rights are assessed separately; this connector never imports article text.'
+      'OpenAlex metadata is CC0. Only works whose best open-access location carries an official PDF link can be imported as a personal in-site PDF copy; reuse follows the article-level license.'
     ]);
   }
 }
@@ -1272,6 +1323,14 @@ function mapCrossrefWork(work: any): ExternalLibraryRecord | undefined {
     : [];
   const abstract = typeof work.abstract === 'string' ? decodeXml(work.abstract.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 3000) : '';
   const licenses = Array.isArray(work.license) ? work.license.map((item: any) => ({ url: item?.URL, contentVersion: item?.['content-version'], start: item?.start })) : [];
+  // In-site PDF import is allowed only when Crossref itself reports both a
+  // Creative Commons license and an official PDF link for this work.
+  const ccLicenseUrl = licenses.map((item: any) => item.url).find((url: unknown) => isCcLicenseText(url));
+  const pdfLink = Array.isArray(work.link)
+    ? work.link.find((item: any) => String(item?.['content-type'] || '').toLowerCase() === 'application/pdf')
+    : undefined;
+  const pdfUrl = ccLicenseUrl ? academicHttpsUrl(pdfLink?.URL) : undefined;
+  const openLicensed = !!pdfUrl;
   return baseRecord('crossref', {
     id: `crossref:${doi.toLowerCase()}`,
     externalId: doi,
@@ -1285,11 +1344,15 @@ function mapCrossrefWork(work: any): ExternalLibraryRecord | undefined {
     doi,
     description: abstract,
     sourceUrl: `https://doi.org/${doi}`,
-    rights: RightsCategory.METADATA_ONLY,
-    rightsNote: 'Crossref metadata is freely available for discovery; the article, publisher-hosted files, and reported license terms require item-level verification. No local import is allowed.',
-    availability: 'metadata-only',
-    canImport: false,
-    downloadLinks: [],
+    pdfUrl,
+    licenseUrl: typeof ccLicenseUrl === 'string' ? ccLicenseUrl : undefined,
+    rights: openLicensed ? RightsCategory.OPEN_LICENSE : RightsCategory.METADATA_ONLY,
+    rightsNote: openLicensed
+      ? 'Crossref reports a Creative Commons license and an official PDF link for this work; in-site import keeps a personal reading copy under that license.'
+      : 'Crossref metadata is freely available for discovery; the article, publisher-hosted files, and reported license terms require item-level verification. No local import is allowed.',
+    availability: openLicensed ? 'provider-download' : 'metadata-only',
+    canImport: openLicensed,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
     metadata: { workType: work.type, containerTitle: work['container-title']?.[0], licenses, publisher: work.publisher }
   });
 }
@@ -1345,14 +1408,19 @@ export class CrossrefConnector implements LibraryConnector {
   async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the Crossref record.');
-    return ok({ rights: result.data.rights, fullText: 'not-verified', reuse: 'verify-publisher-license', canImport: false });
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'verify-publisher-license', canImport: result.data.canImport });
   }
   async getFullText(_locator: BookLocator) { return unsupported<FullText>('Crossref provides discovery metadata, not article full text through this connector.'); }
-  async getDownloadLinks(_locator: BookLocator) { return unsupported<string[]>('Crossref publisher links and license metadata are not treated as download permission.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Crossref record.');
+    if (!result.data.pdfUrl) return unsupported<string[]>('Crossref reports no Creative Commons license with an official PDF link for this work; publisher links alone are not treated as download permission.');
+    return ok([result.data.pdfUrl]);
+  }
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
       'Uses the public Crossref REST API; no sign-up or API key is required. An optional configured contact email is sent as mailto for the polite pool.',
-      'The connector exposes bibliographic metadata only; article or publisher links are never treated as reuse permission.'
+      'Bibliographic metadata is exposed for discovery. In-site PDF import is enabled only when Crossref reports both a Creative Commons license and an official PDF link for the work.'
     ]);
   }
 }
@@ -1415,11 +1483,12 @@ function parseArxivEntries(feed: string): ExternalLibraryRecord[] {
       description: abstract.replace(/\s+/g, ' ').trim().slice(0, 3000),
       sourceUrl: absUrl,
       providerFullTextUrl,
+      pdfUrl: providerFullTextUrl,
       rights: providerFullTextUrl ? RightsCategory.OPEN_ACCESS : RightsCategory.METADATA_ONLY,
-      rightsNote: 'arXiv provides free access to this preprint; the item-specific license controls reuse. Public PDF access is not permission to copy or redistribute.',
-      availability: providerFullTextUrl ? 'provider-full-view' : 'metadata-only',
-      canImport: false,
-      downloadLinks: [],
+      rightsNote: 'arXiv provides free access to this preprint and its official PDF; the item-specific license controls reuse. In-site import keeps a personal reading copy of the official arXiv PDF.',
+      availability: providerFullTextUrl ? 'provider-download' : 'metadata-only',
+      canImport: !!providerFullTextUrl,
+      downloadLinks: providerFullTextUrl ? [providerFullTextUrl] : [],
       metadata: { categories: [...new Set(categories)], journalReference: xmlTextByLocalName(entry, 'journal_ref'), updated: xmlTextByLocalName(entry, 'updated'), fullText: providerFullTextUrl ? 'official-provider-link' : 'unsupported' }
     })];
   });
@@ -1462,14 +1531,19 @@ export class ArxivConnector implements LibraryConnector {
   async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the arXiv record.');
-    return ok({ rights: result.data.rights, providerFullTextUrl: result.data.providerFullTextUrl, reuse: 'verify-item-license', canImport: false });
+    return ok({ rights: result.data.rights, providerFullTextUrl: result.data.providerFullTextUrl, pdfUrl: result.data.pdfUrl, reuse: 'verify-item-license', canImport: result.data.canImport });
   }
-  async getFullText(_locator: BookLocator) { return unsupported<FullText>('arXiv PDF reading remains on the official arXiv page; local text import is disabled.'); }
-  async getDownloadLinks(_locator: BookLocator) { return unsupported<string[]>('arXiv PDFs are linked only as official provider reading access, not as local download permission.'); }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('arXiv full text is the official PDF; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the arXiv record.');
+    if (!result.data.pdfUrl) return unsupported<string[]>('arXiv returned no official PDF link for this record.');
+    return ok([result.data.pdfUrl]);
+  }
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
       'Uses the official arXiv Atom API without an account or API key; requests are separated by at least three seconds as recommended by arXiv.',
-      'Public preprint access does not establish a reuse license; PDF links stay on arxiv.org and local import is disabled.'
+      'Preprints are freely readable on arxiv.org. In-site import downloads the official arXiv PDF as a personal reading copy; the item-specific license still controls reuse and redistribution.'
     ]);
   }
 }
@@ -1482,6 +1556,11 @@ function mapEuropePmcResult(result: any): ExternalLibraryRecord | undefined {
   const pmid = typeof result.pmid === 'string' && /^\d+$/.test(result.pmid) ? result.pmid : undefined;
   const isOpenAccess = String(result.isOpenAccess || '').toUpperCase() === 'Y';
   const providerFullTextUrl = isOpenAccess && pmcid ? `https://europepmc.org/articles/${pmcid}` : undefined;
+  // Official open-access PDF link from the core record's full-text URL list.
+  const fullTextUrls: any[] = Array.isArray(result.fullTextUrlList?.fullTextUrl) ? result.fullTextUrlList.fullTextUrl : [];
+  const pdfEntry = fullTextUrls.find((entry: any) => String(entry?.availabilityCode || '').toUpperCase() === 'OA' && String(entry?.documentStyle || '').toLowerCase() === 'pdf');
+  const pdfUrl = isOpenAccess ? academicHttpsUrl(pdfEntry?.url) : undefined;
+  const hasCcLicense = isCcLicenseText(result.license);
   const authors = Array.isArray(result.authorList?.author)
     ? result.authorList.author.map((author: any) => author?.fullName || [author?.firstName, author?.lastName].filter(Boolean).join(' '))
       .filter((name: unknown): name is string => typeof name === 'string' && !!name.trim())
@@ -1504,14 +1583,15 @@ function mapEuropePmcResult(result: any): ExternalLibraryRecord | undefined {
     description: typeof result.abstractText === 'string' ? result.abstractText.replace(/\s+/g, ' ').trim().slice(0, 3000) : '',
     sourceUrl,
     providerFullTextUrl,
-    rights: isOpenAccess ? RightsCategory.OPEN_ACCESS : RightsCategory.METADATA_ONLY,
+    pdfUrl,
+    rights: isOpenAccess ? (hasCcLicense ? RightsCategory.OPEN_LICENSE : RightsCategory.OPEN_ACCESS) : RightsCategory.METADATA_ONLY,
     rightsNote: isOpenAccess
-      ? 'Europe PMC marks this article as open access; full-text access does not by itself grant reuse rights. Check the article-level license before copying or redistributing.'
+      ? 'Europe PMC marks this article as open access with an official PDF link. The article-level license controls reuse; in-site import keeps a personal reading copy of the official open-access PDF.'
       : 'Europe PMC provides bibliographic metadata only for this result; full-text and reuse rights are not confirmed.',
-    availability: providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
-    canImport: false,
-    downloadLinks: [],
-    metadata: { pmid, pmcid, source, isOpenAccess, journalTitle: result.journalTitle, publicationType: result.pubTypeList?.pubType, fullText: providerFullTextUrl ? 'official-provider-link' : 'not-confirmed' }
+    availability: pdfUrl ? 'provider-download' : providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
+    canImport: !!pdfUrl,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    metadata: { pmid, pmcid, source, isOpenAccess, license: typeof result.license === 'string' ? result.license : undefined, journalTitle: result.journalTitle, publicationType: result.pubTypeList?.pubType, fullText: providerFullTextUrl ? 'official-provider-link' : 'not-confirmed' }
   });
 }
 
@@ -1553,14 +1633,19 @@ export class EuropePmcConnector implements LibraryConnector {
   async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the Europe PMC record.');
-    return ok({ rights: result.data.rights, providerFullTextUrl: result.data.providerFullTextUrl, reuse: 'verify-article-license', canImport: false });
+    return ok({ rights: result.data.rights, providerFullTextUrl: result.data.providerFullTextUrl, pdfUrl: result.data.pdfUrl, reuse: 'verify-article-license', canImport: result.data.canImport });
   }
-  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Europe PMC open full text remains on the official article page; this connector does not copy article text locally.'); }
-  async getDownloadLinks(_locator: BookLocator) { return unsupported<string[]>('Europe PMC access status does not by itself authorize downloads or reuse; use the official article page.'); }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Europe PMC full text is the official open-access PDF; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Europe PMC record.');
+    if (!result.data.pdfUrl) return unsupported<string[]>('Europe PMC reports no official open-access PDF link for this article; use the official article page.');
+    return ok([result.data.pdfUrl]);
+  }
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
       'Uses the official Europe PMC REST API without an account or API key for biomedical literature search.',
-      'The OA flag is an access signal only; this connector links eligible PMC open-access articles to Europe PMC and never imports full text.'
+      'Only articles Europe PMC flags as open access with an official PDF link can be imported as a personal in-site PDF copy; the article-level license still controls reuse.'
     ]);
   }
 }
@@ -1931,8 +2016,21 @@ export class InternetArchiveConnector implements LibraryConnector {
       const rawRights = iaRights({ ...metadata, restricted: metadata.restricted, 'access-restricted-item': metadata['access-restricted-item'] });
       const files = Array.isArray(json.files) ? json.files : [];
       const hasOcr = files.some((file: any) => typeof file.name === 'string' && /_djvu\.txt$/i.test(file.name));
+      // Pick the real book PDF (skip cover sheets), mirroring the vault logic.
+      const pdfFiles = files.filter((file: any) => typeof file.name === 'string' && /\.pdf$/i.test(file.name) && !/encrypted/i.test(String(file.format || '')) && (file.size === undefined || Number(file.size) > 20 * 1024));
+      const realPdfs = pdfFiles.filter((file: any) => {
+        const base = String(file.name).split('/').pop() || '';
+        return !/^0{2,}[_\-.\s]|^0+\.pdf$|cover|ghilaf|front/i.test(base);
+      });
+      const nonTextPdfs = realPdfs.filter((file: any) => !/_text\.pdf$/i.test(String(file.name)));
+      const chosenPdfPool = (nonTextPdfs.length > 0 ? nonTextPdfs : realPdfs)
+        .slice()
+        .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+      const pdfUrl = chosenPdfPool[0]
+        ? `https://archive.org/download/${encodeURIComponent(id)}/${encodeURIComponent(String(chosenPdfPool[0].name))}`
+        : undefined;
       const rights =
-        !isRestricted && rawRights === RightsCategory.UNKNOWN && hasOcr
+        !isRestricted && rawRights === RightsCategory.UNKNOWN && (hasOcr || pdfUrl)
           ? RightsCategory.OPEN_LICENSE
           : rawRights;
       return ok(baseRecord(this.source, {
@@ -1944,12 +2042,13 @@ export class InternetArchiveConnector implements LibraryConnector {
         language: Array.isArray(metadata.language) ? metadata.language[0] : (metadata.language || 'und'),
         year: metadata.year ? String(metadata.year) : undefined,
         sourceUrl: `https://archive.org/details/${encodeURIComponent(id)}`,
+        pdfUrl,
         description: String(metadata.description || 'Internet Archive item record.'),
         rights,
         licenseUrl: typeof metadata.licenseurl === 'string' ? metadata.licenseurl : undefined,
         rightsNote: String(metadata.licenseurl || metadata.rights || 'Internet Archive public-domain / open archive.'),
-        availability: hasOcr ? 'ocr-file-listed' : 'official-item-page-only',
-        canImport: !isRestricted && rights !== RightsCategory.COPYRIGHT_RESTRICTED && hasOcr,
+        availability: hasOcr ? 'ocr-file-listed' : pdfUrl ? 'provider-download' : 'official-item-page-only',
+        canImport: !isRestricted && rights !== RightsCategory.COPYRIGHT_RESTRICTED && (hasOcr || !!pdfUrl),
         metadata: json
       }));
     } catch (error) {
@@ -2278,6 +2377,449 @@ function mapWikisourceResult(result: BookSearchResult, source: LibrarySource): E
   });
 }
 
+/** http/https provider link validator (some DOAJ publisher full-text links are http-only). */
+function providerHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function mapDoajArticle(item: any): ExternalLibraryRecord | undefined {
+  const bib = item?.bibjson;
+  const id = typeof item?.id === 'string' && /^[a-z0-9]{16,64}$/i.test(item.id) ? item.id : undefined;
+  if (!bib || typeof bib !== 'object' || !id) return undefined;
+  const title = typeof bib.title === 'string' && bib.title.trim() ? bib.title.trim() : 'Untitled DOAJ article';
+  const authors = Array.isArray(bib.author)
+    ? bib.author.map((author: any) => author?.name).filter((name: unknown): name is string => typeof name === 'string' && !!name.trim())
+    : [];
+  const identifiers = Array.isArray(bib.identifier) ? bib.identifier : [];
+  const doi = normalizeAcademicDoi(identifiers.find((entry: any) => entry?.type === 'doi')?.id);
+  const links = Array.isArray(bib.link) ? bib.link : [];
+  const pdfLink = links.find((link: any) => String(link?.content_type || '').toLowerCase() === 'application/pdf');
+  const htmlLink = links.find((link: any) => String(link?.content_type || '').toLowerCase() === 'text/html');
+  const pdfUrl = providerHttpUrl(pdfLink?.url);
+  const providerFullTextUrl = providerHttpUrl(htmlLink?.url);
+  const journal = bib.journal && typeof bib.journal === 'object' ? bib.journal : {};
+  const subjects = Array.isArray(bib.subject)
+    ? bib.subject.map((entry: any) => entry?.term).filter((term: unknown): term is string => typeof term === 'string' && !!term.trim())
+    : [];
+  const language = Array.isArray(journal.language) && typeof journal.language[0] === 'string' ? journal.language[0] : 'und';
+  return baseRecord('doaj', {
+    id: `doaj:${id}`,
+    externalId: id,
+    title,
+    author: authors[0] || 'Unknown Author',
+    authors,
+    language,
+    year: bib.year ? String(bib.year) : undefined,
+    publisher: typeof journal.publisher === 'string' ? journal.publisher : typeof journal.title === 'string' ? journal.title : undefined,
+    doi,
+    description: typeof bib.abstract === 'string' ? bib.abstract.replace(/\s+/g, ' ').trim().slice(0, 3000) : '',
+    sourceUrl: `https://doaj.org/article/${id}`,
+    providerFullTextUrl,
+    pdfUrl,
+    rights: RightsCategory.OPEN_ACCESS,
+    rightsNote: pdfUrl
+      ? 'DOAJ indexes only vetted open-access journals and links the publisher’s official PDF. The article-level license controls reuse; in-site import keeps a personal reading copy of the official open-access PDF.'
+      : 'DOAJ indexes only vetted open-access journals. This record links the publisher’s full-text page; no official PDF direct link was reported, so in-site PDF import is not enabled.',
+    availability: pdfUrl ? 'provider-download' : providerFullTextUrl ? 'provider-full-view' : 'official-source-only',
+    canImport: !!pdfUrl,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    metadata: { subjects, journalTitle: journal.title, keywords: Array.isArray(bib.keywords) ? bib.keywords : undefined }
+  });
+}
+
+export class DoajConnector implements LibraryConnector {
+  readonly source = 'doaj' as const;
+
+  private async searchArticles(query: string, limit: number): Promise<ExternalLibraryRecord[]> {
+    const url = `${SOURCE_CONFIG[this.source].api}/${encodeURIComponent(query)}?pageSize=${cap(limit)}`;
+    const response = JSON.parse(await requestText(this.source, url));
+    if (!Array.isArray(response?.results)) throw new Error('DOAJ response did not contain a results array.');
+    return response.results.slice(0, cap(limit))
+      .map(mapDoajArticle)
+      .filter((record: ExternalLibraryRecord | undefined): record is ExternalLibraryRecord => !!record);
+  }
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const doi = normalizeAcademicDoi(query);
+      const author = query.trim().match(/^author\s*:\s*(.+)$/i)?.[1];
+      const term = doi ? `doi:${doi}` : author ? `bibjson.author.name:"${author.replace(/"/g, '').trim()}"` : query.trim();
+      return ok(await this.searchArticles(term, limit));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const doi = normalizeAcademicDoi(locator.record?.doi || locator.doi || locator.identifier || locator.id);
+    const rawId = locator.record?.externalId || locator.id || '';
+    try {
+      if (doi) {
+        const record = (await this.searchArticles(`doi:${doi}`, 1))[0];
+        if (record) return ok(record);
+      }
+      if (/^[a-z0-9]{16,64}$/i.test(rawId)) {
+        const response = JSON.parse(await requestText(this.source, `https://doaj.org/api/articles/${encodeURIComponent(rawId)}`));
+        const record = mapDoajArticle(response?.bibjson ? response : response?.results?.[0]);
+        if (record) return ok(record);
+      }
+      return failed(new Error('DOAJ requires a valid article ID or DOI.'));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the DOAJ article.');
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'verify-article-license', canImport: result.data.canImport });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('DOAJ full text is the publisher’s official PDF; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the DOAJ article.');
+    if (!result.data.pdfUrl) return unsupported<string[]>('DOAJ reports no official PDF direct link for this article; use the publisher full-text page.');
+    return ok([result.data.pdfUrl]);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the official DOAJ API (free, no key required for search) over vetted open-access journals only.',
+      'In-site PDF import is enabled only when the DOAJ record carries a publisher PDF direct link; the article-level license still controls reuse.'
+    ]);
+  }
+}
+
+const SEMANTIC_SCHOLAR_FIELDS = 'title,abstract,year,venue,authors,externalIds,isOpenAccess,openAccessPdf,fieldsOfStudy,publicationTypes';
+
+function semanticScholarHeaders(): Record<string, string> | undefined {
+  const key = process.env.SEMANTIC_SCHOLAR_API_KEY?.trim();
+  return key ? { 'x-api-key': key } : undefined;
+}
+
+function mapSemanticScholarPaper(paper: any): ExternalLibraryRecord | undefined {
+  const paperId = typeof paper?.paperId === 'string' && /^[a-f0-9]{40}$/i.test(paper.paperId) ? paper.paperId : undefined;
+  if (!paperId) return undefined;
+  const authors = Array.isArray(paper.authors)
+    ? paper.authors.map((author: any) => author?.name).filter((name: unknown): name is string => typeof name === 'string' && !!name.trim())
+    : [];
+  const doi = normalizeAcademicDoi(paper.externalIds?.DOI);
+  const isOpenAccess = paper.isOpenAccess === true;
+  const pdfUrl = isOpenAccess ? academicHttpsUrl(paper.openAccessPdf?.url) : undefined;
+  const subjects = Array.isArray(paper.fieldsOfStudy)
+    ? paper.fieldsOfStudy.filter((field: unknown): field is string => typeof field === 'string' && !!field.trim())
+    : [];
+  return baseRecord('semanticscholar', {
+    id: `semanticscholar:${paperId}`,
+    externalId: paperId,
+    title: typeof paper.title === 'string' && paper.title.trim() ? paper.title.trim() : 'Untitled paper',
+    author: authors[0] || 'Unknown Author',
+    authors,
+    language: 'und',
+    year: paper.year ? String(paper.year) : undefined,
+    publisher: typeof paper.venue === 'string' && paper.venue ? paper.venue : undefined,
+    doi,
+    description: typeof paper.abstract === 'string' ? paper.abstract.replace(/\s+/g, ' ').trim().slice(0, 3000) : '',
+    sourceUrl: `https://www.semanticscholar.org/paper/${paperId}`,
+    providerFullTextUrl: pdfUrl,
+    pdfUrl,
+    rights: isOpenAccess ? RightsCategory.OPEN_ACCESS : RightsCategory.METADATA_ONLY,
+    rightsNote: pdfUrl
+      ? 'Semantic Scholar reports an open-access PDF for this paper. The paper-level license controls reuse; in-site import keeps a personal reading copy of the official open-access PDF.'
+      : 'Semantic Scholar provides discovery metadata for this paper; no open-access PDF was reported, so in-site PDF import is not enabled.',
+    availability: pdfUrl ? 'provider-download' : 'metadata-only',
+    canImport: !!pdfUrl,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    metadata: { subjects, isOpenAccess, openAccessStatus: paper.openAccessPdf?.status, publicationTypes: paper.publicationTypes }
+  });
+}
+
+export class SemanticScholarConnector implements LibraryConnector {
+  readonly source = 'semanticscholar' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const doi = normalizeAcademicDoi(query);
+      if (doi) {
+        const result = await this.getBook({ doi });
+        return result.status === 'ok' && result.data ? ok([result.data]) : propagateFailure<ExternalLibraryRecord[]>(result, 'Semantic Scholar DOI lookup failed.');
+      }
+      const url = new URL(`${SOURCE_CONFIG[this.source].api}/paper/search`);
+      url.searchParams.set('query', query.trim());
+      url.searchParams.set('limit', String(cap(limit)));
+      url.searchParams.set('fields', SEMANTIC_SCHOLAR_FIELDS);
+      const response = JSON.parse(await requestText(this.source, url.toString(), 10_000, url.toString(), semanticScholarHeaders()));
+      if (!Array.isArray(response?.data)) throw new Error('Semantic Scholar response did not contain a data array.');
+      return ok(response.data.slice(0, cap(limit))
+        .map(mapSemanticScholarPaper)
+        .filter((record: ExternalLibraryRecord | undefined): record is ExternalLibraryRecord => !!record));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const rawId = locator.record?.externalId || locator.id || '';
+    const doi = normalizeAcademicDoi(locator.record?.doi || locator.doi || locator.identifier);
+    const paperRef = /^[a-f0-9]{40}$/i.test(rawId) ? rawId : doi ? `DOI:${doi}` : undefined;
+    if (!paperRef) return failed(new Error('Semantic Scholar requires a valid paper ID or DOI.'));
+    try {
+      const url = new URL(`${SOURCE_CONFIG[this.source].api}/paper/${encodeURIComponent(paperRef)}`);
+      url.searchParams.set('fields', SEMANTIC_SCHOLAR_FIELDS);
+      const response = JSON.parse(await requestText(this.source, url.toString(), 10_000, url.toString(), semanticScholarHeaders()));
+      const record = mapSemanticScholarPaper(response);
+      return record ? ok(record) : failed(new Error('Semantic Scholar paper was not found.'));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the Semantic Scholar paper.');
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'verify-paper-license', canImport: result.data.canImport });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Semantic Scholar full text is the official open-access PDF; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Semantic Scholar paper.');
+    if (!result.data.pdfUrl) return unsupported<string[]>('Semantic Scholar reports no open-access PDF for this paper; use the official record page.');
+    return ok([result.data.pdfUrl]);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the official Semantic Scholar Academic Graph API. An optional server-side SEMANTIC_SCHOLAR_API_KEY raises rate limits; it is sent as an x-api-key header and never exposed to the browser.',
+      'In-site PDF import is enabled only when Semantic Scholar reports an open-access PDF URL for the paper; the paper-level license still controls reuse.'
+    ]);
+  }
+}
+
+function coreHeaders(): Record<string, string> | undefined {
+  const key = process.env.CORE_API_KEY?.trim();
+  return key ? { Authorization: `Bearer ${key}` } : undefined;
+}
+
+function mapCoreWork(work: any): ExternalLibraryRecord | undefined {
+  const id = typeof work?.id === 'number' || (typeof work?.id === 'string' && /^\d+$/.test(work.id)) ? String(work.id) : undefined;
+  if (!id) return undefined;
+  const authors = Array.isArray(work.authors)
+    ? work.authors.map((author: any) => author?.name).filter((name: unknown): name is string => typeof name === 'string' && !!name.trim())
+    : [];
+  const doi = normalizeAcademicDoi(work.doi);
+  const pdfUrl = academicHttpsUrl(work.downloadUrl);
+  const languageCode = work.language && typeof work.language === 'object' && typeof work.language.code === 'string' ? work.language.code : undefined;
+  const subjects = Array.isArray(work.fieldOfStudy)
+    ? work.fieldOfStudy.filter((field: unknown): field is string => typeof field === 'string' && !!field.trim())
+    : [];
+  const journalTitle = Array.isArray(work.journals) ? work.journals.find((journal: any) => typeof journal?.title === 'string')?.title : undefined;
+  return baseRecord('core', {
+    id: `core:${id}`,
+    externalId: id,
+    title: typeof work.title === 'string' && work.title.trim() ? work.title.trim() : 'Untitled CORE work',
+    author: authors[0] || 'Unknown Author',
+    authors,
+    language: languageCode || 'und',
+    year: work.yearPublished ? String(work.yearPublished) : undefined,
+    publisher: typeof work.publisher === 'string' && work.publisher ? work.publisher : journalTitle,
+    doi,
+    description: typeof work.abstract === 'string' ? work.abstract.replace(/\s+/g, ' ').trim().slice(0, 3000) : '',
+    sourceUrl: `https://core.ac.uk/works/${id}`,
+    providerFullTextUrl: pdfUrl,
+    pdfUrl,
+    rights: RightsCategory.OPEN_ACCESS,
+    rightsNote: pdfUrl
+      ? 'CORE aggregates open-access research outputs and links the official PDF. The work-level license controls reuse; in-site import keeps a personal reading copy of the official open-access PDF.'
+      : 'CORE aggregates open-access research outputs. This record reports no PDF direct link, so in-site PDF import is not enabled.',
+    availability: pdfUrl ? 'provider-download' : 'official-source-only',
+    canImport: !!pdfUrl,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    metadata: { subjects, journalTitle, documentType: work.documentType, sourceFulltextUrls: Array.isArray(work.sourceFulltextUrls) ? work.sourceFulltextUrls.slice(0, 3) : undefined }
+  });
+}
+
+export class CoreConnector implements LibraryConnector {
+  readonly source = 'core' as const;
+
+  private async searchWorks(query: string, limit: number): Promise<ExternalLibraryRecord[]> {
+    const url = new URL(`${SOURCE_CONFIG[this.source].api}/search/works`);
+    url.searchParams.set('q', query);
+    url.searchParams.set('limit', String(cap(limit)));
+    const response = JSON.parse(await requestText(this.source, url.toString(), 15_000, url.toString(), coreHeaders()));
+    if (!Array.isArray(response?.results)) throw new Error('CORE response did not contain a results array.');
+    return response.results.slice(0, cap(limit))
+      .map(mapCoreWork)
+      .filter((record: ExternalLibraryRecord | undefined): record is ExternalLibraryRecord => !!record);
+  }
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const doi = normalizeAcademicDoi(query);
+      return ok(await this.searchWorks(doi ? `doi:"${doi}"` : query.trim(), limit));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const rawId = locator.record?.externalId || locator.id || '';
+    const doi = normalizeAcademicDoi(locator.record?.doi || locator.doi || locator.identifier);
+    try {
+      if (/^\d+$/.test(rawId)) {
+        const url = `${SOURCE_CONFIG[this.source].api}/works/${encodeURIComponent(rawId)}`;
+        const response = JSON.parse(await requestText(this.source, url, 15_000, url, coreHeaders()));
+        const record = mapCoreWork(response);
+        if (record) return ok(record);
+      }
+      if (doi) {
+        const record = (await this.searchWorks(`doi:"${doi}"`, 1))[0];
+        if (record) return ok(record);
+      }
+      return failed(new Error('CORE requires a valid work ID or DOI.'));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the CORE work.');
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'verify-work-license', canImport: result.data.canImport });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('CORE full text is the official open-access PDF; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the CORE work.');
+    if (!result.data.pdfUrl) return unsupported<string[]>('CORE reports no PDF direct link for this work; use the official CORE record page.');
+    return ok([result.data.pdfUrl]);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the official CORE API v3 over aggregated open-access research outputs. Search works without a key at a lower shared rate; an optional server-side CORE_API_KEY (free registration) raises limits and is sent as a Bearer header, never exposed to the browser.',
+      'In-site PDF import is enabled only when CORE reports a PDF download URL for the work; the work-level license still controls reuse.'
+    ]);
+  }
+}
+
+function validHindawiId(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const value = raw.trim();
+  const urlMatch = value.match(/hindawi\.org\/books\/(\d{6,10})/i);
+  const id = urlMatch?.[1] || value.replace(/^hindawi:/i, '');
+  return /^\d{6,10}$/.test(id) ? id : undefined;
+}
+
+function hindawiRecord(id: string, title: string, author?: string): ExternalLibraryRecord {
+  return baseRecord('hindawi', {
+    id: `hindawi:${id}`,
+    externalId: id,
+    title: title.trim() || `Hindawi book ${id}`,
+    author: author?.trim() || 'Unknown Author',
+    language: 'ar',
+    description: '',
+    sourceUrl: `https://www.hindawi.org/books/${id}/`,
+    pdfUrl: `https://downloads.hindawi.org/books/${id}.pdf`,
+    epubUrl: `https://www.hindawi.org/books/${id}.epub`,
+    rights: RightsCategory.OPEN_ACCESS,
+    rightsNote: 'Hindawi Foundation publishes this book for free download (PDF/EPUB) under its publisher terms; per-book rights vary (public domain, CC, or author-approved free editions). In-site import keeps a personal reading copy of the official free PDF.',
+    availability: 'provider-download',
+    canImport: true,
+    downloadLinks: [`https://downloads.hindawi.org/books/${id}.pdf`],
+    metadata: { resourceType: 'book' }
+  });
+}
+
+function parseHindawiSearchHtml(html: string, limit: number): ExternalLibraryRecord[] {
+  const seen = new Set<string>();
+  const records: ExternalLibraryRecord[] = [];
+  const linkPattern = /<a\b[^>]*href=["'](?:https?:\/\/www\.hindawi\.org)?\/books\/(\d{6,10})\/?["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(linkPattern)) {
+    const id = match[1];
+    if (seen.has(id)) continue;
+    const innerText = decodeXml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    const titleAttr = attr(match[0], 'title');
+    const title = innerText.length >= 2 ? innerText : (titleAttr || '').trim();
+    if (!title || /^(?:تحميل|قراءة|download|read)$/i.test(title)) continue;
+    seen.add(id);
+    records.push(hindawiRecord(id, title.slice(0, 300)));
+    if (records.length >= cap(limit)) break;
+  }
+  return records;
+}
+
+export class HindawiConnector implements LibraryConnector {
+  readonly source = 'hindawi' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const url = `${SOURCE_CONFIG[this.source].api}?q=${encodeURIComponent(query.trim())}`;
+      const html = await requestText(this.source, url, 15_000);
+      return ok(parseHindawiSearchHtml(html, limit));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const id = validHindawiId(locator.record?.externalId || locator.identifier || locator.id);
+    if (!id) return failed(new Error('Hindawi requires a numeric book ID from an official Hindawi book URL.'));
+    const pageUrl = `https://www.hindawi.org/books/${id}/`;
+    try {
+      const html = await requestText(this.source, pageUrl, 15_000);
+      const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1]
+        || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1];
+      const docTitle = xmlText(html, 'title');
+      const metaAuthor = html.match(/<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)["']/i)?.[1];
+      const byline = decodeXml(html.replace(/<[^>]+>/g, ' ')).match(/تأليف\s*[:：]?\s*([^\n\r<]{2,80})/)?.[1]?.trim();
+      const title = decodeXml((ogTitle || docTitle || '').trim()).replace(/\s*\|\s*مؤسسة هنداوي.*$/u, '').trim();
+      return ok(hindawiRecord(id, title || locator.record?.title || `Hindawi book ${id}`, metaAuthor ? decodeXml(metaAuthor.trim()) : byline));
+    } catch {
+      // The book page may be unreachable while the official download host is
+      // up; verify the deterministic official PDF exists before importing.
+      try {
+        const head = await fetch(`https://downloads.hindawi.org/books/${id}.pdf`, {
+          method: 'HEAD',
+          headers: { 'User-Agent': userAgent() },
+          signal: AbortSignal.timeout(10_000)
+        });
+        if (head.ok) return ok(hindawiRecord(id, locator.record?.title || `Hindawi book ${id}`, locator.record?.author));
+      } catch { /* fall through to failure */ }
+      return failed(new Error('Could not verify the Hindawi book page or its official PDF.'));
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the Hindawi book.');
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'verify-publisher-terms', canImport: result.data.canImport });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Hindawi full text is the official free PDF/EPUB; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Hindawi book.');
+    return ok(result.data.downloadLinks || []);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Hindawi Foundation (مؤسسة هنداوي) is a non-profit publisher offering its Arabic books as free official PDF/EPUB downloads; there is no public API, so search reads the official site search page and book pages only.',
+      'PDF links use the official downloads.hindawi.org pattern. Per-book rights vary (public domain, CC, or author-approved free editions); in-site import keeps a personal reading copy.'
+    ]);
+  }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
   return {
     openlibrary: new OpenLibraryConnector(),
@@ -2294,7 +2836,11 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     pmc: new PmcConnector(),
     pubmed: new PubmedConnector(),
     shamela: new ShamelaConnector(),
-    loc: new LocConnector()
+    loc: new LocConnector(),
+    doaj: new DoajConnector(),
+    semanticscholar: new SemanticScholarConnector(),
+    core: new CoreConnector(),
+    hindawi: new HindawiConnector()
   };
 }
 
@@ -2397,7 +2943,7 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
