@@ -2252,7 +2252,15 @@ export function registerNoorIslamicLibraryRoutes(
       pageCount,
       cleanPages,
       description: incomingDescription,
+      publisher: incomingPublisher,
+      year: incomingYear,
+      duplicatePolicy: rawDuplicatePolicy,
     } = req.body || {};
+
+    const duplicatePolicy: 'detect' | 'keep_both' | 'use_existing' | 'legacy' =
+      rawDuplicatePolicy === 'detect' || rawDuplicatePolicy === 'keep_both' || rawDuplicatePolicy === 'use_existing'
+        ? rawDuplicatePolicy
+        : 'legacy';
 
     const hasIncomingChapters = Array.isArray(incomingChapters) && incomingChapters.some((c: any) => c && typeof c.content === 'string' && c.content.trim().length > 0);
     if ((typeof fileBase64 !== 'string' || fileBase64.length < 4) && !hasIncomingChapters) {
@@ -2275,6 +2283,8 @@ export function registerNoorIslamicLibraryRoutes(
       const derivedTitle =
         String(title || '').trim() ||
         String(originalFilename || '导入文档').replace(/\.[a-z0-9]{1,12}$/i, '').trim();
+      const normalizedTitle = derivedTitle.toLowerCase().replace(/\s+/g, ' ');
+      const normalizedAuthor = String(author || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const cleanLang =
         language === 'zh' || language === 'en' || language === 'ar'
           ? language
@@ -2290,6 +2300,42 @@ export function registerNoorIslamicLibraryRoutes(
           : cleanLang === 'ar'
             ? 'islamic_studies'
             : 'literature';
+      const safePublisher = typeof incomingPublisher === 'string' && incomingPublisher.trim()
+        ? incomingPublisher.trim().slice(0, 120)
+        : undefined;
+      const safeYear = typeof incomingYear === 'string' && incomingYear.trim()
+        ? incomingYear.trim().slice(0, 24)
+        : new Date().getFullYear().toString();
+      const nowIso = new Date().toISOString();
+
+      const findDuplicateBook = (baseId: string): Book | undefined => {
+        const byId = store.books.find((b: Book) => b.id === baseId);
+        if (byId) return byId;
+        if (normalizedTitle.length >= 2) {
+          return store.books.find((b: Book) => {
+            const bt = String(b.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            const ba = String(b.author || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            return bt === normalizedTitle && (!normalizedAuthor || !ba || ba === normalizedAuthor);
+          });
+        }
+        return undefined;
+      };
+
+      const resolveNonDestructiveId = (baseId: string): { id: string; existing?: Book; shortCircuit?: boolean } => {
+        const existing = findDuplicateBook(baseId);
+        if (!existing) return { id: baseId };
+        if (duplicatePolicy === 'detect') {
+          return { id: existing.id, existing, shortCircuit: true };
+        }
+        if (duplicatePolicy === 'use_existing') {
+          return { id: existing.id, existing, shortCircuit: true };
+        }
+        if (duplicatePolicy === 'keep_both') {
+          return { id: `${baseId}_${Date.now().toString(36)}` };
+        }
+        // Legacy callers: preserve existing book if already present instead of silently clobbering
+        return { id: baseId, existing };
+      };
 
       // Save optional Page-1 cover thumbnail to disk so store.json stays lean
       let coverUrl = cleanLang === 'ar' ? '/assets/library/cover-arabian-nights.jpg' : '/assets/library/cover-little-prince.jpg';
@@ -2316,6 +2362,20 @@ export function registerNoorIslamicLibraryRoutes(
 
       // Universal pre-structured non-PDF / non-EPUB files (DOCX, ODT, HTML, FB2, RTF, CSV, Code, ZIP/APK, Binary, etc.)
       if (!isPdfBinary && !isEpub && hasIncomingChapters) {
+        const dup = resolveNonDestructiveId(`book_upload_doc_${hash}`);
+        if (dup.shortCircuit && dup.existing) {
+          const shelfItem = duplicatePolicy === 'use_existing'
+            ? store.addToBookShelf(userId, dup.existing.id, 'reading')
+            : store.getBookShelfItem(userId, dup.existing.id);
+          return res.json({
+            success: true,
+            duplicateDetected: duplicatePolicy === 'detect',
+            book: dup.existing,
+            existingBook: dup.existing,
+            shelfItem,
+            isTextBook: true,
+          });
+        }
         const cleanUniversalChapters = (incomingChapters as any[])
           .filter((c) => c && typeof c.content === 'string' && c.content.trim().length > 0)
           .slice(0, 300)
@@ -2327,12 +2387,14 @@ export function registerNoorIslamicLibraryRoutes(
           .filter((c) => c.content.length > 0);
 
         const newBook: Book = {
-          id: `book_upload_doc_${hash}`,
+          id: dup.id,
           title: sanitizeImportedChapterTitle(derivedTitle, derivedTitle).slice(0, 180),
           author: String(author || '本地导入').trim().slice(0, 120),
           category: resolvedCategory,
           language: cleanLang,
-          year: new Date().getFullYear().toString(),
+          year: safeYear,
+          publisher: safePublisher,
+          importedAt: nowIso,
           source: 'Open Access',
           formatType: 'text',
           textAvailability: 'full_text',
@@ -2360,6 +2422,20 @@ export function registerNoorIslamicLibraryRoutes(
       }
 
       if (isTextOrMd) {
+        const dup = resolveNonDestructiveId(`book_upload_txt_${hash}`);
+        if (dup.shortCircuit && dup.existing) {
+          const shelfItem = duplicatePolicy === 'use_existing'
+            ? store.addToBookShelf(userId, dup.existing.id, 'reading')
+            : store.getBookShelfItem(userId, dup.existing.id);
+          return res.json({
+            success: true,
+            duplicateDetected: duplicatePolicy === 'detect',
+            book: dup.existing,
+            existingBook: dup.existing,
+            shelfItem,
+            isTextBook: true,
+          });
+        }
         const rawTextContent = buf.toString('utf8').trim();
         if (!rawTextContent) {
           return res.status(400).json({ success: false, error: '文件内容为空。' });
@@ -2414,12 +2490,14 @@ export function registerNoorIslamicLibraryRoutes(
         }
 
         const newBook: Book = {
-          id: `book_upload_txt_${hash}`,
+          id: dup.id,
           title: sanitizeImportedChapterTitle(derivedTitle, derivedTitle).slice(0, 180),
           author: String(author || '本地导入电子书').trim().slice(0, 120),
           category: resolvedCategory,
           language: cleanLang,
-          year: new Date().getFullYear().toString(),
+          year: safeYear,
+          publisher: safePublisher,
+          importedAt: nowIso,
           source: 'Open Access',
           formatType: 'text',
           textAvailability: 'full_text',
@@ -2447,14 +2525,26 @@ export function registerNoorIslamicLibraryRoutes(
         if (buf.byteLength < 64 || !isZipBinary) {
           return res.status(400).json({ success: false, error: '上传的文件不是有效的 EPUB（ZIP）格式。' });
         }
+        const dup = resolveNonDestructiveId(`book_epub_${hash}`);
+        if (dup.shortCircuit && dup.existing) {
+          const shelfItem = duplicatePolicy === 'use_existing'
+            ? store.addToBookShelf(userId, dup.existing.id, 'reading')
+            : store.getBookShelfItem(userId, dup.existing.id);
+          return res.json({
+            success: true,
+            duplicateDetected: duplicatePolicy === 'detect',
+            book: dup.existing,
+            existingBook: dup.existing,
+            shelfItem,
+            isEpubBook: true,
+            localEpubUrl: dup.existing.epubUrl || dup.existing.externalReadUrl,
+          });
+        }
         fs.mkdirSync(EPUB_VAULT_DIR, { recursive: true });
-        const storedFilename = `upload_${hash}.epub`;
+        const storedFilename = dup.id === `book_epub_${hash}` ? `upload_${hash}.epub` : `upload_${dup.id.replace(/[^a-z0-9_-]/gi, '')}.epub`;
         fs.writeFileSync(path.join(EPUB_VAULT_DIR, storedFilename), buf);
         const localUrl = `/api/library/local-epubs/${storedFilename}`;
 
-        // Persist client-extracted EPUB text chapters when supplied so the
-        // segments endpoint can serve this book in the unified paper reader
-        // on every reopen (previously EPUB uploads always stored chapters: []).
         const epubChapters = Array.isArray(incomingChapters)
           ? incomingChapters
               .filter((c: any) => c && typeof c.content === 'string' && c.content.trim().length > 0)
@@ -2473,21 +2563,26 @@ export function registerNoorIslamicLibraryRoutes(
         const hasEpubText = epubChapters.length > 0 && epubChars >= 120;
 
         const newBook: Book = {
-          id: `book_epub_${hash}`,
+          id: dup.id,
           title: derivedTitle.slice(0, 180),
           author: String(author || '本地导入电子书').trim().slice(0, 120),
           category: resolvedCategory,
           language: cleanLang,
-          year: new Date().getFullYear().toString(),
+          year: safeYear,
+          publisher: safePublisher,
+          importedAt: nowIso,
           source: 'Open Access',
           externalReadUrl: localUrl,
           epubUrl: localUrl,
           formatType: hasEpubText ? 'text' : 'epub',
           textAvailability: hasEpubText ? 'full_text' : 'metadata_only',
           coverImage: coverUrl,
-          description: hasEpubText
-            ? `已导入本地 EPUB 并提取正文（共 ${epubChapters.length} 章），可在纸面阅读器中打开并保存阅读进度。`
-            : `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
+          description:
+            typeof incomingDescription === 'string' && incomingDescription.trim()
+              ? incomingDescription.trim().slice(0, 260)
+              : hasEpubText
+                ? `已导入本地 EPUB 并提取正文（共 ${epubChapters.length} 章），可在纸面阅读器中打开并保存阅读进度。`
+                : `已导入本地 EPUB 电子书，可在阅读器中打开并保存阅读进度。`,
           readProgress: 0,
           chapters: hasEpubText ? epubChapters : [],
         };
@@ -2512,7 +2607,23 @@ export function registerNoorIslamicLibraryRoutes(
         return res.status(400).json({ success: false, error: '上传的文件内容无法识别为可存储格式。' });
       }
 
-      const storedFilename = `upload_${hash}.pdf`;
+      const dup = resolveNonDestructiveId(`book_pdf_${hash}`);
+      if (dup.shortCircuit && dup.existing) {
+        const shelfItem = duplicatePolicy === 'use_existing'
+          ? store.addToBookShelf(userId, dup.existing.id, 'reading')
+          : store.getBookShelfItem(userId, dup.existing.id);
+        return res.json({
+          success: true,
+          duplicateDetected: duplicatePolicy === 'detect',
+          book: dup.existing,
+          existingBook: dup.existing,
+          shelfItem,
+          isTextBook: dup.existing.formatType === 'text',
+          localPdfUrl: dup.existing.externalReadUrl,
+        });
+      }
+
+      const storedFilename = dup.id === `book_pdf_${hash}` ? `upload_${hash}.pdf` : `upload_${dup.id.replace(/[^a-z0-9_-]/gi, '')}.pdf`;
       fs.writeFileSync(path.join(PDF_VAULT_DIR, storedFilename), buf);
       const localUrl = `/api/library/local-pdfs/${storedFilename}`;
 
@@ -2542,28 +2653,30 @@ export function registerNoorIslamicLibraryRoutes(
             ? cleanPagesNum >= Math.ceil(totalPagesNum * 0.7)
             : sanitizedChapters.length >= Math.min(3, Math.ceil(totalPagesNum / 15))));
 
-      // Store converted chapters even when coverage is partial (mixed
-      // text+scanned books): dropping them forced a full re-conversion on
-      // every open and usually landed back in the old PDF viewer. The
-      // hasFullEbookChapters flag still drives formatType/description wording.
       const convertedChars = sanitizedChapters.reduce((acc, c) => acc + c.content.length, 0);
       const finalChapters = hasFullEbookChapters || convertedChars >= 800 ? sanitizedChapters : [];
 
       const newBook: Book = {
-        id: `book_pdf_${hash}`,
+        id: dup.id,
         title: derivedTitle.slice(0, 180),
         author: String(author || '本地 PDF 导入').trim().slice(0, 120),
         category: resolvedCategory,
         language: cleanLang,
-        year: new Date().getFullYear().toString(),
+        year: safeYear,
+        publisher: safePublisher,
+        pageCount: totalPagesNum,
+        importedAt: nowIso,
         source: 'Open Access',
         externalReadUrl: localUrl,
-        formatType: hasFullEbookChapters ? 'text' : 'pdf',
-        textAvailability: 'full_text',
+        formatType: 'pdf',
+        textAvailability: finalChapters.length > 0 ? 'full_text' : 'metadata_only',
         coverImage: coverUrl,
-        description: hasFullEbookChapters
-          ? `已自动整本转为精排电子版（共 ${finalChapters.length} 章${totalPagesNum ? ` · 原书 ${totalPagesNum} 页` : ''}），支持全书分段阅读、点词查义、AI 翻译与进度自动云端保存。`
-          : `已完整导入本地 PDF 典籍${totalPagesNum ? `（全书共 ${totalPagesNum} 页）` : ''}，支持高清原版逐页直呈、AI 本页讲解、识字与翻译。`,
+        description:
+          typeof incomingDescription === 'string' && incomingDescription.trim()
+            ? incomingDescription.trim().slice(0, 260)
+            : hasFullEbookChapters
+              ? `已导入本地 PDF 典籍${totalPagesNum ? `（共 ${totalPagesNum} 页）` : ''}，保留原版 PDF 排版阅读，同时支持文字版切换与 ONE AI 阅读助手。`
+              : `已完整导入本地 PDF 典籍${totalPagesNum ? `（全书共 ${totalPagesNum} 页）` : ''}，保留原版 PDF 逐页呈现与页码书签。`,
         readProgress: 0,
         chapters: finalChapters,
       };

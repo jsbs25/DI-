@@ -459,6 +459,10 @@ export interface Book {
   totalChars?: number;
   /** Estimated reading time in minutes (preserved even when chapter bodies are stripped). */
   estimatedMinutes?: number;
+  /** Optional total page count for imported PDF / paginated books. */
+  pageCount?: number;
+  /** Optional ISO timestamp recording when this book was imported. */
+  importedAt?: string;
 }
 
 export type BookshelfStatus = 'reading' | 'finished' | 'want_to_read' | 'favorite';
@@ -501,6 +505,10 @@ export interface BookShelfItem {
   lastReadSegmentIndex?: number;
   /** EPUB CFI location used to resume an EPUB for this user. */
   lastReadEpubCfi?: string;
+  /** Whether the user marked this book as a favorite. */
+  isFavorite?: boolean;
+  /** Custom collection IDs / names assigned by this user. */
+  collections?: string[];
   savedAt: string;
   updatedAt: string;
 }
