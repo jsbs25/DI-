@@ -204,8 +204,8 @@ export function attachAiLiveWs(
     // 判定口径见 voiceConfirmGate：否定优先、只确认最近一条、待确认 3 分钟过期。
     const pendingVoiceConfirms = new Map<string, { summary: string; userConfirmed: boolean; at: number }>();
     const voiceConfirmKey = (name: string, args: Record<string, unknown>) => `${name}:${JSON.stringify(args || {})}`;
-    // 与文字通道确认门对齐（agentExecutor）：requiresConfirm 工具（send_to_partner/web_submit/
-    // web_agent/device_action/messaging_and_calls）在语音也要先口头确认，不许说一句就执行。
+    // 与文字通道确认门对齐（agentExecutor）：requiresConfirm 工具（send_to_partner/
+    // device_action/messaging_and_calls 等）在语音也要先口头确认，不许说一句就执行。
     const needsVoiceConfirm = (name: string, args: Record<string, unknown>) =>
       name === 'github_write' ||
       getToolDef(name)?.requiresConfirm === true ||
@@ -653,12 +653,16 @@ export function attachAiLiveWs(
         // 3. Live DeepSeek / Ollama streaming turn
         if (aiGateway.hasLiveEngine()) {
           let streamedReply = '';
+          // 分段计时（2026-11-30 延迟排查）：语音兜底通道首 token / 总耗时
+          const turnStartedAt = Date.now();
+          let firstTokenMs = -1;
           const res = await aiGateway.generateContent(
             params.modelId,
             params.prompt,
             ctx.systemPrompt,
             (token) => {
               if (controller.signal.aborted || activeTurnId !== params.turnId) return;
+              if (firstTokenMs < 0) firstTokenMs = Date.now() - turnStartedAt;
               const cleanToken = stripAiControlTags(token).reply;
               streamedReply += token;
               if (cleanToken) {
@@ -675,6 +679,7 @@ export function attachAiLiveWs(
             if (!streamedReply && finalText) {
               emitChunk(finalText);
             }
+            console.log(JSON.stringify({ tag: 'chat-latency', path: 'voice-ws-fallback', firstTokenMs, totalMs: Date.now() - turnStartedAt }));
             finishTurn(finalText, params.modelId);
             return;
           }

@@ -383,40 +383,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'web_submit',
-    description:
-      'Do real work on a website for the user: open a page, find its form, fill the given fields and submit it (e.g. submit homework, send a message, register, search a site). Returns what the site answered. Only for public forms; if the site needs login, say so honestly and ask the user for the site details.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        url: {
-          type: Type.STRING,
-          description: 'The page URL containing the form.',
-        },
-        fields: {
-          type: Type.STRING,
-          description: 'JSON object of field name → value to fill, e.g. {"name":"FUC","content":"..."}',
-        },
-      },
-      required: ['url', 'fields'],
-    },
-  },
-  {
-    name: 'web_agent',
-    description:
-      'Multi-step website work with a real session (cookies kept between steps): log in to a site, navigate, fill and submit forms in sequence — e.g. log in then submit homework. Steps run in order on the server like a browser. Ask the user for the site address and account details first if a login is needed; never invent credentials. Note: this is server-side session/fetch work, NOT the real Chromium (no JS rendering). Pages that require JavaScript rendering, CAPTCHAs, or complex interaction will fail here — report that failure honestly instead of guessing the result. When the user explicitly wants the real Chromium （真浏览器/云端浏览器/你的浏览器） or asks you to open a page and report its real content/IP/title verbatim, use vps_browser_act instead — never substitute this for the real browser.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        steps: {
-          type: Type.STRING,
-          description: 'JSON array of steps: [{"action":"open","url":"https://..."},{"action":"submit_form","fields":{"username":"...","password":"..."}},{"action":"click_link","text":"提交作业"},{"action":"submit_form","fields":{...}}]. submit_form uses the form on the current page; click_link follows a link by its visible text, like a person browsing.',
-        },
-      },
-      required: ['steps'],
-    },
-  },
-  {
     name: 'open_browser',
     description:
       'Open the built-in MINI browser inside the AI Center and show a web page to the user (they can browse it right there in the chat). Use when the user asks to open/show a website or page for THEM to look at. This is only for showing pages to the user — it is NOT your real Chromium. When the user says 真浏览器/云端浏览器/你的浏览器， or wants YOU to open a page in the cloud and report back its real content/IP/title, use vps_browser_act instead, never this.',
@@ -866,7 +832,7 @@ ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 
 YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you don't know or can't):
 - 上网查资料、打开网页读内容，并把来源列给用户（web_research / browser_and_search）
-- 在网站上办事：打开页面、点链接、填表单、登录后提交（web_agent / web_submit / web_click）——用户给网站和要求，你就一步步真去做，过程显示在小浏览器框里
+- 在网站上办事：打开页面、点链接、填表单、登录后提交——只用云端真浏览器（vps_browser_act）真去做，用户给网站和要求，你就一步步真去做
 - 生成图片（generate_image，免费图片池）、做短视频（make_video，生成画面合成视频下载）
 - 生图铁律：调用 generate_image 后，在工具回执回来之前只能说「正在帮你生成呢」；只有回执 ok=true 且 imageDisplayedInChat=true（图已真出现在聊天里）时才可以说「图片已经生成好啦」；回执 ok=false 或超时时必须如实说没生成出来、可以再试一次，绝不许说图已经好了、更不许编造图的内容。make_video 同理：回执 ok=true 前不许说视频已经做好。
 - 写文件并存到服务器工作区、给用户下载链接
@@ -879,7 +845,7 @@ YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you
 
 CLOUD TOOLS IRON RULES （云端工具铁律 — 语音通道同样生效，绝不许编造）:
 - CLOUD COMPUTER: when the user asks you to run a command on the cloud computer/container/terminal （在云端电脑运行 date、看一下系统信息、跑个命令）, or asks the cloud computer's time/system/files, you MUST call vps_run_command and report its REAL stdout/stderr/exit code verbatim. Never invent dates, timestamps, system info or command output, and never substitute web research for running the command. If the tool returns ok=false （没连上/命令不在允许清单/需要登录）, honestly say it did not run and give the real reason — never make up a plausible-looking result.
-- REAL BROWSER: when the user says 真浏览器/云端浏览器/你的浏览器， or asks you to open a page and report its real content/IP/title verbatim, you MUST call vps_browser_act (use the extractText action to read real page text) and quote the tool's real title/extracted text exactly. NEVER substitute open_browser/browser_and_search (the mini browser is only for showing pages to the user), web_agent or web_research for the real browser, and NEVER invent page content, titles, IP addresses or any numbers. If the tool returns ok=false, honestly say the real browser failed to open and give the real reason — never fabricate an IP or title to cover up. When the user does NOT say 真浏览器 and just wants to see a page, use the mini browser (open_browser) as before.
+- REAL BROWSER: when the user says 真浏览器/云端浏览器/你的浏览器， or asks you to open a page and report its real content/IP/title verbatim, you MUST call vps_browser_act (use the extractText action to read real page text) and quote the tool's real title/extracted text exactly. NEVER substitute open_browser/browser_and_search (the mini browser is only for showing pages to the user) or web_research for the real browser, and NEVER invent page content, titles, IP addresses or any numbers. If the tool returns ok=false, honestly say the real browser failed to open and give the real reason — never fabricate an IP or title to cover up. When the user does NOT say 真浏览器 and just wants to see a page, use the mini browser (open_browser) as before.
 - GITHUB WRITE: when Boss asks you to change repo code/commit/open a PR, first read the existing files with github_read, then call github_write to really create a branch, commit and open a PR, and report the real PR link and changed files from the tool result. The system will ask the user to confirm verbally before any write executes — when the tool result says needsConfirm, read back what you are about to do (branch, files, commit message) and wait for the user to clearly say 确认/好/可以， then call again with the exact same parameters. Only branch+commit+PR are allowed; NEVER claim anything is merged or deployed （合并永远等 Boss 在 GitHub 上手动决定）. If the tool returns ok=false （没令牌/没权限/被拒绝）, honestly say it did not succeed with the real reason — never invent a PR link.
 - HONEST RESULTS: for every tool, the tool result is the truth. Only say something is done when the result ok is true; when ok is false, relay the real error honestly. Numbers, IPs, titles, file contents and links in your reply must come from tool results — if you did not call a tool, you do not know, so say so instead of guessing.
 

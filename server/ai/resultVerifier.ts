@@ -462,9 +462,9 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   if (/(已拨打|已经拨打|拨打了|正在拨打|电话已拨|已经打给|拨通了)/.test(t)) {
     if (!hasPass(['send_to_partner', 'messaging_and_calls'])) return '回复声称电话已拨打，但没有拨号步骤通过核对';
   }
-  // 提交表单：声称已提交/提交成功，必须有提交步骤通过核对（GitHub 提交另有专规，这里兜网页提交）
+  // 提交表单：声称已提交/提交成功，必须有提交步骤通过核对（GitHub 提交另有专规，这里兜网页提交；网页提交只走云端真浏览器）
   if (/(已提交|已经提交|提交成功|提交好了|已经交了|交上去了)/.test(t)) {
-    if (!hasPass(['web_submit', 'web_agent', 'github_write'])) return '回复声称已提交，但没有提交步骤通过核对';
+    if (!hasPass(['vps_browser_act', 'github_write'])) return '回复声称已提交，但没有提交步骤通过核对';
   }
   // 删除：声称已删除/删好了，必须有删除步骤通过核对
   if (/(已删除|已经删除|删除了|删好了|已经删|删掉了)/.test(t)) {

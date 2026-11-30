@@ -8,7 +8,7 @@
  * - detectContainerBackend / workspaceBackend 诚实降级（无 Docker → process）
  * - 部署资产结构校验（Dockerfile 预装 Node/Python/Git/Chromium/Playwright；
  *   compose 只读根/资源封顶/网络隔离/持久卷；seccomp 是合法 JSON 且默认拒绝）
- * - Playwright 层诚实降级（开关关 / 未装包 → available:false，不假装）
+ * - 无头浏览器层诚实降级（只走 VPS 远程真浏览器；开关关 / 无 VPS → available:false，不假装）
  * - 安全边界：workspaceService 路径逃逸（../、绝对路径、符号链接）被拒；
  *   非 http/https URL 被真浏览器层拒绝（在启动浏览器前校验）
  * - commandRunner 容器后端开关下仍回退进程围栏且命令真执行（沙箱无 Docker）
@@ -34,7 +34,7 @@ import {
   writeFile,
 } from '../server/agentWorkspace/workspaceService.ts';
 import { closeWorkspaceDb, runCommand } from '../server/agentWorkspace/commandRunner.ts';
-import { detectPlaywright, runPlaywrightActions } from '../server/agentBrowser/playwright.ts';
+import { detectHeadless } from '../server/agentBrowser/headless.ts';
 
 let passed = 0;
 function check(cond: unknown, label: string): void {
@@ -185,18 +185,17 @@ async function main(): Promise<void> {
     check(!allowed.has('mount') && !allowed.has('init_module') && !allowed.has('bpf'),
       'seccomp 白名单不含 mount/内核模块/bpf 等危险调用');
 
-    console.log('— Playwright 真浏览器诚实降级 —');
+    console.log('— 无头浏览器层（只走 VPS 远程真浏览器）诚实降级 —');
+    // Boss 2026-11-30 定版：本机 Playwright/Chromium 假路径已删，只走 VPS 远程真浏览器。
     // 开关默认已开，关状态用显式 env=0 模拟
-    process.env.ONE_AGENT_BROWSER_PLAYWRIGHT = '0';
-    const capOff = await detectPlaywright();
+    process.env.ONE_AGENT_BROWSER_HEADLESS = '0';
+    const capOff = detectHeadless();
     check(capOff.available === false, '开关关 → available:false');
-    process.env.ONE_AGENT_BROWSER_PLAYWRIGHT = '1';
-    const capOn = await detectPlaywright();
-    check(capOn.available === false, '沙箱未装包/无浏览器二进制 → available:false（如实）');
+    process.env.ONE_AGENT_BROWSER_HEADLESS = '1';
+    const capOn = detectHeadless();
+    check(capOn.available === false, '沙箱无 VPS 远程真浏览器 → available:false（如实）');
     check(capOn.reason.length > 0, '不可用原因有中文说明');
-    const act = await runPlaywrightActions('00001', [{ type: 'goto', url: 'https://example.com' }]);
-    check(act.ok === false && Boolean(act.reason), '不可用时动作诚实失败（不谎报完成）');
-    process.env.ONE_AGENT_BROWSER_PLAYWRIGHT = '0';
+    process.env.ONE_AGENT_BROWSER_HEADLESS = '0';
 
     console.log('— 安全边界：路径逃逸被拒 —');
     ensureWorkspace('00001');

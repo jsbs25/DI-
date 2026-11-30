@@ -27,8 +27,6 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'recall_or_save_memory',
   'lookup_live_knowledge',
   'create_file',
-  'web_agent',
-  'web_submit',
   'web_research',
   'get_weather',
   // 文字侧（里程碑⑤ + GitHub 写入 + 工具中心补齐）

@@ -291,7 +291,13 @@ export class OneAiRouterEngine {
     }
 
     const isInteractiveCompanion = params.mode === 'voice-agent';
-    const activeCandidates = isInteractiveCompanion ? candidates.slice(0, 2) : candidates;
+    // 提速（Boss 2026-11-30）：agent 决策轮只试前 3 个候选，不再把全部免费端点
+    // 串行试一遍（一个决策轮可拖几十秒）；语音伙伴保持 2 个。
+    const activeCandidates = isInteractiveCompanion
+      ? candidates.slice(0, 2)
+      : params.mode === 'agent'
+      ? candidates.slice(0, 3)
+      : candidates;
     let failoverCount = 0;
     let lastError: NormalizedProviderError | null = null;
 
@@ -340,6 +346,8 @@ export class OneAiRouterEngine {
               : 26_000,
             firstByteTimeoutMs: isInteractiveCompanion
               ? Math.min(5000, Math.max(3500, policy.maxFirstByteTimeoutMs))
+              : params.mode === 'agent'
+              ? Math.min(5000, Math.max(4500, policy.maxFirstByteTimeoutMs))
               : params.stream && Boolean(params.onDelta)
               ? Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0))
               : Math.max(policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : policy.maxFirstByteTimeoutMs),

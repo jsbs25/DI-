@@ -72,8 +72,6 @@ export const TOOL_GROUPS: ToolGroup[] = [
       'browser_and_search',
       'control_browser',
       'control_youtube',
-      'web_agent',
-      'web_submit',
     ],
     pattern: /(云端电脑|容器|终端|真浏览器|云端浏览器|浏览器|运行.{0,8}命令|执行.{0,8}命令|打开.{0,12}(网页|网站|链接|页面)|date|uname|browser|terminal|command|https?:\/\/)/i,
   },

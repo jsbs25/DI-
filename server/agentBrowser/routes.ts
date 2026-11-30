@@ -11,7 +11,6 @@
  */
 
 import type { Express, Request, Response } from 'express';
-import { extractPageSnapshot } from './snapshot.ts';
 import { getAgentBrowserTaskStore, type AgentBrowserTaskStore } from './browserTasks.ts';
 import { detectHeadless, headlessScreenshot } from './headless.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
@@ -21,14 +20,7 @@ export interface AgentBrowserRouteDeps {
   isBoss?: (req: Request) => boolean;
   /** 测试可注入临时库；默认进程单例 */
   taskStore?: AgentBrowserTaskStore;
-  /** 测试可注入假抓取；默认真 fetch */
-  fetchImpl?: typeof fetch;
 }
-
-const FETCH_TIMEOUT_MS = 15_000;
-const MAX_HTML_BYTES = 2_000_000;
-const BROWSER_UA =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
 export function agentBrowserEnabled(): boolean {
   return isOneAiSwitchOn('ONE_AGENT_BROWSER');
@@ -66,30 +58,8 @@ function validHttpUrl(raw: unknown): string | undefined {
   }
 }
 
-async function fetchHtml(
-  url: string,
-  fetchImpl: typeof fetch,
-): Promise<{ html: string; status: number; finalUrl: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const resp = await fetchImpl(url, {
-      headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
-      redirect: 'follow',
-      signal: controller.signal,
-    });
-    const buf = await resp.arrayBuffer();
-    const sliced = buf.byteLength > MAX_HTML_BYTES ? buf.slice(0, MAX_HTML_BYTES) : buf;
-    const html = new TextDecoder('utf-8', { fatal: false }).decode(sliced);
-    return { html, status: resp.status, finalUrl: resp.url || url };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export function registerAgentBrowserRoutes(app: Express, deps: AgentBrowserRouteDeps): void {
   const store = deps.taskStore || getAgentBrowserTaskStore();
-  const fetchImpl = deps.fetchImpl || fetch;
 
   // 能力清单（供 AI 中心展示边界）
   app.get('/api/agent-browser/capabilities', (req, res) => {
@@ -99,55 +69,17 @@ export function registerAgentBrowserRoutes(app: Express, deps: AgentBrowserRoute
     res.json({
       ok: true,
       capabilities: [
-        { name: 'snapshot', zh: '页面快照：抓取公开页面并提炼标题/正文/链接/表单/按钮（带编号引用）', available: true },
         { name: 'tasks', zh: '浏览器任务记录：AI 干过的每一步都有回执可查', available: true },
-        { name: 'screenshot', zh: '无头浏览器截图', available: headless.available, reason: headless.available ? undefined : headless.reason },
-        { name: 'renderSnapshot', zh: '真渲染快照（执行页面 JS 后提取）', available: headless.available, reason: headless.available ? undefined : headless.reason },
+        { name: 'screenshot', zh: '云端真浏览器截图（VPS Chromium）', available: headless.available, reason: headless.available ? undefined : headless.reason },
+        { name: 'renderSnapshot', zh: '真渲染快照（云端真浏览器执行页面 JS 后提取）', available: headless.available, reason: headless.available ? undefined : headless.reason },
       ],
       boundaries: [
-        '快照抓取不带登录 Cookie，登录后才能看的页面只能看到登录页或提示',
+        'AI 干活只走 VPS 云端真浏览器；抓取冒充浏览的旧快照接口已删（Boss 2026-11-30 定版）',
         '验证码/人机验证/风控拦截过不了，会如实提示，不绕过',
-        '快照不执行页面 JS，动态加载的内容可能看不到（无头层可用时可真渲染）',
         '密码字段只报存在、不读值；提交/下载等动作仍走现有确认门',
-        '站内小浏览器仍是 iframe+代理，不是真 Chrome 内核',
+        '站内小浏览器仍是 iframe+代理，不是真 Chrome 内核（只给用户看，不干活）',
       ],
     });
-  });
-
-  // 页面快照
-  app.post('/api/agent-browser/snapshot', async (req, res) => {
-    if (!requireEnabled(res)) return;
-    const uid = requireUser(deps, req, res);
-    if (!uid) return;
-    const url = validHttpUrl((req.body as Record<string, unknown> | undefined)?.url);
-    if (!url) {
-      res.status(400).json({ ok: false, error: '请提供有效的 http/https 网址' });
-      return;
-    }
-    const started = Date.now();
-    const task = store.createTask({ userId: uid, action: 'snapshot', url });
-    try {
-      const { html, status, finalUrl } = await fetchHtml(url, fetchImpl);
-      const snapshot = extractPageSnapshot(html, finalUrl, { status });
-      const blocked = snapshot.meta.blockedHint;
-      store.appendStep(task.id, {
-        action: 'fetch',
-        ok: true,
-        detail: `状态 ${status}${blocked ? `；${blocked}` : ''}`,
-        durationMs: Date.now() - started,
-      });
-      store.finishTask(task.id, {
-        ok: !blocked,
-        detail: blocked || `已提取快照：${snapshot.title || finalUrl}`,
-        durationMs: Date.now() - started,
-      });
-      res.json({ ok: true, taskId: task.id, snapshot });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '抓取失败';
-      const friendly = /abort/i.test(message) ? '抓取超时（15 秒），对方站点响应太慢' : `抓取失败：${message}`;
-      store.finishTask(task.id, { ok: false, detail: friendly, durationMs: Date.now() - started });
-      res.status(502).json({ ok: false, taskId: task.id, error: friendly });
-    }
   });
 
   // 任务记录列表（普通用户只看自己的，Boss 看全部）

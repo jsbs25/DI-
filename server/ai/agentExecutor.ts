@@ -27,6 +27,7 @@ import { getTierPolicy } from '../oneAi/quotaAndSecurity.ts';
 import { getToolDef, type ToolDef } from './toolRegistry.ts';
 import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
 import { isFixedMember } from '../partnerPresence.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import {
   buildStepSummary,
   decideNextStep,
@@ -212,8 +213,6 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   recall_or_save_memory: '查/存记忆',
   check_partner_activity: '看对方动态',
   send_to_partner: '给对方传话',
-  web_submit: '提交网页表单',
-  web_agent: '操作网站办事',
   search_movies: '搜影视',
   navigate_to_space: '切换页面',
   control_music_player: '控制音乐',
@@ -694,7 +693,7 @@ async function runAgentTaskInner(
   };
 
   type ExecOutcome =
-    | { kind: 'executed'; ok: boolean }
+    | { kind: 'executed'; ok: boolean; result?: Record<string, unknown> }
     | { kind: 'reused'; ok: boolean }
     | { kind: 'confirm_required'; confirmToken: string; summary: string }
     | { kind: 'blocked'; ok: false }
@@ -1008,7 +1007,7 @@ async function runAgentTaskInner(
     persistSession('running', {
       lastError: ok ? null : recoveryOn && finalFailure ? `${finalFailure}:${call.name}` : `tool_failed:${call.name}`,
     });
-    return { kind: 'executed', ok };
+    return { kind: 'executed', ok, result: result as Record<string, unknown> };
   };
 
   // ---- 里程碑③：等确认任务的续跑处理（确认后才执行 / 拒绝不发送 / 仍待确认原样返回）----
@@ -1479,6 +1478,9 @@ async function runAgentTaskInner(
     }
 
     let stopLoop = false;
+    let lastExecutedTool = '';
+    let lastExecutedOk = false;
+    let lastExecutedResult: Record<string, unknown> | undefined;
     for (const call of decision.toolCalls) {
       const callKey = stableArgsKey(call.name, call.args);
 
@@ -1502,11 +1504,60 @@ async function runAgentTaskInner(
         stopLoop = true;
         break;
       }
+      if (outcome.kind === 'executed' || outcome.kind === 'reused') {
+        lastExecutedTool = call.name;
+        lastExecutedOk = outcome.ok;
+        lastExecutedResult = outcome.kind === 'executed' ? outcome.result : undefined;
+      }
 
       if (Date.now() - startedAt > deadlineMs) {
         stoppedReason = 'deadline';
         stopLoop = true;
         break;
+      }
+    }
+
+    // ---- 提速：单工具直达回答（fast-close，Boss 2026-11-30）----
+    // vps_run_command / vps_browser_act 这类「取回来原样报」的任务：全部步骤成功、
+    // 无计划、用户话是直接取数/报数类（无分析/创作类动词）时，不再走一轮模型
+    // 决策组织措辞（省 3–15 秒），直接用工具原始结果组装最终回答。
+    // 诚实边界：只转述工具返回的 summary/提取文本原文，不添加任何工具没给的内容。
+    if (
+      !stopLoop &&
+      isOneAiSwitchOn('ONE_AI_FAST_CLOSE') &&
+      !plan &&
+      steps.length > 0 &&
+      steps.every((s) => s.ok) &&
+      lastExecutedOk &&
+      (lastExecutedTool === 'vps_run_command' || lastExecutedTool === 'vps_browser_act') &&
+      lastExecutedResult &&
+      lastExecutedResult.ok === true
+    ) {
+      const p = String(input.prompt || '');
+      const reportLike = /(打开|访问|查|看一下|运行|执行|是多少|是什么|报|读|提取|获取|ip|时间|标题|内容|截图|date|uname)/i.test(p);
+      const analysisLike = /(分析|总结|解释|为什么|比较|对比|翻译|写一篇|写个|整理|生成|画|制作|改|帮我看(看|下)?(这|那)|评价|建议|推荐)/.test(p);
+      if (reportLike && !analysisLike) {
+        const summary = typeof lastExecutedResult.summary === 'string' ? lastExecutedResult.summary.trim() : '';
+        const extracted: string[] = [];
+        if (lastExecutedTool === 'vps_browser_act' && Array.isArray(lastExecutedResult.results)) {
+          for (const r of lastExecutedResult.results as Array<Record<string, unknown>>) {
+            if (r && r.type === 'extractText' && r.ok && typeof r.text === 'string' && r.text.trim()) {
+              extracted.push(r.text.trim().slice(0, 4000));
+            }
+          }
+        }
+        const title = typeof lastExecutedResult.title === 'string' ? lastExecutedResult.title.trim() : '';
+        const finalUrl = typeof lastExecutedResult.finalUrl === 'string' ? lastExecutedResult.finalUrl.trim() : '';
+        const parts: string[] = [];
+        if (summary) parts.push(summary);
+        if (title && !summary.includes(title)) parts.push(`页面标题：${title}`);
+        if (finalUrl && !summary.includes(finalUrl)) parts.push(`地址：${finalUrl}`);
+        for (const t of extracted) parts.push(t);
+        if (parts.length > 0) {
+          finalText = parts.join('\n');
+          stoppedReason = 'completed';
+          break;
+        }
       }
     }
 
