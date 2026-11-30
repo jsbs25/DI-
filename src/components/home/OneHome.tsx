@@ -26,6 +26,24 @@ import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
 // 改为二维干净界面五区：问候/欢迎 → 五大功能卡 → 最近活动 → 学习总结 → 底部导航。
 // 入口全部复用现有页签切换（onSelectTab）与既有事件，只换皮不换芯。
 
+// 主页经文轮换库：短经文（阿拉伯语原文 + 中文译文 + 英文译文），每 5 分钟随机换一句
+const HOME_VERSES: { ar: string; zh: string; en: string }[] = [
+  { ar: 'إِنَّ مَعَ الْعُسْرِ يُسْرًا', zh: '困难与容易，确实相伴。', en: 'Indeed, with hardship comes ease.' },
+  { ar: 'أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ', zh: '真的，一切心境因记念真主而安静。', en: 'Verily, in the remembrance of Allah do hearts find rest.' },
+  { ar: 'وَقُل رَّبِّ زِدْنِي عِلْمًا', zh: '你说：我的主啊，求你增加我的知识。', en: 'My Lord, increase me in knowledge.' },
+  { ar: 'إِنَّ اللَّهَ مَعَ الصَّابِرِينَ', zh: '真主确是与坚忍者同在的。', en: 'Indeed, Allah is with the patient.' },
+  { ar: 'فَاذْكُرُونِي أَذْكُرْكُمْ', zh: '故你们当记念我，我就记念你们。', en: 'So remember Me; I will remember you.' },
+  { ar: 'وَهُوَ مَعَكُمْ أَيْنَ مَا كُنتُمْ', zh: '无论你们在哪里，他是与你们同在的。', en: 'And He is with you wherever you are.' },
+  { ar: 'رَّبِّ اشْرَحْ لِي صَدْرِي', zh: '我的主啊！求你使我的心情舒畅。', en: 'My Lord, expand for me my chest.' },
+  { ar: 'حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ', zh: '真主使我们满足，他是优美的监护者。', en: 'Sufficient for us is Allah, and He is the best Disposer of affairs.' },
+  { ar: 'وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا', zh: '谁敬畏真主，他将为谁开辟一条出路。', en: 'And whoever fears Allah — He will make for him a way out.' },
+  { ar: 'فَإِنِّي قَرِيبٌ', zh: '我确是临近的。', en: 'Indeed I am near.' },
+  { ar: 'لَا يُكَلِّفُ اللَّهُ نَفْسًا إِلَّا وُسْعَهَا', zh: '真主只依各人的能力而加以责成。', en: 'Allah does not charge a soul except with that within its capacity.' },
+  { ar: 'وَقَالَ رَبُّكُمُ ادْعُونِي أَسْتَجِبْ لَكُمْ', zh: '你们的主说：你们要祈祷我，我就应答你们。', en: 'Your Lord says: Call upon Me; I will respond to you.' },
+  { ar: 'إِنَّ رَحْمَتَ اللَّهِ قَرِيبٌ مِّنَ الْمُحْسِنِينَ', zh: '真主的恩惠确是临近行善者的。', en: 'Indeed, the mercy of Allah is near to the doers of good.' },
+  { ar: 'هُوَ الَّذِي أَنزَلَ السَّكِينَةَ فِي قُلُوبِ الْمُؤْمِنِينَ', zh: '他曾将宁静降在信士们的心中。', en: 'It is He who sent down tranquility into the hearts of the believers.' },
+];
+
 type Props = {
   lang: Language;
   currentUser: User | null;
@@ -228,15 +246,53 @@ export const OneHome: React.FC<Props> = ({
   const accent = pinkTheme ? 'var(--i2-pink-strong)' : 'var(--i2-brand)';
   const accentSoft = pinkTheme ? 'var(--i2-pink-soft)' : 'var(--i2-brand-soft)';
 
-  // 晨光庭院日期（大号轻字 + 等宽数字）
-  const now = new Date();
+  // 晨光庭院日期（大号轻字 + 等宽数字）；实时时钟每分钟更新（无秒针，保持安静）
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    // 对齐到下一分钟边界，之后每分钟更新一次
+    const msToNextMinute = 60_000 - (Date.now() % 60_000);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const timeout = setTimeout(() => {
+      tick();
+      interval = setInterval(tick, 60_000);
+    }, msToNextMinute);
+    return () => {
+      clearTimeout(timeout);
+      if (interval) clearInterval(interval);
+    };
+  }, []);
   const weekdayZh = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][now.getDay()];
   const weekdayEn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][now.getDay()];
+  const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const dateSmall = isZh
-    ? `${now.getMonth() + 1} 月 · ${weekdayZh}`
+    ? `${weekdayZh} · ${clock}`
     : lang === 'ar'
-      ? `${now.getMonth() + 1}`
-      : `${weekdayEn} · ${now.getMonth() + 1}/${now.getFullYear()}`;
+      ? `${clock}`
+      : `${weekdayEn} · ${clock}`;
+
+  // 主页经文轮换：打开时随机一句，之后每 5 分钟随机换一句（不与上一句重复），淡入淡出
+  const [verseIdx, setVerseIdx] = useState(() => Math.floor(Math.random() * HOME_VERSES.length));
+  const [verseFading, setVerseFading] = useState(false);
+  useEffect(() => {
+    let fadeTimeout: ReturnType<typeof setTimeout> | undefined;
+    const interval = setInterval(() => {
+      setVerseFading(true);
+      fadeTimeout = setTimeout(() => {
+        setVerseIdx((prev) => {
+          let next = prev;
+          while (next === prev) next = Math.floor(Math.random() * HOME_VERSES.length);
+          return next;
+        });
+        setVerseFading(false);
+      }, 400);
+    }, 5 * 60_000);
+    return () => {
+      clearInterval(interval);
+      if (fadeTimeout) clearTimeout(fadeTimeout);
+    };
+  }, []);
+  const verse = HOME_VERSES[verseIdx];
   const roomClasses = ['qh-room-lib', 'qh-room-lang', 'qh-room-mus', 'qh-room-com'];
 
   return (
@@ -267,12 +323,14 @@ export const OneHome: React.FC<Props> = ({
             <small style={{ fontSize: '1rem', letterSpacing: '0.08em', marginLeft: '0.5rem', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-tertiary)' }}>{dateSmall}</small>
           </div>
           {weatherLine && <div className="qh-weather">{weatherLine}</div>}
-          <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
-            إِنَّ مَعَ الْعُسْرِ يُسْرًا
-          </p>
-          <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-            {isZh ? '困难与容易，确实相伴。' : lang === 'ar' ? '' : 'Indeed, with hardship comes ease.'}
-          </p>
+          <div style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+            <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
+              {verse.ar}
+            </p>
+            <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
+              {isZh ? verse.zh : lang === 'ar' ? '' : verse.en}
+            </p>
+          </div>
         </section>
 
         {/* ── 主人卡：活体伙伴站在问候语旁，问候区即聊天入口（Boss 定版） ── */}
