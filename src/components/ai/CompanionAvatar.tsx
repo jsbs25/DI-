@@ -47,7 +47,7 @@ interface CompanionAvatarProps {
 // ONE AI 活体形态头像（Boss 2026-11-30 定版全换，旧卡通形态不再保留）：
 // 白笔书法笔触凝成的活体、环心朱砂点为核，Canvas 实时逐帧绘制，
 // 状态由真实事件驱动（呼吸/聆听电平/思考旋转/说话振幅/查资料展环/开心点头）。
-// 伙伴的名字/声音/人设不变——edition 仍决定名字与主题色，形态全站统一。
+// Boss 2026-12-01：旧伙伴名已删，界面只称 ONE AI；edition 仍在内部决定谷歌声音与主题色。
 // 头像框保持安静稳定（单层圆圈清透玻璃），动的是框里的活体笔触本身。
 export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   edition,
@@ -107,7 +107,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
             }
           : {}),
       }}
-      aria-label={edition.name}
+      aria-label="ONE AI"
       role="img"
     >
       {sleeping && !avatarPaused() && (
