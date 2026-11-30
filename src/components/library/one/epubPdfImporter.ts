@@ -3,7 +3,6 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mj
 import { extractEpubArrayBufferToChapters } from '../../../utils/epubTextExtractor.ts';
 import {
   computeFileHash,
-  convertPdfDocumentToEbook,
   renderPdfPageToJpegDataUrl,
 } from '../../../utils/pdfEbookExtractor.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../../utils/bookTextCleaner.ts';
@@ -49,6 +48,26 @@ export function arrayBufferToBase64(buf: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   return btoa(binary);
+}
+
+/**
+ * Native browser C++ Base64 encoder via FileReader — avoids blocking the main
+ * thread or allocating giant temporary strings on 10–48 MB PDFs.
+ */
+export function arrayBufferToBase64Async(buf: ArrayBuffer): Promise<string> {
+  if (typeof FileReader === 'undefined' || typeof Blob === 'undefined') {
+    return Promise.resolve(arrayBufferToBase64(buf));
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const comma = res.indexOf(',');
+      resolve(comma >= 0 ? res.slice(comma + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Base64 encode failed'));
+    reader.readAsDataURL(new Blob([buf], { type: 'application/octet-stream' }));
+  });
 }
 
 function detectScriptLang(text: string): 'zh' | 'en' | 'ar' {
@@ -242,79 +261,61 @@ export async function parseImportFile(
     };
   }
 
-  // 2. PDF — Respect original PDF layout honestly; never fake scanned PDFs as reflowable EPUB
+  // 2. PDF — Fast metadata + compact cover + 2-page text probe (~150-350ms).
+  // Authentic PdfReader2 opens the PDF directly from local RAM/IndexedDB, so we
+  // never block import with a slow 220-page whole-book conversion.
   if (lower.endsWith('.pdf') || file.type.includes('pdf')) {
-    onProgress?.(20, 'Inspecting PDF document…');
-    const loadingTask = getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) });
+    onProgress?.(22, 'Inspecting PDF document…');
+    const loadingTask = getDocument({
+      data: new Uint8Array(arrayBuffer.slice(0)),
+      cMapUrl: '/pdfjs-assets/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
+      disableFontFace: true,
+    });
     const pdfDoc = await loadingTask.promise;
     try {
       const pageCount = pdfDoc.numPages || 1;
       let pdfTitle = baseTitle;
       let pdfAuthor = '';
       let pdfDescription = '';
-      try {
-        const meta = await pdfDoc.getMetadata();
-        const info = (meta?.info || {}) as Record<string, unknown>;
-        if (typeof info.Title === 'string' && info.Title.trim().length > 1) pdfTitle = info.Title.trim();
-        if (typeof info.Author === 'string' && info.Author.trim().length > 1) pdfAuthor = info.Author.trim();
-        if (typeof info.Subject === 'string' && info.Subject.trim().length > 1) pdfDescription = info.Subject.trim();
-      } catch {}
 
-      onProgress?.(40, 'Rendering cover preview…');
-      let coverImageBase64: string | undefined;
-      try {
-        coverImageBase64 = await renderPdfPageToJpegDataUrl(pdfDoc, 1, 0.9, { quality: 0.78 });
-      } catch {}
+      onProgress?.(48, 'Extracting cover & metadata…');
+      const sampleCount = Math.min(pageCount, 2);
+      const [metaResult, coverResult, sampleTexts] = await Promise.all([
+        pdfDoc.getMetadata().catch(() => null),
+        renderPdfPageToJpegDataUrl(pdfDoc, 1, 0.72, { maxEdge: 420, quality: 0.72 }).catch(() => undefined),
+        Promise.all(
+          Array.from({ length: sampleCount }, (_, idx) => idx + 1).map(async (p) => {
+            try {
+              const page = await pdfDoc.getPage(p);
+              const tc = await page.getTextContent();
+              const str = tc.items
+                .map((it: any) => (typeof it?.str === 'string' ? it.str : ''))
+                .join(' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+              page.cleanup();
+              return str;
+            } catch {
+              return '';
+            }
+          })
+        ),
+      ]);
 
-      // Sample up to first 6 pages to detect whether PDF has real embedded text vs scanned images
-      onProgress?.(60, 'Checking text layer…');
-      let sampleText = '';
-      let pagesWithText = 0;
-      const sampleCount = Math.min(pageCount, 6);
-      for (let p = 1; p <= sampleCount; p += 1) {
-        try {
-          const page = await pdfDoc.getPage(p);
-          const tc = await page.getTextContent();
-          const str = tc.items
-            .map((it: any) => (typeof it?.str === 'string' ? it.str : ''))
-            .join(' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-          if (str.length >= 60) {
-            pagesWithText += 1;
-            sampleText += ` ${str}`;
-          }
-          page.cleanup();
-        } catch {}
-      }
+      const info = (metaResult?.info || {}) as Record<string, unknown>;
+      if (typeof info.Title === 'string' && info.Title.trim().length > 1) pdfTitle = info.Title.trim();
+      if (typeof info.Author === 'string' && info.Author.trim().length > 1) pdfAuthor = info.Author.trim();
+      if (typeof info.Subject === 'string' && info.Subject.trim().length > 1) pdfDescription = info.Subject.trim();
 
-      const isScannedPdf = pagesWithText === 0 || (sampleCount >= 3 && pagesWithText < Math.ceil(sampleCount * 0.4));
-      let chapters: Chapter[] = [];
-      let cleanPages = 0;
-
-      // Only extract optional text chapters when genuine digital text is present AND book is reasonably sized
-      if (!isScannedPdf && pageCount <= 220) {
-        onProgress?.(74, 'Extracting searchable text…');
-        try {
-          const converted = await convertPdfDocumentToEbook(pdfDoc, pdfTitle, {
-            maxAutoOcrPages: 0,
-            fileHash,
-            onProgress: (prog) => {
-              const frac = prog.totalPages > 0 ? prog.currentPage / prog.totalPages : 0;
-              onProgress?.(74 + Math.round(frac * 20), `Indexing page ${prog.currentPage}/${prog.totalPages}…`);
-            },
-          });
-          if (converted.cleanPages >= Math.ceil(pageCount * 0.5) && converted.chapters.length > 0) {
-            chapters = converted.chapters;
-            cleanPages = converted.cleanPages;
-          }
-        } catch {
-          chapters = [];
-        }
-      }
+      const coverImageBase64 = coverResult;
+      const pagesWithText = sampleTexts.filter((s) => s.length >= 40).length;
+      const sampleText = sampleTexts.join(' ');
+      const isScannedPdf = pagesWithText === 0;
 
       const language = detectScriptLang(`${pdfTitle} ${sampleText.slice(0, 800)}`);
-      onProgress?.(96, 'Ready');
+      onProgress?.(92, 'Ready');
 
       return {
         file,
@@ -327,10 +328,10 @@ export async function parseImportFile(
         description: pdfDescription || undefined,
         coverImageBase64,
         pageCount,
-        cleanPages,
+        cleanPages: isScannedPdf ? 0 : pageCount,
         isScannedPdf,
         isRtl: language === 'ar',
-        chapters,
+        chapters: [],
       };
     } finally {
       try {

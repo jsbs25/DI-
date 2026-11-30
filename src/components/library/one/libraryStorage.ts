@@ -16,9 +16,13 @@ function canUseIndexedDb(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
+let sharedDbPromise: Promise<IDBDatabase> | null = null;
+
 function openLibraryDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (sharedDbPromise) return sharedDbPromise;
+  sharedDbPromise = new Promise((resolve, reject) => {
     if (!canUseIndexedDb()) {
+      sharedDbPromise = null;
       reject(new Error('IndexedDB unavailable'));
       return;
     }
@@ -35,9 +39,52 @@ function openLibraryDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_LOCAL_BINARIES, { keyPath: 'bookId' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        sharedDbPromise = null;
+      };
+      db.onclose = () => {
+        sharedDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      sharedDbPromise = null;
+      reject(req.error || new Error('Failed to open IndexedDB'));
+    };
   });
+  return sharedDbPromise;
+}
+
+// Fast in-memory LRU cache for recently imported/opened PDF & EPUB binaries (0ms reopen)
+const MEMORY_BINARY_MAX_ITEMS = 4;
+const MEMORY_BINARY_MAX_BYTES = 80 * 1024 * 1024;
+const memoryBinaries = new Map<string, { data: ArrayBuffer; mimeType: string }>();
+
+function putMemoryBookBinary(bookId: string, data: ArrayBuffer, mimeType: string): void {
+  if (!bookId || !data || data.byteLength === 0 || data.byteLength > MEMORY_BINARY_MAX_BYTES) return;
+  if (memoryBinaries.has(bookId)) memoryBinaries.delete(bookId);
+  memoryBinaries.set(bookId, { data, mimeType });
+  let totalBytes = 0;
+  for (const entry of memoryBinaries.values()) totalBytes += entry.data.byteLength;
+  while (memoryBinaries.size > MEMORY_BINARY_MAX_ITEMS || totalBytes > MEMORY_BINARY_MAX_BYTES) {
+    const oldestKey = memoryBinaries.keys().next().value;
+    if (!oldestKey || oldestKey === bookId) break;
+    const removed = memoryBinaries.get(oldestKey);
+    memoryBinaries.delete(oldestKey);
+    totalBytes -= removed?.data.byteLength || 0;
+  }
+}
+
+export function getMemoryBookBinary(bookId: string): { data: ArrayBuffer; mimeType: string } | null {
+  const hit = memoryBinaries.get(bookId);
+  if (!hit) return null;
+  // Refresh LRU order
+  memoryBinaries.delete(bookId);
+  memoryBinaries.set(bookId, hit);
+  return hit;
 }
 
 export async function saveOfflineBookCache(record: OfflineBookCacheRecord): Promise<boolean> {
@@ -50,7 +97,6 @@ export async function saveOfflineBookCache(record: OfflineBookCacheRecord): Prom
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
     return true;
   } catch {
     return false;
@@ -67,7 +113,6 @@ export async function loadOfflineBookCache(bookId: string): Promise<OfflineBookC
       req.onsuccess = () => resolve((req.result as OfflineBookCacheRecord) || null);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return result;
   } catch {
     return null;
@@ -84,7 +129,6 @@ export async function removeOfflineBookCache(bookId: string): Promise<boolean> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
     return true;
   } catch {
     return false;
@@ -101,7 +145,6 @@ export async function listOfflineCachedBookIds(): Promise<string[]> {
       req.onsuccess = () => resolve((req.result || []).map((k) => String(k)));
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return keys;
   } catch {
     return [];
@@ -118,7 +161,6 @@ export async function saveLocalImportedBook(book: Book): Promise<boolean> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
     return true;
   } catch {
     return false;
@@ -135,7 +177,6 @@ export async function loadLocalImportedBooks(): Promise<Book[]> {
       req.onsuccess = () => resolve(Array.isArray(req.result) ? (req.result as Book[]) : []);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return items;
   } catch {
     return [];
@@ -143,7 +184,9 @@ export async function loadLocalImportedBooks(): Promise<Book[]> {
 }
 
 export async function saveLocalBookBinary(bookId: string, data: ArrayBuffer, mimeType: string): Promise<boolean> {
-  if (!canUseIndexedDb() || !bookId) return false;
+  if (!bookId) return false;
+  putMemoryBookBinary(bookId, data, mimeType);
+  if (!canUseIndexedDb()) return false;
   try {
     const db = await openLibraryDb();
     await new Promise<void>((resolve, reject) => {
@@ -152,7 +195,6 @@ export async function saveLocalBookBinary(bookId: string, data: ArrayBuffer, mim
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
     return true;
   } catch {
     return false;
@@ -160,7 +202,10 @@ export async function saveLocalBookBinary(bookId: string, data: ArrayBuffer, mim
 }
 
 export async function loadLocalBookBinary(bookId: string): Promise<{ data: ArrayBuffer; mimeType: string } | null> {
-  if (!canUseIndexedDb() || !bookId) return null;
+  if (!bookId) return null;
+  const memHit = getMemoryBookBinary(bookId);
+  if (memHit) return memHit;
+  if (!canUseIndexedDb()) return null;
   try {
     const db = await openLibraryDb();
     const rec = await new Promise<{ data: ArrayBuffer; mimeType: string } | null>((resolve, reject) => {
@@ -169,7 +214,7 @@ export async function loadLocalBookBinary(bookId: string): Promise<{ data: Array
       req.onsuccess = () => resolve(req.result ? { data: req.result.data, mimeType: req.result.mimeType } : null);
       req.onerror = () => reject(req.error);
     });
-    db.close();
+    if (rec?.data) putMemoryBookBinary(bookId, rec.data, rec.mimeType);
     return rec;
   } catch {
     return null;

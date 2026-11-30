@@ -60,17 +60,64 @@ export interface PdfReader2Props {
   bookmarkedPages?: number[];
 }
 
+interface CachedPageBitmap {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+  dpr: number;
+}
+
 interface PdfPageCanvasProps {
   pdfDoc: PDFDocumentProxy;
   pageNumber: number;
   scale: number;
   theme: PdfThemeMode;
   shouldRender: boolean;
+  bitmapCache: Map<string, CachedPageBitmap>;
+  pageTextCache: Map<number, string>;
+  onPageRendered?: (pageNumber: number) => void;
   onTextSelected: (text: string, pageNumber: number) => void;
 }
 
+function getTargetDpr(): number {
+  if (typeof window === 'undefined') return 1;
+  const raw = window.devicePixelRatio || 1;
+  const isCompact = window.innerWidth < 768;
+  return Math.min(isCompact ? 1.5 : 2, raw);
+}
+
+function putBitmapCache(
+  cache: Map<string, CachedPageBitmap>,
+  key: string,
+  entry: CachedPageBitmap,
+  maxEntries = 8
+): void {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (!oldestKey) break;
+    const evicted = cache.get(oldestKey);
+    cache.delete(oldestKey);
+    if (evicted) {
+      evicted.canvas.width = 0;
+      evicted.canvas.height = 0;
+    }
+  }
+}
+
 const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
-  ({ pdfDoc, pageNumber, scale, theme, shouldRender, onTextSelected }) => {
+  ({
+    pdfDoc,
+    pageNumber,
+    scale,
+    theme,
+    shouldRender,
+    bitmapCache,
+    pageTextCache,
+    onPageRendered,
+    onTextSelected,
+  }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [dimensions, setDimensions] = useState<{ w: number; h: number }>({ w: 612 * scale, h: 792 * scale });
     const [textSpans, setTextSpans] = useState<PdfTextSpan[]>([]);
@@ -86,44 +133,23 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       let cancelled = false;
       let renderTask: any = null;
       let pageRef: any = null;
+      let idleTimer: number | null = null;
 
-      (async () => {
-        try {
-          const page = await pdfDoc.getPage(pageNumber);
-          pageRef = page;
-          if (cancelled) {
-            page.cleanup();
-            return;
-          }
-          const viewport = page.getViewport({ scale });
-          setDimensions({ w: viewport.width, h: viewport.height });
+      const dpr = getTargetDpr();
+      const cacheKey = `${pageNumber}@${scale.toFixed(2)}@${dpr.toFixed(2)}`;
 
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-          // Cap DPR <= 2 to protect mobile memory & GPU bandwidth (Mozilla PDF.js research)
-          const dpr = Math.min(2, window.devicePixelRatio || 1);
-          canvas.width = Math.floor(viewport.width * dpr);
-          canvas.height = Math.floor(viewport.height * dpr);
-          canvas.style.width = `${viewport.width}px`;
-          canvas.style.height = `${viewport.height}px`;
-
-          const ctx = canvas.getContext('2d', { alpha: false });
-          if (!ctx) return;
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-          renderTask = page.render({ canvasContext: ctx, canvas, viewport });
-          await renderTask.promise;
+      const scheduleTextLayer = (page: any, viewport: any) => {
+        idleTimer = window.setTimeout(async () => {
           if (cancelled) return;
-          setRendered(true);
-
-          // Lazy selectable text overlay so users can highlight/copy/ask AI on genuine text PDFs
           try {
             const tc = await page.getTextContent();
             if (cancelled) return;
             const spans: PdfTextSpan[] = [];
+            const plainParts: string[] = [];
             for (const raw of tc.items as any[]) {
               const str = typeof raw?.str === 'string' ? raw.str : '';
               if (!str.trim() || !Array.isArray(raw.transform)) continue;
+              plainParts.push(str);
               const tx = raw.transform;
               const [vx, vy] = viewport.convertToViewportPoint(tx[4], tx[5]);
               const fontSizePx = Math.max(8, Math.hypot(tx[2], tx[3]) * scale);
@@ -134,10 +160,89 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
                 fontSizePx,
               });
             }
-            setTextSpans(spans);
+            if (!pageTextCache.has(pageNumber)) {
+              pageTextCache.set(pageNumber, plainParts.join(' ').replace(/\s+/g, ' ').trim());
+            }
+            if (!cancelled) setTextSpans(spans);
           } catch {
-            setTextSpans([]);
+            if (!cancelled) setTextSpans([]);
           }
+        }, 45);
+      };
+
+      (async () => {
+        try {
+          const cached = bitmapCache.get(cacheKey);
+          const canvas = canvasRef.current;
+          if (cached && canvas) {
+            setDimensions({ w: cached.w, h: cached.h });
+            canvas.width = cached.canvas.width;
+            canvas.height = cached.canvas.height;
+            canvas.style.width = `${cached.w}px`;
+            canvas.style.height = `${cached.h}px`;
+            const ctx = canvas.getContext('2d', { alpha: false });
+            if (ctx) {
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.drawImage(cached.canvas, 0, 0);
+            }
+            setRendered(true);
+            onPageRendered?.(pageNumber);
+
+            // Lazily hydrate selectable text overlay without blocking instant canvas blit
+            const page = await pdfDoc.getPage(pageNumber);
+            pageRef = page;
+            if (!cancelled) {
+              const viewport = page.getViewport({ scale });
+              scheduleTextLayer(page, viewport);
+            }
+            return;
+          }
+
+          setRendered(false);
+          const page = await pdfDoc.getPage(pageNumber);
+          pageRef = page;
+          if (cancelled) return;
+
+          const viewport = page.getViewport({ scale });
+          setDimensions({ w: viewport.width, h: viewport.height });
+
+          const activeCanvas = canvasRef.current;
+          if (!activeCanvas) return;
+          activeCanvas.width = Math.floor(viewport.width * dpr);
+          activeCanvas.height = Math.floor(viewport.height * dpr);
+          activeCanvas.style.width = `${viewport.width}px`;
+          activeCanvas.style.height = `${viewport.height}px`;
+
+          const ctx = activeCanvas.getContext('2d', { alpha: false });
+          if (!ctx) return;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, activeCanvas.width, activeCanvas.height);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          renderTask = page.render({ canvasContext: ctx, canvas: activeCanvas, viewport });
+          await renderTask.promise;
+          if (cancelled) return;
+
+          // Snapshot rendered canvas into fast LRU cache for instant revisit
+          try {
+            const offscreen = document.createElement('canvas');
+            offscreen.width = activeCanvas.width;
+            offscreen.height = activeCanvas.height;
+            const octx = offscreen.getContext('2d', { alpha: false });
+            if (octx) {
+              octx.drawImage(activeCanvas, 0, 0);
+              putBitmapCache(bitmapCache, cacheKey, {
+                canvas: offscreen,
+                w: viewport.width,
+                h: viewport.height,
+                dpr,
+              });
+            }
+          } catch {}
+
+          setRendered(true);
+          onPageRendered?.(pageNumber);
+          scheduleTextLayer(page, viewport);
         } catch {
           // Render cancelled on rapid page turn or zoom
         }
@@ -145,6 +250,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
 
       return () => {
         cancelled = true;
+        if (idleTimer !== null) window.clearTimeout(idleTimer);
         try {
           renderTask?.cancel?.();
         } catch {}
@@ -152,7 +258,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
           pageRef?.cleanup?.();
         } catch {}
       };
-    }, [pdfDoc, pageNumber, scale, shouldRender]);
+    }, [bitmapCache, onPageRendered, pageNumber, pageTextCache, pdfDoc, scale, shouldRender]);
 
     const handleMouseUp = () => {
       const sel = window.getSelection?.()?.toString()?.trim();
@@ -243,7 +349,20 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const pageTextCacheRef = useRef<Map<number, string>>(new Map());
+  const bitmapCacheRef = useRef<Map<string, CachedPageBitmap>>(new Map());
   const touchStartXRef = useRef<number | null>(null);
+  const initialPageRef = useRef<number>(Math.max(1, initialPage));
+  const localeRef = useRef<LibraryLocale>(locale);
+  const onProgressChangeRef = useRef(onProgressChange);
+  const lastReportedRef = useRef<{ page: number; total: number } | null>(null);
+
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
+
+  useEffect(() => {
+    onProgressChangeRef.current = onProgressChange;
+  }, [onProgressChange]);
 
   // Auto-fit initial zoom to viewport width
   useEffect(() => {
@@ -255,26 +374,56 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     computeFitScale();
   }, []);
 
-  // Load PDF document (supports both server URL and local IndexedDB offline binary)
+  // Load PDF document — prefer instant local RAM/IndexedDB binary FIRST, fall back to range-streamed URL
   useEffect(() => {
     let cancelled = false;
     let activeDoc: PDFDocumentProxy | null = null;
+    let bgTimer: number | null = null;
     setLoading(true);
     setError(null);
+    setOutline([]);
+    setIsScannedNotice(false);
     pageTextCacheRef.current.clear();
+    for (const entry of bitmapCacheRef.current.values()) {
+      entry.canvas.width = 0;
+      entry.canvas.height = 0;
+    }
+    bitmapCacheRef.current.clear();
+    lastReportedRef.current = null;
 
     (async () => {
       try {
         let task: ReturnType<typeof getDocument>;
         const localBin = await loadLocalBookBinary(book.id);
-        if (localBin?.data && (!pdfUrl || !navigator.onLine)) {
-          task = getDocument({ data: new Uint8Array(localBin.data.slice(0)) });
+        const commonOpts = {
+          cMapUrl: '/pdfjs-assets/cmaps/',
+          cMapPacked: true,
+          standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
+        };
+        if (localBin?.data) {
+          // 0ms RAM / ~15ms IndexedDB open — never re-download an already-local PDF!
+          task = getDocument({
+            data: new Uint8Array(localBin.data.slice(0)),
+            ...commonOpts,
+          });
         } else if (pdfUrl) {
-          task = getDocument({ url: pdfUrl, withCredentials: true });
-        } else if (localBin?.data) {
-          task = getDocument({ data: new Uint8Array(localBin.data.slice(0)) });
+          task = getDocument({
+            url: pdfUrl,
+            withCredentials: true,
+            rangeChunkSize: 262144,
+            disableAutoFetch: true,
+            disableStream: false,
+            ...commonOpts,
+          });
         } else {
-          throw new Error(locale === 'en' ? 'PDF file source is unavailable.' : locale === 'ar' ? 'مصدر ملف PDF غير متاح.' : 'PDF 文件源不可用。');
+          const curLocale = localeRef.current;
+          throw new Error(
+            curLocale === 'en'
+              ? 'PDF file source is unavailable.'
+              : curLocale === 'ar'
+                ? 'مصدر ملف PDF غير متاح.'
+                : 'PDF 文件源不可用。'
+          );
         }
 
         const doc = await task.promise;
@@ -283,69 +432,164 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           await (doc as any).destroy?.();
           return;
         }
+        const start = Math.min(Math.max(1, initialPageRef.current), doc.numPages);
         setPdfDoc(doc);
         setNumPages(doc.numPages);
-        const start = Math.min(Math.max(1, initialPage), doc.numPages);
         setCurrentPage(start);
         setPageInput(String(start));
+        // Unblock Page 1 rendering IMMEDIATELY — never block on outline or text probes
+        setLoading(false);
 
-        // Honest scanned-PDF detection on first 3 pages
-        let textChars = 0;
-        const probeCount = Math.min(3, doc.numPages);
-        for (let p = 1; p <= probeCount; p += 1) {
+        // Defer scanned-PDF probe and outline extraction into non-blocking background
+        bgTimer = window.setTimeout(async () => {
+          if (cancelled) return;
           try {
-            const pg = await doc.getPage(p);
-            const tc = await pg.getTextContent();
-            const txt = tc.items.map((it: any) => (typeof it?.str === 'string' ? it.str : '')).join(' ').trim();
-            pageTextCacheRef.current.set(p, txt);
-            textChars += txt.length;
-            pg.cleanup();
-          } catch {}
-        }
-        if (!cancelled) setIsScannedNotice(textChars < 40);
-
-        // Extract PDF outline TOC
-        try {
-          const rawOutline = await doc.getOutline();
-          if (Array.isArray(rawOutline) && rawOutline.length > 0 && !cancelled) {
-            const flat: PdfOutlineNode[] = [];
-            for (const item of rawOutline.slice(0, 60)) {
-              try {
-                let dest = item.dest;
-                if (typeof dest === 'string') dest = await doc.getDestination(dest);
-                if (Array.isArray(dest) && dest[0]) {
-                  const idx = await doc.getPageIndex(dest[0]);
-                  flat.push({ title: String(item.title || `Page ${idx + 1}`), pageNumber: idx + 1 });
+            let textChars = 0;
+            const probeCount = Math.min(2, doc.numPages);
+            for (let p = 1; p <= probeCount; p += 1) {
+              if (cancelled) return;
+              let txt = pageTextCacheRef.current.get(p);
+              if (txt === undefined) {
+                try {
+                  const pg = await doc.getPage(p);
+                  const tc = await pg.getTextContent();
+                  txt = tc.items.map((it: any) => (typeof it?.str === 'string' ? it.str : '')).join(' ').trim();
+                  pageTextCacheRef.current.set(p, txt);
+                  pg.cleanup();
+                } catch {
+                  txt = '';
                 }
-              } catch {}
+              }
+              textChars += txt.length;
             }
-            if (!cancelled) setOutline(flat);
-          }
-        } catch {}
+            if (!cancelled) setIsScannedNotice(textChars < 40);
+          } catch {}
+
+          if (cancelled) return;
+          try {
+            const rawOutline = await doc.getOutline();
+            if (Array.isArray(rawOutline) && rawOutline.length > 0 && !cancelled) {
+              const flat: PdfOutlineNode[] = [];
+              for (const item of rawOutline.slice(0, 60)) {
+                if (cancelled) return;
+                try {
+                  let dest = item.dest;
+                  if (typeof dest === 'string') dest = await doc.getDestination(dest);
+                  if (Array.isArray(dest) && dest[0]) {
+                    const idx = await doc.getPageIndex(dest[0]);
+                    flat.push({ title: String(item.title || `Page ${idx + 1}`), pageNumber: idx + 1 });
+                  }
+                } catch {}
+              }
+              if (!cancelled) setOutline(flat);
+            }
+          } catch {}
+        }, 180);
       } catch (err: any) {
         if (!cancelled) {
-          setError(err?.message || (locale === 'en' ? 'Unable to open PDF.' : locale === 'ar' ? 'تعذر فتح ملف PDF.' : '无法打开 PDF 文档。'));
+          const curLocale = localeRef.current;
+          setError(
+            err?.message ||
+              (curLocale === 'en'
+                ? 'Unable to open PDF.'
+                : curLocale === 'ar'
+                  ? 'تعذر فتح ملف PDF.'
+                  : '无法打开 PDF 文档。')
+          );
+          setLoading(false);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
 
     return () => {
       cancelled = true;
+      if (bgTimer !== null) window.clearTimeout(bgTimer);
+      for (const entry of bitmapCacheRef.current.values()) {
+        entry.canvas.width = 0;
+        entry.canvas.height = 0;
+      }
+      bitmapCacheRef.current.clear();
       try {
         void (activeDoc as any)?.destroy?.();
       } catch {}
     };
-  }, [book.id, initialPage, locale, pdfUrl]);
+  }, [book.id, pdfUrl]);
 
-  // Persist progress whenever currentPage changes
+  // Debounced, deduplicated progress reporting (uses ref to prevent re-render loops)
   useEffect(() => {
-    if (numPages > 0) {
-      setPageInput(String(currentPage));
-      onProgressChange?.(currentPage, numPages);
-    }
-  }, [currentPage, numPages, onProgressChange]);
+    if (numPages <= 0) return;
+    setPageInput(String(currentPage));
+    const prev = lastReportedRef.current;
+    if (prev && prev.page === currentPage && prev.total === numPages) return;
+    const timer = window.setTimeout(() => {
+      lastReportedRef.current = { page: currentPage, total: numPages };
+      onProgressChangeRef.current?.(currentPage, numPages);
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [currentPage, numPages]);
+
+  // Background pre-render next & previous page into offscreen bitmap cache for instant page turns
+  const activePdfDocRef = useRef<PDFDocumentProxy | null>(null);
+  useEffect(() => {
+    activePdfDocRef.current = pdfDoc;
+    return () => {
+      if (activePdfDocRef.current === pdfDoc) activePdfDocRef.current = null;
+    };
+  }, [pdfDoc]);
+
+  const prefetchAdjacentPages = useCallback(
+    (renderedPage: number) => {
+      if (!pdfDoc || numPages <= 1) return;
+      const targetDoc = pdfDoc;
+      const dpr = getTargetDpr();
+      const targets = [renderedPage + 1, renderedPage - 1].filter((p) => p >= 1 && p <= numPages);
+      for (const pNum of targets) {
+        const key = `${pNum}@${zoom.toFixed(2)}@${dpr.toFixed(2)}`;
+        if (bitmapCacheRef.current.has(key)) continue;
+        window.setTimeout(async () => {
+          if (activePdfDocRef.current !== targetDoc) return;
+          if (bitmapCacheRef.current.has(key)) return;
+          let pg: any = null;
+          try {
+            pg = await targetDoc.getPage(pNum);
+            if (activePdfDocRef.current !== targetDoc) return;
+            const vp = pg.getViewport({ scale: zoom });
+            const offscreen = document.createElement('canvas');
+            offscreen.width = Math.floor(vp.width * dpr);
+            offscreen.height = Math.floor(vp.height * dpr);
+            const octx = offscreen.getContext('2d', { alpha: false });
+            if (!octx) return;
+            octx.fillStyle = '#FFFFFF';
+            octx.fillRect(0, 0, offscreen.width, offscreen.height);
+            octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            await pg.render({ canvasContext: octx, canvas: offscreen, viewport: vp }).promise;
+            if (activePdfDocRef.current !== targetDoc) {
+              offscreen.width = 0;
+              offscreen.height = 0;
+              return;
+            }
+            putBitmapCache(bitmapCacheRef.current, key, {
+              canvas: offscreen,
+              w: vp.width,
+              h: vp.height,
+              dpr,
+            });
+          } catch {
+            // Prefetch is best-effort
+          } finally {
+            try {
+              pg?.cleanup?.();
+            } catch {}
+          }
+        }, pNum === renderedPage + 1 ? 60 : 180);
+      }
+    },
+    [numPages, pdfDoc, zoom]
+  );
+
+  const handleTextSelected = useCallback((txt: string, p: number) => {
+    setSelectedSnippet({ text: txt, page: p });
+  }, []);
 
   const goToPage = useCallback(
     (p: number) => {
@@ -728,7 +972,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       scale={zoom}
                       theme={theme}
                       shouldRender={inWindow}
-                      onTextSelected={(txt, p) => setSelectedSnippet({ text: txt, page: p })}
+                      bitmapCache={bitmapCacheRef.current}
+                      pageTextCache={pageTextCacheRef.current}
+                      onPageRendered={prefetchAdjacentPages}
+                      onTextSelected={handleTextSelected}
                     />
                   </div>
                 );

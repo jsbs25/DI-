@@ -3,7 +3,7 @@ import { Upload, X, Check, AlertCircle, RotateCcw, BookOpen, Copy, FileText, Loa
 import type { Book } from '../../../types/index.ts';
 import type { CustomCollection, LibraryLocale } from './libraryTypes.ts';
 import {
-  arrayBufferToBase64,
+  arrayBufferToBase64Async,
   buildLocalFallbackBook,
   parseImportFile,
   type ParsedImportBook,
@@ -146,6 +146,9 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
       const copySuffix = policy === 'keep_both' ? Date.now().toString(36) : undefined;
 
       try {
+        const mimeType =
+          parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : 'application/epub+zip');
+        const fileBase64 = await arrayBufferToBase64Async(parsed.arrayBuffer);
         const res = await fetch('/api/library/upload-pdf', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -159,7 +162,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
             description: parsed.description,
             filename: parsed.file.name,
             mimeType: parsed.file.type,
-            fileBase64: arrayBufferToBase64(parsed.arrayBuffer),
+            fileBase64,
             coverImageBase64: parsed.coverImageBase64,
             pageCount: parsed.pageCount,
             cleanPages: parsed.cleanPages,
@@ -171,6 +174,8 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success) {
           if (data.duplicateDetected && data.existingBook && policy === 'detect') {
+            // Also warm local binary for existing book so "Open Existing" is instant
+            void saveLocalBookBinary(data.existingBook.id, parsed.arrayBuffer, mimeType);
             updateItem(key, {
               status: 'duplicate',
               progress: 100,
@@ -180,11 +185,11 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
             return;
           }
           const savedBook: Book = data.book;
-          // Also save offline binary + segments locally for instant offline access
-          await saveLocalBookBinary(savedBook.id, parsed.arrayBuffer, parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : 'application/epub+zip'));
+          // Immediately populate RAM cache and persist to IndexedDB in background (non-blocking)
+          void saveLocalBookBinary(savedBook.id, parsed.arrayBuffer, mimeType);
           if (parsed.chapters.length > 0) {
             const { segments, outline } = buildLocalSegments({ ...savedBook, chapters: parsed.chapters });
-            await saveOfflineBookCache(buildOfflineCachePayload(savedBook, outline, segments));
+            void saveOfflineBookCache(buildOfflineCachePayload(savedBook, outline, segments));
           }
           updateItem(key, { status: 'done', progress: 100, importedBook: savedBook, stage: t.done });
           onBookImported(savedBook, selectedCollection || undefined);

@@ -538,6 +538,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const activePage = chapterPages[safePageIndex];
 
   // Auto-save reading progress
+  const onSaveProgressRef = useRef(onSaveProgress);
+  useEffect(() => {
+    onSaveProgressRef.current = onSaveProgress;
+  }, [onSaveProgress]);
+
+  const lastSavedTextKeyRef = useRef<string>('');
   useEffect(() => {
     if (pdfMode === 'pdf' && isPdfBook(book)) return;
     if (!activePage || totalSegments <= 0) return;
@@ -545,15 +551,18 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     const pct = progressPercent(segIdx, totalSegments);
     const chId = currentChapterOutline?.id || `ch_${currentChapterIndex + 1}`;
     const chTitle = currentChapterOutline?.title || book.title;
+    const saveKey = `${book.id}:${chId}:${segIdx}:${safePageIndex}`;
+    if (lastSavedTextKeyRef.current === saveKey) return;
     const timer = window.setTimeout(() => {
-      onSaveProgress(pct, chId, chTitle, {
+      lastSavedTextKeyRef.current = saveKey;
+      onSaveProgressRef.current(pct, chId, chTitle, {
         segmentIndex: segIdx,
         pageNumber: safePageIndex + 1,
         totalPages: chapterPages.length,
       });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [activePage, book, chapterPages.length, currentChapterIndex, currentChapterOutline, onSaveProgress, pdfMode, safePageIndex, totalSegments]);
+  }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, safePageIndex, totalSegments]);
 
   const goToChapter = useCallback(
     async (chIdx: number, pageIdx = 0) => {

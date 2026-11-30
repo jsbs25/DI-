@@ -2802,7 +2802,8 @@ export function registerNoorIslamicLibraryRoutes(
     const requestedName =
       typeof req.query.filename === 'string' && req.query.filename.trim() ? req.query.filename : rawName;
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
     res.setHeader('Content-Disposition', buildContentDisposition(requestedName, wantsDownload, 'pdf'));
     return res.sendFile(filePath);
   });
