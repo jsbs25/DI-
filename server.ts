@@ -10183,6 +10183,16 @@ app.get('/api/library/books/:id', (req, res) => {
 // Grounded reading uses only server-stored, source-verified text. Client-supplied
 // book metadata is never used to construct the citation or the AI evidence.
 app.post('/api/library/books/:id/ai-reading', async (req, res) => {
+  // 图书馆 AI 接口安全补全（2026-11-30）：此前无登录门、无额度校验，访客可
+  // 白嫖 AI 并绕过日额度。补登录 + 日额度，与 noor 其余图书馆 AI 接口同口径。
+  const reqUser = getSessionUser(req);
+  if (!reqUser) {
+    return res.status(401).json({ success: false, error: '请先登录。' });
+  }
+  const quota = checkUserQuota(reqUser, req.ip || 'unknown');
+  if (!quota.allowed) {
+    return res.status(429).json({ success: false, error: quota.reason || '今日 AI 额度已达上限。' });
+  }
   const book = store.books.find(item => item.id === req.params.id);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
   const evidenceResult = resolveReadingEvidence(book, req.body.chapterId, req.body.selectedText, req.body.contextText);
@@ -10215,12 +10225,11 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   let errorMsg = '';
 
   if (oneAiRouter.hasAnyUsableEngine()) {
-    const reqUser = getSessionUser(req);
     const routed = await oneAiRouter.executeUnifiedTurn({
       requestId: `libread_${Date.now().toString(36)}`,
-      userId: reqUser?.id || null,
-      subjectKey: reqUser?.id ? `user:${reqUser.id}` : `ip:${req.ip || 'unknown'}`,
-      userTier: isOneAiAdmin(reqUser) ? 'admin' : reqUser ? 'free' : 'guest',
+      userId: reqUser.id,
+      subjectKey: `user:${reqUser.id}`,
+      userTier: isOneAiAdmin(reqUser) ? 'admin' : 'free',
       prompt,
       messages: [
         { role: 'system', content: systemInstruction },
