@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 import {
   ALL_FIXED_COMPANIONS,
@@ -42,6 +42,35 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // 弹层水平钳制：打开时按触发器位置算 left 并钳进视口（12px 边距），
+  // 避免靠边触发时 264px 弹层溢出屏幕（零依赖版 flip/shift，入口包不增长）
+  const [panelPos, setPanelPos] = useState<{ left: number; width: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPanelPos(null);
+      return;
+    }
+    const compute = () => {
+      const root = rootRef.current;
+      if (!root) return;
+      const rect = root.getBoundingClientRect();
+      const width = Math.min(264, window.innerWidth - 24);
+      let desired: number;
+      if (align === 'right') desired = rect.right - width;
+      else if (align === 'left') desired = rect.left;
+      else desired = rect.left + rect.width / 2 - width / 2;
+      const clamped = Math.max(12, Math.min(desired, window.innerWidth - width - 12));
+      setPanelPos({ left: clamped - rect.left, width });
+    };
+    compute();
+    window.addEventListener('resize', compute);
+    window.addEventListener('orientationchange', compute);
+    return () => {
+      window.removeEventListener('resize', compute);
+      window.removeEventListener('orientationchange', compute);
+    };
+  }, [open, align]);
 
   const current =
     ALL_FIXED_COMPANIONS.find((c) => c.id === selectedId) ?? FIXED_GIRL_COMPANIONS[0];
@@ -93,16 +122,16 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
           active
             ? isDark
               ? 'bg-sky-500/18 ring-1 ring-sky-400/50'
-              : 'bg-sky-50 ring-1 ring-sky-500/40'
+              : 'bg-[var(--i2-seal-soft)] ring-1 ring-[var(--i2-seal)]'
             : isDark
               ? 'hover:bg-white/[0.08]'
-              : 'hover:bg-slate-100/90'
+              : 'hover:bg-[var(--i2-fill-secondary)]'
         }`}
       >
         <span
           className={`relative h-12 w-12 overflow-hidden rounded-full bg-white transition-transform duration-150 group-hover:scale-[1.04] ${
             active
-              ? 'ring-2 ring-sky-500 shadow-[0_4px_12px_rgba(178,58,38,0.25)]'
+              ? 'ring-2 ring-[var(--i2-seal)] shadow-[0_4px_12px_rgba(184,56,31,0.25)]'
               : 'ring-1 ring-black/10'
           }`}
         >
@@ -117,7 +146,7 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
             }}
           />
           {active && (
-            <span className="absolute bottom-0 right-0 flex h-4 w-4 items-center justify-center rounded-full bg-sky-500 text-white shadow">
+            <span className="absolute bottom-0 right-0 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--i2-seal)] text-white shadow">
               <Check className="h-2.5 w-2.5" strokeWidth={3} />
             </span>
           )}
@@ -127,10 +156,10 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
             active
               ? isDark
                 ? 'text-sky-300'
-                : 'text-sky-700'
+                : 'text-[var(--i2-seal)]'
               : isDark
                 ? 'text-slate-200'
-                : 'text-slate-700'
+                : 'text-[var(--i2-text-secondary)]'
           }`}
         >
           {isZh ? ed.name : ed.nameEn}
@@ -151,12 +180,12 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
           aria-expanded={open}
           aria-haspopup="listbox"
           title={isZh ? '点击切换 AI 形象' : 'Tap to switch companion'}
-          className="relative z-20 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1 text-[15px] font-semibold tracking-tight text-[#111827] shadow-[0_6px_20px_rgba(15,23,42,0.10)] ring-1 ring-black/[0.05] transition-[background-color,scale] duration-150 ease-out hover:bg-slate-50 active:scale-[0.96] cursor-pointer whitespace-nowrap"
+          className="relative z-20 inline-flex items-center gap-1.5 rounded-full bg-[var(--i2-glass-bg-strong)] px-4 py-1 text-[15px] font-semibold tracking-tight text-[var(--i2-text)] shadow-[0_6px_20px_rgba(38,41,46,0.10)] ring-1 ring-black/[0.05] transition-[background-color,scale] duration-150 ease-out hover:bg-[var(--i2-surface-elevated)] active:scale-[0.96] cursor-pointer whitespace-nowrap"
         >
           {liveDotColor && (
             <span
               className={`h-2 w-2 rounded-full ${
-                liveDotColor === 'sky' ? 'bg-sky-500' : 'bg-emerald-500'
+                liveDotColor === 'sky' ? 'bg-[var(--i2-seal)]' : 'bg-[var(--i2-silver-2)]'
               }`}
             />
           )}
@@ -180,8 +209,8 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
           title={isZh ? '点击切换 AI 形象' : 'Tap to switch companion'}
           className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
             isDark
-              ? 'text-[#eef6ff] hover:bg-white/[0.08]'
-              : 'text-[#0b192c] hover:bg-black/[0.05]'
+              ? 'text-[#F4F6F9] hover:bg-white/[0.08]'
+              : 'text-[var(--i2-text)] hover:bg-black/[0.05]'
           }`}
         >
           <span>{label}</span>
@@ -197,7 +226,7 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
       {statusText && (
         <span
           className={`mt-1 text-[11px] font-medium tracking-wide whitespace-nowrap ${
-            isDark ? 'text-sky-200/80' : 'text-slate-500'
+            isDark ? 'text-sky-200/80' : 'text-[var(--i2-text-tertiary)]'
           }`}
         >
           {statusText}
@@ -209,24 +238,25 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
           role="listbox"
           aria-label={isZh ? '切换伴侣形象' : 'Switch companion'}
           onClick={(e) => e.stopPropagation()}
-          className={`absolute top-full mt-2.5 z-50 w-[264px] rounded-2xl p-3.5 backdrop-blur-xl i2-pop-in origin-top ${popoverAlignClass} ${
+          className={`absolute top-full mt-2.5 z-50 max-w-[calc(100vw-24px)] rounded-2xl p-3.5 backdrop-blur-xl i2-pop-in origin-top ${panelPos ? '' : popoverAlignClass} ${
             isDark
               ? 'bg-[#0f172a]/95 text-white border border-white/12 shadow-[0_18px_48px_rgba(0,0,0,0.55)]'
-              : 'bg-white/98 text-slate-900 border border-slate-200/90 shadow-[0_18px_48px_rgba(15,23,42,0.16)]'
+              : 'bg-white/98 text-[var(--i2-text)] border border-[var(--i2-border)] shadow-[0_18px_48px_rgba(38,41,46,0.16)]'
           }`}
+          style={panelPos ? { left: panelPos.left, width: panelPos.width } : { width: 264 }}
         >
           <div className="mb-2.5 flex items-center justify-between px-1">
-            <span className={`text-[12px] font-semibold ${isDark ? 'text-white/90' : 'text-slate-800'}`}>
+            <span className={`text-[12px] font-semibold ${isDark ? 'text-white/90' : 'text-[var(--i2-text)]'}`}>
               {isZh ? '切换形象' : 'Switch Companion'}
             </span>
-            <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-400'}`}>
+            <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-[var(--i2-text-tertiary)]'}`}>
               {isZh ? '2 女 · 3 男' : '2 F · 3 M'}
             </span>
           </div>
 
           <div className="space-y-2.5">
             <div>
-              <div className={`mb-1 px-1 text-[10px] font-medium ${isDark ? 'text-rose-200/70' : 'text-slate-400'}`}>
+              <div className={`mb-1 px-1 text-[10px] font-medium ${isDark ? 'text-rose-200/70' : 'text-[var(--i2-text-tertiary)]'}`}>
                 {isZh ? '女生' : 'Girls'}
               </div>
               <div className="grid grid-cols-3 gap-1.5">
@@ -234,10 +264,10 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
               </div>
             </div>
 
-            <div className={`h-px ${isDark ? 'bg-white/10' : 'bg-slate-100'}`} />
+            <div className={`h-px ${isDark ? 'bg-white/10' : 'bg-[var(--i2-separator)]'}`} />
 
             <div>
-              <div className={`mb-1 px-1 text-[10px] font-medium ${isDark ? 'text-sky-200/70' : 'text-slate-400'}`}>
+              <div className={`mb-1 px-1 text-[10px] font-medium ${isDark ? 'text-sky-200/70' : 'text-[var(--i2-text-tertiary)]'}`}>
                 {isZh ? '男生' : 'Boys'}
               </div>
               <div className="grid grid-cols-3 gap-1.5">

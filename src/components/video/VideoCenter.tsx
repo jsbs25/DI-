@@ -246,7 +246,7 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             <div className="i2-glass inline-flex items-center rounded-full p-1 text-xs">
               {(
                 [
-                  { id: 'auto', zh: '智能调度', en: 'Auto' },
+                  { id: 'auto', zh: '自动', en: 'Auto' },
                   { id: 'cn', zh: '中国大陆', en: 'Mainland CN' },
                   { id: 'overseas', zh: '海外网络', en: 'Overseas' },
                 ] as const
@@ -495,16 +495,16 @@ export const VideoCenter: React.FC<VideoCenterProps> = ({ videos: initialVideos,
             </div>
 
             {videoFallbackNotice && (
-              <div className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
-                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+              <div className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-[var(--i2-border-strong)] bg-[var(--i2-fill-secondary)] px-3 py-2 text-xs text-[var(--i2-text-secondary)] dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200">
+                <RefreshCw className="h-3.5 w-3.5 shrink-0 text-[var(--i2-warning)] dark:text-amber-200" />
                 <span>{videoFallbackNotice}</span>
               </div>
             )}
 
             <div className="relative mt-2 aspect-video bg-black">
               {videoError ? (
-                <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-rose-200">
-                  <AlertTriangle className="h-8 w-8 text-rose-400" />
+                <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-[var(--i2-gray-200)]">
+                  <AlertTriangle className="h-8 w-8 text-[var(--i2-gray-400)]" />
                   <p className="max-w-md">{videoError}</p>
                   {activeSource?.officialUrl && (
                     <a

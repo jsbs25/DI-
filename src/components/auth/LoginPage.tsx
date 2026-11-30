@@ -339,12 +339,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   useEffect(() => {
     const bgColor = isBossMode
-      ? isLight ? '#F7F8FA' : '#0C0B0F'
+      ? isLight ? '#F1F2F3' : '#0C0B0F'
       : isCoupleMode
         ? isWifeCoupleMode
           ? isLight ? '#fff1f5' : '#260a18'
           : isLight ? '#fdf4f6' : '#1b0d17'
-        : isLight ? '#F7F8FA' : '#0C0B0F';
+        : isLight ? '#F1F2F3' : '#0C0B0F';
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
     document.documentElement.style.backgroundColor = bgColor;
@@ -858,7 +858,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         data-testid="boss-login-view"
         data-theme={activeTheme}
         className={`relative min-h-screen min-h-[100lvh] w-full overflow-x-clip flex flex-col justify-between transition-colors duration-300 ${
-          isLight ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
+          isLight ? 'bg-[var(--i2-bg)] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
         } ${isTransitioning ? 'opacity-0 scale-[1.01]' : 'opacity-100'}`}
       >
         <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
@@ -2011,7 +2011,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       data-testid="standard-login-view"
       data-theme={activeTheme}
       className={`relative min-h-screen min-h-[100lvh] w-full overflow-x-clip flex items-center justify-center px-4 sm:px-6 pt-[calc(var(--one-safe-top)+4rem)] pb-[calc(var(--one-safe-bottom)+2rem)] transition-colors duration-300 ${
-        isLight ? 'bg-[#F7F8FA] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
+        isLight ? 'bg-[var(--i2-bg)] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
       } ${isTransitioning ? 'opacity-0 scale-[1.02]' : 'opacity-100'}`}
     >
       <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
@@ -2205,7 +2205,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                           onClick={() => { void navigator.clipboard?.writeText(applyCopyText).catch(() => undefined); setApplyTextCopied(true); window.setTimeout(() => setApplyTextCopied(false), 2000); }}
                           className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.96] cursor-pointer ${isLight ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-emerald-400/90 hover:bg-emerald-300 text-slate-950'}`}
                         >
-                          {applyTextCopied ? L('已复制', 'Copied') : L('一键复制这段话', 'Copy Message')}
+                          {applyTextCopied ? L('已复制', 'Copied') : L('复制这段话', 'Copy Message')}
                         </button>
                       </div>
                       <div className="mt-2">

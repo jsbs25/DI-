@@ -106,59 +106,59 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   // Semantic Day / Night Design Tokens
   const t = useMemo(
     () => ({
-      shell: isLight ? 'bg-[#F4F6F9] text-slate-900' : 'bg-[#07090E] text-slate-100',
-      rail: isLight ? 'bg-white text-slate-800' : 'bg-[#090C12] text-slate-200',
-      railBorder: isLight ? 'border-slate-200' : 'border-slate-800/90',
-      topbar: isLight ? 'border-slate-200 bg-white/95' : 'border-slate-800/90 bg-[#090C12]/95',
+      shell: isLight ? 'bg-[var(--i2-bg)] text-[var(--i2-text)]' : 'bg-[#07090E] text-slate-100',
+      rail: isLight ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)]' : 'bg-[#090C12] text-slate-200',
+      railBorder: isLight ? 'border-[var(--i2-card-border)]' : 'border-slate-800/90',
+      topbar: isLight ? 'border-[var(--i2-card-border)] bg-[var(--i2-glass-bg-strong)]' : 'border-slate-800/90 bg-[#090C12]/95',
       card: isLight
-        ? 'rounded-xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]'
+        ? 'rounded-xl border border-[var(--i2-card-border)] bg-[var(--i2-surface-elevated)] shadow-[var(--i2-shadow-xs)]'
         : 'rounded-xl border border-slate-800 bg-[#0D111A]',
       subCard: isLight
-        ? 'border-slate-200 bg-slate-50'
+        ? 'border-[var(--i2-card-border)] bg-[var(--i2-fill-secondary)]'
         : 'border-slate-800 bg-[#090C12]',
       thead: isLight
-        ? 'border-b border-slate-200 bg-slate-50 text-slate-600'
+        ? 'border-b border-[var(--i2-card-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]'
         : 'border-b border-slate-800 bg-[#090C12] text-slate-400',
-      tbody: isLight ? 'divide-y divide-slate-200/80' : 'divide-y divide-slate-800/70',
-      rowHover: isLight ? 'hover:bg-slate-50' : 'hover:bg-slate-800/30',
-      sectionDivider: isLight ? 'border-b border-slate-200 pb-4' : 'border-b border-slate-800/80 pb-4',
-      heading: isLight ? 'text-slate-900' : 'text-white',
-      subtext: isLight ? 'text-slate-700' : 'text-slate-300',
-      muted: isLight ? 'text-slate-500' : 'text-slate-400',
+      tbody: isLight ? 'divide-y divide-[var(--i2-separator)]' : 'divide-y divide-slate-800/70',
+      rowHover: isLight ? 'hover:bg-[var(--i2-fill-secondary)]' : 'hover:bg-slate-800/30',
+      sectionDivider: isLight ? 'border-b border-[var(--i2-separator)] pb-4' : 'border-b border-slate-800/80 pb-4',
+      heading: isLight ? "text-[var(--i2-text)]" : 'text-white',
+      subtext: isLight ? "text-[var(--i2-text-secondary)]" : 'text-slate-300',
+      muted: isLight ? "text-[var(--i2-text-tertiary)]" : 'text-slate-400',
       input: isLight
-        ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+        ? 'border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] placeholder:text-[var(--i2-text-quaternary)] focus:border-[var(--i2-seal)]'
         : 'border-slate-700 bg-[#07090E] text-white placeholder:text-slate-500 focus:border-amber-400',
       searchInput: isLight
-        ? 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+        ? 'border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] placeholder:text-[var(--i2-text-quaternary)] focus:border-[var(--i2-seal)]'
         : 'border-slate-800 bg-[#0D111A] text-white placeholder:text-slate-500 focus:border-amber-400',
       selectCompact: isLight
-        ? 'border-slate-300 bg-white text-slate-900'
+        ? 'border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)] text-[var(--i2-text)]'
         : 'border-slate-700 bg-[#07090E] text-slate-200',
       filterGroup: isLight
-        ? 'border-slate-200 bg-slate-100'
+        ? 'border-[var(--i2-card-border)] bg-[var(--i2-fill-secondary)]'
         : 'border-slate-800 bg-[#0D111A]',
       filterActive: isLight
-        ? 'bg-white text-slate-900 shadow-xs'
+        ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] shadow-xs'
         : 'bg-slate-800 text-white',
       filterIdle: isLight
-        ? 'text-slate-600 hover:text-slate-900'
+        ? 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
         : 'text-slate-400 hover:text-slate-200',
       primaryBtn: isLight
-        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+        ? 'bg-[var(--i2-seal)] hover:opacity-90 text-[var(--i2-on-seal)]'
         : 'bg-amber-400 hover:bg-amber-300 text-slate-950',
       headerBtn: isLight
-        ? 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900'
+        ? 'border-[var(--i2-card-border)] bg-white text-slate-700 hover:border-slate-300 hover:bg-[var(--i2-fill-secondary)] hover:text-slate-900'
         : 'border-slate-800 bg-[#0D111A] text-slate-200 hover:border-slate-600 hover:text-white',
       rowBtn: isLight
-        ? 'border-slate-300 bg-white text-slate-700 hover:border-amber-500 hover:text-amber-700'
+        ? 'border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-seal)] hover:text-[var(--i2-seal)]'
         : 'border-slate-700 text-slate-300 hover:border-amber-400/50 hover:text-amber-200',
       dangerRowBtn: isLight
-        ? 'border-slate-300 bg-white text-slate-700 hover:border-rose-400 hover:text-rose-700'
+        ? 'border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-danger)] hover:text-[var(--i2-danger)]'
         : 'border-slate-700 text-slate-300 hover:border-rose-400/50 hover:text-rose-200',
-      accentText: isLight ? 'text-amber-700' : 'text-amber-300',
-      emeraldText: isLight ? 'text-emerald-700' : 'text-emerald-400',
-      roseText: isLight ? 'text-rose-700' : 'text-rose-400',
-      amberText: isLight ? 'text-amber-600' : 'text-amber-400',
+      accentText: isLight ? 'text-[var(--i2-warning)]' : 'text-amber-300',
+      emeraldText: isLight ? 'text-[var(--i2-success)]' : 'text-emerald-400',
+      roseText: isLight ? 'text-[var(--i2-danger)]' : 'text-rose-400',
+      amberText: isLight ? 'text-[var(--i2-warning)]' : 'text-amber-400',
     }),
     [isLight]
   );
