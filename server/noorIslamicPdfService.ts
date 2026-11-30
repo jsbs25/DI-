@@ -3089,8 +3089,33 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   // 8. Ultra-Fast Scanned PDF Page Vision OCR -> Structured Reflowable Paragraphs (with SHA-1 cache + LITE speed routing)
-  const OCR_SYSTEM_PROMPT =
-    'Fast book OCR. Output ONLY exact text in reading order. Prefix major headings "## ", subheadings "### ". Blank line between paragraphs. No commentary.';
+  // Language-aware OCR prompt: Arabic scans need explicit script/RTL guidance,
+  // otherwise free vision models sometimes transliterate or reorder lines.
+  const buildOcrSystemPrompt = (language: unknown): string => {
+    const base =
+      'Fast book OCR. Output ONLY exact text in reading order. Prefix major headings "## ", subheadings "### ". Blank line between paragraphs. No commentary.';
+    const lang = String(language || '').toLowerCase();
+    if (lang.startsWith('ar')) {
+      return (
+        base +
+        ' The page is Arabic: output the Arabic text exactly as printed, in correct right-to-left reading order. Preserve Arabic letters, diacritics (tashkeel) and Arabic-Indic numerals when present. Never transliterate, translate, or replace Arabic words with Latin letters.'
+      );
+    }
+    if (lang.startsWith('zh')) {
+      return base + ' The page is Chinese: output the Chinese characters exactly as printed, in correct reading order.';
+    }
+    return base;
+  };
+  // Guard against bogus OCR text (2026-11-30): a text-only model that never
+  // saw the image may reply "No image was provided…" — that must be treated
+  // as failure, never cached as page text.
+  const isBogusOcrText = (text: string): boolean => {
+    const t = text.trim();
+    if (t.length > 220) return false;
+    return /(no image (was |is )?provided|please upload|upload the (page )?image|i (can'?t|cannot) (see|view|process)|没有(收到|看到).{0,6}(图片|图像)|请上传.{0,6}(图片|图像)|未提供.{0,4}(图片|图像))/i.test(
+      t
+    );
+  };
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
@@ -3125,17 +3150,20 @@ export function registerNoorIslamicLibraryRoutes(
     }
 
     const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
-    // Fast-fail (Library 2.0): one attempt capped at 12s + one retry, then
-    // report retryable so the client marks the page pending instead of
-    // burning a long model chain per page.
+    // Fast first attempt, longer second attempt (2026-11-30): dense scanned
+    // pages (e.g. Arabic fiqh) legitimately need >12s on free vision models,
+    // so a flat 12s cap pinned retryable failures as permanent. Backoff 1s
+    // between attempts; still bounded so one page cannot burn the quota.
     let lastError: any = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const attemptTimeoutsMs = [15_000, 40_000];
+    for (let attempt = 0; attempt < attemptTimeoutsMs.length; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 1000));
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12_000);
+      const timer = setTimeout(() => controller.abort(), attemptTimeoutsMs[attempt]);
       try {
         const result = await runUnifiedAiTurn({
           prompt,
-          systemInstruction: OCR_SYSTEM_PROMPT,
+          systemInstruction: buildOcrSystemPrompt(language),
           imageBase64: resolvedImage,
           maxTokens: 1500,
           temperature: 0,
@@ -3144,12 +3172,12 @@ export function registerNoorIslamicLibraryRoutes(
           subjectKey: `ip:${req.ip || 'unknown'}`,
           signal: controller.signal,
         });
-        if (!result.success || !result.content.trim()) {
+        if (!result.success || !result.content.trim() || isBogusOcrText(result.content)) {
           throw new Error(result.errorMessage || 'OCR 识别暂时不可用。');
         }
         const clean = result.content.trim();
         setOcrCache(cacheKey, clean);
-        setOcrDiskCache(fileHash, pageNumber, clean);
+        setOcrDiskCache(fileHash || bookId, pageNumber, clean);
         return res.json({ success: true, text: clean });
       } catch (err: any) {
         lastError = err;
@@ -3217,40 +3245,61 @@ export function registerNoorIslamicLibraryRoutes(
     }
 
     const controller = new AbortController();
+    // Overall cap so a hung free-model call cannot pin the stream forever;
+    // client disconnect still aborts immediately via onClose.
+    const timeoutTimer = setTimeout(() => controller.abort(), 60_000);
     const onClose = () => {
       if (!res.writableEnded) controller.abort();
     };
     res.once('close', onClose);
 
     const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
+    let sentAnyDelta = false;
     try {
-      const result = await runUnifiedAiTurn({
-        prompt,
-        systemInstruction: OCR_SYSTEM_PROMPT,
-        imageBase64: resolvedImage,
-        maxTokens: 1500,
-        temperature: 0,
-        speed: 'fast',
-        mode: 'library-ocr',
-        subjectKey: `ip:${req.ip || 'unknown'}`,
-        signal: controller.signal,
-        onDelta: (delta) => {
-          if (delta) sendEvent({ delta });
-        },
-      });
-      if (result.success && result.content.trim()) {
-        const clean = result.content.trim();
-        setOcrCache(cacheKey, clean);
-        setOcrDiskCache(fileHash, pageNumber, clean);
-        sendEvent({ done: true, text: clean });
-      } else {
-        sendEvent({ error: result.errorMessage || 'OCR 识别暂时不可用。' });
+      let lastErrorMessage = '';
+      // One retry when the first attempt fails before any text streamed
+      // (transient free-pool 429s are common); never retry mid-stream.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) {
+          if (sentAnyDelta || controller.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        try {
+          const result = await runUnifiedAiTurn({
+            prompt,
+            systemInstruction: buildOcrSystemPrompt(language),
+            imageBase64: resolvedImage,
+            maxTokens: 1500,
+            temperature: 0,
+            speed: 'fast',
+            mode: 'library-ocr',
+            subjectKey: `ip:${req.ip || 'unknown'}`,
+            signal: controller.signal,
+            onDelta: (delta) => {
+              if (delta) {
+                sentAnyDelta = true;
+                sendEvent({ delta });
+              }
+            },
+          });
+          if (result.success && result.content.trim() && !isBogusOcrText(result.content)) {
+            const clean = result.content.trim();
+            setOcrCache(cacheKey, clean);
+            setOcrDiskCache(fileHash || bookId, pageNumber, clean);
+            sendEvent({ done: true, text: clean });
+            return;
+          }
+          lastErrorMessage = result.errorMessage || 'OCR 识别暂时不可用。';
+        } catch (err: any) {
+          lastErrorMessage = err?.message || 'OCR 识别暂时不可用。';
+          if (controller.signal.aborted) break;
+        }
       }
-    } catch (err: any) {
       if (!controller.signal.aborted) {
-        sendEvent({ error: err?.message || 'OCR 识别暂时不可用。' });
+        sendEvent({ error: lastErrorMessage || 'OCR 识别暂时不可用。' });
       }
     } finally {
+      clearTimeout(timeoutTimer);
       res.off('close', onClose);
       if (!res.writableEnded) res.end();
     }

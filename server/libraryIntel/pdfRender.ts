@@ -11,10 +11,35 @@
  *   文档保持 needs_ocr，绝不产出假页图；
  * - 渲染完销毁 pdf 文档对象，释放内存。
  */
+import { createRequire } from 'node:module';
+
 export class PdfRenderUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'PdfRenderUnavailableError';
+  }
+}
+
+/**
+ * pdf.js 在 Node 侧解 JBIG2/JPX（扫描书最常见的两种压缩）必须拿到 wasmUrl，
+ * 否则 getDocument 渲染时图片解码失败、整页空白（2026-11-30 实测：
+ * 856 页阿拉伯语扫描书每页都是 JBIG2，无 wasmUrl 时全部解码失败）。
+ * 路径从 pdfjs-dist 包位置解析，拿不到就返回 undefined 走 pdf.js 默认行为。
+ */
+function pdfjsAssetUrls(): Record<string, string> {
+  try {
+    const req = createRequire(import.meta.url);
+    const pkgPath = req.resolve('pdfjs-dist/package.json');
+    const root = pkgPath.replace(/package\.json$/, '');
+    const slash = root.endsWith('/') ? '' : '/';
+    return {
+      wasmUrl: `${root}${slash}wasm/`,
+      cMapUrl: `${root}${slash}cmaps/`,
+      standardFontDataUrl: `${root}${slash}standard_fonts/`,
+      iccUrl: `${root}${slash}iccs/`,
+    };
+  } catch {
+    return {};
   }
 }
 
@@ -58,7 +83,12 @@ export async function renderPdfPages(
 
   let pdf: any;
   try {
-    pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer), useSystemFonts: false }).promise;
+    pdf = await pdfjs.getDocument({
+      data: new Uint8Array(buffer),
+      useSystemFonts: false,
+      cMapPacked: true,
+      ...pdfjsAssetUrls(),
+    }).promise;
   } catch (err) {
     throw new Error(`PDF 打开失败：${err instanceof Error ? err.message : String(err)}`);
   }

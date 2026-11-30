@@ -1655,27 +1655,41 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       // 3. Scanned PDF page -> render validated preview JPEG offscreen, then stream Vision OCR into native platform typography!
       // Even if client canvas capture fails (e.g. Safari/iOS quirk), we still invoke streaming OCR with bookId + pdfUrl
       // so the server renders & caches the page image directly and streams the interactive text back!
+      // Bounded auto-retry (2026-11-30): transient capture/OCR failures (busy
+      // worker, free-pool 429, slow dense pages) must not pin the page as
+      // failed after a single pass; the captured JPEG is reused across attempts.
       setIsScannedNotice(true);
-      const jpeg = await renderPageToSafeJpeg(targetPage);
-      if (cancelled) return;
-      const serverFallbackImgUrl = buildServerPageImageUrl(pdfUrl, book.id, targetPage);
-      if (isValidPageImageDataUrl(jpeg)) {
-        setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: jpeg }));
-      } else if (serverFallbackImgUrl) {
-        setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: serverFallbackImgUrl }));
-      }
-
-      const ocrResult = await runStreamingOcrForPage(targetPage, isValidPageImageDataUrl(jpeg) ? jpeg : '', {
-        signal: controller.signal,
-        onDelta: (partial) => {
-          if (!cancelled) {
-            setReaderStreamingText(partial);
+      const retryDelaysMs = [0, 1500, 4000];
+      let capturedJpeg: string | undefined;
+      let lastOcrError = '';
+      for (let attempt = 0; attempt < retryDelaysMs.length; attempt++) {
+        if (cancelled) return;
+        if (retryDelaysMs[attempt] > 0) {
+          await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+          if (cancelled) return;
+        }
+        if (!isValidPageImageDataUrl(capturedJpeg)) {
+          capturedJpeg = await renderPageToSafeJpeg(targetPage);
+          if (cancelled) return;
+          const serverFallbackImgUrl = buildServerPageImageUrl(pdfUrl, book.id, targetPage);
+          if (isValidPageImageDataUrl(capturedJpeg)) {
+            setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: capturedJpeg as string }));
+          } else if (serverFallbackImgUrl) {
+            setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: serverFallbackImgUrl }));
           }
-        },
-      });
-      if (cancelled) return;
+        }
 
-      if (ocrResult.text && ocrResult.text.trim().length >= 4) {
+        const ocrResult = await runStreamingOcrForPage(targetPage, isValidPageImageDataUrl(capturedJpeg) ? capturedJpeg : '', {
+          signal: controller.signal,
+          onDelta: (partial) => {
+            if (!cancelled) {
+              setReaderStreamingText(partial);
+            }
+          },
+        });
+        if (cancelled) return;
+
+        if (ocrResult.text && ocrResult.text.trim().length >= 4) {
         const clean = ocrResult.text.trim();
         pageTextCacheRef.current.set(targetPage, clean);
         writeCachedPageText(book.id, targetPage, clean);
@@ -1718,18 +1732,29 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             } catch {}
           }, 400);
         }
-      } else {
-        setReaderLoadingPage(null);
+          return;
+        }
+        lastOcrError = ocrResult.error || lastOcrError;
         setReaderStreamingText('');
-        setReaderPageError(
-          ocrResult.error ||
-            (localeRef.current === 'en'
+      }
+
+      // All bounded attempts exhausted: surface the last real error.
+      setReaderLoadingPage(null);
+      setReaderStreamingText('');
+      setReaderPageError(
+        lastOcrError ||
+          (isValidPageImageDataUrl(capturedJpeg)
+            ? localeRef.current === 'en'
               ? 'This page appears to be an image or cover page.'
               : localeRef.current === 'ar'
                 ? 'يبدو أن هذه الصفحة صورة أو غلاف.'
-                : '本页可能为封面或插图页，已为你显示原页图像。')
-        );
-      }
+                : '本页可能为封面或插图页，已为你显示原页图像。'
+            : localeRef.current === 'en'
+              ? 'Unable to capture this page image right now. Tap Retry or switch to Original PDF.'
+              : localeRef.current === 'ar'
+                ? 'تعذّر التقاط صورة هذه الصفحة الآن. اضغط إعادة المحاولة أو بدّل إلى PDF الأصلي.'
+                : '本页图像读取未完成，可点「重新转文字」再试，或切到原版 PDF 查看。')
+      );
     };
 
     void hydrateReaderPage();
